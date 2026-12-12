@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   WATCH_LIMITS,
   type UpdateWatchRequest,
@@ -9,6 +9,7 @@ import {
 } from '@orbit/shared';
 import { sessionSearchQuery, watchesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
+import { useSearchText } from '../lib/useSearchText';
 import { compatibleUuid } from '../lib/uuid';
 import {
   DEFAULT_LEAF,
@@ -308,7 +309,10 @@ function SessionPicker({
   exclude: readonly string[];
 }) {
   const [query, setQuery] = useState('');
-  const search = useQuery(sessionSearchQuery(query));
+  // One search once typing pauses, with the last answer kept up meanwhile, as in the ⌘K palette.
+  const searchFor = useSearchText(query);
+  const search = useQuery({ ...sessionSearchQuery(searchFor), placeholderData: keepPreviousData });
+  const searching = search.isFetching || searchFor !== query;
   const hits = (search.data?.hits ?? []).filter((hit) => !exclude.some((id) => sameResourceId(id, hit.id)));
   return (
     <Combobox
@@ -317,8 +321,8 @@ function SessionPicker({
       placeholder="Pick the session to resume"
       filter={false}
       onSearch={setQuery}
-      loading={search.isFetching}
-      emptyContent={search.isFetching ? 'Searching…' : 'No matching session'}
+      loading={searching}
+      emptyContent={searching ? 'Searching…' : 'No matching session'}
       options={hits.map((hit) => ({
         value: hit.id,
         label: hit.agent?.name ? `${hit.title} · ${hit.agent.name}` : hit.title,

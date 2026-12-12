@@ -190,6 +190,27 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(mac.contains("app.driveChat?.commitShown(in: markScope)"))
     }
 
+    /// On a Mac a video plays over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A): a plain
+    /// click, a double click, Space and the menu's Open all open it, and Esc closes it before anything under it.
+    func testMacVideoPlaysInTheFullWindowViewer() throws {
+        let mac = code(try source("Views/DriveViews.swift"))
+        XCTAssertTrue(mac.contains("clickToPlay.armed { model.view(entry) }"), "a plain click")
+        let primary = try slice(mac, from: "} primaryAction: { ids in", to: ".onKeyPress(.space) {")
+        assertOrder(primary, ["} else if DriveLogic.isVideo(entry.name) {", "model.view(entry)"], "double click")
+        let space = try slice(mac, from: ".onKeyPress(.space) {", to: ".onKeyPress(.return)")
+        assertOrder(space, ["DriveLogic.isVideo(entry.name)", "model.view(entry)"], "Space")
+        let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
+        XCTAssertTrue(open.contains("model.view(entry)"), "the menu's Open")
+        let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
+        assertOrder(viewer, ["DriveLogic.viewerFiles(model.rows)", "Button { model.viewing = nil }",
+                             ".keyboardShortcut(.cancelAction)",
+                             "DriveVideoBox(model: model, entry: entry, inViewer: true)",
+                             "DriveViewerPage(model: model, entry: entry)",
+                             "DriveLogic.viewerCounter(", "pill(entry)"], "the viewer")
+        let main = code(try source("Views/MainView.swift"))
+        XCTAssertTrue(main.contains("DriveFileViewer(model: drive)"), "over the whole window")
+    }
+
     /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,
     /// closed by ✕ or Esc, never for several rows — and stand beside the chat at 1760 or wider (frame 3).
     func testMacDetailsOverlayTheListWhileTheChatIsOpen() throws {
@@ -197,7 +218,8 @@ final class DriveChatWiringTests: XCTestCase {
         let overlay = try slice(mac, from: ".overlay(alignment: .trailing) {", to: ".onChange(of: model.selection)")
         assertOrder(overlay, ["if overlaysDetails {", "MacRightSidebarOverlay(width: 280, onDismiss: { overlayClosedFor = model.selection })",
                               "DriveInspector(model: model)",
-                              "Button { overlayClosedFor = model.selection }", ".keyboardShortcut(.cancelAction)"],
+                              "Button { overlayClosedFor = model.selection }",
+                              ".keyboardShortcut(model.viewing == nil ? .cancelAction : nil)"],
                     "the overlay")
         let rule = try slice(mac, from: "private var overlaysDetails: Bool {", to: "private var table: some View {")
         assertOrder(rule, ["chat.presented, !chat.asSheet, model.selection.count == 1",

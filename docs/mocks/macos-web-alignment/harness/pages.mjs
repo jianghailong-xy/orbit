@@ -45,4 +45,6 @@ export const SETTINGS_PAGES = [
 // code block and a table (seed.mjs MARKDOWN_SAMPLE, the docs session's last message).
 export const EXTRA_PAGES = [
   { key: 'markdown', title: 'Markdown: code block and table', web: (s) => `/sessions/${s.pub.sessions.docs}` },
+  // A full runner holding storefront-web's sessions (seed.mjs SEED_RUNNER_FULL=1): the list head's `5 waiting`.
+  { key: 'waiting', title: 'Workspace list: N waiting', web: (s) => `/workspaces/${s.pub.workspaces.web}` },
 ];

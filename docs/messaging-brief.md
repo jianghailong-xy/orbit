@@ -23,9 +23,10 @@ or internal systems and need work to span sessions, machines, and context window
 human control. Individual power users coordinating several agent sessions across machines are a good secondary
 audience.
 
-Do not position Orbit as a managed SaaS, a no-setup autonomous coding service, or a security sandbox. A user
-must be prepared to operate a server, register runners, install and authenticate an agent runtime, and make
-their own deployment and access-control decisions.
+Do not position Orbit as a no-setup autonomous coding service, an enterprise SaaS with an SLA, or a security
+sandbox. We operate a public, best-effort hosted instance at [orbitd.io](https://orbitd.io) (open registration,
+with Orbit Cloud hosted runners as well as bring-your-own runners), while self-hosting remains the primary path for
+teams that want full control of the control plane, access controls, TLS, backups, and host hardening.
 
 ### Proof pillars
 
@@ -67,7 +68,9 @@ runner account is a sandbox.
 
 ### We can say
 
-- Orbit is self-hosted and MIT-licensed, with a web UI plus native macOS and iPhone/iPad clients.
+- Orbit is self-hosted and MIT-licensed, with a web UI plus native macOS, iPhone/iPad, and Android clients.
+- `orbitd.io` is a public, best-effort hosted Orbit instance with open registration and Orbit Cloud hosted runners
+  (alongside bring-your-own runners).
 - The control plane coordinates Claude Code, Codex, Kimi, and OpenCode, plus configured compatible providers.
 - Runners make outbound connections; the control plane does not require inbound access to a runner.
 - Worktrees reduce checkout collisions, approvals expose risky actions, and the task graph is the durable plan.
@@ -78,9 +81,9 @@ runner account is a sandbox.
   without review, approval, or a human merge decision.
 - **Isolation:** a worktree is file-collision isolation, not a security boundary. Agent processes inherit the
   runner OS account's access, and sibling processes owned by that account are not isolated.
-- **Managed reliability:** this is not a hosted service, HA guarantee, zero-data-loss promise, SLA, compliance
-  certification, or enterprise support contract. Operators own TLS, host hardening, backups, monitoring, and
-  least-privilege credentials.
+- **Managed reliability:** `orbitd.io` is a pre-1.0, best-effort hosted instance — not an HA guarantee,
+  zero-data-loss promise, SLA, compliance certification, or enterprise support contract. Self-hosting operators own
+  TLS, host hardening, backups, monitoring, and least-privilege credentials.
 - **Feature parity or exact recovery:** runtime support, resume behavior, model features, and usage/cost data
   vary by engine and provider; the provider's bill is authoritative.
 - **Missing roadmap items:** recurring schedules and inbound task sources (ticket/chat ingestion) are designed

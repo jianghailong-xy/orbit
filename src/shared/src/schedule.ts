@@ -2197,6 +2197,14 @@ function fieldValueText(field: string, value: unknown, names: Record<string, str
   return String(value);
 }
 
+const PROMPT_CHANGE_MAX = 120;
+
+/** A new prompt or intent as its change line says it: one line of at most 120 characters; Open shows the whole text. */
+function promptChangeText(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length <= PROMPT_CHANGE_MAX ? flat : `${flat.slice(0, PROMPT_CHANGE_MAX - 1).trimEnd()}…`;
+}
+
 function ruleChangeText(before: ScheduleRule | undefined, after: ScheduleRule): { field: string | null; text: string } {
   if (
     before && before.kind !== 'ONCE' && after.kind !== 'ONCE' && before.kind !== 'WHEN' && after.kind !== 'WHEN'
@@ -2263,7 +2271,9 @@ export function scheduleRecordParts(
   if (key === 'rule') return ruleChangeText(before.rule as ScheduleRule | undefined, after.rule as ScheduleRule);
   const label = (C.history.fields as Record<string, string>)[key] ?? key;
   const a = fieldValueText(key, after[key], names);
-  if (key === 'prompt' || key === 'intent') return { field: label, text: scheduleFill(C.history.changeText, { field: label, after: a }) };
+  if (key === 'prompt' || key === 'intent') {
+    return { field: label, text: scheduleFill(C.history.changeText, { field: label, after: promptChangeText(a) }) };
+  }
   if (key === 'title') {
     return { field: label, text: scheduleFill(C.history.changeText, { field: label, after: `${fieldValueText(key, before[key], names)} → ${a}` }) };
   }

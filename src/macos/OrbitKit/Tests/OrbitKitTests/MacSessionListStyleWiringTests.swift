@@ -157,17 +157,17 @@ final class MacSessionListStyleWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let body = try slice(page, from: "    var body: some View {", to: ".refreshable {")
-        XCTAssertTrue(body.contains(".environment(\\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)"),
-                      "project sidebar row pills align to the 20pt pane gutter")
+        XCTAssertTrue(body.contains(".environment(\\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)"),
+                      "project sidebar row pills align to the 12pt session column gutter")
         XCTAssertTrue(body.contains("TitledListSection"),
                       "project sidebar sections use web's light semibold section headers")
         XCTAssertTrue(body.contains(".macProjectCardRow()"),
-                      "project sidebar cards align to the 20pt pane gutter")
+                      "project sidebar cards align to the 12pt session column gutter")
 
         let header = try slice(page, from: "private func macColumnHeader(", to: "#endif")
         XCTAssertTrue(header.contains(".font(.orbitCardTitle)"), "header title uses 15pt semibold like web")
         XCTAssertTrue(header.contains(".foregroundStyle(OrbitTokens.Palette.text4)"), "header subtitle uses --text-4")
-        XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter)"), "header aligns to 20pt pane gutter")
+        XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"), "header aligns to 12pt session column gutter")
         XCTAssertTrue(header.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
                       "header sits on the unified 44pt horizon (center_y = 30pt) level with list and conversation headers")
         XCTAssertFalse(header.contains("OrbitTokens.Palette.borderSubtle"), "header has no bottom divider line, matching web")
@@ -213,6 +213,13 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(macRow.contains("OrbitTokens.ListRow.folderHeight"),
                       "folder rows match web's 44pt height")
 
+        // iOS too (board docs/mocks/ios-folder-row-trailing): a 10pt dot on the icon, no spinner, no count.
+        let phoneRow = try slice(rowStruct, from: "#else", to: "private var waitsOnYou")
+        XCTAssertTrue(phoneRow.contains("if status == .running {"), "iOS folder running cue is a dot on the folder icon")
+        XCTAssertTrue(phoneRow.contains(".frame(width: 10, height: 10)"), "iOS folder running dot is 10pt")
+        XCTAssertFalse(phoneRow.contains("SpinnerGlyph"), "iOS folder rows draw no trailing spinner")
+        XCTAssertFalse(phoneRow.contains("Text(\"\\(sessionCount)\")"), "iOS folder rows omit the session count")
+
         let highlight = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains("if showsDivider && !hovering"),
                       "folder row hairline hides on hover and on the last folder row")
@@ -228,7 +235,16 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(listRow.contains(".padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)"),
                       "folder rows compensate for NSTableView's 9pt trailing inset to align flush with the 20pt pane gutter")
         let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
+        XCTAssertTrue(macHeader.contains("natural: OrbitTokens.Space.sessionColGutter"),
+                      "macListHeader aligns its leading edge to the 12pt session column gutter")
+        XCTAssertTrue(macHeader.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"),
+                      "macListHeader controls align to the 12pt session column gutter")
+        XCTAssertTrue(macHeader.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"),
+                      "New session button inner padding matches web's 8px (.session-new)")
         XCTAssertTrue(macHeader.contains(".padding(.bottom, 8)"),
                       "macListHeader keeps web's 8pt gap under the search field")
+        let searchButton = try slice(agents, from: "private struct MacSessionSearchButton: View {", to: "private struct MacScopeMenuLabel: View {")
+        XCTAssertTrue(searchButton.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"),
+                      "Search sessions button inner padding matches web's 8px (.session-search)")
     }
 }

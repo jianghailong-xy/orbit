@@ -538,23 +538,26 @@ final class OrbitMenuShotsTests: XCTestCase {
                     "Orbit Cloud",
                     id: "machine-cloud",
                     icon: .system("cloud", tone: .brand),
-                    trailing: .trailingDot(.ok)
+                    trailing: .trailingDot(.ok),
+                    iconInLabel: true
                 ) {}),
                 .action(OrbitMenuAction(
                     "MacBook Pro",
                     id: "machine-mbp",
                     icon: .vectorPath(applePath, tone: .quiet),
-                    trailing: .trailingDot(.ok)
+                    trailing: .trailingDot(.ok),
+                    iconInLabel: true
                 ) {}),
                 .action(OrbitMenuAction(
                     "build-box",
                     id: "machine-linux",
                     icon: .vectorPath(linuxPath, tone: .quiet),
-                    trailing: .trailingDot(.quiet, label: "Offline")
+                    trailing: .trailingDot(.quiet, label: "Offline"),
+                    iconInLabel: true
                 ) {}),
             ]),
             .section(header: nil, items: [
-                .action(OrbitMenuAction("Add a machine", id: "machines-add", icon: .system("plus", tone: .quiet)) {}),
+                .action(OrbitMenuAction("Add a machine", id: "machines-add", icon: .system("plus", tone: .quiet), iconInLabel: true) {}),
             ]),
         ])
 

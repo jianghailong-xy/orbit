@@ -53,11 +53,4 @@ final class SkillsLogicTests: XCTestCase {
         XCTAssertEqual(r.planUsage?.sevenDay?.utilization, 71.5)
         XCTAssertNil(r.planUsage?.sevenDayOpus)
     }
-
-    func testCreateUserResultDecodesGeneratedPassword() throws {
-        let res = try JSONDecoder().decode(CreateUserResult.self,
-            from: Data(#"{"id":"u1","email":"a@b.com","role":"MEMBER","password":"gen-pw-123"}"#.utf8))
-        XCTAssertEqual(res.password, "gen-pw-123")   // returned once on create
-        XCTAssertEqual(res.role, "MEMBER")
-    }
 }

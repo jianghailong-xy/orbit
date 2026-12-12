@@ -224,7 +224,9 @@ internal fun RowSpinner(modifier: Modifier = Modifier) {
 }
 
 /** A folder's row (iOS `SessionFolderRowView`): its name, what the sessions it holds would have said — how many wait on you, else a
- * spinner while one runs or has a background job in flight, by the drawer's rule — their count (unless some wait on you) and a chevron. A tap opens it and a long press is its menu. */
+ * blue dot on the icon while one runs or has a background job in flight, by the drawer's rule — and a chevron. No count: a folder shows
+ * that it is doing something, not how much is in it (owner 2026-11-30; board docs/mocks/ios-folder-row-trailing). A tap opens it and a
+ * long press is its menu. */
 @Composable
 internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: Int, runnerOffline: Boolean, watching: Map<String, WatchSessionSummary>,
     onOpen: () -> Unit, onOptions: () -> Unit) {
@@ -273,6 +275,12 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                     Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(8.dp), tint = Color.White)
                 }
             }
+            if (running && waiting == 0) {
+                Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape).testTag("folder-running-dot"))
+                }
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -285,7 +293,7 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                             style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                 } else {
-                    val time = previewTimestamp?.let { WikiDate.relative(it) }
+                    val time = previewTimestamp?.let { WikiDate.relative(it, Instant.now()) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(previewTitle, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = muted)
@@ -299,12 +307,7 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                 Text("No sessions", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
             }
         }
-        when {
-            waiting > 0 -> NeedsYouCount(waiting)
-            running -> RowSpinner()
-        }
-        // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the total's place, which `words` still reads.
-        if (waiting == 0) Text("$count", style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.clearAndSetSemantics {})
+        if (waiting > 0) NeedsYouCount(waiting)
         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = muted.copy(alpha = 0.6f))
     }
 }

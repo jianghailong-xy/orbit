@@ -34,27 +34,27 @@ const CONTRACT = JSON.parse(readFileSync(path.join(REPO, 'contracts/session-stat
 };
 
 type Expected = {
-  phase: string; released: boolean; lastTurnOutcome: string | null; waitingOn: string | null;
+  phase: string; released: boolean; lastTurnOutcome: string | null; waitingOn: string | null; holdReason: string | null;
   endReason: string | null; workFinished: boolean;
 };
 const EXPECTED: Record<string, Expected> = {
-  PENDING: { phase: 'PENDING', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false },
-  RUNNING: { phase: 'RUNNING', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false },
-  AWAITING_INPUT: { phase: 'IDLE', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: null, endReason: null, workFinished: false },
-  INTERRUPTED: { phase: 'IDLE', released: false, lastTurnOutcome: 'INTERRUPTED', waitingOn: null, endReason: null, workFinished: false },
+  PENDING: { phase: 'PENDING', released: false, lastTurnOutcome: null, waitingOn: null, holdReason: null, endReason: null, workFinished: false },
+  RUNNING: { phase: 'RUNNING', released: false, lastTurnOutcome: null, waitingOn: null, holdReason: null, endReason: null, workFinished: false },
+  AWAITING_INPUT: { phase: 'IDLE', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: null, holdReason: null, endReason: null, workFinished: false },
+  INTERRUPTED: { phase: 'IDLE', released: false, lastTurnOutcome: 'INTERRUPTED', waitingOn: null, holdReason: null, endReason: null, workFinished: false },
   // A task run that ended DONE.
-  SUCCEEDED: { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, endReason: 'task_done', workFinished: true },
+  SUCCEEDED: { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, holdReason: null, endReason: 'task_done', workFinished: true },
   // A failure release: no end reason, the last turn failed.
-  FAILED: { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', waitingOn: null, endReason: null, workFinished: false },
+  FAILED: { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', waitingOn: null, holdReason: null, endReason: null, workFinished: false },
   // A requested end (End).
-  CANCELLED: { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, endReason: 'ended', workFinished: false },
-  'released by a move': { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, endReason: 'moved', workFinished: false },
-  'job running': { phase: 'RUNNING', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: null, endReason: null, workFinished: false },
-  'waiting on an approval': { phase: 'RUNNING', released: false, lastTurnOutcome: null, waitingOn: 'PERSON', endReason: null, workFinished: false },
-  'watch armed': { phase: 'IDLE', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: 'WAKE', endReason: null, workFinished: false },
-  'paused account': { phase: 'PENDING', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: 'HOLD', endReason: null, workFinished: false },
+  CANCELLED: { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, holdReason: null, endReason: 'ended', workFinished: false },
+  'released by a move': { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, holdReason: null, endReason: 'moved', workFinished: false },
+  'job running': { phase: 'RUNNING', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: null, holdReason: null, endReason: null, workFinished: false },
+  'waiting on an approval': { phase: 'RUNNING', released: false, lastTurnOutcome: null, waitingOn: 'PERSON', holdReason: null, endReason: null, workFinished: false },
+  'watch armed': { phase: 'IDLE', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: 'WAKE', holdReason: null, endReason: null, workFinished: false },
+  'paused account': { phase: 'PENDING', released: false, lastTurnOutcome: 'ANSWERED', waitingOn: 'HOLD', holdReason: 'ACCOUNT_PAUSED', endReason: null, workFinished: false },
   // A settled landing container: finished work with no end reason.
-  'settled landing': { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, endReason: null, workFinished: true },
+  'settled landing': { phase: 'IDLE', released: true, lastTurnOutcome: 'ANSWERED', waitingOn: null, holdReason: null, endReason: null, workFinished: true },
 };
 
 /** The Background mark's inputs per case: `sessionActivitySql` and the jobs and shells still running. */

@@ -243,6 +243,25 @@ final class SessionDisplayTests: XCTestCase {
                             runnerUnreachable: runnerUnreachable)
     }
 
+    /// A hold by a paused account (`holdReason` ACCOUNT_PAUSED) is the amber Account paused mark, a chip on a list row
+    /// rather than the On hold icon; any other hold, and a reason this client does not know, stays On hold.
+    func testAPausedAccountsHoldIsAccountPausedInAmberAndAChip() throws {
+        var paused = facts(.pending, waitingOn: .hold)
+        paused.holdReason = .accountPaused
+        XCTAssertEqual(SessionDisplay.marks(paused), [.accountPaused])
+        XCTAssertEqual(SessionDisplay.rowMarks(paused), [.accountPaused])
+        XCTAssertEqual(SessionDisplay.rowIcons(paused), [])
+        XCTAssertEqual(SessionMark.accountPaused.word, "Account paused")
+        XCTAssertEqual(SessionMark.accountPaused.tone, .warning)
+        XCTAssertEqual(SessionDisplay.written(.queued, [.accountPaused]), "Queued · Account paused")
+        XCTAssertEqual(SessionDisplay.marks(facts(.pending, waitingOn: .hold)), [.onHold])
+        let data = try JSONSerialization.data(withJSONObject: [
+            "id": "s", "title": "t", "status": "PENDING", "phase": "PENDING", "released": false,
+            "waitingOn": "HOLD", "holdReason": "SOMETHING_NEW",
+        ])
+        XCTAssertEqual(SessionDisplay.marks(try JSONDecoder().decode(Session.self, from: data).displayFacts), [.onHold])
+    }
+
     /// A conversation whose runner is not answering carries the grey Runner unreachable mark, last, as
     /// the web's `sessionMarks` pushes it.
     func testARunnerThatIsNotAnsweringIsTheLastMarkAndGrey() throws {
@@ -338,8 +357,9 @@ final class SessionDisplayTests: XCTestCase {
         XCTAssertEqual(SessionDisplayState.queued.glyph, SessionStatusGlyph(shape: .symbol("clock"), tone: .neutral, label: "Queued"))
         XCTAssertEqual(SessionDisplayState.running.glyph, SessionStatusGlyph(shape: .spinner, tone: .brand, label: "Running"))
         XCTAssertEqual(SessionDisplayState.idle.glyph, SessionStatusGlyph(shape: .symbol("message"), tone: .neutral, label: "Idle"))
-        XCTAssertEqual(SessionMark.allCases.filter { $0.tone != .neutral }, [.needsYou, .failed])
+        XCTAssertEqual(SessionMark.allCases.filter { $0.tone != .neutral }, [.needsYou, .failed, .accountPaused])
         XCTAssertEqual(SessionMark.needsYou.tone, .warning)
+        XCTAssertEqual(SessionMark.accountPaused.tone, .warning)
         XCTAssertEqual(SessionMark.failed.tone, .error)
     }
 
@@ -352,7 +372,8 @@ final class SessionDisplayTests: XCTestCase {
             XCTAssertTrue(rules.contains("\(key): { word: '\(state.word)'"), "STATES.\(key) says \(state.word)")
         }
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",
-                                           .onHold: "ON_HOLD", .runnerUnreachable: "RUNNER_UNREACHABLE"]
+                                           .onHold: "ON_HOLD", .accountPaused: "ACCOUNT_PAUSED",
+                                           .runnerUnreachable: "RUNNER_UNREACHABLE"]
         let tones: [SessionStatusGlyph.Tone: String] = [.warning: "amber", .error: "red", .neutral: "grey"]
         for mark in SessionMark.allCases {
             let key = keys[mark]!
@@ -383,7 +404,8 @@ final class SessionDisplayTests: XCTestCase {
             XCTAssertTrue(web.contains("\(key): { word: '\(state.word)'"), "web says \(state.word) for \(key)")
         }
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",
-                                           .onHold: "ON_HOLD", .runnerUnreachable: "RUNNER_UNREACHABLE"]
+                                           .onHold: "ON_HOLD", .accountPaused: "ACCOUNT_PAUSED",
+                                           .runnerUnreachable: "RUNNER_UNREACHABLE"]
         let tones: [SessionStatusGlyph.Tone: String] = [.warning: "amber", .error: "red", .neutral: "grey"]
         for mark in SessionMark.allCases {
             XCTAssertTrue(web.contains("\(keys[mark]!): { word: '\(mark.word)', tone: '\(tones[mark.tone]!)' }"),

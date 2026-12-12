@@ -73,6 +73,13 @@ const MARK_ICON: Record<SessionMark, ReactNode> = {
   FAILED: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />,
   RETRYING: <path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.8v2.6h-2.6" />,
   ON_HOLD: <path d="M6 4v8M10 4v8" />,
+  // A head and shoulders beside the hold's bars: the account it runs on is paused.
+  ACCOUNT_PAUSED: (
+    <>
+      <circle cx="5.5" cy="5" r="2" />
+      <path d="M1.8 13c.4-2.2 1.8-3.4 3.7-3.4s3.3 1.2 3.7 3.4M11.5 5v6M14 5v6" />
+    </>
+  ),
   // A plug pulled apart: the runner is not answering, the work is still there.
   RUNNER_UNREACHABLE: <path d="M2.5 13.5l2.2-2.2M13.5 2.5l-2.2 2.2M4.2 9.3l2.5 2.5 1.6-1.6-2.5-2.5zM11.8 6.7L9.3 4.2 7.7 5.8l2.5 2.5z" />,
 };

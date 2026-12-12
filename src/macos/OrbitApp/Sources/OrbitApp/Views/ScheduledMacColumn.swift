@@ -40,34 +40,38 @@ private struct ScheduleColumnHead: View {
     let onOpen: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(title).font(.title3.weight(.bold)).lineLimit(1)
-                Spacer(minLength: 8)
+        // The web's `.sched-run-pane-head`: 16 20 12, the title 17 bold, the links 13, on `--bg-subtle` over a hairline.
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
                 Button(SC.RunPane.schedule, action: onSchedule)
-                    .buttonStyle(.plain).foregroundStyle(Color.scheduleAccent)
+                    .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-column-schedule")
                 if let onOpen {
                     Button(SC.RunPane.openSession, action: onOpen)
-                        .buttonStyle(.plain).foregroundStyle(Color.scheduleAccent)
+                        .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                         .accessibilityIdentifier("schedule-column-open")
                 }
             }
-            .font(.orbitSubtext)
+            .font(.system(size: 13, weight: .medium))
             factsLine
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        // The web's lines are 24 and 18 tall; the system's are shorter, so the padding takes the difference.
+        .padding(.top, 19).padding(.horizontal, 20).padding(.bottom, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.schedulePanelFill)
-        .overlay(alignment: .bottom) { Divider() }
+        .background(OrbitTokens.Palette.bgSubtle)
+        .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
     }
 
     /// "Today 06:00 · **New** · ran 24 min · orbit-ws01 · Codex": the state bold, in its tone.
     private var factsLine: some View {
         let before = facts.first.map { "\($0)\(SC.separator)" } ?? ""
         let after = facts.dropFirst().map { "\(SC.separator)\($0)" }.joined()
-        return (Text(before) + Text(state).bold().foregroundColor(stateTone ?? .primary) + Text(after))
-            .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
+        return (Text(before) + Text(state).fontWeight(.semibold).foregroundColor(stateTone ?? OrbitTokens.Palette.text3)
+                + Text(after))
+            .font(.system(size: 12.5)).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
             .accessibilityIdentifier("schedule-column-facts")
     }
 }
@@ -129,7 +133,9 @@ struct ScheduleRunPane: View {
         let engine = (session?.engine ?? schedule.engine).map(ProviderEngines.cliName)
         let at = (started ?? ScheduleDisplay.parse(run.plannedAt)).map { ScheduleDisplay.whenText($0, now: now, timezone: zone) }
         let gone = session?.deletedAt != nil
-        let tone: Color? = underWay ? Optional(Color.scheduleAccent) : view.tag.map { $0.tone == .mute ? Color.primary : $0.tone.color }
+        // As the web's `b[data-tone]`: a quiet state keeps the line's own colour, only bolder.
+        let tone: Color? = underWay ? Optional(OrbitTokens.Palette.brand)
+            : view.tag.flatMap { $0.tone == .mute ? nil : $0.tone.color }
         VStack(spacing: 0) {
             ScheduleColumnHead(
                 title: schedule.title,
@@ -221,14 +227,15 @@ private struct ScheduleChangeStart: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
                     card
+                    // `.sched-not-started-tail`: 13.5 on 21, the second colour, 10 under the card.
                     Text(SC.ChangeConversation.tail)
-                        .font(.orbitSubtext).foregroundStyle(.secondary)
+                        .font(.system(size: 13.5)).lineSpacing(4).foregroundStyle(OrbitTokens.Palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 4)
+                        .padding(.top, 10).padding(.horizontal, 4)
                 }
-                .padding(16)
+                .padding(.horizontal, 14).padding(.top, 24).padding(.bottom, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let draft {
@@ -296,17 +303,19 @@ struct ScheduleNotStartedCard: View {
         let end = condition != nil && run == nil ? ScheduleDisplay.endText(s, now: now, timezone: zone) : nil
         let why = run.map { ScheduleDisplay.runLine(state: $0.state, summary: $0.summary, failureReason: $0.failureReason,
                                                     reasonText: $0.reasonText) }
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        // The web's `.sched-run-card`: 14 16 16 on `--bg-subtle`, corners 12; its title 15 semibold on 22.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 8) {
                 Circle()
-                    .fill(condition != nil && run == nil ? Color.orange : Color.secondary.opacity(0.6))
-                    .frame(width: 7, height: 7)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                Text(title(s, now: now, zone: zone)).font(.orbitSubtext.weight(.semibold))
+                    .fill(condition != nil && run == nil ? OrbitTokens.Palette.warningSolid : OrbitTokens.Palette.text4)
+                    .frame(width: 8, height: 8)
+                Text(title(s, now: now, zone: zone)).font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text1).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let why, let run, why != SC.runStates[run.state] {
-                Text(why).font(.orbitSubtext).fixedSize(horizontal: false, vertical: true)
+                Text(why).font(.system(size: 14)).lineSpacing(5).foregroundStyle(OrbitTokens.Palette.text1)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             }
             if reading != nil || end != nil {
                 HStack(spacing: 6) {
@@ -314,8 +323,10 @@ struct ScheduleNotStartedCard: View {
                     if let age = reading?.age { chip(ScheduleDisplay.fill(SC.NotStarted.checked, ["age": age])) }
                     if let end { chip(end) }
                 }
+                .padding(.top, 10)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            // `.sched-not-started-rows`: a grid whose label column is as wide as its longest label, 3 by 14 apart.
+            Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
                 fact(SC.ChangeConversation.does, detail?.readBack ?? opening?.does ?? s.intent, clip: true)
                 if let opening {
                     if condition == nil { fact(SC.ChangeConversation.when, opening.when) }
@@ -325,6 +336,8 @@ struct ScheduleNotStartedCard: View {
                 if let note = s.note, !note.isEmpty { fact(SC.NotStarted.notes, note, clip: true) }
                 if let lastRun, lastRun.id != run?.id { last(lastRun, now: now, zone: zone) }
             }
+            .font(.system(size: 13.5)).lineSpacing(3)
+            .padding(.top, 10)
             HStack(spacing: 10) {
                 door(SC.Actions.runNow, prominent: true) {
                     let (_, started) = await scheduled?.runNowRun(s.id) ?? (nil, nil)
@@ -341,14 +354,16 @@ struct ScheduleNotStartedCard: View {
                 }
             }
             .disabled(busy)
+            .padding(.top, 14)
             if let error = scheduled?.errorText {
-                Text(error).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(.system(size: 13)).foregroundStyle(OrbitTokens.Palette.errorSolid)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
         }
-        .padding(14)
+        .padding(.top, 14).padding(.horizontal, 16).padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.scheduleCardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.scheduleCardEdge))
+        .background(OrbitTokens.Palette.bgSubtle, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OrbitTokens.Palette.borderSubtle))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule-not-started-card")
     }
@@ -376,10 +391,13 @@ struct ScheduleNotStartedCard: View {
     }
 
     private func fact(_ label: String, _ text: String, clip: Bool = false) -> some View {
-        ScheduleFactRow(label: label) {
-            Text(text).lineLimit(clip ? 2 : nil).truncationMode(.tail)
+        GridRow {
+            Text(label).foregroundStyle(OrbitTokens.Palette.text3)
+            Text(text).foregroundStyle(OrbitTokens.Palette.text1)
+                .lineLimit(clip ? 2 : nil).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.orbitSubtext)
     }
 
     /// "Last  Today 06:00 · New · Open run ›": Open run › shows that run's session in this column.
@@ -389,22 +407,24 @@ struct ScheduleNotStartedCard: View {
         let at = ScheduleDisplay.parse(lastRun.startedAt ?? lastRun.plannedAt)
             .map { ScheduleDisplay.whenText($0, now: now, timezone: zone) } ?? ""
         let state = view.tag?.text ?? SC.runStates[lastRun.state] ?? lastRun.state
-        return ScheduleFactRow(label: SC.NotStarted.last) {
+        return GridRow {
+            Text(SC.NotStarted.last).foregroundStyle(OrbitTokens.Palette.text3)
             HStack(spacing: 0) {
-                Text(at + SC.separator)
-                Text(state).foregroundStyle(view.tag.map { $0.tone == .mute ? Color.secondary : $0.tone.color } ?? .primary)
+                Text(at + SC.separator).foregroundStyle(OrbitTokens.Palette.text1)
+                Text(state).foregroundStyle(view.tag.map { $0.tone == .mute ? OrbitTokens.Palette.text1 : $0.tone.color }
+                                            ?? OrbitTokens.Palette.text1)
                 if lastRun.sessionId != nil {
                     Text(" ")
                     Button(SC.Inspector.openRun) {
                         model.scheduled?.inspectedID = schedule.id
                         model.scheduled?.inspectedRunID = lastRun.id
                     }
-                    .buttonStyle(.plain).foregroundStyle(Color.scheduleAccent)
+                    .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-card-open-run")
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.orbitSubtext)
     }
 
     private func chip(_ text: String) -> some View {
@@ -421,12 +441,7 @@ struct ScheduleNotStartedCard: View {
                 busy = false
             }
         } label: {
-            Text(title).font(.orbitControl.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 6)
-                .foregroundStyle(prominent ? Color.white : Color.primary)
-                .background(prominent ? Color.accentColor : Color.scheduleCardFill,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(prominent ? Color.clear : Color.scheduleCardEdge))
+            ScheduleSmallDoor(title: title, prominent: prominent)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("schedule-card-door-\(title)")

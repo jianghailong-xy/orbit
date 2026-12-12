@@ -44,6 +44,14 @@ final class DriveModel {
     private(set) var forwardStack: [String?] = []
     /// The rows selected in the list.
     var selection: Set<String> = []
+    /// The file open in the full-window viewer (board drive-mac-video-play, Q2 A); nil while none is.
+    var viewing: String?
+
+    /// Opens a file in the full-window viewer, its row selected beneath it.
+    func view(_ entry: DriveEntry) {
+        selection = [entry.id]
+        viewing = entry.id
+    }
     /// What the search field holds; non-empty, the list shows the drive's matches instead of the folder.
     var searchText = ""
     private(set) var searchResults: [DriveEntry]?
@@ -337,6 +345,17 @@ final class DriveModel {
     private func previewKey(_ entry: DriveEntry) -> String { "\(entry.id):\(entry.currentVersionId ?? "")" }
 
     func preview(for entry: DriveEntry) -> Preview? { previews[previewKey(entry)] }
+
+    /// The words a text preview shows (a JSON file indented), worked out once per version rather than on every draw.
+    @ObservationIgnored private var previewTexts: [String: String] = [:]
+
+    func previewText(for entry: DriveEntry, data: Data) -> String {
+        let key = previewKey(entry)
+        if let text = previewTexts[key] { return text }
+        let text = DriveLogic.previewText(name: entry.name, data: data)
+        previewTexts[key] = text
+        return text
+    }
 
     /// Reads a file's preview once per version; a picture's page also reads its neighbours' before they are swiped to.
     func loadPreview(_ entry: DriveEntry) async {

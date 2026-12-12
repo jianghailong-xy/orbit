@@ -167,6 +167,33 @@ final class DriveLogicTests: XCTestCase {
 
     // MARK: previews
 
+    func testAJSONPreviewIsIndentedInItsOwnOrder() {
+        let minified = #"{"events":[{"seq":161,"type":"tool_result","payload":{"text":"a, b: {c}","ok":true,"n":null}}],"empty":{},"none":[ ],"esc":"q\"x"}"#
+        XCTAssertEqual(DriveLogic.previewText(name: "guest-tail.JSON", data: Data(minified.utf8)), """
+        {
+          "events": [
+            {
+              "seq": 161,
+              "type": "tool_result",
+              "payload": {
+                "text": "a, b: {c}",
+                "ok": true,
+                "n": null
+              }
+            }
+          ],
+          "empty": {},
+          "none": [],
+          "esc": "q\\"x"
+        }
+        """)
+        // JSON cut at the preview's limit, or not JSON at all, stays as written; so does any other text.
+        let cut = #"{"events":[{"seq":161"#
+        XCTAssertEqual(DriveLogic.previewText(name: "big.json", data: Data(cut.utf8)), cut)
+        XCTAssertEqual(DriveLogic.previewText(name: "a.jsonl", data: Data(#"{"a":1}"#.utf8)), #"{"a":1}"#)
+        XCTAssertEqual(DriveLogic.previewText(name: "notes.txt", data: Data(#"{"a":1}"#.utf8)), #"{"a":1}"#)
+    }
+
     func testWhichPreviewAFileGets() {
         XCTAssertEqual(DriveLogic.preview(name: "sign-in-v3.png", size: 1_200_000), .picture)
         XCTAssertEqual(DriveLogic.preview(name: "huge.png", size: 31 * 1024 * 1024), .none)
@@ -552,6 +579,20 @@ final class DriveLogicTests: XCTestCase {
         let cloud = DriveLogic.writerCell(DriveWriter(kind: "AGENT"))
         XCTAssertEqual(cloud.text, "An agent on Orbit Cloud")
         XCTAssertFalse(cloud.agentGlyph)
+    }
+
+    /// The counter counts every file the viewer can show, as the web's: not only the videos.
+    func testViewerStepsThroughTheFoldersViewableFiles() {
+        func entry(_ id: String, _ name: String, kind: String = "FILE", size: Int = 0) -> DriveEntry {
+            DriveEntry(id: id, parentId: "r", kind: kind, name: name, sizeBytes: size, mtime: "2026-12-04T10:00:00.000Z")
+        }
+        let rows = [entry("f", "Extras", kind: "FOLDER"), entry("1", "a.mkv"), entry("2", "notes.txt"),
+                    entry("3", "b.MP4"), entry("4", "c.png", size: 90 * 1024 * 1024), entry("5", "d.pdf"),
+                    entry("6", "README.md"), entry("7", "e.zip"), entry("8", "f.mp3")]
+        XCTAssertEqual(DriveLogic.viewerFiles(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertTrue(DriveLogic.isVideo("x.webm"))
+        XCTAssertFalse(DriveLogic.isVideo("x.mp3"))
+        XCTAssertEqual(DriveLogic.viewerCounter(index: 2, total: 6), "3 / 6")
     }
 
     func testTreeGivesWayInANarrowPane() {

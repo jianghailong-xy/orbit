@@ -370,20 +370,6 @@ final class AppModel {
         if case .compose(_, let folderID) = nav.path.last { return folderID }
         return nil
     }
-    /// The account whose record fills the Admin pane. Compact had nowhere to put this: the section
-    /// was a bare `NavigationStack` with no detail column and no push, so a selected user went
-    /// nowhere and `sectionAtRoot` had to claim the section was always at its root. The record is a
-    /// page of the section's stack now, so the shell can push it and the edge follows.
-    var selectedUserID: String? {
-        get { nav.selectedUserID }
-        set {
-            if let id = newValue {
-                nav.replaceTop(with: .userDetail(userID: id))
-            } else if case .userDetail = nav.path.last {
-                nav.pop()
-            }
-        }
-    }
     var menuSummary: MenuBarSummary = .empty
     /// Menu-bar badge count tracked separately from `menuSummary` so `MenuBarExtra`'s label only
     /// invalidates when the badge string changes, not on every `menuSummary.items` update.
@@ -453,6 +439,9 @@ final class AppModel {
     private(set) var runningWorkspaceIDs: Set<String> = []
     /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
     private(set) var diskHeldWorkspaceIDs: Set<String> = []
+    /// How many of each workspace's sessions a full runner holds: the row's waiting clock while nothing
+    /// there runs, and the list header's `N waiting` chip (board docs/mocks/queue-on-folder-and-workspace).
+    private(set) var capacityHeldByWorkspace: [String: Int] = [:]
     /// Each project's coordinator conversation as the Open list shows it, by project — what the
     /// drawer's project rows read beside their fetched summaries (`ProjectCoordinatorPulse`).
     private(set) var projectCoordinators: [String: ProjectCoordinatorPulse] = [:]
@@ -697,7 +686,6 @@ final class AppModel {
     private(set) var managedRunner: ManagedRunnerModel?
     private(set) var agents: AgentsModel?
     private(set) var runners: RunnersModel?
-    private(set) var admin: AdminModel?
     /// Every public link the account has made: Settings → Shared links, and the count on its row.
     private(set) var sharedLinks: SharedLinksModel?
     /// Every personal access token the account has issued: Settings → Access tokens, and the count
@@ -827,7 +815,6 @@ final class AppModel {
         // not one each.
         runnersModel.onRead = { [weak self] rows in self?.adoptRunnerRows(rows) }
         runners = runnersModel
-        admin = AdminModel(baseURL: url, tokenStore: tokenStore)
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
@@ -1292,6 +1279,7 @@ final class AppModel {
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
         diskHeldWorkspaceIDs = []
+        capacityHeldByWorkspace = [:]
         projectCoordinators = [:]
         projectSessions = []
         projectSessionsAddress = nil
@@ -2475,6 +2463,7 @@ final class AppModel {
 
         let activity = OpenListDerived.Activity(runningWorkspaceIDs: runningWorkspaceIDs,
                                                 diskHeldWorkspaceIDs: diskHeldWorkspaceIDs,
+                                                capacityHeldByWorkspace: capacityHeldByWorkspace,
                                                 coordinatorPulses: projectCoordinators)
         var derived = OpenListDerived(needsYou: needsYouSessions, agentNeedsYou: agentNeedsYou,
                                       menu: menuSummary, activity: activity)
@@ -2488,6 +2477,7 @@ final class AppModel {
         if let marks = derived.activity {
             if marks.runningWorkspaceIDs != runningWorkspaceIDs { runningWorkspaceIDs = marks.runningWorkspaceIDs }
             if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
+            if marks.capacityHeldByWorkspace != capacityHeldByWorkspace { capacityHeldByWorkspace = marks.capacityHeldByWorkspace }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
         agents?.applyOpenRow(sessions, old: old, new: row,
@@ -2530,11 +2520,13 @@ final class AppModel {
         let nextAgentNeedsYou = NeedsYouLogic.byAgent(list)
         let nextRunning = WorkspaceActivityLogic.runningWorkspaceIDs(list)
         let nextDiskHeld = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
+        let nextCapacityHeld = WorkspaceActivityLogic.capacityHeldByWorkspace(list)
         let nextCoordinators = ProjectAttention.coordinatorPulses(list)
         if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }
         if nextAgentNeedsYou != agentNeedsYou { agentNeedsYou = nextAgentNeedsYou }
         if nextRunning != runningWorkspaceIDs { runningWorkspaceIDs = nextRunning }
         if nextDiskHeld != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = nextDiskHeld }
+        if nextCapacityHeld != capacityHeldByWorkspace { capacityHeldByWorkspace = nextCapacityHeld }
         if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
@@ -3327,7 +3319,7 @@ final class AppModel {
     /// compact shell uses this to yield the left screen edge to its drawer-open gesture only where
     /// no pushed page needs the edge for the system back-swipe. Every section that pushes reads its
     /// own stack — Tasks (a detail, then the list directory), Agents (a draft, then a console),
-    /// Machines & models, Following, Admin, and Settings (a page, then what that page pushes).
+    /// Machines & models, Following, and Settings (a page, then what that page pushes).
     var sectionAtRoot: Bool {
         switch selectedSection {
         // Nothing pushed on the Tasks stack: not a task's detail, not the list directory — one
@@ -3338,11 +3330,10 @@ final class AppModel {
         // ask two fields that the stack could disagree with.
         case .agents:  return nav.sectionAtRoot
         // The sections whose pages are frames of their own stack: one read covers both the
-        // three-column selection and the compact push. Skills pushes nothing (always at root); Admin
-        // pushes a user's record now, which is what replaced the unconditional `true` this used to
-        // answer with; Settings pushes its pages and what they push in turn (Machines & models, then a
+        // three-column selection and the compact push. Skills pushes nothing (always at root);
+        // Settings pushes its pages and what they push in turn (Machines & models, then a
         // machine's record).
-        case .skills, .runners, .following, .admin, .settings: return nav.sectionAtRoot
+        case .skills, .runners, .following, .settings: return nav.sectionAtRoot
         // A project's page over the index: the same one read.
         case .projects: return nav.sectionAtRoot
         // An entry's page, or Review, over the Wiki's home: the same one read.

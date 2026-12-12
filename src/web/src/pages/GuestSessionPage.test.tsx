@@ -312,6 +312,39 @@ describe('the guest page', { timeout: 30_000 }, () => {
     expect(vi.mocked(sendGuestTurn).mock.calls[0]![1]).toMatchObject({ content: '', attachmentIds: ['id-pasted.png', 'id-dropped.webp'] });
   });
 
+  it('a Send pressed while an image is still uploading is held, then goes out with it once the upload lands', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
+    vi.mocked(sendGuestTurn).mockResolvedValue({ turnId: 't9', revived: false });
+    let finish: ((value: { id: string }) => void) | null = null;
+    vi.mocked(uploadGuestAttachment).mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    URL.createObjectURL = vi.fn((f: Blob) => `blob:${(f as File).name}`);
+    URL.revokeObjectURL = vi.fn();
+    await visit();
+    const shot = new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => shot }] } });
+    await act(async () => {
+      composerBox().dispatchEvent(paste);
+    });
+    await settle();
+    // Still uploading: Send is offered rather than greyed out.
+    expect(sendButton().disabled).toBe(false);
+    await typeIntoComposer('Look at this');
+    await act(async () => {
+      sendButton().click();
+    });
+    await settle();
+    // Held, not dropped: nothing went out, the words and the chip stay, and the button is busy.
+    expect(vi.mocked(sendGuestTurn)).not.toHaveBeenCalled();
+    expect(composerBox().value).toBe('Look at this');
+    expect(container.querySelectorAll('.composer-attach')).toHaveLength(1);
+    expect(sendButton().disabled).toBe(true);
+    await act(async () => finish!({ id: 'id-shot' }));
+    await settle();
+    expect(vi.mocked(sendGuestTurn)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendGuestTurn).mock.calls[0]![1]).toMatchObject({ content: 'Look at this', attachmentIds: ['id-shot'] });
+  });
+
   it('draws the message the moment Send is pressed, before the door answers', async () => {
     vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING'));
     let accept!: (answer: { turnId: string; revived: boolean }) => void;

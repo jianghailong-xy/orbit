@@ -5458,6 +5458,11 @@ export interface IntegrationJobCommand {
     command: string;
     cwd?: string;
     expectedExitCode?: number;
+    /**
+     * Run in a fresh sandbox per claim instead of on the host (§6.4.1). Handed only to a runner that declared
+     * LANDING_STEP_SANDBOX_CAPABILITY, so an older one never runs such a step on its host.
+     */
+    sandbox?: ShellStepSandboxSpec;
   };
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
@@ -6008,6 +6013,37 @@ export interface ProjectLandingPolicySummary {
   updatedAt: string;
 }
 
+/**
+ * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Linux Orbit Sandbox per
+ * attempt, seeded with the candidate commit's bare tree at `/work` (no host overlay, no installed
+ * dependencies), and deleted when the step ends.
+ */
+export interface ShellStepSandboxSpec {
+  /** A Linux image reference. Omitted: the server's default sandbox image. A custom image puts the plan before the owner. */
+  image?: string;
+  /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
+  cpu?: number;
+}
+
+/** A runner that runs a sandboxed `SHELL` step in its sandbox declares this (agent-first-landing.md §6.4.1). */
+export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
+
+/** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
+export interface LandingStepSandboxRequest {
+  leaseOwner: string;
+  claimGeneration: string;
+  /** Delete this claim's sandbox and make another: the first one failed to start (one retry, §6.4.1). */
+  fresh?: boolean;
+}
+
+/** Its answer: the claim's sandbox as it stands. The runner asks again until it is RUNNING, or FAILED. */
+export interface LandingStepSandboxResponse {
+  sandboxId: string;
+  state: string;
+  /** Why it FAILED, in English; null otherwise. */
+  failure: string | null;
+}
+
 /** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
 export interface ShellInspectionStep {
   kind: 'SHELL';
@@ -6016,6 +6052,8 @@ export interface ShellInspectionStep {
   command: string;
   cwd?: string;
   expectedExitCode?: number;
+  /** Omitted: the step runs on the coordinator's runner host, as before. */
+  sandbox?: ShellStepSandboxSpec;
   why: string;
   fromHardGuardrail?: boolean;
 }

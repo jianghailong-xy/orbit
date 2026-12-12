@@ -23,7 +23,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
     'orbit-machine-unreachable', 'orbit-mirror-failing',
-    'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
+    'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
     'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
@@ -307,6 +307,8 @@ test('the gateway, NATS and database proxy rules wait as long as they say, and s
     ['orbit-nats-slow-consumers', '0s', 'warning', 'max(increase(gnatsd_varz_slow_consumers{job="nats"}[5m]))', 'gt', '0'],
     // Only while a runner is online: a stack nobody uses has nothing to say to NATS.
     ['orbit-nats-no-connections', '5m', 'critical', 'max(gnatsd_varz_connections{job="nats"}) and on() (max(orbit_runners{state="online"}) > 0)', 'lt', '1'],
+    // Catches a one-sided disconnect (only apiserver or only link-gateway down), which gnatsd_varz_connections < 1 misses.
+    ['orbit-nats-client-disconnected', '5m', 'critical', 'min by (job) ({__name__=~"link_nats_connected|orbit_nats_connected", job=~"link-gateway|apiserver"}) and on() (max(orbit_runners{state="online"}) > 0)', 'lt', '1'],
     ['orbit-db-proxy-backend-down', '2m', 'critical', 'min by (proxy) (haproxy_backend_active_servers{job="db-proxy",proxy="postgres"})', 'lt', '1'],
     // nginx_up too: the exporter answers while the gateway does not.
     ['orbit-edge-target-down', '5m', 'warning', 'min by (job) ({__name__=~"up|nginx_up", job=~"nginx|nats|db-proxy"})', 'lt', '1'],

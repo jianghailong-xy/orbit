@@ -33,6 +33,7 @@ export const MARKS = {
   RETRYING: { word: 'Retrying', icon: 'retry', tone: 'grey', fact: 'a released failure with waitingOn WAKE (retry armed)' },
   DISCONNECTED: { word: 'Disconnected', icon: 'unplug', tone: 'grey', fact: 'a released failure whose error says the runner went offline' },
   ON_HOLD: { word: 'On hold', icon: 'pause', tone: 'grey', fact: 'waitingOn HOLD' },
+  ACCOUNT_PAUSED: { word: 'Account paused', icon: 'pause', tone: 'amber', fact: 'waitingOn HOLD, holdReason ACCOUNT_PAUSED: its account was paused by hand' },
   RUNNER_UNREACHABLE: { word: 'Runner unreachable', icon: 'unplug', tone: 'grey', fact: 'runnerUnreachable: the runner is not answering' },
   INTERRUPTED: { word: 'Interrupted', icon: 'minus', tone: 'grey', fact: 'held, phase IDLE, lastTurnOutcome INTERRUPTED' },
   BACKGROUND: { word: 'Background', icon: 'terminal', tone: 'grey', fact: 'activity BACKGROUND_JOB, or background processes left up' },
@@ -51,7 +52,7 @@ export function sessionMarks(p) {
     else if (String(p.error ?? '').toLowerCase().includes('offline')) out.push('DISCONNECTED');
     else out.push('FAILED');
   }
-  if (p.waitingOn === 'HOLD') out.push('ON_HOLD');
+  if (p.waitingOn === 'HOLD') out.push(p.holdReason === 'ACCOUNT_PAUSED' ? 'ACCOUNT_PAUSED' : 'ON_HOLD');
   if (!p.released && p.phase === 'IDLE' && p.lastTurnOutcome === 'INTERRUPTED') out.push('INTERRUPTED');
   if (!p.released && (p.activity === 'BACKGROUND_JOB' || (p.runningBgCount ?? 0) > 0)) out.push('BACKGROUND');
   if (!p.released && p.waitingOn === 'WAKE') out.push('WILL_RESUME');

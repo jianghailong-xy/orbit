@@ -99,9 +99,13 @@ export const LANDING_POLICY_CHANGE_COPY = {
   KEEP: 'Keep it',
   CHAT: 'Chat about this',
   DECLINE_PLACEHOLDER: 'Why? The coordinator reads this.',
-  CURRENT_POLICY: 'Current policy',
   PROPOSED_POLICY: 'Proposed policy',
-  PROPOSED_AUTHORITY: 'Into main',
+  VIEW_CHANGES: 'Changes',
+  VIEW_PROPOSED: 'Proposed',
+  VIEW_PREVIOUS: 'Previous',
+  TEXT_UNCHANGED: 'Policy text unchanged',
+  REASON_LEAD: 'Coordinator says',
+  PROPOSED_AUTHORITY: 'Proposed merge setting for main',
   PROPOSED_GUARDRAILS: 'Hard guardrails',
   NO_PREVIOUS_POLICY: 'No policy sealed yet.',
   FOOT: 'Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates.',
@@ -142,6 +146,7 @@ export const INLINE_LANDING_COPY = {
   LANDING_BLOCKED_AGENT: 'Landing blocked · Agent check failed',
   LANDING_BLOCKED_SHELL: 'Landing blocked · Shell check failed',
   LANDING_BLOCKED_CONFLICT: 'Landing blocked · Conflict',
+  LANDING_BLOCKED_SANDBOX: "Landing blocked · Sandbox couldn't run a check",
   AWAITING_APPROVAL: 'Awaiting your approval',
   GATE_PASSED: 'Gate Passed',
   HIGH_RISK_DIFF: 'High-risk diff',
@@ -167,6 +172,10 @@ export const INLINE_LANDING_COPY = {
   AGENT_BADGE: 'AGENT',
   GITHUB_BADGE: 'GITHUB',
   REUSED_BADGE: 'REUSED',
+  SANDBOX_BADGE: 'Sandbox',
+  SANDBOX_CPU: (cpu: number): string => `${cpu} CPU`,
+  SANDBOX_TITLE_DEFAULT: 'Runs in a fresh Orbit sandbox (default image).',
+  SANDBOX_TITLE: (detail: string): string => `Runs in a fresh Orbit sandbox: ${detail}`,
   VERIFIER_LIVE: 'Read-only verifier · live',
   STAGES: {
     PREPARE: 'Prepare',
@@ -179,6 +188,23 @@ export const INLINE_LANDING_COPY = {
 } as const;
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The Sandbox badge on a SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1): `detail` is the
+ * custom image's last path segment and a set CPU (null for the default image), `title` the full reference.
+ */
+export function shellStepSandboxBadge(step: ProjectLandingPlanStepDto): { detail: string | null; title: string } | null {
+  const sandbox = step.spec.kind === 'SHELL' ? step.spec.sandbox : undefined;
+  if (!sandbox) return null;
+  const cpu = sandbox.cpu != null ? INLINE_LANDING_COPY.SANDBOX_CPU(sandbox.cpu) : null;
+  const shortImage = sandbox.image ? sandbox.image.split('/').pop() ?? sandbox.image : null;
+  const detail = [shortImage, cpu].filter(Boolean).join(' · ') || null;
+  const full = [sandbox.image, cpu].filter(Boolean).join(' · ');
+  return {
+    detail,
+    title: full ? INLINE_LANDING_COPY.SANDBOX_TITLE(full) : INLINE_LANDING_COPY.SANDBOX_TITLE_DEFAULT,
+  };
+}
 
 const TERMINAL_CANDIDATE_STATES: ReadonlySet<string> = new Set(PROJECT_LANDING_CANDIDATE_TERMINAL_STATES);
 

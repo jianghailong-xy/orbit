@@ -3210,13 +3210,11 @@ button.toast--pill:focus-visible {
   position: relative;
   height: 100%;
   min-height: 0;
-  /* One gutter token drives every horizontal gap. It lives on the panes (.session-col /
-     .workspace-view), not here, so page edge → list → divider → conversation stay symmetric:
-     each pane is inset --pane-gutter on both sides and the divider (zero margin) centers
-     itself in the two panes' padding. The wrapper keeps no padding so the divider (a flex
-     child) still stretches the full panel height. A symmetric layout forces the centre seam
-     to 2×--pane-gutter — that's inherent, tune the single token to taste. */
+  /* One gutter token drives conversation/pane gaps (--pane-gutter); the session column uses a
+     tighter --session-col-gutter (12px + 8px row padding = 20px to icons/timestamps) so titles
+     and previews keep room in narrow lists. */
   --pane-gutter: 20px;
+  --session-col-gutter: 12px;
 }
 /* Session list + conversation share one Plan C panel; clip keeps rounded corners clean without
    turning the container into a scroll container (see overflow: clip on .app-main). */
@@ -3232,7 +3230,7 @@ button.toast--pill:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 24px var(--pane-gutter);
+  padding: 24px var(--session-col-gutter);
 }
 /* At phone width the project's sessions page comes up as a bottom sheet over the conversation
    (owner 2026-11-11, board 5): the shared bottom drawer, rounded on top, its title kept for the
@@ -33701,4 +33699,13 @@ td > .routing-report-tier + .model-routing-flag {
   width: var(--panel-gap, 8px);
   z-index: 2;
   cursor: col-resize;
+}
+
+/* A session held by its paused account (AccountPausedCard): the Keep Free note's look, its presses wrapping on the
+   right — a switch to each account that can take it, and Resume. */
+.chat-account-paused-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }

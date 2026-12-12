@@ -18,7 +18,7 @@ import OrbitKit
 // press on the row) offers Rename… and Delete Folder….
 
 /// A folder's row at the top of a workspace's session list (§3.3): the folder glyph, its name, and
-/// the one state it reports for the sessions inside it plus how many there are.
+/// the one state it reports for the sessions inside it. How many there are is read, not drawn.
 struct SessionFolderRowView: View {
     @Environment(\.folderRowHovered) private var folderRowHovered
     private let name: String
@@ -26,6 +26,8 @@ struct SessionFolderRowView: View {
     private let status: WorkspaceNavigationStatus
     private let isPinned: Bool
     private let preview: SessionFolderPreview?
+    /// How many sessions a full runner holds in it while nothing in it runs (0: no clock).
+    private let waiting: Int
 
     init(row: SessionFolderRow) {
         name = row.folder.name
@@ -33,6 +35,7 @@ struct SessionFolderRowView: View {
         status = row.status
         isPinned = row.folder.isPinned
         preview = row.preview
+        waiting = row.waiting
     }
 
     var body: some View {
@@ -63,6 +66,18 @@ struct SessionFolderRowView: View {
                         .frame(width: 6, height: 6)
                         .background(Circle().fill(ring).frame(width: 9, height: 9))
                         .offset(x: 7, y: 6)
+                } else if waiting > 0 {
+                    // A full runner holds a session here and nothing runs: web's `.session-folder-waiting`
+                    // clock, in the running dot's corner (board queue-on-folder-and-workspace).
+                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
+                    Image(systemName: "clock")
+                        .font(.orbitMicroLabel.weight(.semibold))
+                        .scaleEffect(0.8)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(width: 11, height: 11)
+                        .background(Circle().fill(ring))
+                        .offset(x: 8, y: 7)
+                        .help(QueuedCapacity.waitingMarkHint(waiting, machine: nil))
                 }
             }
             .frame(width: 16, height: 16)
@@ -109,6 +124,26 @@ struct SessionFolderRowView: View {
                         .offset(x: 5, y: -3)
                 }
             }
+            // A session runs here: the blue dot in the icon's corner, as on the web and the Mac (board
+            // docs/mocks/ios-folder-row-trailing, 10pt on the 30pt glyph). Else a full runner holds a
+            // session here and nothing runs: the grey clock in the same corner (board
+            // docs/mocks/queue-on-folder-and-workspace ③).
+            .overlay(alignment: .bottomTrailing) {
+                if status == .running {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 10, height: 10)
+                        .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
+                        .offset(x: 3, y: 3)
+                } else if waiting > 0 {
+                    Image(systemName: "clock")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .padding(1)
+                        .background(Color(uiColor: .systemBackground), in: Circle())
+                        .offset(x: 4, y: 3)
+                }
+            }
             .frame(width: 30, height: 26)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -120,25 +155,11 @@ struct SessionFolderRowView: View {
             }
             .layoutPriority(2)
             Spacer(minLength: 6)
-            // The same three marks, in the same order and the same words, as the drawer's Workspace
-            // row (`WorkspaceNavigationRow`): the folder stands in for the sessions it hides, so it
-            // has to say what they would have said.
-            switch status {
-            case .needsYou(let count):
+            // A folder shows that it is doing something, not how much is in it (owner 2026-11-30, as on
+            // the web and the Mac): the trailing slot holds only who waits on you; running is the dot
+            // on the icon, and the total is in what VoiceOver reads.
+            if case .needsYou(let count) = status {
                 NeedsYouCountCapsule(count: count)
-            case .running:
-                SpinnerGlyph(color: .secondary)
-                    .accessibilityLabel("Session running")
-            case .idle:
-                EmptyView()
-            }
-            // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the
-            // total's place, and the total moves into what VoiceOver reads.
-            if !waitsOnYou {
-                Text("\(sessionCount)")
-                    .font(.orbitMeta)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
             }
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold))
@@ -210,14 +231,18 @@ struct SessionFolderRowView: View {
     }
     #endif
 
+    private var waitingWords: String {
+        waiting > 0 ? ", \(QueuedCapacity.waitingMarkHint(waiting, machine: nil))" : ""
+    }
+
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows
     /// use for the same facts.
     private var folderStatusWords: String {
         let prefix = isPinned ? "Pinned, " : ""
         switch status {
-        case .needsYou(let count): return "\(prefix)\(count) waiting for you, \(sessionCount) sessions"
+        case .needsYou(let count): return "\(prefix)\(count) waiting for you, \(sessionCount) sessions\(waitingWords)"
         case .running:             return "\(prefix)Session running, \(sessionCount) sessions"
-        case .idle:                return "\(prefix)\(sessionCount) sessions"
+        case .idle:                return "\(prefix)\(sessionCount) sessions\(waitingWords)"
         }
     }
 }

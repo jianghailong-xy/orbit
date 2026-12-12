@@ -22,7 +22,8 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-raised`: a raised surface: a card, a popover, the wiki chat's panel.
         static let bgRaised = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x2B2B2E))
-        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`).
+        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`), a pane's quiet head and a
+        /// card that sits in it (Scheduled's right column).
         static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
@@ -104,6 +105,8 @@ enum OrbitTokens {
         static let panelGap: CGFloat = 8
         /// `.workspace-split` `--pane-gutter`.
         static let paneGutter: CGFloat = 20
+        /// `.workspace-split` `--session-col-gutter`: Session column side padding.
+        static let sessionColGutter: CGFloat = 12
         /// `.session-row` `padding`: A list row's vertical padding.
         static let listRowV: CGFloat = 6
         /// `.session-row` `padding` (value 2 of the shorthand): A list row's side padding.
@@ -213,12 +216,12 @@ extension OrbitTokens.Space {
     static let listInset: CGFloat = 8
     /// Trailing half of macOS `List(.plain)`'s 17pt `intercellSpacing.width` (8pt leading + 9pt trailing).
     static let listTrailingInset: CGFloat = 9
-    /// Leading padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
-    /// headers outside the table (`macListHeader`, `macColumnHeader`): `20 - 8 = 12pt`.
-    static let listRowPaneLeading: CGFloat = paneGutter - listInset
-    /// Trailing padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
-    /// headers outside the table: `20 - 9 = 11pt`.
-    static let listRowPaneTrailing: CGFloat = paneGutter - listTrailingInset
+    /// Leading padding inside a `List(.plain)` row so its outer edge lands flush with `sessionColGutter` (12pt)
+    /// headers outside the table (`macListHeader`, `macColumnHeader`): `12 - 8 = 4pt`.
+    static let listRowPaneLeading: CGFloat = sessionColGutter - listInset
+    /// Trailing padding inside a `List(.plain)` row so its outer edge lands flush with `sessionColGutter` (12pt)
+    /// headers outside the table: `12 - 9 = 3pt`.
+    static let listRowPaneTrailing: CGFloat = sessionColGutter - listTrailingInset
 }
 
 extension OrbitTokens.Radius {

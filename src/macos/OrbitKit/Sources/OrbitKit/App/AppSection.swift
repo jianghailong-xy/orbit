@@ -2,9 +2,9 @@ import Foundation
 
 /// Top-level navigation sections, mirroring the web AppShell nav. Pure data — titles and SF
 /// Symbol names are just strings — so it lives in OrbitKit and is unit-tested; every client's rail
-/// renders `workSections`. Admin is role-gated like the web's route guard.
+/// renders `workSections`.
 public enum AppSection: String, CaseIterable, Sendable, Identifiable {
-    case tasks, following, agents, skills, runners, settings, admin, projects, wiki
+    case tasks, following, agents, skills, runners, settings, projects, wiki
     /// Scheduled tasks (docs/scheduled-tasks-design.md §9.2): account-wide, in the drawer only — never a row of a
     /// workspace's session list. The phone's drawer adds it (`DrawerWorkLogic.rows(scheduled:)`).
     case scheduled
@@ -25,7 +25,6 @@ public enum AppSection: String, CaseIterable, Sendable, Identifiable {
         // keys on one page, as the web's /infrastructure has them since its Runners and Providers merged.
         case .runners:  return "Machines & models"
         case .settings: return "Settings"
-        case .admin:    return "Admin"
         case .wiki:     return "Wiki"
         case .scheduled: return ScheduleCopy.Nav.scheduled
         case .drive: return DriveLogic.title
@@ -42,7 +41,6 @@ public enum AppSection: String, CaseIterable, Sendable, Identifiable {
         case .skills:   return "wand.and.stars"
         case .runners:  return "desktopcomputer"
         case .settings: return "gearshape"
-        case .admin:    return "lock.shield"
         // The SF Symbols glyph for a book or a library — what the web draws as AntD's
         // `BookOutlined`, on the drawer row and on every `orbit-wiki:` card alike.
         case .wiki:     return "book.closed"

@@ -23,12 +23,17 @@ const { SessionChat, SessionChatNew } = await import('./WikiChatPanel');
 
 let session: Record<string, unknown>;
 let writes: Array<{ method: string; path: string; body: Record<string, unknown> }>;
+/** Set by a test that holds an upload open: the POST /api/attachments it is waiting on, answered by calling it. */
+let heldUpload: ((id: string) => void) | null;
 const reply = (status: number, body: unknown): Response =>
   ({ ok: status < 400, status, statusText: '', text: async () => JSON.stringify(body), json: async () => body }) as unknown as Response;
 
 async function serve(url: string, init?: RequestInit): Promise<Response> {
   const path = url.split('?')[0]!;
   const method = (init?.method ?? 'GET').toUpperCase();
+  if (method === 'POST' && path === '/api/attachments') {
+    return new Promise((resolve) => (heldUpload = (id) => resolve(reply(200, { id }))));
+  }
   if (method !== 'GET') {
     writes.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : {} });
     return reply(200, { turnId: 't1', seq: 1, kind: 'message', placement: 'accepted' });
@@ -53,6 +58,7 @@ const field = (): HTMLTextAreaElement | null => container.querySelector<HTMLText
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   writes = [];
+  heldUpload = null;
   // A run that ended: released, and its context can be resumed.
   session = {
     id: 'R1run', title: 'Engine version bump', runState: 'COMPLETED', status: 'COMPLETED', released: true,
@@ -155,4 +161,39 @@ it('before the conversation exists: the lead over the session page\'s own compos
   expect(body).not.toHaveProperty('workspaceId');
   expect(onCreated).toHaveBeenCalledWith('S-new', { text: 'Run it at 07:00', attachments: [] });
   expect(writes).toEqual([]);
+});
+
+it('a Send pressed while a picture is still uploading is held, then goes out with it once the upload lands', async () => {
+  // Live, so the composer takes attachments.
+  session = { ...session, runState: 'AWAITING_INPUT', status: 'AWAITING_INPUT', released: false };
+  URL.createObjectURL = vi.fn(() => 'blob:shot');
+  URL.revokeObjectURL = vi.fn();
+  await mount();
+  const shot = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' });
+  const paste = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, 'clipboardData', { value: { items: [{ kind: 'file', getAsFile: () => shot }] } });
+  await act(async () => {
+    field()!.dispatchEvent(paste);
+  });
+  await settle();
+  expect(heldUpload).not.toBeNull();
+  const send = () => byLabel('Send') as HTMLButtonElement;
+  // Still uploading: Send is offered rather than greyed out.
+  expect(send().disabled).toBe(false);
+  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setValue.call(field(), 'What is this error?');
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => send().click());
+  await settle();
+  // Held, not dropped: nothing went out, the words and the chip stay, and the button is busy.
+  expect(writes).toEqual([]);
+  expect(field()!.value).toBe('What is this error?');
+  expect(container.querySelectorAll('.composer-attach')).toHaveLength(1);
+  expect(send().disabled).toBe(true);
+  await act(async () => heldUpload!('att-shot'));
+  await settle();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.body).toMatchObject({ content: 'What is this error?', attachmentIds: ['att-shot'] });
 });

@@ -720,6 +720,12 @@ object ScheduleDisplay {
     internal fun asString(value: JsonElement?): String? =
         (value as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 
+    /** A new prompt or intent as its change line says it: one line of at most 120 characters; Open shows the whole text. */
+    internal fun promptChangeText(text: String): String {
+        val flat = text.trim().split(Regex("\\s+")).joinToString(" ")
+        return if (flat.length <= 120) flat else flat.take(119).trimEnd() + "…"
+    }
+
     internal fun fieldValueText(field: String, value: JsonElement?, names: Map<String, String>): String {
         if (value == null || value is JsonNull) return if (field == "endAt") C.History.noEnd else ""
         val text = asString(value)
@@ -782,7 +788,7 @@ object ScheduleDisplay {
         val label = C.History.fields[key] ?: key
         val a = fieldValueText(key, after[key], names)
         return when (key) {
-            "prompt", "intent" -> RecordParts(label, fill(C.History.changeText, mapOf("field" to label, "after" to a)))
+            "prompt", "intent" -> RecordParts(label, fill(C.History.changeText, mapOf("field" to label, "after" to promptChangeText(a))))
             "title" -> RecordParts(label, fill(C.History.changeText, mapOf("field" to label, "after" to "${fieldValueText(key, before[key], names)} → $a")))
             "accessLevel" -> RecordParts(label, fill(C.History.changeTo, mapOf("field" to label, "after" to a)))
             else -> RecordParts(label, fill(C.History.change, mapOf("field" to label, "before" to fieldValueText(key, before[key], names), "after" to a)))

@@ -8,6 +8,7 @@ import { FilesService } from '../files/files.service';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { MANAGED_RUNNER_SANDBOX_GATE, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { PrismaService } from '../prisma/prisma.service';
+import { renderRunnerHintsMetrics } from '../realtime/runner-hints-metrics';
 import { renderLinkHeartbeatMetrics } from '../runner-api/link-heartbeat-metrics';
 import { renderRunEventSeqConflictMetrics } from '../runner-api/run-event-seq-conflicts';
 import { renderCodexResetMetrics } from '../runners/codex-reset-metrics';
@@ -72,6 +73,7 @@ export class MetricsController {
  */
 export async function renderMetrics(prisma?: PrismaService, capacity?: CapacitySources): Promise<string> {
   return renderDbConflictMetrics() + renderCodexResetMetrics() + renderLinkHeartbeatMetrics() + renderRunEventSeqConflictMetrics()
+    + renderRunnerHintsMetrics()
     + renderHttpRequestMetrics()
     + renderDriveDirectMetrics()
     + (await renderWatchMetrics(prisma))

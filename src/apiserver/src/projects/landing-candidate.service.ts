@@ -1155,6 +1155,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           stepStatus: step.status,
           alreadySettled: true,
           stalled: false,
+          sandboxFailed: false,
           summary: null as string | null,
         };
       }
@@ -1162,6 +1163,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       const now = new Date();
       const stalled = input.errorCode === 'STEP_OUTPUT_STALLED';
       const mutated = input.errorCode === 'CHECK_MUTATED_TREE';
+      // §6.4.1: the step's sandbox could not be provisioned or seeded, so its command never ran.
+      const sandboxFailed = input.errorCode === 'SANDBOX_PROVISION_FAILED' || input.errorCode === 'SANDBOX_SEED_FAILED';
       const nextStatus =
         input.jobState === 'READY' || input.jobState === 'LANDED'
           ? 'PASSED'
@@ -1172,7 +1175,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         ? `CHECK_MUTATED_TREE: ${input.summary ?? 'shell step modified tracked files'}`
         : stalled
           ? `STEP_OUTPUT_STALLED: ${input.summary ?? 'shell step produced no output past idle ceiling'}`
-          : (input.summary ?? (nextStatus === 'PASSED' ? 'Shell step passed.' : `Shell step ended ${input.jobState}.`));
+          : sandboxFailed
+            ? `${input.errorCode}: ${input.summary ?? 'the step\'s sandbox could not run it'}`
+            : (input.summary ?? (nextStatus === 'PASSED' ? 'Shell step passed.' : `Shell step ended ${input.jobState}.`));
 
       await tx.projectLandingPlanStep.update({
         where: { id: step.id },
@@ -1203,17 +1208,24 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         stepStatus: nextStatus,
         alreadySettled: false,
         stalled,
+        sandboxFailed,
         summary,
       };
     }, loggedRetry(this.logger, 'landingCandidate.onShellStepCompleted'));
 
     if (!committed) return { stepId: null, candidateId: null, stepStatus: null };
+    // §6.4.1: a sandboxed step's sandbox goes with its result, deleted rather than stopped (a no-op for a host step).
+    await this.verifiers.deleteShellStepSandboxes(input.ownerId, committed.stepId);
     if (!committed.alreadySettled && committed.stepStatus !== 'CANCELLED') {
       await this.policyGate.advanceAfterStepFinished(
         input.ownerId,
         committed.candidateId,
         committed.stageIndex,
-        { stalled: committed.stalled, stallSummary: committed.summary ?? undefined },
+        {
+          stalled: committed.stalled,
+          sandboxFailed: committed.sandboxFailed,
+          stallSummary: committed.summary ?? undefined,
+        },
       );
     }
     return {
@@ -1968,6 +1980,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         entry.verifierSessionIds,
       );
       stoppedSandboxIds.push(...stopped);
+      // A sandboxed SHELL step's sandbox is deleted, not kept (§6.4.1); the stop above already ended its command.
+      await this.verifiers.deleteShellStepSandboxes(input.ownerId, entry.stepId);
     }
 
     // Post-commit teardown 3 & 4: clean holding ref and settle ProjectLanding (`subject = 'CANDIDATE'`).

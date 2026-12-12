@@ -88,6 +88,29 @@ public enum QueuedCapacity {
         return nil
     }
 
+    /// Whether a full runner holds this session — `runner_at_capacity` only. The waiting clock on a
+    /// workspace or folder and the header chip count these (board queue-on-folder-and-workspace D1: a
+    /// full run or batch belongs to its project). Web `heldByFullRunner`.
+    public static func heldByFullRunner(_ s: Session) -> Bool {
+        holds(s) && s.queuedReason == "runner_at_capacity"
+    }
+
+    /// The waiting clock's tooltip: `2 sessions waiting for a free slot · orbit-ws01 is full`. Web `waitingMarkHint`.
+    public static func waitingMarkHint(_ count: Int, machine: String?) -> String {
+        let sessions = "\(count) \(count == 1 ? "session" : "sessions") waiting for a free slot"
+        let who = machine?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return who.isEmpty ? sessions : "\(sessions) · \(who) is full"
+    }
+
+    /// The list header's chip: `2 waiting`. Web `waitingChipText`.
+    public static func waitingChipText(_ count: Int) -> String { "\(count) waiting" }
+
+    /// The chip popover's last line, in place of when a message was sent. Web `WaitingChip`.
+    public static func waitingChipNote(_ count: Int) -> String {
+        (count == 1 ? "1 session here is waiting." : "\(count) sessions here are waiting.")
+            + " Each starts as soon as a slot frees up."
+    }
+
     /// Whether a full runner, run or batch holds this session: queued, and the server named that gate.
     public static func holds(_ s: Session) -> Bool {
         s.effectiveRunState == .queued && s.queuedReason.map(reasons.contains) == true
