@@ -1766,6 +1766,14 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
       body: { workspaceId: mine.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN, attachmentIds: [of.attachmentId] },
     }),
   },
+  // A chat's machine named as another account's runner: the session create finds no such machine for this workspace,
+  // as for a new session (POST /sessions body assignedRunnerId).
+  'POST /wiki/spaces/:id/chats body assignedRunnerId': {
+    request: (of, mine) => ({
+      params: { id: mine.wikiSpaceId },
+      body: { workspaceId: mine.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN, assignedRunnerId: of.runnerId },
+    }),
+  },
   // Where a space's chats run, set to another account's workspace: not one this space's chats may run in.
   'PATCH /wiki/spaces/:id body chat.workspaceId': {
     request: (of, mine) => ({ params: { id: mine.wikiSpaceId }, body: { chat: { workspaceId: of.workspaceId } } }),

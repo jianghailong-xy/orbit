@@ -426,10 +426,9 @@ export const wikiComparedWith = (count: number): string => `compared with ${coun
 export const WIKI_SIMILAR_ENTRIES = 'Similar entries';
 export const WIKI_AFTER_RETIRE =
   'Agents stop getting this entry. It stays in History, struck through, and points to the entry that replaced it.';
-/** Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does, and that it is final
- *  (contract `reviewModes.effect.rule`: no revert or Reject brings a retired lineage back). */
+/** Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does. */
 export const WIKI_RETIRE_NOTE =
-  'Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record. This cannot be undone.';
+  'Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record.';
 export const WIKI_RETIRE_REASON_PLACEHOLDER = 'Why it no longer holds';
 export const WIKI_WEB_DERIVED = 'Web-derived';
 /**

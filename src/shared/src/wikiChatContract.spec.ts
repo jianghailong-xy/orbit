@@ -227,11 +227,12 @@ describe('wiki chat contract', () => {
     expect(surface.chat.draft.returns).toContain('{ status: draft, draftId, kind, rewrites, state, held }');
     expect(CONTRACT.chat.drafts.auto).toContain('rules.chatAutoSectionsPerDay');
     for (const held of WIKI_CHAT_REWRITE_HELD) expect(CONTRACT.chat.drafts.auto).toMatch(new RegExp(`\\b${held}\\b`, 'u'));
-    // In a chat every op drafts, the two that apply at once elsewhere included; a note's corrects drafts its challenge.
+    // In a chat every non-challenge op drafts; op='challenge' is refused WIKI_SCHEMA advising retire/amend/supersede directly.
     for (const op of WIKI_OPS) expect(surface.chat.propose).toContain(op);
+    expect(surface.chat.propose).toMatch(/op='challenge' is refused WIKI_SCHEMA/u);
     expect(surface.chat.propose).toMatch(/In every space and every review mode alike/u);
     expect(surface.chat.propose).toMatch(/A principle op is not refused WIKI_KIND_OWNER_ONLY in a chat/u);
-    expect(surface.chat.note).toMatch(/corrects drafts its challenge/u);
+    expect(surface.chat.note).toMatch(/corrects is refused WIKI_SCHEMA/u);
     expect(surface.chat.note).toMatch(/A note without corrects is unchanged/u);
     expect(surface.chat.unchanged).toMatch(/Outside a chat nothing here applies/u);
     const excluded = CONTRACT.refusals.find((r: { code: string }) => r.code === 'WIKI_SESSION_EXCLUDED');

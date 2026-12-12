@@ -78,7 +78,28 @@ run() { # run <job> <command...>
   local log=$logs/$job.log start end
   echo "==> $job: $*"
   start=$(date +%s)
+  # The job's output goes to its log, so a long job is silent on stdout; a heartbeat line every
+  # LOCAL_CI_HEARTBEAT_SECS (default 60, 0 = off) shows a watcher of stdout that it is alive.
+  local hb=${LOCAL_CI_HEARTBEAT_SECS:-60} hb_pid=""
+  if [ "$hb" -gt 0 ] 2>/dev/null; then
+    (
+      nap=""
+      trap '[ -n "$nap" ] && kill "$nap" 2>/dev/null; exit 0' TERM INT
+      while :; do
+        sleep "$hb" & nap=$!
+        wait "$nap" 2>/dev/null
+        echo "    ... $job running ($(( $(date +%s) - start ))s)"
+      done
+    ) &
+    hb_pid=$!
+    trap '[ -n "$hb_pid" ] && kill "$hb_pid" 2>/dev/null; exit 130' INT TERM
+    trap '[ -n "$hb_pid" ] && kill "$hb_pid" 2>/dev/null' EXIT
+  fi
   if "$@" >"$log" 2>&1; then status[$job]=ok; else status[$job]=FAILED; failed=1; fi
+  if [ -n "$hb_pid" ]; then
+    kill "$hb_pid" 2>/dev/null; wait "$hb_pid" 2>/dev/null || true
+    trap - INT TERM EXIT
+  fi
   end=$(date +%s); duration[$job]=$((end - start))
   case ${status[$job]} in
     ok) echo "    ok ($((end - start))s)" ;;

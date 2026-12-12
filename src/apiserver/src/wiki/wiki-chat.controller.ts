@@ -56,6 +56,11 @@ export class WikiChatController {
     if (typeof attachmentIds === 'string' && attachmentIds.trim() === '') {
       throw new BadRequestException('attachmentIds is a list of the ids of files the owner uploaded, and a blank one names none');
     }
+    // A blank machine choice is no choice: refused here, as a blank workspaceId is, rather than handed on as "".
+    const assignedRunnerId = (body as { assignedRunnerId?: unknown } | null)?.assignedRunnerId;
+    if (typeof assignedRunnerId === 'string' && assignedRunnerId.trim() === '') {
+      throw new BadRequestException('assignedRunnerId names a machine attached to the workspace, or is left out');
+    }
     return this.chats.create(user.userId, id, body, actingSession(request.headers), user.credential);
   }
 

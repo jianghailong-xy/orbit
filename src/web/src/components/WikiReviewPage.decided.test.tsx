@@ -302,6 +302,21 @@ describe('a decide the server recorded without applying it', () => {
 });
 
 describe('a decide the server recorded as asked', () => {
+  it.each(['amend', 'retire'])('shows the evidence and submits a current researched %s in one press', async verdict => {
+    const challenge = CHALLENGE();
+    const summary = 'Only changed services are recreated.';
+    const rationale = 'scripts/upgrade.sh compares each service digest.';
+    challenge.payload.research = { verdict, rationale, summary, revision: ENTRY.currentRevision, ref: 'a'.repeat(40) };
+    const card = await mount([changeset([challenge])], ENTRY.title);
+    expect(card.textContent).toContain(rationale);
+    expect(card.textContent).toContain('aaaaaaaaaaaa');
+    const label = verdict === 'amend' ? `Apply researched summary · ${summary}` : 'Retire as researched';
+    await vi.waitFor(() => expect(button(label, card)).toBeTruthy());
+    expect(decides).toEqual([]);
+    await press(label, card);
+    expect(decides).toEqual([[{ opId: challenge.id, action: verdict, ...(verdict === 'amend' ? { edited: { summary } } : { note: rationale }) }]]);
+  });
+
   it('Accept recorded `accepted` still says Accepted, about the entry, and nothing else', async () => {
     recorded = 'accepted';
     const add = ADD();

@@ -372,6 +372,9 @@ test('the wiki chat is an ordinary session of the workspace the space chose, sta
     const blank = await create({ workspaceId: '   ' });
     assert.equal(blank.status, 400, `a blank workspaceId is refused, never read as an id: ${blank.text}`);
     assert.equal(toUuid(await remembered() as string), wsOther, 'and nothing is remembered');
+    const blankMachine = await create({ workspaceId: pub(wsOther), assignedRunnerId: '   ' });
+    assert.equal(blankMachine.status, 400, `a blank assignedRunnerId is refused, never read as an id: ${blankMachine.text}`);
+    assert.match(blankMachine.text, /assignedRunnerId names a machine/u);
 
     // The settings PATCH sets it — to a machine that is offline, which is no reason to move anywhere else.
     const set = await api('PATCH', `/api/wiki/spaces/${pub(spaceId)}`, ownerToken, { chat: { workspaceId: pub(wsOffline) } });

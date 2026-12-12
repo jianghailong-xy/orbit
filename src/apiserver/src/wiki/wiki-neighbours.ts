@@ -1,5 +1,13 @@
 import { Prisma } from '@prisma/client';
-import type { WikiEntryKind, WikiEntryStatus, WikiOp, WikiRejectReason, WikiSimilar, WikiTrust } from '@orbit/shared';
+import {
+  WIKI_RETIRED_COUNTER_EXAMPLE_DAYS,
+  type WikiEntryKind,
+  type WikiEntryStatus,
+  type WikiOp,
+  type WikiRejectReason,
+  type WikiSimilar,
+  type WikiTrust,
+} from '@orbit/shared';
 
 /**
  * The near neighbours of a changeset's drafts, read BEFORE its transaction opens (§4.1 step 8).
@@ -43,6 +51,7 @@ export interface NeighbourRow {
   trust: string;
   score: number;
   rejectedReason: string | null;
+  retiredReason?: string | null;
 }
 
 /** One add's or supersede's draft, by its position in the changeset. */
@@ -94,7 +103,7 @@ export async function verificationRejections(
   return because;
 }
 
-/** Rows as `similar[]` shows them: a rejected neighbour with the reason, and the verifier's words when a verification rejected it. */
+/** Rows as `similar[]` shows them: a rejected or recently retired neighbour with its reason. */
 export function similarOf(rows: readonly NeighbourRow[], because: ReadonlyMap<string, string>): WikiSimilar[] {
   return rows.map((row) => ({
     id: row.id,
@@ -105,6 +114,7 @@ export function similarOf(rows: readonly NeighbourRow[], because: ReadonlyMap<st
     score: Number(row.score),
     ...(row.rejectedReason ? { rejectedReason: row.rejectedReason as WikiRejectReason } : {}),
     ...(because.has(row.id) ? { rejectedBecause: because.get(row.id) } : {}),
+    ...(row.status === 'retired' && row.retiredReason ? { retiredReason: row.retiredReason } : {}),
   }));
 }
 
@@ -115,6 +125,7 @@ interface Seen {
   trust: string;
   rejectedReason: string | null;
   rejectedBecause: string | null;
+  retiredReason: string | null;
 }
 
 interface Answer {
@@ -140,6 +151,7 @@ export class ChangesetNeighbours {
   static async read(db: Reader, ownerId: string, spaceId: string, drafts: readonly NeighbourDraft[]): Promise<ChangesetNeighbours> {
     // An empty text has no neighbours and asks nothing, as in `nearNeighbours`.
     const asked = drafts.filter((draft) => draft.text !== '');
+    const retiredSince = new Date(Date.now() - WIKI_RETIRED_COUNTER_EXAMPLE_DAYS * 86_400_000);
     const rows = asked.length === 0
       ? []
       : await db.$queryRaw<Array<NeighbourRow & { seq: number; currentRevision: number }>>(Prisma.sql`
@@ -155,7 +167,17 @@ export class ChangesetNeighbours {
                     FROM "wiki_changeset_op" o
                    WHERE o."result_entry_id" = n."id" AND o."decision" = 'rejected'
                    ORDER BY o."decided_at" DESC NULLS LAST
-                   LIMIT 1) AS "rejectedReason"
+                   LIMIT 1) AS "rejectedReason",
+                 CASE WHEN n."status" = 'retired' THEN
+                   (SELECT NULLIF(btrim(o."payload"->>'reason'), '')
+                      FROM "wiki_changeset_op" o
+                     WHERE o."entry_id" = n."id"
+                       AND o."owner_id" = ${ownerId}::uuid
+                       AND o."op" = 'retire'
+                       AND o."decision" IN ('accepted', 'edited', 'auto_applied')
+                     ORDER BY o."decided_at" DESC NULLS LAST, o."id" DESC
+                     LIMIT 1)
+                 END AS "retiredReason"
             FROM unnest(${asked.map((draft) => draft.seq)}::int[], ${asked.map((draft) => draft.text)}::text[],
                         ${asked.map((draft) => draft.exclude)}::uuid[]) AS d("seq", "text", "exclude")
             CROSS JOIN LATERAL (
@@ -166,6 +188,7 @@ export class ChangesetNeighbours {
                WHERE e."owner_id" = ${ownerId}::uuid
                  AND e."space_id" = ${spaceId}::uuid
                  AND (d."exclude" IS NULL OR e."id" <> d."exclude")
+                 AND (e."status" <> 'retired' OR e."retired_at" >= ${retiredSince})
                  AND wiki_entry_search_text(e."title", e."summary", e."aliases", e."fields") % d."text"
                ORDER BY "score" DESC, e."recorded_at" DESC
                LIMIT 5
@@ -190,6 +213,7 @@ export class ChangesetNeighbours {
         trust: row.trust,
         rejectedReason: row.rejectedReason,
         rejectedBecause: because.get(row.id) ?? null,
+        retiredReason: row.retiredReason ?? null,
       });
     }
     // The drafts of one changeset meet each other only once written, which happens inside the
@@ -229,16 +253,36 @@ export class ChangesetNeighbours {
   async recheck(tx: Reader, ownerId: string): Promise<NeighbourLookups> {
     const ids = [...this.seen.keys()];
     if (ids.length === 0) return new NeighbourLookups(this, new Set());
-    const now = await tx.$queryRaw<Array<{ id: string; currentRevision: number; status: string; trust: string; rejectedReason: string | null }>>(Prisma.sql`
+    const retiredSince = new Date(Date.now() - WIKI_RETIRED_COUNTER_EXAMPLE_DAYS * 86_400_000);
+    const now = await tx.$queryRaw<Array<{
+      id: string;
+      currentRevision: number;
+      status: string;
+      trust: string;
+      retiredAt: Date | null;
+      rejectedReason: string | null;
+      retiredReason: string | null;
+    }>>(Prisma.sql`
       SELECT e."id" AS "id",
              e."current_revision" AS "currentRevision",
              e."status" AS "status",
              e."trust" AS "trust",
+             e."retired_at" AS "retiredAt",
              (SELECT o."decision_reason"
                 FROM "wiki_changeset_op" o
                WHERE o."result_entry_id" = e."id" AND o."decision" = 'rejected'
                ORDER BY o."decided_at" DESC NULLS LAST
-               LIMIT 1) AS "rejectedReason"
+               LIMIT 1) AS "rejectedReason",
+             CASE WHEN e."status" = 'retired' THEN
+               (SELECT NULLIF(btrim(o."payload"->>'reason'), '')
+                  FROM "wiki_changeset_op" o
+                 WHERE o."entry_id" = e."id"
+                   AND o."owner_id" = ${ownerId}::uuid
+                   AND o."op" = 'retire'
+                   AND o."decision" IN ('accepted', 'edited', 'auto_applied')
+                 ORDER BY o."decided_at" DESC NULLS LAST, o."id" DESC
+                 LIMIT 1)
+             END AS "retiredReason"
         FROM "wiki_entry" e
        WHERE e."owner_id" = ${ownerId}::uuid AND e."id" = ANY(${ids}::uuid[])
     `);
@@ -247,13 +291,16 @@ export class ChangesetNeighbours {
     const moved = new Set(ids);
     for (const row of now) {
       const before = this.seen.get(row.id);
+      const retiredVisible = row.status !== 'retired' || (row.retiredAt !== null && row.retiredAt >= retiredSince);
       if (
         before
+        && retiredVisible
         && before.currentRevision === row.currentRevision
         && before.status === row.status
         && before.trust === row.trust
         && before.rejectedReason === row.rejectedReason
         && before.rejectedBecause === (because.get(row.id) ?? null)
+        && before.retiredReason === (row.retiredReason ?? null)
       ) {
         moved.delete(row.id);
       }
