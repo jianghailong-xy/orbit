@@ -830,6 +830,7 @@ struct SectionSidebar: View {
                     running: model.runningWorkspaceIDs.contains(agent.id),
                     diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
+                    capacityHeld: model.capacityHeldByWorkspace[agent.id] ?? 0,
                     shortcut: shortcutIndex[agent.id],
                     runnerOnHover: !sharedNames.contains(agent.name)
                 )

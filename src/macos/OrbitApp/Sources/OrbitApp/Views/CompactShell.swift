@@ -1431,7 +1431,8 @@ struct NavigationDrawer: View {
                     offline: offline,
                     running: live && model.runningWorkspaceIDs.contains(agent.id),
                     diskHeld: live && model.diskHeldWorkspaceIDs.contains(agent.id),
-                    waiting: model.agentNeedsYou[agent.id] ?? 0
+                    waiting: model.agentNeedsYou[agent.id] ?? 0,
+                    capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0
                 )
             }
         }
