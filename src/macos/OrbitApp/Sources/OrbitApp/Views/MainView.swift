@@ -1577,6 +1577,13 @@ struct MacPagePanel: View {
                 .frame(maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
                 .background { panelSurface(radius: panelRadius) }
+                // The edge over the content, as the web's border is the panel's own: the column's grey head and its
+                // composer would otherwise paint over it.
+                .overlay {
+                    RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: sidebarVisible ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
             } else if let address = dockedProjectAddress {
                 // Web `.app-shell .session-project-column`: a second white rounded panel separated by
                 // the 8pt canvas gap while framed, or a 1pt draggable hairline while full-bleed.
