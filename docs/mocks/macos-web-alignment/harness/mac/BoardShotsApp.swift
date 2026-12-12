@@ -262,7 +262,7 @@ enum Board {
             return await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
         }
         switch page {
-        case "shell":
+        case "shell", "waiting":   // waiting: ../pages.mjs EXTRA_PAGES, seeded with SEED_RUNNER_FULL=1
             model.selectedSection = .agents
             model.selectedAgentID = seed.id("workspaces.web") ?? model.agents?.items.first?.id
         case "session":
