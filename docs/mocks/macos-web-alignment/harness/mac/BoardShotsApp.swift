@@ -27,6 +27,11 @@ struct BoardShotsApp: App {
 
     init() {
         WindowUnclamp.install()
+        // The app's own scroll bars (OrbitApp.swift, main 8296d0849b): the overlay style, as on a Mac with a trackpad.
+        // A CI Mac has no trackpad, so without this every list that scrolls kept a 15pt legacy track at its right and
+        // laid its rows out 15pt narrower than the app does.
+        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
+        MacOverlayScrollbars.install()
         Board.wipeLocalState()
         _model = State(initialValue: AppModel())
     }
