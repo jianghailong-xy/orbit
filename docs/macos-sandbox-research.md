@@ -17,9 +17,12 @@ Windows: `docs/windows-sandbox-design.md` on `project/orbit-cloud-windows-sandbo
   [docker-channel](../deploy/managed-runner/docker-channel/README.md), owns the VMs.
 - **Owner-only, at most 2 running per Mac.** Apple's licence allows two macOS guests per Mac, for
   development and testing, and not as a service bureau. `Virtualization.framework` enforces the two.
-- **10.66.0.5 can run the lab, not production, as it stands.** Its external disk is a spinning disk:
-  a guest took 19 minutes to boot from it. The internal SSD has 7.4 GiB free. It needs a USB4/Thunderbolt
-  NVMe SSD (or ~60 GiB freed internally) before any VM work is worth measuring.
+- **10.66.0.5 is usable for development now, not for production.** With the VM on its internal SSD a guest
+  boots to a working `exec` in 24.5 s and `exec` answers in 0.1 s. Its external disk is a spinning disk
+  (19 minutes to boot); VMs never go there.
+- **Save/restore needs an unlocked console session.** Virtualization.framework encrypts the state file with
+  a key it makes in the user's keychain, which fails while the screen is locked. A production Mac host logs
+  in by itself and never locks its screen.
 
 ## 2. Constraints that decide the design
 
@@ -31,7 +34,7 @@ Windows: `docs/windows-sandbox-design.md` on `project/orbit-cloud-windows-sandbo
 | `Virtualization.framework` refuses a third macOS VM | [wiki: Apple limits macOS VMs to 2](orbit-wiki:35BEhK6zN57bWRHaL4INk) | The channel counts slots itself and S29 queues the rest. |
 | Guest macOS ≤ host macOS | Virtualization.framework | Host 27.2.1 runs 26.x and 27.x guests. A host upgrade comes before a guest upgrade. |
 | No nested virtualization in a macOS guest | Virtualization.framework | No Android emulator or Docker inside a macOS sandbox. Use `kind=android` / `linux` beside it. |
-| Save/restore of a running VM (`saveMachineStateTo` / `restoreMachineStateFrom`) since macOS 14, arm64 only | [Apple docs](https://developer.apple.com/documentation/virtualization/vzvirtualmachine/restoremachinestatefrom(url:completionhandler:)) | The Windows "restore a `clean` checkpoint" lifetime (D1) can carry over: boot once at image build, restore per create. Not yet working on 10.66.0.5 (§5). |
+| Save/restore of a running VM (`saveMachineStateTo` / `restoreMachineStateFrom`) since macOS 14, arm64 only. The state file is encrypted with a key made in the user's keychain, so saving fails while the console session is locked (§5) | [Apple docs](https://developer.apple.com/documentation/virtualization/vzvirtualmachine/restoremachinestatefrom(url:completionhandler:)) | The Windows "restore a `clean` checkpoint" lifetime (D1) can carry over: boot once at image build, restore per create. Not yet working on 10.66.0.5 (§5). |
 | A VM process needs the `com.apple.security.virtualization` entitlement | Virtualization.framework | Free entitlement, no Apple approval; a Developer ID-signed helper is enough. Root is not needed to run a VM. |
 
 ## 3. Options
@@ -95,22 +98,40 @@ Tart 2.43.0 from the notarized release (checksum matched), everything under `/Vo
 | `exec true` round trip | 10.8 s right after boot, 5.1 s a minute later, 3.1 s on a settled guest (guest I/O bound; this is the disk, not vsock) |
 | Stop | 0.7 s |
 | `git clone --depth 1` of swift-argument-parser in the guest | not finished after 13 min at ~100 IOPS; stopped |
-| Suspend (save state) | **Failed twice**, with and without `--suspendable` (which drops the audio, entropy and input devices save cannot carry): "The virtual machine failed to save with error “permission denied”", no state file written. The next `run` was therefore a cold boot (519 s) and the marker file was gone. **Not explained yet.** Candidates: the state file is on an external volume and Virtualization's sandboxed XPC service writes it, from a process started over SSH with no Removable Volumes (TCC) grant; or a macOS 27.2 host change. Not tested: the internal SSD has no room for a VM. Save/restore is what the `clean`-checkpoint lifetime (M5) rests on, so it is the lab's first check. |
+| Suspend (save state), spinning disk | **Failed twice**, with and without `--suspendable` (which drops the audio, entropy and input devices save cannot carry): "The virtual machine failed to save with error “permission denied”", no state file written. The next `run` was therefore a cold boot (519 s) and the marker file was gone. **Not explained yet.** Candidates: the state file is on an external volume and Virtualization's sandboxed XPC service writes it, from a process started over SSH with no Removable Volumes (TCC) grant; or a macOS 27.2 host change. Not tested: the internal SSD has no room for a VM. Save/restore is what the `clean`-checkpoint lifetime (M5) rests on, so it is the lab's first check. |
 | Guest | macOS 26.6.2, user `admin` with passwordless `sudo`, 46 GiB disk with 17 GiB free, git, CLT swift, Homebrew, Node 24, Python 3 |
 | Guest network on the default NAT | Public HTTPS 200. **Reached the host (192.168.64.1), the LAN router (192.168.1.1) and the k3s node .3 (192.168.1.11).** Did not reach WireGuard 10.66.0.x. |
 
+**The same VM on the internal SSD.** After freeing 51 GB (Ollama models, simulator devices, user caches; owner's
+request), the VM bundle was copied to `~/orbit-macvm` and its zero blocks released (28 GB on disk):
+
+| Step | Spinning disk | Internal SSD |
+| --- | --- | --- |
+| Random 4 KiB reads of the VM disk | 60 IOPS, 16.6 ms | **13,920 IOPS, 0.1 ms** |
+| Cold boot to `tart exec` answering | 7.5–19 min | **24.5 s** (35 s when started through `open`) |
+| `exec true` round trip | 3.1–10.8 s | 0.75 s, 0.25 s, then **0.10 s** |
+| `git clone --depth 1` of swift-argument-parser | > 13 min | **5.4 s** |
+| `swift build -c release` of it, 4 vCPU | — | **141 s** |
+| Host while building | swap 9.5–10.7 GiB used | swap 2.8 GiB used, VM resident 1.9 GiB |
+| Stop | 0.7 s | 0.1 s |
+
+**Why suspend fails.** It failed on the SSD too, and again with Tart started in the console session through `open`.
+The unified log (`/usr/bin/log`: zsh's `log` is a builtin) names the cause at the moment of the save:
+`com.apple.Virtualization.VirtualMachine: SecKeyCreateRandomKey_ios failed: -25308 errSecInteractionNotAllowed
+("Failed to generate keypair")`. The console session was locked (`CGSSessionScreenIsLocked=Yes`), so the keychain
+could not make the key that encrypts the state file, and Tart reported it as "permission denied". Not yet
+retested with the screen unlocked.
+
 **What this proves.** The VM path works on this Mac without root: clone, headless boot from an SSH session,
-agent exec with stdin and exit codes, stop. **What it does not prove** is speed, since every timing above is the
-spinning disk's, or save/restore, which failed here.
-The NVMe figures (cold boot, restore, builds) are not measured yet; the lab measures them on this Mac
-before any target is set.
+agent exec with stdin and exit codes, a real build, stop, at usable speed on the internal SSD. **Not yet proven:**
+save/restore (needs an unlocked session), and the network filter.
 
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| M1 | Host for the lab | 10.66.0.5 with a **USB4/Thunderbolt NVMe SSD** (≥ 500 GB) for VM bundles. The spinning disk stays for image archives only. |
-| M2 | Host for production | A **dedicated** Mac (M4, ≥ 32 GB, ≥ 512 GB, FileVault off or `authrestart`, no desktop apps, no personal files): the guest is untrusted code beside the host, and 16 GiB already swaps under the desktop load. |
+| M1 | Host for the lab | 10.66.0.5, VMs on the internal SSD (one VM; 21 GiB left free). A USB4/Thunderbolt NVMe SSD for a second VM or an Xcode image. The spinning disk holds image archives only. |
+| M2 | Host for production | A **dedicated** Mac (M4, ≥ 32 GB, ≥ 512 GB, FileVault off or `authrestart`, automatic login, **screen never locked** (save/restore needs it), no desktop apps, no personal files): the guest is untrusted code beside the host, and 16 GiB already swaps under the desktop load. |
 | M3 | VM manager | Own Swift helper (§3 A) for production; Tart for the lab now. |
 | M4 | Accounts | Owner-only, recorded as for Windows O1, until Apple's terms for serving others are settled. |
 | M5 | Lifetime | Ephemeral with a `clean` checkpoint, as Windows D1. |
@@ -118,11 +139,9 @@ before any target is set.
 
 ## 7. Next steps once M1–M3 are decided
 
-1. NVMe on 10.66.0.5; first make save/restore work (§5: on the internal SSD, on the NVMe, from a launchd agent in
-   the GUI session rather than SSH). Then repeat §5 there: cold boot, `exec` round trip, a Swift and a Go build,
-   a restore from a `clean` state file, 1 GiB copy over vsock, two VMs at once with host memory, and a third VM refused.
+1. On 10.66.0.5's SSD: save/restore with the screen unlocked, then a restore from a `clean` state file and its time, 1 GiB copy over vsock, two VMs at once with host memory, and a third VM refused.
 2. Network: Tart `--net-fd` with a userspace stack, proving the §4 readiness matrix with 0 private targets reached.
 3. Then a design document in the shape of the Windows one, and a project for it.
 
-Lab leftovers on 10.66.0.5, all under `/Volumes/long/orbit-macvm` (Tart release, the 33 GB image, VM `orbit-spike-1`,
-scripts): removable with `rm -rf /Volumes/long/orbit-macvm`.
+Lab files on 10.66.0.5: `~/orbit-macvm` (Tart, VM `orbit-spike-1`, 28 GB, scripts) and `/Volumes/long/orbit-macvm`
+(the 33 GB OCI image, the spinning-disk copy of the VM). Removable with `rm -rf` of both.
