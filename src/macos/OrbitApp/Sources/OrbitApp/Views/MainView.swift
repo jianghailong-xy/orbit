@@ -1651,8 +1651,13 @@ struct MacPagePanel: View {
         let availableWidth: Double
     }
 
+    private var projectColRange: ClosedRange<CGFloat> {
+        let range = SessionProjectSheet.columnDragRange(detailWidth: model.macProjectColumnLastDetailWidth)
+        return CGFloat(range.lowerBound)...CGFloat(range.upperBound)
+    }
+
     private var projectColWidthBinding: Binding<CGFloat> {
-        Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
+        Binding(get: { min(max(CGFloat(projectColWidth), projectColRange.lowerBound), projectColRange.upperBound) },
                 set: { next in
                     projectColWidth = Double(next)
                     if let detailWidth = model.macProjectColumnLastDetailWidth, detailWidth > 0 {
@@ -1868,7 +1873,7 @@ struct MacPagePanel: View {
                     TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
                 }
             } else if openFilePreview == nil, let address = dockedProjectAddress {
-                MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480),
+                MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange),
                                       radius: panelRadius) {
                     SessionProjectPage(address: address, rowNavigation: .selection,
                                        onClose: { model.setMacProjectColumnFolded(true) })

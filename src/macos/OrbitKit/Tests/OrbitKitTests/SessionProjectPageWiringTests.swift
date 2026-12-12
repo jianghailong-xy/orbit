@@ -953,7 +953,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the Mac draws the project sessions column as a separate rounded panel beside the conversation when wide enough")
         XCTAssertTrue(panel.contains("let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)"),
                       "and floats it as a rounded overlay panel when unfolded on demand in a narrow window (board 4)")
-        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480)"),
+        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange)"),
                       "docked project panel sits across the shared 8pt canvas gap resize handle matching web")
         XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
                       "the right-hand panel renders SessionProjectPage")

@@ -447,4 +447,14 @@ final class SessionProjectSheetTests: XCTestCase {
                 hasProject: false, handFolded: false, detailWidth: 900, columnWidth: 320, onDemand: false),
             .init(open: false, crowds: false, overlay: false))
     }
+
+    func testTheProjectColumnDragsUntilTheConversationKeeps480() {
+        XCTAssertEqual(SessionProjectSheet.columnDragRange(detailWidth: nil), 240...480)
+        XCTAssertEqual(SessionProjectSheet.columnDragRange(detailWidth: 800), 240...480)
+        let range = SessionProjectSheet.columnDragRange(detailWidth: 1400)
+        XCTAssertEqual(range, 240...919)
+        XCTAssertFalse(SessionProjectSheet.desktopColumnVisibility(
+            hasProject: true, handFolded: false, detailWidth: 1400,
+            columnWidth: range.upperBound, onDemand: false).crowds)
+    }
 }
