@@ -225,17 +225,18 @@ final class SessionFolderGroupingTests: XCTestCase {
             listing(list, folders: notes, runnerOffline: offline).folders.first
         }
         let held = queued("held", "runner_at_capacity")
-        XCTAssertEqual(row([held])?.waiting, true)
+        XCTAssertEqual(row([held])?.waiting, 1)
         XCTAssertEqual(row([held])?.status, .idle)
-        XCTAssertEqual(row([queued("plain", nil)])?.waiting, false)
-        XCTAssertEqual(row([queued("run", "tree_at_capacity"), queued("batch", "batch_at_capacity")])?.waiting, false)
-        XCTAssertEqual(row([held, session("running", folder: "f1", state: .running)])?.waiting, false)
-        XCTAssertEqual(row([held], offline: true)?.waiting, false)
+        XCTAssertEqual(row([held, queued("held-2", "runner_at_capacity")])?.waiting, 2)
+        XCTAssertEqual(row([queued("plain", nil)])?.waiting, 0)
+        XCTAssertEqual(row([queued("run", "tree_at_capacity"), queued("batch", "batch_at_capacity")])?.waiting, 0)
+        XCTAssertEqual(row([held, session("running", folder: "f1", state: .running)])?.waiting, 0)
+        XCTAssertEqual(row([held], offline: true)?.waiting, 0)
         let asks = row([held, session("asks", folder: "f1", approvals: 1)])
-        XCTAssertEqual(asks?.waiting, true)
+        XCTAssertEqual(asks?.waiting, 1)
         XCTAssertEqual(asks?.status, .needsYou(1))
         // Only the sessions in the folder count.
-        XCTAssertEqual(row([queued("outside", "runner_at_capacity", folder: nil)])?.waiting, false)
+        XCTAssertEqual(row([queued("outside", "runner_at_capacity", folder: nil)])?.waiting, 0)
     }
 
     /// A project that is only ready to start is not counted as waiting on you — not by the

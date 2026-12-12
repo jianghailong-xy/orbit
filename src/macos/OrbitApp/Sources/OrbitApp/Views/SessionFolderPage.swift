@@ -26,7 +26,8 @@ struct SessionFolderRowView: View {
     private let status: WorkspaceNavigationStatus
     private let isPinned: Bool
     private let preview: SessionFolderPreview?
-    private let waiting: Bool
+    /// How many sessions a full runner holds in it while nothing in it runs (0: no clock).
+    private let waiting: Int
 
     init(row: SessionFolderRow) {
         name = row.folder.name
@@ -65,7 +66,7 @@ struct SessionFolderRowView: View {
                         .frame(width: 6, height: 6)
                         .background(Circle().fill(ring).frame(width: 9, height: 9))
                         .offset(x: 7, y: 6)
-                } else if waiting {
+                } else if waiting > 0 {
                     // A full runner holds a session here and nothing runs: web's `.session-folder-waiting`
                     // clock, in the running dot's corner (board queue-on-folder-and-workspace).
                     let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
@@ -76,7 +77,7 @@ struct SessionFolderRowView: View {
                         .frame(width: 11, height: 11)
                         .background(Circle().fill(ring))
                         .offset(x: 8, y: 7)
-                        .help(QueuedCapacity.CAPACITY_HELD_LINE)
+                        .help(QueuedCapacity.waitingMarkHint(waiting, machine: nil))
                 }
             }
             .frame(width: 16, height: 16)
@@ -123,6 +124,18 @@ struct SessionFolderRowView: View {
                         .offset(x: 5, y: -3)
                 }
             }
+            // A full runner holds a session here and nothing runs: the grey clock in the icon's corner
+            // (board docs/mocks/queue-on-folder-and-workspace ③).
+            .overlay(alignment: .bottomTrailing) {
+                if waiting > 0 {
+                    Image(systemName: "clock")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .padding(1)
+                        .background(Color(uiColor: .systemBackground), in: Circle())
+                        .offset(x: 4, y: 3)
+                }
+            }
             .frame(width: 30, height: 26)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -144,14 +157,7 @@ struct SessionFolderRowView: View {
                 SpinnerGlyph(color: .secondary)
                     .accessibilityLabel("Session running")
             case .idle:
-                // A full runner holds a session here and nothing runs: the waiting clock in the
-                // running mark's slot (board queue-on-folder-and-workspace).
-                if waiting {
-                    Image(systemName: "clock")
-                        .font(.orbitMeta)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(QueuedCapacity.CAPACITY_HELD_LINE)
-                }
+                EmptyView()
             }
             // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the
             // total's place, and the total moves into what VoiceOver reads.
@@ -231,15 +237,18 @@ struct SessionFolderRowView: View {
     }
     #endif
 
+    private var waitingWords: String {
+        waiting > 0 ? ", \(QueuedCapacity.waitingMarkHint(waiting, machine: nil))" : ""
+    }
+
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows
     /// use for the same facts.
     private var folderStatusWords: String {
         let prefix = isPinned ? "Pinned, " : ""
         switch status {
-        case .needsYou(let count): return "\(prefix)\(count) waiting for you, \(sessionCount) sessions"
+        case .needsYou(let count): return "\(prefix)\(count) waiting for you, \(sessionCount) sessions\(waitingWords)"
         case .running:             return "\(prefix)Session running, \(sessionCount) sessions"
-        case .idle where waiting:  return "\(prefix)\(QueuedCapacity.CAPACITY_HELD_LINE), \(sessionCount) sessions"
-        case .idle:                return "\(prefix)\(sessionCount) sessions"
+        case .idle:                return "\(prefix)\(sessionCount) sessions\(waitingWords)"
         }
     }
 }

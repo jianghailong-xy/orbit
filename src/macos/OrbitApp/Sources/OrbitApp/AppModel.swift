@@ -439,6 +439,9 @@ final class AppModel {
     private(set) var runningWorkspaceIDs: Set<String> = []
     /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
     private(set) var diskHeldWorkspaceIDs: Set<String> = []
+    /// How many of each workspace's sessions a full runner holds: the row's waiting clock while nothing
+    /// there runs, and the list header's `N waiting` chip (board docs/mocks/queue-on-folder-and-workspace).
+    private(set) var capacityHeldByWorkspace: [String: Int] = [:]
     /// Each project's coordinator conversation as the Open list shows it, by project — what the
     /// drawer's project rows read beside their fetched summaries (`ProjectCoordinatorPulse`).
     private(set) var projectCoordinators: [String: ProjectCoordinatorPulse] = [:]
@@ -1276,6 +1279,7 @@ final class AppModel {
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
         diskHeldWorkspaceIDs = []
+        capacityHeldByWorkspace = [:]
         projectCoordinators = [:]
         projectSessions = []
         projectSessionsAddress = nil
@@ -2459,6 +2463,7 @@ final class AppModel {
 
         let activity = OpenListDerived.Activity(runningWorkspaceIDs: runningWorkspaceIDs,
                                                 diskHeldWorkspaceIDs: diskHeldWorkspaceIDs,
+                                                capacityHeldByWorkspace: capacityHeldByWorkspace,
                                                 coordinatorPulses: projectCoordinators)
         var derived = OpenListDerived(needsYou: needsYouSessions, agentNeedsYou: agentNeedsYou,
                                       menu: menuSummary, activity: activity)
@@ -2472,6 +2477,7 @@ final class AppModel {
         if let marks = derived.activity {
             if marks.runningWorkspaceIDs != runningWorkspaceIDs { runningWorkspaceIDs = marks.runningWorkspaceIDs }
             if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
+            if marks.capacityHeldByWorkspace != capacityHeldByWorkspace { capacityHeldByWorkspace = marks.capacityHeldByWorkspace }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
         agents?.applyOpenRow(sessions, old: old, new: row,
@@ -2514,11 +2520,13 @@ final class AppModel {
         let nextAgentNeedsYou = NeedsYouLogic.byAgent(list)
         let nextRunning = WorkspaceActivityLogic.runningWorkspaceIDs(list)
         let nextDiskHeld = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
+        let nextCapacityHeld = WorkspaceActivityLogic.capacityHeldByWorkspace(list)
         let nextCoordinators = ProjectAttention.coordinatorPulses(list)
         if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }
         if nextAgentNeedsYou != agentNeedsYou { agentNeedsYou = nextAgentNeedsYou }
         if nextRunning != runningWorkspaceIDs { runningWorkspaceIDs = nextRunning }
         if nextDiskHeld != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = nextDiskHeld }
+        if nextCapacityHeld != capacityHeldByWorkspace { capacityHeldByWorkspace = nextCapacityHeld }
         if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.

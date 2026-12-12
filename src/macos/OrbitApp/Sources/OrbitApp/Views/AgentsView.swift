@@ -27,10 +27,15 @@ import QuartzCore
 /// folder's place: hosted, apart from your own machines' tools and keys (board docs/mocks/workspace-machine-icon, B).
 /// While Keep Free holds one of its sessions for low disk, an amber corner badge says only you can free the space
 /// (board docs/mocks/workspace-disk-low-mark, B); offline and the managed runner's state win the corner.
+/// Last in line, a grey clock while a full runner holds `waiting` of its sessions (board
+/// docs/mocks/queue-on-folder-and-workspace); the caller passes 0 while anything there runs.
 struct WorkspaceFolderIcon: View {
     let selected: Bool
     let offline: Bool
     var diskHeld: Bool = false
+    var waiting: Int = 0
+    /// The waiting clock's words (`QueuedCapacity.waitingMarkHint`).
+    var waitingHint: String = ""
     var cloud: Bool = false
     /// The account's managed runner, when this workspace runs on it (D4): Asleep is a moon, never the
     /// heartbeat's "Runner offline" slash.
@@ -70,11 +75,21 @@ struct WorkspaceFolderIcon: View {
                         .padding(1)
                         .background(.background, in: Circle())
                         .offset(x: 4, y: 4)
+                } else if waiting > 0 {
+                    Image(systemName: "clock")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .padding(1)
+                        .background(.background, in: Circle())
+                        .offset(x: 4, y: 4)
+                        #if os(macOS)
+                        .help(waitingHint)
+                        #endif
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : QueuedDiskLow.title))
-            .accessibilityHidden(managed == nil && !offline && !diskHeld)
+            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : diskHeld ? QueuedDiskLow.title : waitingHint))
+            .accessibilityHidden(managed == nil && !offline && !diskHeld && waiting == 0)
     }
 }
 
@@ -94,6 +109,8 @@ struct WorkspaceNavigationRow: View {
     /// Keep Free holds one of its sessions for low disk: the folder's amber badge.
     var diskHeld: Bool = false
     let waiting: Int
+    /// How many of its sessions a full runner holds: the folder's grey clock while nothing runs there.
+    var capacityHeld: Int = 0
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
     @Environment(AppModel.self) private var app
@@ -114,6 +131,8 @@ struct WorkspaceNavigationRow: View {
             waiting: waiting, running: running, runnerOffline: offlineNow)
         HStack(spacing: 12) {
             WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
+                                waiting: running ? 0 : capacityHeld,
+                                waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel),
                                 cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
                                 managed: managedRow)
             HStack(spacing: 0) {
@@ -1017,6 +1036,7 @@ struct AgentPanes: View {
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
+                    waitingChip
                     Spacer(minLength: 8)
                     scopeMenu
                 }
@@ -1059,6 +1079,20 @@ struct AgentPanes: View {
         .background(OrbitTokens.Palette.bgBase)
     }
 
+    /// `2 waiting` beside the workspace's name while a full runner holds its sessions (board
+    /// docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`); nothing when none are held or the
+    /// runner is offline.
+    @ViewBuilder private var waitingChip: some View {
+        let count = agents.runnerIsOffline(agent.runnerId) ? 0 : app.capacityHeldByWorkspace[agent.id] ?? 0
+        if count > 0 {
+            MacWaitingChip(count: count,
+                           gate: app.sessions.first {
+                               QueuedCapacity.heldByFullRunner($0) && ($0.agent?.id ?? $0.agentId) == agent.id
+                           },
+                           machine: agents.runnerLabel(agent.runnerId))
+        }
+    }
+
     /// A folder's head inside the unified macOS list (web `.session-folder-head`): `<` back to the workspace list,
     /// the folder's name over the workspace's, the shared view menu, and `⋯` for Rename… / Delete Folder….
     /// Dropping a dragged session row onto a user folder's head removes it from the folder (No Folder).
@@ -1093,6 +1127,7 @@ struct AgentPanes: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
+            waitingChip
             Spacer(minLength: 8)
             scopeMenu
             OrbitMenu(align: .trailing, minWidth: 180) {
@@ -3698,6 +3733,51 @@ private struct SessionListPlaceholder: View {
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+#endif
+
+#if os(macOS)
+/// The list header's chip while a full runner holds this workspace's sessions (board
+/// docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`): a clock and `2 waiting`, opening the
+/// runner-full popover's slot count. Run now stays on each held message, the one it starts.
+private struct MacWaitingChip: View {
+    let count: Int
+    /// A held session, for the popover's slot count; nil draws the headline alone.
+    let gate: Session?
+    let machine: String?
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text(QueuedCapacity.waitingChipText(count))
+            }
+            .font(.orbitMeta)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(QueuedCapacity.waitingMarkHint(count, machine: machine))
+        .accessibilityLabel(QueuedCapacity.waitingMarkHint(count, machine: machine))
+        .popover(isPresented: $open) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(QueuedCapacity.RUNNER_FULL_TITLE).font(.headline)
+                CapacityHeldPopBody(
+                    pop: gate.map { QueuedCapacity.pop($0, machine: machine) }
+                        ?? QueuedCapacity.pop(reason: "runner_at_capacity", active: nil, limit: nil,
+                                              heldByJobs: nil, machine: machine),
+                    waited: nil,
+                    note: QueuedCapacity.waitingChipNote(count))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(idealWidth: 300, maxWidth: 320, alignment: .leading)
+            .padding(14)
+        }
     }
 }
 #endif
