@@ -363,6 +363,9 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// `RunnerRowIdentity.managed`), false on every other. Nil from an older server, where
     /// `ManagedRunnerIdentity` (the managed status's runnerId) still says which runner it is.
     public var managed: Bool? = nil
+    /// The most Max Concurrent may be set to: a managed runner's memory ceiling, which the server lowers
+    /// anything above to. Nil on a runner somebody runs themselves, and from an older server.
+    public var maxConcurrentCeiling: Int? = nil
     /// Engine install/update relay and account-removal relay. Their string-valued states stay raw
     /// so a newer control plane cannot make the runner list undecodable.
     public let install: RunnerInstallState?
