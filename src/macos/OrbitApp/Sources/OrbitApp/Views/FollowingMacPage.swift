@@ -361,8 +361,9 @@ private struct WatchCardMac: View {
                 .fixedSize()
         }
         .padding(.horizontal, 14)
-        // The web's 12 under its 1 px border; the Mac's border is drawn inside the card.
-        .padding(.top, 13)
+        // The web's 12 under its 1 px border, which the Mac draws inside the card; 12.5, as its cards' heights are
+        // fractional and a whole 13 ran each card up to 1 pt long.
+        .padding(.top, 12.5)
         .padding(.bottom, 8)
     }
 
