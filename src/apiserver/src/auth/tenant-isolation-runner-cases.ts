@@ -776,6 +776,10 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     request: (of, mine) => ({ params: { id: of.runner.watchId }, headers: calling(mine.runner.callingSessionId) }),
   },
   'DELETE /runner/service-tokens/:id': { as: RUNNER, request: (of) => ({ params: { id: of.runner.spareServiceTokenId } }) },
+  'GET /runner/workspaces/:id/machines': { as: SESSION, request: of => ({ params: { id: of.workspaceId } }) },
+  'POST /runner/workspaces/:id/machines/reorder': {
+    as: SESSION, request: of => ({ params: { id: of.workspaceId }, body: { machineIds: [of.machineId] } }),
+  },
   'PATCH /runner/workspaces/:id': { as: SESSION, request: (of) => ({ params: { id: of.workspaceId }, body: { description: 'renamed by the census' } }) },
   'PATCH /runner/agents/:id': { as: SESSION, request: (of) => ({ params: { id: of.workspaceId }, body: { description: 'renamed by the census' } }) },
   // An engine CLI installed on a runner of the account at an orchestrating session's request, and its relay read back.
@@ -854,6 +858,13 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
 
 /** Runner-gate routes the census cannot stand up, each with why and the reading that proves it. */
 export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  // These are sent through the real owner-card flow in runner-workspace-write.pg.spec.ts.
+  'POST /runner/workspaces/:id/machines':
+    'Checks the calling owner before consuming the single-use card (runner-api/runner-agents.controller.ts:193); the transaction looks up the runner by owner (workspaces/workspace-machines.service.ts:69).',
+  'PATCH /runner/workspaces/:id/machines/:machineId':
+    'Checks the calling owner and a card for this machine (runner-api/runner-agents.controller.ts:208); the transaction finds the child only among the active machines of that workspace (workspaces/workspace-machines.service.ts:47).',
+  'DELETE /runner/workspaces/:id/machines/:machineId':
+    'Checks the calling owner and a card for this machine (runner-api/runner-agents.controller.ts:224); the transaction finds the child only among the active machines of that workspace (workspaces/workspace-machines.service.ts:47).',
   // Agent-First Landing Phase 1 (§6, §10.3): internal POLICY_GATE and LANDING_VERIFIER submission doors.
   // Each verifies the calling X-Orbit-Session-Id is a live POLICY_GATE / LANDING_VERIFIER session of the
   // runner's owner and locks the candidate/step strictly under (id, project_id, owner_id), so another
@@ -1289,6 +1300,14 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/sessions body agentId': {
     as: ['service', 'session'],
     request: (of) => ({ params: {}, body: { prompt: 'opened by the census', agentId: of.workspaceId } }),
+  },
+  'POST /runner/sessions body machineId': {
+    as: ['service', 'session'],
+    request: (of, mine) => ({ params: {}, body: { prompt: 'opened by the census', workspaceId: mine.workspaceId, machineId: of.machineId } }),
+  },
+  'POST /runner/sessions body assignedRunnerId': {
+    as: ['service', 'session'],
+    request: (of, mine) => ({ params: {}, body: { prompt: 'opened by the census', workspaceId: mine.workspaceId, assignedRunnerId: of.runnerId } }),
   },
   'POST /runner/sessions/import body workspaceId': {
     as: ['runner', 'service', 'session'],
@@ -1738,6 +1757,24 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  ...Object.fromEntries([
+    'GET /runner/workspaces/:id/machines',
+    'POST /runner/workspaces/:id/machines',
+    'PATCH /runner/workspaces/:id/machines/:machineId',
+    'DELETE /runner/workspaces/:id/machines/:machineId',
+    'POST /runner/workspaces/:id/machines/reorder',
+  ].map(route => [`${route} header x-orbit-session-id`,
+    'Runner token and live session must match the same owner and machine (runner-api/runner-orchestration-authorizer.ts:132). Tested by runner-workspace-write.pg.spec.ts.'])),
+  'POST /runner/sessions/:id/approvals body input.agentId':
+    'Filings for a workspace machine are scoped to the live workspace of the calling owner (runner-api/runner-workspace-approval.ts:183).',
+  'POST /runner/sessions/:id/approvals body input.machineId':
+    'The machine must be active, attached to that workspace, and owned by the caller (runner-api/runner-workspace-approval.ts:202).',
+  'POST /runner/sessions/:id/approvals body input.runnerId':
+    'An attach card only reads a runner of the calling owner (runner-api/runner-workspace-approval.ts:192).',
+  'POST /runner/workspaces/:id/machines body runnerId':
+    'Reads the runner by id and the calling owner before filing the card (runner-api/runner-workspace-approval.ts:192), then again under the workspace lock (workspaces/workspace-machines.service.ts:69). Covered by runner-workspace-write.pg.spec.ts.',
+  'POST /runner/workspaces/:id/machines/reorder body machineIds':
+    'Accepts exactly the active machine ids of the locked workspace (workspaces/workspace-machines.service.ts:104). Another account\'s machine is indistinguishable from a random id in runner-workspace-write.pg.spec.ts.',
   // ── model_tier_list ───────────────────────────────────────────────────────────────────────────────
   'GET /runner/model-tiers header x-orbit-session-id':
     "must be a session of the runner's owner that this runner hosts, else 403 before anything is read (runner-api/runner-model-tiers.controller.ts:69), and that owner must be an admin; runner-model-tiers.pg.spec.ts sends another account's session",
@@ -2198,7 +2235,7 @@ export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly str
     reading: 'stored as it is on the session the path names, beside the refusal code (session-source.ts:520)',
   },
   'POST /runner/sessions/:id/approvals body input': {
-    reads: [],
+    reads: ['body input.agentId', 'body input.machineId', 'body input.runnerId'],
     reading: 'the tool call\'s own input, shown on the approval card; what it is read for — a project-create card\'s '
       + 'reviews, a task-create preview, and the runner or workspace a delete card names — is read under the session\'s '
       + 'own owner (runner-api.controller.ts:3879, :3976; runner-delete-approval.ts:80, :123)',
@@ -2246,6 +2283,22 @@ export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly str
       + 'A plan card\'s change (C12) is gated as a proposal is (WikiPlans.resolve, wiki/wiki-plan.ts:1262): the projects '
       + 'its session conditions name are read among the caller\'s owner\'s own, by id or exact title, and its topics among '
       + 'the calling chat\'s space\'s, so another account\'s project is no project — a gate error, never a read of it',
+  },
+  'POST /runner/workspaces/:id/machines body (the body)': {
+    reads: ['body runnerId'],
+    reading: 'The attach body names one runner (runner-api/runner-agents.controller.ts:352).',
+  },
+  'PATCH /runner/workspaces/:id/machines/:machineId body (the body)': {
+    reads: [],
+    reading: 'Accepts only workDir and env. The machine id comes from the path (runner-api/runner-agents.controller.ts:208).',
+  },
+  'DELETE /runner/workspaces/:id/machines/:machineId body (the body)': {
+    reads: [],
+    reading: 'The body names no id and human-only fields are refused. The machine id comes from the path (runner-api/runner-agents.controller.ts:224).',
+  },
+  'POST /runner/workspaces/:id/machines/reorder body (the body)': {
+    reads: ['body machineIds'],
+    reading: 'The complete ordered list of active machine ids (runner-api/runner-agents.controller.ts:241).',
   },
   'POST /runner/workspaces body (the body)': {
     reads: ['body runnerId'],

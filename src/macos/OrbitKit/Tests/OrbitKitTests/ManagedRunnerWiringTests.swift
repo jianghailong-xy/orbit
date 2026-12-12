@@ -106,7 +106,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testTheConsoleActsOnTheSharedAnswers() throws {
         let console = code(try source("ConsoleModel.swift"))
         let managed = try slice(console, from: "var managed: ManagedRunnerConsole? {", to: "\n    }")
-        XCTAssertTrue(managed.contains("managedRunner?.console(runnerID: runnerID ?? draftAgent?.runnerId"))
+        XCTAssertTrue(managed.contains("managedRunner?.console(runnerID: runnerID,"))
         let availability = try slice(console, from: "var availability: SendAvailability {", to: "\n    }")
         XCTAssertTrue(availability.contains("isDraft ? .sendNow"))
         XCTAssertTrue(availability.contains("capabilities: sendCapabilities"))
@@ -237,7 +237,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
         // "Runner offline" badge for it.
         let agents = code(try source("Views/AgentsView.swift"))
         let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
-        XCTAssertTrue(row.contains("ManagedRunnerLogic.row(runnerID: agent.runnerId, status: app.managedRunner?.status)"))
+        XCTAssertTrue(row.contains("ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status)"))
         XCTAssertTrue(row.contains("let offlineNow = offline && managedRow == nil"))
         XCTAssertTrue(row.contains("Text(managedRow.label)"))
         let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
@@ -245,7 +245,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(icon.contains(".accessibilityLabel(managed?.label ?? (offline ? \"Runner offline\" : QueuedDiskLow.title))"))
         // Board docs/mocks/workspace-machine-icon, B: a workspace on Orbit Cloud wears its cloud, every other the folder.
         XCTAssertTrue(icon.contains("Image(systemName: cloud ? \"cloud\" : \"folder\")"))
-        XCTAssertTrue(row.contains("cloud: RunnerPageFormat.isManaged(agent.runnerId, managedRunnerID: app.managedRunner?.status?.runnerId)"))
+        XCTAssertTrue(row.contains("cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId)"))
         // The project page's Change workspace picker: Asleep rather than Runner offline.
         let picker = code(try source("Views/CoordinatorChangeSheet.swift"))
         XCTAssertTrue(picker.contains("ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status)"))

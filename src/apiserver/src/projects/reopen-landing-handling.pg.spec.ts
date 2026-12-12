@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { asLegacyMainSyncItem } from '../test-support/legacy-main-sync';
 import { randomUUID } from 'node:crypto';
@@ -195,6 +196,7 @@ async function world(stack: Stack, label: string): Promise<World> {
       workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId,

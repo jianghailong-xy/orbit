@@ -31,6 +31,7 @@ import { classifyTransactionFault, loggedRetry, withTransactionRetry } from '../
 import { notifyRunnerWakeOnCommit } from '../realtime/runner-wake';
 import { stripNul } from '../runner-api/strip-nul';
 import { postgresSqlState } from '../tasks/task-supersession';
+import { primaryAutoMachine, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 import { WIKI_JOB_HANDED_BACK } from './wiki-jobs';
 import { wikiJsonIsStorable, wikiStoredText, wikiTextFromStored, wikiTextIsStorable, wikiTextIsWellFormed } from './wiki-stored-text';
 import { RUNNER_BEATS, RUNNER_OFFLINE_AFTER_MS, runnerPresentAt } from '../runners/runner-presence';
@@ -280,10 +281,11 @@ export class WikiRepoOps {
       throw new WikiRepoOpRefused('INVALID_RESULT', 'the space names no workspace to read its repository in');
     }
     const workspace = await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, ownerId: job.ownerId },
-      select: { id: true, runnerId: true, workDir: true },
+      where: { id: workspaceId, ownerId: job.ownerId, deletedAt: null },
+      select: { id: true },
     });
-    if (!workspace || !workspace.workDir) {
+    const machine = workspace && await primaryAutoMachine(this.prisma, workspace.id);
+    if (!machine?.workDir) {
       throw new WikiRepoOpRefused(
         'INVALID_RESULT',
         `the space's workspace ${workspaceId} has no working directory to read the repository in`,
@@ -291,25 +293,23 @@ export class WikiRepoOps {
     }
     // A runner that reads folders (design §4.3) is allowed to, for every kind: a working directory that is not git is
     // then read as a folder — its snapshot, a read at its tree hash, its anchors — and a git checkout as always.
-    const folder = workspace.runnerId
-      ? await this.prisma.runner.findFirst({
-        where: { id: workspace.runnerId, ownerId: job.ownerId, capabilities: { has: WIKI_REPO_OP_FOLDER_CAPABILITY } },
-        select: { id: true },
-      })
-      : null;
+    const folder = await this.prisma.runner.findFirst({
+      where: { id: machine.runnerId, ownerId: job.ownerId, capabilities: { has: WIKI_REPO_OP_FOLDER_CAPABILITY } },
+      select: { id: true },
+    });
     const opInput = { ...(input.input ?? {}), ...(folder ? { allowFolder: true } : {}) };
     await withTransactionRetry(this.prisma, async (tx) => {
       await tx.$executeRaw`
         INSERT INTO "wiki_repo_op" ("id", "job_id", "owner_id", "space_id", "workspace_id", "runner_id", "kind", "input", "state")
         VALUES (${id}::uuid, ${job.id}::uuid, ${job.ownerId}::uuid, ${job.spaceId}::uuid,
-                ${workspace.id}::uuid, ${workspace.runnerId}::uuid, ${input.kind},
+                ${workspaceId}::uuid, ${machine.runnerId}::uuid, ${input.kind},
                 ${JSON.stringify(opInput)}::jsonb, 'queued')
         ON CONFLICT ("id") DO NOTHING`;
       // The wake travels with the row (runner-wake.ts): a machine that beats before this commits would
       // find nothing and wait out the tick it was woken to skip.
-      await notifyRunnerWakeOnCommit(tx, workspace.runnerId);
+      await notifyRunnerWakeOnCommit(tx, machine.runnerId);
     }, loggedRetry(this.logger, 'wikiRepoOp.enqueue'));
-    return { id, target: { workspaceId: workspace.id, runnerId: workspace.runnerId, workDir: workspace.workDir } };
+    return { id, target: { workspaceId, runnerId: machine.runnerId, workDir: machine.workDir } };
   }
 
   /**
@@ -660,11 +660,12 @@ async function claimOne(
   const staleBefore = new Date(Date.now() - WIKI_REPO_OPS.staleSeconds * 1000);
   const rows = await prisma.$queryRaw<WikiRepoOpClaim[]>(Prisma.sql`
     WITH candidate AS (
-      SELECT o."id"
+      SELECT o."id", m."work_dir"
         FROM "wiki_repo_op" o
         JOIN "workspace" w ON w."id" = o."workspace_id"
-       WHERE w."runner_id" = ${runnerId}::uuid
-         AND w."work_dir" IS NOT NULL
+        JOIN LATERAL (${primaryAutoMachineSql(Prisma.sql`w."id"`)}) m ON true
+       WHERE m."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL
+         AND m."work_dir" <> ''
          AND (o."kind" <> 'probe' OR ${probes})
          AND (
            o."state" = 'queued'
@@ -675,7 +676,7 @@ async function claimOne(
                AND o."lease_owner" IS DISTINCT FROM ${leaseOwner}::uuid)
          )
        ORDER BY o."created_at", o."id"
-       FOR UPDATE SKIP LOCKED
+       FOR UPDATE OF o SKIP LOCKED
        LIMIT 1
     )
     UPDATE "wiki_repo_op" o
@@ -686,14 +687,13 @@ async function claimOne(
            "claimed_at" = now(),
            "heartbeat_at" = now(),
            "updated_at" = now()
-      FROM candidate, "workspace" w
+      FROM candidate
      WHERE o."id" = candidate."id"
-       AND w."id" = o."workspace_id"
     RETURNING o."id" AS "id",
               o."kind" AS "kind",
               o."claim_generation" AS "claimGeneration",
               ${leaseOwner}::text AS "leaseOwner",
-              w."work_dir" AS "workDir",
+              candidate."work_dir" AS "workDir",
               -- Scalar subqueries rather than another join: the FROM list of an UPDATE cannot join ON a
               -- column of the table being updated (42P01), and a claim that raises is swallowed by the
               -- caller as a warning, which would read as a queue nobody ever picks up.
@@ -924,9 +924,10 @@ async function folderOverlapRefusal(
   const overlap = wikiRepoPathOverlap(lastPaths, files.map((file) => String(file.path ?? '')));
   if (overlap >= WIKI_REPO_FOLDER.minPathOverlap) return null;
   const [where] = await tx.$queryRaw<Array<{ workDir: string | null; repoUrlNorm: string | null }>>`
-    SELECT w."work_dir" AS "workDir", s."repo_url_norm" AS "repoUrlNorm"
+    SELECT m."work_dir" AS "workDir", s."repo_url_norm" AS "repoUrlNorm"
       FROM "wiki_repo_op" o
-      JOIN "workspace" w ON w."id" = o."workspace_id"
+      LEFT JOIN "workspace_machine" m ON m."workspace_id" = o."workspace_id"
+        AND m."runner_id" = o."runner_id" AND m."deleted_at" IS NULL
       JOIN "wiki_space" s ON s."id" = o."space_id"
      WHERE o."id" = ${row.id}::uuid`;
   const folder = where?.workDir ?? 'the folder';
@@ -1620,27 +1621,25 @@ export async function readWikiRepoReadiness(
   const workspace = workspaceId
     ? await prisma.workspace.findFirst({
       where: { id: workspaceId, ownerId: input.ownerId, deletedAt: null },
-      select: { id: true, workDir: true, runnerId: true },
+      select: { id: true },
     })
     : null;
-  if (!workspace || !workspace.workDir) {
-    return {
-      look: 'no_workspace',
-      workspace: workspace ? { id: workspace.id, workDir: workspace.workDir } : null,
-      runner: null,
-      pending,
-    };
+  const machine = workspace && await primaryAutoMachine(prisma, workspace.id);
+  if (!workspace) return { look: 'no_workspace', workspace: null, runner: null, pending };
+  if (!machine) {
+    return { look: 'runner_missing', workspace: { id: workspace.id, workDir: null }, runner: null, pending };
   }
-  const runnerRow = workspace.runnerId
-    ? await prisma.runner.findFirst({
-      where: { id: workspace.runnerId, ownerId: input.ownerId },
-      select: { id: true, name: true, version: true, capabilities: true, capabilitiesReportedAt: true, ...RUNNER_BEATS },
-    })
-    : null;
+  if (!machine.workDir) {
+    return { look: 'no_workspace', workspace: { id: workspace.id, workDir: null }, runner: null, pending };
+  }
+  const runnerRow = await prisma.runner.findFirst({
+    where: { id: machine.runnerId, ownerId: input.ownerId },
+    select: { id: true, name: true, version: true, capabilities: true, capabilitiesReportedAt: true, ...RUNNER_BEATS },
+  });
   if (!runnerRow) {
     return {
       look: 'runner_missing',
-      workspace: { id: workspace.id, workDir: workspace.workDir },
+      workspace: { id: workspace.id, workDir: machine.workDir },
       runner: null,
       pending,
     };
@@ -1658,7 +1657,7 @@ export async function readWikiRepoReadiness(
   // bounded window, are both the runner to upgrade: the reason the status line gives is the same one, and
   // the second still runs the steps (cut short) while the first would make them wait.
   const look: WikiRepoLook = !capability ? 'runner_upgrade' : !online ? 'runner_offline' : wholeFile ? 'ready' : 'runner_upgrade';
-  return { look, workspace: { id: workspace.id, workDir: workspace.workDir }, runner, pending };
+  return { look, workspace: { id: workspace.id, workDir: machine.workDir }, runner, pending };
 }
 
 /** One operation's kind is one of the five the contract names; anything else is a caller's mistake. */

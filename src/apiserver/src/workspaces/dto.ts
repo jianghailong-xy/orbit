@@ -11,11 +11,18 @@ import {
   Matches,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
+
+export class ResolveWorkspaceMachineDto {
+  @IsOptional() @IsString() engine?: string;
+  @IsOptional() @IsString() provider?: string;
+  @IsOptional() @IsString() model?: string;
+}
 
 export class ProviderFallbackDto {
   @IsString() @MinLength(1) provider!: string;
@@ -23,9 +30,9 @@ export class ProviderFallbackDto {
 }
 
 export class CreateWorkspaceDto {
-  @IsString()
-  @MinLength(1)
-  name!: string;
+  @IsOptional() @IsIn(['GITHUB', 'MACHINE']) source?: 'GITHUB' | 'MACHINE';
+  @IsOptional() @IsArray() @IsPublicId({ each: true }) runnerIds?: string[];
+  @IsOptional() @IsString() @MinLength(1) name?: string;
 
   @IsOptional() @IsString() description?: string;
   /** @deprecated Accepted for old clients, but a workspace no longer holds a provider — it is a
@@ -57,7 +64,7 @@ export class CreateWorkspaceDto {
   /** In place of workDir and newFolder: a clone of one of the caller's GitHub repositories, { repoId, ref?, folder? }
    *  (docs/github-workspace-design.md §5.3), into `<reposRoot>/<folder>`. Needs runnerId. Read and refused as POST
    *  /sessions `newWorkspace.github` is; the runner clones it on its next reconcile, and sessions wait for the clone. */
-  @IsOptional() @IsObject() github?: Record<string, unknown>;
+  @ValidateIf((_, value) => value !== undefined) @IsObject() github?: Record<string, unknown>;
   // Explicit repository address; when empty, the runner's directory probe can backfill it from
   // origin. Used for project integration, never to clone or change the checkout.
   @IsOptional() @IsString() repoUrl?: string;
@@ -166,4 +173,19 @@ export class UpdateWorkspaceDto {
 // The full workspace list in the desired sidebar order; each id's index becomes its position.
 export class ReorderWorkspacesDto {
   @IsArray() @IsPublicId({ each: true }) ids!: string[];
+}
+
+export class PatchMachineDto {
+  @ValidateIf((_, value) => value !== undefined) @IsIn(['AUTO', 'MANUAL']) schedulingMode?: 'AUTO' | 'MANUAL';
+  @ValidateIf((_, value) => value !== undefined) @IsObject() env?: Record<string, string>;
+  @ValidateIf((_, value) => value !== undefined) @IsString() workDir?: string;
+}
+
+export class AttachMachineDto extends PatchMachineDto {
+  @IsPublicId() runnerId!: string;
+  @ValidateIf((_, value) => value !== undefined) @IsString() folder?: string;
+}
+
+export class ReorderMachinesDto {
+  @IsArray() @IsPublicId({ each: true }) machineIds!: string[];
 }

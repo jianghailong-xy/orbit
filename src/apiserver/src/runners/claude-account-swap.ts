@@ -166,6 +166,7 @@ function claudeAccountOf(session: SwapSession, engines: unknown, workspaceChoice
 
 const SWAP_SESSION_SELECT = {
   id: true,
+  workspaceId: true,
   // The turn state's columns (sessions/session-turn-state.ts), the release column among them.
   ...TURN_STATE_SELECT,
   provider: true,
@@ -278,11 +279,19 @@ export async function swapClaudeAccountRecords(
     },
   });
 
-  await tx.$executeRaw`
-    UPDATE "workspace"
+  // A runner-local slot swap must not change the account other attached machines see.
+  const changedWorkspaces = await tx.$queryRaw<Array<{ id: string }>>`
+    UPDATE "workspace" w
        SET "claude_account" = CASE WHEN "claude_account" = ${DEFAULT_ACCOUNT} THEN ${added} ELSE ${DEFAULT_ACCOUNT} END
      WHERE "runner_id" = ${runnerId}::uuid
-       AND "claude_account" IN (${DEFAULT_ACCOUNT}, ${added})`;
+       AND "claude_account" IN (${DEFAULT_ACCOUNT}, ${added})
+       AND NOT EXISTS (
+         SELECT 1 FROM "workspace_machine" m
+          WHERE m."workspace_id" = w.id AND m."deleted_at" IS NULL
+          OFFSET 1
+       )
+    RETURNING w.id`;
+  const changedWorkspaceIds = new Set(changedWorkspaces.map(({ id }) => id));
 
   // Every session that chose one of the two, on this runner or bound for it: its choice names the account's new folder.
   const chosen = await tx.$queryRaw<Array<{ id: string; finishedAt: Date | null; queued: boolean }>>`
@@ -303,8 +312,11 @@ export async function swapClaudeAccountRecords(
     const target = swappedAccount(claudeAccountOf(session, runner.engines), added);
     if (!target) continue;
     affected.set(session.id, { finishedAt: session.finishedAt, queued: turnStateOf(session) === 'QUEUED' });
-    const followsWorkspace = claudeAccountOf(
-      session, runner.engines, swappedAccount(session.workspace?.claudeAccount, added) ?? session.workspace?.claudeAccount ?? null,
+    const workspaceChoice = session.workspace?.claudeAccount ?? null;
+    const followsWorkspace = claudeAccountOf(session, runner.engines,
+      session.workspaceId && changedWorkspaceIds.has(session.workspaceId)
+        ? swappedAccount(workspaceChoice, added)
+        : workspaceChoice,
     );
     if (followsWorkspace !== target) {
       const ids = unchosenByTarget.get(target) ?? [];

@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -122,6 +123,7 @@ async function world(stack: Stack, label: string): Promise<World> {
       repoUrl, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.project.create({
     data: { id: projectId, ownerId, title: `${label} project`, coordinatorWorkspaceId: workspaceId },
   });

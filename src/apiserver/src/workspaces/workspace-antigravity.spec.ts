@@ -23,6 +23,9 @@ function fixture() {
       update: async ({ data }: { data: Record<string, unknown> }) => (stored = { ...stored, ...data }),
     },
     $queryRaw: async () => [],
+    // Create and update write the workspace and its machine row in one transaction (workspace-machine.ts), whose
+    // reconcile reads no row here: the stub is its own client.
+    $transaction: async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma),
   };
   return { service: new WorkspacesService(prisma as never), runnerReads, setEnv: (env: unknown) => { stored.env = env; } };
 }

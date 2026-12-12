@@ -654,7 +654,7 @@ export const createInteractiveSession = (body: {
   /** With `freeTrial`: the free-model card's press, which accepts the trial for the account. */
   freeTrialConsent?: true;
 }, signal?: AbortSignal) =>
-  api<{ id: string; workspaceId?: string | null }>('/sessions', {
+  api<{ id: string; workspaceId?: string | null; assignedRunnerId?: string | null }>('/sessions', {
     method: 'POST',
     signal,
     body: {

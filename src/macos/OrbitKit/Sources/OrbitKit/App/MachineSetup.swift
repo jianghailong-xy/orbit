@@ -181,7 +181,10 @@ public enum MachineSetup {
     }
 
     public static func cloneRoot(_ runner: Runner) -> String? {
-        cloneRootFor(reposRoot: runner.reposRoot, capabilities: runner.capabilities)
+        if runner.managed == true && (!AgentListLogic.isOnline(runner) || runner.capabilities?.isEmpty != false) {
+            return ManagedRunnerCopy.Setup.home
+        }
+        return cloneRootFor(reposRoot: runner.reposRoot, capabilities: runner.capabilities)
     }
 
     /// A path as the board writes it: the home folder as `~` (`/Users/austin/orbit-repos/x` → `~/orbit-repos/x`).
@@ -208,8 +211,11 @@ public enum MachineSetup {
     /// What From GitHub would pick, on the machine's answer about the folder: only a folder that isn't there yet can
     /// be cloned into.
     public static func githubPick(_ repository: GithubRepository, name: String, ref: String?, reposRoot: String,
-                                  probe: DirProbe?) -> PickedFolder? {
-        guard isValidNewFolder(name), let probe, (probe.error ?? "").isEmpty, !probe.exists else { return nil }
+                                  probe: DirProbe?, queued: Bool = false) -> PickedFolder? {
+        guard isValidNewFolder(name) else { return nil }
+        if !queued {
+            guard let probe, (probe.error ?? "").isEmpty, !probe.exists else { return nil }
+        }
         return .github(GithubPick(repoId: repository.id, repository: repository.fullName, isPrivate: repository.private,
                                   defaultBranch: repository.defaultBranch, ref: ref, name: name,
                                   path: newFolderPath(root: reposRoot, name: name)))
@@ -443,10 +449,15 @@ public enum MachineSetup {
 
     /// POST /workspaces for the card's Create workspace: the workspace alone, under its name, on the machine,
     /// in the folder picked (`workDir` for one that is there, `newFolder` for one made with it).
-    public static func createRequest(folder: PickedFolder, name: String, runnerID: String) -> CreateAgentRequest {
+    public static func createRequest(folder: PickedFolder, name: String, runnerID: String,
+                                     githubRunnerIDs: [String]? = nil) -> CreateAgentRequest {
         let target = folder.newWorkspace
-        return CreateAgentRequest(name: name.trimmingCharacters(in: .whitespacesAndNewlines), runnerId: runnerID,
-                                  workDir: target.workDir, newFolder: target.newFolder, github: target.github)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let github = target.github {
+            return CreateAgentRequest(name: name, github: github, source: "GITHUB", runnerIds: githubRunnerIDs ?? [runnerID])
+        }
+        return CreateAgentRequest(name: name, runnerId: runnerID, workDir: target.workDir,
+                                  newFolder: target.newFolder, source: "MACHINE")
     }
 }
 

@@ -38,6 +38,10 @@ const operationCatalogVersion = "1.13.0"
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
 const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. A server that does not send them leaves them out: then read `status`."
 
+const delegatePlacementGuide = "For an attached GitHub workspace machine, use machine (name or id) or needs (capabilities such as os:darwin). " +
+	"If placement crosses machines, Orbit checkpoints vetted uncommitted changes to a temporary Git ref and brings back vetted edits. " +
+	"Explicit workspace and legacy needs routing to another workspace use that workspace's own HEAD and return results without file edits."
+
 // operationObject is the Orbit object an operation acts on (docs/orbit-agent-contract.md §1.1),
 // plus the auxiliary resources (watch, wiki, file) and the two doors that are not writes at all
 // (an owner decision, an engine permission bridge).
@@ -3089,7 +3093,7 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "agent_update",
-				"description": "Update an existing agent's fields (name, runtime instructions, workDir, etc.). An agent has no engine or provider to set — those are per session. Cannot change the orchestration permission (human-only, web UI)." + agentCardNote,
+				"description": "Update an existing agent's fields (name, runtime instructions, workDir, etc.). An agent has no engine or provider to set — those are per session. Cannot change the orchestration permission or schedulingMode (human-only). For GitHub workspaces with multiple machines, use agent_machine_update or the machine pool tools instead of runnerId or workDir." + agentCardNote,
 				"inputSchema": obj(map[string]interface{}{
 					"agentId":            map[string]interface{}{"type": "string", "description": "Agent id to update."},
 					"name":               str,
@@ -3102,6 +3106,31 @@ func buildOperationCatalog() []*operation {
 					"env":                envProp,
 					"defaultMergeTarget": mergeTargetProp,
 				}, "agentId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_list",
+				"description": "List active workspace machines in priority order, without environment values.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str}, "agentId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_attach",
+				"description": "Attach a runner to a GitHub workspace after the owner approves the exact change.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "runnerId": str, "folder": str, "workDir": str, "env": envProp}, "agentId", "runnerId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_update",
+				"description": "Change one machine’s workDir or replace its environment after owner approval. Scheduling mode is human-only.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "machineId": str, "workDir": str, "env": envProp}, "agentId", "machineId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_detach",
+				"description": "Detach a machine after owner approval without deleting files. Cannot detach the last machine.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "machineId": str}, "agentId", "machineId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_reorder",
+				"description": "Reorder all active workspace machines. List each machine once. No approval card.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "machineIds": map[string]interface{}{"type": "array", "items": str}}, "agentId", "machineIds"),
 			},
 			map[string]interface{}{
 				"name": "agent_delete",
@@ -4223,6 +4252,11 @@ var agentCLICapabilities = []cliCapabilitySpec{
 	{Tool: "agent_list", Argv: []string{"orbit", "agent", "list"}, Usage: "orbit agent list [--json]", Arguments: []string{"--json"}},
 	{Tool: "agent_create", Argv: []string{"orbit", "agent", "create"}, Usage: "orbit agent create --name NAME [options]", Arguments: []string{"--name <text> (required)", "--description <text>", "--system-prompt <text>", "--append-system-prompt <text>", "--work-dir <path>", "--runner-id <id>", "--enable-worktree[=true|false]", "--env <KEY=VALUE> (repeatable; replaces all)", "--default-merge-target <branch>", "--json"}, Mutates: true},
 	{Tool: "agent_update", Argv: []string{"orbit", "agent", "update"}, Usage: "orbit agent update AGENT_ID [options]", Arguments: []string{"[agent-id] (required)", "--name <text>", "--description <text>", "--system-prompt <text>", "--append-system-prompt <text>", "--work-dir <path>", "--runner-id <id>", "--enable-worktree[=true|false]", "--env <KEY=VALUE> (repeatable; replaces all)", "--default-merge-target <branch>", "--json"}, Mutates: true},
+	{Tool: "agent_machine_list", Argv: []string{"orbit", "agent", "machine-list"}, Usage: "orbit agent machine-list AGENT_ID [options]", Arguments: []string{"[agent-id]", "--json"}},
+	{Tool: "agent_machine_attach", Argv: []string{"orbit", "agent", "machine-attach"}, Usage: "orbit agent machine-attach AGENT_ID [options]", Arguments: []string{"[agent-id]", "--runner-id ID", "--folder NAME", "--work-dir PATH", "--env KEY=VALUE (repeatable)", "--json"}, Mutates: true},
+	{Tool: "agent_machine_update", Argv: []string{"orbit", "agent", "machine-update"}, Usage: "orbit agent machine-update AGENT_ID [options]", Arguments: []string{"[agent-id]", "--machine-id ID", "--work-dir PATH", "--env KEY=VALUE (repeatable)", "--json"}, Mutates: true},
+	{Tool: "agent_machine_detach", Argv: []string{"orbit", "agent", "machine-detach"}, Usage: "orbit agent machine-detach AGENT_ID [options]", Arguments: []string{"[agent-id]", "--machine-id ID", "--json"}, Mutates: true},
+	{Tool: "agent_machine_reorder", Argv: []string{"orbit", "agent", "machine-reorder"}, Usage: "orbit agent machine-reorder AGENT_ID [options]", Arguments: []string{"[agent-id]", "--machine-id ID (repeatable)", "--json"}, Mutates: true},
 	{Tool: "agent_delete", Argv: []string{"orbit", "agent", "delete"}, Usage: "orbit agent delete AGENT_ID [--json]", Arguments: []string{"[agent-id] (required)", "--json"}, Mutates: true},
 }
 
@@ -5461,6 +5495,11 @@ var catalogMetadata = map[string]operationMeta{
 		ApprovalKey:    "orbit_agent_update",
 		ApprovalDetail: "The same card rule as agent_create, asked only when one of the fields that decides the next run's start changes.",
 	},
+	"agent_machine_list":    {Object: objectAgent, Intent: "List active workspace machines in priority order, without environment values."},
+	"agent_machine_attach":  {Object: objectAgent, Intent: "Attach a runner to a GitHub workspace after the owner approves the exact change.", Approval: approvalKindCard, ApprovalKey: "orbit_agent_update"},
+	"agent_machine_update":  {Object: objectAgent, Intent: "Change one machine’s workDir or replace its environment after owner approval. Scheduling mode is human-only.", Approval: approvalKindCard, ApprovalKey: "orbit_agent_update"},
+	"agent_machine_detach":  {Object: objectAgent, Intent: "Detach a machine after owner approval without deleting files. Cannot detach the last machine.", Approval: approvalKindCard, ApprovalKey: "orbit_agent_update", Destructive: true},
+	"agent_machine_reorder": {Object: objectAgent, Intent: "Reorder all active workspace machines. List each machine once. No approval card."},
 	"agent_delete": {
 		Object:      objectAgent,
 		Intent:      "Delete an agent.",

@@ -436,7 +436,7 @@ test('GitHub P0 on PostgreSQL: the App setting, connecting through the code flow
   });
 
   await t.test('(5) disconnecting deletes the connection and revokes its token on GitHub', async () => {
-    await db.workspace.create({ data: { name: `cloned-${RUN}`, ownerId: ada.id, githubRepoId: BigInt(1000), githubInstallationId: BigInt(71), cloneState: 'READY' } });
+    await db.workspace.create({ data: { name: `cloned-${RUN}`, ownerId: ada.id, source: 'GITHUB', githubRepoId: BigInt(1000), githubInstallationId: BigInt(71), cloneState: 'READY' } });
     const listed = (await call('GET', '/api/integrations/github', { bearer: ada.bearer })).json;
     assert.equal(listed.workspaceCount, 1);
     // Settings → GitHub's "Workspaces from GitHub" (board 02, note 3): the workspace, its repository and its credential.

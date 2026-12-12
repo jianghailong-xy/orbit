@@ -3,6 +3,7 @@ package io.orbitd.android.composer
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.directory.WorkspaceMachinesCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.CancellationException
@@ -79,9 +80,26 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
     /** The runner [id] as GET /runners lists it, or null where the list no longer holds it. */
     suspend fun runner(id: String?): JsonObject? =
         read(listOf("runners")).jsonArray.filterIsInstance<JsonObject>().firstOrNull { ObjectId.same(it.text("id"), id) }
+    /** `POST /workspaces/:id/resolve-machine`: where Auto would place a session on this engine, provider and model now, with each
+     * machine's reason. A 400 or 409 (no machine can take it) answers its refusal, with the reasons its body carries. */
+    internal suspend fun resolveMachine(workspaceId: String, engine: String?, provider: String?, model: String?): ComposerMachine.Preview {
+        val body = buildJsonObject {
+            engine?.let { put("engine", it) }; provider?.let { put("provider", it) }; model?.let { put("model", it) }
+        }
+        return try {
+            val response = auth.request(handle, ApiRequest(listOf("workspaces", workspaceId, "resolve-machine"), HttpMethod.POST,
+                body = body.toString().encodeToByteArray()))
+            ComposerMachine.Preview.of(Wire.json.parseToJsonElement(response.body.decodeToString()).jsonObject)
+        } catch (e: ApiError) {
+            if (e.status != 400 && e.status != 409) throw e
+            ComposerMachine.Preview.of(e.body as? JsonObject ?: JsonObject(emptyMap()), refusal = e.messages.firstOrNull() ?: "No machine can start this session.")
+        }
+    }
     suspend fun catalog(detail: JsonObject): ComposerCatalog {
-        val runnerId = detail.text("assignedRunnerId") ?: detail.text("runnerId")
-            ?: (detail["agent"] as? JsonObject)?.text("runnerId") ?: error("Runner is not assigned.")
+        // The workspace's recommended machine (its primary one when none is recommended), not its legacy single runner (§9.4); a GitHub
+        // workspace whose machines were all deleted has none, which its page answers with Add a machine rather than this read.
+        val runnerId = ComposerMachine.runnerId(detail)
+            ?: error(if (ComposerMachine.hasNoMachine(detail)) WorkspaceMachinesCopy.NO_MACHINES else "Runner is not assigned.")
         // Fetch runner, provider, and pool lists in parallel instead of serially so cold catalog load finishes in one RTT.
         val (runners, providers, pools, shared) = coroutineScope {
             val runnersDeferred = async { read(listOf("runners")).jsonArray.filterIsInstance<JsonObject>() }

@@ -127,7 +127,7 @@ export async function pauseForGitIdentity(
   const workspaceId = sessions.find((s) => s.id === write.sessionId)?.workspaceId
     ?? sessions.find((s) => s.id === input.askingSessionId)?.workspaceId
     ?? (await tx.workspace.findFirst({
-      where: { ownerId: input.ownerId, runnerId: input.runnerId, deletedAt: null },
+      where: { ownerId: input.ownerId, deletedAt: null, machines: { some: { runnerId: input.runnerId, deletedAt: null } } },
       orderBy: { createdAt: 'asc' },
       select: { id: true },
     }))?.id

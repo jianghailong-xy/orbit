@@ -110,7 +110,8 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
         saving = true; failure = null
         scope.launch {
             try {
-                api.patch("workspaces/$id", workspacePatch(saved, name, effort, instructions, workDir, enabled, subagents))
+                // Attached machines keep their own folders: the legacy single path is not written over them.
+                api.patch("workspaces/$id", workspacePatch(saved, name, effort, instructions, if (saved["machines"] is JsonArray) "" else workDir, enabled, subagents))
                 changed(); done()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { failure = personalFailure(e) }
@@ -144,12 +145,16 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                 Text("Enabled", Modifier.weight(1f)); Switch(checked = enabled, onCheckedChange = null)
             }
         }
+        // A workspace with attached machines (docs/workspace-machines-design.md §9.3) manages where it runs here, and no longer by one path.
+        val attached = saved["machines"] is JsonArray
+        if (attached) WorkspaceMachinesPanel(api, id, saved.text("name"), revision,
+            openAdd = io.orbitd.android.cards.LocalSettingsAnchor.current == io.orbitd.android.composer.ADD_MACHINE_ANCHOR, changed = changed)
         WorkspaceLandingSetting(api, id, saved, open, changed) { failure = personalFailure(it) }
         FormSection("Instructions") {
             OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(vertical = 6.dp))
             Text("Added to every run's runtime instructions (optional).", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         }
-        FormSection("Working directory") {
+        if (saved["machines"] !is JsonArray) FormSection("Working directory") {
             OutlinedTextField(workDir, { workDir = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("Path") },
                 placeholder = { Text("/path/to/project on the runner (optional)") }, singleLine = true)
         }

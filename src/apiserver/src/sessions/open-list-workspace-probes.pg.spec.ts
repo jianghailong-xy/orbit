@@ -5,13 +5,13 @@
  * does both.
  *
  *  1. heartbeats: the probe as both heartbeat paths write it — the link's `directoryProbesSql`
- *     (writeLinkBeatReports) and the HTTPS route's per-workspace updateMany — run step by step. Each
+ *     (writeLinkBeatReports) and the HTTPS route's (writeDirectoryProbes) — run step by step. Each
  *     step asserts whether it moved the workspace counter, the version, and sent a hint, and what the
  *     queued row's `queuedReason` reads: free bytes moving on one side of the runner's floor, on a
  *     workspace with no queued session, the directory flags, the totals, `work_dir_probed_at` and a
  *     learned `repo_url` are silent; free bytes crossing the floor under a never-started PENDING
  *     session, either way or to "no reading", are not.
- *  2. drawn columns: a workspace's name, model, effort and clone_state, an owner change, an insert
+ *  2. drawn columns: a workspace's name, model, effort, an owner change, an insert
  *     and a delete still move the version and send a hint, alone or beside a probe column.
  *  3. the row: every undrawn column changed at once, on the side of the floor it was on, leaves the
  *     Open list's rows as they were.
@@ -37,7 +37,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { linkBeatDigests, writeLinkBeatReports } from '../runner-api/link-heartbeat';
+import { linkBeatDigests, writeDirectoryProbes, writeLinkBeatReports } from '../runner-api/link-heartbeat';
 import { OPEN_LIST_UNDRAWN_WORKSPACE_COLUMNS, readOpenListVersion, readOpenListVersionParts } from './open-list-version';
 import { SessionsService } from './sessions.service';
 import { turnStateOfWord } from './session-turn-state';
@@ -109,6 +109,10 @@ async function fixture(t: T): Promise<Fixture> {
   });
   await db.workspace.create({ data: { id: gatedId, ownerId, runnerId, name: 'olw-gated', workDir: '/srv/olw-gated', enabled: true } });
   await db.workspace.create({ data: { id: freeId, ownerId, runnerId, name: 'olw-free', workDir: '/srv/olw-free', enabled: true } });
+  await db.workspaceMachine.createMany({ data: [
+    { workspaceId: gatedId, ownerId, runnerId, workDir: '/srv/olw-gated' },
+    { workspaceId: freeId, ownerId, runnerId, workDir: '/srv/olw-free' },
+  ] });
   const session = (id: string, workspaceId: string, running: boolean) => db.session.create({
     data: {
       id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title: `olw ${id}`,
@@ -176,27 +180,9 @@ function linkBeat(f: Fixture, probes: Probe[]) {
   });
 }
 
-/** The HTTPS heartbeat's probe write (runner-api.controller.ts heartbeat), one updateMany per workspace, as it writes it. */
+/** The HTTPS heartbeat's probe write (runner-api.controller.ts heartbeat): the link's statement, on its own. */
 async function httpsBeat(f: Fixture, probes: Probe[]) {
-  const bytes = (v: number | undefined) => (v == null ? null : BigInt(Math.floor(v)));
-  await Promise.all(probes.map(async (p) => {
-    await f.db.workspace.updateMany({
-      where: { id: p.agentId, runnerId: f.runnerId, deletedAt: null },
-      data: {
-        workDirExists: p.exists,
-        workDirIsGit: p.exists ? p.isGitRepo : null,
-        workDirFreeBytes: bytes(p.freeBytes),
-        workDirTotalBytes: bytes(p.totalBytes),
-        workDirProbedAt: new Date(),
-      },
-    });
-    if (p.exists && p.isGitRepo && p.workDir && p.repoUrl) {
-      await f.db.workspace.updateMany({
-        where: { id: p.agentId, runnerId: f.runnerId, workDir: p.workDir, deletedAt: null, OR: [{ repoUrl: null }, { repoUrl: '' }] },
-        data: { repoUrl: p.repoUrl },
-      });
-    }
-  }));
+  await writeDirectoryProbes(f.prisma, f.runnerId, probes);
 }
 
 /** Asserts a step's verdict: silent (no counter, no version, no hint) or loud (all three). */
@@ -233,9 +219,11 @@ function steps(f: Fixture, received: Array<{ version: string }>) {
   return { begin, quiet, loud, noHintSince };
 }
 
-test('0. the undrawn workspace columns are the probe columns both heartbeats write', () => {
+test('0. workspace mirror columns stay outside the open-list version', () => {
   assert.deepEqual([...OPEN_LIST_UNDRAWN_WORKSPACE_COLUMNS].sort(), [
-    'repo_url', 'work_dir_exists', 'work_dir_free_bytes', 'work_dir_is_git', 'work_dir_probed_at', 'work_dir_total_bytes',
+    'auto_create_work_dir', 'auto_init_git', 'clone_credential', 'clone_error', 'clone_finished_at', 'clone_started_at',
+    'clone_state', 'repo_url', 'work_dir', 'work_dir_exists', 'work_dir_free_bytes', 'work_dir_is_git',
+    'work_dir_probed_at', 'work_dir_total_bytes',
   ]);
 });
 
@@ -304,10 +292,10 @@ test('1. heartbeats: probe writes are silent unless free bytes cross a queued se
   assert.equal(await readOpenListVersion(f.prisma, f.ownerId), started);
 });
 
-test('2. drawn columns: a workspace\'s name, model, effort, clone state, owner, insert and delete still move the version', { skip, timeout: 120_000 }, async (t) => {
+test('2. drawn columns: a workspace\'s name, model, effort, owner, insert and delete still move the version', { skip, timeout: 120_000 }, async (t) => {
   const f = await fixture(t);
   const received = hints(f, t);
-  const { begin, loud } = steps(f, received);
+  const { begin, loud, quiet } = steps(f, received);
   await begin();
   const sql = (statement: string, ...args: unknown[]) => async () => {
     assert.equal(await f.db.$executeRawUnsafe(statement, ...args), 1, `${statement}: the write matched no row`);
@@ -317,7 +305,7 @@ test('2. drawn columns: a workspace\'s name, model, effort, clone state, owner, 
     `UPDATE workspace SET model = 'claude-sonnet-5-5', work_dir_probed_at = now() WHERE id = $1::uuid`, f.gatedId));
   await loud('workspace.effort with free bytes', sql(
     `UPDATE workspace SET effort = 'high', work_dir_free_bytes = 123 WHERE id = $1::uuid`, f.freeId));
-  await loud('workspace.clone_state', sql(`UPDATE workspace SET clone_state = 'CLONING' WHERE id = $1::uuid`, f.gatedId));
+  await quiet('workspace.clone_state mirror', sql(`UPDATE workspace SET clone_state = 'CLONING' WHERE id = $1::uuid`, f.gatedId));
   await loud('a column no list reads but no probe writes either (description)', sql(
     `UPDATE workspace SET description = 'olw' WHERE id = $1::uuid`, f.freeId));
   await loud('a workspace inserted', () => f.db.workspace.create({
