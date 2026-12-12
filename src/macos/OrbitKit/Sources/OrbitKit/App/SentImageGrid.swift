@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// Layout rules for a user turn's multi-image thumbnail grid (two or more sent images).
 ///
