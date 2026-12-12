@@ -9,6 +9,7 @@ import type { ControlSessionEnded, ControlSessionSummary } from './realtime';
 import type { GuestSessionSummary } from './session-guests';
 import {
   SESSION_BACKGROUND_FIELD_NAMES,
+  SESSION_HOLD_REASONS,
   SESSION_PHASE_FIELD_NAMES,
   SESSION_PHASES,
   SESSION_TURN_OUTCOMES,
@@ -30,7 +31,9 @@ const CONTRACT = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-stat
 
 /** The fields on each shared wire type, as a key list the compiler checks: a field leaving a type fails here. */
 type Carried<T> = { [K in keyof SessionPhaseFields]-?: K extends keyof T ? true : never };
-const ALL = { phase: true, released: true, lastTurnOutcome: true, waitingOn: true, endReason: true, workFinished: true } as const;
+const ALL = {
+  phase: true, released: true, lastTurnOutcome: true, waitingOn: true, holdReason: true, endReason: true, workFinished: true,
+} as const;
 const SUMMARY: Carried<ControlSessionSummary> = ALL;
 const ENDED: Carried<ControlSessionEnded> = ALL;
 const PREVIEW: Carried<LinkPreviewSession> = ALL;
@@ -72,6 +75,9 @@ describe('session-state contract', () => {
     expect(CONTRACT.fields.phase.sharedConstant).toBe('SESSION_PHASES');
     expect(CONTRACT.fields.waitingOn.values).toEqual([...SESSION_WAITING_ON]);
     expect(CONTRACT.fields.waitingOn.sharedConstant).toBe('SESSION_WAITING_ON');
+    expect(CONTRACT.fields.holdReason.values).toEqual([...SESSION_HOLD_REASONS]);
+    expect(CONTRACT.fields.holdReason.sharedConstant).toBe('SESSION_HOLD_REASONS');
+    expect(CONTRACT.fields.holdReason.decidedBy).toBe('deriveSessionHoldReason');
     expect(CONTRACT.fields.lastTurnOutcome.values).toEqual([...SESSION_TURN_OUTCOMES]);
     expect(CONTRACT.fields.lastTurnOutcome.sharedConstant).toBe('SESSION_TURN_OUTCOMES');
     expect(CONTRACT.fields.released.type).toBe('boolean');
@@ -91,7 +97,7 @@ describe('session-state contract', () => {
     expect(CONTRACT.legacyFields).toEqual(['status', 'runStatus', 'runState', 'sessionState', 'filingState']);
   });
 
-  it('lists every payload kind with all six fields, and each named shared type carries them', () => {
+  it('lists every payload kind with all seven fields, and each named shared type carries them', () => {
     expect(Object.keys(CONTRACT.payloads)).toEqual([
       'listRow', 'detail', 'sessionSummary', 'sessionEnded', 'linkPreview', 'guestRow', 'sharedHead', 'taskRun',
       'searchHit',
@@ -137,6 +143,11 @@ describe('session-state contract', () => {
           && (vector.given.runningBgJobs?.length ?? 0) === 0));
       if (e.released) expect(e.phase, vector.id).toBe(retrying ? 'PENDING' : 'IDLE');
       if (e.waitingOn === 'HOLD') expect(e.phase, vector.id).toBe('PENDING');
+      // A hold reason names why a HOLD is held, and only a HOLD's.
+      if (e.holdReason !== null) {
+        expect(SESSION_HOLD_REASONS, vector.id).toContain(e.holdReason);
+        expect(e.waitingOn, vector.id).toBe('HOLD');
+      }
       if (e.waitingOn === 'WAKE') expect(e.phase, vector.id).toBe(retrying ? 'PENDING' : 'IDLE');
       if (e.phase === 'RUNNING') expect([null, 'PERSON'], vector.id).toContain(e.waitingOn);
       expect(typeof e.workFinished, vector.id).toBe('boolean');

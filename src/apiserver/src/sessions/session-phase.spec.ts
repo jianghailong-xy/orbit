@@ -30,6 +30,8 @@ import { turnStateOfWord } from './session-turn-state';
 const RELEASED = new Set<string>(['SUCCEEDED', 'FAILED', 'CANCELLED']);
 const OPEN = new Set<string>(['PENDING', 'RUNNING', 'AWAITING_INPUT', 'INTERRUPTED']);
 const AT = new Date('2026-11-22T00:00:00.000Z');
+/** A hold notice that is not a paused account's. */
+const PROVIDER_UNAVAILABLE = HOLD_NOTICE_ERRORS[0]!;
 
 const HOLDS = {
   none: { error: null, hold: NO_HOLD },
@@ -137,6 +139,8 @@ test('the invariants hold on every combination', () => {
     // PENDING one's that an armed retry will re-send.
     if (fields.phase === 'RUNNING') assert.ok(fields.waitingOn === 'PERSON' || fields.waitingOn === null, c.key);
     if (fields.waitingOn === 'HOLD') assert.equal(fields.phase, 'PENDING', c.key);
+    // A paused account names its hold, and only a HOLD it holds: the other holds stay the generic one.
+    assert.equal(fields.holdReason, fields.waitingOn === 'HOLD' && c.holdKind === 'notice' ? 'ACCOUNT_PAUSED' : null, c.key);
     if (fields.waitingOn === 'WAKE') {
       assert.ok(fields.phase === 'IDLE' || (fields.phase === 'PENDING' && c.row.retryAt != null), c.key);
     }
@@ -200,6 +204,16 @@ test('lastTurnOutcome passes the column through, and nothing else', () => {
   }
   assert.equal(sessionPhaseFields({ ...row, lastTurnOutcome: null }, NO_HOLD, 0).lastTurnOutcome, null);
   assert.equal(sessionPhaseFields({ ...row, lastTurnOutcome: 'SUCCEEDED' }, NO_HOLD, 0).lastTurnOutcome, null);
+});
+
+test('holdReason names a paused account, also when the runner or the dispatch pause holds it too', () => {
+  const queued: SessionPhaseRow = { finishedAt: null, turnState: 'QUEUED', error: 'Account paused until 2026-11-23T00:00:00.000Z' };
+  assert.equal(sessionPhaseFields(queued, NO_HOLD, 0).holdReason, 'ACCOUNT_PAUSED');
+  assert.equal(sessionPhaseFields(queued, { dispatchPaused: true, runnerUnavailable: true }, 0).holdReason, 'ACCOUNT_PAUSED');
+  // Another hold notice, a held runner with no notice, or an answer owed first: no reason of its own.
+  assert.equal(sessionPhaseFields({ ...queued, error: PROVIDER_UNAVAILABLE }, NO_HOLD, 0).holdReason, null);
+  assert.equal(sessionPhaseFields({ ...queued, error: null }, { dispatchPaused: false, runnerUnavailable: true }, 0).holdReason, null);
+  assert.equal(sessionPhaseFields(queued, NO_HOLD, 1).holdReason, null);
 });
 
 test('a hold notice is exactly a sentence the claim clears', () => {
