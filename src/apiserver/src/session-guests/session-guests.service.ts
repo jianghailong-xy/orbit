@@ -6,7 +6,7 @@ import {
 import { Prisma } from '@prisma/client';
 import {
   GUEST_PROMPT_OPTIMIZER_DAILY_USES, PROMPT_OPTIMIZATION_FAILED_CODE, PROMPT_OPTIMIZER_DAILY_LIMIT_CODE,
-  PROMPT_OPTIMIZER_MAX_DRAFT_CHARS, PROMPT_OPTIMIZER_OFF_CODE, uuidToBase62, type GuestQueuedTurn, type GuestSessionSummary,
+  PROMPT_OPTIMIZER_MAX_DRAFT_CHARS, PROMPT_OPTIMIZER_OFF_CODE, uuidToBase62, type EventSearchResponse, type GuestQueuedTurn, type GuestSessionSummary,
   type PromptOptimization, type SessionGuestPerson, type SessionGuestSuggestion,
 } from '@orbit/shared';
 import {
@@ -487,6 +487,15 @@ export class SessionGuestsService {
   async isInvited(guestId: string, sessionId: string): Promise<boolean> {
     const row = await this.prisma.sessionGuest.findFirst({ where: liveInvitationWhere(guestId, sessionId), select: { id: true } });
     return row !== null;
+  }
+
+  /**
+   * Find in session for the guest (the owner's `GET /sessions/:id/events/search`): the whole history, over only the
+   * events the guest's own pages return (SessionsService.searchSharedEvents), in the owner's EventSearchResponse.
+   */
+  async searchEvents(guestId: string, sessionId: string, q: string | undefined, limit: string | undefined): Promise<EventSearchResponse> {
+    await this.invitation(guestId, sessionId);
+    return this.sessions.searchSharedEvents(sessionId, q, num(limit));
   }
 
   /** One event, whole: what an expanded `truncated` card fetches. */

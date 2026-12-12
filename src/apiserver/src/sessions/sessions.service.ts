@@ -949,8 +949,11 @@ const EVENT_TOTAL_CAP = 1000;
  * for is what they read: "the merge button" has to find "the **merge** button", and 9.5k
  * assistant events here carry bold. Underscore is deliberately kept — it is a character in half
  * the identifiers anyone would search for, not decoration.
+ *
+ * `fence` narrows the rows further: empty for the owner, the shared pages' replay fence for a guest
+ * (searchSharedEvents).
  */
-const eventBodySql = (id: string): Prisma.Sql => Prisma.sql`
+const eventBodySql = (id: string, fence: Prisma.Sql): Prisma.Sql => Prisma.sql`
   body AS (
     SELECT
       e.seq, e.type, e.created_at, e.payload,
@@ -980,6 +983,7 @@ const eventBodySql = (id: string): Prisma.Sql => Prisma.sql`
     -- which alone falls back to the echo for old/recovered events.
     WHERE e.session_id = ${id}::uuid
       AND e.type IN ('user', 'assistant', 'thinking', 'tool_use', 'tool_result', 'error')
+      ${fence}
   )`;
 
 /** "This event matches": every term ANDed, and a term's alternatives ORed (see SearchTerm). */
@@ -6959,6 +6963,26 @@ export class SessionsService {
       select: { id: true },
     });
     if (!session) throw new NotFoundException('session not found');
+    return this.findInSession(id, q, limit, Prisma.empty);
+  }
+
+  /**
+   * searchEvents for a session the caller reads through the guest door (session-guests), whose access that door has
+   * already checked: the same find, over only what the shared pages return — behind the same replay fence
+   * (`replayableEventSql`) as getSharedEventPage and getSharedEventFull, so a hit is always an event the guest's
+   * transcript can page back to, and never one the guest projection leaves out.
+   */
+  async searchSharedEvents(sessionId: string, q: string | undefined, limit?: number): Promise<EventSearchResponse> {
+    return this.findInSession(sessionId, q, limit, Prisma.sql`AND ${replayableEventSql}`);
+  }
+
+  /** searchEvents' find, for a session already resolved; `fence` narrows the corpus (see eventBodySql). */
+  private async findInSession(
+    id: string,
+    q: string | undefined,
+    limit: number | undefined,
+    fence: Prisma.Sql,
+  ): Promise<EventSearchResponse> {
     // Both sides lose `*` and backticks (see the column below), so the query is stripped with the
     // same brush before it's escaped — otherwise searching for something the user copied out of a
     // rendered reply, marks and all, would match nothing.
@@ -6966,17 +6990,17 @@ export class SessionsService {
     if (!norm) return { q: '', total: 0, hits: [] };
     const take = Math.min(Math.max(Math.trunc(limit ?? 100), 1), 200);
     let matched = norm;
-    let rows = await this.eventRows(id, norm, take);
+    let rows = await this.eventRows(id, norm, take, fence);
     if (rows.length === 0) {
       const wide = broaden(norm);
       if (wide) {
         matched = wide;
-        rows = await this.eventRows(id, wide, take);
+        rows = await this.eventRows(id, wide, take, fence);
       }
     }
     // A short page is its own total — the LIMIT didn't cut anything, so there is nothing to count.
     // Only a full page needs asking, and then only up to a ceiling (see `eventTotal`).
-    const counted = rows.length < take ? { total: rows.length } : await this.eventTotal(id, matched);
+    const counted = rows.length < take ? { total: rows.length } : await this.eventTotal(id, matched, fence);
 
     return {
       q: norm.raw,
@@ -7008,11 +7032,12 @@ export class SessionsService {
     id: string,
     norm: NormalizedSearchQuery,
     take: number,
+    fence: Prisma.Sql,
   ): Promise<{ seq: number; type: string; toolName: string | null; ts: Date; snippet: string | null }[]> {
     return this.prisma.$queryRaw<
       { seq: number; type: string; toolName: string | null; ts: Date; snippet: string | null }[]
     >(Prisma.sql`
-      WITH ${eventBodySql(id)}
+      WITH ${eventBodySql(id, fence)}
       SELECT
         seq,
         type,
@@ -7058,9 +7083,10 @@ export class SessionsService {
   private async eventTotal(
     id: string,
     norm: NormalizedSearchQuery,
+    fence: Prisma.Sql,
   ): Promise<{ total: number; totalCapped?: true }> {
     const [row] = await this.prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
-      WITH ${eventBodySql(id)}
+      WITH ${eventBodySql(id, fence)}
       SELECT count(*)::int AS n
       FROM (
         -- The LIMIT is what makes this cheap on the sessions that need it: a query matching most

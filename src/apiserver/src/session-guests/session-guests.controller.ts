@@ -106,6 +106,17 @@ export class GuestSessionsController {
     return this.guests.events(user.userId, id, { before, after, limit, maxPayload });
   }
 
+  /** Find in session (the owner's `GET /sessions/:id/events/search`). Declared before `:id/events/:seq`, which would take `search` as a seq. */
+  @Get(':id/events/search')
+  search(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Query('q') q?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.guests.searchEvents(user.userId, id, q, limit);
+  }
+
   @Get(':id/events/:seq')
   event(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('seq') seq: string) {
     return this.guests.event(user.userId, id, seq);

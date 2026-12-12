@@ -111,6 +111,7 @@ test('session guests: guest door refusals, the daily cap and withdraw-on-remove'
     ['GET', `/guest-sessions/${sessionId}/events?after=0`, undefined],
     ['GET', `/guest-sessions/${sessionId}/events?before=10`, undefined],
     ['GET', `/guest-sessions/${sessionId}/events/1`, undefined],
+    ['GET', `/guest-sessions/${sessionId}/events/search?q=hello`, undefined],
     ['POST', `/guest-sessions/${sessionId}/turns`, message('are you there?')],
     ['DELETE', `/guest-sessions/${sessionId}/turns/${randomUUID()}`, undefined],
     ['POST', `/guest-sessions/${sessionId}/turns/${randomUUID()}/steer`, undefined],

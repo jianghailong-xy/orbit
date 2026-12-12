@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 629 |
+| `user` | 630 |
 | `admin` | 45 |
 | `runner` | 286 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1012** |
+| **Total** | **1013** |
 
 ## Public routes
 
@@ -282,6 +282,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/guest-sessions/:id/attachments/:attachmentId` | path `attachmentId`, `id` | `GuestSessionsController.attachment` |
 | `GET` | `/api/guest-sessions/:id/events` | path `id`; query `after`, `before`, `limit`, `maxPayload` | `GuestSessionsController.events` |
 | `GET` | `/api/guest-sessions/:id/events/:seq` | path `id`, `seq` | `GuestSessionsController.event` |
+| `GET` | `/api/guest-sessions/:id/events/search` | path `id`; query `limit`, `q` | `GuestSessionsController.search` |
 | `POST` | `/api/guest-sessions/:id/leave` | path `id` | `GuestSessionsController.leave` |
 | `POST` | `/api/guest-sessions/:id/prompt-optimizations` | body `Object`; path `id` | `GuestSessionsController.optimize` |
 | `GET` | `/api/guest-sessions/:id/stream` | path `id`; query `maxPayload`, `sinceSeq` | `GuestSessionsController.stream` |
