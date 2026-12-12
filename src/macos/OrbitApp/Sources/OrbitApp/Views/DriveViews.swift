@@ -1304,7 +1304,7 @@ private struct DrivePreviewBox: View {
                         .font(.system(size: 44))
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(maxWidth: .infinity)
-                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .frame(height: 140)
                         .background(Color.black, in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                 }
