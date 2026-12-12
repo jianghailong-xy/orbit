@@ -1050,13 +1050,18 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
     /// a kind that can be amended) and Retire…, none filled, Retire… red and opening the dialog both ends share.
     func testAChallengeCardSaysWhatBrokeAndOffersTheThreeAnswers() throws {
         let review = try web(Self.review)
-        let actions = try slice(review, from: ") : challenge ? (", to: ") : (")
+        let actions = try slice(review, from: ") : challenge ? (", to: "{WIKI_CHALLENGE_WAITS}</span>")
         assertOrder(actions, ["action: 'reconfirm'", "{WIKI_RECONFIRM}", "{amendable && (", "setAmending(true)",
                               "{WIKI_AMEND_ANSWER}",
                               "className=\"card-action card-action--danger\" onClick={() => setRetiring(true)}",
                               "{WIKI_RETIRE_ANSWER}", "{WIKI_CHALLENGE_WAITS}"], "the web's challenge answers")
         XCTAssertFalse(actions.contains("card-action--primary"), "the web's challenge has a filled answer")
-        XCTAssertFalse(actions.contains("action: 'retire'"), "the web's Retire… decides straight from the card")
+        // A current research ruling of `retire` is the one answer the card sends in one press (web-only); the plain
+        // Retire… still asks first.
+        let researched = try slice(actions, from: "currentResearch?.verdict === 'retire'", to: ") : (")
+        XCTAssertTrue(researched.contains("action: 'retire'"), "the researched retire no longer decides from the card")
+        XCTAssertFalse(actions.replacingOccurrences(of: researched, with: "").contains("action: 'retire'"),
+                       "the web's Retire… decides straight from the card")
         assertSays(review, "const amendable = !kind || !(kind in KIND_SPECS) || KIND_SPECS[kind as WikiKind].amendable;",
                    in: Self.review)
         let after = try slice(review, from: "<span className=\"v wk-challenge-after\">", to: "</span>")

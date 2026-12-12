@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 48 |
 | `user` | 629 |
 | `admin` | 45 |
-| `runner` | 286 |
+| `runner` | 287 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1012** |
+| **Total** | **1013** |
 
 ## Public routes
 
@@ -540,7 +540,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
-| `PATCH` | `/api/session-folders/:id` | body `RenameSessionFolderDto`; path `id` | `SessionFoldersController.rename` |
+| `PATCH` | `/api/session-folders/:id` | body `UpdateSessionFolderDto`; path `id` | `SessionFoldersController.update` |
 | `GET` | `/api/session-requests/:id` | path `id` | `SessionRequestsController.get` |
 | `GET` | `/api/session-tags` | — | `SessionTagsController.list` |
 | `POST` | `/api/session-tags` | body `CreateSessionTagDto` | `SessionTagsController.create` |
@@ -716,8 +716,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/wiki/entries/:id/confirm` | path `id` | `WikiController.confirmEntry` |
 | `POST` | `/api/wiki/entries/:id/reject` | body `WikiEntryRejectDto`; path `id` | `WikiController.rejectEntry` |
 | `POST` | `/api/wiki/plan-proposals/:id/decide` | body `Object`; path `id` | `WikiPlanController.decide` |
-| `GET` | `/api/wiki/review` | query `space` | `WikiController.review` |
-| `GET` | `/api/wiki/search` | query `include`, `kind`, `limit`, `paths`, `q`, `semantic`, `space`, `status`, `topic`, `trust` | `WikiController.search` |
+| `GET` | `/api/wiki/review` | query `cursor`, `limit`, `offset`, `space` | `WikiController.review` |
+| `GET` | `/api/wiki/search` | query `include`, `includeChallenged`, `kind`, `limit`, `paths`, `q`, `semantic`, `space`, `status`, `topic`, `trust` | `WikiController.search` |
 | `GET` | `/api/wiki/spaces` | — | `WikiController.listSpaces` |
 | `POST` | `/api/wiki/spaces` | body `CreateWikiSpaceDto` | `WikiController.createSpace` |
 | `DELETE` | `/api/wiki/spaces/:id` | path `id` | `WikiController.moveSpaceToTrash` |
@@ -1105,7 +1105,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/wiki/repo-ops/:id/fragments` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpFragment` |
 | `POST` | `/api/runner/wiki/repo-ops/:id/progress` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpProgress` |
 | `POST` | `/api/runner/wiki/repo-ops/:id/result` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpResult` |
-| `GET` | `/api/runner/wiki/search` | query `kind`, `limit`, `paths`, `q`, `semantic`, `topic`, `trust` | `RunnerWikiController.search` |
+| `GET` | `/api/runner/wiki/search` | query `includeChallenged`, `kind`, `limit`, `paths`, `q`, `semantic`, `topic`, `trust` | `RunnerWikiController.search` |
 | `GET` | `/api/runner/wiki/spaces/:id/import` | path `id` | `RunnerWikiController.importExecutor` |
 | `POST` | `/api/runner/wiki/spaces/:id/import-jobs` | body `WikiImportJobDto`; path `id` | `RunnerWikiController.createImportJob` |
 | `GET` | `/api/runner/wiki/spaces/:id/import-jobs/:jobId` | path `id`, `jobId` | `RunnerWikiController.readImportJob` |
@@ -1121,6 +1121,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.detachMachine` |
 | `PATCH` | `/api/runner/workspaces/:id/machines/:machineId` | body `Object`; path `id`, `machineId` | `RunnerAgentsController.updateMachine` |
 | `POST` | `/api/runner/workspaces/:id/machines/reorder` | body `Object`; path `id` | `RunnerAgentsController.reorderMachines` |
+| `GET` | `/api/runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId` | path `runId`, `sessionId`, `workspaceId` | `RunnerSubagentsController.syncRefSweepEligibility` |
 
 ## Channel routes
 

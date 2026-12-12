@@ -310,12 +310,15 @@ function ReviewCard({
   // main (`reconfirm`), Amend it, or Retire it — in words that say what becomes of the entry, none of them filled,
   // the one that cannot be undone red and asking first (owner, 2026-11-07, docs/mocks/wiki-challenge-answers).
   const challenge = op.op === 'challenge';
+  const research = challenge && typeof payload.research === 'object' && payload.research !== null
+    ? payload.research as Record<string, unknown> : null;
   const diffed = !retire && Object.keys(changes).length > 0;
   // The entry this op is about, read for two reasons: what a proposal would REMOVE is a fact about
   // the entry rather than about the proposal (which is what makes the red lines real rather than
   // invented), and a retirement's own payload names nothing but a reason — the title it retires and
   // the kind it retires are the entry's.
   const target = useQuery({ ...wikiEntryQuery(op.entryId ?? null) });
+  const currentResearch = target.data && research?.revision === target.data.currentRevision ? research : null;
   const kind = (draft.kind as string) ?? (target.data?.kind ?? null);
   // Until that read lands, or when it fails, the title Review's own read carries for the entry.
   const title =
@@ -385,6 +388,11 @@ function ReviewCard({
         <span className="age">{relTime(changeset.createdAt)}</span>
       </div>
       <div className="approval-body">
+        {research && typeof research.verdict === 'string' && typeof research.rationale === 'string' && (
+          <p><b>Research recommends {research.verdict}</b> · {research.rationale}
+            {typeof research.ref === 'string' && <span className="dim"> · {research.source === 'folder' ? 'Folder' : 'Repository'} {research.ref.slice(0, 12)}</span>}
+          </p>
+        )}
         {challenge && <ChallengeLine reason={payload.reason} anchors={target.data?.anchors} />}
         {op.tainted && (
           <div className="wk-warn">
@@ -532,6 +540,12 @@ function ReviewCard({
             >
               {WIKI_RECONFIRM}
             </button>
+            {amendable && currentResearch?.verdict === 'amend' && typeof currentResearch.summary === 'string' && (
+                <button type="button" className="card-action card-action--secondary"
+                  onClick={() => decide({ opId: op.id, action: 'amend', edited: { summary: String(currentResearch.summary) } })}>
+                  Apply researched summary · {currentResearch.summary}
+                </button>
+              )}
             {amendable && (
               <button
                 type="button"
@@ -542,9 +556,16 @@ function ReviewCard({
                 {WIKI_AMEND_ANSWER}
               </button>
             )}
-            <button type="button" className="card-action card-action--danger" onClick={() => setRetiring(true)}>
-              {WIKI_RETIRE_ANSWER}
-            </button>
+            {currentResearch?.verdict === 'retire' && typeof currentResearch.rationale === 'string' ? (
+              <button type="button" className="card-action card-action--danger"
+                onClick={() => decide({ opId: op.id, action: 'retire', note: String(currentResearch.rationale) })}>
+                Retire as researched
+              </button>
+            ) : (
+              <button type="button" className="card-action card-action--danger" onClick={() => setRetiring(true)}>
+                {WIKI_RETIRE_ANSWER}
+              </button>
+            )}
             <span className="grow" />
             <span className="note wk-challenge-note">{WIKI_CHALLENGE_WAITS}</span>
           </>
