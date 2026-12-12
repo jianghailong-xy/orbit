@@ -262,6 +262,8 @@ export interface Runner {
   displayName?: string | null;
   online?: boolean;
   maxConcurrent?: number;
+  // The most maxConcurrent may be set to: a managed runner's memory ceiling. null/absent = no ceiling.
+  maxConcurrentCeiling?: number | null;
   // Persisted order of Infrastructure's machine cards; null until assigned by migration or a reorder.
   position?: number | null;
   // Live sessions currently occupying this runner's slots (of maxConcurrent).

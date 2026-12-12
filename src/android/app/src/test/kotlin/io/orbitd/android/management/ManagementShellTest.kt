@@ -106,6 +106,23 @@ class ManagementShellTest {
         assertEquals("Two presses, one write", 1, fixture.writes("runners/${fixture.RUNNER}").size)
     }
 
+    @Test fun maxConcurrentStopsAtTheCeilingTheServerSends() {
+        // Orbit Cloud's memory ceiling: 3 sessions, so + stops at 3 and Save sends 3.
+        fixture.runnerExtra = ",\"maxConcurrentCeiling\":3"
+        signIn()
+        compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
+        compose.onNodeWithTag("drawer:settings").performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(hasText("Old alias") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Old alias") and hasClickAction()).performScrollTo().performClick()
+        await("About")
+        compose.onNodeWithText("0 of 2 running").performScrollTo()
+        compose.onNode(hasContentDescription("Edit Max Concurrent")).performClick()
+        compose.onNodeWithContentDescription("Increase Max Concurrent").performClick()
+        compose.onNodeWithContentDescription("Increase Max Concurrent").assertIsNotEnabled()
+        compose.onNode(hasText("Save") and hasClickAction()).performClick()
+        compose.waitUntil(60_000) { fixture.runnerCapacity == 3 }
+    }
+
     @Test fun updateRunnerNowIsOfferedOnlyWhereTheRunnersUpdaterCanActAndAsksItToCheck() {
         fixture.selfUpdate = "disabledByEnv"
         signIn()
