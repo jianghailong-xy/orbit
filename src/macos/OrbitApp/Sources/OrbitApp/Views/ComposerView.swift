@@ -844,6 +844,17 @@ struct ComposerView: View {
                 toolbar
                     .opacity(console.sendBlockedMessage != nil && !showsInterrupt ? 0.55 : 1)
             }
+            #if os(macOS)
+            // A click anywhere on the card's empty space (the padding around the text, the gaps in
+            // the toolbar) focuses the field, as on the web. It sits behind the content, so the
+            // field, `+`, the menus and Send still take their own clicks first.
+            .background {
+                RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
+                    .fill(Color.clear)
+                    .contentShape(RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous))
+                    .onTapGesture { requestFocus() }
+            }
+            #endif
             // Elevated, softly-rounded surface so the card reads as a premium floating surface rather
             // than a hairline box: a `.continuous` (squircle) curve, an own fill, and a soft drop
             // shadow. Focus deepens the border toward the accent and lifts the shadow a touch instead
