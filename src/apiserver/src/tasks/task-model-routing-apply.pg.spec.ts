@@ -5,7 +5,7 @@ import test from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreatorType, PrismaClient, RunnerStatus } from '@prisma/client';
+import { CreatorType, Prisma, PrismaClient, RunnerStatus } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -21,6 +21,7 @@ import { RunnerOrchestrationAuthorizer } from '../runner-api/runner-orchestratio
 import { SessionsService } from '../sessions/sessions.service';
 import { CreateWorkspaceDto, UpdateWorkspaceDto } from '../workspaces/dto';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { ReferenceExpansionService } from './reference-expansion';
 import { TasksService } from './tasks.service';
 import {
   TASK_RUN_TRIGGER,
@@ -154,6 +155,157 @@ async function fixture(
 
 const desiredIdFor = (taskId: string, requestToken: string) =>
   taskRunDesiredSessionId(taskRunRequestKey({ taskId, requestToken }));
+
+test('a fresh run freezes the ready machine and a model from that runner across a replay', { skip }, async t => {
+  assertCoordinatorPgUrlIsIsolated(URL!);
+  const services = connect();
+  const { db } = services;
+  const old = process.env.ORBIT_MULTI_MACHINE_READS;
+  process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+  t.after(async () => {
+    if (old === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+    else process.env.ORBIT_MULTI_MACHINE_READS = old;
+    await db.$disconnect();
+  });
+  const target = await fixture(services, 'two-runners');
+  const first = await db.runner.findUniqueOrThrow({ where: { id: target.runnerId } });
+  const second = await db.runner.create({ data: { ownerId: target.ownerId, name: 'Second', status: 'ONLINE',
+    tokenHash: randomUUID(), lastHeartbeatAt: new Date(), runtimeDefaultModels: { claude: OPUS },
+    modelCatalog: { claude: [{ value: OPUS, label: 'Opus', permissionModes: ['default', 'auto'] }] },
+  } });
+  for (const [position, runnerId] of [first.id, second.id].entries()) {
+    await db.workspaceMachine.create({ data: { workspaceId: target.agentId, ownerId: target.ownerId, runnerId, position, workDir: '/repo' } });
+  }
+  const machine = await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId: target.agentId, runnerId: second.id } });
+  const press = randomUUID();
+  const [taskId] = target.taskIds;
+  const id = await runNow(services, target, taskId, press);
+  const row = await db.session.findUniqueOrThrow({ where: { id } });
+  assert.deepEqual([row.workspaceMachineId, row.assignedRunnerId, row.model], [machine.id, second.id, OPUS]);
+  const bound = await receipt(db, target.ownerId, TASK_RUN_ACTION.execute, press);
+  assert.deepEqual([bound.target.workspaceMachineId, bound.target.runnerId, bound.target.model], [machine.id, second.id, OPUS]);
+  await db.runner.update({ where: { id: first.id }, data: { lastHeartbeatAt: new Date() } });
+  assert.equal(await runNow(services, target, taskId, press), id);
+});
+
+test('the auto-run sweep uses the eligible machine for readiness, its runner budget and the frozen target',
+  { skip, timeout: 120_000 }, async t => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const services = connect();
+    const { db, tasks } = services;
+    const old = process.env.ORBIT_MULTI_MACHINE_READS;
+    process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+    t.after(async () => {
+      if (old === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+      else process.env.ORBIT_MULTI_MACHINE_READS = old;
+      await db.$disconnect();
+    });
+    const w = await fixture(services, 'sweep-placement', [{ model: OPUS }, { model: OPUS }]);
+    await db.project.update({ where: { id: w.projectId }, data: { startedAt: new Date(), maxConcurrentTasks: 4 } });
+    const first = await db.runner.update({ where: { id: w.runnerId }, data: {
+      maxConcurrent: 4, lastHeartbeatAt: new Date(), capabilities: ['claude-region/v1'],
+      region: { verdict: 'blocked', country: 'CN', regionCode: null, name: 'mainland China', viaProxy: false,
+        decidedAt: new Date().toISOString(), checkedAt: new Date().toISOString(), blockedChecks: 2 },
+    } });
+    const second = await db.runner.create({ data: { ownerId: w.ownerId, name: 'Second', tokenHash: randomUUID(),
+      status: 'ONLINE', lastHeartbeatAt: new Date(), maxConcurrent: 1, modelCatalog: first.modelCatalog as Prisma.InputJsonValue,
+    } });
+    const attach = (runnerId: string, position: number) => db.workspaceMachine.create({ data: {
+      workspaceId: w.agentId, ownerId: w.ownerId, runnerId, position, cloneState: 'READY', workDir: `/repo-${position}`,
+    } });
+    const m1 = await attach(first.id, 0);
+    const m2 = await attach(second.id, 1);
+    // An empty mirror must neither hide this workspace nor supply a runner to the budget.
+    await db.workspace.update({ where: { id: w.agentId }, data: { runnerId: null, cloneState: 'CLONING' } });
+    const sweep = () => (tasks as unknown as { reconcileReadyTasks(): Promise<void> }).reconcileReadyTasks();
+    const runs = () => db.session.findMany({ where: { taskId: { in: w.taskIds }, startsTaskWork: true },
+      select: { id: true, taskId: true, assignedRunnerId: true, workspaceMachineId: true }, orderBy: { createdAt: 'asc' },
+    });
+    assert.equal((await tasks.runnableTaskIds(w.ownerId, w.taskIds)).size, 2);
+    await sweep();
+    const firstPass = await runs();
+    assert.equal(firstPass.length, 1, 'machine 2 has one slot even though machine 1 has four');
+    const [run] = firstPass;
+    assert.deepEqual([run.assignedRunnerId, run.workspaceMachineId], [second.id, m2.id], 'machine 1 is region-blocked');
+    const epoch = await db.taskDispatchEpoch.findUniqueOrThrow({ where: { taskId: run.taskId! } });
+    const bound = await receipt(db, w.ownerId, TASK_RUN_ACTION.execute, TASK_RUN_TRIGGER.dependency(run.taskId!, epoch.epoch));
+    assert.deepEqual([bound.target.runnerId, bound.target.workspaceMachineId], [second.id, m2.id]);
+    await sweep();
+    assert.equal((await runs()).length, 1, 'the next pass counts the queued run on machine 2');
+
+    await t.test('due appointments and dependency releases respect the occupied slot on machine 2', async () => {
+      const remaining = w.taskIds.find(id => id !== run.taskId)!;
+      const due = new Date(Date.now() - 60_000);
+      await db.task.update({ where: { id: remaining }, data: { runAt: due } });
+      await (tasks as unknown as { dispatchDueScheduledTasks(): Promise<void> }).dispatchDueScheduledTasks();
+      assert.equal((await db.task.findUniqueOrThrow({ where: { id: remaining } })).runAt?.getTime(), due.getTime());
+      assert.equal((await runs()).length, 1);
+      await db.task.update({ where: { id: remaining }, data: { runAt: null } });
+      const done = await db.task.create({ data: {
+        ownerId: w.ownerId, title: 'Prerequisite', status: 'DONE', creatorId: w.ownerId, creatorType: 'USER',
+        completionCriterion: 'EVIDENCE_JUDGMENT',
+      } });
+      await db.taskDependency.create({ data: { taskId: remaining, dependsOnTaskId: done.id } });
+      await tasks.dispatchDependentsOf(w.ownerId, done.id);
+      assert.equal((await runs()).length, 1);
+    });
+
+    await db.runner.update({ where: { id: first.id }, data: { capabilities: [] } });
+    await db.workspaceMachine.update({ where: { id: m1.id }, data: { cloneState: 'CLONING' } });
+    await db.runner.update({ where: { id: second.id }, data: { maxConcurrent: 2 } });
+    await db.workspaceMachine.update({ where: { id: m2.id }, data: { schedulingMode: 'MANUAL' } });
+    await sweep();
+    assert.equal((await runs()).length, 1, 'a ready MANUAL clone cannot release the sweep');
+    await db.workspaceMachine.update({ where: { id: m2.id }, data: { schedulingMode: 'AUTO' } });
+    await sweep();
+    const all = await runs();
+    assert.equal(all.length, 2, 'one ready AUTO clone releases the remaining task');
+    assert.deepEqual(all.map(r => [r.assignedRunnerId, r.workspaceMachineId]), [[second.id, m2.id], [second.id, m2.id]]);
+
+    const manualTask = () => db.task.create({ data: {
+      title: 'Manual task', ownerId: w.ownerId, assigneeId: w.agentId, creatorId: w.ownerId, creatorType: 'USER',
+      projectId: w.projectId, provider: 'claude', model: OPUS, autoRunWhenReady: false,
+      completionCriterion: 'EVIDENCE_JUDGMENT',
+    } });
+    await t.test('workspace and machine references and a new mention use the active attachments', async () => {
+      const task = await manualTask();
+      const comment = await db.taskComment.create({ data: {
+        taskId: task.id, authorId: w.ownerId, authorType: 'USER', body: 'Please review.', mentions: [w.agentId], mentionDeliveryVersion: 1,
+      } });
+      await tasks.deliverMentions();
+      const delivery = await db.taskCommentMentionDelivery.findFirstOrThrow({
+        where: { commentId: comment.id }, include: { targetSession: true },
+      });
+      assert.deepEqual([delivery.targetSession?.workspaceMachineId, delivery.targetSession?.assignedRunnerId], [m2.id, second.id]);
+      const refs = new ReferenceExpansionService(db as unknown as PrismaService);
+      const expanded = await refs.expand(w.ownerId, `[Workspace](orbit-workspace:${w.agentId}) [Machine](orbit-machine:${second.id})`,
+        { byOwner: true, runnerId: second.id });
+      assert.match(expanded!, /Second · online \(this runner\)/);
+      assert.match(expanded!, /Directory +\/repo-1/);
+      assert.match(expanded!, /Workspaces +1: sweep-placement-agent/);
+    });
+
+    await t.test('a bound CREATE is replanned after reattachment on the same runner; bulk reports the selected runner', async () => {
+      const task = await manualTask();
+      const press = randomUUID();
+      const sessionId = desiredIdFor(task.id, press);
+      await boundReceipt(db, w.ownerId, TASK_RUN_ACTION.execute, press, `task:${task.id}`,
+        { ...bound.target, taskId: task.id, plan: { kind: 'CREATE', sessionId } });
+      await db.workspaceMachine.update({ where: { id: m2.id }, data: { deletedAt: new Date() } });
+      const replacement = await attach(second.id, 1);
+      assert.equal(await runNow(services, w, task.id, press), sessionId);
+      const rebound = await receipt(db, w.ownerId, TASK_RUN_ACTION.execute, press);
+      assert.equal(rebound.target.workspaceMachineId, replacement.id);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).workspaceMachineId, replacement.id);
+      const another = await manualTask();
+      const bulk = randomUUID();
+      const answer = await tasks.batchExecute(w.ownerId, [another.id], undefined, bulk);
+      assert.deepEqual(answer.runnerIds, [second.id]);
+      assert.equal(answer.dispatched, 1);
+      const batch = await receipt(db, w.ownerId, TASK_RUN_ACTION.batchExecute, bulk);
+      assert.equal(batch.target.items[0].workspaceMachineId, replacement.id);
+    });
+  });
 
 async function runNow(services: Services, target: Fixture, taskId: string, press: string) {
   const result = await services.tasks.execute(target.ownerId, taskId, undefined, press);

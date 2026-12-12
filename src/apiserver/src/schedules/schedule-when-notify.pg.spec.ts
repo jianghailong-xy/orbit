@@ -30,6 +30,7 @@ import { PermissionMode, type ConditionSampleReport } from '@orbit/shared';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { ConditionsService } from '../conditions/conditions.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -122,6 +123,7 @@ async function world(label: string): Promise<World> {
       repoUrl: 'https://github.com/example/repo.git', enableWorktree: true,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: sessionId, ownerId, creatorId: ownerId, workspaceId, title: 'chat', prompt: 'p', provider: 'claude',

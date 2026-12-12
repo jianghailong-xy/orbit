@@ -389,6 +389,35 @@ test('Set as default for Claude Code accounts: the swap relay and the records th
     assert.equal(again.sessions[midTurn].account, 'default');
   });
 
+  await t.test('a local swap preserves the shared account choice on a multi-machine workspace', async () => {
+    const m = await machine('shared-account');
+    const peer = await db.runner.create({
+      data: { ownerId: m.ownerId, name: 'peer', tokenHash: randomUUID() },
+    });
+    await db.workspace.update({
+      where: { id: m.onWork },
+      data: { source: 'GITHUB', githubRepoId: 1234n },
+    });
+    await db.workspaceMachine.createMany({
+      data: [m.runnerId, peer.id].map((runnerId, position) => ({
+        workspaceId: m.onWork, ownerId: m.ownerId, runnerId, position, workDir: '/repo',
+      })),
+    });
+    const local = await session(m, m.onWork, RunStatus.AWAITING_INPUT);
+    const remote = await session(m, m.onWork, RunStatus.AWAITING_INPUT, { assignedRunnerId: peer.id });
+
+    await runners.setDefaultAccount(m.ownerId, m.runnerId, 'claude', WORK);
+    const command = await drain(m.runnerId);
+    assert.ok(command);
+    assert.deepEqual(await report(m.runnerId, { account: WORK, attempt: command.attempt, status: 'done' }),
+      { ok: true, applied: true });
+
+    const after = await records(m, [local, remote]);
+    assert.equal(after.workspaces[m.onWork], WORK, 'the shared column is not rewritten');
+    assert.equal(after.sessions[local].account, 'default', 'the local session follows its account to the new slot');
+    assert.equal(after.sessions[remote].account, null, 'a session on the peer keeps inheriting the shared choice');
+  });
+
   await t.test('(3) a failed swap leaves every record unchanged and releases what it held', async () => {
     const m = await machine('failed');
     const idle = await session(m, m.onDefault, RunStatus.AWAITING_INPUT, { claudeAccount: 'default', claudeAccountPinned: true });

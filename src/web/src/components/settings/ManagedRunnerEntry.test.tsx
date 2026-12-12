@@ -41,6 +41,7 @@ vi.mock('../AppShell', async () => {
     AppShell: () => <Outlet />,
     DocView: ({ children }: { children: ReactNode }) => children,
     FlushView: ({ children }: { children: ReactNode }) => children,
+    BareView: ({ children }: { children: ReactNode }) => children,
   };
 });
 vi.mock('../../pages/settings/GeneralPage', () => ({ GeneralSettingsPage: () => <p data-page="general">general</p> }));

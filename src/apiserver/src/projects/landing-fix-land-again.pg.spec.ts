@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -224,6 +225,7 @@ async function world(stack: Stack, label: string, line: Line = 'PROJECT_BRANCH')
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-workspace`, enabled: true, repoUrl, workDir: `/srv/${label}` },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,

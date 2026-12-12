@@ -166,6 +166,7 @@ internal fun CircleSwipeRow(
     leading: List<RowSwipeAction>,
     trailing: List<RowSwipeAction>,
     leadingFullSwipe: Boolean,
+    fullSwipeRemovesRow: Boolean = true,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -247,11 +248,15 @@ internal fun CircleSwipeRow(
                 if (state != null && state.openId == id) state.openId = null
                 val action = currentLeading.firstOrNull() ?: run { closeRow(); return }
                 settleJob = scope.launch {
-                    offsetDp.animateTo(target, FULL_SWIPE_SPEC)
-                    action.perform()
-                    // A completed or reopened row leaves the list; one that stays (confirmation dialog or failed request)
-                    // comes back once the list has had its chance to drop it.
-                    delay(500)
+                    if (fullSwipeRemovesRow) {
+                        offsetDp.animateTo(target, FULL_SWIPE_SPEC)
+                        action.perform()
+                        // A completed or reopened row leaves the list; one that stays (confirmation dialog or failed request)
+                        // comes back once the list has had its chance to drop it.
+                        delay(500)
+                    } else {
+                        action.perform()
+                    }
                     offsetDp.animateTo(0f, SHUTTING_SPEC)
                     if (offsetDp.value == 0f) shownSide = null
                 }
@@ -622,6 +627,70 @@ internal fun SwipeableSessionRow(
         trailing = trailing,
         leadingFullSwipe = canPerformPositive,
         modifier = Modifier.testTag("session-swipe:${session.id}"),
+        content = content,
+    )
+}
+
+/** A folder row wrapped in Option C swipe actions (mirroring iOS `AgentsView.folderSwipeable`):
+ * swipe right reveals Pin/Unpin (in-place full-swipe) + New Session; swipe left reveals Rename + Delete. */
+@Composable
+internal fun SwipeableFolderRow(
+    folder: Folder,
+    onTogglePin: () -> Unit,
+    onNewSession: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val blue = SwipePalette.blue()
+    val indigo = SwipePalette.indigo()
+    val red = SwipePalette.red()
+    val pinned = folder.isPinned
+
+    val leading = listOf(
+        RowSwipeAction(
+            id = if (pinned) "unpin" else "pin",
+            title = if (pinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+            icon = if (pinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
+            tint = indigo,
+            testTag = "folder-swipe-action:pin",
+            perform = onTogglePin,
+        ),
+        RowSwipeAction(
+            id = "new-session",
+            title = "New",
+            icon = R.drawable.ic_compose,
+            tint = blue,
+            testTag = "folder-swipe-action:new-session",
+            perform = onNewSession,
+        ),
+    )
+    val trailing = listOf(
+        RowSwipeAction(
+            id = "delete",
+            title = SessionSwipeCopy.DELETE,
+            icon = R.drawable.ic_trash,
+            tint = red,
+            testTag = "folder-swipe-action:delete",
+            perform = onDelete,
+        ),
+        RowSwipeAction(
+            id = "rename",
+            title = "Rename",
+            icon = R.drawable.ic_edit,
+            tint = indigo,
+            testTag = "folder-swipe-action:rename",
+            perform = onRename,
+        ),
+    )
+
+    CircleSwipeRow(
+        id = "folder:${folder.id}",
+        leading = leading,
+        trailing = trailing,
+        leadingFullSwipe = true,
+        fullSwipeRemovesRow = false,
+        modifier = Modifier.testTag("folder-swipe:${folder.id}"),
         content = content,
     )
 }

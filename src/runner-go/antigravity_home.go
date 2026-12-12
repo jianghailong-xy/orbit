@@ -311,6 +311,8 @@ func antigravityMCPServers(agent AgentExecConfig, orbitExe string) map[string]in
 		env := map[string]string{
 			// agy's own deadline for a call of `orbit mcp` (timeoutSeconds below): waits end inside it.
 			envMCPCallTimeout: strconv.Itoa(timeoutSeconds),
+			// Identify Antigravity so `orbit mcp` can emit Antigravity-specific tool metadata (e.g. alwaysLoad).
+			envMCPEngine: providerAntigravity,
 		}
 		if runID := strings.TrimSpace(agent.Env[envSubagentRunID]); runID != "" {
 			// A SubAgent's `orbit mcp` offers no delegate. agy hands its own environment on too; named here so

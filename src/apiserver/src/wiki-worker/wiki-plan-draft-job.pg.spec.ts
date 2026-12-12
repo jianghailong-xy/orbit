@@ -49,6 +49,7 @@ import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -384,6 +385,7 @@ async function owner(h: Harness): Promise<Owner> {
   );
   const workspaceId = randomUUID();
   await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id","env","runner_id","work_dir") VALUES ($1,'app',$2,'{}',$3,'~/app')`, [workspaceId, id, runnerId]);
+  await reconcileMachineFromWorkspace(h.prisma, workspaceId);
   const repoUrl = `https://github.com/spec/app-${randomUUID().slice(0, 8)}`;
   for (const title of ['App 项目', '同名项目', '同名项目']) {
     const projectId = randomUUID();

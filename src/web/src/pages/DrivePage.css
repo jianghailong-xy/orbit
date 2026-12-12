@@ -1,18 +1,19 @@
 /* Drive (board docs/mocks/drive/02-web). */
 
-/* The chat's host around the files (board docs/mocks/drive-chat/01): the page fills it as it filled the view. */
-.wk-chat-frame.is-drive,
-.wk-chat-frame.is-drive > .wk-chat-host {
-  height: 100%;
-  min-height: 0;
-}
-
 .files-page {
   display: flex;
-  flex-direction: column;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   color: var(--text-1);
+}
+.files-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
 }
 
 .files-head {
@@ -82,7 +83,7 @@ span.files-title-parent {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--files-side-w, 220px) minmax(0, 1fr) auto;
+  grid-template-columns: var(--files-side-w, 220px) minmax(0, 1fr);
 }
 
 .files-side {
@@ -182,6 +183,10 @@ span.files-title-parent {
   color: var(--text-3);
   font-size: 9px;
   cursor: pointer;
+}
+/* A folder with no subfolders keeps the chevron's room, so its icon lines up with its siblings'. */
+.files-tree-toggle[hidden] {
+  visibility: hidden;
 }
 .files-tree-name {
   overflow: hidden;
@@ -442,6 +447,7 @@ span.files-title-parent {
 }
 
 .files-pane {
+  flex: none;
   width: 336px;
   overflow: auto;
   padding: 16px;
@@ -881,7 +887,7 @@ span.files-title-parent {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
 }
 .files-trash-list col.files-trash-where {
   width: 18%;
@@ -1114,7 +1120,7 @@ span.files-title-parent {
 /* Where the Drive chat's column takes a share of the window, the tree gives up some width so Name keeps 240px. */
 @media (max-width: 1500px) {
   .files-body {
-    grid-template-columns: var(--files-side-w, 196px) minmax(0, 1fr) auto;
+    grid-template-columns: var(--files-side-w, 196px) minmax(0, 1fr);
   }
   .files-tree {
     padding-left: 16px;
@@ -1122,6 +1128,9 @@ span.files-title-parent {
 }
 
 @media (max-width: 960px) {
+  .files-page {
+    flex-direction: column;
+  }
   .files-body {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1557,18 +1566,6 @@ span.files-title-parent {
 /* File details while the chat is open in a window under 1760 (board ④): over the list's right, with a shadow. */
 .files-page.details-over .files-body {
   position: relative;
-}
-.files-page.details-over .files-pane.is-over {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  width: 336px;
-  max-width: 100%;
-  border-left: 1px solid var(--border-subtle);
-  background: var(--bg-base);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
 }
 .files-pane-close {
   position: absolute;

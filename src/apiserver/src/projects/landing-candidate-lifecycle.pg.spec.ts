@@ -18,6 +18,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-lifecycle.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -178,11 +179,13 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       name: `p1d-ws-${RUN}`,
       workDir: `/tmp/p1d-${RUN}`,
       repoUrl,
+      source: 'GITHUB',
       githubRepoId: 424242n,
       githubInstallationId: 99999n,
       enabled: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   const coordinatorSessionId = randomUUID();
   await prisma.session.create({
@@ -725,8 +728,8 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     assert.equal(unpassed.json?.code, 'CANDIDATE_STEPS_NOT_PASSED');
     await prisma.projectLandingPlanStep.update({ where: { id: c.stepId }, data: { status: 'PASSED' } });
 
-    // Non-PASS gateVerdict -> 409 CANDIDATE_GATE_VERDICT_REQUIRED.
-    await prisma.projectLandingCandidate.update({ where: { id: c.candidateId }, data: { gateVerdict: 'NEEDS_OWNER' } });
+    // FAIL gateVerdict -> 409 CANDIDATE_GATE_VERDICT_REQUIRED (NEEDS_OWNER is the owner's call and may be approved).
+    await prisma.projectLandingCandidate.update({ where: { id: c.candidateId }, data: { gateVerdict: 'FAIL' } });
     const badVerdict = await call(
       server!,
       'POST',

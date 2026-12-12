@@ -106,7 +106,22 @@ export async function listFolder(parentId: string | null): Promise<DriveListing>
     listing = listing ? { ...page, entries: [...listing.entries, ...page.entries] } : page;
     cursor = page.nextCursor;
   } while (cursor);
-  return listing;
+  return { ...listing, entries: sortDriveEntries(listing.entries) };
+}
+
+const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** Folders first, then files, each by name as Finder and the Mac app order them: case aside, "file2" before "file10". */
+export function sortDriveEntries(entries: readonly DriveEntry[]): DriveEntry[] {
+  return [...entries].sort((a, b) => {
+    if ((a.kind === 'FOLDER') !== (b.kind === 'FOLDER')) return a.kind === 'FOLDER' ? -1 : 1;
+    return nameOrder.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+}
+
+/** A folder's Size column once its listing is read, as the Mac app says it: "1 item", "18 items". */
+export function driveItemCount(n: number): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'item' : 'items'}`;
 }
 
 export const driveFolderQuery = (parentId: string | null) =>

@@ -25,6 +25,9 @@ public enum ControlEventRoute: Equatable, Sendable {
     /// (`AppPoll.hint`), which makes one conditional delta read for a burst. `version` is the
     /// hint's, nil on a payload without one.
     case listHint(version: String?)
+    /// `owner_requests.changed`: the account's owner requests moved — re-read `GET /owner-requests`,
+    /// never the Open list. `version` is the hint's, nil on a payload without one.
+    case ownerRequests(version: String?)
     /// `tag.changed`: the tag library, and the Open list, whose rows draw a tag's name and color.
     case tags
     /// `task.changed`: the rows it names, or the whole task page for a coarse change.
@@ -62,6 +65,8 @@ public enum ControlEventRoute: Equatable, Sendable {
         case .sessionError, .backgroundTask: return .openList
         case .sessionsListChanged:
             return .listHint(version: event.payload(ControlListChanged.self)?.version)
+        case .ownerRequestsChanged:
+            return .ownerRequests(version: event.payload(ControlListChanged.self)?.version)
         case .tagChanged: return .tags
         case .taskChanged: return .tasks
         case .taskListChanged: return .taskLists

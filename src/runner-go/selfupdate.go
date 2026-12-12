@@ -848,9 +848,22 @@ func checkAssignedRelease(ctx context.Context, server string) (m Manifest, wante
 	wanted = err == nil && wantsRelease(m, version)
 	dir, installable = selfUpdateInstallable()
 	_, held := heldByRollout()
+	if isBetaDeclined(err) {
+		// The account takes no beta releases: staying on this one is the control plane's answer, not a
+		// failure. Clients say so from the runner's betaHeld; reporting it as failed drew a raw 409 there.
+		err = nil
+	}
 	state, reason := selfUpdateStateOf(installable, err, held && !wanted)
 	noteSelfUpdate(state, reason, dir)
 	return m, wanted, dir, installable
+}
+
+// isBetaDeclined reports whether err is GET /api/runner/release's RUNNER_RELEASE_BETA_DECLINED: Beta updates is
+// off for this account, so no newer release is assigned until a stable one ships (runner-release.ts).
+func isBetaDeclined(err error) bool {
+	var httpErr *transportHTTPError
+	return errors.As(err, &httpErr) && httpErr.statusCode == http.StatusConflict &&
+		httpErr.code() == "RUNNER_RELEASE_BETA_DECLINED"
 }
 
 type downloadedCapabilities struct {

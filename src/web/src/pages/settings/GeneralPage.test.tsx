@@ -46,7 +46,7 @@ describe('Settings → General (docs/mocks/settings-redesign, board-2)', () => {
     expect(html).toContain('How new sessions start, account-wide.');
     const sections = [...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
     // Translation sits after the session defaults, before Orchestration (docs/mocks/session-translation, frame 1).
-    expect(sections).toEqual(['New sessions', 'Translation', 'Orchestration']);
+    expect(sections).toEqual(['New sessions', 'Translation', 'Orchestration', 'Updates']);
     const rows = [...html.matchAll(/<div class="settings-row-title">([^<]+)<\/div>/g)].map((m) => m[1]);
     expect(rows).toEqual([
       'Default permission mode',
@@ -58,6 +58,7 @@ describe('Settings → General (docs/mocks/settings-redesign, board-2)', () => {
       'Agents work in',
       'Let sessions orchestrate',
       'Tasks a session files without asking',
+      'Beta updates',
     ]);
     // No way into Machines & models any more: the nav's Machines, Providers and Workspaces groups replace it.
     expect(html).not.toContain('Machines &amp; models');

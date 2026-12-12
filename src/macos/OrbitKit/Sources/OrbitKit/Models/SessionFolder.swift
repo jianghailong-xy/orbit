@@ -8,11 +8,27 @@ public struct SessionFolder: Codable, Equatable, Sendable, Identifiable, Hashabl
     public let id: String
     public let workspaceId: String
     public let name: String
+    /// ISO-8601 timestamp when the folder was pinned to the top of its workspace's list; nil when unpinned.
+    /// Decoded with `decodeIfPresent` so older servers without the column still decode cleanly.
+    public let pinnedAt: String?
 
-    public init(id: String, workspaceId: String, name: String) {
+    public var isPinned: Bool { pinnedAt != nil }
+
+    public init(id: String, workspaceId: String, name: String, pinnedAt: String? = nil) {
         self.id = id
         self.workspaceId = workspaceId
         self.name = name
+        self.pinnedAt = pinnedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, workspaceId, name, pinnedAt }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        workspaceId = try c.decode(String.self, forKey: .workspaceId)
+        name = try c.decode(String.self, forKey: .name)
+        pinnedAt = try c.decodeIfPresent(String.self, forKey: .pinnedAt)
     }
 }
 
@@ -31,6 +47,12 @@ public struct CreateSessionFolderRequest: Codable, Sendable {
 public struct RenameSessionFolderRequest: Codable, Sendable {
     public let name: String
     public init(name: String) { self.name = name }
+}
+
+/// PATCH /session-folders/:id — pin or unpin a folder at the top of its workspace's list.
+public struct PinSessionFolderRequest: Codable, Sendable {
+    public let pinned: Bool
+    public init(pinned: Bool) { self.pinned = pinned }
 }
 
 /// POST /sessions/:id/move — file a session in one of its workspace's folders, or in none; with a

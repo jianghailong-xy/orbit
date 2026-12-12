@@ -1,3 +1,4 @@
+import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, TaskStatus } from '@prisma/client';
 import { toUuid, uuidToBase62 } from '@orbit/shared';
@@ -861,7 +862,6 @@ export async function createNextCandidateGenerationAfterStageInTx(
       where: { id: input.projectId, ownerId: input.ownerId },
       select: {
         coordinatorSessionId: true,
-        coordinatorWorkspace: { select: { runnerId: true } },
       },
     }),
     tx.task.findFirst({
@@ -965,7 +965,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
     candidateId: nextCandidateId,
     landingId: openedLanding.id,
     prepareJobId,
-    wakeRunnerId: project.coordinatorWorkspace?.runnerId ?? null,
+    wakeRunnerId: (await sessionMachineCheckout(tx, input.hostSessionId ?? project.coordinatorSessionId))?.runnerId ?? null,
     replayed: false,
   };
 }

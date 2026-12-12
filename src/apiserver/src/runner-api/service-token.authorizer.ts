@@ -169,6 +169,7 @@ export class ServiceTokenAuthorizer {
     // A disabled account's token (docs/google-sign-in-design.md §5.5) is refused 403, and its use is
     // not recorded: the grant is not gone, and it works again once the account is enabled.
     if (row.owner.disabledAt) throw accountDisabled();
+    if (row.workspaceId) await this.assertWorkspaceOnRunner(row.runner, row.workspaceId);
     // Not awaited: recording use must never make a valid request fail or wait on a write.
     void this.prisma.serviceToken
       .update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
@@ -247,7 +248,12 @@ export class ServiceTokenAuthorizer {
   /** A workspace pin only means anything if that workspace runs on this machine. */
   private async assertWorkspaceOnRunner(runner: Pick<Runner, 'id' | 'ownerId'>, workspaceId: string) {
     const workspace = await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, ownerId: runner.ownerId, runnerId: runner.id, deletedAt: null },
+      where: {
+        id: workspaceId,
+        ownerId: runner.ownerId,
+        deletedAt: null,
+        machines: { some: { runnerId: runner.id, deletedAt: null } },
+      },
       select: { id: true },
     });
     if (!workspace) throw new NotFoundException('workspace not found on this runner');

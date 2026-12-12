@@ -11,7 +11,6 @@ import {
   repositoryCount,
 } from '../lib/githubIntegration';
 import {
-  clonesRepositories,
   isValidNewFolder,
   machineName,
   newFolderPath,
@@ -26,18 +25,15 @@ import {
   SETUP_CHECK_AGAIN,
   SETUP_CONNECT_GITHUB,
   SETUP_CONNECT_GITHUB_META,
-  SETUP_DEFAULT_BRANCH,
   SETUP_GITHUB_ADD_REPOSITORIES,
   SETUP_GITHUB_CLONED_META,
   SETUP_GITHUB_LOADING,
-  SETUP_GITHUB_META,
   SETUP_GITHUB_NONE,
   SETUP_GITHUB_NOT_LISTED,
   SETUP_GITHUB_PRIVATE,
   SETUP_GITHUB_SEARCH,
   SETUP_NEW_FOLDER_INVALID,
   SETUP_NEW_FOLDER_NAME,
-  SETUP_OTHER_BRANCH,
   SETUP_RECONNECT_GITHUB,
   setupChecking,
   setupCloneNeedsUpdate,
@@ -104,12 +100,14 @@ const RepoMark = ({ repo }: { repo: Pick<GithubRepository, 'private'> }) =>
 export function GithubFolderOption({
   runner,
   integration,
+  queued = false,
   disabled,
   onCandidate,
   onEnter,
 }: {
   runner: Runner;
   integration: GithubIntegration;
+  queued?: boolean;
   disabled: boolean;
   onCandidate: (folder: PickedFolder | null) => void;
   onEnter: () => void;
@@ -150,28 +148,28 @@ export function GithubFolderOption({
     }
   };
 
-  const clones = clonesRepositories(runner);
+  const root = cloneRootFor({ ...runner, managed: queued || runner.managed, up: runner.online });
+  const clones = root !== null;
   const [search, setSearch] = useState('');
   const q = useSettled(search.trim());
   const [repo, setRepo] = useState<GithubRepository | null>(null);
   const [folder, setFolder] = useState('');
-  const [branchOpen, setBranchOpen] = useState(false);
   const [branch, setBranch] = useState('');
   const connected = integration.connected && !integration.needsReconnect;
-  const repositories = useQuery({ ...githubRepositoriesQuery(q), enabled: connected && !repo && clones });
-  const branches = useQuery({ ...githubBranchesQuery(repo?.id ?? 0, ''), enabled: !!repo && branchOpen });
+  const repositories = useQuery({ ...githubRepositoriesQuery(q), enabled: connected && clones });
+  const branches = useQuery({ ...githubBranchesQuery(repo?.id ?? 0, ''), enabled: !!repo });
 
   const name = folder.trim();
   const settledName = useSettled(name, 400);
   // Where the server clones it (@orbit/shared cloneRootFor): home on a clone-workdir/v2 runner.
-  const cloneRoot = cloneRootFor(runner) ?? '';
-  const probe = useDirProbe(runner.id, repo && !disabled && isValidNewFolder(settledName) ? newFolderPath(cloneRoot, settledName) : undefined, true);
+  const cloneRoot = root ?? '';
+  const probe = useDirProbe(runner.id, repo && !queued && !disabled && isValidNewFolder(settledName) ? newFolderPath(cloneRoot, settledName) : undefined, true);
   const found = repo && settledName === name && probe.state === 'answered' ? probe.probe : null;
   const free = !!found && !found.error && !found.exists;
-  const ref = branchOpen && branch.trim() && branch.trim() !== repo?.defaultBranch ? branch.trim() : null;
+  const ref = branch.trim() && branch.trim() !== repo?.defaultBranch ? branch.trim() : null;
 
   const candidate: PickedFolder | null =
-    repo && clones && free && isValidNewFolder(name)
+    repo && clones && (queued || free) && isValidNewFolder(name)
       ? {
           kind: 'github',
           repoId: repo.id,
@@ -183,7 +181,7 @@ export function GithubFolderOption({
           path: newFolderPath(cloneRoot, name),
         }
       : null;
-  const candidateKey = candidate ? `${candidate.repoId}:${candidate.name}:${candidate.ref ?? ''}` : '';
+  const candidateKey = candidate ? `${runner.id}:${candidate.path}:${candidate.repoId}:${candidate.name}:${candidate.ref ?? ''}` : '';
   useEffect(() => {
     onCandidate(candidate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,7 +190,6 @@ export function GithubFolderOption({
   const pick = (picked: GithubRepository) => {
     setRepo(picked);
     setFolder(repositoryFolder(picked.fullName));
-    setBranchOpen(false);
     setBranch('');
   };
   // The field's keys stay its own (a radio group takes the arrows), and Enter is the button beside it.
@@ -208,7 +205,7 @@ export function GithubFolderOption({
   if (!integration.connected || integration.needsReconnect) {
     return (
       <>
-        <span className="msc-meta">{SETUP_GITHUB_META}</span>
+        <strong>Connect GitHub to choose a repository</strong>
         {integration.needsReconnect && <span className="msc-verdict warn">{setupGithubSignInAgain(integration.login ?? '')}</span>}
         {returned && <span className="msc-verdict bad">{githubErrorText(returned)}</span>}
         {connectError && <span className="msc-verdict bad">{setupGithubConnectFailed(connectError)}</span>}
@@ -218,143 +215,128 @@ export function GithubFolderOption({
           </Button>
           <span className="msc-meta">{SETUP_CONNECT_GITHUB_META}</span>
         </span>
-        {tooOld}
       </>
     );
   }
 
   const count = repositoryCount(integration);
-  if (!repo) {
-    const list = repositories.data?.repositories ?? [];
-    const shown = q ? list : list.slice(0, FIRST_REPOSITORIES);
-    return (
-      <>
-        <span className="ghp-acct">
-          {setupGithubAccount(integration.login ?? '', count)} ·{' '}
-          <Link className="msc-change" to="/settings/integrations/github">
-            {SETUP_CHANGE}
-          </Link>
-        </span>
-        {tooOld}
-        {clones && (
-          <>
-            <Input
-              className="msc-input ghp-search"
-              size="small"
-              prefix={<SearchOutlined className="ghp-search-mark" />}
-              placeholder={SETUP_GITHUB_SEARCH}
-              aria-label={SETUP_GITHUB_SEARCH}
-              value={search}
-              disabled={disabled}
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Enter' && shown[0]) pick(shown[0]);
-              }}
-            />
-            <div className="ghp-menu" role="listbox" aria-label={SETUP_GITHUB_SEARCH}>
-              {repositories.isPending ? (
-                <div className="ghp-note">{SETUP_GITHUB_LOADING}</div>
-              ) : repositories.isError ? (
-                <div className="ghp-note msc-verdict bad">{setupGithubListFailed(repositories.error.message)}</div>
-              ) : shown.length === 0 ? (
-                <div className="ghp-note">{SETUP_GITHUB_NONE}</div>
-              ) : (
-                shown.map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    className="ghp-item"
-                    disabled={disabled}
-                    onClick={() => pick(r)}
-                  >
-                    <span className="ghp-mark">
-                      <RepoMark repo={r} />
-                    </span>
-                    <RepositoryName fullName={r.fullName} />
-                    <span className="ghp-when">{pushedAgo(r.pushedAt)}</span>
-                  </button>
-                ))
-              )}
-              {integration.installUrl && (
-                <div className="ghp-foot">
-                  {SETUP_GITHUB_NOT_LISTED}{' '}
-                  <a href={integration.installUrl} target="_blank" rel="noreferrer">
-                    {SETUP_GITHUB_ADD_REPOSITORIES} <ExportOutlined />
-                  </a>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </>
-    );
-  }
-
-  const branchNames = branches.data?.branches ?? [];
-  return (
+  const list = repositories.data?.repositories ?? [];
+  const shown = q ? list : list.slice(0, FIRST_REPOSITORIES);
+  const picker = (
     <>
-      <span className="ghp-row ghp-picked">
-        <span className="ghp-repo">
-          <span className="ghp-mark">
-            <RepoMark repo={repo} />
-          </span>
-          {repo.fullName}
-        </span>
-        {!branchOpen && (
-          <span className="msc-meta ghp-branch">
-            <BranchesOutlined aria-label={SETUP_DEFAULT_BRANCH} /> {repo.defaultBranch}
-          </span>
-        )}
-        <button className="msc-change" type="button" disabled={disabled} onClick={() => setRepo(null)}>
+      <span className="ghp-acct">
+        {setupGithubAccount(integration.login ?? '', count)} ·{' '}
+        <Link className="msc-change" to="/settings/integrations/github">
           {SETUP_CHANGE}
-        </button>
+        </Link>
       </span>
-      {branchOpen && (
+      {tooOld}
+      {clones && (
         <>
+          <div className="msc-step-title">Repository</div>
           <Input
-            className="msc-input ghp-branch-input"
+            className="msc-input ghp-search"
             size="small"
-            prefix={<BranchesOutlined className="ghp-search-mark" />}
-            placeholder={repo.defaultBranch}
-            aria-label={SETUP_BRANCH}
-            value={branch}
+            prefix={<SearchOutlined className="ghp-search-mark" />}
+            placeholder={SETUP_GITHUB_SEARCH}
+            aria-label={SETUP_GITHUB_SEARCH}
+            value={search}
             disabled={disabled}
             autoFocus
             autoComplete="off"
             spellCheck={false}
-            list={`ghp-branches-${repo.id}`}
-            onChange={(e) => setBranch(e.target.value)}
-            onKeyDown={onFieldKey}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter' && shown[0]) pick(shown[0]);
+            }}
           />
-          <datalist id={`ghp-branches-${repo.id}`}>
-            {branchNames.map((b) => (
-              <option key={b} value={b} />
-            ))}
-          </datalist>
+          <div className="ghp-menu" role="listbox" aria-label={SETUP_GITHUB_SEARCH}>
+            {repositories.isPending ? (
+              <div className="ghp-note">{SETUP_GITHUB_LOADING}</div>
+            ) : repositories.isError ? (
+              <div className="ghp-note msc-verdict bad">{setupGithubListFailed(repositories.error.message)}</div>
+            ) : shown.length === 0 ? (
+              <div className="ghp-note">{SETUP_GITHUB_NONE}</div>
+            ) : (
+              shown.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="option"
+                  aria-selected={repo?.id === r.id}
+                  className="ghp-item"
+                  disabled={disabled}
+                  onClick={() => pick(r)}
+                >
+                  <span className="ghp-mark">
+                    <RepoMark repo={r} />
+                  </span>
+                  <RepositoryName fullName={r.fullName} />
+                  <span className="ghp-when">{r.private && <span className="ghp-private">{SETUP_GITHUB_PRIVATE}</span>}{pushedAgo(r.pushedAt)}</span>
+                </button>
+              ))
+            )}
+            {integration.installUrl && (
+              <div className="ghp-foot">
+                {SETUP_GITHUB_NOT_LISTED}{' '}
+                <a href={integration.installUrl} target="_blank" rel="noreferrer">
+                  {SETUP_GITHUB_ADD_REPOSITORIES} <ExportOutlined />
+                </a>
+              </div>
+            )}
+          </div>
         </>
       )}
+    </>
+  );
+  if (!repo) return picker;
+
+  const branchNames = branches.data?.branches ?? [];
+  return (
+    <>
+      {picker}
+      <div className="msc-step-title">Branch (optional)</div>
       <Input
-        className="msc-input"
+        className="msc-input ghp-branch-input"
         size="small"
-        prefix={<span className="msc-prefix">{newFolderPath(cloneRoot, '')}</span>}
-        placeholder={SETUP_NEW_FOLDER_NAME}
-        aria-label={SETUP_NEW_FOLDER_NAME}
-        value={folder}
+        prefix={<BranchesOutlined className="ghp-search-mark" />}
+        placeholder={`${repo.defaultBranch} (default)`}
+        aria-label={SETUP_BRANCH}
+        value={branch}
         disabled={disabled}
         autoComplete="off"
         spellCheck={false}
-        onChange={(e) => setFolder(e.target.value)}
+        list={`ghp-branches-${repo.id}`}
+        onChange={(e) => setBranch(e.target.value)}
         onKeyDown={onFieldKey}
-        invalid={!!name && !isValidNewFolder(name)}
       />
+      <datalist id={`ghp-branches-${repo.id}`}>
+        {branchNames.map((b) => (
+          <option key={b} value={b} />
+        ))}
+      </datalist>
+      <details className="msc-clone-folder">
+        <summary>Clone folder</summary>
+        <Input
+          className="msc-input"
+          size="small"
+          prefix={<span className="msc-prefix">{newFolderPath(cloneRoot, '')}</span>}
+          placeholder={SETUP_NEW_FOLDER_NAME}
+          aria-label={SETUP_NEW_FOLDER_NAME}
+          value={folder}
+          disabled={disabled}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setFolder(e.target.value)}
+          onKeyDown={onFieldKey}
+          invalid={!!name && !isValidNewFolder(name)}
+        />
+      </details>
       {!name ? null : !isValidNewFolder(name) ? (
         <span className="msc-verdict bad">{SETUP_NEW_FOLDER_INVALID}</span>
+      ) : queued ? (
+        <span className="msc-meta">Orbit Cloud will clone this repository when it starts.</span>
       ) : found?.exists ? (
         <span className="msc-verdict bad">{setupGithubFolderExists(machine)}</span>
       ) : found?.error ? (
@@ -371,14 +353,6 @@ export function GithubFolderOption({
       ) : null}
       <span className="msc-meta">
         {SETUP_GITHUB_CLONED_META}
-        {!branchOpen && (
-          <>
-            {' '}
-            <button className="msc-change" type="button" disabled={disabled} onClick={() => setBranchOpen(true)}>
-              {SETUP_OTHER_BRANCH}
-            </button>
-          </>
-        )}
       </span>
     </>
   );

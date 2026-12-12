@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 /**
  * Why a merge candidate is BLOCKED, stored with the block and served to the card (0409), on real
@@ -146,6 +147,7 @@ test('a blocked candidate carries why it is blocked, as its job answered', {
         repoUrl: 'ssh://git@example.invalid/the-project', workDir: `/srv/blocked-reason-${label}`,
       },
     });
+    await reconcileMachineFromWorkspace(prisma, workspaceId);
     const projectId = randomUUID();
     await prisma.project.create({ data: { id: projectId, ownerId, title: `${label}: the project` } });
     await prisma.projectCodebase.create({

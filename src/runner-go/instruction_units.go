@@ -235,6 +235,9 @@ type EngineProfile struct {
 	// ToolSearchNotes renders {{toolsearch:<tool>}}: whether the text keeps its sentence on loading a deferred tool
 	// with Claude Code's ToolSearch.
 	ToolSearchNotes bool
+	// CLISandboxNote renders {{cli_sandbox_note}} in orbitCLIUseInstructions when the engine's default terminal
+	// sandbox hides the Orbit CLI binary.
+	CLISandboxNote string
 }
 
 var (
@@ -294,12 +297,13 @@ var (
 		Engine:             providerAntigravity,
 		MCPInstructions:    mcpInstructionsUnknown,
 		ToolDescriptions:   toolDescriptionsUnknown,
-		AlwaysLoad:         probeUnknown,
+		AlwaysLoad:         probeYes, // _meta["antigravity/alwaysLoad"] promotes a tool to Eager (TestAntigravityContractAlwaysLoadTaskCreateBatch)
 		Carrier:            carrierSystemPrompt, // the global rules file, in agy's system instruction
 		SurvivesCompaction: probeUnknown,
 		// agy reaches an MCP tool through its generic call_mcp_tool rather than by the tool's own name.
 		OrbitTools:      "the tools of the `orbit` MCP server (call_mcp_tool with ServerName \"orbit\")",
 		ToolSearchNotes: true,
+		CLISandboxNote:  " On Antigravity, the default terminal sandbox cannot see it: run it with BypassSandbox: true.",
 	}
 	dshProfile = EngineProfile{
 		Engine:             providerDsh,
@@ -532,6 +536,7 @@ func (u instructionUnit) deliveredOn(channel instructionChannel) bool {
 //	{{toolsearch:<tool>}} the sentence on loading a deferred tool with ToolSearch, or nothing (EngineProfile.ToolSearchNotes)
 //	{{own_subagents}}    the clause forbidding the engine's own sub-agents, unless the runner turns them off (EngineProfile.OwnSubAgentsOff)
 //	{{drive_root}}       the Documents mount's directory on this machine (driveParentPath)
+//	{{cli_sandbox_note}} optional engine note when its default sandbox hides the CLI (EngineProfile.CLISandboxNote)
 //
 // A placeholder it does not know is left as it is, which TestEveryUnitRendersOnEveryEngine catches.
 func renderInstructionUnit(core string, shape SessionShape, profile EngineProfile) string {
@@ -558,6 +563,8 @@ func renderInstructionUnit(core string, shape SessionShape, profile EngineProfil
 			}
 		case name == "drive_root":
 			b.WriteString(driveParentPath)
+		case name == "cli_sandbox_note":
+			b.WriteString(profile.CLISandboxNote)
 		case strings.HasPrefix(name, "toolsearch:"):
 			if profile.ToolSearchNotes {
 				b.WriteString(" In Claude Code, if it is deferred, load it with ToolSearch select:mcp__orbit__" +

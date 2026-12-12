@@ -74,7 +74,10 @@ test('queuedReason disk_below_floor: a new session waits while its runner is bel
     });
     const workspaceId = randomUUID();
     await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId: id, name: `${name}-${RUN}`, enabled: true, workDirFreeBytes: freeBytes } });
-    return { id, workspaceId, token };
+    const machine = await db.workspaceMachine.create({
+      data: { ownerId, runnerId: id, workspaceId, workDir: '/srv/queued-disk', workDirFreeBytes: freeBytes },
+    });
+    return { id, workspaceId, token, machineId: machine.id };
   }
   async function session(r: { id: string; workspaceId: string }, title: string, ranBefore = false) {
     const id = randomUUID();
@@ -112,7 +115,7 @@ test('queuedReason disk_below_floor: a new session waits while its runner is bel
     assert.equal(await queuedReason(fresh), 'disk_below_floor');
     assert.equal(await diskHeld(r.workspaceId), 1, '(6) the workspace row counts it');
     assert.equal(await claim(r), null, 'below the floor: not claimed');
-    await db.workspace.update({ where: { id: r.workspaceId }, data: { workDirFreeBytes: 20n * GB } });
+    await db.workspaceMachine.update({ where: { id: r.machineId }, data: { workDirFreeBytes: 20n * GB } });
     assert.equal(await queuedReason(fresh), null);
     assert.equal(await diskHeld(r.workspaceId), 0, '(6) space back: the badge goes');
     assert.equal(await claim(r), fresh, 'above the floor: claimed');

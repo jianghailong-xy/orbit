@@ -427,6 +427,20 @@ describe('the folder tree and the list', () => {
     expect((document.querySelector('input[aria-label="Search Drive"]') as HTMLInputElement).value).toBe('');
   });
 
+  it("gives each folder row its count, as the Mac app does, and a chevron only where there are subfolders", async () => {
+    await visit('/drive');
+    const size = (name: string) => row(name).querySelector('.files-col-size')!.textContent;
+    await until(() => expect(size('Orbit UI migration')).toBe('4 items'));
+    expect(size('Datasets')).toBe('0 items');
+    const toggle = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('.files-tree-row')]
+        .find((r) => r.querySelector('.files-tree-name')!.textContent === name)!
+        .querySelector<HTMLButtonElement>('.files-tree-toggle')!;
+    await until(() => expect(toggle('Datasets').hidden).toBe(true));
+    expect(toggle('Drive').hidden).toBe(false);
+    expect(toggle('Orbit UI migration').hidden).toBe(false);
+  });
+
   it('opens a folder from the tree', async () => {
     await visit('/drive');
     await until(() => expect(document.querySelectorAll('.files-tree .files-tree-name').length).toBe(3));
@@ -445,9 +459,9 @@ describe('the folder tree and the list', () => {
     handle.parentElement!.getBoundingClientRect = () => ({ width: 220 }) as DOMRect;
     document.querySelector<HTMLElement>('.files-list-wrap')!.getBoundingClientRect = () => ({ width: 900 }) as DOMRect;
     await act(async () => {
-      handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 220, bubbles: true }));
-      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 300 }));
-      window.dispatchEvent(new MouseEvent('mouseup'));
+      handle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 220, bubbles: true }));
+      handle.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, bubbles: true }));
+      handle.dispatchEvent(new MouseEvent('pointerup', { clientX: 300, bubbles: true }));
     });
     expect(page().style.getPropertyValue('--files-side-w')).toBe('300px');
     expect(localStorage.getItem('orbit:drive-folders-width')).toBe('300');
