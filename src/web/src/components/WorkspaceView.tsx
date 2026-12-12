@@ -14971,9 +14971,23 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
   const mentionToken = isGuest ? null : referenceToken(text, '@', composerRefs);
+  // Typed queries wait out a pause, as the ⌘K palette does: every keystroke was its own server search
+  // (each up to a few hundred ms once it reaches conversation text), and each one blanked the list to
+  // skeletons. A bare `@` asks at once. The previous rows stay up while the next search is in flight.
+  const mentionQuery = mentionToken?.trim() ?? '';
+  const [mentionSearchFor, setMentionSearchFor] = useState(mentionQuery);
+  useEffect(() => {
+    if (!mentionQuery) {
+      setMentionSearchFor('');
+      return;
+    }
+    const t = setTimeout(() => setMentionSearchFor(mentionQuery), 200);
+    return () => clearTimeout(t);
+  }, [mentionQuery]);
   const mentionSearchQ = useQuery({
-    ...sessionSearchQuery(mentionToken?.trim() ?? ''),
+    ...sessionSearchQuery(mentionSearchFor),
     enabled: mentionToken !== null && !composerDisabled,
+    placeholderData: keepPreviousData,
   });
   // Typing also finds your workspaces and machines by name (board docs/mocks/at-workspace-machine): a
   // few each, above the sessions, from the lists the console already reads. A blank `@` stays recents.
