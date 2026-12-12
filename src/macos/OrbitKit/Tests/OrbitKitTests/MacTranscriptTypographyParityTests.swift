@@ -71,26 +71,27 @@ final class MacTranscriptTypographyParityTests: XCTestCase {
         XCTAssertEqual(toolMeta, diffLn)
         XCTAssertEqual(thinkBody, toolPrompt)
 
-        // macOS token definitions match those exact web CSS pixel values.
+        // macOS token definitions match those exact web CSS pixel values (at the default app text size:
+        // every macOS token scales through `OrbitTextScale.points`, ⌘+ / ⌘−).
         XCTAssertTrue(tokens.contains("static let mono: CGFloat = \(pre)"),
                       "OrbitTokens.TypeSize.mono should equal web .chat-pre (\(pre)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitProseAside: Font = .system(size: \(thinkBody))"),
+        XCTAssertTrue(macTypography.contains("static var orbitProseAside: Font { .system(size: OrbitTextScale.points(\(thinkBody))) }"),
                       "orbitProseAside should equal web .chat-think-body .md (\(thinkBody)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitStepLive: Font = .system(size: \(stepsLive))"),
+        XCTAssertTrue(macTypography.contains("static var orbitStepLive: Font { .system(size: OrbitTextScale.points(\(stepsLive))) }"),
                       "orbitStepLive should equal web .chat-steps-live (\(stepsLive)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitStepLiveMono: Font = .system(size: \(stepsLive), design: .monospaced)"),
+        XCTAssertTrue(macTypography.contains("static var orbitStepLiveMono: Font { .system(size: OrbitTextScale.points(\(stepsLive)), design: .monospaced) }"),
                       "orbitStepLiveMono should equal web .chat-steps-live (\(stepsLive)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitMono: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)"),
+        XCTAssertTrue(macTypography.contains("static var orbitMono: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.mono), design: .monospaced) }"),
                       "orbitMono should track OrbitTokens.TypeSize.mono (\(pre)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitMonoCompact: Font = .system(size: \(stepsLiveCmd), design: .monospaced)"),
+        XCTAssertTrue(macTypography.contains("static var orbitMonoCompact: Font { .system(size: OrbitTextScale.points(\(stepsLiveCmd)), design: .monospaced) }"),
                       "orbitMonoCompact should equal web .chat-steps-live-cmd (\(stepsLiveCmd)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitDiffLine: Font = .system(size: OrbitTokens.TypeSize.mono, design: .monospaced)"),
+        XCTAssertTrue(macTypography.contains("static var orbitDiffLine: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.mono), design: .monospaced) }"),
                       "orbitDiffLine should track OrbitTokens.TypeSize.mono (\(diff)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitMonoFine: Font = .system(size: \(toolMeta), design: .monospaced)"),
+        XCTAssertTrue(macTypography.contains("static var orbitMonoFine: Font { .system(size: OrbitTextScale.points(\(toolMeta)), design: .monospaced) }"),
                       "orbitMonoFine should equal web .chat-tool-meta / .diff-ln (\(toolMeta)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitSectionLabel: Font = .system(size: \(resultLabel))"),
+        XCTAssertTrue(macTypography.contains("static var orbitSectionLabel: Font { .system(size: OrbitTextScale.points(\(resultLabel))) }"),
                       "orbitSectionLabel should equal web .chat-result-label (\(resultLabel)px)")
-        XCTAssertTrue(macTypography.contains("static let orbitNote: Font = .system(size: \(thinkHead))"),
+        XCTAssertTrue(macTypography.contains("static var orbitNote: Font { .system(size: OrbitTextScale.points(\(thinkHead))) }"),
                       "orbitNote should equal web .chat-think-head / .chat-tool-summary (\(thinkHead)px)")
     }
 
@@ -103,6 +104,6 @@ final class MacTranscriptTypographyParityTests: XCTestCase {
         XCTAssertTrue(toolCards.contains("private var liveCommandFont: Font { .orbitMonoCompact }"))
         XCTAssertTrue(toolCards.contains("d.summaryMono ? .orbitMonoCompact : .orbitNote"))
         XCTAssertTrue(bubbles.contains("private var rowLabelFont: Font { .orbitNote }"))
-        XCTAssertTrue(viewer.contains("NSFont.monospacedSystemFont(ofSize: OrbitTokens.TypeSize.mono, weight: .regular)"))
+        XCTAssertTrue(viewer.contains("NSFont.monospacedSystemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.mono), weight: .regular)"))
     }
 }

@@ -241,7 +241,7 @@ final class MachineSetupWiringTests: XCTestCase {
         try assertInOrder(drawer, ["Text(AppSection.agents.title)",
                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in",
                                    "model.openNewWorkspace(runnerID)", "close()"], "the drawer's +")
-        let sidebar = try slice(try app("Views/MainView.swift"), from: "SidebarGroup(title: AppSection.agents.title", to: "if !spaces.isEmpty {")
+        let sidebar = try slice(try app("Views/MainView.swift"), from: "SidebarGroup(title: AppSection.agents.title", to: "if !projects.isEmpty {")
         try assertInOrder(sidebar, ["expanded: $workspacesExpanded", "workspaceRows(", "} trailing: { hovering in",
                                     "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }"],
                           "the sidebar's + reveals on header hover")
