@@ -294,6 +294,22 @@ public enum DriveLogic {
     /// (board drive-video-player 02, Q1 A).
     private static let applePlays: Set<String> = ["mp4", "m4v", "mov"]
 
+    /// Whether this file is a video: a click opens it in the full-window viewer (board drive-mac-video-play, Q2 A).
+    public static func isVideo(_ name: String) -> Bool { videos.contains(ext(name)) }
+
+    /// The viewer's run: the folder's videos in the list's order, which ‹ and › step through.
+    public static func viewerVideos(_ rows: [DriveEntry]) -> [DriveEntry] {
+        rows.filter { $0.isFile && isVideo($0.name) }
+    }
+
+    /// The viewer's counter, as the web's: "3 / 6".
+    public static func viewerCounter(index: Int, total: Int) -> String { "\(index + 1) / \(total)" }
+
+    /// The line under the viewer's title, as the web's: size · who last wrote it · when.
+    public static func viewerMeta(_ entry: DriveEntry, writer: String, now: Date = Date()) -> String {
+        [formatSize(entry.sizeBytes), writer, formatWhen(modifiedAt(entry), now: now)].joined(separator: " · ")
+    }
+
     /// Whether Apple's player opens this video at all; one that can't shows "can't play this video" with Open in….
     public static func playsHere(_ name: String) -> Bool { applePlays.contains(ext(name)) }
 

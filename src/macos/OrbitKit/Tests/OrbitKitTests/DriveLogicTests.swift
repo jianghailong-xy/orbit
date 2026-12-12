@@ -581,6 +581,18 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertFalse(cloud.agentGlyph)
     }
 
+    func testViewerStepsThroughTheFoldersVideos() {
+        func entry(_ id: String, _ name: String, kind: String = "FILE") -> DriveEntry {
+            DriveEntry(id: id, parentId: "r", kind: kind, name: name, mtime: "2026-12-04T10:00:00.000Z")
+        }
+        let rows = [entry("f", "Extras", kind: "FOLDER"), entry("1", "a.mkv"), entry("2", "notes.txt"),
+                    entry("3", "b.MP4"), entry("4", "c.mov.txt")]
+        XCTAssertEqual(DriveLogic.viewerVideos(rows).map(\.id), ["1", "3"])
+        XCTAssertTrue(DriveLogic.isVideo("x.webm"))
+        XCTAssertFalse(DriveLogic.isVideo("x.mp3"))
+        XCTAssertEqual(DriveLogic.viewerCounter(index: 2, total: 6), "3 / 6")
+    }
+
     func testTreeGivesWayInANarrowPane() {
         XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 1200), 220)
         XCTAssertEqual(DriveLogic.treeWidth(paneWidth: 760), 220)

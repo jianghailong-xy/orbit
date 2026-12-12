@@ -44,6 +44,14 @@ final class DriveModel {
     private(set) var forwardStack: [String?] = []
     /// The rows selected in the list.
     var selection: Set<String> = []
+    /// The video open in the full-window viewer (board drive-mac-video-play, Q2 A); nil while none is.
+    var viewing: String?
+
+    /// Opens a video in the full-window viewer, its row selected beneath it.
+    func play(_ entry: DriveEntry) {
+        selection = [entry.id]
+        viewing = entry.id
+    }
     /// What the search field holds; non-empty, the list shows the drive's matches instead of the folder.
     var searchText = ""
     private(set) var searchResults: [DriveEntry]?

@@ -175,6 +175,13 @@ struct MainView: View {
                         .ignoresSafeArea(.container, edges: .top)
                         .transition(.opacity)
                 }
+
+                // A Drive video plays over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
+                if model.selectedSection == .drive, let drive = model.drive, drive.viewing != nil {
+                    DriveVideoViewer(model: drive)
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                }
             }
             .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
             .environment(\.macWindowFullScreen, macWindowFullScreen)
