@@ -791,6 +791,12 @@
       "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
     },
     {
+      "page": "machines",
+      "text": "Main’s longer remove-machine footer (OrbitKit RunnerPageCopy.RUNNER_REMOVE_FOOTER, the same words as the web’s MachineSettingsPage) makes the Mac page taller below the fold, so at 1600x1000 its scroll thumb ends about 4 pt higher. Nothing visible above the fold moved; the Mac shot was re-accepted with no Mac change.",
+      "by": "after main 5c64148 35D3ANF6",
+      "status": "fixed 2026-12-11: main’s shared copy, Mac shot re-accepted (task 35D3ANF6)"
+    },
+    {
       "page": "settings-notifications",
       "text": "No “This browser” card (web push).",
       "by": "Settings pages 357IEEfG"
@@ -1008,6 +1014,12 @@
       "text": "A row with a one-line description is 68 pt on the Mac and 68–69 on the web (the web’s 22.4 + 20 pt lines fall on fractions of a point; the Mac draws whole points), and the SubAgents group’s rows are 65 pt against the web’s 64.8 (its last gap 99 against 98). Behind the Instructions drawer at 1600x1000 the page is scrolled to its end, so the rows below the edited one add up 2 pt shorter on the Mac and the edited row sits 3 pt lower than the web’s (parity run 48243849833). Within the task’s 1 pt pitch and 3 pt edited-row limits.",
       "by": "workspace rows 358D0MU6",
       "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "After main 5c64148 the web draws Machines above Location: the lead line “Manage where this workspace runs.”, one framed card per machine (its name in bold, ~/code/storefront, a green Online badge) and the hint “Local-folder workspaces run on one machine.” with no card around it, and it keeps Working directory for a local-folder workspace. Main’s Mac drew a carded Machines section after Location and hid Working directory. Now the Mac draws the web’s block above Location and keeps Working directory by the web’s rule: measured by ink at both sizes (parity run 48895891976), the block’s lines sit at the web’s y (lead 173, name 218, path 248, Online 279, hint 323, Location 369) and x within 1 pt. Its card ends at the Mac column’s right edge like the page’s other cards (the open width row above).",
+      "by": "after main 5c64148 35D3ANF6",
+      "status": "fixed 2026-12-11 (task 35D3ANF6)"
     },
     {
       "page": "settings-workspace",
