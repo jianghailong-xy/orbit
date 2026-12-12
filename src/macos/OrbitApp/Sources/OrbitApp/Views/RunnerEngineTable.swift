@@ -37,9 +37,9 @@ struct RunnerEngineTableRow: View {
     private static let pauseScope = "Personal account · This runner. Paused sessions wait until it resumes or you switch accounts."
 
     var body: some View {
-        let status = RunnerPageFormat.engineStatus(health, runner: runner)
         let windows = RunnerPageFormat.engineWindows(runner, engine: health.engine)
         let accounts = groupLines
+        let status = foldedStatus(accounts) ?? RunnerPageFormat.engineStatus(health, runner: runner)
         let expanded = !accounts.isEmpty && isOpen
         let single = accounts.isEmpty ? singleLine : nil
         VStack(alignment: .leading, spacing: 4) {
@@ -80,7 +80,7 @@ struct RunnerEngineTableRow: View {
                 .fixedSize()
                 .disabled(open == nil && single == nil)
             }
-            notes.padding(.leading, 40)
+            notes(grouped: !accounts.isEmpty).padding(.leading, 40)
             if let single, signingIn == single.id {
                 signInCard(single).padding(.leading, 40)
             }
@@ -438,9 +438,17 @@ struct RunnerEngineTableRow: View {
         }
     }
 
+    /// A folded group's status when some of its accounts are signed out (web `FoldedAccounts`): how many,
+    /// so one signed-out account never reads as the whole engine signed out. Nil otherwise.
+    private func foldedStatus(_ accounts: [RunnerPageFormat.AccountLine]) -> RunnerPageFormat.Status? {
+        guard !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) else { return nil }
+        let out = accounts.filter { $0.auth == "no" && !$0.envKey }.count
+        return out > 0 ? RunnerPageFormat.Status(text: "\(out) signed out", tone: .warn) : nil
+    }
+
     /// What the list row says under its status: a failed update, why Google sign-in is out, Sign In, a check with no
-    /// answer.
-    @ViewBuilder private var notes: some View {
+    /// answer. A group's head offers no Sign In: its sign-ins are its accounts', each on its own row.
+    @ViewBuilder private func notes(grouped: Bool) -> some View {
         let dismissed = runner.engineUpdateDismissals?[health.engine]
         if let failed = RunnerPageFormat.updateFailedLine(health, now: now, dismissed: dismissed) {
             Text(failed).font(.orbitMeta).foregroundStyle(RunnerInk.amber)
@@ -448,7 +456,7 @@ struct RunnerEngineTableRow: View {
         if let hint = RunnerPageFormat.signInHint(runner, engine: health.engine) {
             Text(hint).font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text2)
         } else if RunnerPageFormat.needsSignIn(health) {
-            if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
+            if !grouped && !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
                 RunnerCapsule(enabled: !offline) { Text(RunnerPageCopy.RUNNER_SIGN_IN) }
             }
         } else if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine),
