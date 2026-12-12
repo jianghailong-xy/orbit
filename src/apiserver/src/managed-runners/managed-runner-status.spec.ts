@@ -47,6 +47,10 @@ function mapping(change: Partial<ManagedRunner> = {}): ManagedRunner {
     imageOutdatedSince: null,
     currentImageSha: null,
     currentImageVersion: null,
+    sizeCpuMillis: null,
+    sizeMemoryMiB: null,
+    sizeSetBy: null,
+    sizeSetAt: null,
     updateRequestedAt: null,
     updateRequestedBy: null,
     updateCompletedAt: null,
@@ -332,4 +336,42 @@ test('update: a busy runner\'s Update Now waits for idle where the backend canno
   assert.equal(status(asked)?.waitsForIdle, undefined);
   // Not in progress: nothing to wait for.
   assert.equal(status({ ...asked, updateCompletedAt: new Date(NOW.getTime() + 1) }, false)?.waitsForIdle, undefined);
+});
+
+test('resize: a running runner built at another size says it restarts after its running sessions; asleep or at its size, nothing', () => {
+  const standard = { cpuMillis: 2000, memoryMiB: 4096 };
+  const compute = (size?: { cpuMillis: number; memoryMiB: number }) => ({
+    version: 1, pool: 'p', storage: null,
+    compute: { cpuMillis: 1000, memoryBytes: 2 ** 31, ephemeralBytes: 0, pods: 1, attachments: 1, activeUsers: 1, reservedAt: NOW.toISOString(), generation: 1, ...(size ? { size } : {}) },
+  });
+  const sized = { sizeCpuMillis: 4000, sizeMemoryMiB: 8192, sizeSetBy: 'a', sizeSetAt: NOW };
+  const status = (change: Partial<ManagedRunner>, runningSessions = 0) => managedRunnerStatus({
+    enabled: true, available: true, mapping: mapping(change), runner: beat(1_000), now: NOW, heartbeatFreshMs: FRESH, standardSize: standard, runningSessions,
+  });
+
+  // Built at the profile's size (a share from before sizes records none), now sized: waiting, then restarting.
+  assert.deepEqual(status({ ...sized, reservation: compute() }, 2).resize, {
+    size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'waiting', runningSessions: 2, message: 'Restarting at 4 cores / 8 GiB after 2 running sessions finish.',
+  });
+  assert.equal(status({ ...sized, reservation: compute() }, 1).resize?.message, 'Restarting at 4 cores / 8 GiB after 1 running session finishes.');
+  assert.equal(status({ ...sized, reservation: compute() }, 0).resize?.message, 'Restarting at 4 cores / 8 GiB once its work is done.');
+  assert.deepEqual(status({ ...sized, reservation: compute(), managementState: 'DRAINING', desiredState: 'SLEEPING', imageRollTo: 'img' }).resize, {
+    size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'restarting', runningSessions: 0, message: 'Restarting at 4 cores / 8 GiB.',
+  });
+  // A drain to sleep is not a resize's restart.
+  assert.equal(status({ ...sized, reservation: compute(), managementState: 'DRAINING', desiredState: 'SLEEPING' }).resize, undefined);
+  // Cleared back to the profile's: it restarts at the profile's size.
+  assert.equal(status({ reservation: compute({ cpuMillis: 4000, memoryMiB: 8192 }) }).resize?.message, 'Restarting at 2 cores / 4 GiB once its work is done.');
+  // At its size, by its own record or by being the profile's: nothing.
+  assert.equal(status({ ...sized, reservation: compute({ cpuMillis: 4000, memoryMiB: 8192 }) }).resize, undefined);
+  assert.equal(status({ reservation: compute() }).resize, undefined);
+  assert.equal(status({ sizeCpuMillis: 2000, sizeMemoryMiB: 4096, sizeSetBy: 'a', sizeSetAt: NOW, reservation: compute() }).resize, undefined, 'a size equal to the profile\'s is the profile\'s');
+  // Asleep (no compute held), on its way up, or for a disabled owner: nothing.
+  assert.equal(status({ ...sized, reservation: { version: 1, pool: 'p', storage: null, compute: null }, managementState: 'SLEEPING', desiredState: 'SLEEPING' }).resize, undefined);
+  assert.equal(status({ ...sized, reservation: compute(), managementState: 'STARTING' }).resize, undefined);
+  assert.equal(managedRunnerStatus({
+    enabled: true, available: true, ownerDisabled: true, mapping: mapping({ ...sized, reservation: compute() }), runner: beat(1_000), now: NOW, heartbeatFreshMs: FRESH, standardSize: standard,
+  }).resize, undefined);
+  // A server that cannot say its standard size says nothing.
+  assert.equal(managedRunnerStatus({ enabled: true, available: true, mapping: mapping({ ...sized, reservation: compute() }), runner: beat(1_000), now: NOW, heartbeatFreshMs: FRESH }).resize, undefined);
 });

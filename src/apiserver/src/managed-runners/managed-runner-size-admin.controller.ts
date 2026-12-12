@@ -1,0 +1,156 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Logger,
+  NotFoundException,
+  Param,
+  Put,
+  ServiceUnavailableException,
+  UseGuards,
+} from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PatForbidden } from '../auth/pat-scope.decorator';
+import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { PublicIdPipe } from '../common/public-id';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { PrismaService } from '../prisma/prisma.service';
+import { AdminRoleGuard } from '../users/admin-role.guard';
+import { ManagedRunnerSizeDto } from './dto';
+import { ManagedRunnerEnabledGuard } from './managed-runner-gate';
+import type { AnyManagedRunnerProfile } from './managed-runner-profile';
+import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
+import {
+  checkManagedRunnerSize,
+  MANAGED_RUNNER_SIZE_MAX,
+  profileDefaultSize,
+  profileMinimumSize,
+  type ManagedRunnerSizeAmounts,
+} from './managed-runner-size';
+import { managedRunnerRoomWait, managedRunnerUnavailableReason } from './managed-runner-status';
+import type { ManagedRunnerReason } from '@orbit/shared';
+
+/** The Activity row of a Cloud Runner size set or cleared: the administrator's, with the size before and after. */
+export const MANAGED_RUNNER_SIZE_ACTIVITY = 'managed_runner.size';
+
+/** What GET, PUT and DELETE answer: the account's own size (null: the profile's), with the bounds a new one is held to. */
+export interface ManagedRunnerSizeAnswer {
+  userId: string;
+  /** Whether the account has a Cloud Runner a size can be stored on. */
+  hasCloudRunner: boolean;
+  size: (ManagedRunnerSizeAmounts & { sizeSetBy: string; sizeSetAt: Date }) | null;
+  /** While the account's Cloud Runner waits for room — its size does not fit the cluster or the environment now — the
+   *  notice its owner reads (managed-runner-status.ts `managedRunnerRoomWait`); null otherwise. */
+  waitingForCapacity: ManagedRunnerReason | null;
+  default: ManagedRunnerSizeAmounts;
+  minimum: ManagedRunnerSizeAmounts;
+  maximum: ManagedRunnerSizeAmounts;
+}
+
+const SIZE_SELECT = { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, sizeSetBy: true, sizeSetAt: true, managementState: true, lastError: true } as const;
+type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
+
+/**
+ * An administrator's setting of one account's Cloud Runner size (managed-runner-size.ts): read it with the profile's
+ * default, set it, clear it back to the default. Stored on the account's managed_runner mapping, so an account without
+ * one is refused a size. Only stored here, and the manager woken: it recreates a running runner at its new size once
+ * its work is done (ManagedRunnerManager.resizeWhenIdle), and an asleep one wakes at it. The guards are the volume switch's
+ * (managed-runner-admin.controller.ts): off, 404 MANAGED_RUNNER_DISABLED; on, an administrator only, and no personal
+ * access token. A refused size is a 400 naming every problem, and nothing is read or written.
+ */
+@UseGuards(JwtAuthGuard, ManagedRunnerEnabledGuard, AdminRoleGuard)
+@PatForbidden('ADMIN')
+@Controller('admin/users')
+export class ManagedRunnerSizeAdminController {
+  private readonly log = new Logger(ManagedRunnerSizeAdminController.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(MANAGED_RUNNER_RUNTIME) private readonly runtime: ManagedRunnerRuntime | null,
+  ) {}
+
+  @Get(':id/cloud-runner-size')
+  async read(@Param('id', PublicIdPipe) userId: string): Promise<ManagedRunnerSizeAnswer> {
+    const profile = this.profile();
+    await this.account(userId);
+    const row = await this.prisma.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null }, select: SIZE_SELECT });
+    return answer(userId, row, profile);
+  }
+
+  @Put(':id/cloud-runner-size')
+  async set(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string, @Body() dto: ManagedRunnerSizeDto): Promise<ManagedRunnerSizeAnswer> {
+    const profile = this.profile();
+    const checked = checkManagedRunnerSize(dto, profileMinimumSize(profile));
+    if ('problems' in checked) throw new BadRequestException(checked.problems.join(' '));
+    return this.write(admin.userId, userId, checked.size, profile);
+  }
+
+  @Delete(':id/cloud-runner-size')
+  clear(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string): Promise<ManagedRunnerSizeAnswer> {
+    return this.write(admin.userId, userId, null, this.profile());
+  }
+
+  private async write(adminId: string, userId: string, size: ManagedRunnerSizeAmounts | null, profile: AnyManagedRunnerProfile) {
+    const email = await this.account(userId);
+    const now = new Date();
+    const row = await withTransactionRetry(this.prisma, async (tx) => {
+      const before = await tx.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null }, select: SIZE_SELECT });
+      if (!before) throw new ConflictException('This account has no Cloud Runner yet, so it has no size to set. It gets one when it first uses Orbit Cloud.');
+      const data = size
+        ? { sizeCpuMillis: size.cpuMillis, sizeMemoryMiB: size.memoryMiB, sizeSetBy: adminId, sizeSetAt: now }
+        : { sizeCpuMillis: null, sizeMemoryMiB: null, sizeSetBy: null, sizeSetAt: null };
+      // A predicate write of its own columns; the revision still moves, so a manager acting on what it read before is
+      // told the row changed.
+      const { count } = await tx.managedRunner.updateMany({ where: { id: before.id, deletedAt: null }, data: { ...data, revision: { increment: 1 } } });
+      if (count === 0) throw new ConflictException('This account\'s Cloud Runner was removed while its size was being saved, so nothing was written.');
+      await tx.activity.create({
+        data: {
+          actorId: adminId,
+          type: MANAGED_RUNNER_SIZE_ACTIVITY,
+          payload: { userId, email, mappingId: before.id, before: amountsOf(before), after: size } as unknown as Prisma.InputJsonValue,
+          credentialKind: 'LOGIN',
+          createdAt: now,
+        },
+      });
+      return { ...before, ...data };
+    }, loggedRetry(this.log, 'managedRunners.size'));
+    if (this.runtime?.available) this.runtime.worker.kick();
+    return answer(userId, row, profile);
+  }
+
+  /** The profile the bounds come from; without one, no size can be checked. */
+  private profile(): AnyManagedRunnerProfile {
+    if (!this.runtime?.available) throw new ServiceUnavailableException(managedRunnerUnavailableReason());
+    return this.runtime.profile;
+  }
+
+  /** The account's email, or 404. */
+  private async account(userId: string): Promise<string> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+    if (!user) throw new NotFoundException('user not found');
+    return user.email;
+  }
+}
+
+function amountsOf(row: SizeRow): ManagedRunnerSizeAmounts | null {
+  return row.sizeCpuMillis !== null && row.sizeMemoryMiB !== null ? { cpuMillis: row.sizeCpuMillis, memoryMiB: row.sizeMemoryMiB } : null;
+}
+
+function answer(userId: string, row: SizeRow | null, profile: AnyManagedRunnerProfile): ManagedRunnerSizeAnswer {
+  const amounts = row ? amountsOf(row) : null;
+  return {
+    userId,
+    hasCloudRunner: row !== null,
+    size: amounts && row?.sizeSetBy && row.sizeSetAt ? { ...amounts, sizeSetBy: row.sizeSetBy, sizeSetAt: row.sizeSetAt } : null,
+    waitingForCapacity: row ? managedRunnerRoomWait(row) : null,
+    default: profileDefaultSize(profile),
+    minimum: profileMinimumSize(profile),
+    maximum: MANAGED_RUNNER_SIZE_MAX,
+  };
+}

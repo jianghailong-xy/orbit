@@ -39,9 +39,9 @@ test('the ceiling is one session per GiB, and never less than 1', () => {
 test('the limit is the Kubernetes runner container\'s or the Docker container\'s, as the profile states it', () => {
   assert.equal(managedRunnerMemoryLimitBytes((runtimeWith('4Gi') as { profile: never }).profile), 4 * GiB);
   assert.equal(managedRunnerMemoryLimitBytes((runtimeWith('6Gi', 'docker') as { profile: never }).profile), 6 * GiB);
-  assert.deepEqual(managedConcurrencyCeiling(runtimeWith('4Gi')), { ceiling: 4, limitBytes: 4 * GiB });
-  assert.equal(managedConcurrencyCeiling(null), null, 'no runtime, no ceiling');
-  assert.equal(managedConcurrencyCeiling({ available: false, problems: ['x'] }), null, 'no profile, no ceiling');
+  assert.deepEqual(managedConcurrencyCeiling(runtimeWith('4Gi'), null), { ceiling: 4, limitBytes: 4 * GiB });
+  assert.equal(managedConcurrencyCeiling(null, null), null, 'no runtime, no ceiling');
+  assert.equal(managedConcurrencyCeiling({ available: false, problems: ['x'] }, null), null, 'no profile, no ceiling');
   assert.equal(clampManagedConcurrency(8, { ceiling: 4, limitBytes: 4 * GiB }), 4);
   assert.equal(clampManagedConcurrency(2, { ceiling: 4, limitBytes: 4 * GiB }), 2);
   assert.equal(clampManagedConcurrency(8, null), 8);
@@ -56,7 +56,7 @@ test('the limit is the Kubernetes runner container\'s or the Docker container\'s
 });
 
 /** RunnersService over one runner row, managed (it has a mapping) or not; records what the update wrote. */
-function runnersWorld(options: { managed: boolean; runtime?: unknown }) {
+function runnersWorld(options: { managed: boolean; runtime?: unknown; sizeMemoryMiB?: number; builtMemoryMiB?: number | null }) {
   const writes: Array<Record<string, unknown>> = [];
   const mappingReads: unknown[] = [];
   let stored = 2;
@@ -72,7 +72,9 @@ function runnersWorld(options: { managed: boolean; runtime?: unknown }) {
     managedRunner: {
       findUnique: async (args: { where: unknown }) => {
         mappingReads.push(args.where);
-        return options.managed ? { id: '33333333-3333-4333-8333-333333333333' } : null;
+        if (!options.managed) return null;
+        const sized = options.sizeMemoryMiB === undefined ? { sizeCpuMillis: null, sizeMemoryMiB: null } : { sizeCpuMillis: 2000, sizeMemoryMiB: options.sizeMemoryMiB };
+        return { id: '33333333-3333-4333-8333-333333333333', ...sized, reservation: builtAt(options.builtMemoryMiB) };
       },
     },
   } as never;
@@ -122,4 +124,113 @@ test('the runners list hands every client the managed runner\'s ceiling, so its 
   assert.deepEqual(listed.map((r) => [r.id, r.maxConcurrentCeiling]), [['cloud', 4], ['own', null]]);
   const noProfile = await new RunnersService(prisma as never).listRunners(OWNER_ID);
   assert.deepEqual(noProfile.map((r) => r.maxConcurrentCeiling), [null, null], 'no profile, no ceiling');
+});
+
+/** A mapping's own size: 2 cores and `memoryMiB`. */
+const sized = (memoryMiB: number) => ({ sizeCpuMillis: 2000, sizeMemoryMiB: memoryMiB });
+
+test('each managed runner\'s ceiling is its own memory\'s: 8 GiB allows 8 and 64 GiB 64, on a 4 GiB profile', () => {
+  for (const backend of ['kubernetes', 'docker'] as const) {
+    const runtime = runtimeWith('4Gi', backend);
+    assert.deepEqual(managedConcurrencyCeiling(runtime, sized(8 * 1024)), { ceiling: 8, limitBytes: 8 * GiB }, backend);
+    assert.deepEqual(managedConcurrencyCeiling(runtime, sized(64 * 1024)), { ceiling: 64, limitBytes: 64 * GiB }, backend);
+    assert.deepEqual(managedConcurrencyCeiling(runtime, sized(1536)), { ceiling: 1, limitBytes: 1536 * 2 ** 20 }, backend);
+    assert.deepEqual(managedConcurrencyCeiling(runtime, { sizeCpuMillis: null, sizeMemoryMiB: null }), { ceiling: 4, limitBytes: 4 * GiB }, `${backend}: no size, the profile's`);
+  }
+});
+
+test('updateRunner clamps each managed runner to its own memory\'s ceiling, and says so with that memory', async () => {
+  const small = runnersWorld({ managed: true, runtime: runtimeWith('4Gi'), sizeMemoryMiB: 8 * 1024 });
+  const smallAnswer = await small.service.updateRunner(OWNER_ID, RUNNER_ID, { maxConcurrent: 64 });
+  assert.equal(small.writes.at(-1)?.maxConcurrent, 8);
+  assert.equal(smallAnswer.maxConcurrent, 8);
+  assert.equal(
+    (smallAnswer as { notice?: string }).notice,
+    'This managed runner has 8 GiB of memory, enough for 8 sessions at once, so Max Concurrent was set to 8 instead of 64.',
+  );
+
+  const large = runnersWorld({ managed: true, runtime: runtimeWith('4Gi'), sizeMemoryMiB: 64 * 1024 });
+  const largeAnswer = await large.service.updateRunner(OWNER_ID, RUNNER_ID, { maxConcurrent: 64 });
+  assert.equal(large.writes.at(-1)?.maxConcurrent, 64, 'above the profile\'s 4, within its own 64');
+  assert.equal(largeAnswer.maxConcurrent, 64);
+  assert.equal('notice' in largeAnswer, false);
+  const overAnswer = await large.service.updateRunner(OWNER_ID, RUNNER_ID, { maxConcurrent: 65 });
+  assert.equal(large.writes.at(-1)?.maxConcurrent, 64);
+  assert.equal(
+    (overAnswer as { notice?: string }).notice,
+    'This managed runner has 64 GiB of memory, enough for 64 sessions at once, so Max Concurrent was set to 64 instead of 65.',
+  );
+});
+
+test('the runners list hands each account its own managed runner\'s ceiling: 8 on 8 GiB, 64 on 64 GiB', async () => {
+  const listFor = async (size: { sizeCpuMillis: number | null; sizeMemoryMiB: number | null }) => {
+    const rows = [
+      { id: 'cloud', capabilities: [], engines: null, managedRunner: { id: 'mapping', ...size } },
+      { id: 'own', capabilities: [], engines: null, managedRunner: null },
+    ];
+    const prisma = { runner: { findMany: async () => rows }, session: { groupBy: async () => [] }, $queryRaw: async () => [] };
+    const listed = await new RunnersService(prisma as never, undefined, runtimeWith('4Gi')).listRunners(OWNER_ID);
+    return listed.map((r) => [r.id, r.maxConcurrentCeiling]);
+  };
+  assert.deepEqual(await listFor(sized(8 * 1024)), [['cloud', 8], ['own', null]]);
+  assert.deepEqual(await listFor(sized(64 * 1024)), [['cloud', 64], ['own', null]]);
+  assert.deepEqual(await listFor({ sizeCpuMillis: null, sizeMemoryMiB: null }), [['cloud', 4], ['own', null]], 'no size: the profile\'s');
+});
+
+/**
+ * A mapping's stored share while its instance runs at `memoryMiB` (2 cores): its compute share records the size it was
+ * taken for (managed-runner-capacity.ts), null for the profile's. Undefined: no compute held, nothing running.
+ */
+function builtAt(memoryMiB: number | null | undefined) {
+  if (memoryMiB === undefined) return null;
+  const compute = { cpuMillis: 2000, memoryBytes: 0, ephemeralBytes: 0, pods: 1, attachments: 1, activeUsers: 1, reservedAt: '2026-12-12T00:00:00.000Z', generation: 1 };
+  return { version: 1, pool: 'pool', storage: null, compute: memoryMiB === null ? compute : { ...compute, size: { cpuMillis: 2000, memoryMiB } } };
+}
+
+test('a raised size waits for the instance to be rebuilt; a lowered one clamps at once; nothing running reads the stored size', () => {
+  for (const backend of ['kubernetes', 'docker'] as const) {
+    const runtime = runtimeWith('4Gi', backend);
+    const at = (stored: number | null, built: number | null | undefined) =>
+      managedConcurrencyCeiling(runtime, { ...(stored === null ? { sizeCpuMillis: null, sizeMemoryMiB: null } : sized(stored)), reservation: builtAt(built) })?.ceiling;
+    assert.equal(at(64 * 1024, 8 * 1024), 8, `${backend}: stored 64 GiB, running at 8 GiB`);
+    assert.equal(at(64 * 1024, 64 * 1024), 64, `${backend}: recreated at 64 GiB`);
+    assert.equal(at(8 * 1024, 64 * 1024), 8, `${backend}: lowered to 8 GiB, still running at 64`);
+    assert.equal(at(64 * 1024, null), 4, `${backend}: running at the profile's 4 GiB`);
+    assert.equal(at(null, 64 * 1024), 4, `${backend}: size cleared to the profile's, still running at 64`);
+    assert.equal(at(64 * 1024, undefined), 64, `${backend}: asleep: the stored size`);
+    assert.equal(at(8 * 1024, undefined), 8, `${backend}: asleep: the stored size`);
+    assert.equal(at(null, undefined), 4, `${backend}: asleep, no size: the profile's`);
+  }
+});
+
+test('updateRunner clamps to the size the running instance was built at until it is rebuilt at a raised one', async () => {
+  const clampTo = async (sizeMemoryMiB: number, builtMemoryMiB: number | undefined) => {
+    const w = runnersWorld({ managed: true, runtime: runtimeWith('4Gi'), sizeMemoryMiB, builtMemoryMiB });
+    const answer = await w.service.updateRunner(OWNER_ID, RUNNER_ID, { maxConcurrent: 64 });
+    assert.equal(w.writes.at(-1)?.maxConcurrent, answer.maxConcurrent);
+    return answer;
+  };
+  const raised = await clampTo(64 * 1024, 8 * 1024);
+  assert.equal(raised.maxConcurrent, 8, 'stored 64 GiB, running at 8 GiB');
+  assert.equal(
+    (raised as { notice?: string }).notice,
+    'This managed runner has 8 GiB of memory, enough for 8 sessions at once, so Max Concurrent was set to 8 instead of 64.',
+  );
+  assert.equal((await clampTo(64 * 1024, 64 * 1024)).maxConcurrent, 64, 'recreated at 64 GiB');
+  assert.equal((await clampTo(8 * 1024, 64 * 1024)).maxConcurrent, 8, 'lowered to 8 GiB, still running at 64');
+  assert.equal((await clampTo(64 * 1024, undefined)).maxConcurrent, 64, 'nothing running: the stored 64 GiB');
+  assert.equal((await clampTo(8 * 1024, undefined)).maxConcurrent, 8, 'nothing running: the stored 8 GiB');
+});
+
+test('the runners list reads the ceiling of the size the running instance was built at, against the stored one', async () => {
+  const listFor = async (sizeMemoryMiB: number, builtMemoryMiB: number | undefined) => {
+    const rows = [{ id: 'cloud', capabilities: [], engines: null, managedRunner: { id: 'mapping', ...sized(sizeMemoryMiB), reservation: builtAt(builtMemoryMiB) } }];
+    const prisma = { runner: { findMany: async () => rows }, session: { groupBy: async () => [] }, $queryRaw: async () => [] };
+    return (await new RunnersService(prisma as never, undefined, runtimeWith('4Gi')).listRunners(OWNER_ID))[0].maxConcurrentCeiling;
+  };
+  assert.equal(await listFor(64 * 1024, 8 * 1024), 8, 'stored 64 GiB, running at 8 GiB');
+  assert.equal(await listFor(64 * 1024, 64 * 1024), 64, 'recreated at 64 GiB');
+  assert.equal(await listFor(8 * 1024, 64 * 1024), 8, 'lowered to 8 GiB, still running at 64');
+  assert.equal(await listFor(64 * 1024, undefined), 64, 'nothing running: the stored 64 GiB');
+  assert.equal(await listFor(8 * 1024, undefined), 8, 'nothing running: the stored 8 GiB');
 });
