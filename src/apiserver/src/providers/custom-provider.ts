@@ -15,8 +15,15 @@ import {
   openCodeKeyModel,
   openCodeKeyOf,
   openCodeKeyProvider,
+  PI_DIALECT_API,
+  piBaseUrl,
+  piDialect,
+  piKeyModel,
+  piKeyProvider,
   providerPreset,
+  runnerCatalogRow,
   type EngineCredential,
+  type RunnerModelCatalog,
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import { BadRequestException } from '@nestjs/common';
@@ -30,7 +37,7 @@ import {
   runsThroughAnthropicGateway,
 } from './key-gateway';
 import { codexLoginToken, poolTableOptions } from './codex-login-claude';
-import { catalogModels } from './model-catalog';
+import { catalogModelMetadata, catalogModels, presetModelPrice } from './model-catalog';
 import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
@@ -52,7 +59,13 @@ import {
  * retired name) aside, so all five remain unambiguous. */
 export function isBuiltinProvider(slug?: string | null, providerBuiltin = true): boolean {
   if (!slug || slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX) return true;
-  if (slug === AgentProvider.OPENCODE || slug === AgentProvider.ANTIGRAVITY || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) return true;
+  if (
+    slug === AgentProvider.OPENCODE ||
+    slug === AgentProvider.ANTIGRAVITY ||
+    slug === AgentProvider.CURSOR ||
+    slug === AgentProvider.GROK ||
+    slug === AgentProvider.PI
+  ) return true;
   // The LANDING session's provider (0436) is the platform's own value, not a configured key: like a
   // built-in engine's slug it is never looked up as one. It has no engine (builtinSessionEngine
   // returns null), but "built-in" is what says no configured row answers to it.
@@ -77,7 +90,9 @@ export function builtinSessionEngine(
     provider === AgentProvider.CODEX ||
     provider === AgentProvider.OPENCODE ||
     provider === AgentProvider.ANTIGRAVITY ||
-    provider === AgentProvider.CURSOR || provider === AgentProvider.GROK
+    provider === AgentProvider.CURSOR ||
+    provider === AgentProvider.GROK ||
+    provider === AgentProvider.PI
   ) {
     return provider;
   }
@@ -134,10 +149,10 @@ export interface ModelProviderRow {
 function ownModel(
   row: ModelProviderRow,
   model: string,
-): { value: string; contextWindow?: unknown; reasoningLevels?: unknown } | undefined {
+): { value: string; label?: unknown; contextWindow?: unknown; maxTokens?: unknown; reasoningLevels?: unknown } | undefined {
   if (!Array.isArray(row.models)) return undefined;
   return row.models.find(
-    (entry): entry is { value: string; contextWindow?: unknown; reasoningLevels?: unknown } =>
+    (entry): entry is { value: string; label?: unknown; contextWindow?: unknown; maxTokens?: unknown; reasoningLevels?: unknown } =>
       !!entry && typeof entry === 'object' && (entry as { value?: unknown }).value === model,
   );
 }
@@ -334,6 +349,14 @@ function isAnthropicEndpoint(baseUrl: string): boolean {
 
 /** The variable a Cursor key reaches the runner in. */
 export const CURSOR_KEY_VAR = 'ORBIT_CURSOR_API_KEY';
+
+/** The variable a synthesized PI `models.json` payload reaches the runner in for BYOK keys.
+ *  The runner writes this into an isolated `PI_CODING_AGENT_DIR/models.json` and scrubs the env
+ *  variable before starting PI (docs/pi-runtime-contract.md §4, §7.1). */
+export const PI_MODELS_JSON_VAR = 'ORBIT_PI_MODELS_JSON';
+
+const PI_DEFAULT_CONTEXT_WINDOW = 200_000;
+const PI_DEFAULT_MAX_TOKENS = 16_384;
 
 /** The fraction of a custom endpoint's window withheld from CLAUDE_CODE_MAX_CONTEXT_TOKENS, so the
  *  CLI's own compaction request still fits the endpoint. See the injection site for the measurement. */
@@ -620,6 +643,106 @@ function openCodeKeyConfig(row: OpenCodeKeyRow, model: string, base?: string, ap
 }
 
 /**
+ * Synthesize PI's `models.json` for a BYOK key on `engine === 'pi'` (docs/pi-runtime-contract.md §7.1).
+ *
+ * Includes the dialect-normalized `baseUrl` and `api` (`anthropic-messages`, `openai-responses`,
+ * `openai-completions`, or `google-generative-ai`), the key's secret, and a complete model entry
+ * carrying `contextWindow`, `maxTokens`, `cost`, `reasoning`, and `input` (`["text", "image"]`)
+ * metadata drawn from the live models.dev metadata cache, the preset/row definition, and the
+ * runner's native-dialect catalogue when available.
+ */
+function piKeyConfig(
+  row: ModelProviderRow & { slug: string },
+  model: string,
+  apiKey: string,
+  space: AgentProvider,
+  modelCatalog?: unknown,
+): string {
+  const dialect = piDialect(row.runtime)!;
+  const preset = providerPreset(row.presetSlug);
+  const presetRow = preset ? catalogModels(preset).find((m) => m.value === model) : undefined;
+  const liveMeta = preset ? catalogModelMetadata(preset, model) : undefined;
+  const customRowModel = ownModel(row, model);
+  const runnerRow =
+    modelCatalog && typeof modelCatalog === 'object' && !Array.isArray(modelCatalog)
+      ? runnerCatalogRow(space, model, modelCatalog as RunnerModelCatalog)
+      : undefined;
+
+  const positiveInt = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+
+  const contextWindow =
+    positiveInt(liveMeta?.contextWindow) ??
+    positiveInt(presetRow?.contextWindow) ??
+    positiveInt(customRowModel?.contextWindow) ??
+    positiveInt(runnerRow?.contextWindow) ??
+    PI_DEFAULT_CONTEXT_WINDOW;
+
+  const rawMaxTokens =
+    positiveInt(liveMeta?.maxTokens) ??
+    positiveInt(customRowModel?.maxTokens) ??
+    Math.min(PI_DEFAULT_MAX_TOKENS, contextWindow);
+  const maxTokens = Math.min(rawMaxTokens, contextWindow);
+
+  const outputPrice =
+    liveMeta?.cost?.output ??
+    (typeof presetRow?.outputPricePerMTok === 'number' && Number.isFinite(presetRow.outputPricePerMTok)
+      ? presetRow.outputPricePerMTok
+      : undefined) ??
+    (preset ? presetModelPrice(preset, model) : undefined) ??
+    0;
+
+  const cost = liveMeta?.cost ?? {
+    input: 0,
+    output: outputPrice,
+    cacheRead: 0,
+    cacheWrite: 0,
+  };
+
+  const ownLevels = Array.isArray(customRowModel?.reasoningLevels)
+    ? customRowModel.reasoningLevels.filter((v): v is string => typeof v === 'string')
+    : undefined;
+  const runnerLevels = Array.isArray(runnerRow?.reasoningLevels) ? runnerRow.reasoningLevels : undefined;
+  const reasoning =
+    liveMeta?.reasoning ??
+    (ownLevels !== undefined ? ownLevels.length > 0 : undefined) ??
+    (runnerLevels !== undefined ? runnerLevels.length > 0 : undefined) ??
+    true;
+
+  const input: Array<'text' | 'image'> = liveMeta?.input?.length
+    ? (liveMeta.input.includes('text') ? liveMeta.input : ['text', ...liveMeta.input])
+    : ['text', 'image'];
+
+  const name =
+    liveMeta?.name ??
+    presetRow?.label ??
+    (typeof customRowModel?.label === 'string' && customRowModel.label.trim() ? customRowModel.label.trim() : undefined) ??
+    runnerRow?.label ??
+    model;
+
+  return JSON.stringify({
+    providers: {
+      [piKeyProvider(row.slug)]: {
+        baseUrl: piBaseUrl(dialect, row.baseUrl),
+        apiKey,
+        api: PI_DIALECT_API[dialect],
+        models: [
+          {
+            id: model,
+            name,
+            reasoning,
+            input,
+            cost,
+            contextWindow,
+            maxTokens,
+          },
+        ],
+      },
+    },
+  });
+}
+
+/**
  * The env an engine starts on before dispatch lays its own variables over it: the workspace's, with the
  * session's own (Session.env, the Settings panel) over it, the session winning on the same name. An ORBIT_*
  * name is Orbit's to set and never comes from the session's env: PATCH refuses one, and a stored one is
@@ -748,7 +871,10 @@ export function resolveProviderExec(args: {
     // vendor has on the engine whose protocol it speaks.
     // Claude Code on a Codex login pool is served by the Codex backend: its model space is Codex's, as the
     // runner's own Codex catalogue lists it for the plan.
-    const space = engine === AgentProvider.OPENCODE || customRow.codexLogin ? dialectEngine(customRow.runtime) : engine;
+    const space =
+      engine === AgentProvider.OPENCODE || engine === AgentProvider.PI || customRow.codexLogin
+        ? dialectEngine(customRow.runtime)
+        : engine;
     const pin = nonBlankModel(space, sessionModel);
     const retired = retiredPin(customRow, space, args, pin);
     // A custom provider's model space is its own; never coerce it through the claude/gpt
@@ -777,6 +903,21 @@ export function resolveProviderExec(args: {
             workspaceEnv?.OPENCODE_CONFIG_CONTENT,
             apiKey,
           ),
+        },
+        ...(retired ? { retiredPin: true } : {}),
+      };
+    }
+    if (engine === AgentProvider.PI) {
+      // PI spends a BYOK key via an isolated runner-side `PI_CODING_AGENT_DIR/models.json` synthesized
+      // here with dialect-normalized endpoint and full model metadata (docs/pi-runtime-contract.md §7.1).
+      const slug = customRow.slug ?? args.declaredProvider ?? '';
+      return {
+        provider: engine,
+        model,
+        runnerModel: piKeyModel(slug, model),
+        env: {
+          ...(workspaceEnv ?? {}),
+          [PI_MODELS_JSON_VAR]: piKeyConfig({ ...customRow, slug }, model, apiKey, space, args.modelCatalog),
         },
         ...(retired ? { retiredPin: true } : {}),
       };
@@ -820,9 +961,13 @@ export function resolveProviderExec(args: {
       ? { ...(workspaceEnv ?? {}), [dirVar]: accountDir(account) }
       : (workspaceEnv ?? undefined);
   // A Cursor CLI session on its sign-in spends no key: the variable a Cursor key reaches the runner in is
-  // dispatch's alone to set (injectedEnv), never one typed into the workspace's env.
+  // dispatch's alone to set (injectedEnv), never one typed into the workspace's env. Same for PI's
+  // runner-local `~/.pi/agent` config mode (`ORBIT_PI_MODELS_JSON`).
   if (provider === AgentProvider.CURSOR && env && CURSOR_KEY_VAR in env) {
     env = Object.fromEntries(Object.entries(env).filter(([name]) => name !== CURSOR_KEY_VAR));
+  }
+  if (provider === AgentProvider.PI && env && PI_MODELS_JSON_VAR in env) {
+    env = Object.fromEntries(Object.entries(env).filter(([name]) => name !== PI_MODELS_JSON_VAR));
   }
   const pin = nonBlankModel(provider, sessionModel);
   const retired = retiredPin(null, provider, args, pin);
@@ -934,7 +1079,7 @@ function retiredPin(
   model: string | undefined,
 ): boolean {
   if (!model) return false;
-  if (runtime === AgentProvider.OPENCODE) return false;
+  if (runtime === AgentProvider.OPENCODE || (runtime === AgentProvider.PI && !row)) return false;
   if (row && runtime !== AgentProvider.DSH && !followsRuntimeCatalog(row)) return false;
   if (runtime === AgentProvider.DSH) {
     const offered = runtimeCatalogModels(args.modelCatalog, runtime);
