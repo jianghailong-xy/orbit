@@ -420,4 +420,87 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertFalse(projectsView.contains("ProjectLandingCardView"), "Legacy overview Landing card must stay removed")
         XCTAssertFalse(projectsView.contains("ProjectLandingJobsSheet"), "Legacy Landing jobs sheet must stay removed")
     }
+
+    func testCompactHybridGroupingTabsAndReusedSubtitleShortening() throws {
+        let s1 = ProjectLandingPlanStep(
+            id: "s1", kind: .shell, name: "OrbitKit Swift tests", status: .reused,
+            summary: "Reused verified receipt a7ece36e-e5b7-4658-b0e7-015996c0385b.")
+        let s2 = ProjectLandingPlanStep(
+            id: "s2", kind: .shell, name: "Client static audits", status: .reused,
+            reusedStepId: "4de34278-0765-46d6-89e3-41f0acecb999")
+        let s3 = ProjectLandingPlanStep(
+            id: "s3", kind: .shell, name: "Go unit tests", status: .passed, summary: "All 42 passed")
+        let s4 = ProjectLandingPlanStep(
+            id: "s4", kind: .shell, name: "local-ci javascript",
+            spec: LandingPlanStepSpec(command: "bash scripts/local-ci.sh javascript"),
+            fromHardGuardrail: true, status: .running)
+        let s5 = ProjectLandingPlanStep(
+            id: "s5", kind: .shell, name: "Wiki PG specs", status: .pending)
+        let s6 = ProjectLandingPlanStep(
+            id: "s6", kind: .agentCheck, name: "ws05 verification", status: .pending)
+
+        let groups = InlineLandingCompact.groupSteps([s1, s2, s3, s4, s5, s6])
+        XCTAssertEqual(groups.passed.map(\.id), ["s1", "s2", "s3"])
+        XCTAssertEqual(groups.active.map(\.id), ["s4"])
+        XCTAssertEqual(groups.queued.map(\.id), ["s5", "s6"])
+        XCTAssertTrue(groups.foldsPassed)
+        XCTAssertTrue(groups.foldsQueued)
+
+        let passedLabel = InlineLandingCompact.passedFoldLabel(groups.passed)
+        XCTAssertEqual(passedLabel.primary, "3 passed")
+        XCTAssertEqual(passedLabel.detail, "(2 reused)")
+
+        let queuedLabel = InlineLandingCompact.queuedFoldLabel(groups.queued)
+        XCTAssertEqual(queuedLabel.primary, "2 queued")
+        XCTAssertEqual(queuedLabel.detail, "· 1 shell, 1 agent")
+
+        XCTAssertEqual(InlineLandingCompact.compactStepSubtitle(s1), "Verified receipt a7ece36e")
+        XCTAssertEqual(InlineLandingCompact.compactStepSubtitle(s2), "Verified receipt 4de34278")
+        XCTAssertEqual(InlineLandingCompact.compactStepSubtitle(s3), "All 42 passed")
+        XCTAssertEqual(InlineLandingCompact.compactStepSubtitle(s4), "bash scripts/local-ci.sh javascript")
+
+        // Small plans (<= 2 steps) do not fold single passed/queued steps.
+        let small = InlineLandingCompact.groupSteps([s1, s4])
+        XCTAssertFalse(small.foldsPassed)
+        XCTAssertFalse(small.foldsQueued)
+
+        // Failed and needsOwner steps always stay in active (never folded).
+        let failed = ProjectLandingPlanStep(id: "sf", kind: .shell, name: "Failed step", status: .failed)
+        let needsOwner = ProjectLandingPlanStep(id: "so", kind: .agentCheck, name: "Visual check", status: .needsOwner)
+        let failureGroups = InlineLandingCompact.groupSteps([s1, failed, needsOwner])
+        XCTAssertEqual(failureGroups.active.map(\.id), ["sf", "so"])
+
+        let plan = ProjectLandingPlan(
+            id: "p1",
+            riskLevel: .high,
+            rationale: "77-file candidate.",
+            staticDiffFindings: ["Finding 1", "Finding 2"],
+            explicitlySkipped: [LandingSkippedCheck(checkName: "Android Gradle", reason: "No SDK")],
+            steps: [s1, s2, s3, s4, s5, s6])
+        let candidate = ProjectLandingCandidate(
+            id: "c1",
+            upstreamRef: "refs/heads/main",
+            sourceTaskIds: ["t1", "t2", "t3"],
+            candidateTreeSha: "ae6f6d499999",
+            state: .verifying,
+            plan: plan)
+
+        XCTAssertEqual(InlineLandingCompact.availableTabs(for: candidate), [.policy, .steps, .skipped])
+        XCTAssertEqual(InlineLandingCompact.tabTitle(.policy, candidate: candidate), "Policy (2)")
+        XCTAssertEqual(InlineLandingCompact.tabTitle(.steps, candidate: candidate), "Steps (3/6)")
+        XCTAssertEqual(InlineLandingCompact.tabTitle(.skipped, candidate: candidate), "Skipped (1)")
+        XCTAssertEqual(InlineLandingCompact.auditSheetTitle(candidate: candidate, branch: "main"), "Landing Audit · ae6f6d4")
+        XCTAssertEqual(
+            InlineLandingCompact.compactTitle(branch: "main", taskCount: 3, state: .verifying, agentCheckFailed: false),
+            "Landing into main · 3 tasks")
+        XCTAssertEqual(InlineLandingCompact.findingsCountLabel(1), "1 static finding")
+        XCTAssertEqual(InlineLandingCompact.findingsCountLabel(6), "6 static findings")
+        XCTAssertEqual(InlineLandingCompact.skippedRowLabel(1), "1 check intentionally skipped")
+        XCTAssertEqual(InlineLandingCompact.skippedRowLabel(4), "4 checks intentionally skipped")
+
+        let receiptView = try appSource("Views/LandingCandidateReceiptView.swift")
+        XCTAssertTrue(receiptView.contains("LandingCandidateAuditSheet"))
+        XCTAssertTrue(receiptView.contains("InlineLandingCompact.groupSteps"))
+        XCTAssertTrue(receiptView.contains("horizontalSizeClass"))
+    }
 }

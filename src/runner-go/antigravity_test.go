@@ -671,8 +671,8 @@ func TestAntigravityGeminiDirIsTheSessionsOwn(t *testing.T) {
 	if got := mcp.MCPServers["orbit"]["timeoutSeconds"]; got != float64(600) {
 		t.Fatalf("orbit timeoutSeconds = %v, want 600", got)
 	}
-	if env := mapValue(mcp.MCPServers["orbit"]["env"]); env[envMCPCallTimeout] != "600" {
-		t.Fatalf("orbit env = %v, want %s=600", env, envMCPCallTimeout)
+	if env := mapValue(mcp.MCPServers["orbit"]["env"]); env[envMCPCallTimeout] != "600" || env[envMCPEngine] != providerAntigravity {
+		t.Fatalf("orbit env = %v, want %s=600 and %s=%s", env, envMCPCallTimeout, envMCPEngine, providerAntigravity)
 	}
 	rules, err := os.ReadFile(filepath.Join(dir, "GEMINI.md"))
 	if err != nil || !strings.HasPrefix(string(rules), "Answer in haiku.") || !strings.Contains(string(rules), "call_mcp_tool") ||
@@ -1106,6 +1106,34 @@ func TestAntigravityReloadStartsTheNextTurnWithTheNewFlags(t *testing.T) {
 	for _, flag := range []string{"--conversation fake-conv", "--model gemini-3.8-flash --effort low", "--dangerously-skip-permissions"} {
 		if !strings.Contains(argv[1], flag) {
 			t.Fatalf("agy after the reload = %q, lacks %q", argv[1], flag)
+		}
+	}
+}
+
+// _meta["antigravity/alwaysLoad"] is emitted only for task_create_batch and only when orbit mcp
+// serves an Antigravity session; other engines and other tools receive no alwaysLoad metadata.
+func TestAntigravityAlwaysLoadOnlyMarksTaskCreateBatch(t *testing.T) {
+	if got := agyPermission("mcp_orbit_task_create_batch"); got != "mcp" {
+		t.Fatalf("agyPermission(mcp_orbit_task_create_batch) = %q, want mcp", got)
+	}
+	agy := &mcpServer{engine: providerAntigravity}
+	var marked []string
+	for _, tool := range agy.toolDescriptorsFor(false) {
+		meta, _ := tool["_meta"].(map[string]interface{})
+		if meta != nil && meta["antigravity/alwaysLoad"] == true {
+			name, _ := tool["name"].(string)
+			marked = append(marked, name)
+		}
+	}
+	if len(marked) != 1 || marked[0] != "task_create_batch" {
+		t.Fatalf("antigravity alwaysLoad tools = %v, want [task_create_batch]", marked)
+	}
+	for _, engine := range []string{"", providerClaude, providerCodex} {
+		srv := &mcpServer{engine: engine}
+		for _, tool := range srv.toolDescriptorsFor(false) {
+			if _, hasMeta := tool["_meta"]; hasMeta {
+				t.Errorf("engine %q unexpectedly emitted _meta on %v", engine, tool["name"])
+			}
 		}
 	}
 }

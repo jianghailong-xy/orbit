@@ -63,6 +63,18 @@ test('malformed fields are dropped one by one, and what Postgres cannot store is
   assert.equal(sanitizeRunnerSelfUpdate({ state: 'failed', reason: 'x'.repeat(5000) })?.reason?.length, 1000);
 });
 
+test('a runner that reports Beta updates off as a failed check is read as up to date with what it is offered', () => {
+  const reason =
+    'cannot read the release to install: GET /runner/release?latest=0.2.2-beta.8 -> 409\n' +
+    '  refused: RUNNER_RELEASE_BETA_DECLINED\n{"code":"RUNNER_RELEASE_BETA_DECLINED","betaDeclined":true}';
+  assert.deepEqual(sanitizeRunnerSelfUpdate({ state: 'failed', reason, lastUpdatedTo: '0.2.2-beta.5' }), {
+    state: 'enabled',
+    lastUpdatedTo: '0.2.2-beta.5',
+  });
+  // Any other failure stays one.
+  assert.equal(sanitizeRunnerSelfUpdate({ state: 'failed', reason: '409 REFUSED' })?.state, 'failed');
+});
+
 // ── the heartbeat ─────────────────────────────────────────────────────────────────────────────
 
 /** A heartbeat against one runner row: what each beat wrote, and the update request on the row. */

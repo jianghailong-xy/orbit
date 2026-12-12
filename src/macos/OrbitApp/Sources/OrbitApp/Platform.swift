@@ -1044,17 +1044,40 @@ private struct TableHighlightRemover: NSViewRepresentable {
     }
 }
 
+/// Keeps hover chrome on at most one list row at a time. Inside a `List` (`NSTableView`),
+/// SwiftUI's `.onHover` can miss a row's exit event (a fast pointer, a scroll under a still
+/// pointer, a menu taking the mouse), which left several rows drawn as hovered at once. A row
+/// that gains hover now clears the row that held it before.
+@MainActor
+enum OrbitExclusiveRowHover {
+    private static var owner: (id: UUID, clear: () -> Void)?
+
+    static func set(_ id: UUID, hovering: Bool, clear: @escaping () -> Void) {
+        if hovering {
+            if let owner, owner.id != id { owner.clear() }
+            owner = (id, clear)
+        } else if owner?.id == id {
+            owner = nil
+        }
+    }
+}
+
 /// Tracks hover on a macOS list row and delegates to `OrbitListRowBackgroundModifier` so unselected
 /// rows take `--bg-hover` and selected rows take `--brand-tint-hover` under the pointer, matching web.
 private struct OrbitListRowHoverModifier: ViewModifier {
     let selected: Bool
     let minHeight: CGFloat
     @State private var hovering = false
+    @State private var hoverID = UUID()
 
     func body(content: Content) -> some View {
         content
             .modifier(OrbitListRowBackgroundModifier(selected: selected, hovered: hovering, minHeight: minHeight))
-            .onHover { hovering = $0 }
+            .onHover { inside in
+                hovering = inside
+                let hovering = $hovering
+                OrbitExclusiveRowHover.set(hoverID, hovering: inside) { hovering.wrappedValue = false }
+            }
     }
 }
 
