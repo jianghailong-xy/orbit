@@ -4134,20 +4134,12 @@ struct StartProjectCard: View {
         failure
     }
 
-    /// Zone B: the coordinator's words, what done means, and how it runs.
+    /// Zone B: the coordinator's words, how it runs, and what done means.
     @ViewBuilder
     private var decision: some View {
         let editable = standing == .live && !starting && record == nil
         if asked, !request.why.isEmpty { coordinatorQuote }
 
-        StartSectionHead(title: StartProject.doneWhenHead(criteria.count))
-        criteriaList
-        // What the start would commit the project to — said before the press, not on its record.
-        if record == nil {
-            Text(StartProject.explanation(criteria.count))
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
         if record != nil, let started = recordSettings {
             StartSectionHead(title: StartProject.howItRuns)
             StartPanel {
@@ -4157,6 +4149,14 @@ struct StartProjectCard: View {
             }
         } else {
             howItRunsSection(editable: editable)
+        }
+        StartSectionHead(title: StartProject.doneWhenHead(criteria.count))
+        criteriaList
+        // What the start would commit the project to — said before the press, not on its record.
+        if record == nil {
+            Text(StartProject.explanation(criteria.count))
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

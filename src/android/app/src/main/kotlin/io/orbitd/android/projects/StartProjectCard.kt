@@ -233,19 +233,6 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
         }
     }
 
-    // What done is: the criteria a press confirms, open, each clamped to two lines until the toggle — which is there while a clamp
-    // hides anything: a folded list is an invitation to sign unread.
-    StartCardHead(StartProjectCopy.doneWhenHead(criteria.size))
-    criteria.forEachIndexed { index, item -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("${item.ordinal}", Modifier.widthIn(min = 14.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = muted,
-            textAlign = TextAlign.End)
-        Text(item.text, Modifier.weight(1f).testTag("$tag-criterion:$index"), maxLines = if (criteriaOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-            onTextLayout = { layout -> cutCriteria = if (layout.didOverflowHeight) cutCriteria + index else cutCriteria - index })
-    } }
-    if (criteriaOpen || cutCriteria.isNotEmpty()) Text(if (criteriaOpen) StartProjectCopy.showLess else StartProjectCopy.readAll(criteria.size),
-        Modifier.clickable(role = Role.Button) { criteriaOpen = !criteriaOpen }.testTag("$tag-criteria"), style = MaterialTheme.typography.labelMedium, color = accent)
-    if (!recorded) Text(StartProjectCopy.explanation(criteria.size), style = MaterialTheme.typography.labelMedium, color = muted)
-
     // How much is delegated: one row per setting, each opening its editor where it is. A record says what it started with, in one line.
     StartCardHead(StartProjectCopy.howItRuns)
     if (recorded) StartCardPanel {
@@ -260,6 +247,19 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
         Text(StartProjectCopy.howItRunsNote(asked), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
     }
+
+    // What done is: the criteria a press confirms, open, each clamped to two lines until the toggle — which is there while a clamp
+    // hides anything: a folded list is an invitation to sign unread.
+    StartCardHead(StartProjectCopy.doneWhenHead(criteria.size))
+    criteria.forEachIndexed { index, item -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${item.ordinal}", Modifier.widthIn(min = 14.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = muted,
+            textAlign = TextAlign.End)
+        Text(item.text, Modifier.weight(1f).testTag("$tag-criterion:$index"), maxLines = if (criteriaOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout -> cutCriteria = if (layout.didOverflowHeight) cutCriteria + index else cutCriteria - index })
+    } }
+    if (criteriaOpen || cutCriteria.isNotEmpty()) Text(if (criteriaOpen) StartProjectCopy.showLess else StartProjectCopy.readAll(criteria.size),
+        Modifier.clickable(role = Role.Button) { criteriaOpen = !criteriaOpen }.testTag("$tag-criteria"), style = MaterialTheme.typography.labelMedium, color = accent)
+    if (!recorded) Text(StartProjectCopy.explanation(criteria.size), style = MaterialTheme.typography.labelMedium, color = muted)
 }
 
 /** How it runs (section 5): one row per setting — its name, its value and › — and a press opens that setting's editor where the row
