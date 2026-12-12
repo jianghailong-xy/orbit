@@ -3972,7 +3972,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2278 adds nullable sync metadata and a write lock that defaults to false.
       '2278_subagent_machine_sync',
       // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
-      '2279_subagent_received_sha'],
+      '2279_subagent_received_sha',
+      // 2282 adds a managed runner's own size, nullable, with a CHECK that holds all four columns together. All existing rows
+      // retain their values.
+      '2282_managed_runner_size'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -1246,6 +1246,30 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'the managed namespace (managed-runners/kubernetes-backend.ts:228), and a volume another mapping records is refused '
     + '(managed-runners/managed-runner-manager.ts:1460) — all of it, and a member\'s 403 with nothing written, sent over HTTP '
     + 'in managed-runners/managed-runner-volume-switch.pg.spec.ts',
+  'GET /admin/users/:id/cloud-runner-size':
+    'an administrator reads another account\'s Cloud Runner size by design, and anybody else is refused 403 by AdminRoleGuard '
+    + 'before anything is read (users/admin-role.guard.ts:21). The census server runs with managed runners off, where every '
+    + 'caller, an administrator too, is answered 404 MANAGED_RUNNER_DISABLED before the role is asked (managed-runners/'
+    + 'managed-runner-gate.ts:76), so no case of it can be answered there. On, the path\'s user id finds that account\'s own '
+    + 'mapping alone (managed-runners/managed-runner-size-admin.controller.ts:77, :98) and the write names that mapping\'s id '
+    + '(:105); a member\'s 403 with nothing written is sent over HTTP in managed-runners/managed-runner-size-admin.http.spec.ts, '
+    + 'and the write itself on PostgreSQL in managed-runners/managed-runner-size.pg.spec.ts',
+  'PUT /admin/users/:id/cloud-runner-size':
+    'an administrator sets another account\'s Cloud Runner size by design, and anybody else is refused 403 by AdminRoleGuard '
+    + 'before anything is read (users/admin-role.guard.ts:21). The census server runs with managed runners off, where every '
+    + 'caller, an administrator too, is answered 404 MANAGED_RUNNER_DISABLED before the role is asked (managed-runners/'
+    + 'managed-runner-gate.ts:76), so no case of it can be answered there. On, the path\'s user id finds that account\'s own '
+    + 'mapping alone (managed-runners/managed-runner-size-admin.controller.ts:77, :98) and the write names that mapping\'s id '
+    + '(:105); a member\'s 403 with nothing written is sent over HTTP in managed-runners/managed-runner-size-admin.http.spec.ts, '
+    + 'and the write itself on PostgreSQL in managed-runners/managed-runner-size.pg.spec.ts',
+  'DELETE /admin/users/:id/cloud-runner-size':
+    'an administrator clears another account\'s Cloud Runner size by design, and anybody else is refused 403 by AdminRoleGuard '
+    + 'before anything is read (users/admin-role.guard.ts:21). The census server runs with managed runners off, where every '
+    + 'caller, an administrator too, is answered 404 MANAGED_RUNNER_DISABLED before the role is asked (managed-runners/'
+    + 'managed-runner-gate.ts:76), so no case of it can be answered there. On, the path\'s user id finds that account\'s own '
+    + 'mapping alone (managed-runners/managed-runner-size-admin.controller.ts:77, :98) and the write names that mapping\'s id '
+    + '(:105); a member\'s 403 with nothing written is sent over HTTP in managed-runners/managed-runner-size-admin.http.spec.ts, '
+    + 'and the write itself on PostgreSQL in managed-runners/managed-runner-size.pg.spec.ts',
 };
 
 // ── Ids a request carries in its body or query ────────────────────────────────────────────────────

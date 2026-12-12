@@ -3340,6 +3340,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. The manager is kicked after the commit; it, not the request, asks the backend to stop or drain the instance.',
     answer: 'Typed 503 from the global boundary after transient retry exhaustion; the owner asks again, which finds the request recorded (answered with the status as it stands) or answers the revision it is at.',
   },
+  {
+    at: 'managed-runners/managed-runner-size-admin.controller.ts#write',
+    shape: 'TX_RETRIED',
+    locks: "One plain read of the account's live managed_runner row, then a conditional UPDATE of that row by id while not deleted (its four size columns, and the revision bumped so a manager pass that read the older one is Superseded), then one INSERT of an `activity` row with the size before and after, which has no foreign key and no trigger. The mapping row is the only row locked; the account's user row is read before the closure. Neither statement changes a key.",
+    identity: 'The account and the size the administrator asked for (null to clear), checked before the closure. Setting the same size again writes it again, with a new set-at and a second activity row: each request is its own record.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt recorded neither the size nor its activity row; the re-run reads the mapping again and writes both once. A mapping deleted meanwhile matches no row and the closure ends in a 409 with nothing written.',
+    effects: 'None. The size is only stored; nothing builds or restarts a runner from it here.',
+    answer: 'Typed 503 from the global boundary after transient retry exhaustion; the administrator asks again.',
+  },
   // ── Orbit Wiki (migration 0307, docs/wiki-design.md §4). Every unit below locks wiki rows and
   //    nothing else: 0307's header works through why the wiki's children reach their owner through
   //    the space rather than the user row, so a propose or a decide takes no rank-10 key lock and
