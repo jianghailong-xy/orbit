@@ -649,7 +649,7 @@ struct AgentPanes: View {
         // draw the folder's row; the model asks (`AppModel.folderForOpening`).
         .onChange(of: listShowsFolders, initial: true) { _, shows in app.sessionListShowsFolders = shows }
         #if os(macOS)
-        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
+        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
         // ↑ / ↓: step through the visible session list from anywhere outside editable text inputs,
         // modals, and other tables — matching web's WorkspaceView.stepSession.
         .onMacSessionListArrowStep(
@@ -1071,7 +1071,8 @@ struct AgentPanes: View {
     private var macListHeader: some View {
         let headerLeading = MacChromeLayout.headerLeading(
             collapsed: macSidebarCollapsed,
-            fullScreen: macWindowFullScreen
+            fullScreen: macWindowFullScreen,
+            natural: OrbitTokens.Space.sessionColGutter
         )
         return VStack(alignment: .leading, spacing: 0) {
             if let folder {
@@ -1093,7 +1094,7 @@ struct AgentPanes: View {
                 }
                 .frame(height: MacChromeLayout.panelHeaderHeight)
                 .padding(.leading, headerLeading)
-                .padding(.trailing, OrbitTokens.Space.paneGutter)
+                .padding(.trailing, OrbitTokens.Space.sessionColGutter)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -1107,7 +1108,7 @@ struct AgentPanes: View {
                         .font(.orbitListTitle)
                         .foregroundStyle(OrbitTokens.Palette.brand)
                         .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, OrbitTokens.Space.listRowH)
                         .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
                             .fill(OrbitTokens.Palette.brandTint))
                         .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
@@ -1124,7 +1125,7 @@ struct AgentPanes: View {
                 }
                 trashLine
             }
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase)
@@ -1203,7 +1204,7 @@ struct AgentPanes: View {
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.leading, leadingPadding)
-        .padding(.trailing, OrbitTokens.Space.paneGutter)
+        .padding(.trailing, OrbitTokens.Space.sessionColGutter)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
@@ -1984,7 +1985,7 @@ private struct MacSessionSearchButton: View {
             }
             .font(.orbitListTitle)
             .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
                 .fill(hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgSunken))

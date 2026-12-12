@@ -102,7 +102,7 @@ final class MacSessionSectionHeaderScrollTests: XCTestCase {
             .orbitRevealSurface()
             .orbitListSelectionByRows()
             .listStyle(.plain)
-            .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
+            .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
             .background(OrbitTokens.Palette.bgBase)
             .environment(\.colorScheme, .light)
             .environment(\.liveRowCues, false)

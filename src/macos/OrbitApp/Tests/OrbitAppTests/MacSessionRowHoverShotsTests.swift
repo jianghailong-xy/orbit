@@ -81,7 +81,7 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
             .orbitRevealSurface()
             .orbitListSelectionByRows()
             .listStyle(.plain)
-            .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
+            .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
             .environment(\.macSessionRowHoverProbeID, probe.hoveredID)
             .environment(app)
             .background(Color.orbitSurface)
@@ -176,28 +176,28 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
         // Center of the row (x = 170pt) must also carry --bg-hover.
         XCTAssertTrue(hasColorInColumn(rep, ptX: 170, target: (245, 246, 247)),
                       "hovered row's center (x=170pt) must render --bg-hover (#F5F6F7)")
-        // Trailing ⋯ button (x = 290pt) uses --bg-hover-strong (#E3E6EB).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 290, target: (227, 230, 235)),
-                      "hovered row's trailing ⋯ button (x=290pt) must render --bg-hover-strong (#E3E6EB)")
+        // Trailing ⋯ button (x = 304pt, inside 288...320pt) uses --bg-hover-strong (#E3E6EB).
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 304, target: (227, 230, 235)),
+                      "hovered row's trailing ⋯ button (x=304pt) must render --bg-hover-strong (#E3E6EB)")
         // Selected row s1 (x = 34pt) shows --brand-tint (#EAF1FF = 234,241,255).
         XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (234, 241, 255)),
                       "selected row's left edge (x=34pt) must render --brand-tint (#EAF1FF)")
-        // Pill edges must align flush with the 20pt pane gutter (x = 20...320pt), not double-inset by NSTableView's 8/9pt cell spacing.
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 22, target: (234, 241, 255)),
-                      "selected row pill must start at the 20pt pane gutter (x=22pt renders --brand-tint)")
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 317, target: (234, 241, 255)),
-                      "selected row pill must reach the 20pt trailing gutter (x=317pt renders --brand-tint)")
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 22, target: (245, 246, 247)),
-                      "hovered row pill must start at the 20pt pane gutter (x=22pt renders --bg-hover)")
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 317, target: (245, 246, 247)),
-                      "hovered row pill must reach the 20pt trailing gutter (x=317pt renders --bg-hover)")
-        // Outer gutter (x = 6pt, 18pt, 322pt) stays clean white (#FFFFFF).
+        // Pill edges must align flush with the 12pt session column gutter (x = 12...328pt), not double-inset by NSTableView's 8/9pt cell spacing.
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 14, target: (234, 241, 255)),
+                      "selected row pill must start at the 12pt session column gutter (x=14pt renders --brand-tint)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 325, target: (234, 241, 255)),
+                      "selected row pill must reach the 12pt trailing gutter (x=325pt renders --brand-tint)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 14, target: (245, 246, 247)),
+                      "hovered row pill must start at the 12pt session column gutter (x=14pt renders --bg-hover)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 325, target: (245, 246, 247)),
+                      "hovered row pill must reach the 12pt trailing gutter (x=325pt renders --bg-hover)")
+        // Outer gutter (x = 6pt, 10pt, 330pt) stays clean white (#FFFFFF).
         XCTAssertFalse(hasColorInColumn(rep, ptX: 6, target: (245, 246, 247)),
-                       "outer pane gutter (x=6pt) must remain clean surface")
-        XCTAssertFalse(hasColorInColumn(rep, ptX: 18, target: (234, 241, 255)),
-                       "outside leading 20pt gutter (x=18pt) must remain clean surface")
-        XCTAssertFalse(hasColorInColumn(rep, ptX: 322, target: (234, 241, 255)),
-                       "outside trailing 20pt gutter (x=322pt) must remain clean surface")
+                       "outer session gutter (x=6pt) must remain clean surface")
+        XCTAssertFalse(hasColorInColumn(rep, ptX: 10, target: (234, 241, 255)),
+                       "outside leading 12pt gutter (x=10pt) must remain clean surface")
+        XCTAssertFalse(hasColorInColumn(rep, ptX: 330, target: (234, 241, 255)),
+                       "outside trailing 12pt gutter (x=330pt) must remain clean surface")
     }
 
     func testRealListSelectedRowHoverDeepensToBrandTintHoverInLightMode() throws {
@@ -208,8 +208,8 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
         XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (225, 235, 255)),
                       "selected + hovered row's left edge (x=34pt) must deepen to --brand-tint-hover (#E1EBFF)")
         // Trailing ⋯ button uses selectedKebabFill (#D0DFFF = 208,223,255).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 290, target: (208, 223, 255)),
-                      "selected + hovered row's ⋯ button (x=290pt) must render #D0DFFF")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 304, target: (208, 223, 255)),
+                      "selected + hovered row's ⋯ button (x=304pt) must render #D0DFFF")
     }
 
     func testRealListHoverRepaintsFullRowBackgroundInDarkMode() throws {
@@ -219,7 +219,7 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
         XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (52, 52, 55), tol: 6),
                       "dark hovered row's left edge (x=34pt) must render --bg-hover (#343437)")
         // Trailing ⋯ button uses dark --bg-hover-strong (#424246 = 66,66,70).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 290, target: (66, 66, 70), tol: 6),
-                      "dark hovered row's ⋯ button (x=290pt) must render --bg-hover-strong (#424246)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 304, target: (66, 66, 70), tol: 6),
+                      "dark hovered row's ⋯ button (x=304pt) must render --bg-hover-strong (#424246)")
     }
 }
