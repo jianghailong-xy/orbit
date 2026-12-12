@@ -1578,7 +1578,7 @@ model Workspace {
   // The machine (Runner) this workspace lives on, set when `orbit register` mints it;
   // null for hand-made config workspaces. Cascade so unregistering a machine drops them.
   runnerId            String?   @map("runner_id") @db.Uuid
-  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: SetNull)
   // The project directory the runtime runs in for this workspace, and its coding-tool key.
   workDir             String?   @map("work_dir")
   // The workspace's repository, used to bootstrap a project's ProjectCodebase binding. The

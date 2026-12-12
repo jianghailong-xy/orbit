@@ -24,6 +24,13 @@
 | **G5** | Mock board `docs/mocks/workspace-machines/` approved by the owner | Any P3 or P4 UI code |
 | **G6** | T25 passes, including the `refs/orbit/sync/*` installation-token check | P2 ships; otherwise switch to the `orbit-sync/` branch fallback and re-run |
 
+### Release N+1 rollout
+
+1. Confirm every apiserver is on Release N or later with the application-side runner deletion handler. Deploy Release N+1 with `ORBIT_MULTI_MACHINE_READS=false`. Check that migration `2281_workspace_runner_set_null` has finished in `_prisma_migrations` and that `pg_get_constraintdef(oid)` for `workspace_runner_id_fkey` on `workspace` shows `ON DELETE SET NULL`.
+2. Before switching reads, check for active workspaces with a legacy runner but no active machine row on that runner. Resolve discrepancies left by older direct Workspace writes before proceeding. The PostgreSQL dual-write spec exercises reconciliation on the next runner probe.
+3. Set `ORBIT_MULTI_MACHINE_READS=true` in the apiserver deployment environment and roll every replica. For Compose, set it in the deployment `.env` and recreate the apiserver service. Verify the effective value on every replica. Smoke-test placement on a workspace with an AUTO machine, and check that a GitHub workspace whose last runner was removed still appears with an empty machine list and its historical sessions. Confirm there are zero active `MACHINE` workspaces with a null `runner_id`.
+4. To revert read selection, set `ORBIT_MULTI_MACHINE_READS=false` and roll the replicas again. Keep the FK migration in place and keep all replicas at Release N or later.
+
 ## Tasks
 
 | ID | Phase | Size | Deps | Scope | Primary files | Verification |

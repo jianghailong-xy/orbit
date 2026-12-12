@@ -20,6 +20,8 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
@@ -201,6 +203,43 @@ test('a session deletes a runner or a workspace only on the owner\'s card, and t
     assert.ok(await runnerRow(asker.id));
   });
 
+  await t.test('the FK cutover preserves a pre-cutover database with a legacy-only Workspace write', async () => {
+    const target = await runner(alice.id, 'legacy-writer');
+    const workspaceId = await workspace(alice.id, target.id, 'legacy-snapshot');
+    const history = await db.session.create({ data: {
+      ownerId: alice.id, creatorId: alice.id, workspaceId, assignedRunnerId: target.id,
+      title: 'Legacy history', prompt: 'Keep this history.', provider: 'claude', providerBuiltin: true,
+    } });
+
+    // Reconstruct the pre-cutover FK in this isolated database and replay the legacy writer.
+    await sql.query('BEGIN');
+    try {
+      await sql.query(`ALTER TABLE workspace
+        DROP CONSTRAINT workspace_runner_id_fkey,
+        ADD CONSTRAINT workspace_runner_id_fkey FOREIGN KEY (runner_id)
+          REFERENCES runner(id) ON DELETE CASCADE ON UPDATE CASCADE`);
+      await sql.query(`UPDATE workspace SET source = 'GITHUB', github_repo_id = 5,
+        runner_id = $2, work_dir = '/legacy' WHERE id = $1`, [workspaceId, target.id]);
+      const snapshot = (await sql.query('SELECT * FROM workspace WHERE id = $1', [workspaceId])).rows;
+      const migration = readFileSync(path.resolve(__dirname,
+        '../../prisma/migrations/2281_workspace_runner_set_null/migration.sql'), 'utf8');
+      await sql.query(migration);
+      assert.deepEqual((await sql.query('SELECT * FROM workspace WHERE id = $1', [workspaceId])).rows, snapshot);
+
+      // Delete directly so app-side mirror cleanup cannot hide a wrong FK action.
+      await sql.query('DELETE FROM runner WHERE id = $1', [target.id]);
+      const saved = (await sql.query(`SELECT w.runner_id, w.work_dir, s.workspace_id, s.assigned_runner_id,
+          (SELECT count(*)::int FROM workspace_machine m WHERE m.workspace_id = w.id) AS machines
+        FROM workspace w JOIN session s ON s.workspace_id = w.id WHERE w.id = $1 AND s.id = $2`,
+      [workspaceId, history.id])).rows;
+      assert.deepEqual(saved, [{
+        runner_id: null, work_dir: '/legacy', workspace_id: workspaceId, assigned_runner_id: null, machines: 0,
+      }]);
+    } finally {
+      await sql.query('ROLLBACK');
+    }
+  });
+
   for (const door of ['removeRunner', 'deregister'] as const) {
     await t.test(`${door} rolls back both Restrict rejections, then removes local folders and preserves GitHub history`, async () => {
       const target = await runner(alice.id, door);
@@ -219,9 +258,9 @@ test('a session deletes a runner or a workspace only on the owner\'s card, and t
       } });
       const last = await db.workspace.create({ data: {
         ownerId, source: 'GITHUB', githubRepoId: 4n, name: `${door}-last`, runnerId: target.id,
-        workDir: '/last', cloneState: 'READY', deletedAt: new Date(),
+        workDir: '/last', cloneState: 'READY',
       } });
-      await db.workspaceMachine.create({ data: {
+      const lastMachine = await db.workspaceMachine.create({ data: {
         ownerId, workspaceId: last.id, runnerId: target.id, workDir: '/last',
       } });
       const localMachine = await db.workspaceMachine.create({ data: {
@@ -237,7 +276,7 @@ test('a session deletes a runner or a workspace only on the owner\'s card, and t
           cloneState: 'FAILED', cloneError: 'Clone failed.', cloneCredential: 'github-app',
           workDirExists: false, workDirFreeBytes: 123n, autoCreateWorkDir: true },
       ] });
-      const recorded = await Promise.all([[liveLocal, localMachine.id], [primary.id, old.id]].map(
+      const recorded = await Promise.all([[liveLocal, localMachine.id], [primary.id, old.id], [last.id, lastMachine.id]].map(
         ([workspaceId, workspaceMachineId]) => db.session.create({ data: {
           ownerId, creatorId: ownerId, workspaceId, workspaceMachineId, assignedRunnerId: target.id,
           title: `${door} history`, prompt: 'Keep this history.', provider: 'claude', providerBuiltin: true,
@@ -294,7 +333,7 @@ test('a session deletes a runner or a workspace only on the owner\'s card, and t
       assert.equal(await db.workspaceMachine.count({ where: { workspaceId: last.id } }), 0);
       for (const [i, history] of recorded.entries()) {
         const saved = await db.session.findUniqueOrThrow({ where: { id: history.id } });
-        assert.equal(saved.workspaceId, i === 0 ? null : primary.id);
+        assert.equal(saved.workspaceId, [null, primary.id, last.id][i]);
         assert.equal(saved.workspaceMachineId, null);
         assert.equal(saved.assignedRunnerId, null);
       }
