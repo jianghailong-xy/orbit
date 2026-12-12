@@ -773,18 +773,19 @@ struct ProjectDetailView: View {
                     .contentShape(Rectangle())
             }
             // The 44pt band centred on the 17pt Back row, 5 under the web's page top so the whole button sits under
-            // the title bar's band (owner ruling E, 2026-12-03); 9 under it keeps the title on the web's line.
+            // the title bar's band (owner ruling E, 2026-12-03); 14 under it puts the title on the web's line (the
+            // web's grows from 33 to 34px between 1100 and 1600, so it is within 1pt at both).
             .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
             .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 17))
             .padding(.leading, extraLeading)
             .padding(.top, MacChromeLayout.webPageTop + 5)
-            .padding(.bottom, 9)
+            .padding(.bottom, 14)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .padding(.bottom, 8)
+                .padding(.bottom, 6)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 9) {
                     macFacts(store, document)
@@ -792,7 +793,8 @@ struct ProjectDetailView: View {
                     Spacer(minLength: 9)
                     macDelete(document)
                 }
-                VStack(alignment: .trailing, spacing: 6) {
+                // Wrapped, Delete project follows the row as closely as the web's wrapped meta line.
+                VStack(alignment: .trailing, spacing: 0) {
                     HStack(spacing: 9) {
                         macFacts(store, document)
                         macPresses(store, document)
@@ -805,13 +807,15 @@ struct ProjectDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     headerLines(store, document, now: now)
                 }
+                // The web's `.project-integration` box: 35pt tall for one line, 12 under the meta row.
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.top, 10)
+                .padding(.bottom, 11)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                     .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
-                .padding(.top, 10)
+                .padding(.top, 12)
             }
         }
     }
@@ -1135,10 +1139,30 @@ struct ProjectDetailView: View {
                                                       derivedDone: document.derivedDone, items: store.openItems) {
             pageSection {
                 if section.drawsNeedsYou {
+                    #if os(macOS)
+                    // The web's rows (`.project-open-item-row`): the group's 10 over the first, a rule between rows
+                    // with 10 over and under it, and the card's 12 under the last, measured by ink.
+                    groupLabel(ProjectPage.needsYouGroup).padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let start = section.start { startItem(start, store: store, now: now) }
+                        if let done = section.done {
+                            if section.start != nil { openItemRule }
+                            doneItem(done, store: store, now: now)
+                        }
+                        ForEach(section.needsYou) { row in
+                            if section.start != nil || section.done != nil || row.id != section.needsYou.first?.id {
+                                openItemRule
+                            }
+                            openItem(row, store: store, now: now)
+                        }
+                    }
+                    .padding(.bottom, 7)
+                    #else
                     groupLabel(ProjectPage.needsYouGroup)
                     if let start = section.start { startItem(start, store: store, now: now) }
                     if let done = section.done { doneItem(done, store: store, now: now) }
                     ForEach(section.needsYou) { row in openItem(row, store: store, now: now) }
+                    #endif
                 }
                 beingFixedGroup(section.beingFixed, store: store, now: now)
             } header: {
@@ -1154,6 +1178,14 @@ struct ProjectDetailView: View {
             .id(ProjectPage.openItemsHeading)
         }
     }
+
+    #if os(macOS)
+    /// The 1pt rule between two open items, as the web's row border, with the room around it the web's rows have.
+    private var openItemRule: some View {
+        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+            .padding(.top, 14).padding(.bottom, 11)
+    }
+    #endif
 
     private func openItemsSheet(_ store: ProjectDetailModel) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -1597,6 +1629,10 @@ struct ProjectDetailView: View {
                 }
             } header: {
                 sectionHeader("Work overview", detail: ProjectPage.overviewSubtitle(panorama.shape))
+                    #if os(macOS)
+                    // The web's command-centre cards set their head 5pt lower in the card than Open items'.
+                    .padding(.top, 5)
+                    #endif
             }
         }
     }
@@ -1865,6 +1901,10 @@ struct ProjectDetailView: View {
                         .background(color(pill.tone).opacity(0.13), in: Capsule())
                 }
                 .textCase(nil)
+                #if os(macOS)
+                // As Work overview's head beside it.
+                .padding(.top, 5)
+                #endif
             }
         }
     }
