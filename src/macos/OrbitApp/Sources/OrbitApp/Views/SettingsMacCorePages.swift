@@ -1086,10 +1086,12 @@ struct SettingsMacAccessTokensPage: View {
                     .font(.orbitListTitle.weight(.semibold))
                     .foregroundStyle(ink)
                     .lineLimit(2)
+                    .frame(minHeight: 22, alignment: .leading)
                 Text(AccessTokensList.hint(token))
                     .font(.orbitMono)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .lineLimit(1)
+                    .frame(minHeight: 19, alignment: .leading)
             }
             .padding(.horizontal, 16)
             .frame(width: Self.width(0.125, of: tableWidth), alignment: .leading)
@@ -1098,6 +1100,7 @@ struct SettingsMacAccessTokensPage: View {
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .lineLimit(1)
+                .frame(minHeight: 22, alignment: .leading)
                 .help(token.scopes.joined(separator: ", "))
                 .padding(.horizontal, 16)
                 .frame(width: Self.width(0.142, of: tableWidth), alignment: .leading)
@@ -1106,6 +1109,7 @@ struct SettingsMacAccessTokensPage: View {
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .lineLimit(2)
+                .frame(minHeight: 22, alignment: .leading)
                 .padding(.horizontal, 16)
                 .frame(width: Self.width(0.202, of: tableWidth), alignment: .leading)
 
@@ -1149,12 +1153,15 @@ struct SettingsMacAccessTokensPage: View {
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
                     .lineLimit(2)
+                    .frame(minHeight: 22, alignment: .leading)
             } else if let expiresAt = token.expiresAt {
                 Text(AccessTokensList.fullDate(expiresAt) ?? expiresAt)
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
+                    .frame(minHeight: 22, alignment: .leading)
                 if let until = AccessTokensList.untilLine(expiresAt, now: Date()) {
                     Text(until).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(minHeight: 19, alignment: .leading)
                 }
             } else {
                 Text(AccessTokensList.neverExpires)
@@ -1175,14 +1182,17 @@ struct SettingsMacAccessTokensPage: View {
                 Text(RelativeTime.ago(lastUsedAt, now: Date()) ?? "unknown")
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
+                    .frame(minHeight: 22, alignment: .leading)
                 Text(token.lastUsedIp ?? AccessTokensList.addressUnknown)
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
+                    .frame(minHeight: 19, alignment: .leading)
                     .help(token.lastUsedUserAgent ?? "")
             } else {
                 Text(AccessTokensList.neverUsed)
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
+                    .frame(minHeight: 19, alignment: .leading)
             }
         }
         .padding(.horizontal, 16)
@@ -1194,9 +1204,11 @@ struct SettingsMacAccessTokensPage: View {
             Text(AccessTokensList.fullDate(token.createdAt) ?? token.createdAt)
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
+                .frame(minHeight: 22, alignment: .leading)
             Text(token.createdVia == "CLI_DEVICE" ? "by orbit login" : "in Settings")
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text3)
+                .frame(minHeight: 19, alignment: .leading)
         }
         .padding(.horizontal, 16)
     }
