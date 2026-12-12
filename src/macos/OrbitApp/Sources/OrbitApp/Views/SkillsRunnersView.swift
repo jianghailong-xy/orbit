@@ -1,6 +1,38 @@
 import SwiftUI
 import OrbitKit
 
+/// A grouped row's minimum width (A26): the machine page's cards take the Settings pages' web column, where a macOS
+/// grouped Form otherwise caps its card at about 600 pt. Zero (iOS, or before the form is measured) changes nothing.
+struct MachineFormColumn: ViewModifier {
+    let minWidth: CGFloat
+
+    @ViewBuilder func body(content: Content) -> some View {
+        #if os(macOS)
+        if minWidth > 0 {
+            content.frame(minWidth: minWidth, alignment: .leading)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+extension View {
+    func machineFormColumn(_ minWidth: CGFloat) -> some View { modifier(MachineFormColumn(minWidth: minWidth)) }
+}
+
+/// The machine form's rows' minimum width, set on the Form so a Section drawn by another view takes it too.
+private struct MachineFormMinWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    var machineFormMinWidth: CGFloat {
+        get { self[MachineFormMinWidthKey.self] }
+        set { self[MachineFormMinWidthKey.self] = newValue }
+    }
+}
+
 // Batch E (1/2): the Skills directory + the Runners list/detail, both reading the shared
 // `RunnersModel` off `AppModel`. Skills grouping comes from the verified OrbitKit `SkillsLogic`.
 // SwiftUI is parse-checked only — verify on a Mac.
@@ -684,6 +716,8 @@ struct RunnerDetailContent: View {
     /// The token a rotation just minted: shown on this page once, and gone with it.
     @State private var rotatedToken: String?
     @State private var notice: String?
+    /// The form's drawn width, so its grouped cards take the Settings pages' web column (A26).
+    @State private var formWidth: CGFloat = 0
 
     var body: some View {
         let now = Date()
@@ -708,6 +742,7 @@ struct RunnerDetailContent: View {
                 Section {
                     ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)
                 }
+                .machineFormColumn(machineColumnMinWidth)
             }
             // A managed runner that has not reported yet has no release, readings or engines to show:
             // no Update card, and one quiet line where Resources and Engines would be.
@@ -753,6 +788,13 @@ struct RunnerDetailContent: View {
         }
         .formStyle(.grouped)
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
+        #if os(macOS)
+        // A26: the grouped Form's card is centred in its column; the rows take the Settings pages' web column, and the
+        // whole form sits 4 pt left so the card's edges land on the web's (304–1067 at 1100, 520–1351 at 1600).
+        .environment(\.machineFormMinWidth, machineColumnMinWidth)
+        .offset(x: -4)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { formWidth = $0 }
+        #endif
         .navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -798,6 +840,16 @@ struct RunnerDetailContent: View {
 
     // MARK: sections, in the page's order
 
+    /// The minimum width each grouped row takes so the form's card is the web's settings-column card (831 pt at a
+    /// 1600-wide window, 763 at 1100; the grouped style draws 20 pt wider than a row's minimum).
+    private var machineColumnMinWidth: CGFloat {
+        #if os(macOS)
+        formWidth >= 870 ? 811 : 743
+        #else
+        0
+        #endif
+    }
+
     /// The machine, where it stands and what it is — the Codex pool page's head, with a machine for
     /// its mark. The managed runner's state is the shared short label (Asleep, never Offline), in its
     /// tone's colour.
@@ -839,7 +891,7 @@ struct RunnerDetailContent: View {
                         .padding(.top, 8)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.leading, -11)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             #else
@@ -871,6 +923,7 @@ struct RunnerDetailContent: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             #endif
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// This machine as the managed runner's row, when it is the account's managed runner (D4): nil for
@@ -896,6 +949,7 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader(title)
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// The Update card (board 4): a release this runner is behind, in the phase it reports — amber
@@ -984,6 +1038,7 @@ struct RunnerDetailContent: View {
                 }
             }
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// A turn the Update card names: its conversation, after the Settings sheet comes down.
@@ -1004,6 +1059,7 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_NEEDS_ATTENTION)
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// The machine's CPU, memory and disk, each with its last hour (docs/mocks/runner-resource-monitor):
@@ -1033,6 +1089,7 @@ struct RunnerDetailContent: View {
                 .padding(.top, -2)
                 #endif
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     private func resourceTilesInARow(_ section: MachineResources.Section,
@@ -1091,6 +1148,7 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(RunnerPageCopy.RUNNER_CAPACITY_FOOTER)
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// Max Concurrent's sheet (docs/mocks/ios-max-concurrent-sheet/02-board.png A1): content-fitted
@@ -1162,6 +1220,7 @@ struct RunnerDetailContent: View {
                 Text(RunnerPageFormat.enginesFooter(runner, fleet: runners.runners, offline: offline))
             }
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// Where it runs: each workspace and how many of its sessions are running. A row opens the
@@ -1202,6 +1261,7 @@ struct RunnerDetailContent: View {
                 Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)
             }
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     #if os(macOS)
@@ -1231,6 +1291,7 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader("This Mac")
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
     #endif
 
@@ -1271,6 +1332,7 @@ struct RunnerDetailContent: View {
                 Text(RunnerPageCopy.RUNNER_ROOT_NO_BYPASS)
             }
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// A new credential for the machine — asked first, and shown here once.
@@ -1293,6 +1355,7 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(runnerStyledText(RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER, code: ["~/.orbit/config.json"]))
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     /// Off the account, with its workspaces — asked first.
@@ -1312,6 +1375,7 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(RunnerPageCopy.RUNNER_REMOVE_FOOTER)
         }
+        .machineFormColumn(machineColumnMinWidth)
     }
 
     // MARK: rows

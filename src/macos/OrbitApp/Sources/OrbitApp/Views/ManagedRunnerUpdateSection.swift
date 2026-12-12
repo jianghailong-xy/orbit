@@ -11,6 +11,8 @@ struct ManagedRunnerUpdateSection: View {
     var onNotice: ((String) -> Void)? = nil
     @State private var asking: ManagedRunnerUpdateLogic.Confirmation?
     @State private var failure: String?
+    /// The machine page's row width (A26), set on its Form; zero leaves the card where the grouped style draws it.
+    @Environment(\.machineFormMinWidth) private var machineFormMinWidth
 
     var body: some View {
         if let card = ManagedRunnerUpdateLogic.card(status: managedRunner.status, updated: managedRunner.updated,
@@ -57,6 +59,7 @@ struct ManagedRunnerUpdateSection: View {
                 }
             }
         }
+        .machineFormColumn(machineFormMinWidth)
     }
 
     private var askingShown: Binding<Bool> {

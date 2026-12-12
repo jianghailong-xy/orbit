@@ -107,7 +107,14 @@ final class AccessTokensWiringTests: XCTestCase {
         XCTAssertTrue(section.contains("Text(AccessTokensList.issuedOnTheWeb)"))
         XCTAssertTrue(section.contains("SettingsMacTabs("))
         XCTAssertTrue(section.contains("AccessTokensList.Tab.allCases"))
-        XCTAssertTrue(section.contains("AccessTokenRow(token: token, now: Date())"))
+        // One cell per column under the heads, not the shared AccessTokenRow block (task 35D6ZFlV).
+        XCTAssertTrue(section.contains("private func row(_ token: AccessToken, first: Bool)"))
+        XCTAssertTrue(section.contains("Self.width(0.125, of: tableWidth)"))
+        XCTAssertTrue(section.contains("AccessTokensList.hint(token)"))
+        XCTAssertTrue(section.contains("AccessTokensList.workspacesLine(token)"))
+        XCTAssertTrue(section.contains("AccessTokensList.neverExpires"))
+        XCTAssertTrue(section.contains("by orbit login"))
+        XCTAssertFalse(section.contains("AccessTokenRow(token: token, now: Date())"))
         XCTAssertTrue(section.contains("if AccessTokensList.canRevoke(token) {"))
         XCTAssertTrue(section.contains("Button(AccessTokensList.revoke) { pendingRevoke = token }"),
                       "the row's button only asks")

@@ -96,6 +96,11 @@ struct SettingsMacGeneralPage: View {
         AgentDefaults.permissionModes.map { MacWebSelect<PermissionMode>.Option(value: $0, label: AgentDefaults.label($0)) }
     }
 
+    /// The web's Select options for either language row (`TRANSLATION_LANGUAGE_OPTIONS`).
+    private static var translationLanguageOptions: [MacWebSelect<TranslationLanguage>.Option] {
+        TranslationLanguage.allCases.map { MacWebSelect<TranslationLanguage>.Option(value: $0, label: $0.name) }
+    }
+
     @ViewBuilder
     private var newSessionsSection: some View {
         SettingsMacSection(title: "New sessions") {
@@ -177,24 +182,20 @@ struct SettingsMacGeneralPage: View {
                     settingRowBlock("translationLanguage") {
                         SettingsMacRow(title: TranslationCopy.yourLanguage,
                                        description: TranslationCopy.yourLanguageHint) {
-                            Picker(TranslationCopy.yourLanguage, selection: $translationLanguage) {
-                                ForEach(TranslationLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
-                            }
-                            .labelsHidden()
-                            .frame(width: 200)
-                            .accessibilityIdentifier(TranslationCopy.languageIdentifier)
+                            MacWebSelect(label: TranslationCopy.yourLanguage,
+                                         options: Self.translationLanguageOptions,
+                                         selection: $translationLanguage, width: 200)
+                                .accessibilityIdentifier(TranslationCopy.languageIdentifier)
                         }
                     }
 
                     settingRowBlock("translationAgentLanguage") {
                         SettingsMacRow(title: TranslationCopy.agentsWorkIn,
                                        description: TranslationCopy.agentsWorkInHint) {
-                            Picker(TranslationCopy.agentsWorkIn, selection: $translationAgentLanguage) {
-                                ForEach(TranslationLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
-                            }
-                            .labelsHidden()
-                            .frame(width: 200)
-                            .accessibilityIdentifier(TranslationCopy.agentLanguageIdentifier)
+                            MacWebSelect(label: TranslationCopy.agentsWorkIn,
+                                         options: Self.translationLanguageOptions,
+                                         selection: $translationAgentLanguage, width: 200)
+                                .accessibilityIdentifier(TranslationCopy.agentLanguageIdentifier)
                         }
                     }
 
@@ -955,6 +956,8 @@ struct SettingsMacAccessTokensPage: View {
     @State private var pendingRevoke: AccessToken?
     /// What the last revoke came to, under the list.
     @State private var outcome: String?
+    /// The table's drawn width, so its heads and its cells take the same column shares.
+    @State private var tableWidth: CGFloat = 0
 
     /// The web's columns (`AccessTokenTable`) and the share of the table each takes: the web's auto layout gives them the
     /// same shares at 1100 and 1600 wide (95, 108, 154, 110, 131, 115 and the row's actions in 762 pt).
@@ -1026,25 +1029,23 @@ struct SettingsMacAccessTokensPage: View {
         }
     }
 
-    /// The web's token table: a 55 pt row of column heads (14 px semibold, a short rule after each), then the tokens or
-    /// the tab's empty line, in a 1 pt frame on 12 pt corners.
+    /// The web's token table: a 55 pt row of column heads (14 px semibold, a short rule after each), then one cell
+    /// per column for each token, or the tab's empty line, in a 1 pt frame on 12 pt corners.
     private func table(_ shown: [AccessToken]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            GeometryReader { geometry in
-                HStack(spacing: 0) {
-                    ForEach(Array(Self.columns.enumerated()), id: \.offset) { _, column in
-                        Text(column.0)
-                            .font(.orbitListTitle.weight(.semibold))
-                            .foregroundStyle(OrbitTokens.Palette.text1)
-                            .lineLimit(1)
-                            .padding(.leading, 16)
-                            .frame(width: geometry.size.width * column.1, height: 54, alignment: .leading)
-                            .overlay(alignment: .trailing) {
-                                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 22)
-                            }
-                    }
-                    Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ForEach(Array(Self.columns.enumerated()), id: \.offset) { _, column in
+                    Text(column.0)
+                        .font(.orbitListTitle.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                        .padding(.leading, 16)
+                        .frame(width: Self.width(column.1, of: tableWidth), height: 54, alignment: .leading)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 22)
+                        }
                 }
+                Spacer(minLength: 0)
             }
             .frame(height: 54)
             Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
@@ -1057,7 +1058,6 @@ struct SettingsMacAccessTokensPage: View {
             } else {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, token in
                     row(token, first: index == 0)
-                        .padding(.horizontal, 16)
                 }
             }
         }
@@ -1065,11 +1065,60 @@ struct SettingsMacAccessTokensPage: View {
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+        .background(GeometryReader { geometry in
+            Color.clear.preference(key: AccessTokenTableWidthKey.self, value: geometry.size.width)
+        })
+        .onPreferenceChange(AccessTokenTableWidthKey.self) { tableWidth = $0 }
     }
 
+    /// One column's width: the share of the table the web's auto layout gives it (`columns`), inside its 1 pt frame.
+    private static func width(_ share: CGFloat, of table: CGFloat) -> CGFloat {
+        max(0, table - 2) * share
+    }
+
+    /// One token as the web's row: a cell per column — Name (with its hint), Access, Workspaces, Expires, Last used,
+    /// Created — then Revoke for one that still works.
     private func row(_ token: AccessToken, first: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            AccessTokenRow(token: token, now: Date())
+        let ink = token.state == .active ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3
+        return HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(token.name)
+                    .font(.orbitListTitle.weight(.semibold))
+                    .foregroundStyle(ink)
+                    .lineLimit(2)
+                Text(AccessTokensList.hint(token))
+                    .font(.orbitMono)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 16)
+            .frame(width: Self.width(0.125, of: tableWidth), alignment: .leading)
+
+            Text(AccessTokensList.scopeSummary(token.scopes))
+                .font(.orbitListTitle)
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .help(token.scopes.joined(separator: ", "))
+                .padding(.horizontal, 16)
+                .frame(width: Self.width(0.142, of: tableWidth), alignment: .leading)
+
+            Text(AccessTokensList.workspacesLine(token))
+                .font(.orbitListTitle)
+                .foregroundStyle(ink)
+                .lineLimit(2)
+                .padding(.horizontal, 16)
+                .frame(width: Self.width(0.202, of: tableWidth), alignment: .leading)
+
+            expiryCell(token, ink: ink)
+                .frame(width: Self.width(0.144, of: tableWidth), alignment: .leading)
+
+            lastUsedCell(token, ink: ink)
+                .frame(width: Self.width(0.172, of: tableWidth), alignment: .leading)
+
+            createdCell(token, ink: ink)
+                .frame(width: Self.width(0.151, of: tableWidth), alignment: .leading)
+
+            Spacer(minLength: 8)
             if AccessTokensList.canRevoke(token) {
                 Button(AccessTokensList.revoke) { pendingRevoke = token }
                     .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
@@ -1081,14 +1130,75 @@ struct SettingsMacAccessTokensPage: View {
                     } message: {
                         Text(AccessTokensList.revokeDetail)
                     }
+                    .padding(.trailing, 16)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 16)
         .overlay(alignment: .top) {
             if !first {
                 Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
             }
         }
+    }
+
+    /// The web's Expires cell: why an ended token stopped, the never-expires mark, or the day and how far off it is.
+    @ViewBuilder private func expiryCell(_ token: AccessToken, ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if token.state != .active {
+                Text(AccessTokensList.endedLine(token))
+                    .font(.orbitListTitle)
+                    .foregroundStyle(ink)
+                    .lineLimit(2)
+            } else if let expiresAt = token.expiresAt {
+                Text(AccessTokensList.fullDate(expiresAt) ?? expiresAt)
+                    .font(.orbitListTitle)
+                    .foregroundStyle(ink)
+                if let until = AccessTokensList.untilLine(expiresAt, now: Date()) {
+                    Text(until).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+                }
+            } else {
+                Text(AccessTokensList.neverExpires)
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(Color.orange)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Color.orange.opacity(0.14), in: Capsule())
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// The web's Last used cell: how long ago and from where, or that it never was.
+    @ViewBuilder private func lastUsedCell(_ token: AccessToken, ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let lastUsedAt = token.lastUsedAt {
+                Text(RelativeTime.ago(lastUsedAt, now: Date()) ?? "unknown")
+                    .font(.orbitListTitle)
+                    .foregroundStyle(ink)
+                Text(token.lastUsedIp ?? AccessTokensList.addressUnknown)
+                    .font(.orbitNote)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .help(token.lastUsedUserAgent ?? "")
+            } else {
+                Text(AccessTokensList.neverUsed)
+                    .font(.orbitNote)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// The web's Created cell: the day, and where it was issued (`CREATED_VIA`).
+    @ViewBuilder private func createdCell(_ token: AccessToken, ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(AccessTokensList.fullDate(token.createdAt) ?? token.createdAt)
+                .font(.orbitListTitle)
+                .foregroundStyle(ink)
+            Text(token.createdVia == "CLI_DEVICE" ? "by orbit login" : "in Settings")
+                .font(.orbitNote)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+        }
+        .padding(.horizontal, 16)
     }
 
     private func revokeAsked(_ token: AccessToken) -> Binding<Bool> {
@@ -1101,8 +1211,13 @@ struct SettingsMacAccessTokensPage: View {
     }
 }
 
-// MARK: - Updates
+/// The access tokens table's drawn width, so its heads and cells share one set of column shares.
+private struct AccessTokenTableWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
 
+// MARK: - Updates
 /// Settings → Updates: the Sparkle update channel on macOS.
 struct SettingsMacUpdatesPage: View {
     @EnvironmentObject private var updater: UpdaterModel
