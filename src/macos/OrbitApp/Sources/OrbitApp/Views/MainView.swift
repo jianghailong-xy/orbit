@@ -1426,7 +1426,8 @@ struct AccountFooter: View {
                                 option.label,
                                 id: "theme-\(option.rawValue)",
                                 icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
-                                checked: option == theme
+                                checked: option == theme,
+                                iconInLabel: true
                             ) {
                                 guard option != theme else { return }
                                 Task { await model.savePreferences(UpdatePreferencesRequest(theme: option.rawValue)) }
@@ -1460,7 +1461,8 @@ struct AccountFooter: View {
                                 OrbitMenuAction(
                                     AccountMenuLogic.addMachineTitle,
                                     id: "machines-add",
-                                    icon: .system("plus", tone: .quiet)
+                                    icon: .system("plus", tone: .quiet),
+                                    iconInLabel: true
                                 ) {
                                     addingRunner = true
                                 }
@@ -1541,7 +1543,8 @@ struct AccountFooter: View {
             row.name,
             id: "machine-\(row.id)",
             icon: icon,
-            trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel)
+            trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel),
+            iconInLabel: true
         ) {
             model.runners?.seedIfEmpty(runners)
             model.route(to: .runner(row.id))
