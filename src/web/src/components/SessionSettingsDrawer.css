@@ -49,7 +49,7 @@
 .ss-copy-btn { display: inline-flex; align-items: center; gap: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 /* Beside the conversation (docs/mocks/session-settings-column): the project column's slot and padding
    (.session-col), a head like its page head, and a body that scrolls by itself. */
-.ss-column { background: var(--bg-raised); padding-bottom: 0; }
+.ss-column { background: var(--bg-raised); padding-inline: var(--pane-gutter); padding-bottom: 0; }
 .ss-column-head { display: flex; align-items: center; gap: 10px; flex: none; height: 40px; padding-left: 2px; margin-bottom: 8px; }
 .ss-column-title { flex: 1; font-size: 15px; font-weight: 600; color: var(--text-1); }
 .ss-column-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }

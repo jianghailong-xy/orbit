@@ -114,6 +114,7 @@ const SCALARS = [
   ['TypeSize', 'sidebarIcon', '.tp-ico', 'font-size', 0, '`.tp-ico`: a sidebar row\'s icon.'],
   ['Space', 'panelGap', '.app-shell', '--panel-gap', 0, '`--panel-gap`: the canvas between the window\'s edge and the panel.'],
   ['Space', 'paneGutter', '.workspace-split', '--pane-gutter', 0, null],
+  ['Space', 'sessionColGutter', '.workspace-split', '--session-col-gutter', 0, 'Session column side padding.'],
   ['Space', 'listRowV', '.session-row', 'padding', 0, 'A list row\'s vertical padding.'],
   ['Space', 'listRowH', '.session-row', 'padding', 1, 'A list row\'s side padding.'],
   ['Space', 'pageSide', '.app-view--doc', 'padding', 1, 'A page\'s side padding (Projects, a project, Tasks).'],

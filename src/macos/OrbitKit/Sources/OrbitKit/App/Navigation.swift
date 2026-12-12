@@ -67,7 +67,7 @@ public enum NavNode: Hashable, Sendable {
     case runnerName(runnerID: String)
     case watchDetail(watchID: String)
     /// A page Settings' list opens — Machines & models, Notifications, Shared links, Access tokens, Change
-    /// password, Admin — each a frame of Settings' own stack. A machine's record pushed from
+    /// password — each a frame of Settings' own stack. A machine's record pushed from
     /// Machines & models is the *same* ``runnerDetail(runnerID:)`` frame the Machines & models section pushes —
     /// what tells the two apart is the stack a frame rides, not the frame.
     case settingsPage(SettingsPage)
@@ -78,7 +78,6 @@ public enum NavNode: Hashable, Sendable {
     /// One of the account's own API keys, read-only, pushed from Machines & models' API keys: a DeepSeek
     /// key's page, its account balance first (`DeepSeekBalance`). Changing a key happens on the web.
     case providerDetail(providerID: String)
-    case userDetail(userID: String)
     /// One project's page, pushed from the Projects list — or over a phone's conversation or a
     /// project's sessions page, so the back swipe returns there.
     case projectDetail(projectID: String, origin: NavOrigin = .list)
@@ -313,11 +312,11 @@ public struct NavState: Equatable, Sendable {
         return nil
     }
 
-    // The three sections whose list opens one kind of record — Following, Machines & models (a machine's),
-    // Admin — say "which record is showing" with the id on top of their own stack. Each one is a total function
+    // The two sections whose list opens one kind of record — Following, Machines & models (a machine's) —
+    // say "which record is showing" with the id on top of their own stack. Each one is a total function
     // of that stack like every other fact here: the list's highlight and the detail pane are the
     // same read, which is what stops a row drawing as selected while the page under it says
-    // something else. Admin is the one that had nowhere to put this at all — see ``NavNode/userDetail(userID:)``.
+    // something else.
 
     /// `AppModel.selectedWatchID` — the watch record the Following pane shows. Whatever the frame
     /// carries is what is shown: a push may name a watch by its UUID until the list's spelling
@@ -448,12 +447,6 @@ public struct NavState: Equatable, Sendable {
             }
         }
         return .home
-    }
-
-    /// `AppModel.selectedUserID` — the account the Admin pane shows.
-    public var selectedUserID: String? {
-        guard case .userDetail(let id) = path.last else { return nil }
-        return id
     }
 
     /// The console page on top, if that is what is showing. Both "which row is current" and "which

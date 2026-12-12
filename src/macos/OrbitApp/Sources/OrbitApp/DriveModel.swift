@@ -338,6 +338,17 @@ final class DriveModel {
 
     func preview(for entry: DriveEntry) -> Preview? { previews[previewKey(entry)] }
 
+    /// The words a text preview shows (a JSON file indented), worked out once per version rather than on every draw.
+    @ObservationIgnored private var previewTexts: [String: String] = [:]
+
+    func previewText(for entry: DriveEntry, data: Data) -> String {
+        let key = previewKey(entry)
+        if let text = previewTexts[key] { return text }
+        let text = DriveLogic.previewText(name: entry.name, data: data)
+        previewTexts[key] = text
+        return text
+    }
+
     /// Reads a file's preview once per version; a picture's page also reads its neighbours' before they are swiped to.
     func loadPreview(_ entry: DriveEntry) async {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)

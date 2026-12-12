@@ -258,9 +258,11 @@ struct ConsoleView: View {
                     // `macHeader` as a top safe-area inset keeps the transcript's scroll content and
                     // scrollbar inset cleanly below the 44pt header while layering the frosted header
                     // above scrolled rows instead of letting unclipped rows bleed behind the title.
-                    .contentMargins(.top, Self.headerFade, for: .scrollContent)
+                    // The fade's room is part of the inset (the backdrop's overhang covers it):
+                    // `.contentMargins` doesn't reach the Mac's table-backed List, which left the
+                    // first message starting under the fade.
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        macHeader
+                        macHeader.padding(.bottom, Self.headerFade)
                     }
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: false)

@@ -445,7 +445,7 @@ struct MainView: View {
         #if os(iOS)
         NavigationDrawer(close: {}, live: true, inSidebarColumn: true)
         #else
-        SectionSidebar(isAdmin: model.user?.role == "ADMIN", onToggleSidebar: toggleMacSidebar)
+        SectionSidebar(onToggleSidebar: toggleMacSidebar)
         #endif
     }
 }
@@ -497,12 +497,11 @@ private struct TaskSidebarSyncObserver: View {
 /// in a Mac source list. The work leads (Projects, Tasks, Wiki, with the drawer's
 /// amber counts), then the Workspaces one line each with the drawer's state slot, then every open
 /// project. Mac-sized rows, the system's selection and foldable groups; no New session here (⌘N and
-/// File ▸ New Session start one), and no Following, Settings or Admin rows: the footer's gear opens
-/// Settings, and its account menu carries all three. The Wiki row is drawn only for an account the
+/// File ▸ New Session start one), and no Following or Settings rows: the footer's gear opens
+/// Settings, and its account menu carries both. The Wiki row is drawn only for an account the
 /// server has the wiki on for, as the drawer draws it.
 struct SectionSidebar: View {
     @Environment(AppModel.self) private var model
-    let isAdmin: Bool
     var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @AppStorage("sidebar.workspacesExpanded") private var workspacesExpanded = true
     @AppStorage("sidebar.projectsExpanded") private var projectsExpanded = true
@@ -648,7 +647,7 @@ struct SectionSidebar: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
-                AccountFooter(isAdmin: isAdmin)
+                AccountFooter()
             }
             .background(OrbitTokens.Palette.canvas)
         }
@@ -801,6 +800,7 @@ struct SectionSidebar: View {
                     running: model.runningWorkspaceIDs.contains(agent.id),
                     diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
+                    capacityHeld: model.capacityHeldByWorkspace[agent.id] ?? 0,
                     shortcut: shortcutIndex[agent.id],
                     runnerOnHover: !sharedNames.contains(agent.name)
                 )
@@ -1402,11 +1402,10 @@ extension SectionSidebar {
 /// signed-in user's name, and no gear (owner ruling 3, 2026-12-01). Clicking it opens the web-aligned
 /// account menu (`TasksSidePanel.tsx` `.tp-account-menu`): Profile card, Appearance submenu,
 /// Machines submenu (Orbit Cloud pinned first, OS marks, status dots, Add a machine), Model routing,
-/// Help center, Settings, Admin (role-gated), and Sign out.
+/// Help center, Settings, and Sign out.
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
-    let isAdmin: Bool
     var collapsed: Bool = false
     @State private var hovering = false
     @State private var addingRunner = false
@@ -1453,7 +1452,8 @@ struct AccountFooter: View {
                                 option.label,
                                 id: "theme-\(option.rawValue)",
                                 icon: .system(option.systemImage, tone: option == theme ? .brand : .quiet),
-                                checked: option == theme
+                                checked: option == theme,
+                                iconInLabel: true
                             ) {
                                 guard option != theme else { return }
                                 Task { await model.savePreferences(UpdatePreferencesRequest(theme: option.rawValue)) }
@@ -1487,7 +1487,8 @@ struct AccountFooter: View {
                                 OrbitMenuAction(
                                     AccountMenuLogic.addMachineTitle,
                                     id: "machines-add",
-                                    icon: .system("plus", tone: .quiet)
+                                    icon: .system("plus", tone: .quiet),
+                                    iconInLabel: true
                                 ) {
                                     addingRunner = true
                                 }
@@ -1514,12 +1515,6 @@ struct AccountFooter: View {
 
                     OrbitMenuAction(AppSection.settings.title, id: "settings", systemImage: "gearshape") {
                         model.openSettings(page: .general)
-                    }
-
-                    if isAdmin {
-                        OrbitMenuAction(AppSection.admin.title, id: "admin", systemImage: "person.2") {
-                            model.selectedSection = .admin
-                        }
                     }
                 }
 
@@ -1574,7 +1569,8 @@ struct AccountFooter: View {
             row.name,
             id: "machine-\(row.id)",
             icon: icon,
-            trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel)
+            trailing: .trailingDot(row.ready ? .ok : .quiet, label: row.offlineLabel),
+            iconInLabel: true
         ) {
             model.runners?.seedIfEmpty(runners)
             model.route(to: .runner(row.id))
@@ -2169,7 +2165,7 @@ struct MacPagePanel: View {
     /// Whether the section has something selected to show beside its list — what its detail view would otherwise
     /// draw a "Select a …" placeholder for. A workspace's session list always keeps its detail pane beside it so
     /// `AgentConsoleDetail` renders the new-session draft when no session is selected, matching web. The Wiki's
-    /// page, Drive's Trash/Storage summary, a machine's page and Admin's user stand beside their lists; Drive's
+    /// page, Drive's Trash/Storage summary, and a machine's page stand beside their lists; Drive's
     /// main file list uses the unified right sidebar for File Details and Drive Chat. Settings and Skills have no detail.
     private var showsDetail: Bool {
         if settingsNav != nil { return false }
@@ -2195,7 +2191,7 @@ struct MacPagePanel: View {
             return model.drive.map { $0.place != .drive } ?? false
         case .settings, .skills:
             return false
-        case .wiki, .runners, .admin:
+        case .wiki, .runners:
             return true
         }
     }
@@ -2263,7 +2259,6 @@ private struct MacPageHeader: View {
         case .drive:
             guard let drive = model.drive, drive.place != .drive else { return nil }
             return drive.folderTitle
-        case .admin: return AppSection.admin.title
         case .skills: return AppSection.skills.title
         case .scheduled, .wiki, .runners: return nil
         }
@@ -2413,8 +2408,6 @@ struct SectionContent: View {
             // Never rendered in SectionContent: iOS presents Settings as a sheet (`AppModel.settingsPresented`),
             // and macOS switches the main panel to `SettingsMacContent`.
             EmptyView()
-        case .admin:
-            AdminUsersView()
         }
     }
 }
@@ -2453,8 +2446,6 @@ struct SectionDetail: View {
             AgentConsoleDetail()
         case .runners:
             RunnerDetailView()
-        case .admin:
-            AdminUserDetailView()
         case .settings:
             #if os(iOS)
             // A sheet on iOS, never the section — see `SectionContent`.

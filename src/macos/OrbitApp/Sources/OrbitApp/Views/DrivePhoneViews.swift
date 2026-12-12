@@ -1219,8 +1219,8 @@ struct DrivePreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(.separator)))
         case .text:
-            ScrollView(.horizontal) {
-                Text(String(decoding: data, as: UTF8.self))
+            ScrollView([.horizontal, .vertical]) {
+                Text(model.previewText(for: entry, data: data))
                     .font(.orbitMono)
                     .textSelection(.enabled)
                     .padding(12)

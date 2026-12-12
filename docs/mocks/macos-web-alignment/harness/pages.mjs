@@ -29,14 +29,14 @@ export const PAGES = [
   { key: 'drive', title: 'Drive', web: () => '/drive', swift: ['Views/DriveViews.swift', 'Views/DriveChatViews.swift'] },
   { key: 'scheduled', title: 'Scheduled', web: () => '/scheduled', swift: ['Views/ScheduledMacPage.swift', 'Views/ScheduleCards.swift'] },
   { key: 'following', title: 'Following', web: () => '/following', swift: ['Views/FollowingMacPage.swift', 'Views/FollowingView.swift', 'Views/WatchViews.swift'] },
-  { key: 'settings', title: 'Settings', web: () => '/settings/general', swift: ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsAdminView.swift'] },
+  { key: 'settings', title: 'Settings', web: () => '/settings/general', swift: ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsMacPage.swift'] },
   { key: 'machines', title: 'Machines and models', web: (s) => `/settings/machines/${s.pub.runners.studio}`, swift: ['Views/SkillsRunnersView.swift', 'Views/MachinesAndModelsSections.swift', 'Views/RunnerPageParts.swift', 'Views/RunnerEnginePage.swift', 'Views/RunnerEngineTable.swift'] },
 ];
 
 // Settings' own pages (task 357IEEfGVGpReQ3DaE6ob): every entry of the web's Settings sidebar, plus the Mac's
 // extra (Updates). Not board rows: shot only when named (`PAGES=settings-…` in run.sh).
 // `mac` is the Mac sidebar row the harness opens by searching for this title and clicking the row (mac/BoardShotsApp.swift); none = the web's alone.
-const SETTINGS_SWIFT = ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsAdminView.swift'];
+const SETTINGS_SWIFT = ['Views/SettingsMacShell.swift', 'Views/SettingsMacPages.swift', 'Views/SettingsMacPage.swift'];
 export const SETTINGS_PAGES = [
   { key: 'settings-general', title: 'Settings: General', mac: 'General', web: () => '/settings/general' },
   { key: 'settings-notifications', title: 'Settings: Notifications', mac: 'Notifications', web: () => '/settings/notifications' },
@@ -162,4 +162,6 @@ async function openRowEdit(page, title) {
 // code block and a table (seed.mjs MARKDOWN_SAMPLE, the docs session's last message).
 export const EXTRA_PAGES = [
   { key: 'markdown', title: 'Markdown: code block and table', web: (s) => `/sessions/${s.pub.sessions.docs}` },
+  // A full runner holding storefront-web's sessions (seed.mjs SEED_RUNNER_FULL=1): the list head's `5 waiting`.
+  { key: 'waiting', title: 'Workspace list: N waiting', web: (s) => `/workspaces/${s.pub.workspaces.web}` },
 ];

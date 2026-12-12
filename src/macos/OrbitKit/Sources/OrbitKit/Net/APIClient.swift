@@ -194,12 +194,6 @@ public final class APIClient: @unchecked Sendable {
         _ = try? await rawResponse(req, cancellationAware: false)
     }
 
-    // MARK: admin (role-gated; non-admins get 403)
-    public func adminUsers() async throws -> [User] { try await get("admin/users") }
-    public func createUser(_ req: CreateUserRequest) async throws -> CreateUserResult { try await post("admin/users", body: req) }
-    public func setUserRole(_ id: String, role: String) async throws -> User { try await patch("admin/users/\(id)/role", body: UpdateRoleRequest(role: role)) }
-    public func deleteUser(_ id: String) async throws { try await deleteRaw("admin/users/\(id)") }
-
     // MARK: sessions
 
     /// List one canonical lifecycle scope. During a rolling upgrade, retry the legacy query spelling

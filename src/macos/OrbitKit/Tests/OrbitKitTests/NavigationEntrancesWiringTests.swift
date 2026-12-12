@@ -177,7 +177,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
     /// Every `Route` has a landing: the enum is exhaustive, but what each case *does* is the model's,
     /// so a case that stopped being handled would be a tap that goes nowhere. Which page each section
     /// puts up for its case is that section's own suite (`WatchWiringTests`, `TasksStackWiringTests`,
-    /// `FollowingRunnersAdminWiringTests`, `AgentsStackWiringTests`).
+    /// `FollowingRunnersWiringTests`, `AgentsStackWiringTests`).
     func testEveryRouteLandsSomewhere() throws {
         let app = try appSource("AppModel.swift")
         let route = code(try slice(app, from: "func route(to route: Route) {",

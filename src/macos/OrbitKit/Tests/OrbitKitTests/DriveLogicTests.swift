@@ -167,6 +167,33 @@ final class DriveLogicTests: XCTestCase {
 
     // MARK: previews
 
+    func testAJSONPreviewIsIndentedInItsOwnOrder() {
+        let minified = #"{"events":[{"seq":161,"type":"tool_result","payload":{"text":"a, b: {c}","ok":true,"n":null}}],"empty":{},"none":[ ],"esc":"q\"x"}"#
+        XCTAssertEqual(DriveLogic.previewText(name: "guest-tail.JSON", data: Data(minified.utf8)), """
+        {
+          "events": [
+            {
+              "seq": 161,
+              "type": "tool_result",
+              "payload": {
+                "text": "a, b: {c}",
+                "ok": true,
+                "n": null
+              }
+            }
+          ],
+          "empty": {},
+          "none": [],
+          "esc": "q\\"x"
+        }
+        """)
+        // JSON cut at the preview's limit, or not JSON at all, stays as written; so does any other text.
+        let cut = #"{"events":[{"seq":161"#
+        XCTAssertEqual(DriveLogic.previewText(name: "big.json", data: Data(cut.utf8)), cut)
+        XCTAssertEqual(DriveLogic.previewText(name: "a.jsonl", data: Data(#"{"a":1}"#.utf8)), #"{"a":1}"#)
+        XCTAssertEqual(DriveLogic.previewText(name: "notes.txt", data: Data(#"{"a":1}"#.utf8)), #"{"a":1}"#)
+    }
+
     func testWhichPreviewAFileGets() {
         XCTAssertEqual(DriveLogic.preview(name: "sign-in-v3.png", size: 1_200_000), .picture)
         XCTAssertEqual(DriveLogic.preview(name: "huge.png", size: 31 * 1024 * 1024), .none)

@@ -704,7 +704,7 @@ struct SessionProjectPage: View {
         #if os(macOS)
         .orbitRevealSurface()
         .orbitListSelectionByRows()
-        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
+        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let onClose { macColumnHeader(onClose: onClose) }
@@ -1113,7 +1113,7 @@ struct SessionProjectPage: View {
                 .padding(.trailing, -6)
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
     }
     #endif

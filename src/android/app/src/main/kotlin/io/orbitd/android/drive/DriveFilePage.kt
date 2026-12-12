@@ -239,7 +239,7 @@ private fun WordsPreview(store: DriveStore, entry: DriveEntry, kind: DriveLogic.
     val loaded by produceState<Loaded>(Loaded.Loading, entry.id, entry.currentVersionId) {
         val limit = DriveLogic.previewBytes(kind, entry.sizeBytes)
         value = runCatching { store.api.content(entry.id, maxBytes = limit) }
-            .map { Loaded.Words(it.decodeToString(), limit != null) }.getOrDefault(Loaded.Failed)
+            .map { Loaded.Words(DriveLogic.previewText(entry.name, it.decodeToString()), limit != null) }.getOrDefault(Loaded.Failed)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = DriveMetrics.side, vertical = 8.dp).testTag("drive-words")) {
         when (val l = loaded) {

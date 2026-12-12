@@ -435,6 +435,25 @@ for (const [title, prompt, rule, ws, state] of SCHEDULES) {
   if (s) schedules.push(s.id);
 }
 
+// ── a full runner (SEED_RUNNER_FULL=1, the `waiting` page): mac-studio runs one turn at a limit of 1, and five
+// storefront-web sessions wait behind it, so the list head reads `5 waiting`. Last, so no claim above meets the limit.
+let runnerFull = null;
+if (process.env.SEED_RUNNER_FULL === '1') {
+  const running = await runSession(web, studio, {
+    title: 'Refactor the cart reducer', prompt: 'Split the cart reducer by action type.', finish: false,
+    turns: [{ events: [['assistant', { text: 'Reading the reducer first.' }]] }],
+  });
+  await db.runner.update({ where: { id: studio.id }, data: { maxConcurrent: 1 } });
+  const held = [];
+  for (const title of ['Add a gift-card field', 'Lazy-load product images', 'Cache the shipping quote',
+    'Fix the coupon banner on mobile', 'Translate the checkout errors']) {
+    const created = await sessions.create(ownerId, { workspaceId: web.id, prompt: title, engine: 'claude', model: 'claude-opus-5-5', title });
+    held.push(created.id);
+  }
+  runnerFull = { running, held };
+  console.log('runner full', runnerFull);
+}
+
 const pub = {
   sessions: { checkout: pubOf(checkout), migrate: pubOf(migrate), docs: pubOf(docsSession) },
   project: pubOf(projectId),
@@ -455,6 +474,7 @@ writeFileSync(join(OUT, 'seed.json'), JSON.stringify({
   wiki: { space: spaceId, slug: 'storefront', topics },
   schedules,
   watches: watches.filter(Boolean).map((w) => w.id),
+  runnerFull,
   pub,
 }, null, 2));
 await db.$disconnect();

@@ -181,7 +181,8 @@ final class TailPinningWiringTests: XCTestCase {
         XCTAssertTrue(title.contains("Button { settingsSession = session }"), "the title opens the session's settings")
         XCTAssertTrue(title.contains(".buttonStyle(.plain)"), "and looks the same hovered as at rest")
         let band = try section(source, from: "private func transcriptAndBand(", to: "private func composerBand(")
-        XCTAssertTrue(band.contains(".contentMargins(.top, Self.headerFade, for: .scrollContent)"))
+        XCTAssertTrue(band.contains("macHeader.padding(.bottom, Self.headerFade)"),
+                      "the first message starts below the fade, not under it")
         XCTAssertTrue(source.contains("private static let headerFade: CGFloat = 16"), "the web's 16px fade")
     }
 

@@ -24,6 +24,7 @@ import {
   PDF_PREVIEW_BYTES,
   PICTURE_PREVIEW_BYTES,
   pictureType,
+  previewText,
   TEXT_PREVIEW_BYTES,
   type DriveEntry,
 } from '../../lib/drive';
@@ -373,18 +374,19 @@ const COLOUR_CHARS = 200_000;
  * type with the highlight.js the transcript's code blocks use; plain text, logs and tables are not.
  */
 function TextPage({ file }: { file: DriveEntry }) {
-  const text = useFileText(file);
+  const read = useFileText(file);
+  const words = useMemo(() => (read.data === undefined ? undefined : previewText(file.name, read.data)), [read.data, file.name]);
   const language = codeLanguage(file.name);
   const coloured = useMemo(
     () =>
-      text.data !== undefined && language && text.data.length <= COLOUR_CHARS
-        ? hljs.highlight(text.data, { language, ignoreIllegals: true }).value
+      words !== undefined && language && words.length <= COLOUR_CHARS
+        ? hljs.highlight(words, { language, ignoreIllegals: true }).value
         : null,
-    [text.data, language],
+    [words, language],
   );
-  if (text.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (text.data === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
-  const lines = text.data.replace(/\n$/, '').split('\n').length;
+  if (read.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
+  if (words === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
+  const lines = words.replace(/\n$/, '').split('\n').length;
   return (
     <div className="files-doc files-doc-text">
       <div className="files-doc-code">
@@ -397,7 +399,7 @@ function TextPage({ file }: { file: DriveEntry }) {
             <code className="hljs" dangerouslySetInnerHTML={{ __html: coloured }} />
           </pre>
         ) : (
-          <pre className="files-doc-source">{text.data}</pre>
+          <pre className="files-doc-source">{words}</pre>
         )}
       </div>
       <CutNote file={file} />
