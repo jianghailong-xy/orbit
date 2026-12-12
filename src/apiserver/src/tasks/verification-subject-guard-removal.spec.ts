@@ -317,6 +317,9 @@ const CORE_TRIGGERS_AFTER: Readonly<Record<string, readonly string[]>> = {
     'session_open_list_epoch_insert',
     'session_open_list_epoch_update',
     'session_opencode_runner_claim_guard',
+    // 2280's: PI claims and inbox acquisitions require the request's and the persisted heartbeat's
+    // declarations, as 0426's and 2227's do for Cursor CLI and Grok Build. Another SIBLING change.
+    'session_pi_runner_acquisition_guard',
     'session_project_capacity_serialize_insert_delete',
     'session_project_capacity_serialize_update',
     // 0352's: an asking session that stops for good marks the outcomes held for its next turn, so
@@ -356,7 +359,7 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
   // `task` carries 24; naming all of them here would restate the inventory rather than check it.
   // What matters for it is the same two properties, stated directly.
   const core = TRIGGER_WRITE_SOURCES.filter((entry) => CENSUS_TABLES.includes(entry.table));
-  assert.equal(core.length, 71,
+  assert.equal(core.length, 72,
     'these four tables carried 43 triggers before 0224, 40 after it, 39 once 0226 removed '
     + '`failure_successor_task_binding_immutable` from `task`, 38 once 0227 removed '
     + '`task_executable_plan_bind` with the EXECUTABLE acceptance runtime, 35 once 0228 '
@@ -393,7 +396,8 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + '1711 dropped it with the column, and 70 once 2227 added `session_grok_runner_acquisition_guard` to `session`, '
     + 'which lets a Grok Build session be claimed only by a runner and a request that declare Grok, and 71 once 2246 '
     + 'added `session_schedule_chat_guard` to `session`, which refuses a write that would make a session the Scheduled '
-    + 'page chat or not');
+    + 'page chat or not, and 72 once 2280 added `session_pi_runner_acquisition_guard` to `session`, which lets a PI '
+    + 'session be claimed only by a runner and a request that declare PI');
   assert.deepEqual(core.filter((entry) => entry.since.startsWith('0207_')), [],
     'no trigger attributed to 0207 may still be registered');
   // Every one of them installed BEFORE 0207 is still here. Derived from the inventory's own
@@ -422,6 +426,7 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
       'session_help_ask_guard',
       'session_listed_at_settle',
       'session_open_list_epoch_delete', 'session_open_list_epoch_insert', 'session_open_list_epoch_update',
+      'session_pi_runner_acquisition_guard',
       'session_request_asker_stopped', 'session_request_recipient_ended', 'session_schedule_chat_guard',
       'session_source_freeze_guard',
       'session_wiki_chat_space_guard',

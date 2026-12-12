@@ -348,6 +348,9 @@ func latestEngineVersion(ctx context.Context, spec engineSpec) string {
 	if spec.bin == providerDsh {
 		return dshSupportedVersion // Fixed P0 admission; never query npm latest.
 	}
+	if spec.bin == providerPi {
+		return piSupportedVersion // The pinned lock; npm latest is not followed.
+	}
 	if spec.bin == providerCursor {
 		return cursorSupportedVersion // The pinned build; Cursor's newer releases are not followed.
 	}
@@ -556,6 +559,27 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 		// repaired in place. Changing the supported version creates another directory.
 		rec := recordEngineUpdate(spec.bin, updateChecked, "Pinned to the P0 supported version; npm latest is not followed.", engineUpdateFacts{installed: dshSupportedVersion, latest: dshSupportedVersion})
 		return rec, spec.name + " — fixed supported version " + dshSupportedVersion
+	}
+	if spec.bin == providerPi {
+		if _, err := os.Stat(piVersionDir()); errors.Is(err, os.ErrNotExist) {
+			if !piHasPublishedInstall() {
+				return EngineUpdateReport{}, "" // On-demand/browser install owns missing engines.
+			}
+			cmdCtx, cancel := context.WithTimeout(ctx, engineUpdateTimeout)
+			defer cancel()
+			if err := installPi(cmdCtx, proxyVars); err != nil {
+				rec := recordEngineUpdate(spec.bin, updateFailed, err.Error(), engineUpdateFacts{latest: piSupportedVersion})
+				return rec, spec.name + " — update failed: " + err.Error()
+			}
+			rec := recordEngineUpdate(spec.bin, updateUpdated, "Installed the supported version beside the retained previous versions.", engineUpdateFacts{installed: piSupportedVersion, latest: piSupportedVersion})
+			return rec, spec.name + " updated to fixed supported version " + piSupportedVersion
+		}
+		if _, err := piExecutablePath(); err != nil {
+			rec := recordEngineUpdate(spec.bin, updateFailed, err.Error(), engineUpdateFacts{latest: piSupportedVersion})
+			return rec, spec.name + " — update failed: " + err.Error()
+		}
+		rec := recordEngineUpdate(spec.bin, updateChecked, "Pinned to the supported version; npm latest is not followed.", engineUpdateFacts{installed: piSupportedVersion, latest: piSupportedVersion})
+		return rec, spec.name + " — fixed supported version " + piSupportedVersion
 	}
 	if spec.bin == providerCursor {
 		return updateCursor(ctx, spec, proxyVars)
@@ -1004,7 +1028,7 @@ func recordEngineUpdate(bin, status, message string, facts engineUpdateFacts) En
 // with drift measured only when a command runs, a permanently busy machine can fall arbitrarily
 // far behind while its row says nothing at all.
 func noteEngineDrift(ctx context.Context, spec engineSpec, servicePath string) {
-	if spec.bin == providerDsh || spec.bin == providerCursor {
+	if spec.bin == providerDsh || spec.bin == providerCursor || spec.bin == providerPi {
 		return // Busy pinned sessions stay pinned; no release feed or binary probe runs here.
 	}
 	binPath, ok := lookPathIn(spec.executable(), servicePath)

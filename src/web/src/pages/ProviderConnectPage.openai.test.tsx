@@ -26,7 +26,7 @@ const openaiRow: ProviderRow = {
   slug: 'openai',
   label: 'OpenAI',
   runtime: 'codex',
-  engines: ['codex', 'claude', 'opencode'] as ProviderRow['engines'],
+  engines: ['codex', 'claude', 'opencode', 'pi'] as ProviderRow['engines'],
   baseUrl: 'https://api.openai.com/v1',
   models: [{ value: 'gpt-5.5', label: 'GPT-5.5' }],
   defaultModel: 'gpt-5.5',
@@ -36,7 +36,7 @@ const openaiRow: ProviderRow = {
   hasApiKey: true,
 };
 
-const CODEX_LINE = 'Sessions on Codex and OpenCode hand this key to the CLI in its environment, where commands the agent runs can read it.';
+const CODEX_LINE = 'Sessions on Codex, OpenCode and PI hand this key to the CLI in its environment, where commands the agent runs can read it.';
 const CLAUDE_LINE =
   'Sessions on Claude Code never get it: the key stays on the Orbit server, which sends their requests on. Their runner gets a token that works only for that session.';
 const SERVER_LINE = "Orbit's server uses it to test it when you connect.";
@@ -115,7 +115,7 @@ describe('who gets an OpenAI key', { timeout: 30_000 }, () => {
   });
 
   it('leaves the Claude Code line out where the server does not run the key on Claude Code', async () => {
-    rows = [{ ...openaiRow, engines: ['codex', 'opencode'] as ProviderRow['engines'] }];
+    rows = [{ ...openaiRow, engines: ['codex', 'opencode', 'pi'] as ProviderRow['engines'] }];
     await mount('/providers/p-openai');
     expect(lines()).toEqual([CODEX_LINE, SERVER_LINE]);
   });

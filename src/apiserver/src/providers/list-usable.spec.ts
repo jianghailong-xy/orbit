@@ -51,12 +51,12 @@ test('every built-in engine is listed alongside the configured providers', async
 
   assert.deepEqual(
     listed.map((p) => p.slug),
-    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'grok', 'deepseek'],
+    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'grok', 'pi', 'deepseek'],
   );
   // Which of the two a slug is, since only one of them takes a label or a model list.
   assert.deepEqual(
     listed.filter((p) => p.builtin).map((p) => p.slug),
-    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'grok'],
+    ['claude', 'codex', 'kimi', 'opencode', 'antigravity', 'dsh', 'cursor', 'grok', 'pi'],
   );
   // Cursor CLI's own sign-in on the runner runs Cursor CLI alone (migration 0426 reserved the slug).
   assert.deepEqual(
@@ -81,8 +81,8 @@ test('a configured provider names the runtime it borrows and the models it offer
     // Not 'deepseek': the slug is the name to pass, the runtime is the protocol its endpoint speaks.
     runtime: 'claude',
     // …and these are the engines that run it, the one a caller naming only the slug gets first: a DeepSeek
-    // key runs on Claude Code, OpenCode and DeepSeek Harness (docs/provider-engine-contract.md §6.3).
-    engines: ['claude', 'opencode', 'dsh'],
+    // key runs on Claude Code, OpenCode, DeepSeek Harness and PI (docs/provider-engine-contract.md §6.3).
+    engines: ['claude', 'opencode', 'dsh', 'pi'],
     models: [{ value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }],
     defaultModel: 'deepseek-v4-pro',
     builtin: false,
@@ -97,15 +97,15 @@ test('the query matches the check task and session writes run', async () => {
   await serviceFor([], captured).listUsable('user-1');
 
   assert.deepEqual(captured.where, {
-    // Not the compatibility rows migrations 0080, 0367, 0426 and 0436 parked on reserved names.
-    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'grok', 'orbit'] },
+    // Not the compatibility rows migrations 0080, 0367, 0426, 0436, 2227 and 2280 parked on reserved names.
+    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'grok', 'pi', 'orbit'] },
     AND: [{ OR: [{ enabled: true }, { slug: 'dsh' }] }],
     ownerId: 'user-1',
   });
 
   await serviceFor([], captured, [], 'ADMIN').listUsable('user-1');
   assert.deepEqual(captured.where, {
-    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'grok', 'orbit'] },
+    slug: { notIn: ['opencode', 'antigravity', 'cursor', 'grok', 'pi', 'orbit'] },
     AND: [{ OR: [{ enabled: true }, { slug: 'dsh' }] }],
     OR: [{ ownerId: null }, { ownerId: 'user-1' }],
   });

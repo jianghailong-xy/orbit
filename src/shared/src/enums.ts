@@ -310,6 +310,22 @@ export const GROK_PERMISSION_MODES: readonly PermissionMode[] = [
   PermissionMode.DONT_ASK, PermissionMode.BYPASS, PermissionMode.PLAN,
 ];
 
+/**
+ * The permission modes PI (`@earendil-works/pi-coding-agent`) can enforce through Orbit's fail-closed
+ * `orbit-gate.ts` extension (docs/pi-runtime-contract.md §3–§4): every built-in tool (`read`, `write`,
+ * `edit`, `bash`), `builtin:mcp` tool, and `codemode` outer + inner call is intercepted by `tool_call`,
+ * and `bash` runs through a scrubbed `spawnHook` wrapped with Orbit's sandbox (`bwrap`). All six modes
+ * are enforceable, and PI runs cleanly as root without Claude Code's root refusal.
+ */
+export const PI_PERMISSION_MODES: readonly PermissionMode[] = [
+  PermissionMode.DEFAULT,
+  PermissionMode.ACCEPT_EDITS,
+  PermissionMode.PLAN,
+  PermissionMode.AUTO,
+  PermissionMode.DONT_ASK,
+  PermissionMode.BYPASS,
+];
+
 /** Normalized run-event types streamed from runner → control plane → UI. */
 export enum RunEventType {
   SYSTEM = 'system',
@@ -526,6 +542,9 @@ export enum AgentProvider {
    *  Migration 0426 moved any configured provider, pool or retired name that held the slug aside. */
   CURSOR = 'cursor',
   GROK = 'grok',
+  /** PI CLI (`@earendil-works/pi-coding-agent`), driven headless over `--mode rpc`; see docs/pi-runtime-contract.md.
+   *  Migration 2280 moved any configured provider, pool or retired name that held the slug aside. */
+  PI = 'pi',
 }
 
 // ── Agent-First Landing (docs/design/agent-first-landing.md §6, §7, §10.1) ────────────────────

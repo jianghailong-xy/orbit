@@ -1,4 +1,11 @@
-import { AgentProvider, CURSOR_PERMISSION_MODES, DSH_PERMISSION_MODES, GROK_PERMISSION_MODES, PermissionMode } from './enums';
+import {
+  AgentProvider,
+  CURSOR_PERMISSION_MODES,
+  DSH_PERMISSION_MODES,
+  GROK_PERMISSION_MODES,
+  PI_PERMISSION_MODES,
+  PermissionMode,
+} from './enums';
 import { runnerCatalogRow } from './models';
 import { ENGINE_CLI_NAMES } from './providerEngines';
 import type { ApprovalSupport, PermissionSemantics, RunnerModelCatalog } from './dto';
@@ -51,6 +58,7 @@ export function runtimeApprovalSupport(provider: string): ApprovalSupport {
   switch (provider) {
     case AgentProvider.CLAUDE:
     case AgentProvider.ANTIGRAVITY:
+    case AgentProvider.PI:
       return 'full';
     case AgentProvider.KIMI:
     case AgentProvider.CODEX:
@@ -231,6 +239,67 @@ export function derivePermissionSemantics(
     const unapproved = mode === PermissionMode.BYPASS || mode === PermissionMode.AUTO ? 'allow'
       : mode === PermissionMode.DONT_ASK || mode === PermissionMode.PLAN ? 'deny' : 'ask';
     return { mode, unapproved, approvalSupport, honored: true };
+  }
+
+  // PI (`@earendil-works/pi-coding-agent`) over RPC with Orbit's fail-closed `orbit-gate.ts`
+  // extension (docs/pi-runtime-contract.md §3–§4): every built-in tool, MCP call, and Codemode
+  // inner call reaches `tool_call`, and `bash` runs through Orbit's scrubbed sandbox wrapper.
+  // Handled explicitly ahead of the Claude root check: PI runs as root without refusal.
+  if (provider === AgentProvider.PI) {
+    const pi = ENGINE_CLI_NAMES[AgentProvider.PI];
+    if (!(PI_PERMISSION_MODES as readonly string[]).includes(mode)) {
+      return {
+        mode,
+        unapproved: 'deny',
+        approvalSupport,
+        honored: false,
+        note:
+          `${pi} does not support this permission mode. Session configuration is rejected; ` +
+          'use Default, Accept Edits, Plan, Auto, Don’t Ask or Bypass.',
+        shortNote: `unsupported on ${pi}; session configuration is rejected`,
+      };
+    }
+    if (mode === PermissionMode.BYPASS) {
+      return { mode, unapproved: 'allow', approvalSupport, honored: true };
+    }
+    if (mode === PermissionMode.AUTO) {
+      return {
+        mode,
+        unapproved: 'allow',
+        approvalSupport,
+        honored: true,
+        note:
+          'Edits and commands inside the workspace run in Orbit’s sandbox without asking. ' +
+          'Orbit’s routine classifier allows routine work itself and asks you via an approval card ' +
+          'before boundary crossings, high-impact actions, or third-party MCP tools.',
+      };
+    }
+    if (mode === PermissionMode.ACCEPT_EDITS) {
+      return {
+        mode,
+        unapproved: 'ask',
+        approvalSupport,
+        honored: true,
+        note:
+          'Edits inside the workspace run without asking. Commands, writes outside the workspace, ' +
+          'and third-party MCP tools ask you first.',
+      };
+    }
+    if (mode === PermissionMode.DEFAULT) {
+      return { mode, unapproved: 'ask', approvalSupport, honored: true };
+    }
+    if (mode === PermissionMode.PLAN) {
+      return {
+        mode,
+        unapproved: 'deny',
+        approvalSupport,
+        honored: true,
+        note:
+          `${pi} plans without modifying files: edits, shell commands, and mutating MCP tools ` +
+          'are refused without asking.',
+      };
+    }
+    return { mode, unapproved: 'deny', approvalSupport, honored: true };
   }
 
   // DeepSeek Harness: each mode is what its file sandbox enforces, measured in P4. A mode with no

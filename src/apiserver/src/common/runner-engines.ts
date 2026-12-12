@@ -50,7 +50,7 @@ export function isKimiRegion(value: unknown): value is KimiRegion {
 }
 
 export function isInstallEngine(value: unknown): value is InstallEngine {
-  return isLoginEngine(value) || value === 'dsh' || value === 'opencode';
+  return isLoginEngine(value) || value === 'dsh' || value === 'opencode' || value === 'pi';
 }
 
 /**
@@ -71,6 +71,7 @@ export const REPORTED_ENGINES: readonly ReportedEngine[] = [
   'dsh',
   'cursor',
   'grok',
+  'pi',
 ];
 
 export function isReportedEngine(value: unknown): value is ReportedEngine {

@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_0c202f400068",
+  "stdinLines": 3,
+  "stdoutLines": 16,
+  "description": "Reopening a cold-moved session file after mid-tool SIGKILL crash via --session <path>, verifying get_state/get_messages and automatic error tool_result synthesis on the recovery turn."
+}

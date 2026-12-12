@@ -103,7 +103,7 @@ test('the free-model trial for an administrator: the compatibility guard rows ar
     const guards = (await sql.query(
       `SELECT "slug" FROM "model_provider" WHERE "owner_id" IS NULL AND "enabled" ORDER BY "slug"`,
     )).rows.map((row) => row.slug);
-    assert.deepEqual(guards, ['antigravity', 'cursor', 'grok', 'opencode', 'orbit'], 'the migrated database holds the guard rows');
+    assert.deepEqual(guards, ['antigravity', 'cursor', 'grok', 'opencode', 'orbit', 'pi'], 'the migrated database holds the guard rows');
     assert.deepEqual(await answer(admin), { eligible: true, reason: null });
     await createsATrialSession(admin);
   });
