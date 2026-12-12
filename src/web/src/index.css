@@ -20059,6 +20059,12 @@ button.chat-jump-start:hover {
   background: var(--success-solid);
   box-shadow: 0 0 0 3px var(--success-bg);
 }
+/* The guest header's Find in session: the find bar's own icon button, a touch larger beside the status. */
+.share-find-btn {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
 .share-badge {
   padding: 1px 8px;
   border-radius: 999px;
@@ -20405,7 +20411,15 @@ button.chat-jump-start:hover {
   position: relative;
   overflow: hidden;
 }
-.share-page.guest-view > .share-scroll {
+/* The conversation's box: the scroller and, over its top right, Find in session (SessionFind's .find-bar). */
+.share-page.guest-view > .guest-scroll-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.share-page.guest-view > .guest-scroll-wrap > .share-scroll {
   position: relative;
   /* Reaching the end of the conversation ends the scroll there: it is not handed on to the page. */
   overscroll-behavior: contain;

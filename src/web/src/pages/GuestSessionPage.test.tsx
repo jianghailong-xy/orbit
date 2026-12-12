@@ -36,7 +36,7 @@ vi.mock('../api', async (importOriginal) => ({
 }));
 const {
   api, ApiError, cancelGuestTurn, steerGuestTurn, optimizeGuestPrompt, optimizePrompt, fetchAttachmentObjectUrl,
-  fetchGuestAttachmentObjectUrl, getGuestSession, getGuestEventsAfter,
+  fetchGuestAttachmentObjectUrl, getGuestSession, getGuestEventsAfter, getGuestEventPage,
   sendGuestTurn, uploadGuestAttachment, getGuestTurns, retryGuestTurnTranslation, sendGuestTurnAsWritten,
 } = await import('../api');
 const { GUEST_NOT_SHARED, GuestLinkRedirect, GuestSessionView, guestLimitsLine } = await import('./GuestSessionPage');
@@ -1280,5 +1280,102 @@ describe('guest role of SessionComposer (project 3504qZwKVUy7ccEQYo3HR, D1–D5)
     vi.mocked(steerGuestTurn).mockRejectedValueOnce(new ApiError(GUEST_NOT_SHARED, 404));
     await clickSteer();
     expect(q('.share-state-title')?.textContent).toBe(GUEST_NOT_SHARED);
+  });
+});
+
+describe('Find in session on the guest page (board docs/mocks/guest-session-find)', { timeout: 30_000 }, () => {
+  const NEEDLE = 'periwinkle';
+  // A tail of five events over a history that starts at seq 1, with one hit in the tail and one far older.
+  const tail = [300, 301, 302, 303, 304].map((s) => (s === 302 ? assistant(s, `The ${NEEDLE} cookie again.`) : assistant(s, `tail ${s}`)));
+  const olderOf = (before: number) => {
+    const from = Math.max(1, before - 100);
+    const events = Array.from({ length: before - from }, (_, i) => from + i).map((s) =>
+      s === 10 ? user(s, `Is this the ${NEEDLE} thing?`, 'Lin Wei') : assistant(s, `older ${s}`),
+    );
+    return { events, hasMore: from > 1 };
+  };
+  const searchPaths = () => vi.mocked(api).mock.calls.map(([p]) => String(p)).filter((p) => p.includes('/events/search'));
+
+  beforeEach(() => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('AWAITING_INPUT', { events: tail, hasMore: true }));
+    vi.mocked(getGuestEventPage).mockReset();
+    vi.mocked(getGuestEventPage).mockImplementation(async (_id, { before }) => olderOf(before));
+    const me = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation(async (path: string, ...rest) => {
+      if (path.startsWith(`/guest-sessions/${encodeURIComponent(encodeId(SESSION))}/events/search?`)) {
+        return {
+          q: NEEDLE, total: 2,
+          hits: [
+            { seq: 302, type: 'assistant', toolName: null, ts, snippet: `The ${NEEDLE} cookie again.` },
+            { seq: 10, type: 'user', toolName: null, ts, snippet: `Is this the ${NEEDLE} thing?` },
+          ],
+        };
+      }
+      return me(path, ...rest);
+    });
+    if (!Element.prototype.scrollBy) Element.prototype.scrollBy = () => {};
+    if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+  });
+
+  const findInput = () => q<HTMLInputElement>('.find-bar .find-input');
+  async function search(text: string): Promise<void> {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(findInput(), text);
+      findInput()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    // Past the bar's 200 ms debounce.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 260));
+    });
+    await settle();
+  }
+
+  it('the header’s magnifier opens it; the guest door is searched, a message hit reads Message, and an old hit is paged back to', async () => {
+    await visit();
+    expect(q('.find-bar')).toBeNull();
+    const button = q<HTMLButtonElement>('.share-header button[aria-label="Find in session"]');
+    expect(button).not.toBeNull();
+    await act(async () => {
+      button!.click();
+    });
+    await settle();
+    expect(findInput()).not.toBeNull();
+
+    await search(NEEDLE);
+    expect(searchPaths()).toEqual([
+      `/guest-sessions/${encodeURIComponent(encodeId(SESSION))}/events/search?q=${NEEDLE}&limit=200`,
+    ]);
+    const rows = [...container.querySelectorAll('.find-row')];
+    expect(rows.map((r) => r.querySelector('.find-row-kind')?.textContent)).toEqual(['Reply', 'Message']);
+
+    // The seq-10 hit is older than the loaded tail: the jump pages back through the guest door until it is there.
+    expect(container.querySelector('[data-seq="10"]')).toBeNull();
+    await act(async () => {
+      (rows[1] as HTMLElement).click();
+    });
+    await settle();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await settle();
+    expect(vi.mocked(getGuestEventPage).mock.calls.map(([, o]) => o.before)).toEqual([300, 200, 100]);
+    expect(container.querySelector('[data-seq="10"]')).not.toBeNull();
+    expect(q('.find-row.active .find-row-kind')?.textContent).toBe('Message');
+    // The owner's own search door is never asked.
+    expect(vi.mocked(api).mock.calls.some(([p]) => String(p).startsWith('/sessions/'))).toBe(false);
+  });
+
+  it('⌘F / Ctrl+F opens it from anywhere on the page, and Esc closes it', async () => {
+    await visit();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(findInput()).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await settle();
+    expect(q('.find-bar')).toBeNull();
   });
 });

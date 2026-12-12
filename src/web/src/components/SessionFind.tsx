@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CloseOutlined, DownOutlined, LoadingOutlined, SearchOutlined, UpOutlined } from '@ant-design/icons';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { EventSearchHit } from '@orbit/shared';
+import { keepPreviousData, type QueryFunction, type QueryKey, type skipToken, useQuery, type UseQueryOptions } from '@tanstack/react-query';
+import type { EventSearchHit, EventSearchResponse } from '@orbit/shared';
 import { sessionEventSearchQuery } from '../lib/queries';
 import { splitHighlight } from '../lib/searchHighlight';
 import { findMatches, type FindSegment } from '../lib/findMatches';
@@ -68,20 +68,19 @@ const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'CANVAS', 'TEXTAREA'
 
 /** What kind of thing matched, for the result row. Tool hits show the tool's own name instead. */
 const TYPE_LABEL: Record<string, string> = {
-  user: 'You',
   assistant: 'Reply',
   thinking: 'Thinking',
   error: 'Error',
 };
 
-const hitLabel = (hit: EventSearchHit): string =>
-  hit.toolName ?? TYPE_LABEL[hit.type] ?? (hit.type === 'tool_result' ? 'Tool output' : hit.type);
+const hitLabel = (hit: EventSearchHit, userLabel: string): string =>
+  hit.toolName ?? (hit.type === 'user' ? userLabel : TYPE_LABEL[hit.type]) ?? (hit.type === 'tool_result' ? 'Tool output' : hit.type);
 
 interface Props {
   /** Resets the bar when the user switches sessions — the matches point at a DOM that's gone. */
   sessionId: string;
   /** The transcript's scroll container: both the search root and what we scroll to a match. */
-  containerRef: React.RefObject<HTMLDivElement | null>;
+  containerRef: React.RefObject<HTMLElement | null>;
   /** Pulls in the next older page; resolves true when events were actually prepended. */
   loadOlder: () => Promise<boolean>;
   /** Whether the server still holds events older than the ones loaded. */
@@ -89,9 +88,16 @@ interface Props {
   /** The earliest seq currently in the transcript, or null while nothing is loaded — how a jump
    *  knows whether its target is already in the window. */
   oldestSeq: () => number | null;
+  /** The search to run: the owner's own by default; the guest page passes the guest door's. */
+  searchQuery?: (sessionId: string, q: string) => { queryKey: QueryKey; queryFn?: QueryFunction<EventSearchResponse, never> | typeof skipToken };
+  /** What a matching message is called: `You` in the owner's console; the guest page says `Message`, since a
+   *  message there may be the owner's, another guest's or the reader's own. */
+  userHitLabel?: string;
 }
 
-export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, oldestSeq }: Props) {
+export function SessionFind({
+  sessionId, containerRef, loadOlder, hasOlder, oldestSeq, searchQuery = sessionEventSearchQuery, userHitLabel = 'You',
+}: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -122,7 +128,8 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
 
   const trimmed = debounced.trim();
   const search = useQuery({
-    ...sessionEventSearchQuery(sessionId, trimmed),
+    // Any search shaped like the owner's: its key and fetch are the caller's, its answer an EventSearchResponse.
+    ...(searchQuery(sessionId, trimmed) as UseQueryOptions<EventSearchResponse, Error, EventSearchResponse, QueryKey>),
     enabled: open && trimmed.length > 0,
     // Hold the previous hits while the next query is in flight, so the list doesn't blank out
     // between keystrokes.
@@ -505,7 +512,7 @@ export function SessionFind({ sessionId, containerRef, loadOlder, hasOlder, olde
               onClick={() => void jumpTo(i)}
             >
               <div className="find-row-head">
-                <span className="find-row-kind">{hitLabel(hit)}</span>
+                <span className="find-row-kind">{hitLabel(hit, userHitLabel)}</span>
                 <span className="find-row-time">{relTime(String(hit.ts))}</span>
               </div>
               <div className="find-row-snippet">

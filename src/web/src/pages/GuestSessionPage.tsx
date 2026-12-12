@@ -1,4 +1,4 @@
-import { CloseOutlined } from '@ant-design/icons';
+import { CloseOutlined, SearchOutlined } from '@ant-design/icons';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
@@ -47,6 +47,7 @@ import {
   type OptimizedInsert,
   type PromptOptimizerTarget,
 } from '../components/PromptOptimizer';
+import { FIND_HINT, openSessionFind, SessionFind } from '../components/SessionFind';
 import { Tooltip } from '../components/ui/Tooltip';
 import {
   type ComposerImage,
@@ -57,7 +58,7 @@ import {
 import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { isCurrentWorkUnavailable } from '../lib/composerSendState';
 import { memoizeEventFull } from '../lib/eventFull';
-import { meQuery } from '../lib/queries';
+import { guestSessionEventSearchQuery, meQuery } from '../lib/queries';
 import { newRunRequestToken } from '../lib/runRequestToken';
 import { supersedesLiveDrafts } from '../lib/steerDelivery';
 import {
@@ -273,7 +274,8 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   const awaitingEchoRef = useRef(new Map<string, number>());
   const afterRef = useRef(0);
   const cursorRef = useRef<{ before: number; hasMore: boolean } | null>(null);
-  const inFlightRef = useRef(false);
+  // The older page being read, if any: a scroll and Find's walk back to a hit share it rather than racing.
+  const olderLoadRef = useRef<Promise<boolean> | null>(null);
   const scrollRef = useRef<HTMLElement>(null);
   const anchorRef = useRef<{ prevHeight: number; prevTop: number } | null>(null);
   const followRef = useRef(false);
@@ -416,12 +418,16 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     if (data) afterRef.current = Math.max(afterRef.current, data.events.at(-1)?.seq ?? 0);
   }, [data]);
 
-  const loadOlder = useCallback(() => {
-    const cursor =
-      cursorRef.current ?? (data?.events.length ? { before: data.events[0].seq, hasMore: !!data.hasMore } : null);
-    if (inFlightRef.current || !cursor?.hasMore) return;
-    inFlightRef.current = true;
-    getGuestEventPage(sessionId, { before: cursor.before, limit: OLDER_PAGE })
+  const olderCursor = useCallback(
+    () => cursorRef.current ?? (data?.events.length ? { before: data.events[0].seq, hasMore: !!data.hasMore } : null),
+    [data],
+  );
+  // The page just older than what is held, through the guest door; resolves true when events were prepended.
+  const loadOlder = useCallback((): Promise<boolean> => {
+    if (olderLoadRef.current) return olderLoadRef.current;
+    const cursor = olderCursor();
+    if (!cursor?.hasMore) return Promise.resolve(false);
+    const read = getGuestEventPage(sessionId, { before: cursor.before, limit: OLDER_PAGE })
       .then((page) => {
         cursorRef.current = {
           before: page.events.length ? page.events[0].seq : cursor.before,
@@ -430,14 +436,20 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
         const el = scrollRef.current;
         if (el) anchorRef.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
         setOlder((prev) => [...page.events, ...prev]);
+        return page.events.length > 0;
       })
       .catch((e) => {
         if (isGone(e)) setGone(true);
+        return false;
       })
       .finally(() => {
-        inFlightRef.current = false;
+        olderLoadRef.current = null;
       });
-  }, [sessionId, data]);
+    olderLoadRef.current = read;
+    return read;
+  }, [sessionId, olderCursor]);
+  const hasOlder = useCallback(() => !!olderCursor()?.hasMore, [olderCursor]);
+  const oldestSeq = useCallback(() => events[0]?.seq ?? null, [events]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -934,55 +946,71 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
           <span className="share-subtitle">Shared by {owner}</span>
         </div>
         <div className="share-right">
+          <Tooltip content={`Find in session ${FIND_HINT}`} side="bottom">
+            <button type="button" className="find-btn share-find-btn" aria-label="Find in session" onClick={openSessionFind}>
+              <SearchOutlined />
+            </button>
+          </Tooltip>
           <SharedSessionStatus head={head} canReply />
           <span className="share-badge">Guest</span>
         </div>
       </header>
-      <main
-        className="share-scroll"
-        ref={scrollRef}
-        onScroll={(e) => {
-          if (e.currentTarget.scrollTop < LOAD_OLDER_AT) loadOlder();
-        }}
-      >
-        <div className="share-inner">
-          <PublicLinkResolverCtx.Provider value={NOTHING_ELSE_SHARED}>
-            <AttachmentResolverContext.Provider value={resolveAttachment}>
-              <AttachmentFolderContext.Provider value={null}>
-                <EventFullCtx.Provider value={fetchFull}>
-                  <StreamingDraftsCtx.Provider value={drafts}>
-                    <TaskActivityCtx.Provider value={taskActivity}>
-                      <TranscriptReplyCtx.Provider value={onReplyMessage}>
-                        <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
-                      </TranscriptReplyCtx.Provider>
-                      <TranslationCtx.Provider value={heldActions}>
-                        {waitingTurns.map(({ key, turnId, text, held, placement, event }) => (
-                          <QueuedUserTurn
-                            key={key}
-                            event={event}
-                            turnImages={turnImages}
-                            // A held message has no queue line: the foot under it says how it stands.
-                            queued={
-                              !held && turnId && (placement === 'queued' || placement === 'steer') ? (
-                                <QueuedTurnMeta
-                                  placement={placement}
-                                  onSteer={placement === 'queued' && running ? () => void steerQueued(turnId) : undefined}
-                                  steering={steeringTurns.has(turnId)}
-                                  onCancel={() => void cancelQueued(turnId, text)}
-                                />
-                              ) : null
-                            }
-                          />
-                        ))}
-                      </TranslationCtx.Provider>
-                    </TaskActivityCtx.Provider>
-                  </StreamingDraftsCtx.Provider>
-                </EventFullCtx.Provider>
-              </AttachmentFolderContext.Provider>
-            </AttachmentResolverContext.Provider>
-          </PublicLinkResolverCtx.Provider>
-        </div>
-      </main>
+      <div className="guest-scroll-wrap">
+        <main
+          className="share-scroll"
+          ref={scrollRef}
+          onScroll={(e) => {
+            if (e.currentTarget.scrollTop < LOAD_OLDER_AT) void loadOlder();
+          }}
+        >
+          <div className="share-inner">
+            <PublicLinkResolverCtx.Provider value={NOTHING_ELSE_SHARED}>
+              <AttachmentResolverContext.Provider value={resolveAttachment}>
+                <AttachmentFolderContext.Provider value={null}>
+                  <EventFullCtx.Provider value={fetchFull}>
+                    <StreamingDraftsCtx.Provider value={drafts}>
+                      <TaskActivityCtx.Provider value={taskActivity}>
+                        <TranscriptReplyCtx.Provider value={onReplyMessage}>
+                          <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
+                        </TranscriptReplyCtx.Provider>
+                        <TranslationCtx.Provider value={heldActions}>
+                          {waitingTurns.map(({ key, turnId, text, held, placement, event }) => (
+                            <QueuedUserTurn
+                              key={key}
+                              event={event}
+                              turnImages={turnImages}
+                              // A held message has no queue line: the foot under it says how it stands.
+                              queued={
+                                !held && turnId && (placement === 'queued' || placement === 'steer') ? (
+                                  <QueuedTurnMeta
+                                    placement={placement}
+                                    onSteer={placement === 'queued' && running ? () => void steerQueued(turnId) : undefined}
+                                    steering={steeringTurns.has(turnId)}
+                                    onCancel={() => void cancelQueued(turnId, text)}
+                                  />
+                                ) : null
+                              }
+                            />
+                          ))}
+                        </TranslationCtx.Provider>
+                      </TaskActivityCtx.Provider>
+                    </StreamingDraftsCtx.Provider>
+                  </EventFullCtx.Provider>
+                </AttachmentFolderContext.Provider>
+              </AttachmentResolverContext.Provider>
+            </PublicLinkResolverCtx.Provider>
+          </div>
+        </main>
+        <SessionFind
+          sessionId={sessionId}
+          containerRef={scrollRef}
+          loadOlder={loadOlder}
+          hasOlder={hasOlder}
+          oldestSeq={oldestSeq}
+          searchQuery={guestSessionEventSearchQuery}
+          userHitLabel="Message"
+        />
+      </div>
       {composer}
     </div>
   );

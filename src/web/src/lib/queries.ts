@@ -675,6 +675,17 @@ export const sessionEventSearchQuery = (sessionId: string, q: string) =>
     staleTime: 60_000,
   });
 
+/** sessionEventSearchQuery through the guest door (`GET /guest-sessions/:id/events/search`): the guest page's find. */
+export const guestSessionEventSearchQuery = (sessionId: string, q: string) =>
+  queryOptions({
+    queryKey: ['guest-session-event-search', sessionId, q] as const,
+    queryFn: () =>
+      api<EventSearchResponse>(
+        `/guest-sessions/${encodeURIComponent(sessionId)}/events/search?q=${encodeURIComponent(q)}&limit=200`,
+      ),
+    staleTime: 60_000,
+  });
+
 /**
  * The signed-in user's session-tag library, ordered system-first by the server — the source for
  * the list's tag filter and its "Group by Tag" section headings. Rarely changes and cheap, so the
