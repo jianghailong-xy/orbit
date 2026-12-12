@@ -459,7 +459,8 @@
     {
       "page": "session",
       "text": "The legacy AppKit scroll bar takes 15 pt at the right of the transcript (runner setting).",
-      "by": "console 354BJRAm"
+      "by": "console 354BJRAm",
+      "status": "retired 2026-12-12: the parity harness now installs the overlay scroll bars the app’s own launch installs (main 8296d0849b), so no Mac page keeps the legacy track (task 35D6ZFkX)"
     },
     {
       "page": "session",
@@ -635,18 +636,20 @@
     {
       "page": "drive",
       "text": "Folders show “N items” where the web shows “—”.",
-      "by": "wiki/Drive 354BJRC2"
+      "by": "wiki/Drive 354BJRC2",
+      "status": "retired 2026-12-12: main’s Drive (web a8158b086b, Mac 0423668f6e) closed it (task 35D6ZFkX): the web’s folders now read “2 items” and “1 item” as the Mac’s do (parity run 48987170379)"
     },
     {
       "page": "drive",
       "text": "The “Last written by” column is dropped.",
-      "by": "wiki/Drive 354BJRC2"
+      "by": "wiki/Drive 354BJRC2",
+      "status": "retired 2026-12-12: main’s Drive (web a8158b086b, Mac 0423668f6e) closed it (task 35D6ZFkX): both clients now draw the column and both drop it on a narrow list (the web under a 687 px list, so at 1100×720 and beside the docked chat at 1600×1000; the Mac shows it at 1800×1000 beside the chat, parity run 48987170379)"
     },
     {
       "page": "drive",
       "text": "Finder’s status bar under the list reads “4 items • 302 B used” (items in the folder and the Drive’s size, in binary units); the web’s Drive has none.",
       "by": "files drive 358hsWIs",
-      "status": "accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)"
+      "status": "retired 2026-12-12: main’s Drive (web a8158b086b, Mac 0423668f6e) closed it (task 35D6ZFkX): main 0423668f6e took the status bar off the Mac’s list, so neither client draws one (drive-full 1800×1000, parity run 48987170379)"
     },
     {
       "page": "drive",
@@ -1033,6 +1036,18 @@
       "page": "settings-workspace",
       "text": "At 1600x1000 the Mac’s cards are 772 pt wide where the web’s are 831 (x 537–1309 against 520–1351): the Mac’s settings content column is narrower, so the Compact Claude Code hint wraps after “they can lose” on the web and after “but” on the Mac. Widths were not part of the row-height task.",
       "by": "workspace rows 358D0MU6",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "tasks-open",
+      "text": "Measured on parity run 48987170379 at 9723f36b41 (ink: the first and last pixel rows of a line, pt down the window). With the panel’s head and first section on the web’s lines (A13, A16), the Form body under Done means is not the web’s blocks: the Mac draws Acceptance criteria, Automatic judgement and Brief for the agent as Form rows with rules between them, puts the command and “done when it exits 0” on two lines and cuts the judgement’s sentence to one line, where the web stacks them under one heading. So its lines read −5 to −11 just under Done means (Acceptance criteria 204–212 against 209–219, at 1100×720) and +8 to +12 from Runs with down (360–369 against 352–362, Activity 441–448 against 429–437). The same on task-panel-failed, and under Now on the run-card pages (the row on Main’s SelectableText above). Recommendation: a Mac-only follow-up that gives the panel’s body the web’s blocks (TaskDetailPanel’s sections, no Form rules), then measures it again.",
+      "by": "ruling fixes 2/4 35D6ZFkX",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "Measured on parity run 48987170379 at 9723f36b41 (ink, pt down the window, 1800×1000, the conversation beside the docked card). Main 1568b7dc87 cleared the conversation header’s fade on both clients; the Mac keeps its header inset (ConsoleView `headerFade`, pinned by OrbitKit TailPinningWiringTests), and it has no “Working for 2m 23s” line over the agent’s reply. So the person’s bubble reads −13 (its words 86–97 against the web’s 99–110), and with the web’s “Working for” line (154–164) missing, the reply reads −31 (150–163 against 181–194) and “Ran 1 shell command” −30 (184–192 against 214–223). Recommendation: a follow-up that takes the fade’s inset off the Mac’s header as main did on the web (with the OrbitKit test), and gives the Mac the web’s “Working for” line; or accept.",
+      "by": "ruling fixes 2/4 35D6ZFkX",
       "status": "open: awaiting the owner’s ruling"
     }
   ]
