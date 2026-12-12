@@ -1017,7 +1017,8 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		// The options travel as the caller wrote them: the server is what decides whether 0, 2, 3
 		// or 4 of them is a question, and picking them apart here would be a second opinion about
 		// the same rule.
-		copyIfPresent(body, args, "options", "recommendedOption", "ifUnanswered", "clientQuestionId", "forRunQuestion")
+		copyIfPresent(body, args, "options", "recommendedOption", "ifUnanswered", "clientQuestionId", "forRunQuestion",
+			"landingCandidateId", "approveOption")
 		if blocked := getStringSlice(args, "blocksTaskIds"); len(blocked) > 0 {
 			body["blocksTaskIds"] = blocked
 		}

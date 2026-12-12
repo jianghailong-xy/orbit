@@ -753,6 +753,12 @@ export class AskOwnerDto {
   @IsOptional() @IsArray() @ArrayMaxSize(50) @IsPublicId({ each: true }) blocksTaskIds?: string[];
   @IsOptional() @IsString() @MaxLength(500) ifUnanswered?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(200) clientQuestionId?: string;
+  /**
+   * Bind the question to one NEEDS_OWNER landing candidate this coordinator holds: the owner's pick of
+   * `approveOption` is then their approval of exactly that candidate (`landing-owner-review.ts`).
+   */
+  @IsOptional() @IsPublicId() landingCandidateId?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(3) approveOption?: number;
 }
 
 /**

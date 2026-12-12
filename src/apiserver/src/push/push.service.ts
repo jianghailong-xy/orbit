@@ -1206,9 +1206,12 @@ export class PushService {
           gateVerdict: true,
           gateSummary: true,
           sourceTaskIds: true,
+          ownerReviewHolder: true,
         },
       });
       if (!candidate || candidate.state !== 'AWAITING_OWNER') return;
+      // Held by its coordinator (NEEDS_OWNER, coordinator first): the owner is told when it surfaces.
+      if (candidate.ownerReviewHolder === 'COORDINATOR') return;
       const project = await this.prisma.project.findFirst({
         where: { id: candidate.projectId, ownerId: candidate.ownerId },
         select: { title: true, coordinatorSessionId: true },

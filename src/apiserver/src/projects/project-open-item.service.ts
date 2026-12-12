@@ -41,6 +41,7 @@ import {
   type ProjectSignInWait,
   type TaskSignInHold,
   RunEventType,
+  toUuid,
 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -124,6 +125,13 @@ import { canonicalJson } from './canonical-json';
 import { branchName, mainBranchOf, taskLandingSql } from './project-criterion-landing';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
+import {
+  OWNER_HELD_CANDIDATE_WHERE,
+  landingApprovalBindingOf,
+  type LandingApprovalBinding,
+  type LandingApprovalDoor,
+  type LandingApprovalOutcome,
+} from './landing-owner-review';
 import { landingFixMessage, landingFixTurnId, readLandingFixFacts } from './landing-fix-turn';
 import {
   candidateFailurePayloadOf,
@@ -451,6 +459,8 @@ export interface OpenItemAnswered {
   resolution: 'ANSWERED';
   /** Null when no conversation is coordinating the project: the answer waits for the next one. */
   delivery: { sessionId: string; turnId: string } | null;
+  /** Only for a question bound to a landing candidate: what the answer did to it. */
+  landing?: LandingApprovalOutcome;
 }
 
 /** An item the owner sent back to its project's coordinator (§4.7). */
@@ -793,6 +803,14 @@ export class ProjectOpenItemService {
     /** A pg fixture's own reader of the holds; the running server's is TasksService, through `moduleRef`. */
     @Optional() private readonly signInHoldReader?: SignInHoldReader,
   ) {}
+
+  /** `LandingCandidateService.approveFromOwnerAnswer`, registered by it (it sits above this service). */
+  private landingApprovalDoor?: LandingApprovalDoor;
+
+  /** Called once by `LandingCandidateService`: the door a bound owner answer approves its candidate through. */
+  setLandingApprovalDoor(door: LandingApprovalDoor): void {
+    this.landingApprovalDoor = door;
+  }
 
   /**
    * The auto-run sweep's sign-in holds among the owner's tasks `scope` names (TasksService.signInHolds), for the
@@ -1418,7 +1436,7 @@ export class ProjectOpenItemService {
     ownerId: string,
     projectId: string,
     actingSessionId: string | undefined,
-    asked: AskedQuestion & { clientQuestionId?: string },
+    asked: AskedQuestion & { clientQuestionId?: string; landingCandidateId?: string; approveOption?: number },
   ): Promise<OpenItemAsked> {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
@@ -1454,6 +1472,7 @@ export class ProjectOpenItemService {
         throw new NotFoundException('blocksTaskIds names a task this account does not have');
       }
     }
+    const landingApproval = await this.landingApprovalBindingFor(ownerId, projectId, question, asked);
     // The caller's own key for this question, so a tool call retried after a lost response files
     // one question rather than asking the owner the same thing twice.
     const dedupeKey = `CQ:${asked.clientQuestionId?.trim() || randomKey()}`;
@@ -1477,7 +1496,7 @@ export class ProjectOpenItemService {
           askedBySessionId: asking,
           dedupeKey,
           title: coordinatorQuestionTitle(question.question),
-          payload: question as unknown as Prisma.InputJsonValue,
+          payload: (landingApproval ? { ...question, landingApproval } : question) as unknown as Prisma.InputJsonValue,
           waitingSince: now,
           assignedAt: now,
           // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
@@ -1912,6 +1931,56 @@ export class ProjectOpenItemService {
   }
 
   /**
+   * The binding of a question to one NEEDS_OWNER landing candidate (`landing-owner-review.ts`), or null
+   * for an ordinary question. Only a candidate its coordinator holds may be asked about this way — one in
+   * front of the owner already has its approval card — and the compare-and-swap is read here, from the
+   * candidate and the policy as they stand, never taken from the coordinator.
+   */
+  private async landingApprovalBindingFor(
+    ownerId: string,
+    projectId: string,
+    question: CoordinatorQuestion,
+    asked: { landingCandidateId?: string; approveOption?: number },
+  ): Promise<LandingApprovalBinding | null> {
+    const raw = asked.landingCandidateId?.trim();
+    if (!raw) {
+      if (asked.approveOption !== undefined) {
+        throw new BadRequestException('approveOption needs landingCandidateId: it names an option that approves a landing candidate');
+      }
+      return null;
+    }
+    let candidateId: string;
+    try {
+      candidateId = toUuid(raw);
+    } catch {
+      throw new BadRequestException(`landingCandidateId is not an id: ${raw}`);
+    }
+    const options = question.options?.length ?? 0;
+    const approveOption = asked.approveOption;
+    if (approveOption === undefined || !Number.isInteger(approveOption) || approveOption < 0 || approveOption >= options) {
+      throw new BadRequestException('a question bound to a landing candidate needs options and an approveOption naming one of them');
+    }
+    const candidate = await this.prisma.projectLandingCandidate.findFirst({
+      where: { id: candidateId, projectId, ownerId },
+      select: { state: true, ownerReviewHolder: true, candidateTreeSha: true, policyRevision: true },
+    });
+    if (!candidate) throw new NotFoundException('landing candidate not found in this project');
+    if (candidate.state !== 'AWAITING_OWNER' || candidate.ownerReviewHolder !== 'COORDINATOR' || !candidate.candidateTreeSha) {
+      throw new ConflictException({
+        code: 'LANDING_CANDIDATE_NOT_COORDINATOR_HELD',
+        message: 'only an AWAITING_OWNER landing candidate its coordinator holds (a NEEDS_OWNER verdict) can be '
+          + 'bound to a question; this one is not, so the owner decides it on its own approval card.',
+      });
+    }
+    return {
+      candidateId,
+      candidateTreeSha: candidate.candidateTreeSha,
+      policyRevision: candidate.policyRevision,
+      approveOption,
+    };
+  }
+
+  /**
    * The account owner answers a question (§5.2 R10).
    *
    * The answer ends the item and is then told to whichever conversation coordinates the project NOW
@@ -1953,11 +2022,22 @@ export class ProjectOpenItemService {
     const translation = text
       ? await ownerWordsForAgent(text, await translationLanguages(this.prisma, ownerId), given.sendAsWritten)
       : null;
+    // A question bound to one landing candidate: the owner's pick of its approve option is their
+    // approval of exactly the bound tree and policy revision, through the `/approve` door and its
+    // compare-and-swap. A stale binding lands nothing; any other pick lands nothing either.
+    const binding = landingApprovalBindingOf(item.payload);
+    let landing: LandingApprovalOutcome | undefined;
+    if (binding) {
+      landing = option === binding.approveOption && this.landingApprovalDoor
+        ? await this.landingApprovalDoor({ ownerId, projectId, binding })
+        : { outcome: 'NOT_APPROVED', candidateId: binding.candidateId };
+    }
     const answer: OwnerAnswer = {
       ...(option !== undefined ? { option } : {}),
       ...(text ? { text } : {}),
       ...(translation ? { translation } : {}),
       answeredByUserId: ownerId,
+      ...(landing ? { landing } : {}),
     };
     await withTransactionRetry(this.prisma, async tx => {
       const settled = await tx.projectOpenItem.updateMany({
@@ -1977,6 +2057,14 @@ export class ProjectOpenItemService {
       const project = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { exceptionEscalationSeconds: true } });
       await tx.sessionRequest.updateMany({ where: { escalatedItemId: itemId, kind: 'RUN_QUESTION', state: 'OPEN' },
         data: { replyBy: new Date(Date.now() + project.exceptionEscalationSeconds * 1000) } });
+      // Answered without landing: the coordinator gets a fresh window to act on the answer before the
+      // candidate goes to the owner's approval card.
+      if (binding && landing?.outcome !== 'LANDING') {
+        await tx.projectLandingCandidate.updateMany({
+          where: { id: binding.candidateId, state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR' },
+          data: { ownerReviewEscalateAt: new Date(Date.now() + project.exceptionEscalationSeconds * 1000) },
+        });
+      }
       return settled;
     }, loggedRetry(this.logger, 'projectOpenItem.answerOpenItem'));
     this.push?.scheduleBadgeSync(ownerId);
@@ -1985,6 +2073,7 @@ export class ProjectOpenItemService {
       state: 'RESOLVED',
       resolution: 'ANSWERED',
       delivery: await this.deliverAnswer(itemId),
+      ...(landing ? { landing } : {}),
     };
   }
 
@@ -4379,7 +4468,8 @@ export class ProjectOpenItemService {
 
     const awaitingCandidateRows = this.prisma.projectLandingCandidate
       ? await this.prisma.projectLandingCandidate.findMany({
-          where: { projectId, ownerId, state: 'AWAITING_OWNER' },
+          // A candidate its coordinator holds (NEEDS_OWNER, coordinator first) is not the owner's card yet.
+          where: { projectId, ownerId, state: 'AWAITING_OWNER', ...OWNER_HELD_CANDIDATE_WHERE },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         })
       : [];

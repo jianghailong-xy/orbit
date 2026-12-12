@@ -6162,6 +6162,12 @@ export interface ProjectLandingCandidateDto {
   policyRetryCount: number;
   gateVerdict: import('./enums').GateVerdict | null;
   gateSummary: string | null;
+  /**
+   * Who holds an `AWAITING_OWNER` candidate now (2287): `COORDINATOR` while the project's coordinator
+   * works on a NEEDS_OWNER verdict first, `OWNER` when it waits on the owner's approval card; null in
+   * every other state.
+   */
+  reviewHolder?: 'COORDINATOR' | 'OWNER' | null;
   pullRequestId: string | null;
   pullRequest?: import('./pull-request-landing').LandingPullRequestView | null;
   landedSha: string | null;
@@ -6183,7 +6189,16 @@ export interface ApproveLandingCandidateBody {
 /** Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3). */
 export interface DeclineOrCancelLandingCandidateBody {
   reason?: string;
+  /**
+   * Decline only: what the owner's decline means for the work. `DO_NOT_LAND` tells the coordinator not
+   * to submit this work again; `NEEDS_CHANGES` (the default, and what any other value reads as) lets
+   * it revise and resubmit. Never inferred from `reason`.
+   */
+  reasonKind?: LandingDeclineReasonKind;
 }
+
+/** What an owner's decline of a landing candidate means for the work (see `DeclineOrCancelLandingCandidateBody`). */
+export type LandingDeclineReasonKind = 'DO_NOT_LAND' | 'NEEDS_CHANGES';
 
 /** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
 export interface ProjectLandingsResponse {
