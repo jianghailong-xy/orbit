@@ -177,6 +177,12 @@ public enum RunnerPageCopy {
     public static func managedBuildNamed(name: String) -> String { "the \(name) build" }
     /// `build` is the build's name with its first letter capital: `The Nov 18 build`.
     public static func managedUpdateAvailableTitle(build: String) -> String { "\(build) is available" }
+    /// A runner the account's Beta updates holds back from a newer beta (`betaHeld`, docs/runner-beta-updates-design.md): the
+    /// line in its Update card's place, and the button that opens the Beta updates row.
+    public static func runnerBetaHeldTitle(latest: String) -> String {
+        "Beta \(latest) available · Beta updates are off"
+    }
+    public static let RUNNER_BETA_HELD_ACTION = "Beta updates…"
     /// Orbit Cloud's machine row while a newer build waits: the update dot's word and its tooltip.
     public static let MANAGED_UPDATE_ROW_LABEL = "Update"
     public static let MANAGED_UPDATE_ROW_TITLE = "A new build is available"
