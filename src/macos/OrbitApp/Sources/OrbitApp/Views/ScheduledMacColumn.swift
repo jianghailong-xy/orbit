@@ -58,7 +58,8 @@ private struct ScheduleColumnHead: View {
             .font(.system(size: 13, weight: .medium))
             factsLine
         }
-        .padding(.top, 16).padding(.horizontal, 20).padding(.bottom, 12)
+        // The web's lines are 24 and 18 tall; the system's are shorter, so the padding takes the difference.
+        .padding(.top, 19).padding(.horizontal, 20).padding(.bottom, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(OrbitTokens.Palette.bgSubtle)
         .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
@@ -234,7 +235,7 @@ private struct ScheduleChangeStart: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10).padding(.horizontal, 4)
                 }
-                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
+                .padding(.horizontal, 14).padding(.top, 24).padding(.bottom, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let draft {
@@ -325,7 +326,7 @@ struct ScheduleNotStartedCard: View {
                 .padding(.top, 10)
             }
             // `.sched-not-started-rows`: a grid whose label column is as wide as its longest label, 3 by 14 apart.
-            Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 3) {
+            Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
                 fact(SC.ChangeConversation.does, detail?.readBack ?? opening?.does ?? s.intent, clip: true)
                 if let opening {
                     if condition == nil { fact(SC.ChangeConversation.when, opening.when) }
