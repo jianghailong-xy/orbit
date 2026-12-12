@@ -761,7 +761,8 @@ private enum DetailLook {
     static let gap: CGFloat = 12
     static let doorGap: CGFloat = 8
     static let padding: CGFloat = 22
-    static let ground = OrbitTokens.Palette.bgBase
+    /// Clear: the panel under it is already the white one, and a fill would paint over its hairline edge.
+    static let ground = Color.clear
     static let lastLine = OrbitTokens.Palette.text1
     static let lastLineFont = Font.system(size: 13.5)
     static let blockPadding = CGSize(width: 13, height: 11)
@@ -1057,22 +1058,31 @@ extension ScheduleDetailPanel {
     /// "Last · Today 06:00 · …": on the Mac, Open run › shows that run's session in the column (schedule-run-session ⑤).
     private func lastRunLine(_ line: String, _ lastRun: ScheduleRunView?, _ scheduled: ScheduledModel,
                              _ s: ScheduleView) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(line).foregroundStyle(DetailLook.lastLine)
-            #if os(macOS)
-            if let lastRun, lastRun.sessionId != nil {
-                Button(SC.Inspector.openRun) {
+        #if os(macOS)
+        // One run of text, as the web's: Open run › follows the line's last word and wraps with it, a link this
+        // view handles itself.
+        var text = AttributedString(line)
+        text.foregroundColor = DetailLook.lastLine
+        if let lastRun, lastRun.sessionId != nil {
+            var link = AttributedString(" " + SC.Inspector.openRun)
+            link.foregroundColor = OrbitTokens.Palette.brand
+            link.link = URL(string: "orbit-schedule-open-run:")
+            text += link
+        }
+        return Text(text)
+            .font(DetailLook.lastLineFont)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.openURL, OpenURLAction { _ in
+                if let lastRun {
                     scheduled.inspectedID = s.id
                     scheduled.inspectedRunID = lastRun.id
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(OrbitTokens.Palette.brand)
-                .fixedSize()
-                .accessibilityIdentifier("schedule-detail-open-run")
-            }
-            #endif
-        }
-        .font(DetailLook.lastLineFont)
+                return .handled
+            })
+            .accessibilityIdentifier("schedule-detail-open-run")
+        #else
+        return Text(line).foregroundStyle(DetailLook.lastLine).font(DetailLook.lastLineFont)
+        #endif
     }
 
     private func doorButton(_ title: String, prominent: Bool = false, _ action: @escaping () async -> Void) -> some View {
