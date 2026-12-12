@@ -966,7 +966,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let page = try web(Self.page)
         assertOrder(page, ["<WikiActivityButton spaceSlug={space.slug}", "<WikiSettingsButton spaceSlug={space.slug} />"],
                     "the web head's actions")
-        assertSays(page, "if (route === 'settings') return <WikiSettingsPage space={resolved} />;", in: Self.page)
+        assertSays(page, "if (route === 'settings') return docPanel(<WikiSettingsPage space={resolved} />);", in: Self.page)
         let view = try native("Views/WikiView.swift")
         let home = try slice(view, from: "struct WikiHomePage: View {", to: "private struct WikiRowLabel: View {")
         let toolbar = try slice(home, from: ".toolbar {", to: ".task(id: query) {")

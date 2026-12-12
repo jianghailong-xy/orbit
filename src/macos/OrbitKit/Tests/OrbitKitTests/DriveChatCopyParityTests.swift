@@ -13,6 +13,7 @@ final class DriveChatCopyParityTests: XCTestCase {
     private static let changesLib = "src/web/src/lib/driveChanges.ts"
     private static let cards = "src/web/src/components/drive/DriveChangeCards.tsx"
     private static let shared = "src/shared/src/driveChat.ts"
+    private static let panelLayout = "src/web/src/lib/panelLayout.ts"
 
     private struct Missing: Error, CustomStringConvertible {
         let file: String
@@ -82,10 +83,14 @@ final class DriveChatCopyParityTests: XCTestCase {
         for fragment in ["`Done · ${plural(n, 'change', 'changes')}`", "`${plural(n, 'change', 'changes')} waiting for Apply`",
                          "`and ${n} more`", "`${n} left as ${n === 1 ? 'it is' : 'they are'}`",
                          "plural(names.length, 'file', 'files')", "export const DRIVE_CHANGES_PREVIEW = 4;",
-                         "export const DRIVE_DETAILS_BESIDE_WIDTH = 1760;", "'You'", "`Agent in ${sessionTitle}`", "'An agent'",
+                         "export const DRIVE_DETAILS_BESIDE_WIDTH = PANEL_BREAKPOINT.driveWithChat;", "'You'", "`Agent in ${sessionTitle}`", "'An agent'",
                          "'Another machine'"] {
             XCTAssertTrue(changes.contains(fragment), "driveChanges.ts no longer says \(fragment)")
         }
+        // The width itself now lives in the web's shared panel breakpoints.
+        let breakpoints = try read(Self.panelLayout)
+        XCTAssertTrue(breakpoints.contains("driveWithChat: \(Int(DriveChatLogic.detailsBesideWidth)),"),
+                      "panelLayout.ts no longer puts the Drive details beside at \(DriveChatLogic.detailsBesideWidth)")
         for (kind, label) in DriveChatCopy.kindLabels {
             XCTAssertTrue(changes.contains("\(kind): '\(label)'"), "driveChanges.ts names \(kind) other than \(label)")
         }

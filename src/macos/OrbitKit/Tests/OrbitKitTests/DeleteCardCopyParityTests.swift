@@ -61,7 +61,10 @@ final class DeleteCardCopyParityTests: XCTestCase {
             "title: deleting.heading",
             "Text(deleting.name)",
             "Text(deleting.status)",
-            "if deleting.isRunner { deletedWithIt(deleting.workspaces) }",
+            // A runner whose server-written workspace impact says nothing is bound draws no list, as
+            // the web's DeleteBody drops its "No workspaces are bound to it." line beside that impact.
+            "if deleting.isRunner && (deleting.workspaceImpact == nil || !deleting.workspaces.isEmpty) {",
+            "deletedWithIt(deleting.workspaces)",
             "Text(deleting.note)",
             "Text(Approvals.deleteNoWorkspaces)",
             "Text(Approvals.deleteGoesWith)",

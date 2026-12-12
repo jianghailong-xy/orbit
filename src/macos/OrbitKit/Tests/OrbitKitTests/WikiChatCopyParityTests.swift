@@ -235,7 +235,9 @@ final class WikiChatCopyParityTests: XCTestCase {
             ("composerPlaceholder={draftOpen ? (origin.copy.placeholderDraft ?? origin.copy.placeholder) : origin.copy.placeholder}",
              "? WikiChatCopy.placeholderDraft : WikiChatCopy.placeholder", "a running chat's placeholder"),
             ("<span className=\"k\">{WIKI_CHAT_RUNS_IN}</span>", "Text(WikiChatCopy.runsIn)", "Runs in"),
-            ("shown={wikiChatWorkspaceName(runsIn.workspace)}", "Text(WikiChatLogic.workspaceName(workspace))",
+            // The web names a workspace on several machines (or none) by its bare name beside its machine picker
+            // (b18565e61a); the native panel has no machine placement yet, so only the one-machine name is shared.
+            (": wikiChatWorkspaceName(runsIn.workspace)}", "Text(WikiChatLogic.workspaceName(workspace))",
              "Runs in names the workspace"),
             ("...(vars.images.length > 0 ? { attachmentIds: vars.images.map((image) => image.id!) } : {}),",
              "WikiChatLogic.createRequest(", "a new chat's files go with its create"),
