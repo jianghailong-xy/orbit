@@ -529,12 +529,20 @@ struct ConsoleView: View {
                                 storedAt: console.cloneWorkspaceReadAt)
     }
 
+    /// The band's side room. On the Mac the web's: its composer card stands 21pt in from the conversation's
+    /// edges on both sides (449pt wide in a 1100pt window, parity run 48909308269), 5pt more than the phone's 16.
+    #if os(macOS)
+    private static let bandSide: CGFloat = 21
+    #else
+    private static let bandSide: CGFloat = 16
+    #endif
+
     private func bandMembers(_ console: ConsoleModel) -> some View {
         // Unread messages, error, background tray, git bar, composer — web's order
         // (`workspace-composer`). Staged attachments are not a member: they sit inside the
         // composer's card, above the text they go out with. The band owns the gutter and the
         // gaps; members only say whether they are on screen.
-        ComposerBand {
+        ComposerBand(side: Self.bandSide) {
             // Under a transcript that has content, the clone's wait stands as a note beneath it (web's compact card).
             if let card = cloneWaitCard(console), !console.state.items.isEmpty {
                 CloneWaitCardView(card: card, machine: console.runnerName, compact: true)

@@ -1165,6 +1165,10 @@ struct ComposerView: View {
                 // The Mac gauge carries the web's own 6pt chip padding, so the toolbar's 8pt
                 // spacing would leave it 4pt further from Send than the web's 4px gap.
                 .padding(.trailing, -4)
+                // The web's model chip keeps 8px of its own padding after the effort, then the 4px
+                // gap and the gauge's 6: 18pt from "Default" to the ring. The Mac's chip draws no
+                // padding, so the toolbar's 8 and the gauge's 6 left 13; the 5 it lacks go here.
+                .padding(.leading, 5)
                 #endif
             }
             // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
