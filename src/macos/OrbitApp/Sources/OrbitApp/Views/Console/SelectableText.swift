@@ -1648,6 +1648,8 @@ struct SelectableText: NSViewRepresentable {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    /// ⌘+ / ⌘−: read so the view is updated, and its baked fonts rebuilt, when the text size changes.
+    @Environment(\.orbitTextScale) private var textScale
     @Environment(\.openURL) private var openURL
     @Environment(AttachmentImageStore.self) private var attachments: AttachmentImageStore?
     @Environment(AppModel.self) private var app: AppModel?
@@ -1663,6 +1665,7 @@ struct SelectableText: NSViewRepresentable {
         hasher.combine(ink)
         hasher.combine(tail)
         hasher.combine(colorScheme)
+        hasher.combine(textScale)   // the fonts are baked at the text size of the build
         hasher.combine(sessionPreview?.sessionID)
         hasher.combine(findHighlight)
         return hasher.finalize()

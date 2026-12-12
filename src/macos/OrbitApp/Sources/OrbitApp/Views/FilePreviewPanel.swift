@@ -431,7 +431,7 @@ struct MacCodeScrollView: NSViewRepresentable {
     var fileName: String? = nil
     var wrapLines: Bool = false
     var colorize: Bool = false
-    var font: NSFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    var font: NSFont = NSFont.monospacedSystemFont(ofSize: OrbitTextScale.points(13), weight: .regular)
     var actions: MacCodeTextActions? = nil
 
     final class Coordinator {
