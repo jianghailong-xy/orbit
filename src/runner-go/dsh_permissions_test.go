@@ -268,6 +268,36 @@ func TestDshAutoRoutineEscalation(t *testing.T) {
 		name, command, workdir string
 		want                   bool
 	}{
+		{name: "comment quote before a separate command", command: "echo ok # '\ncp ./sample /outside-workspace/report.txt # '"},
+		{name: "comment after a delimiter", command: "echo ok;# '\necho next", want: true},
+		{name: "literal mid-word hash", command: "echo foo#bar", want: true},
+		{name: "literal hash in git ref", command: "git show HEAD#1", want: true},
+		{name: "quoted hash", command: "echo '# literal'", want: true},
+		{name: "grep bare color with external path", command: "grep --color 'root' '/outside-workspace/report.txt'"},
+		{name: "grep bare colour with external path", command: "grep --colour 'root' '/outside-workspace/report.txt'"},
+		{name: "grep bare color with workspace path", command: "grep --color 'root' src/main.go", want: true},
+		{name: "grep explicit color with workspace path", command: "grep --color=auto 'root' src/main.go", want: true},
+		{name: "ripgrep separate color value", command: "rg --color never 'foo' src/", want: true},
+		{name: "ripgrep depth and thread values", command: "rg --max-depth 2 --threads 1 -j 1 '/pattern' src/", want: true},
+		{name: "GNU grep does not consume a depth value", command: "grep --max-depth 2 '/outside-workspace/report.txt'"},
+		{name: "GNU grep does not consume a thread value", command: "grep --threads 1 '/outside-workspace/report.txt'"},
+		{name: "GNU grep does not consume a short thread value", command: "grep -j 1 '/outside-workspace/report.txt'"},
+		{name: "ANSI-C quoting in a mixed word", command: "cat .$'\\x2e\\x2fsample.txt'"},
+		{name: "ANSI-C quoted path", command: "cat $'/outside-workspace/report.txt'"},
+		{name: "locale quoted path", command: "cat $\"src/main.go\""},
+		{name: "literal ANSI-C opener in double quotes", command: "echo \"literal $' text\"", want: true},
+		{name: "literal locale opener in single quotes", command: "echo 'literal $\" text'", want: true},
+		{name: "absolute brace branch", command: "cp {./a,/etc/evil}"},
+		{name: "empty brace branch", command: "cat {,/etc/passwd}"},
+		{name: "absolute first branch", command: "cat {/etc/passwd,a}"},
+		{name: "relative first branch", command: "cat {../secret,a}"},
+		{name: "absolute brace prefix", command: "cat /etc/{passwd,shadow}"},
+		{name: "relative brace prefix", command: "cat a/../../{secret,x}"},
+		{name: "parent assembled with suffix", command: "cat {.,..}/secret"},
+		{name: "nested brace list", command: "cat src/{a,{b,../../escape}}"},
+		{name: "brace range", command: "cat src/{1..3}"},
+		{name: "quoted format", command: `git log --format='{"h":"%h"}'`, want: true},
+		{name: "quoted repetition", command: "rg -n 'foo{1,3}'", want: true},
 		{name: "commit", command: "git add -A && git commit -q -m 'session work'", want: true},
 		{name: "commit in the workspace by absolute cd", command: "cd /w && git add -A && git commit -q -F - <<'EOF'\nfix(api): GET /admin/sign-in answers ~/.secret no more\n\nSee /root/orbit/.git/worktrees/x.\nEOF", want: true},
 		{name: "message from command substitution", command: "git commit -q -m \"$(cat <<'MSG'\nfeat: one\nMSG\n)\" && git log --oneline -1", want: true},
@@ -300,6 +330,90 @@ func TestDshAutoRoutineEscalation(t *testing.T) {
 		{name: "workdir elsewhere", command: "git status", workdir: "/etc", want: false},
 		{name: "cluster change", command: "kubectl apply -f deploy.yaml", want: false},
 		{name: "container", command: "docker compose up -d", want: false},
+
+		// Positive cases: safe in-workspace subshells, local git/grep/echo patterns, and catalogued Orbit CLI.
+		{name: "subshell vitest web", command: "(cd src/web && npx vitest run src/components/App.test.tsx)", want: true},
+		{name: "subshell npm test shared", command: "(cd src/shared && npm test)", want: true},
+		{name: "subshell abs workspace cd", command: "(cd /w/src/web && npx vitest run src/App.test.tsx)", want: true},
+		{name: "subshell cd back to workspace root", command: "(cd src/web && cd .. && ls)", want: true},
+		{name: "subshell relative sibling read inside workspace", command: "(cd src/web && cat ../shared/types.ts)", want: true},
+		{name: "chained in-workspace subshells", command: "(cd src/web && npx vitest run src/App.test.tsx) && (cd src/shared && npm test)", want: true},
+		{name: "git show refspec", command: "git show origin/main:src/runner-go/dsh_permissions.go", want: true},
+		{name: "git log oneline", command: "git log --oneline -n 5", want: true},
+		{name: "git diff -C", command: "git diff -C", want: true},
+		{name: "git show --stat -C", command: "git show --stat -C", want: true},
+		{name: "git rev-parse --git-dir", command: "git rev-parse --git-dir", want: true},
+		{name: "multiline git add and second -m route text", command: "git add src/a.ts \\\n  src/b.ts && git commit -m \"subject\" -m \"Read GET /api/runner/release and GET /runners/:id\"", want: true},
+		{name: "echo section header and git grep regex piped to grep -v", command: "echo \"=== 1. Web / macOS / Android ===\"\ngit grep -n -C 12 \"<LandingLink\\|/landings\" origin/main -- src/web/src/ | grep -v \"\\.test\\.\"", want: true},
+		{name: "orbit cli task list", command: "'/orbit-runner-home/bin/orbit' task list --json", want: true},
+		{name: "orbit cli task create-batch tmp", command: "'/orbit-runner-home/bin/orbit' task create-batch --tasks \"$(cat /tmp/tasks.json)\" --receipt", want: true},
+
+		// Negative cases: subshell/cd/loop/wrapper/shell escapes, dangerous verbs, env overrides, outside paths, grep exec flags.
+		{name: "subshell cd /etc", command: "(cd /etc && cat passwd)", want: false},
+		{name: "subshell cd ../..", command: "(cd ../.. && ls)", want: false},
+		{name: "subshell cd .. from root", command: "(cd .. && ls)", want: false},
+		{name: "subshell cd src/web then ../../..", command: "(cd src/web && cd ../../.. && ls)", want: false},
+		{name: "subshell cd src then ../..", command: "(cd src && cd ../.. && ls)", want: false},
+		{name: "subshell relative sibling read outside workspace", command: "(cd src/web && cat ../../../secret)", want: false},
+		{name: "subshell cd src/web then outer cat ../secret", command: "(cd src/web && cd ..) && cat ../secret", want: false},
+		{name: "sequential double dot-dot escape from nested workdir", command: "cd .. && cd .. && ls", workdir: "/w/src", want: false},
+		{name: "env and builtin wrapper cd escape", command: "FOO=1 builtin cd .. && cd .. && ls", workdir: "/w/src", want: false},
+		{name: "command -p wrapper cd escape", command: "command -p cd .. && cd .. && ls", workdir: "/w/src", want: false},
+		{name: "exec -a wrapper nested bash cd escape", command: "exec -a sh bash -c 'cd .. && cd .. && ls'", workdir: "/w/src", want: false},
+		{name: "bash -ec nested shell cd escape", command: "bash -ec 'cd .. && cd .. && ls'", workdir: "/w/src", want: false},
+		{name: "env bash -c cd escape", command: "env bash -c 'cd .. && cd .. && ls'", workdir: "/w/src", want: false},
+		{name: "env -C outside cd", command: "env -C .. ls", workdir: "/w/src", want: false},
+		{name: "timeout bash -ec cd escape", command: "timeout 10 bash -ec 'cd .. && cd .. && ls'", workdir: "/w/src", want: false},
+		{name: "piped script to bash", command: "echo 'cd .. && cd .. && ls' | bash", workdir: "/w/src", want: false},
+		{name: "subshell piped script to bash", command: "(echo 'cd .. && cd .. && ls') | bash", workdir: "/w/src", want: false},
+		{name: "here-string to bash", command: "bash <<< 'cd .. && cd .. && ls'", workdir: "/w/src", want: false},
+		{name: "for loop relative cd escape", command: "for i in 1 2 3; do cd ..; done", workdir: "/w/src", want: false},
+		{name: "for loop PWD dot-dot escape", command: "for i in 1 2 3; do cd \"$PWD/..\"; done", workdir: "/w/src", want: false},
+		{name: "short-circuit untaken cd before semicolon dot-dot", command: "false && cd src/web; cd ..", want: false},
+		{name: "short-circuit untaken cd before || dot-dot", command: "false && cd src/web && (true) || cd ..", want: false},
+		{name: "failing cd before semicolon dot-dot", command: "cd nonexistent; cd ..", want: false},
+		{name: "cd dot-dot then attached git -C../..", command: "cd .. && git -C../.. status", workdir: "/w/src/web", want: false},
+		{name: "subshell git push", command: "(cd src/web && git push)", want: false},
+		{name: "subshell git fetch", command: "(cd src/web && git fetch origin)", want: false},
+		{name: "subshell git pull", command: "(cd src/web && git pull)", want: false},
+		{name: "subshell git reset --hard", command: "(cd src/web && git reset --hard HEAD)", want: false},
+		{name: "subshell git clean", command: "(cd src/web && git clean -fd)", want: false},
+		{name: "subshell git worktree add", command: "(cd src/web && git worktree add ../wt)", want: false},
+		{name: "subshell docker build", command: "(cd src/web && docker build .)", want: false},
+		{name: "subshell podman run", command: "(cd src/web && podman run alpine true)", want: false},
+		{name: "subshell remote curl", command: "(cd src/web && curl https://example.com)", want: false},
+		{name: "subshell ssh", command: "(cd src/web && ssh host ls)", want: false},
+		{name: "subshell sudo", command: "(cd src/web && sudo ls)", want: false},
+		{name: "subshell python3 -c", command: "(cd src/web && python3 -c 'import os')", want: false},
+		{name: "subshell node -e", command: "(cd src/web && node -e 'console.log(1)')", want: false},
+		{name: "LD_PRELOAD override", command: "LD_PRELOAD=./evil.so ls", want: false},
+		{name: "subshell LD_PRELOAD override", command: "(cd src/web && LD_PRELOAD=./evil.so npm test)", want: false},
+		{name: "BASH_ENV override", command: "BASH_ENV=./hook.sh bash -c true", want: false},
+		{name: "write outside unquoted", command: "echo x > /etc/motd", want: false},
+		{name: "write outside quoted", command: "echo \"x\" > \"/etc/motd\"", want: false},
+		{name: "cp outside to var tmp", command: "cp a /var/tmp/out", want: false},
+		{name: "read other session tilde bg token", command: "cat ~/.orbit/runs/other-session/bg.token", want: false},
+		{name: "read other session orbit home meta", command: "cat /orbit-runner-home/runs/other-session/meta.json", want: false},
+		{name: "escaped slash outside read", command: "cat \\/etc/passwd", want: false},
+		{name: "escaped dot-dot outside read", command: "cat \\.\\.\\/\\.\\.\\/etc/passwd", want: false},
+		{name: "escaped slash cd /etc", command: "cd \\/etc && cat passwd", want: false},
+		{name: "piped xargs outside read", command: "echo '/etc/passwd' | xargs cat", want: false},
+		{name: "subshell piped xargs outside read", command: "(echo '/etc/passwd') | xargs cat", want: false},
+		{name: "command subst outside read", command: "cat $(echo '/etc/passwd')", want: false},
+		{name: "grep outside file", command: "grep \"root\" /etc/passwd", want: false},
+		{name: "grep -f outside pattern file", command: "grep -f /etc/passwd src/a.go", want: false},
+		{name: "rg --pre /bin/sh", command: "rg --pre /bin/sh \"x\" src/", want: false},
+		{name: "rg --pre ./evil.sh", command: "rg --pre ./evil.sh \"x\" src/", want: false},
+		{name: "rg -nr outside file", command: "rg -nr /etc/passwd src/", want: false},
+		{name: "git grep -O pager command", command: "git grep -O /bin/sh \"x\"", want: false},
+		{name: "orbit cli mcp excluded", command: "'/orbit-runner-home/bin/orbit' mcp", want: false},
+		{name: "orbit cli secret exec excluded", command: "'/orbit-runner-home/bin/orbit' secret exec KEY -- env", want: false},
+		{name: "orbit cli register excluded", command: "'/orbit-runner-home/bin/orbit' register", want: false},
+		{name: "cp overwriting orbit cli", command: "cp evil '/orbit-runner-home/bin/orbit'", want: false},
+		{name: "rm orbit cli", command: "rm '/orbit-runner-home/bin/orbit'", want: false},
+		{name: "orbit cli reading outside /etc/passwd", command: "'/orbit-runner-home/bin/orbit' task create-batch --tasks \"$(cat /etc/passwd)\"", want: false},
+		{name: "unmatched quote", command: "echo \"unterminated", want: false},
+		{name: "unmatched paren", command: "(cd src/web && ls", want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ask := escalation(tc.command, tc.workdir)
@@ -318,6 +432,45 @@ func TestDshAutoRoutineEscalation(t *testing.T) {
 	if dshAutoRoutineEscalation(escalation("git commit -am x", ""), "") {
 		t.Fatal("without a workspace nothing is routine")
 	}
+	t.Run("session-scoped extraRoots isolation", func(t *testing.T) {
+		uploads := "/orbit-runner-home/runs/own-session/uploads"
+		scratch := "/orbit-runner-home/runs/own-session/antigravity/antigravity-cli/brain/conv/scratch"
+		for _, tc := range []struct {
+			name    string
+			command string
+			want    bool
+		}{
+			{
+				name:    "read/write inside session uploads",
+				command: "cp out.txt " + uploads + "/report.txt && cat " + uploads + "/report.txt",
+				want:    true,
+			},
+			{
+				name:    "orbit cli reading task batch from session scratch",
+				command: `'/orbit-runner-home/bin/orbit' task create-batch --tasks "$(cat ` + scratch + `/tasks.json)" --receipt`,
+				want:    true,
+			},
+			{
+				name:    "sibling bg.token in own session dir stays carded",
+				command: "cat /orbit-runner-home/runs/own-session/bg.token",
+				want:    false,
+			},
+			{
+				name:    "other session uploads stays carded",
+				command: "cat /orbit-runner-home/runs/other-session/uploads/x",
+				want:    false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := dshAutoRoutineEscalation(escalation(tc.command, ""), "/w", uploads, scratch); got != tc.want {
+					t.Fatalf("dshAutoRoutineEscalation(%q, extraRoots) = %v, want %v", tc.command, got, tc.want)
+				}
+			})
+		}
+		if dshAutoRoutineEscalation(escalation("cat "+scratch+"/tasks.json", ""), "/w") {
+			t.Fatal("session scratch dir must remain carded without explicit extraRoots")
+		}
+	})
 }
 
 // TestDshWritableRoots: a workspace-write session's writable set is its workspace, the platform

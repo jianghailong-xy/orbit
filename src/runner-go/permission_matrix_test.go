@@ -90,6 +90,99 @@ var (
 	backgroundGate     = [6]string{cellRefused, cellOrbitCard, cellOrbitCard, cellRefused, cellRuns, cellRuns}
 )
 
+// ── Auto across all eight engines ──────────────────────────────────────────────────────────────
+
+// autoMatrixEngines are the engines Orbit runs sessions on, in the order the Auto table lists them.
+var autoMatrixEngines = []struct{ Engine, Name string }{
+	{providerClaude, "Claude Code"},
+	{providerCodex, "Codex"},
+	{providerKimi, "Kimi Code"},
+	{providerOpenCode, "OpenCode"},
+	{providerDsh, "DeepSeek Harness"},
+	{providerCursor, "Cursor CLI"},
+	{providerGrok, "Grok Build"},
+	{providerAntigravity, "Antigravity"},
+}
+
+// autoMatrixWorkspace is the absolute workspace both rows are judged in: the routine classifier refuses an
+// empty or relative workspace, as it does inside a session.
+const autoMatrixWorkspace = "/work/repo"
+
+// autoShellCell is what one engine's own shell tool does with a command in Auto. Codex sends the call to
+// its own reviewer; Claude Code, Kimi Code and OpenCode run their Auto shell tool unasked; and the engines
+// Orbit reviews (DeepSeek Harness, Cursor, Grok, Antigravity) allow a routine command and put the rest to
+// the owner on a card.
+func autoShellCell(engine, command string) string {
+	switch engine {
+	case providerClaude, providerKimi, providerOpenCode:
+		return cellRuns
+	case providerCodex:
+		return cellAutoReview
+	case providerDsh:
+		if (&bgJobService{engine: engine, execDir: autoMatrixWorkspace}).routineInAuto(bgJobSpec{Command: command, Kind: bgKindJob}) {
+			return cellRuns
+		}
+		return cellOrbitCard
+	default: // Cursor, Grok, Antigravity
+		if cursorAutoAllows(command, autoMatrixWorkspace, false) {
+			return cellRuns
+		}
+		return cellOrbitCard
+	}
+}
+
+// autoJobCell is what Orbit's bg_run does with the same command in Auto. Codex asks its own reviewer about
+// the Orbit MCP tool first; everywhere else the engine lets the tool through and the runner's gate decides.
+func autoJobCell(engine, command string) string {
+	if engine == providerCodex {
+		return cellAutoReview
+	}
+	verdict := (&bgJobService{engine: engine, execDir: autoMatrixWorkspace, mode: func() string { return "auto" }}).
+		admit(bgJobSpec{Command: command, Kind: bgKindJob})
+	switch {
+	case verdict.refusal != "":
+		return cellRefused
+	case verdict.ask:
+		return cellOrbitCard
+	}
+	return cellRuns
+}
+
+// autoMatrixRow is one engine's shell tool or bg_run, for a routine command and for one Auto does not treat
+// as routine.
+type autoMatrixRow struct {
+	Engine  string
+	Call    string
+	Routine string
+	Other   string
+}
+
+// autoMatrixRows is the Auto table: two rows per engine, the engine's own shell tool and Orbit's bg_run.
+func autoMatrixRows() []autoMatrixRow {
+	const routine, other = "echo ok", "git push"
+	rows := make([]autoMatrixRow, 0, 2*len(autoMatrixEngines))
+	for _, e := range autoMatrixEngines {
+		rows = append(rows,
+			autoMatrixRow{e.Name, "shell tool", autoShellCell(e.Engine, routine), autoShellCell(e.Engine, other)},
+			autoMatrixRow{e.Name, "`bg_run`", autoJobCell(e.Engine, routine), autoJobCell(e.Engine, other)},
+		)
+	}
+	return rows
+}
+
+// The promise this table exists to keep: in Auto, Orbit's bg_run makes the same decision as the engine's own
+// shell tool, for a routine command and for one Auto leaves to a person, on all eight engines.
+func TestAutoBgRunMatchesEachEngineShell(t *testing.T) {
+	for _, e := range autoMatrixEngines {
+		for _, command := range []string{"echo ok", "git push"} {
+			shell, job := autoShellCell(e.Engine, command), autoJobCell(e.Engine, command)
+			if shell != job {
+				t.Errorf("%s, Auto, %q: the shell tool is %s and bg_run is %s; they must agree", e.Name, command, shell, job)
+			}
+		}
+	}
+}
+
 // permissionMatrix is the authority: what each engine, surface and mode does with each kind of Orbit call.
 var permissionMatrix = []struct {
 	Surface string
@@ -368,7 +461,7 @@ func codexAsksMCPConsent(mode string, annotations map[string]interface{}) bool {
 // renderPermissionMatrixMarkdown is docs/permission-matrix.md: the matrix, rendered from the table the code is held to.
 func renderPermissionMatrixMarkdown() string {
 	var b strings.Builder
-	b.WriteString("# Claude/Codex permission matrix for Orbit's own calls\n\n")
+	b.WriteString("# Permission matrix for Orbit's own calls\n\n")
 	b.WriteString("> Generated from `src/runner-go/permission_matrix_test.go` — do not edit by hand. The test that renders it ")
 	b.WriteString("derives every cell from the code that decides it, so this is what the runner does, not what it is meant to do.\n\n")
 	b.WriteString("What happens to each kind of Orbit call, per engine, surface and permission mode ")
@@ -414,6 +507,7 @@ func renderPermissionMatrixMarkdown() string {
 			b.WriteString("\n")
 		}
 	}
+	renderAutoMatrixMarkdown(&b)
 	b.WriteString("\n## Notes\n\n")
 	for _, note := range []string{
 		"**How the engines are modelled.** Everything in a cell is Orbit's code except the engine's own first decision. " +
@@ -445,6 +539,20 @@ func renderPermissionMatrixMarkdown() string {
 		b.WriteString("- " + note + "\n")
 	}
 	return b.String()
+}
+
+// renderAutoMatrixMarkdown is the Auto table across all eight engines, appended to docs/permission-matrix.md.
+func renderAutoMatrixMarkdown(b *strings.Builder) {
+	b.WriteString("\n## Auto across the eight engines\n\n")
+	b.WriteString("In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine ")
+	b.WriteString("command and for one Auto leaves to a person: a routine command starts and any other asks on the ")
+	b.WriteString("engines Orbit reviews (DeepSeek Harness, Cursor, Grok and Antigravity); Claude Code, Kimi Code and ")
+	b.WriteString("OpenCode run both unasked; and Codex sends both to its own reviewer. The two rows read the same ")
+	b.WriteString("routine classifier (`routineInAuto` / `routineShellCommandAllowed`).\n\n")
+	b.WriteString("| Engine | Call | Routine command | Non-routine command |\n| --- | --- | --- | --- |\n")
+	for _, row := range autoMatrixRows() {
+		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", row.Engine, row.Call, row.Routine, row.Other)
+	}
 }
 
 func TestPermissionMatrixDocIsGenerated(t *testing.T) {
