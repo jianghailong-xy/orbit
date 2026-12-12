@@ -98,24 +98,26 @@ struct MacTasksTable<Banners: View>: View {
             .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 24))
             .padding(.leading, extraLeading)
             .padding(.top, MacChromeLayout.webPageTop + 5)
+            // The gaps below are measured by ink against the web's header (`.tasks-viewswitch`, `.task-progress`,
+            // `.tasks-scope-note`, `.tasks-toolbar`), whose controls are taller than the Mac's: each line lands on the web's.
             if hasLabels {
                 viewSwitch
-                    .padding(.top, 12)
+                    .padding(.top, 16)
             }
             if tasks.overview.total > 0 {
                 progress
-                    .padding(.top, 14)
+                    .padding(.top, 17)
                     .padding(.bottom, 4)
             }
             if tasks.projectScope != nil, let inProjects = tasks.overview.inProjects, inProjects.tasks > 0 {
                 scopeNote(inProjects)
-                    .padding(.top, 6)
+                    .padding(.top, 4)
             }
             if !batches {
                 Group {
                     if picked.isEmpty { filterBar } else { bulkBar }
                 }
-                .padding(.top, 16)
+                .padding(.top, 17)
                 .padding(.bottom, 8)
             } else {
                 Color.clear.frame(height: 12)
@@ -278,7 +280,7 @@ struct MacTasksTable<Banners: View>: View {
 
     /// The web's wrapping filter row: tabs, search, Labels and the chip on one line when they fit; else Labels and the
     /// chip on the next; in the narrow list beside an open task the tabs scroll, search and Labels go under them (side
-    /// by side, or one over the other at full width), and the chip under those.
+    /// by side, or one over the other at full width), and the chip under those. Wrapped lines are the web's 12 apart.
     private var filterBar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
@@ -288,7 +290,7 @@ struct MacTasksTable<Banners: View>: View {
                 Spacer(minLength: 0)
                 assigneeChip
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     tabs
                     searchField
@@ -300,7 +302,7 @@ struct MacTasksTable<Banners: View>: View {
                     assigneeChip
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 ScrollView(.horizontal, showsIndicators: false) { tabs }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
@@ -308,7 +310,7 @@ struct MacTasksTable<Banners: View>: View {
                         labelMenu()
                         Spacer(minLength: 0)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
                         MacSearchField(prompt: "Search tasks", text: searchText, height: 24)
                         labelMenu(fill: true)
                     }
