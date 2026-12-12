@@ -406,7 +406,10 @@ var dshToolGatePatterns = func() []*regexp.Regexp {
 // dshToolGateMatch names the rule a shell command meets, or "" — what the gate plugin computes in
 // the session, so the runner and the plugin read a command the same way.
 func dshToolGateMatch(command string) string {
-	text := dshWithoutHeredocData(command)
+	text, ok := dshStripQuotedHeredocs(command)
+	if !ok {
+		text = command
+	}
 	for _, match := range slices.Backward(dshGitMessage.FindAllStringSubmatchIndex(text, -1)) {
 		text = text[:match[2]] + "''" + text[match[3]:]
 	}
@@ -418,31 +421,8 @@ func dshToolGateMatch(command string) string {
 	return ""
 }
 
-// dshWithoutHeredocData drops the body of each here-document that is read as text, such as a commit
-// message; a body fed to an interpreter is code and stays, as does a body with no closing delimiter.
-// The gate plugin carries the same function in JavaScript.
-func dshWithoutHeredocData(command string) string {
-	lines := strings.Split(command, "\n")
-	kept := make([]string, 0, len(lines))
-	for i := 0; i < len(lines); i++ {
-		kept = append(kept, lines[i])
-		match := dshHeredoc.FindStringSubmatchIndex(lines[i])
-		if match == nil || dshHeredocInterpreter.MatchString(lines[i][:match[0]]) {
-			continue
-		}
-		end := i + 1
-		for end < len(lines) && strings.TrimLeft(lines[end], "\t") != lines[i][match[2]:match[3]] {
-			end++
-		}
-		if end < len(lines) {
-			i = end
-		}
-	}
-	return strings.Join(kept, "\n")
-}
-
 var (
-	// A here-document operator and its delimiter word, quoted or not.
+	// Legacy matcher for the sandboxed Cursor and DSH plugin gates.
 	dshHeredoc = regexp.MustCompile(`<<-?[ \t]*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
 	// A program that would run a here-document as code rather than read it as text.
 	dshHeredocInterpreter = regexp.MustCompile(`(?:^|[\s;|&(])(?:bash|sh|zsh|dash|ksh|eval|python[0-9.]*|node|perl|ruby|php)(?:\s[^;|&]*)?$`)
@@ -479,7 +459,7 @@ func dshWritableRoots(workspace string) []string {
 // and requires every path-like token to stay inside dshWritableRoots + extraRoots. Unparseable syntax,
 // unmatched quotes/parens, unknown variables, or ambiguous flags fail closed.
 func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...string) bool {
-	text, ok := dshWithoutHeredocBodies(command)
+	text, ok := dshStripQuotedHeredocs(command)
 	if !ok {
 		return false
 	}
@@ -967,6 +947,13 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 				}
 				continue
 			}
+			if strings.HasPrefix(text[i:], "${PWD}") {
+				rawBuf.WriteString("${PWD}")
+				valBuf.WriteString("${PWD}")
+				hasUnquoted = true
+				i += len("${PWD}")
+				continue
+			}
 			hasUnquoted = true
 			// Brace lists and ranges can assemble paths that are absent from the
 			// literal word. Require approval instead of expanding their branches.
@@ -1220,12 +1207,21 @@ func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, t
 				return false
 			}
 		case "echo", "printf":
+			args := nonRedir[pos+1:]
+			if prog == "printf" && len(args) > 0 && strings.HasPrefix(tokens[args[0]].value, "-v") {
+				return false
+			}
 			if topLevel && frame.compoundDepth == 0 && !hasFileRedir && seg.opAfter != "|" {
-				for _, idx := range nonRedir[pos+1:] {
-					if tokens[idx].staticQuoted || (prog == "echo" && tokens[idx].raw == `"$HOME"`) {
+				for _, idx := range args {
+					tok := tokens[idx]
+					if tok.staticQuoted || (prog == "echo" && len(tok.substBodies) == 0 && dshDoubleQuotedWord.MatchString(tok.raw)) {
 						skipIdx[idx] = true
 					}
 				}
+			}
+		case "sed":
+			if !dshReadOnlySed(tokens, nonRedir[pos+1:]) {
+				return false
 			}
 		case "grep", "egrep", "fgrep", "rg":
 			if !dshMarkGrepSkippedTokens(tokens, nonRedir[pos+1:], prog == "rg", false, skipIdx) {
@@ -1251,9 +1247,6 @@ func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, t
 			if !dshCommandStaysInWorkspaceFromCwds(body, frame.active, roots, false) {
 				return false
 			}
-		}
-		if strings.Contains(tok.raw, "$HOME") || strings.Contains(tok.raw, "${HOME}") {
-			return false
 		}
 		for _, c := range frame.active {
 			if !dshTokenStaysInRootsFrom(tok, c, roots) {
@@ -1399,7 +1392,8 @@ func dshValidateNestedShellArgs(tokens []dshShellToken, argIndices []int, cwds, 
 			if !scriptTok.staticQuoted {
 				return false
 			}
-			return dshCommandStaysInWorkspaceFromCwds(scriptTok.value, cwds, roots, false)
+			script, ok := dshStripQuotedHeredocs(scriptTok.value)
+			return ok && dshCommandStaysInWorkspaceFromCwds(script, cwds, roots, false)
 		}
 	}
 	return true
@@ -1445,11 +1439,18 @@ func dshTokenStaysInRootsFrom(tok dshShellToken, cwd string, roots []string) boo
 	if tok.patternFile != "" && !codexPathWithinRootsFrom(expandPWD(tok.patternFile), cwd, roots) {
 		return false
 	}
-	if !dshSubwordsStayInRoots(expandPWD(tok.raw), cwd, roots) {
+	raw, value := tok.raw, tok.value
+	if !tok.staticQuoted {
+		raw, value = expandPWD(raw), expandPWD(value)
+		if dshVariableExpansion.MatchString(raw) || dshVariableExpansion.MatchString(value) {
+			return false
+		}
+	}
+	if !dshSubwordsStayInRoots(raw, cwd, roots) {
 		return false
 	}
 	if runtime.GOOS != "windows" && tok.value != tok.raw {
-		if !dshSubwordsStayInRoots(expandPWD(tok.value), cwd, roots) {
+		if !dshSubwordsStayInRoots(value, cwd, roots) {
 			return false
 		}
 	}
@@ -1457,16 +1458,28 @@ func dshTokenStaysInRootsFrom(tok dshShellToken, cwd string, roots []string) boo
 }
 
 var (
-	dshVariableExpansion = regexp.MustCompile(`\$[A-Za-z0-9_{@*#?!-]`)
+	dshVariableExpansion = regexp.MustCompile(`\$[A-Za-z0-9_{$@*#?!-]`)
+	dshDoubleQuotedWord  = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
 	dshNetworkURL        = regexp.MustCompile(`(?i)^(https?|wss?|git|ssh)://`)
 )
 
 func dshSubwordsStayInRoots(text, cwd string, roots []string) bool {
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n;|&<>()'\"`=", r) }) {
 		switch {
-		case strings.HasPrefix(word, "~"), (strings.ContainsAny(word, `/\`) || strings.Contains(word, "..")) && dshVariableExpansion.MatchString(word),
+		case strings.HasPrefix(word, "~"),
 			runtime.GOOS == "windows" && strings.Count(word, "%") >= 2: // %USERPROFILE%\x
 			return false
+		case strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "--"):
+			idx := strings.IndexAny(word, `/\`)
+			if dots := strings.Index(word, ".."); dots > 0 && (idx < 0 || dots < idx) {
+				idx = dots
+			}
+			if idx > 0 {
+				path := word[idx:]
+				if (runtime.GOOS != "windows" && strings.HasPrefix(path, `\`)) || !codexPathWithinRootsFrom(path, cwd, roots) {
+					return false
+				}
+			}
 		case dshWindowsPathWord(word):
 			// C:\x, C:/x, \\server\share: a Windows path, which only a Windows runner can place, and only a whole
 			// one (C:x and \x name a directory that depends on the drive's own current one).
@@ -1636,7 +1649,10 @@ func dshMarkGrepSkippedTokens(tokens []dshShellToken, argIndices []int, isRG, is
 		}
 		// A cluster of boolean flags can end with a pattern option (-nf/path).
 		if strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") {
-			if j := strings.IndexAny(w, "ef"); j > 1 && dshGrepBooleanFlag(w[:j], isRG, isGitGrep) {
+			if j := strings.IndexAny(w, "ef"); j > 1 {
+				if !dshGrepBooleanFlag(w[:j], isRG, isGitGrep) {
+					return false
+				}
 				w = "-" + w[j:]
 			}
 		}
@@ -1746,12 +1762,12 @@ func dshGrepBooleanFlag(w string, isRG, isGitGrep bool) bool {
 	}
 	if len(w) >= 2 && w[0] == '-' && w[1] != '-' {
 		for i := 1; i < len(w); i++ {
-			if isRG && (w[i] == 'r' || w[i] == 'E') {
+			if isRG && (w[i] == 'r' || w[i] == 'E' || w[i] == 'T') {
 				return false
 			}
 			switch w[i] {
 			case 'E', 'F', 'G', 'P', 'I', 'H', 'h', 'i', 'v', 'w', 'x', 'c', 'l', 'L',
-				'n', 'o', 'q', 's', 'r', 'R', 'a', 'z', '0', 'Z', 'b', 'u', 'S', 'p', 'W', 'k':
+				'n', 'o', 'q', 's', 'r', 'R', 'a', 'z', '0', 'Z', 'b', 'u', 'S', 'p', 'W', 'k', 'T', 'U':
 			default:
 				return false
 			}
@@ -1819,35 +1835,192 @@ func dshWindowsPathWord(word string) bool {
 	return strings.HasPrefix(word, `\\`)
 }
 
-// dshWithoutHeredocBodies drops each here-document's body, so a commit message that mentions a
-// path is not read as one. A body fed to an interpreter is code and fails the command, as does a
-// body with no closing delimiter.
-func dshWithoutHeredocBodies(command string) (string, bool) {
-	lines := strings.Split(command, "\n")
-	kept := make([]string, 0, len(lines))
-	for i := 0; i < len(lines); i++ {
-		line := lines[i]
-		kept = append(kept, line)
-		for _, match := range dshHeredoc.FindAllStringSubmatchIndex(line, -1) {
-			if dshHeredocInterpreter.MatchString(line[:match[0]]) {
-				return "", false
-			}
-			delimiter, trimTabs := line[match[2]:match[3]], strings.HasPrefix(line[match[0]:], "<<-")
-			end := i + 1
-			for ; end < len(lines); end++ {
-				body := lines[end]
-				if trimTabs {
-					body = strings.TrimLeft(body, "\t")
-				}
-				if body == delimiter {
-					break
-				}
-			}
-			if end == len(lines) {
-				return "", false
-			}
-			i = end
-		}
+// dshStripQuotedHeredocs removes non-expanding input data before shell policy scanning.
+func dshStripQuotedHeredocs(text string) (string, bool) {
+	if !strings.Contains(text, "<<") && !strings.Contains(text, `<\`) {
+		return text, true
 	}
-	return strings.Join(kept, "\n"), true
+	var kept strings.Builder
+	start := 0
+	if _, ok := dshScanHeredocs(text, 0, false, &kept, &start); !ok {
+		return "", false
+	}
+	kept.WriteString(text[start:])
+	return kept.String(), true
+}
+
+// Only simple, fully quoted delimiter words are supported. Leaving ambiguous
+// quote removal to Bash would let the policy skip the wrong lines.
+var dshQuotedHeredocWord = regexp.MustCompile(`^[ \t]*(?:'([A-Za-z0-9_]+)'|"([A-Za-z0-9_]+)"|\\([A-Za-z0-9_]+))`)
+
+func dshScanHeredocs(text string, i int, substitution bool, kept *strings.Builder, start *int) (int, bool) {
+	type heredoc struct {
+		word     string
+		trimTabs bool
+	}
+	var pending []heredoc
+	var quote byte
+	inWord := false
+	parens := 0
+	lineStart := i
+	for i < len(text) {
+		c := text[i]
+		switch {
+		case quote == '\'':
+			if c == quote {
+				quote = 0
+			}
+		case c == '\\':
+			if i+1 == len(text) {
+				return 0, false
+			}
+			if text[i+1] != '\n' {
+				inWord = true
+			}
+			i++
+		case strings.HasPrefix(text[i:], "$((") ||
+			(quote == 0 && (strings.HasPrefix(text[i:], "((") || (!inWord && strings.HasPrefix(text[i:], "[[")))):
+			return 0, false
+		case c == '$' && strings.HasPrefix(text[i:], "$("):
+			end, ok := dshScanHeredocs(text, i+2, true, kept, start)
+			if !ok {
+				return 0, false
+			}
+			i, inWord = end-1, true
+		case c == '`':
+			end, body, ok := dshScanBacktick(text, i)
+			if !ok || strings.Contains(body, "<<") {
+				return 0, false
+			}
+			i, inWord = end-1, true
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote, inWord = c, true
+		case c == '#' && !inWord:
+			end := strings.IndexByte(text[i:], '\n')
+			if end < 0 {
+				return len(text), !substitution && len(pending) == 0
+			}
+			i += end
+			continue
+		case c == '(':
+			parens++
+			inWord = false
+		case c == ')':
+			if substitution && parens == 0 {
+				return i + 1, len(pending) == 0
+			}
+			parens--
+			inWord = false
+		case c == '<':
+			inWord = false
+			switch {
+			case strings.HasPrefix(text[i:], "<<<"):
+				i += 2
+			case dshIsLineContinuation(text, i+1) > 0:
+				return 0, false
+			case strings.HasPrefix(text[i:], "<<"):
+				if dshHeredocInterpreter.MatchString(text[lineStart:i]) {
+					return 0, false
+				}
+				i += 2
+				trimTabs := i < len(text) && text[i] == '-'
+				if trimTabs {
+					i++
+				}
+				match := dshQuotedHeredocWord.FindStringSubmatch(text[i:])
+				if match == nil {
+					return 0, false
+				}
+				i += len(match[0])
+				if i < len(text) && (!dshIsShellDelimiter(text[i]) || text[i] == '\r') {
+					return 0, false
+				}
+				pending = append(pending, heredoc{strings.Join(match[1:], ""), trimTabs})
+				inWord = true
+				continue
+			}
+		case c == '\n':
+			if len(pending) > 0 {
+				kept.WriteString(text[*start : i+1])
+				i++
+				for _, doc := range pending {
+					for {
+						line, _, hasNewline := strings.Cut(text[i:], "\n")
+						i += len(line)
+						if hasNewline {
+							i++
+						}
+						if doc.trimTabs {
+							line = strings.TrimLeft(line, "\t")
+						}
+						if line == doc.word {
+							break
+						}
+						if !hasNewline {
+							return 0, false
+						}
+					}
+				}
+				*start, pending = i, nil
+				i--
+			}
+			lineStart, inWord = i+1, false
+		default:
+			// Bash treats a carriage return as part of a word.
+			inWord = !dshIsShellDelimiter(c) || c == '\r'
+		}
+		i++
+	}
+	return i, !substitution && len(pending) == 0 && quote == 0
+}
+
+// Allow a single print or substitution command with optional numeric addresses.
+// The substitution pattern and replacement may contain escaped delimiters.
+var (
+	dshSedPrint        = regexp.MustCompile(`^(?:[0-9]+(?:,[0-9]+)?)?p$`)
+	dshSedSubstitution = regexp.MustCompile(`^(?:[0-9]+(?:,[0-9]+)?)?s/(?:\\[^\r\n]|[^/\\\r\n])*/(?:\\[^\r\n]|[^/\\\r\n])*/[gp0-9]*$`)
+)
+
+func dshReadOnlySed(tokens []dshShellToken, args []int) bool {
+	hasScript, options := false, true
+	for i := 0; i < len(args); i++ {
+		tok := tokens[args[i]]
+		if options {
+			// Shell expansion could supply an option before sed sees its arguments.
+			if len(tok.substBodies) > 0 || (!tok.staticQuoted && strings.ContainsAny(tok.raw, "*?[")) {
+				return false
+			}
+			switch tok.value {
+			case "--":
+				options = false
+				continue
+			case "-n", "-E", "-r", "--quiet", "--silent", "--regexp-extended":
+				continue
+			case "-e", "--expression":
+				i++
+				if i == len(args) {
+					return false
+				}
+				tok = tokens[args[i]]
+			default:
+				if strings.HasPrefix(tok.value, "-") && tok.value != "-" {
+					return false
+				}
+				if hasScript {
+					continue
+				}
+			}
+		} else if hasScript {
+			continue
+		}
+		if !dshSedPrint.MatchString(tok.value) && !(tok.staticQuoted && dshSedSubstitution.MatchString(tok.value)) {
+			return false
+		}
+		hasScript = true
+	}
+	return hasScript
 }

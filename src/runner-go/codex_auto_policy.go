@@ -124,6 +124,13 @@ func codexAutoApproval(request codexApprovalRequest, params map[string]interface
 	if command == "" {
 		return false, false
 	}
+	if kind, _, _ := codexWindowsShellCommand(command); kind == windowsShellNone && !codexCommandInPowerShellHere(command) {
+		var ok bool
+		command, ok = dshStripQuotedHeredocs(command)
+		if !ok {
+			return false, false
+		}
+	}
 	insideWorkspace := codexPathWithinRoots(cwd, autoContext.workspaceRoots)
 	insideReadOnlyRoot := codexPathWithinRoots(cwd, autoContext.readOnlyRoots)
 	readOnlyRoots := append(append([]string{}, autoContext.workspaceRoots...), autoContext.readOnlyRoots...)
