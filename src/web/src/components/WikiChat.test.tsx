@@ -10,6 +10,7 @@ import type { WikiDocView, WikiDocsDirectory } from '@orbit/shared';
 import { wikiChatQuoteCounts, type WikiChatList, type WikiChatWorkspace } from '../lib/wikiChat';
 import { readSidebarFolded } from '../lib/sidebarFold';
 import { hoverTooltip } from '../test/tooltipHover';
+import { SEARCH_PAUSE_MS } from '../lib/useSearchText';
 
 // A section's diagram is drawn by Mermaid, which jsdom cannot lay out.
 const mermaid = vi.hoisted(() => ({ initialize: vi.fn(), render: vi.fn() }));
@@ -1208,6 +1209,8 @@ describe('@ sessions and # projects in the composer (docs/composer-references-de
   it('says when nothing matches, and closes once the query reads like prose', async () => {
     await open('/wiki/orbit?chat=S1chat');
     await type('ask @zzz');
+    // A typed query is searched once the pause has passed (29f5cf71cc); the rows before it stay up until then.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, SEARCH_PAUSE_MS + 50)));
     await settle();
     expect(document.querySelector('.composer-ref-empty')?.textContent).toMatch(/^Nothing matches/);
     await type('ask @zzz is it a b');
