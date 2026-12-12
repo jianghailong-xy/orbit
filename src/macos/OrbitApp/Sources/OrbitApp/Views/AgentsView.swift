@@ -1017,6 +1017,7 @@ struct AgentPanes: View {
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
+                    waitingChip
                     Spacer(minLength: 8)
                     scopeMenu
                 }
@@ -1057,6 +1058,33 @@ struct AgentPanes: View {
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase)
+        // The chip's count is the server's (GET /sessions/counts, as web's `workspaceSessionCountsQuery`): read
+        // on arrival, a second after a session's lifecycle moves, else every 15 s while the app can be seen.
+        .task(id: agent.id) {
+            guard let runners = app.runners else { return }
+            await runners.loadSessionCounts()
+            await ViewPoll.run(app, every: 15, hints: { app.lifecycleHints }) {
+                await runners.loadSessionCounts()
+            }
+        }
+    }
+
+    /// How many of this workspace's sessions a full runner holds; none while its machine is offline, as on web.
+    private var waitingHere: Int {
+        guard !agents.runnerIsOffline(agent.runnerId) else { return 0 }
+        let key = PublicID.storageKey(agent.id)
+        return app.runners?.sessionCounts.first { PublicID.storageKey($0.workspaceId) == key }?.capacityHeld ?? 0
+    }
+
+    /// The list head's `2 waiting` beside the workspace's (or folder's) name (web `WaitingChip`, board
+    /// queue-on-folder-and-workspace ②): grey, since a full runner asks nothing of you; it opens the slot count.
+    @ViewBuilder private var waitingChip: some View {
+        let count = waitingHere
+        if count > 0 {
+            let gate = agents.agentSessions.first { QueuedCapacity.holds($0) && $0.queuedReason == "runner_at_capacity" }
+            let machine = gate.flatMap { agents.machineName(for: $0) } ?? agent.runnerId.map { agents.runnerLabel($0) }
+            MacWaitingChip(count: count, gate: gate, machine: machine)
+        }
     }
 
     /// A folder's head inside the unified macOS list (web `.session-folder-head`): `<` back to the workspace list,
@@ -1093,6 +1121,7 @@ struct AgentPanes: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
+            waitingChip
             Spacer(minLength: 8)
             scopeMenu
             OrbitMenu(align: .trailing, minWidth: 180) {
@@ -3693,6 +3722,51 @@ private struct SessionListPlaceholder: View {
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+#endif
+
+#if os(macOS)
+/// The list head's `2 waiting` chip (web `.session-waiting-chip`): a clock and the count on a grey pill, opening the
+/// runner-full popover — its headline and slot meter read from a held session when the list has one — that ends
+/// with how many here are waiting.
+private struct MacWaitingChip: View {
+    let count: Int
+    let gate: Session?
+    let machine: String?
+    @State private var open = false
+    @State private var hovering = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "clock").accessibilityHidden(true)
+                Text(QueuedCapacity.waitingChipText(count))
+            }
+            .font(.orbitMeta)
+            .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(OrbitTokens.Palette.bgHover))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .accessibilityLabel(QueuedCapacity.waitingMarkHint(count, machine: machine))
+        .accessibilityIdentifier("session-waiting-chip")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            let pop = gate.map { QueuedCapacity.pop($0, machine: machine) }
+                ?? QueuedCapacity.pop(reason: "runner_at_capacity", active: nil, limit: nil, heldByJobs: nil, machine: machine)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(QueuedCapacity.RUNNER_FULL_TITLE).font(.headline)
+                CapacityHeldPopBody(pop: pop, waited: nil, whenText: QueuedCapacity.waitingChipWhen(count))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(idealWidth: 300, maxWidth: 320, alignment: .leading)
+            .padding(14)
+        }
     }
 }
 #endif

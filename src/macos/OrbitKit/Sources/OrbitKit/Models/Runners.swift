@@ -855,6 +855,8 @@ public struct WorkspaceSessionCounts: Codable, Equatable, Sendable, Identifiable
     public let running: Int?
     public let jobs: Int?
     public let needsYou: Int?
+    /// Open sessions a full runner holds (queuedReason `runner_at_capacity`): the list header's `2 waiting`.
+    public var capacityHeld: Int? = nil
     public var id: String { workspaceId }
 }
 

@@ -320,10 +320,11 @@ private struct RunNowButtonStyle: ButtonStyle {
 /// web `CapacityHeldTag`): the count, a meter of its slots — turns, slots background jobs hold (striped),
 /// free, and any turn past the limit in the warning colour — with a legend where jobs hold any, then when
 /// the message is sent and how long it has waited. The legend says the counts, so the meter is hidden
-/// from VoiceOver.
-private struct CapacityHeldPopBody: View {
+/// from VoiceOver. The list header's `2 waiting` chip draws it too, with its own last line (`whenText`).
+struct CapacityHeldPopBody: View {
     let pop: QueuedCapacity.Pop
     let waited: String?
+    var whenText: String? = nil
 
     private enum Kind { case turn, job, free, over }
 
@@ -348,7 +349,7 @@ private struct CapacityHeldPopBody: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            Text(pop.when + (waited.map { " \($0)." } ?? ""))
+            Text(whenText ?? pop.when + (waited.map { " \($0)." } ?? ""))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

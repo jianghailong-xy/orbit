@@ -55,6 +55,18 @@ final class QueuedCapacityCopyParityTests: XCTestCase {
         }
     }
 
+    /// The list header's chip (`WaitingChip`): its words, its spoken hint and its popover's last line.
+    func testTheWaitingChipIsTheWebs() throws {
+        try assertSays(Self.webSpec, "expect(waitingChipText(2)).toBe('\(QueuedCapacity.waitingChipText(2))');")
+        try assertSays(Self.webSpec,
+                       "expect(waitingMarkHint(2, 'orbit-ws01')).toBe('\(QueuedCapacity.waitingMarkHint(2, machine: "orbit-ws01"))');")
+        try assertSays(Self.webSpec, "expect(waitingMarkHint(1, ' ')).toBe('\(QueuedCapacity.waitingMarkHint(1, machine: " "))');")
+        try assertSays("src/web/src/components/WorkspaceView.tsx",
+                       "{count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.")
+        XCTAssertEqual(QueuedCapacity.waitingChipWhen(1), "1 session here is waiting. Each starts as soon as a slot frees up.")
+        XCTAssertEqual(QueuedCapacity.waitingChipWhen(3), "3 sessions here are waiting. Each starts as soon as a slot frees up.")
+    }
+
     /// Each sentence Swift says for the shared fixtures is one the web spec expects, character for character.
     func testTheSentencesAreTheWebs() throws {
         for sentence in try QueuedCapacityTests.sentences() {

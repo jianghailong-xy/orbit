@@ -88,6 +88,23 @@ public enum QueuedCapacity {
         return nil
     }
 
+    /// The list header's chip beside the workspace's name (board queue-on-folder-and-workspace ②): `2 waiting`.
+    /// Web `waitingChipText`.
+    public static func waitingChipText(_ count: Int) -> String { "\(count) waiting" }
+
+    /// The chip's spoken words: `2 sessions waiting for a free slot · orbit-ws01 is full`. Web `waitingMarkHint`.
+    public static func waitingMarkHint(_ count: Int, machine: String?) -> String {
+        let who = machine?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sessions = "\(count) \(count == 1 ? "session" : "sessions") waiting for a free slot"
+        return who.isEmpty ? sessions : "\(sessions) · \(who) is full"
+    }
+
+    /// The chip's popover's last line, in place of a message's `Sent …`. Web `WaitingChip`.
+    public static func waitingChipWhen(_ count: Int) -> String {
+        (count == 1 ? "1 session here is waiting." : "\(count) sessions here are waiting.")
+            + " Each starts as soon as a slot frees up."
+    }
+
     /// Whether a full runner, run or batch holds this session: queued, and the server named that gate.
     public static func holds(_ s: Session) -> Bool {
         s.effectiveRunState == .queued && s.queuedReason.map(reasons.contains) == true
