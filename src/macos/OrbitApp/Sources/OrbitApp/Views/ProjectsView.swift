@@ -1584,12 +1584,14 @@ struct ProjectDetailView: View {
                           alignment: .leading, spacing: 0) {
                     ForEach(cells) { cell in
                         overviewCell(cell)
-                            .padding(14)
-                            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+                            .padding(.top, 16).padding([.horizontal, .bottom], 14)
+                            .frame(maxWidth: .infinity, minHeight: 119, alignment: .topLeading)
                             .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
                     }
                 }
                 .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                // The web's grid starts 6 pt further under the card's title, its tiles 118 apart.
+                .padding(.top, 6)
                 #endif
                 ProjectMeter(segments: cells.map { (value: $0.value, color: overviewColor($0)) },
                              height: 8)
@@ -1650,6 +1652,10 @@ struct ProjectDetailView: View {
             }
             .font(.orbitLabel)
             .foregroundStyle(Color.primary)
+            #if os(macOS)
+            // The web's Kpi: 3 under the label, 2 above the footnote.
+            .padding(.bottom, 3)
+            #endif
             Text(cell.value.formatted())
                 #if os(iOS)
                 .font(.title2.weight(.bold))
@@ -1661,6 +1667,9 @@ struct ProjectDetailView: View {
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                #if os(macOS)
+                .padding(.top, 1)
+                #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
