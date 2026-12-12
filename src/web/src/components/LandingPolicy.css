@@ -210,6 +210,60 @@
   margin: 0;
 }
 
+.landing-policy-change-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.landing-policy-change-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.landing-policy-change-summary {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.landing-policy-change-note {
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+  margin: 0 0 4px;
+}
+
+.landing-policy-change-text + .landing-policy-change-text {
+  margin-top: 6px;
+}
+
+.landing-policy-change-text ins {
+  text-decoration: none;
+  color: #0e6b2a;
+  background: rgba(52, 199, 89, 0.2);
+  box-shadow: inset 0 -1.5px 0 rgba(52, 199, 89, 0.7);
+  border-radius: 3px;
+}
+
+.landing-policy-change-text del {
+  color: #a1262b;
+  background: rgba(229, 72, 77, 0.12);
+  text-decoration-color: rgba(229, 72, 77, 0.8);
+  border-radius: 3px;
+}
+
+[data-theme='dark'] .landing-policy-change-text ins {
+  color: #7ee2a0;
+  background: rgba(52, 199, 89, 0.22);
+}
+
+[data-theme='dark'] .landing-policy-change-text del {
+  color: #ff9a9e;
+  background: rgba(229, 72, 77, 0.18);
+}
+
 /* ── Inline Live Landing Card & Landings Window Candidate Receipt (§11.3–11.4) ──────── */
 
 .inline-landing-wrap {
