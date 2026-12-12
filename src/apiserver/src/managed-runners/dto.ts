@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, IsString, Length, Matches, Min } from 'class-validator';
+import { Allow, IsBoolean, IsInt, IsOptional, IsString, Length, Matches, Min } from 'class-validator';
 import type { ManagedRunnerUpdateNowRequest, ManagedRunnerWriteRequest } from '@orbit/shared';
 
 /**
@@ -57,4 +57,17 @@ export class ManagedRunnerVolumeSwitchDto {
   @IsString()
   @Length(1, 500)
   reason!: string;
+}
+
+/**
+ * An administrator's Cloud Runner size for one account (managed-runner-size-admin.controller.ts): Kubernetes quantities,
+ * as a string or a number for a plain one — `cpu` "8", "0.5" or "500m"; `memory` "64Gi" or "512Mi". Taken as given and
+ * checked by checkManagedRunnerSize, whose refusals say in English what is wrong.
+ */
+export class ManagedRunnerSizeDto {
+  @Allow()
+  cpu?: unknown;
+
+  @Allow()
+  memory?: unknown;
 }

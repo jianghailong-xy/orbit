@@ -31,6 +31,9 @@
  *  (12) the startup deadline fails a silent instance, and a retry waits on the same Pod;
  *  (13) over HTTP — the real controller, guards and main.ts's pipes, interceptors and filters — a
  *       second account is refused the first one's mapping, whatever its request body names.
+ *  (15) an account with a size of its own (managed-runner-size.ts) gets a Pod with that CPU and memory as
+ *       its runner's limits, past the admission guard, and reserves its own requests; one without keeps
+ *       the profile's.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
@@ -852,5 +855,28 @@ test('managed runner manager: unique mapping and idempotent reconciliation again
     } finally {
       await worker.stop();
     }
+  });
+
+  await t.test('(15) a sized account\'s Pod carries its own CPU and memory and reserves them; an unsized one keeps the profile\'s', async () => {
+    const w = world();
+    const GiB = 2 ** 30;
+    const runnerResources = (runnerId: string) =>
+      (w.cluster.object<Pod>('pods', managedPodName(runnerId))!.spec.containers as Array<{ name: string; resources: unknown }>).find((c) => c.name === 'runner')!.resources;
+    const ownerId = await makeUser('sized');
+    await w.service.ensure(ownerId, 'ensure-sized');
+    const intent = await mappingOf(ownerId);
+    await db.managedRunner.update({ where: { id: intent.id }, data: { sizeCpuMillis: 6000, sizeMemoryMiB: 12288, sizeSetBy: randomUUID(), sizeSetAt: w.now() } });
+    const outcomes = await drive(w, ownerId);
+    assert.equal(outcomes.at(-1), 'READY', outcomes.join(' → '));
+    const sized = await mappingOf(ownerId);
+    // The fixture's requests are half its limits.
+    assert.deepEqual(runnerResources(sized.runnerId), { requests: { cpu: '3000m', memory: '6144Mi' }, limits: { cpu: '6000m', memory: '12288Mi' } });
+    const sizedCompute = (sized.reservation as { compute: Record<string, unknown> }).compute;
+    assert.deepEqual([sizedCompute.cpuMillis, sizedCompute.memoryBytes], [3000, 6 * GiB], 'it reserves its own requests');
+
+    const { mapping: plain } = await ready(w, 'unsized');
+    assert.deepEqual(runnerResources(plain.runnerId), w.profile.runner.resources.runner);
+    const plainCompute = (plain.reservation as { compute: Record<string, unknown> }).compute;
+    assert.deepEqual([plainCompute.cpuMillis, plainCompute.memoryBytes], [1000, 2 * GiB], 'the profile\'s requests');
   });
 });
