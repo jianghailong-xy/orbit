@@ -496,7 +496,8 @@ Orbit's production spans two workspaces, each with its own git checkout of this 
   `/dev/shm/wkdir-release-main-<first 9 characters of the commit>`. That worktree gets the small build-only `.env`
   (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from
   `/root/.config/orbit/release-build.env`. It is kept there, not in a release worktree, because each release removes
-  its worktree when it ends, `.env` and all, and `/dev/shm` empties on a reboot. Only `PUBLIC_ORIGIN` reaches an image
+  its worktree when it ends, whether it succeeds or stops, `.env` and all, and `/dev/shm` empties on a reboot. Only
+  `PUBLIC_ORIGIN` reaches an image
   (`src/web/Dockerfile`), and it must be production's. The three secrets only have to be set for
   `docker-compose.yml` to render (`${…:?}`), and `scripts/image-boot-check.sh` boots with secrets of its own. So
   the file holds placeholders for them, and the brief makes it again when it is missing.
@@ -550,8 +551,8 @@ is deleted when you end: work by absolute path. Stop and report at the first ste
 around a guard. Do not retry, and do not roll back. Answer in English.
 
 Hard rules: other sessions share /root/orbit. Never build in it, never run a compose command in it, and never check
-out, merge, reset or stash anything there; read it and add a worktree to it only. Deploy only to root@10.66.0.4,
-never on 10.66.0.3. Never edit 10.66.0.4's .env. Never print a value from any .env.
+out, merge, reset or stash anything there; read it, add your own worktree to it, and remove worktrees only as steps
+1 and 8 say. Deploy only to root@10.66.0.4, never on 10.66.0.3. Never edit 10.66.0.4's .env. Never print a value from any .env.
 
 1. Nothing else is releasing. First claim the commit, before anything else is created. Fetch it, then write the claim
    script to a file and run that file, never `git show … | bash`: a pipe hides a commit that is not here yet, since
@@ -562,9 +563,19 @@ never on 10.66.0.3. Never edit 10.66.0.4's .env. Never print a value from any .e
    If it exits 3, another session is already deploying this commit: stop, create nothing, and hand back its message
    word for word. Any other non-zero exit is a stop too. On any later stop, run `bash "$CLAIM" release <commit>`
    first, unless a unit you started is
-   still running. Then `cat /tmp/orbit-upgrade.lock/pid` here and `ssh root@10.66.0.4 cat
+   still running; and once $W exists (step 3), do step 8's removal of it before that. Then
+   `cat /tmp/orbit-upgrade.lock/pid` here and `ssh root@10.66.0.4 cat
    /tmp/orbit-upgrade.lock/pid` there must name no live process, and `systemctl list-units 'orbit-build-*'
-   'orbit-deploy-*' --no-legend` must list none running. `df -h / /dev/shm`: at least 1.5G free on /dev/shm.
+   'orbit-deploy-*' --no-legend` must list none running.
+   Before this release makes its worktree, clear stale ones: of the /dev/shm/wkdir-* older than a day, remove those
+   that no process holds open (`lsof +D` empty), and no others. If lsof is missing, remove none.
+     if command -v lsof >/dev/null; then
+       find /dev/shm -maxdepth 1 -type d -name 'wkdir-*' -mmin +1440 | while read -r d; do
+         if [ -z "$(lsof +D "$d" 2>/dev/null)" ]; then echo "removing $d"; git -C /root/orbit worktree remove --force "$d"; else echo "in use: $d"; fi
+       done
+     fi
+     git -C /root/orbit worktree prune
+   Then `df -h / /dev/shm`: at least 1.5G free on /dev/shm.
    Note / as it is, but do not stop for it: the build in step 4 makes its own room on / (earlier release images,
    then build cache) and stops by itself if that is not enough.
 2. `git -C /root/orbit cat-file -e "<commit>^{commit}"`. The commit production
@@ -599,8 +610,11 @@ never on 10.66.0.3. Never edit 10.66.0.4's .env. Never print a value from any .e
    `"$W/.claude/skills/upgrade/upgrade.sh" --deploy <commit>` with the same env. It takes 1 to 2 minutes. Its
    output must end with `✓ Release <commit> runs on root@10.66.0.4`.
 7. `curl -fsS https://orbitd.io/api/health`.
-8. Remove your worktree, and only yours: `git -C /root/orbit worktree remove --force "$W"`. Run
-   `bash "$CLAIM" release <commit>`, then `rm -f "$CLAIM"`.
+8. Always, after step 7 or after any stop once step 3 has made $W: remove your worktree, and only yours:
+   `git -C /root/orbit worktree remove --force "$W"`, then `git -C /root/orbit worktree prune`. The one exception:
+   while an orbit-build-<c9> or orbit-deploy-<c9> unit is still running it works in $W, so leave $W and say so (a
+   later release's step 1 removes it once it is a day old and unused). Then run `bash "$CLAIM" release <commit>`
+   and `rm -f "$CLAIM"`, unless such a unit is still running.
 9. Hand back: the commit, R (the rollback target), the plan table and its "Replacing the apiserver and web" line,
    the health answer, and the deploy unit's last 15 lines. On a failure, also hand back the step it failed at, the
    failing unit's last 40 lines, and whether $W is still there.
