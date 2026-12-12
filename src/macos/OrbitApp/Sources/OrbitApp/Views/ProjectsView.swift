@@ -409,6 +409,8 @@ struct ProjectDetailView: View {
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @State private var macPanelWidth: CGFloat = 0
+    /// Work overview's tile grid width, for its column count (the web's `minmax(132px, 1fr)` auto-fit).
+    @State private var overviewGridWidth: CGFloat = 600
     #endif
     let projectID: String
 
@@ -1579,18 +1581,25 @@ struct ProjectDetailView: View {
                 }
                 .padding(.vertical, 6)
                 #else
-                // The web's bordered tiles: four across on the wide card, two on the default window's.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 0, alignment: .topLeading)],
-                          alignment: .leading, spacing: 0) {
-                    ForEach(cells) { cell in
-                        overviewCell(cell)
-                            .padding(.top, 16).padding([.horizontal, .bottom], 14)
-                            .frame(maxWidth: .infinity, minHeight: 119, alignment: .topLeading)
-                            .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                // The web's bordered tiles: four across on the wide card, two on the default window's. As in the web's
+                // CSS grid, a row is as tall as its tallest tile (103 with one-line notes, 118 with two) and every
+                // tile in it reaches its bottom, so the rules between them stay straight.
+                let columns = max(1, Int(overviewGridWidth / 140))
+                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    ForEach(Array(stride(from: 0, to: cells.count, by: columns)), id: \.self) { start in
+                        GridRow {
+                            ForEach(cells[start..<min(start + columns, cells.count)]) { cell in
+                                overviewCell(cell)
+                                    .padding(.top, 16).padding(.horizontal, 14).padding(.bottom, 16)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                    .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                            }
+                        }
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { overviewGridWidth = $0 }
                 .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
-                // The web's grid starts 6 pt further under the card's title, its tiles 118 apart.
+                // The web's grid starts 6 pt further under the card's title.
                 .padding(.top, 6)
                 #endif
                 ProjectMeter(segments: cells.map { (value: $0.value, color: overviewColor($0)) },
@@ -1663,13 +1672,20 @@ struct ProjectDetailView: View {
                 .font(.orbitFigure)
                 #endif
                 .monospacedDigit()
+            #if os(macOS)
+            // The web's 11.5 on 16.1 pt lines (line-height 1.4), so it wraps where the web's does.
+            Text(cell.footnote)
+                .font(.orbitFine)
+                .lineSpacing(2.4)
+                .padding(.vertical, 1.2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             Text(cell.footnote)
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                #if os(macOS)
-                .padding(.top, 1)
-                #endif
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
