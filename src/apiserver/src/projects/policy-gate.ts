@@ -15,9 +15,11 @@ import {
   type LandingPlanRiskLevel,
   type ProjectLandingPolicyDto,
   type ShellInspectionStep,
+  type ShellStepSandboxSpec,
   type WikiTrust,
 } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
+import { parseImageReference, SandboxImageRefused } from '../managed-runners/sandbox-registry';
 import { ANCHOR_ROLE, previousCoordinatorAnchor, type AnchorSeed } from '../workspaces/start-anchor';
 import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspace-provider';
 import type { AttemptBudget } from './convergence-contract';
@@ -35,6 +37,8 @@ export const MAX_PLAN_STEPS = 40;
 export const MAX_STEP_NAME = 160;
 export const MAX_STEP_WHY = 600;
 export const MAX_STEP_COMMAND = 4_000;
+/** The most CPU a sandboxed `SHELL` step may ask for (§6.4.1): a planner cannot size every step at the account's ceiling. */
+export const MAX_SHELL_STEP_SANDBOX_CPU = 4;
 export const MAX_STEP_INSTRUCTIONS = 8_000;
 export const MAX_STEP_EXPECTED_EVIDENCE = 1_000;
 export const MAX_PLAN_RATIONALE = 4_000;
@@ -357,6 +361,11 @@ export interface PolicyGateContextBundle {
   unverifiedAgentNotes: PolicyGateWikiEntry[];
   priorReceipts: PolicyGatePriorReceipt[];
   catchUp?: PolicyGateCatchUpContext | null;
+  /**
+   * Whether this account can run a `SHELL` step in a sandbox now (§6.4.1), read when the bundle is built: null when the
+   * caller did not read it, and the prompt then says nothing of sandboxes.
+   */
+  shellSandbox?: { available: true } | { available: false; reason: string } | null;
   attemptBudget: Readonly<AttemptBudget>;
   prompt: string;
 }
@@ -563,6 +572,7 @@ function renderPlanningPrompt(
   }
 
   const meta = [
+    ...renderShellPlacementSection(bundle.shellSandbox ?? null),
     '',
     '## Candidate Metadata',
     `baseSha: ${bundle.diff.baseSha ?? '(none)'}`,
@@ -628,6 +638,19 @@ function renderPlanningPrompt(
     ...diff,
     ...tail,
   ].join('\n');
+}
+
+/** Where a `SHELL` step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox. */
+function renderShellPlacementSection(sandbox: PolicyGateContextBundle['shellSandbox'] | null): string[] {
+  if (!sandbox) return [];
+  return [
+    '',
+    '## Where SHELL Steps Run',
+    '- Default: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.',
+    sandbox.available
+      ? '- With `sandbox: {}` (optional `image`, `cpu` 0.5-4): in a fresh Linux Orbit Sandbox per attempt, holding only the candidate commit\'s bare tree at /work. Nothing is installed and no host cache is there: the command installs what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner. Use it when the host lacks a toolchain, service or root the check needs; otherwise keep the host. Hard guardrails always run on the host.'
+      : `- Sandboxes are unavailable for this account (${sandbox.reason}): do not give a SHELL step \`sandbox\`.`,
+  ];
 }
 
 function renderPlanningTasks(
@@ -1074,6 +1097,9 @@ function validateShellStep(raw: Record<string, unknown>, path: string): ShellIns
     }
     expectedExitCode = raw.expectedExitCode;
   }
+  const sandbox = raw.sandbox === undefined || raw.sandbox === null
+    ? undefined
+    : validateShellStepSandbox(raw.sandbox, `${path}.sandbox`);
 
   const reusedStepId = typeof raw.reusedStepId === 'string' && raw.reusedStepId.trim()
     ? raw.reusedStepId.trim()
@@ -1092,11 +1118,63 @@ function validateShellStep(raw: Record<string, unknown>, path: string): ShellIns
     command,
     ...(cwd !== undefined ? { cwd } : {}),
     ...(expectedExitCode !== undefined ? { expectedExitCode } : {}),
+    ...(sandbox ? { sandbox } : {}),
     why,
     ...(raw.fromHardGuardrail === true ? { fromHardGuardrail: true } : {}),
     ...(reusedStepId ? { reusedStepId } : {}),
     ...(originalReceiptBaseSha ? { originalReceiptBaseSha } : {}),
   };
+}
+
+/**
+ * A `SHELL` step's `sandbox` (§6.4.1): `{}` for the default image and size, an `image` that parses as a reference, a
+ * `cpu` from 0.5 to MAX_SHELL_STEP_SANDBOX_CPU in steps of 0.5. Nothing else is accepted, so a field the runner does not
+ * read can never look honoured. Whether the image exists is the sandbox's own resolve, at provision.
+ */
+export function validateShellStepSandbox(raw: unknown, path: string): ShellStepSandboxSpec {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new BadRequestException(`${path} must be an object ({} runs the step in the default sandbox)`);
+  }
+  const obj = raw as Record<string, unknown>;
+  const unknown = Object.keys(obj).filter((k) => k !== 'image' && k !== 'cpu');
+  if (unknown.length > 0) throw new BadRequestException(`${path} accepts only image and cpu, not ${unknown.join(', ')}`);
+  const out: ShellStepSandboxSpec = {};
+  if (obj.image !== undefined) {
+    if (typeof obj.image !== 'string') throw new BadRequestException(`${path}.image must be a string`);
+    const image = obj.image.trim();
+    if (image) {
+      try {
+        parseImageReference(image);
+      } catch (error) {
+        if (error instanceof SandboxImageRefused) throw new BadRequestException(`${path}.image: ${error.message}`);
+        throw error;
+      }
+      out.image = image;
+    }
+  }
+  if (obj.cpu !== undefined) {
+    const cpu = obj.cpu;
+    if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0.5 || cpu > MAX_SHELL_STEP_SANDBOX_CPU || !Number.isInteger(cpu * 2)) {
+      throw new BadRequestException(`${path}.cpu must be 0.5 to ${MAX_SHELL_STEP_SANDBOX_CPU} in steps of 0.5`);
+    }
+    out.cpu = cpu;
+  }
+  return out;
+}
+
+/** Whether two `SHELL` steps run in the same place: both on the host, or both in a sandbox of the same image and size. */
+export function sameShellStepPlacement(
+  a: ShellStepSandboxSpec | null | undefined,
+  b: ShellStepSandboxSpec | null | undefined,
+): boolean {
+  if (!a || !b) return !a && !b;
+  return (a.image ?? null) === (b.image ?? null) && (a.cpu ?? null) === (b.cpu ?? null);
+}
+
+/** The plan's sandboxed `SHELL` steps that name an image of their own: each one puts the plan before the owner (§9.1). */
+export function customSandboxImagesInPlan(plan: SubmittedInspectionPlan): Array<{ stepName: string; image: string }> {
+  return plan.stages.flatMap((stage) => stage.steps.flatMap((step) =>
+    step.kind === 'SHELL' && step.sandbox?.image ? [{ stepName: step.name, image: step.sandbox.image }] : []));
 }
 
 function validateAgentStep(raw: Record<string, unknown>, path: string): AgentInspectionStep & {
@@ -1316,6 +1394,8 @@ export function enforceHardGuardrailsInPlan(
 
   for (const guardrail of guardrails) {
     const match = allShellSteps.find((step) => {
+      // A hard guardrail runs where the owner confirmed it, on the host: a sandboxed step does not satisfy it.
+      if (step.sandbox) return false;
       if (step.command.trim() !== guardrail.command.trim()) return false;
       const gCwd = guardrail.cwd?.trim() || undefined;
       const sCwd = step.cwd?.trim() || undefined;

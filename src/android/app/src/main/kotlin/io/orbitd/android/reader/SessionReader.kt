@@ -308,6 +308,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }?.queuedGate
     // Keep Free's hold has no foot-row tag: its card above the composer says it (DiskLowCard).
     val diskHeld = listRow?.let { it.effectiveLifecycleState != "TRASH" && !it.regionHeld && QueuedDiskLow.holds(it) } == true
+    // Its paused account holds it: the card that says so, in place of a wait that reads like a ban (web `AccountPausedCard`).
+    val accountPaused = listRow?.let { it.effectiveLifecycleState != "TRASH" && QueuedAccountPaused.holds(it) } == true
     val runnerUpdatingMachine = listRow?.let { data.machineName(it.workspace) }
     // Later… for the runner the update holds this session on (its workspace's runner), and Update Now… when that runner takes it: the
     // runner's row as GET /runners lists it says so, with the owner's turns in flight (`updateTurns`) the confirmation names. A runner
@@ -1650,6 +1652,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     move = listed?.takeIf { it.workspace != null }?.let { session -> { action = DirectoryDialog.Move(session) } }) }
                 // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`, iOS `DiskLowCardView`).
                 if (diskHeld) DiskLowCard(startAnywayPending, startAnyway, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                // Its paused account holds it: what happened, and the runner's accounts, where it can be resumed.
+                if (accountPaused) AccountPausedCard(console.runnerId?.let { runner -> { console.openRunner(runner, console.provider) } },
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 // A07-4: a session queued behind the runner's Antigravity gate says what to fix, above the composer (iOS
                 // `queuedAntigravityRepair`).
                 val queuedDetail = console.detail

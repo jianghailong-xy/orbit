@@ -15,6 +15,7 @@ object SessionFacts {
     private val PHASES = setOf("PENDING", "RUNNING", "IDLE")
     private val OUTCOMES = setOf("ANSWERED", "FAILED", "INTERRUPTED", "CANCELLED")
     private val WAITING_ON = setOf("PERSON", "HOLD", "WAKE")
+    private val HOLD_REASONS = setOf("ACCOUNT_PAUSED")
 
     private fun word(o: JsonObject, key: String, known: Set<String>?): String? =
         ((o[key] as? JsonPrimitive)?.takeIf { it.isString })?.contentOrNull?.takeIf { it.isNotEmpty() && (known == null || it in known) }
@@ -22,6 +23,8 @@ object SessionFacts {
     fun phase(o: JsonObject): String? = word(o, "phase", PHASES)
     fun lastTurnOutcome(o: JsonObject): String? = word(o, "lastTurnOutcome", OUTCOMES)
     fun waitingOn(o: JsonObject): String? = word(o, "waitingOn", WAITING_ON)
+    /** Why a HOLD is held (ACCOUNT_PAUSED: its account was paused by hand); null for the generic On hold or a word this build does not know. */
+    fun holdReason(o: JsonObject): String? = word(o, "holdReason", HOLD_REASONS)
     fun endReason(o: JsonObject): String? = word(o, "endReason", null)
     fun released(o: JsonObject): Boolean? = (o["released"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     fun workFinished(o: JsonObject): Boolean? = (o["workFinished"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull

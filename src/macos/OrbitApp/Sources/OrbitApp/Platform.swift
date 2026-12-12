@@ -1014,9 +1014,15 @@ private struct TableHighlightRemover: NSViewRepresentable {
                 configure(table)
                 return
             }
+            // Only the list this hook sits behind: it shares the list's frame, so its centre lies inside
+            // that table's scroll view. Checked synchronously, the list's own table may not be attached yet,
+            // and the nearest table up the tree is another list's (the sidebar's, the transcript's); caching
+            // that one left this list drawing AppKit's grey selection band behind its rows.
+            guard bounds.width > 0, bounds.height > 0 else { return }
+            let centre = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
             var ancestor = superview
             while let view = ancestor {
-                if let table = Self.firstTable(in: view) {
+                if let table = Self.firstTable(in: view, containing: centre) {
                     cachedTable = table
                     configure(table)
                     return
@@ -1032,11 +1038,15 @@ private struct TableHighlightRemover: NSViewRepresentable {
             }
         }
 
-        private static func firstTable(in view: NSView) -> NSTableView? {
+        private static func firstTable(in view: NSView, containing point: NSPoint) -> NSTableView? {
             var queue = [view]
             while !queue.isEmpty {
                 let next = queue.removeFirst()
-                if let table = next as? NSTableView { return table }
+                if let table = next as? NSTableView {
+                    let host: NSView = table.enclosingScrollView ?? table
+                    if host.convert(host.bounds, to: nil).contains(point) { return table }
+                    continue
+                }
                 queue.append(contentsOf: next.subviews)
             }
             return nil

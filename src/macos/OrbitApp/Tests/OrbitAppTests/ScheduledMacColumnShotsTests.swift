@@ -133,19 +133,19 @@ final class ScheduledMacColumnShotsTests: XCTestCase {
         row.open()
     }
 
+    /// A wide window, as the reader's full screen is: wide enough that a fixed list would leave the column most of it.
+    private static let size = CGSize(width: 1600, height: 900)
+
     private func shoot(_ app: AppModel, _ name: String) async throws {
         for scheme in [ColorScheme.light, .dark] {
-            let content = HStack(spacing: 0) {
-                ScheduledMacPage().frame(width: 600)
-                Divider()
-                ScheduledMacDetail().frame(width: 560)
-            }
-            .environment(app)
-            .environment(\.controlActiveState, .key)
-            .frame(width: 1161, height: 860, alignment: .topLeading)
-            .background(Color(nsColor: .windowBackgroundColor))
+            // The app's own panel, so the shot shows how it splits the width between the timeline and the column.
+            let content = MacPagePanel(section: .scheduled, taskSidebarRoomy: .constant(false))
+                .environment(app)
+                .environment(\.controlActiveState, .key)
+                .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+                .background(OrbitTokens.Palette.canvas)
             let host = NSHostingView(rootView: content)
-            host.frame = NSRect(x: 0, y: 0, width: 1161, height: 860)
+            host.frame = NSRect(origin: .zero, size: Self.size)
             let window = KeyWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             window.contentView = host

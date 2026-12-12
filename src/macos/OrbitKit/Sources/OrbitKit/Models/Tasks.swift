@@ -476,6 +476,7 @@ public struct SessionRef: Codable, Equatable, Sendable, Identifiable {
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     public let activity: String?
     /// The background jobs and shells still running, beside `activity` (`SessionDisplay.marks`); absent from an
     /// older server.

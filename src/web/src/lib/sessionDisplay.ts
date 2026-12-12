@@ -64,6 +64,7 @@ export type SessionMark =
   | 'FAILED'
   | 'RETRYING'
   | 'ON_HOLD'
+  | 'ACCOUNT_PAUSED'
   | 'RUNNER_UNREACHABLE';
 
 /** The only colour a mark may carry: amber = the person has to act, red = a failure nobody is retrying, grey = everything
@@ -75,8 +76,13 @@ export const SESSION_MARKS: Record<SessionMark, { word: string; tone: SessionMar
   FAILED: { word: 'Failed', tone: 'red' },
   RETRYING: { word: 'Retrying', tone: 'grey' },
   ON_HOLD: { word: 'On hold', tone: 'grey' },
+  // Held by the account it runs on, paused by hand: amber, because only the person can move it or resume the account.
+  ACCOUNT_PAUSED: { word: 'Account paused', tone: 'amber' },
   RUNNER_UNREACHABLE: { word: 'Runner unreachable', tone: 'grey' },
 };
+
+/** The word a session held by its paused account says where a held one says On hold. */
+export const ACCOUNT_PAUSED_WORD = SESSION_MARKS.ACCOUNT_PAUSED.word;
 
 /** The fields beside the six facts that a mark reads: the approvals count, and the background work the server counts
  *  (read by sessionRowIcons). */
@@ -110,7 +116,7 @@ export function sessionMarks(session: SessionMarkSource): SessionMark[] | null {
   const out: SessionMark[] = [];
   if (waitingOn === 'PERSON' || (session.pendingApprovals ?? 0) > 0) out.push('NEEDS_YOU');
   if (failure) out.push(waitingOn === 'WAKE' ? 'RETRYING' : 'FAILED');
-  if (waitingOn === 'HOLD') out.push('ON_HOLD');
+  if (waitingOn === 'HOLD') out.push(session.holdReason === 'ACCOUNT_PAUSED' ? 'ACCOUNT_PAUSED' : 'ON_HOLD');
   // A runner that stopped cleanly is said by the state word instead ("Runner stopped").
   if (session.runnerUnreachable === true && !sessionRunnerStopped(session)) out.push('RUNNER_UNREACHABLE');
   return out;

@@ -22,6 +22,7 @@ import {
   declineLandingCandidate,
   isCandidateTerminal,
   quietLivenessLabel,
+  shellStepSandboxBadge,
   shortSha,
   stepDurationLabel,
 } from '../lib/landingPolicy';
@@ -364,7 +365,9 @@ export function CandidateReceiptCard({
       : isFailed
         ? (candidate.state === 'CONFLICT'
           ? COPY.LANDING_BLOCKED_CONFLICT
-          : hasAgentFailure
+          : candidate.failureCode === 'STEP_SANDBOX_FAILED'
+            ? COPY.LANDING_BLOCKED_SANDBOX
+            : hasAgentFailure
             ? COPY.LANDING_BLOCKED_AGENT
             : hasShellFailure
               ? COPY.LANDING_BLOCKED_SHELL
@@ -514,6 +517,7 @@ export function CandidateReceiptCard({
             const sub = stepSummaryLine(step);
             const stepDur = stepDurationLabel(step, now);
             const stepFailed = step.status === 'FAILED' || step.status === 'INCONCLUSIVE';
+            const sandbox = shellStepSandboxBadge(step);
             return (
               <div
                 key={step.id}
@@ -528,6 +532,16 @@ export function CandidateReceiptCard({
                 <div className="candidate-step-main">
                   <div className="candidate-step-name">
                     <span>{step.name}</span>
+                    {sandbox ? (
+                      <span className="candidate-sandbox-badge" title={sandbox.title} data-step-sandbox="true">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M8 1.75 13.5 4.75v6.5L8 14.25 2.5 11.25v-6.5z" />
+                          <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
+                        </svg>
+                        <span>{COPY.SANDBOX_BADGE}</span>
+                        {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
+                      </span>
+                    ) : null}
                     {step.status === 'REUSED' ? (
                       <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
                     ) : null}

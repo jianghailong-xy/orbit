@@ -547,6 +547,11 @@ struct ConsoleView: View {
                 DiskLowCardView(sessionID: session.id)
                     .padding(.bottom, .composerBandGap)
             }
+            // Its paused account holds it: what happened and the ways out (web `AccountPausedCard`), under the conversation.
+            if let session = appModel.session(id: console.sessionID), QueuedAccountPaused.holds(session) {
+                AccountPausedCardView(console: console)
+                    .padding(.bottom, .composerBandGap)
+            }
             // The reader's messages nothing has read yet: the conversation's next lines, so the
             // band's first card, right under the conversation and above the parking strip
             // (docs/mocks/pending-tray-above-parking, decided 2026-10-28). Not folded while

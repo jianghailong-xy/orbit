@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react';
+import { useMemo, useRef, useState, type JSX } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LANDING_POLICY_CHANGE_STALE } from '@orbit/shared';
 import { api } from '../api';
@@ -7,10 +7,12 @@ import {
   LANDING_POLICY_SETTINGS_COPY,
   landingPolicyChangePayloadOf,
 } from '../lib/landingPolicy';
+import { landingPolicyDiff } from '../lib/landingPolicyDiff';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { Alert } from './ui/Alert';
+import { Segmented } from './ui/Segmented';
 import { Textarea } from './ui/Textarea';
 import './SettingsChange.css';
 import './LandingPolicy.css';
@@ -102,16 +104,7 @@ export function LandingPolicyChangeCard({
       <div className="approval-body is-plan settings-change-body">
         {payload ? (
           <div className="landing-policy-change-block">
-            <div className="landing-policy-change-section">
-              <div className="landing-policy-change-label">{COPY.CURRENT_POLICY}</div>
-              <p className="landing-policy-change-text">
-                {payload.previousPolicyText.trim() || COPY.NO_PREVIOUS_POLICY}
-              </p>
-            </div>
-            <div className="landing-policy-change-section is-proposed">
-              <div className="landing-policy-change-label">{COPY.PROPOSED_POLICY}</div>
-              <p className="landing-policy-change-text">{payload.proposedPolicyText}</p>
-            </div>
+            <PolicyTextChange previous={payload.previousPolicyText} proposed={payload.proposedPolicyText} />
             {payload.proposedAuthority ? (
               <div className="settings-change-row">
                 <span className="settings-change-title">{COPY.PROPOSED_AUTHORITY}</span>
@@ -134,7 +127,7 @@ export function LandingPolicyChangeCard({
             ) : null}
           </div>
         ) : null}
-        {whyText ? <p className="settings-change-why">{`Coordinator says: “${whyText}”`}</p> : null}
+        {whyText ? <p className="settings-change-why">{`${COPY.REASON_LEAD}: “${whyText}”`}</p> : null}
         <p className="settings-change-foot">{COPY.FOOT}</p>
       </div>
       {failure ? <Alert type="error" title="That was not recorded" description={failure.message} /> : null}
@@ -175,6 +168,61 @@ export function LandingPolicyChangeCard({
           </CardActionButton>
         </CardActions>
       )}
+    </div>
+  );
+}
+
+type PolicyView = 'changes' | 'proposed' | 'previous';
+
+/**
+ * The proposed policy text against the one it replaces (docs/mocks/landing-policy-diff): a summary line
+ * and only the clauses that change, marked, with the exact proposed and previous texts one switch away.
+ */
+function PolicyTextChange({ previous, proposed }: { previous: string; proposed: string }): JSX.Element {
+  const diff = useMemo(() => landingPolicyDiff(previous, proposed), [previous, proposed]);
+  const [view, setView] = useState<PolicyView>('changes');
+  if (diff.state !== 'changed') {
+    return (
+      <div className="landing-policy-change-section is-proposed">
+        <div className="landing-policy-change-label">
+          {diff.state === 'first' ? COPY.PROPOSED_POLICY : COPY.TEXT_UNCHANGED}
+        </div>
+        {diff.state === 'first' ? <p className="landing-policy-change-note">{COPY.NO_PREVIOUS_POLICY}</p> : null}
+        <p className="landing-policy-change-text">{proposed}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="landing-policy-change-diff">
+      <div className="landing-policy-change-head">
+        <span className="landing-policy-change-summary">{diff.summary}</span>
+        <Segmented<PolicyView>
+          size="small"
+          aria-label={COPY.PROPOSED_POLICY}
+          value={view}
+          onValueChange={setView}
+          options={[
+            { value: 'changes', label: COPY.VIEW_CHANGES },
+            { value: 'proposed', label: COPY.VIEW_PROPOSED },
+            { value: 'previous', label: COPY.VIEW_PREVIOUS },
+          ]}
+        />
+      </div>
+      <div className={`landing-policy-change-section${view === 'previous' ? '' : ' is-proposed'}`} data-view={view}>
+        {view === 'changes' ? (
+          diff.clauses.map((clause, index) => (
+            <p key={index} className="landing-policy-change-text">
+              {clause.runs.map((run, k) =>
+                run.op === '+' ? <ins key={k}>{run.text}</ins>
+                  : run.op === '-' ? <del key={k}>{run.text}</del>
+                  : <span key={k}>{run.text}</span>,
+              )}
+            </p>
+          ))
+        ) : (
+          <p className="landing-policy-change-text">{view === 'proposed' ? proposed : previous}</p>
+        )}
+      </div>
     </div>
   );
 }

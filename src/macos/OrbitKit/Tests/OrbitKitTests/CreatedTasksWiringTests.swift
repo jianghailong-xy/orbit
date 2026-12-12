@@ -160,16 +160,17 @@ final class CreatedTasksWiringTests: XCTestCase {
     /// On a phone the card's task rows open over the console, on its own stack, so the back swipe
     /// returns to the conversation. A move to the Tasks or Projects section left the swipe that
     /// section's list (the owner's report,
-    /// 2026-09-25). The wide shells keep the section move; the view decides which, not the model.
+    /// 2026-09-25). On a wide shell a row opens its task beside the conversation, as the web's row
+    /// does, through the same door as every other task link in a conversation; the view says which.
     func testOnAPhoneTheCardsTaskRowsOpenOverTheConsole() throws {
         let card = code(try source("Views/CreatedTasksCard.swift"))
-        XCTAssertTrue(card.contains("openPage(.taskDetail(taskID: row.id)) { app.route(to: .task(row.id)) }"),
-                      "a row opens its task over the console on a phone, in the Tasks pane otherwise")
-        let open = try slice(card, from: "private func openPage(", to: "\n    }")
-        XCTAssertTrue(open.contains("if overConsole { app.push(page) } else { elsewhere() }"),
-                      "a push on the stack on screen — the console's — where the console says so")
+        XCTAssertTrue(card.contains("app.openFromConversation(.task(row.id), overConsole: overConsole, overPage: overPage)"),
+                      "a row opens its task over the console on a phone, beside the conversation on a wide shell")
+        XCTAssertFalse(card.contains("app.route(to: .task("), "never a move to the Tasks section")
         XCTAssertTrue(card.contains("@Environment(\\.opensPagesOverConsole) private var overConsole"),
                       "and the console's environment is what says so, not a width read of the card's own")
+        XCTAssertTrue(card.contains("@Environment(\\.opensTasksOverPage) private var overPage"),
+                      "and the shell's environment says when it is wide")
 
         // The Agents stack renders what a console opens over itself; otherwise the push is a blank page.
         let agents = code(try slice(try source("Views/CompactShell.swift"),

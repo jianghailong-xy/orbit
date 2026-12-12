@@ -195,6 +195,7 @@ struct ScheduledMacPage: View {
                 .fill(chatOpen ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgRaised))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(chatOpen ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border))
+            .contentShape(Rectangle())
             .fixedSize()
     }
 

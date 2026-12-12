@@ -3090,6 +3090,9 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		})
 	}
 	job.onInterrupted = beginHandBack
+	if job.Kind == "LANDING_STEP_SHELL" {
+		job.stepSandbox = transportLandingStepSandbox{t: t, job: job}
+	}
 	result := runIntegrationJobUntilWithProgress(stop, job, func(phase string, moved *IntegrationUpstreamMoved) {
 		// Best effort: the lease renewal matters, the phase is for a reader, and the work carries
 		// on either way. The one report that is more than a phase is `upstreamMoved` — the control

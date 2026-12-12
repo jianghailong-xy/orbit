@@ -36,6 +36,16 @@ export type SessionPhase = (typeof SESSION_PHASES)[number];
 export const SESSION_WAITING_ON = ['PERSON', 'HOLD', 'WAKE'] as const;
 export type SessionWaitingOn = (typeof SESSION_WAITING_ON)[number];
 
+/**
+ * Why a held session is held (`holdReason`), beside `waitingOn: 'HOLD'`, or null when it is not held or the hold has
+ * no reason a client words on its own:
+ *   - `ACCOUNT_PAUSED`: the account it runs on was paused by hand; switching the session to another account, or
+ *     resuming that one, lets it start.
+ * The list can grow; a client reads a value it does not know as null and says the generic On hold.
+ */
+export const SESSION_HOLD_REASONS = ['ACCOUNT_PAUSED'] as const;
+export type SessionHoldReason = (typeof SESSION_HOLD_REASONS)[number];
+
 /** How the session's last turn ended (`session.last_turn_outcome`), or null before any turn recorded one. */
 export const SESSION_TURN_OUTCOMES = ['ANSWERED', 'FAILED', 'INTERRUPTED', 'CANCELLED'] as const;
 export type SessionTurnOutcome = (typeof SESSION_TURN_OUTCOMES)[number];
@@ -48,6 +58,8 @@ export interface SessionPhaseFields {
   released: boolean;
   lastTurnOutcome: SessionTurnOutcome | null;
   waitingOn: SessionWaitingOn | null;
+  /** Why a held session is held (SESSION_HOLD_REASONS); null unless `waitingOn` is HOLD. */
+  holdReason: SessionHoldReason | null;
   /** Why an end was asked for (`session.end_reason`, a SessionEndReason value or a legacy one), or null when
    *  none was. Read from the row; a value a client does not know reads as an end it cannot name. */
   endReason: string | null;
@@ -59,7 +71,7 @@ export interface SessionPhaseFields {
 
 /** The field names, in the order the contract lists them. */
 export const SESSION_PHASE_FIELD_NAMES = [
-  'phase', 'released', 'lastTurnOutcome', 'waitingOn', 'endReason', 'workFinished',
+  'phase', 'released', 'lastTurnOutcome', 'waitingOn', 'holdReason', 'endReason', 'workFinished',
 ] as const;
 
 /** What the Background mark reads beside the six facts, as the list row has always carried it: `activity`

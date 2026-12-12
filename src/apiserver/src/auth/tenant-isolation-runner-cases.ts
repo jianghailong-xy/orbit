@@ -303,6 +303,12 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     as: RUNNER,
     request: (of) => ({ params: { jobId: of.runner.integrationJobId }, body: { claimGeneration: '1', leaseOwner: of.runner.leaseOwner } }),
   },
+  // A sandboxed SHELL step's sandbox (agent-first-landing.md §6.4.1), fenced on the claim as progress is: A's own
+  // claim's job is no sandboxed step, so A is answered NOT_A_SANDBOX_STEP and never a sandbox.
+  'POST /runner/integration-jobs/:jobId/sandbox': {
+    as: RUNNER,
+    request: (of) => ({ params: { jobId: of.runner.integrationJobId }, body: { claimGeneration: '1', leaseOwner: of.runner.leaseOwner } }),
+  },
   // With the claim's own lease owner and generation: a machine that learned them is still not A's.
   'POST /runner/integration-jobs/:jobId/result': {
     as: RUNNER,

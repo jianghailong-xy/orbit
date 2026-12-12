@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}
+body{background:#e9e9ee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif}
+.board{width:1620px;padding:36px;background:#f4f4f7}
+h1{font-size:26px;margin-bottom:6px}.lead{color:#555;font-size:15px;margin-bottom:24px;line-height:1.5}
+.phones{display:flex;gap:28px}
+.col{width:393px}.ft{font-weight:600;font-size:17px;margin:0 0 10px 4px}
+.phone{width:393px;background:#fff;border-radius:34px;padding:14px 0 10px;box-shadow:0 2px 14px rgba(0,0,0,.12);overflow:hidden}
+.bar{display:flex;align-items:center;gap:12px;padding:6px 18px 12px}.bar b{font-size:18px;font-weight:600;flex:1}
+.hb,.rb{border:1px solid #e3e3e8;border-radius:22px;padding:6px 12px;font-size:16px}
+.row{position:relative;display:flex;align-items:center;gap:13px;height:66px;margin:0 18px;border-bottom:1px solid #e6e6ea}
+.ic{position:relative;width:30px;height:26px;flex:none}
+.dot{position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;background:#0a7aff;box-shadow:0 0 0 2px #fff}
+.cl{position:absolute;right:-5px;bottom:-5px;width:14px;height:14px;border-radius:50%;background:#fff;color:#8e8e93;font-size:13px;line-height:14px;text-align:center;font-weight:700}
+.txt{flex:1;min-width:0}.nm{font-size:17px;font-weight:500;white-space:nowrap}
+.pl{display:flex;gap:4px;font-size:14px;margin-top:2px;white-space:nowrap;min-width:0}
+.sub{color:#8a8a8e}.tr{overflow:hidden;text-overflow:ellipsis;min-width:0}.nw{flex:none}.sep{color:#c4c4c7}
+.ny{color:#f08c00;font-weight:500;flex:none}.run{color:#0a7aff;font-weight:500;flex:none}
+.trail{display:flex;align-items:center;gap:10px;flex:none}
+.num{color:#8a8a8e;font-size:14px;font-variant-numeric:tabular-nums}.clip{width:3px;overflow:hidden}
+.cap{background:#ff9500;color:#fff;font-size:13px;font-weight:600;border-radius:10px;padding:1px 7px}
+.chev{color:#c4c4c7;font-size:22px;line-height:1}
+.mk{position:absolute;top:4px;width:22px;height:22px;border-radius:50%;background:#e5484d;color:#fff;font:700 12px/22px Inter;text-align:center;font-style:normal}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:28px}
+.card{background:#fff;border-radius:14px;padding:18px 20px;font-size:14px;line-height:1.6}
+.card h3{font-size:16px;margin-bottom:8px}.card ol,.card ul{padding-left:20px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}td,th{border-bottom:1px solid #eee;padding:5px 6px;text-align:left;vertical-align:top}
+code{font:12.5px 'JetBrains Mono',monospace;background:#f1f1f4;padding:0 4px;border-radius:4px}
+.q{background:#fff7e6;border:1px solid #ffd591}
+</style><div class="board">
+<h1>iOS 文件夹行：尾部的转圈和数字</h1>
+<div class="lead">依据：你 2026-11-30 对 web 的裁定 —— “文件夹显示它在做事，而不是里面有多少”。Web 和 Mac 已经这样做（运行 = 文件夹图标角上的点，不显示总数）；iOS 还是旧样式。图中会话标题是数据，界面文字是英文。Orbit Lark（Needs you 2）和 Orbit Runner（排队时钟）是示例状态，用来展示全部情况。</div>
+<div class="phones">%%PHONES%%</div>
+<div class="notes">
+<div class="card"><h3>① 现在的问题</h3><ol>
+<li><b>转圈 + 数字连在一起读成“3 个在运行”。</b>其实 3 是总数，转圈并没有说有几个在跑。</li>
+<li><b>数字列对不齐。</b>有转圈的行，数字被往左推（41 和 4 不在同一列），尾部宽度随状态变化。</li>
+<li><b>Bug：Orbit Project 的 “8” 被切掉了。</b>预览行优先级更高（<code>layoutPriority(2)</code>），数字没有 <code>fixedSize</code>，长标题把数字挤成一条细线。</li>
+<li><b>空文件夹说了三遍“空”</b>：灰色图标 + “No sessions” + “0”。</li></ol>
+<p style="margin-top:8px">总数没有回答任何问题：要不要点进去，看的是“有人等我吗”（橙色胶囊）和“有东西在跑吗”。</p></div>
+<div class="card"><h3>② 推荐 A · ③ 备选 B</h3>
+<p><b>A（推荐）</b>：去掉尾部的转圈和总数。运行状态变成图标右下角的蓝点（和 Mac、web 同一个角，和排队时钟二选一）。尾部只保留需要你处理的东西：橙色 Needs-you 胶囊，然后是 ›。总数只留在 VoiceOver 里（现在已经会读）。三端一致，尾部安静，没有对齐问题，bug 3 也随之消失。</p>
+<p style="margin-top:6px"><b>B</b>：同样去掉尾部，但在预览行开头用文字写 <span style="color:#0a7aff">Running ·</span>。手机上比一个小点更清楚，但会占预览宽度，而且和 web、Mac 不一样。</p>
+<p style="margin-top:6px">两种都不显示“有几个在跑”：跑一个和跑三个，你要做的事都一样。</p></div>
+<div class="card"><h3>状态规则（A）</h3><table>
+<tr><th>状态</th><th>图标</th><th>角标</th><th>尾部</th></tr>
+<tr><td>有会话等你</td><td>橙色</td><td>—</td><td>橙色胶囊 N ›</td></tr>
+<tr><td>有会话在跑</td><td>蓝色</td><td>蓝点</td><td>›</td></tr>
+<tr><td>被满载的机器挡着排队</td><td>蓝色</td><td>灰色时钟</td><td>›</td></tr>
+<tr><td>空闲</td><td>蓝色</td><td>—</td><td>›</td></tr>
+<tr><td>空</td><td>灰色</td><td>—</td><td>›（预览行：No sessions）</td></tr>
+<tr><td>Runner 离线</td><td colspan="3">不显示蓝点（沿用现有 <code>WorkspaceNavigationStatusLogic</code>）</td></tr></table></div>
+<div class="card"><h3>要改的文件</h3><ul>
+<li><code>src/macos/OrbitApp/Sources/OrbitApp/Views/SessionFolderPage.swift</code> iOS 分支：图标叠加层加蓝点，删除尾部 <code>SpinnerGlyph</code> 和 <code>sessionCount</code> 的 Text</li>
+<li>Android <code>directory/SessionListPage.kt</code> 的 <code>FolderRow</code>：还要确认它现在画的是什么，再决定是否一起改</li>
+<li>改动前后在 iPhone 上截图对比（你的规则）</li></ul></div>
+<div class="card q" style="grid-column:1/3"><h3>待你定</h3><ol>
+<li>A 还是 B？</li>
+<li>A 的点在 iPhone 上用 10pt（Mac/web 是 6px，但 iPhone 的图标是 30pt，6pt 太小）—— 可以吗？</li>
+<li>Android 这次一起改，还是之后单独出一张图？</li></ol></div>
+</div></div>

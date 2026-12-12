@@ -4,6 +4,7 @@ import {
   type RunStatus,
   SESSION_TURN_OUTCOMES,
   SessionLifecycleState,
+  type SessionHoldReason,
   type SessionPhase,
   type SessionPhaseFields,
   type SessionTurnOutcome,
@@ -22,7 +23,7 @@ import {
 } from '../common/session-working';
 import { readOwnerDecisionsBySession } from '../projects/owner-decision-signal';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
-import { isHoldNotice } from '../queue/hold-notice';
+import { isAccountPausedNotice, isHoldNotice } from '../queue/hold-notice';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { countLiveApprovalsBySession } from './abandoned-approvals';
 import { legacySessionStatusSql } from './session-legacy-words';
@@ -165,6 +166,18 @@ export function deriveSessionWaitingOn(
   return sessionWakes(row) ? 'WAKE' : null;
 }
 
+/**
+ * `holdReason`: why a HOLD is held, where a client words it on its own. A paused account's notice on the row is
+ * ACCOUNT_PAUSED whatever else holds it too, because only moving the session or resuming the account lets it start;
+ * any other hold, and any session not on HOLD, is null.
+ */
+export function deriveSessionHoldReason(
+  row: Pick<SessionPhaseRow, 'error'>,
+  waitingOn: SessionWaitingOn | null,
+): SessionHoldReason | null {
+  return waitingOn === 'HOLD' && isAccountPausedNotice(row.error) ? 'ACCOUNT_PAUSED' : null;
+}
+
 function turnOutcomeOf(value: string | null | undefined): SessionTurnOutcome | null {
   return (SESSION_TURN_OUTCOMES as readonly string[]).includes(value ?? '') ? (value as SessionTurnOutcome) : null;
 }
@@ -176,11 +189,13 @@ export function sessionPhaseFields(
   hold: SessionHoldFacts,
   pendingApprovals: number,
 ): SessionPhaseFields {
+  const waitingOn = deriveSessionWaitingOn(row, hold, pendingApprovals);
   return {
     phase: deriveSessionPhase(row),
     released: isReleased(row),
     lastTurnOutcome: turnOutcomeOf(row.lastTurnOutcome),
-    waitingOn: deriveSessionWaitingOn(row, hold, pendingApprovals),
+    waitingOn,
+    holdReason: deriveSessionHoldReason(row, waitingOn),
     endReason: row.endReason ?? null,
     workFinished: releaseFinishedTheWork({
       finishedAt: row.finishedAt,

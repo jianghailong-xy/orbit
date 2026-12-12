@@ -12,6 +12,7 @@ import {
 import { recordHttpRequest, resetHttpRequestMetrics } from '../common/http-request-metrics';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { enableRunnerHintsMetrics, resetRunnerHintsMetrics } from '../realtime/runner-hints-metrics';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { resetFleetGauges } from './fleet-metrics';
 import { MetricsController, renderMetrics } from './metrics.controller';
@@ -87,6 +88,8 @@ test('the counters are served as Prometheus text, and only to a caller with a to
 test('the body carries the request histogram and the runner, session and task gauges', async () => {
   resetHttpRequestMetrics();
   resetFleetGauges();
+  resetRunnerHintsMetrics();
+  enableRunnerHintsMetrics(true);
   recordHttpRequest({ route: '/api/sessions/:id', method: 'GET', status: 200, durationSeconds: 0.02 });
   // Answers the fleet read alone; the Watch and wiki reads fail, and say so in their own up gauges.
   const prisma = {
@@ -100,6 +103,7 @@ test('the body carries the request histogram and the runner, session and task ga
   } as unknown as PrismaService;
   const body = await renderMetrics(prisma);
   assert.match(body, /^orbit_http_request_duration_seconds_count\{route="\/api\/sessions\/:id",method="GET",status="2xx"\} 1$/m);
+  assert.match(body, /^orbit_nats_connected 1$/m);
   assert.match(body, /^orbit_fleet_gauges_up 1$/m);
   assert.match(body, /^orbit_runners\{state="online"\} 2$/m);
   assert.match(body, /^orbit_runner_oldest_heartbeat_age_seconds 12$/m);
@@ -108,4 +112,5 @@ test('the body carries the request histogram and the runner, session and task ga
   // One HELP and one TYPE per family, whatever else the body holds: what promtool checks first.
   const types = body.split('\n').filter((line) => line.startsWith('# TYPE ')).map((line) => line.split(' ')[2]);
   assert.equal(new Set(types).size, types.length, `a family is declared twice: ${types.join(', ')}`);
+  resetRunnerHintsMetrics();
 });

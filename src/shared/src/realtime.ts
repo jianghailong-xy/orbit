@@ -12,7 +12,7 @@ import type { SessionCapabilities, SessionSlotWait } from './dto';
 import type { ConfirmationUnderReview } from './owner-confirmation-review';
 import type { SessionOwnerItem, SessionOwnerRequest, SessionTaskMoveGroup, SessionWaitingKind } from './project-progress';
 import type { ExternalMessageFrom, OrbitMessageFrom, SessionMessageFrom } from './session-message';
-import type { SessionCreatedTasksActive, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
+import type { SessionCreatedTasksActive, SessionHoldReason, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
 import type { SessionActivity } from './task-run-reason';
 import type { SessionRequestPeer } from './session-request';
 import type { SessionSourceRefusalDetail, SourceRefusalCode, SourceState } from './source';
@@ -255,6 +255,7 @@ export interface ControlSessionSummary {
   released?: boolean;
   lastTurnOutcome?: SessionTurnOutcome | null;
   waitingOn?: SessionWaitingOn | null;
+  holdReason?: SessionHoldReason | null;
   endReason?: string | null;
   workFinished?: boolean;
   /** The Background mark's inputs (SessionBackgroundFields), as the list row carries them. Absent from an older
@@ -449,6 +450,7 @@ export interface ControlSessionEnded {
   released?: boolean;
   lastTurnOutcome?: SessionTurnOutcome | null;
   waitingOn?: SessionWaitingOn | null;
+  holdReason?: SessionHoldReason | null;
   workFinished?: boolean;
   /** The Background mark's inputs (SessionBackgroundFields), the row as it stands now. Absent from an older
    *  control plane. */

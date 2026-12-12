@@ -64,7 +64,7 @@ final class SessionStateContractTests: XCTestCase {
         let encoder = JSONEncoder()
         let old = try object(String(decoding: encoder.encode(decoder.decode(type, from: before)), as: UTF8.self))
         var new = try object(String(decoding: encoder.encode(decoder.decode(type, from: after)), as: UTF8.self))
-        for key in ["phase", "released", "lastTurnOutcome", "waitingOn", "workFinished"] {
+        for key in ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "workFinished"] {
             XCTAssertNil(old[key], label)
             XCTAssertEqual(new.removeValue(forKey: key) as? NSObject, fields[key] as? NSObject, "\(label) / \(key)")
         }
@@ -90,11 +90,13 @@ final class SessionStateContractTests: XCTestCase {
             XCTAssertNil(before.state.released, label)
             XCTAssertNil(before.state.lastTurnOutcome, label)
             XCTAssertNil(before.state.waitingOn, label)
+            XCTAssertNil(before.state.holdReason, label)
             XCTAssertNil(before.state.workFinished, label)
             XCTAssertEqual(after.state.phase?.rawValue, fields["phase"] as? String, label)
             XCTAssertEqual(after.state.released, fields["released"] as? Bool, label)
             XCTAssertEqual(after.state.lastTurnOutcome?.rawValue, fields["lastTurnOutcome"] as? String, label)
             XCTAssertEqual(after.state.waitingOn?.rawValue, fields["waitingOn"] as? String, label)
+            XCTAssertEqual(after.state.holdReason?.rawValue, fields["holdReason"] as? String, label)
             XCTAssertEqual(after.state.workFinished, fields["workFinished"] as? Bool, label)
             XCTAssertEqual(after.state.runState, before.state.runState, label)
             XCTAssertEqual(after.state.runStatus, before.state.runStatus, label)
@@ -112,7 +114,8 @@ final class SessionStateContractTests: XCTestCase {
         for (kind, entry) in kinds {
             let fields = try XCTUnwrap((entry as? [String: Any])?["fields"] as? [String], "\(kind) lists no fields")
             XCTAssertEqual(
-                fields, ["phase", "released", "lastTurnOutcome", "waitingOn", "endReason", "workFinished"], kind)
+                fields, ["phase", "released", "lastTurnOutcome", "waitingOn", "holdReason", "endReason", "workFinished"],
+                kind)
         }
     }
 
@@ -134,6 +137,7 @@ final class SessionStateContractTests: XCTestCase {
     func testUnknownAndMalformedNewFieldsDecodeAsAbsent() throws {
         let malformed: [String: Any] = [
             "phase": "FUTURE", "released": "false", "lastTurnOutcome": "FUTURE", "waitingOn": "FUTURE",
+            "holdReason": "FUTURE",
             "workFinished": "true",
         ]
         for (kind, json) in Self.payloads {

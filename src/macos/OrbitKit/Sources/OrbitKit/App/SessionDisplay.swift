@@ -7,6 +7,8 @@ public struct SessionDisplayFacts: Equatable, Sendable {
     public var released: Bool?
     public var lastTurnOutcome: SessionTurnOutcome?
     public var waitingOn: SessionWaitingOn?
+    /// Why a HOLD is held: a paused account says Account paused where any other hold says On hold.
+    public var holdReason: SessionHoldReason?
     public var endReason: String?
     public var workFinished: Bool?
     public var activity: String?
@@ -18,11 +20,12 @@ public struct SessionDisplayFacts: Equatable, Sendable {
     public init(phase: SessionPhase?, released: Bool?, lastTurnOutcome: SessionTurnOutcome? = nil,
                 waitingOn: SessionWaitingOn? = nil, endReason: String? = nil, workFinished: Bool? = nil,
                 activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil,
-                runnerUnreachable: Bool? = nil) {
+                runnerUnreachable: Bool? = nil, holdReason: SessionHoldReason? = nil) {
         self.phase = phase
         self.released = released
         self.lastTurnOutcome = lastTurnOutcome
         self.waitingOn = waitingOn
+        self.holdReason = holdReason
         self.endReason = endReason
         self.workFinished = workFinished
         self.activity = activity
@@ -58,7 +61,7 @@ public enum SessionDisplayState: String, Equatable, Sendable, CaseIterable {
 /// One fact that is not activity, drawn as its own mark after the state word, never in place of the
 /// state icon. Declared in drawing order.
 public enum SessionMark: String, Equatable, Sendable, CaseIterable {
-    case needsYou, failed, retrying, onHold, runnerUnreachable
+    case needsYou, failed, retrying, onHold, accountPaused, runnerUnreachable
 
     public var word: String {
         switch self {
@@ -66,6 +69,7 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
         case .failed:      return "Failed"
         case .retrying:    return "Retrying"
         case .onHold:      return "On hold"
+        case .accountPaused: return "Account paused"
         case .runnerUnreachable: return "Runner unreachable"
         }
     }
@@ -76,14 +80,16 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
         case .failed:      return "xmark"
         case .retrying:    return "arrow.clockwise"
         case .onHold:      return "pause"
+        case .accountPaused: return "person.crop.circle.badge.clock"
         case .runnerUnreachable: return "wifi.slash"
         }
     }
 
-    /// Amber: the person has to act. Red: a failure nobody is retrying. Everything else is grey.
+    /// Amber: the person has to act (a paused account only they can switch or resume, too). Red: a failure
+    /// nobody is retrying. Everything else is grey.
     public var tone: SessionStatusGlyph.Tone {
         switch self {
-        case .needsYou: return .warning
+        case .needsYou, .accountPaused: return .warning
         case .failed:   return .error
         default:        return .neutral
         }
@@ -174,7 +180,7 @@ public enum SessionDisplay {
         var out: [SessionMark] = []
         if f.waitingOn == .person || (f.pendingApprovals ?? 0) > 0 { out.append(.needsYou) }
         if releasedByFailure(f) { out.append(f.waitingOn == .wake ? .retrying : .failed) }
-        if f.waitingOn == .hold { out.append(.onHold) }
+        if f.waitingOn == .hold { out.append(f.holdReason == .accountPaused ? .accountPaused : .onHold) }
         if f.runnerUnreachable == true { out.append(.runnerUnreachable) }
         return out
     }
@@ -221,7 +227,8 @@ extension Session {
         SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
                             activity: activity, pendingApprovals: pendingApprovals,
-                            runningBgCount: runningBgCount, runnerUnreachable: runnerUnreachable)
+                            runningBgCount: runningBgCount, runnerUnreachable: runnerUnreachable,
+                            holdReason: holdReason)
     }
 }
 
@@ -229,7 +236,7 @@ extension SessionRef {
     public var displayFacts: SessionDisplayFacts {
         SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
-                            activity: activity, runningBgCount: runningBgCount)
+                            activity: activity, runningBgCount: runningBgCount, holdReason: holdReason)
     }
 }
 
@@ -238,7 +245,7 @@ extension LinkPreviewSession {
         SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
                             activity: activity, pendingApprovals: pendingApprovals,
-                            runningBgCount: runningBgCount)
+                            runningBgCount: runningBgCount, holdReason: holdReason)
     }
 }
 
@@ -246,6 +253,6 @@ extension SessionSearchHit {
     public var displayFacts: SessionDisplayFacts {
         SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
-                            activity: activity, runningBgCount: runningBgCount)
+                            activity: activity, runningBgCount: runningBgCount, holdReason: holdReason)
     }
 }

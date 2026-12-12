@@ -120,7 +120,8 @@ struct OwnerRequestCard: View {
                     Text(BrowserSignInCopy.eyebrow).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 titleRow
-                if !request.why.isEmpty {
+                // A landing policy change shows the change first and the coordinator's reason after it.
+                if !request.why.isEmpty && request.kind != .landingPolicyChange {
                     Text(Self.markdown(request.kind == .browserSignIn ? "“\(request.why)”" : request.why))
                         .font(.orbitProse)
                         .foregroundStyle(.secondary)
@@ -248,7 +249,7 @@ struct OwnerRequestCard: View {
             if let facts = GitIdentityRequest(request) { gitIdentity(facts) }
         case .landingPolicyChange:
             if let change = LandingPolicyChangePayload.parse(request.payload) {
-                OwnerRequestLandingPolicyDiffView(payload: change)
+                OwnerRequestLandingPolicyDiffView(payload: change, fallbackReason: request.why)
             }
         case .browserSignIn:
             VStack(alignment: .leading, spacing: 6) {
@@ -912,37 +913,57 @@ struct OwnerRequestKindTag: View {
     }
 }
 
-/// Diff preview inside a `LANDING_POLICY_CHANGE` owner request card (§9.3, §10.3).
+/// Diff preview inside a `LANDING_POLICY_CHANGE` owner request card (§9.3, §10.3;
+/// docs/mocks/landing-policy-diff): a summary line and only the clauses that change, marked, with the
+/// exact proposed and previous texts one switch away; then the proposed settings and the reason.
 private struct OwnerRequestLandingPolicyDiffView: View {
     let payload: LandingPolicyChangePayload
+    let fallbackReason: String
+    @State private var view: PolicyView = .changes
+
+    private enum PolicyView: Hashable { case changes, proposed, previous }
 
     var body: some View {
+        let diff = LandingPolicyDiff.of(previous: payload.previousPolicyText, proposed: payload.proposedPolicyText)
         VStack(alignment: .leading, spacing: 10) {
-            if !payload.previousPolicyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            switch diff {
+            case .first, .unchanged:
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(LandingPolicyChangeCopy.currentPolicy)
+                    Text(diff == .first ? LandingPolicyChangeCopy.proposedPolicy : LandingPolicyChangeCopy.textUnchanged)
                         .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(payload.previousPolicyText)
-                        .font(.orbitSubtext)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    if diff == .first {
+                        Text(LandingPolicyChangeCopy.noPreviousPolicy).font(.orbitMeta).foregroundStyle(.secondary)
+                    }
+                    policyBox(Text(payload.proposedPolicyText), proposed: true)
                 }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(LandingPolicyChangeCopy.proposedPolicy)
-                    .font(.orbitMeta.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text(payload.proposedPolicyText)
-                    .font(.orbitSubtext)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1))
+            case .changed(let summary, let clauses):
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(summary).font(.orbitSubtext.weight(.semibold))
+                        Spacer(minLength: 0)
+                        Picker(LandingPolicyChangeCopy.proposedPolicy, selection: $view) {
+                            Text(LandingPolicyChangeCopy.viewChanges).tag(PolicyView.changes)
+                            Text(LandingPolicyChangeCopy.viewProposed).tag(PolicyView.proposed)
+                            Text(LandingPolicyChangeCopy.viewPrevious).tag(PolicyView.previous)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        .accessibilityIdentifier("landing-policy-change-view")
+                    }
+                    switch view {
+                    case .changes:
+                        policyBox(VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(clauses.enumerated()), id: \.offset) { _, clause in
+                                Text(Self.marked(clause))
+                            }
+                        }, proposed: true)
+                    case .proposed:
+                        policyBox(Text(payload.proposedPolicyText), proposed: true)
+                    case .previous:
+                        policyBox(Text(payload.previousPolicyText).foregroundStyle(.secondary), proposed: false)
+                    }
+                }
             }
             if let authority = payload.proposedAuthority {
                 HStack(spacing: 6) {
@@ -955,9 +976,54 @@ private struct OwnerRequestLandingPolicyDiffView: View {
                         .background(Color.accentColor.opacity(0.12), in: Capsule())
                 }
             }
+            let reason = payload.reason.isEmpty ? fallbackReason : payload.reason
+            if !reason.isEmpty {
+                Text("\(LandingPolicyChangeCopy.reasonLead): “\(reason)”")
+                    .font(.orbitProse)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("landing-policy-change-diff")
+    }
+
+    private func policyBox(_ content: some View, proposed: Bool) -> some View {
+        content
+            .font(.orbitSubtext)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(proposed ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                if proposed {
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
+                }
+            }
+    }
+
+    /// A changed clause with insertions in green and removals struck through in red.
+    private static func marked(_ clause: LandingPolicyDiff.Clause) -> AttributedString {
+        var out = AttributedString()
+        for run in clause.runs {
+            var piece = AttributedString(run.text)
+            switch run.op {
+            case .kept:
+                break
+            case .inserted:
+                piece.backgroundColor = Color.green.opacity(0.2)
+                piece.underlineStyle = Text.LineStyle(pattern: .solid, color: .green)
+            case .removed:
+                piece.foregroundColor = .secondary
+                piece.backgroundColor = Color.red.opacity(0.12)
+                piece.strikethroughStyle = Text.LineStyle(pattern: .solid, color: .red)
+            }
+            out += piece
+        }
+        return out
     }
 }
 

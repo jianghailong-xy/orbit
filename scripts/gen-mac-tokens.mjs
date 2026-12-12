@@ -73,7 +73,7 @@ const toneExec = (theme) => parseColor(
 const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgRaised', '--bg-raised', 'a raised surface: a card, a popover, the wiki chat\'s panel'],
-  ['bgSubtle', '--bg-subtle', 'a card standing in the composer band (web `.bg-tray`, `.wt-bar`); a table\'s day heading, a quiet tag'],
+  ['bgSubtle', '--bg-subtle', 'a card standing in the composer band (web `.bg-tray`, `.wt-bar`); a table\'s day heading, a quiet tag; a pane\'s quiet head and a card that sits in it (Scheduled\'s right column)'],
   ['bgHover', '--bg-hover', 'a row under the pointer'],
   ['bgHoverStrong', '--bg-hover-strong', 'the collapsed rail\'s workspace monogram circle'],
   ['fillMuted', '--fill-muted', 'a quiet pill\'s fill'],

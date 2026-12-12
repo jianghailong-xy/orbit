@@ -234,7 +234,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	// Every kind needs kind, id, name and why; SHELL also needs command, AGENT_CHECK mode and instructions.
 	inspectionStepSchema := map[string]interface{}{
 		"type": "object",
-		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, fromHardGuardrail?}. " +
+		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, sandbox?, fromHardGuardrail?}. " +
 			"AGENT_CHECK: {kind, id, name, why, mode, instructions, expectedEvidence?, focusPaths?}.",
 		"properties": map[string]interface{}{
 			"kind": map[string]interface{}{
@@ -253,6 +253,20 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"expectedExitCode": map[string]interface{}{
 				"type": "integer", "minimum": 0, "maximum": 255,
 				"description": "SHELL only: the exit code that passes (default 0).",
+			},
+			"sandbox": map[string]interface{}{
+				"type": "object",
+				"description": "SHELL only: run the command in a fresh Linux Orbit Sandbox instead of on the runner host, " +
+					"holding only the candidate commit's bare tree at /work (nothing installed; the command installs what it needs). " +
+					"{} for the default image and size. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
+				"properties": map[string]interface{}{
+					"image": str("Optional Linux image reference; omitted, the server's default sandbox image."),
+					"cpu": map[string]interface{}{
+						"type": "number", "minimum": 0.5, "maximum": 4, "multipleOf": 0.5,
+						"description": "Optional CPU cores; memory and disk follow.",
+					},
+				},
+				"additionalProperties": false,
 			},
 			"fromHardGuardrail": map[string]interface{}{
 				"type":        "boolean",
