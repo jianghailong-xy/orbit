@@ -150,7 +150,7 @@ struct OrbitApp: App {
                 reviewWindow(WorktreeChangesWindow(sessionID: sessionID))
             }
         }
-        .defaultSize(width: 1200, height: 820)
+        .defaultSize(width: 1440, height: 880)
         .commands { WorktreeReviewMenuCommands() }
 
         WindowGroup(MainCheckoutCopy.label, id: ReviewWindows.mainCheckoutWindowID, for: String.self) { $workspaceID in
