@@ -466,6 +466,7 @@ test('a DONE task’s landing through the heartbeat and result routes: every que
       assert.equal((await read(stack, w, first)).landTask?.blockingReason?.summary,
         'Waiting for a runner: the work’s workspace has no runner to land it');
       await stack.db.workspace.update({ where: { id: w.workspaceId }, data: { runnerId: w.runnerId } });
+      await reconcileMachineFromWorkspace(stack.db, w.workspaceId);
 
       // A second task whose work session is still open: its DONE queues nothing yet — the finish decides
       // whether there is anything to land (§12.15 P-M1) — and its row keeps the existing reading of done
