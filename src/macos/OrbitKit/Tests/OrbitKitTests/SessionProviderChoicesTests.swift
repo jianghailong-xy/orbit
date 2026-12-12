@@ -77,9 +77,9 @@ final class SessionProviderChoicesTests: XCTestCase {
 
     func testListsTheEnginesByTheirCLINamesInTheSharedOrder() {
         let engines = SessionProviderChoices.engines(sources: sources([deepseek, moonshot, gemini], dshState: .ready))
-        XCTAssertEqual(engines.map(\.slug), ["claude", "codex", "kimi", "antigravity", "opencode", "dsh"])
+        XCTAssertEqual(engines.map(\.slug), ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "pi"])
         XCTAssertEqual(engines.map(\.label),
-                       ["Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness"])
+                       ["Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness", "PI"])
         // The hero and the composer's menu title say the same names (`engineTitle`).
         XCTAssertEqual(engines.map { SessionProviderChoices.engineTitle($0.slug) }, engines.map(\.label))
     }
@@ -94,7 +94,7 @@ final class SessionProviderChoicesTests: XCTestCase {
     }
 
     func testLeavesOutAntigravityWithNeitherAKeyAGoogleAccountNorAGeminiKey() {
-        XCTAssertEqual(SessionProviderChoices.engines(sources: sources()).map(\.slug), ["claude", "codex", "kimi", "opencode"])
+        XCTAssertEqual(SessionProviderChoices.engines(sources: sources()).map(\.slug), ["claude", "codex", "kimi", "opencode", "pi"])
         XCTAssertTrue(SessionProviderChoices.engines(sources: sources(antigravityKeyAvailable: true)).map(\.slug)
             .contains("antigravity"))
     }
@@ -105,13 +105,13 @@ final class SessionProviderChoicesTests: XCTestCase {
             SessionProviderChoices.engines(sources: sources(configured, antigravityKeyAvailable: true, dshState: .ready),
                                            preferred: preferred).map { $0.provider?.slug }
         }
-        XCTAssertEqual(landing([]), ["claude", "codex", "kimi", "antigravity", "opencode", "deepseek"])
+        XCTAssertEqual(landing([]), ["claude", "codex", "kimi", "antigravity", "opencode", "deepseek", "pi"])
         // The draft's pick first, then what the workspace last ran: each only on its own engine.
         XCTAssertEqual(landing([EnginePick(engine: "claude", provider: "deepseek"),
                                 EnginePick(engine: "kimi", provider: "moonshot")]),
-                       ["deepseek", "codex", "moonshot", "antigravity", "opencode", "deepseek"])
+                       ["deepseek", "codex", "moonshot", "antigravity", "opencode", "deepseek", "pi"])
         XCTAssertEqual(landing([EnginePick(engine: "opencode", provider: "deepseek")]),
-                       ["claude", "codex", "kimi", "antigravity", "deepseek", "deepseek"])
+                       ["claude", "codex", "kimi", "antigravity", "deepseek", "deepseek", "pi"])
     }
 
     func testSkipsAPreferredProviderThatCannotRunAndASignedOutSignInForOneThatCan() {

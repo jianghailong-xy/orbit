@@ -336,17 +336,17 @@ public enum MachinesAndModels {
         if engine == "dsh" { return DshRuntime.state(of: runner).installable || runner.install?.engine == "dsh" }
         let health = runner.engines?.first { $0.engine == engine }
         if rowKind(health, install: runner.install, slug: engine) == .installing { return true }
-        if engine == "opencode" { return installsOpenCode(runner) }
+        if engine == "opencode" || engine == "pi" { return installsOpenCode(runner, slug: engine) }
         return LoginEngine(rawValue: engine).map { installable(runner, $0) } ?? false
     }
 
-    /// Whether OpenCode's page offers to install it (web's OpenCode row): it signs in per provider, on the
+    /// Whether OpenCode's or PI's page offers to install it (web's OpenCode / PI row): it signs in per provider, on the
     /// machine, so its install is the one press its page has — on a machine that reports it missing, or
-    /// whose last install of it failed. A runner that never mentions OpenCode gets none, as the web draws
+    /// whose last install of it failed. A runner that never mentions it gets none, as the web draws
     /// it no row.
-    public static func installsOpenCode(_ runner: Runner) -> Bool {
-        guard let health = runner.engines?.first(where: { $0.engine == "opencode" }) else { return false }
-        switch rowKind(health, install: runner.install, slug: "opencode") {
+    public static func installsOpenCode(_ runner: Runner, slug: String = "opencode") -> Bool {
+        guard let health = runner.engines?.first(where: { $0.engine == slug }) else { return false }
+        switch rowKind(health, install: runner.install, slug: slug) {
         case .missing, .installFailed: return true
         default: return false
         }

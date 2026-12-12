@@ -15,3 +15,7 @@ func cursorShellStartIdentity(int) string { return "" }
 func cursorShellSocketPath(path string) (string, func(), error) {
 	return path, func() {}, nil
 }
+
+func autoDirectPeer(net.Conn, *autoGrantBroker) (string, string, string, bool) {
+	return "", "", "", false
+}

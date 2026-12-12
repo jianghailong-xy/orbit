@@ -11807,7 +11807,9 @@ export function WorkspaceView({
         : (shownAccountLabel ?? shownProviderRow.label)
       : shownProviderRow?.kind === 'opencode'
         ? 'Own sign-in'
-        : (shownProviderRow?.label ?? shownProvider);
+        : shownProviderRow?.kind === 'pi'
+          ? 'Own config'
+          : (shownProviderRow?.label ?? shownProvider);
   // One credential's row — and, under an engine's own sign-in, its accounts. On the sign-in the
   // session is on, those are the ones it moves between (switchAccount); on a session spending a key
   // or a pool of the same engine, the ones a switch onto the sign-in lands on (pickProvider with the
@@ -11934,11 +11936,11 @@ export function WorkspaceView({
   // The machine the session's engine runs on, as its sign-in group names it.
   const runnerLabel = runnerShownName;
   const listedChoices = shownProviderListed ? providerSwitchChoices : providerSwitchChoices.slice(1);
-  const ownCredential = listedChoices.filter((c) => c.kind === 'login' || c.kind === 'opencode');
-  // A Claude subscription token is the one key on Anthropic's protocol OpenCode does not run, so its
-  // absence under OpenCode is said rather than left to be wondered about (board 4 ⑤).
+  const ownCredential = listedChoices.filter((c) => c.kind === 'login' || c.kind === 'opencode' || c.kind === 'pi');
+  // A Claude subscription token is the one key on Anthropic's protocol OpenCode and PI do not run, so its
+  // absence under OpenCode or PI is said rather than left to be wondered about (board 4 ⑤).
   const subscriptionOnly =
-    shownEngine === AgentProvider.OPENCODE
+    shownEngine === AgentProvider.OPENCODE || shownEngine === AgentProvider.PI
       ? configuredProviders.filter(
           (p) => p.runtime === AgentProvider.CLAUDE && p.engines?.length === 1 && p.engines[0] === AgentProvider.CLAUDE,
         )

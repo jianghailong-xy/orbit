@@ -99,7 +99,7 @@ test('T3 the retired Harness preset creates a DeepSeek key, which DeepSeek Harne
   assert.equal(created.slug, 'deepseek');
   assert.equal(created.label, 'DeepSeek');
   assert.ok((created.models as unknown[]).length > 0);
-  assert.deepEqual(created.engines, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH]);
+  assert.deepEqual(created.engines, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH, AgentProvider.PI]);
   const exec = resolveProviderExec({
     engine: AgentProvider.DSH, declaredProvider: created.slug, customRow: saved, runtimeDefaultModels: { dsh: OPAQUE_MODEL },
     workspaceEnv: { ORBIT_DSH_API_KEY: 'wrong-key', ORBIT_DSH_BASE_URL: 'https://wrong.test', EXTRA: 'kept' },
@@ -154,7 +154,7 @@ test('P1a dsh keyword collisions preserve configured providers and pools', async
   const deps = (db: object) => ({ db: { user: admin, ...db } as never, poolRefusal: async () => null });
   const named = await classifyProvider(deps({ modelProvider: { findFirst: async () => colliding } }), OWNER, 'dsh', 'session');
   assert.equal(named.kind, 'key');
-  assert.deepEqual(resolvedCredentialEngines(named), [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH]);
+  assert.deepEqual(resolvedCredentialEngines(named), [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.DSH, AgentProvider.PI]);
   const pooled = await classifyProvider(deps({
     modelProvider: { findFirst: async () => null },
     providerPool: { findFirst: async () => ({ shared: false, engine: 'codex' }) },

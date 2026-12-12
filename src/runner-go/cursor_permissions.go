@@ -49,8 +49,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 )
@@ -623,77 +621,8 @@ func cursorPreApproved(agent AgentExecConfig, ask cursorPermissionAsk) bool {
 	return false
 }
 
-// cursorSandboxHighImpact is matched only with the sandbox in force. Besides git's network verbs and secret
-// directories it names the common package installs (a bare `yarn` installs too) and the programs that act
-// outside the sandbox on its behalf: osascript drives other apps, kubectl talks to a cluster.
-var cursorSandboxHighImpact = regexp.MustCompile(`(?i)(?:\.ssh|\.aws|\bgit(?:\s+[^;|&\n]+)*\s+(?:push|fetch|pull|clone)\b|` +
-	`\b(?:npm|pnpm|bun)(?:\s+[^;|&\n]+)*\s+(?:i|install|ci|add)\b|\byarn(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\byarn\s*(?:$|[;|&)\n])|` +
-	`\b(?:pip[0-9.]*|pipx|uv)(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\bbrew(?:\s+[^;|&\n]+)*\s+(?:install|reinstall|upgrade)\b|` +
-	`\bgem(?:\s+[^;|&\n]+)*\s+install\b|\bcargo(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\bgo(?:\s+[^;|&\n]+)*\s+(?:install|get)\b|` +
-	`\b(?:osascript|kubectl)\b)`)
-
-// cursorGitWorktreeList is the read-only listing of a repository's worktrees. Codex's Auto list
-// refuses every `git worktree` subcommand; with the sandbox in force the listing is routine.
-var cursorGitWorktreeList = regexp.MustCompile(`\bgit\s+worktree\s+list\b`)
-
-// cursorAutoAllows keeps the original unsandboxed policy unless the launcher's sandbox is in force.
-// With the sandbox in force the OS refuses a write outside the writable roots, so a command may name a
-// path outside the workspace to read it; any command, inline script or not, still goes to a person when
-// a high-impact marker appears anywhere in it — in a script body, or inside a $(…) substitution, whose
-// inner command meets the same markers as the rest of the line.
 func cursorAutoAllows(command, workspace string, sandboxInForce bool) bool {
-	command = strings.TrimSpace(command)
-	if command == "" || !filepath.IsAbs(workspace) {
-		return false
-	}
-	if sandboxInForce {
-		if cursorSandboxHighImpact.MatchString(command) {
-			return false
-		}
-		// Normalize script string arguments as well as shell words, so e.g. ['git', 'push']
-		// and os.system("git push") meet the same markers as a shell invocation.
-		text := strings.Join(strings.Fields(strings.NewReplacer("'", " ", "\"", " ", "(", ";", ")", " ",
-			"[", ";", "]", " ", ",", " ").Replace(command)), " ")
-		tempRoots := dshWritableRoots(workspace)[1:]
-		if codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(command, "git-worktree-list"), tempRoots, true) ||
-			codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(text, "git-worktree-list"), tempRoots, true) ||
-			cursorSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) {
-			return false
-		}
-		for _, pattern := range dshToolGatePatterns {
-			if pattern.MatchString(command) || pattern.MatchString(text) {
-				return false
-			}
-		}
-		// Retain fail-closed handling of an unterminated here-document without changing DSH.
-		lines := strings.Split(command, "\n")
-		for i := 0; i < len(lines); i++ {
-			line := lines[i]
-			for _, match := range dshHeredoc.FindAllStringSubmatchIndex(line, -1) {
-				delimiter := line[match[2]:match[3]]
-				trimTabs := strings.HasPrefix(line[match[0]:], "<<-")
-				end := i + 1
-				for ; end < len(lines); end++ {
-					body := lines[end]
-					if trimTabs {
-						body = strings.TrimLeft(body, "\t")
-					}
-					if body == delimiter {
-						break
-					}
-				}
-				if end == len(lines) {
-					return false
-				}
-				i = end
-			}
-		}
-		return true
-	}
-	allowed, decided := codexAutoApproval(codexApprovalRequest{}, map[string]interface{}{"command": command, "cwd": workspace},
-		codexAutoApprovalContext{workspaceRoots: []string{workspace}})
-	return allowed && decided && dshToolGateMatch(command) == "" && !dshContainerCommand.MatchString(command) &&
-		dshCommandStaysInWorkspace(command, workspace, workspace)
+	return autoRoutineCommand(command, workspace, sandboxInForce)
 }
 
 func cursorModeName(mode string) string {

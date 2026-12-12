@@ -235,3 +235,20 @@ func cursorDarwinAuthenticate(pid int, uid uint32, cliPID int, helper, cliDir, c
 	}
 	return p.cwd, conversation, conversation != ""
 }
+
+// autoDirectPeer authenticates a direct Auto bash helper (internal-auto-bash)
+// on macOS via LOCAL_PEERPID / LOCAL_PEERCRED and proc_info / kern.procargs2.
+func autoDirectPeer(conn net.Conn, b *autoGrantBroker) (string, string, string, bool) {
+	pid, uid, ok := cursorDarwinPeer(conn)
+	if !ok || uid != uint32(os.Getuid()) || b.cliPID <= 0 || b.cliStart == "" {
+		return "", "", "", false
+	}
+	p, ok := cursorDarwinReadProcess(pid, true)
+	want, err := os.Stat(b.helper)
+	if !ok || err != nil || p.uid != uid || p.parent != b.cliPID ||
+		!cursorDarwinSameFile(p.path, want) || !autoDirectArgs(p.argv, b.configPath) ||
+		cursorShellStartIdentity(b.cliPID) != b.cliStart {
+		return "", "", "", false
+	}
+	return p.cwd, p.argv[3], p.argv[4], true
+}

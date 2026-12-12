@@ -73,6 +73,7 @@ public enum EngineAuth {
         if provider == "antigravity" { return googleLogin == .available ? .signIn(.antigravity) : .connectGemini }
         if let engine = LoginEngine(rawValue: provider) { return .signIn(engine) }
         if provider == "opencode" { return .runCommand("opencode auth login") }
+        if provider == "pi" { return .runCommand("pi /login") }
         return .apiKey(slug: provider)
     }
 

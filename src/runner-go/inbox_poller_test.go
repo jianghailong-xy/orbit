@@ -1108,7 +1108,8 @@ func TestInboxBackoffIsExponentialWithFullJitterAndHonoursRetryAfter(t *testing.
 // one each, and only the poller calls Transport.inbox.
 func TestEveryInboxIsFetchedThroughTheInboxPoller(t *testing.T) {
 	loops := map[string]int{"session.go": 0, "codex.go": 0, "codex_appserver.go": 0, "kimi_acp.go": 0, "kimi_server.go": 0,
-		"opencode.go": 0, "antigravity.go": 0, "antigravity_acp.go": 0, "cursor_acp.go": 0, "dsh_acp.go": 0, "grok_acp.go": 0}
+		"opencode.go": 0, "antigravity.go": 0, "antigravity_acp.go": 0, "cursor_acp.go": 0, "dsh_acp.go": 0, "grok_acp.go": 0,
+		"pi_session.go": 0}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

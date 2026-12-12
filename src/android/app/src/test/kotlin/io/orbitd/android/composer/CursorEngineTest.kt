@@ -61,14 +61,14 @@ class CursorEngineTest {
     @Test fun cursorCliIsDrawnOnceARunnerKnowsIt() {
         for (none in listOf(null, emptyList(), listOf(older(claude)))) {
             assertFalse("$none", ProviderEngines.androidShowsEngine("cursor", none))
-            assertEquals(listOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh"),
+            assertEquals(listOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "pi"),
                 ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, none) })
         }
         // Declared, reported, or both — one runner of the account is enough.
         assertTrue(ProviderEngines.androidShowsEngine("cursor", listOf(runner(claude))))
         assertTrue(ProviderEngines.androidShowsEngine("cursor", listOf(older(claude, cursor))))
         assertTrue(ProviderEngines.androidShowsEngine("cursor", listOf(older(claude), runner(claude))))
-        assertEquals(listOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor"),
+        assertEquals(listOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "pi"),
             ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, listOf(runner(claude, cursor))) })
     }
 

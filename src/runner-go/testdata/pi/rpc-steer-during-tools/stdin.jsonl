@@ -1,0 +1,3 @@
+{"id":"r_p2","type":"prompt","message":"run two tools"}
+{"id":"r_bare_during_stream","type":"prompt","message":"bare while streaming"}
+{"id":"r_steer_1","type":"steer","message":"STEER_NOW_99: change plan"}

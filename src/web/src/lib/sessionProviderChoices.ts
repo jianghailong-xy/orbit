@@ -55,7 +55,7 @@ export const ENGINE_SLUGS = [
 
 /** Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
  *  configuration there (`opencode`), an account pool, or one of the user's keys. */
-export type ProviderChoiceKind = 'login' | 'opencode' | 'pool' | 'key';
+export type ProviderChoiceKind = 'login' | 'opencode' | 'pi' | 'pool' | 'key';
 
 /** An account pool as the picker needs it: its slug, its name, and which providers it holds — and,
  *  when none of them can run, why (ProviderPool.unavailable) and the pool's id, whose page fixes it.
@@ -325,6 +325,10 @@ export const CODEX_POOL_ON_CLAUDE_NOTICE =
 const openCodeMissing = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
   !!engineHealth && engineHealth.find((e) => e.engine === AgentProvider.OPENCODE)?.installed !== true;
 
+/** PI has no Orbit-driven login, only whether the CLI is installed on the runner. */
+const piMissing = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
+  !!engineHealth && engineHealth.find((e) => e.engine === AgentProvider.PI)?.installed !== true;
+
 /** What an account's sign-in is called in the menu: the one account the runner reports by its own
  *  name, else Default — the account dispatch resolves a session on the sign-in to. */
 const signInLabel = (health?: RunnerEngineHealth): string =>
@@ -400,7 +404,11 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
             ? openCodeMissing(engineHealth)
               ? 'Not installed'
               : undefined
-            : byokBlocker(health);
+            : engine === AgentProvider.PI
+              ? piMissing(engineHealth)
+                ? 'Not installed'
+                : undefined
+              : byokBlocker(health);
 
   const own: ProviderChoice[] = [];
   if (isLoginProvider(engine) && (engine !== AgentProvider.ANTIGRAVITY || antigravityKeyAvailable || antigravity?.authSource === 'google')) {
@@ -426,6 +434,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
     });
   }
   if (engine === AgentProvider.OPENCODE) own.push(openCodeOwnChoice(sources));
+  if (engine === AgentProvider.PI) own.push(piOwnChoice(sources));
 
   // Somebody a pool's owner added runs on the pool's ChatGPT accounts first and on its keys when none
   // can (pool-credential-select.ts, 2026-10-03), so what the pool holds is what they can run on, and
@@ -463,6 +472,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
         !poolSlugs.has(p.slug) &&
         !isLoginProvider(p.slug) &&
         p.slug !== AgentProvider.OPENCODE &&
+        p.slug !== AgentProvider.PI &&
         providerEngines(p.slug, configured).includes(engine),
     )
     .map((p) => ({
@@ -496,6 +506,25 @@ function openCodeOwnChoice(sources: ChoiceSources): ProviderChoice {
       sources.runtimeDefaultModels,
     ),
     ...(openCodeMissing(sources.engineHealth) ? { unavailable: 'Not installed', fixEngine: AgentProvider.OPENCODE } : {}),
+  };
+}
+
+/** PI's own runner-local configuration (`~/.pi/agent` auth.json / models.json). */
+function piOwnChoice(sources: ChoiceSources): ProviderChoice {
+  return {
+    slug: AgentProvider.PI,
+    label: "PI's own config",
+    kind: 'pi',
+    labelDetail: '~/.pi/agent',
+    ...brandForProvider(AgentProvider.PI, ENGINE_CLI_NAMES[AgentProvider.PI]),
+    modelLabel: defaultModelLabel(
+      AgentProvider.PI,
+      AgentProvider.PI,
+      sources.modelCatalog,
+      sources.configured,
+      sources.runtimeDefaultModels,
+    ),
+    ...(piMissing(sources.engineHealth) ? { unavailable: 'Not installed', fixEngine: AgentProvider.PI } : {}),
   };
 }
 
@@ -565,6 +594,7 @@ export function currentProviderChoice(
   const { configured, modelCatalog, runtimeDefaultModels, antigravity } = sources;
   const modelLabel = defaultModelLabel(engine, provider, modelCatalog, configured, runtimeDefaultModels);
   if (provider === AgentProvider.OPENCODE) return openCodeOwnChoice(sources);
+  if (provider === AgentProvider.PI) return piOwnChoice(sources);
   if (isLoginProvider(provider)) {
     const google = antigravity?.authSource === 'google';
     const blocker =
@@ -653,7 +683,7 @@ function engineLanding(engine: AgentProvider, providers: ProviderChoice[], provi
  *  whose credentials can run lands on its own sign-in (or its first) and carries that reason. */
 function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred: readonly EnginePick[]): ProviderChoice {
   const ready = providers.filter((choice) => !choice.unavailable);
-  const own = (choice: ProviderChoice) => choice.kind === 'login' || choice.kind === 'opencode';
+  const own = (choice: ProviderChoice) => choice.kind === 'login' || choice.kind === 'opencode' || choice.kind === 'pi';
   return (
     preferred
       .filter((pick) => pick.engine === engine)
@@ -721,14 +751,17 @@ export function draftFallback(
 ): { engine: AgentProvider; provider: string } | null {
   if (!remembered.unavailable) return null;
   const openCodeSignedIn = !!engineHealth?.some((health) => health.engine === AgentProvider.OPENCODE && health.auth === 'yes');
-  // OpenCode's own config is always listed when installed (free models need no key), so never fall back
-  // onto it silently without an explicit sign-in (`auth: 'yes'`); a configured key or pool on OpenCode still runs.
+  const piConfigured = !!engineHealth?.some((health) => health.engine === AgentProvider.PI && health.auth === 'yes');
+  const ownReady = (choice: ProviderChoice) =>
+    (choice.kind !== 'opencode' || openCodeSignedIn) && (choice.kind !== 'pi' || piConfigured);
+  // OpenCode's and PI's own runner-local configs are always listed when installed, so never fall back
+  // onto them silently without explicit auth confirmation (`auth: 'yes'`); a configured key still runs.
   const usableProvider = (choice: EngineChoice | undefined): ProviderChoice | null => {
     if (!choice) return null;
-    if (choice.provider && !choice.unavailable && (choice.provider.kind !== 'opencode' || openCodeSignedIn)) {
+    if (choice.provider && !choice.unavailable && ownReady(choice.provider)) {
       return choice.provider;
     }
-    const ready = choice.providers.filter((p) => !p.unavailable && (p.kind !== 'opencode' || openCodeSignedIn));
+    const ready = choice.providers.filter((p) => !p.unavailable && ownReady(p));
     return ready.find((p) => !p.inPool) ?? ready[0] ?? null;
   };
   const installed = (choice: EngineChoice) =>
