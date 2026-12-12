@@ -238,7 +238,8 @@ export class RunnersService {
         region: true,
         // Whether this is the account's managed runner, which every client labels Orbit Cloud: said on
         // the row, so a client never has to wait for GET /managed-runner to name it.
-        managedRunner: { select: { id: true } },
+        // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts).
+        managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true } },
       },
     });
     // How many slots each runner is currently using, so the list can show
@@ -283,7 +284,6 @@ export class RunnersService {
             (await this.prisma.user.findUnique({ where: { id: where.ownerId }, select: { preferences: true } }))?.preferences,
           )
         : false;
-    const concurrencyCeiling = managedConcurrencyCeiling(this.managedRuntime);
     return runners.map(({
       availableCommands,
       availableSkills,
@@ -318,8 +318,9 @@ export class RunnersService {
       ...r,
       managed: !!managedRunner,
       // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
-      // ceiling (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with no profile loaded.
-      maxConcurrentCeiling: managedRunner ? (concurrencyCeiling?.ceiling ?? null) : null,
+      // ceiling, from its own size (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
+      // no profile loaded.
+      maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
       // When it was last present — a beat from either record of it, or heard over the link: what every client reads
       // "last seen", and offline, from.
       lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),
@@ -601,12 +602,15 @@ export class RunnersService {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     const data = runnerSettingsData(dto);
-    // Cap managed concurrency at the memory ceiling and tell the owner when it was lowered.
+    // Cap managed concurrency at the ceiling of this runner's own memory and tell the owner when it was lowered.
     let notice: string | undefined;
-    if (dto.maxConcurrent !== undefined) {
-      const ceiling = managedConcurrencyCeiling(this.managedRuntime);
-      if (ceiling && dto.maxConcurrent > ceiling.ceiling
-        && (await this.prisma.managedRunner.findUnique({ where: { runnerId: id }, select: { id: true } }))) {
+    if (dto.maxConcurrent !== undefined && this.managedRuntime?.available) {
+      const mapping = await this.prisma.managedRunner.findUnique({
+        where: { runnerId: id },
+        select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true },
+      });
+      const ceiling = mapping ? managedConcurrencyCeiling(this.managedRuntime, mapping) : null;
+      if (ceiling && dto.maxConcurrent > ceiling.ceiling) {
         data.maxConcurrent = clampManagedConcurrency(dto.maxConcurrent, ceiling);
         notice = managedConcurrencyClampNotice(dto.maxConcurrent, ceiling);
       }

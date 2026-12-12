@@ -1,6 +1,7 @@
 import { quantityUnits } from './managed-runner-capacity';
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
+import { type ManagedRunnerSized, sizedProfile } from './managed-runner-size';
 
 /**
  * How many sessions a managed runner may run at once, from its memory limit: one session per GiB, and never less than
@@ -17,9 +18,12 @@ import type { ManagedRunnerRuntime } from './managed-runner-runtime';
  * the container out of memory is the daemon's own gate (runner-go memory_reserve.go), which starts no turn while less
  * than 1 GiB is free, and leaves the work queued until memory comes back.
  *
- * The limit is the profile's: every managed runner of this server is made from the one profile it loaded (per-mapping
- * sizes do not exist), Kubernetes' runner container limit or the Docker container's. No profile (the switch off, or
- * one that did not load): no ceiling, and the daemon's own memory reserve still holds.
+ * The limit is each runner's own: the memory of the size stored on its mapping (managed-runner-size.ts), or the
+ * profile's when it has none — Kubernetes' runner container limit or the Docker container's, as `sizedProfile` builds
+ * it. So a 64 GiB runner allows 64 and an 8 GiB one 8 on the same server. Lowering a runner's memory lowers its
+ * ceiling, and with it what a stored Max Concurrent is answered and clamped to; raising it raises only the ceiling,
+ * never the stored value, which stays the owner's to raise. No profile (the switch off, or one that did not load): no
+ * ceiling, and the daemon's own memory reserve still holds.
  */
 
 const GiB = 2 ** 30;
@@ -27,7 +31,7 @@ const GiB = 2 ** 30;
 /** What one session is counted as: its engine and the tools it runs. */
 export const MANAGED_RUNNER_TURN_MEMORY_BYTES = GiB;
 
-/** The memory limit of the container every managed runner of this profile runs in, in bytes; null if unreadable. */
+/** The memory limit of the container a managed runner built from this profile runs in, in bytes; null if unreadable. */
 export function managedRunnerMemoryLimitBytes(profile: AnyManagedRunnerProfile): number | null {
   const quantity = profile.backend === 'docker' ? profile.runner.resources.memory : profile.runner.resources.runner.limits.memory;
   return quantityUnits(quantity);
@@ -44,10 +48,16 @@ export interface ManagedConcurrencyCeiling {
   limitBytes: number;
 }
 
-/** The ceiling of every managed runner this server runs, or null when it has no profile to read it from. */
-export function managedConcurrencyCeiling(runtime: ManagedRunnerRuntime | null | undefined): ManagedConcurrencyCeiling | null {
+/**
+ * The ceiling of the managed runner whose mapping holds `mapping`'s size (null: a mapping with none, or none yet, which
+ * is the profile's), or null when the server has no profile to read it from.
+ */
+export function managedConcurrencyCeiling(
+  runtime: ManagedRunnerRuntime | null | undefined,
+  mapping: ManagedRunnerSized | null,
+): ManagedConcurrencyCeiling | null {
   if (!runtime?.available) return null;
-  const limitBytes = managedRunnerMemoryLimitBytes(runtime.profile);
+  const limitBytes = managedRunnerMemoryLimitBytes(sizedProfile(runtime.profile, mapping));
   if (limitBytes === null) return null;
   return { ceiling: concurrencyCeilingForMemory(limitBytes), limitBytes };
 }

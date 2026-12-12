@@ -57,6 +57,7 @@ import {
   secretIdentityProblem,
   type ManagedRunnerIdentity,
 } from './managed-runner-resources';
+import { sizedProfile, type ManagedRunnerSized } from './managed-runner-size';
 
 /**
  * The Kubernetes + Ceph RBD backend (docs/managed-runner-design.md): the managed runner's objects in
@@ -266,8 +267,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return capacityBudget(this.profile);
   }
 
-  computeShare(): ComputeAmounts {
-    return computeShare(this.profile);
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
+    return computeShare(sizedProfile(this.profile, mapping));
   }
 
   storageShare(): StorageAmounts {
@@ -379,7 +380,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
    * refused by it. Admitted, or refused by anything else, nothing is created.
    */
   async requireInstanceGuard(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<void> {
-    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image: this.pinned(channel).image,
     });
@@ -397,7 +398,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   async createInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance> {
     const { image } = this.pinned(channel);
-    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image,
     });

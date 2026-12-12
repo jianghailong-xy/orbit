@@ -28,6 +28,7 @@ import { quantityUnits, type CapacityBudget, type ComputeAmounts, type StorageAm
 import { readDockerFencingReceipt, type ManagedRunnerPredecessor, type ObservedStopProof } from './managed-runner-fencing';
 import { DOCKER_IMAGE_FROM_CHANNEL, type DockerRunnerProfile } from './managed-runner-profile';
 import { managedPodName, managedPvcName, managedSecretName } from './managed-runner-resources';
+import { sizedProfile, type ManagedRunnerSized } from './managed-runner-size';
 import { isByteCount, type VolumeFigures } from './managed-runner-storage';
 
 /**
@@ -292,8 +293,8 @@ export class DockerBackend implements ManagedRunnerBackend {
     return { revision: this.revision!.value, version: this.revision!.version };
   }
 
-  computeShare(): ComputeAmounts {
-    return dockerComputeShare(this.profile);
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
+    return dockerComputeShare(sizedProfile(this.profile, mapping));
   }
 
   storageShare(): StorageAmounts {
@@ -489,9 +490,9 @@ export class DockerBackend implements ManagedRunnerBackend {
 
   // ── helpers ────────────────────────────────────────────────────────────────────────────────
 
-  /** What the mapping's container is made from: identities and the profile's amounts. */
+  /** What the mapping's container is made from: identities and its amounts (the mapping's size, else the profile's). */
   private containerRequest(mapping: ManagedRunner, image: string): ChannelContainerRequest {
-    const share = this.computeShare();
+    const share = this.computeShare(mapping);
     return {
       name: managedPodName(mapping.runnerId),
       image,

@@ -74,6 +74,26 @@ const SUFFIX: Record<string, bigint> = {
  * value too large to count exactly.
  */
 export function quantityUnits(quantity: string, scale: 'unit' | 'milli' = 'unit'): number | null {
+  const ratio = quantityRatio(quantity, scale);
+  if (!ratio) return null;
+  const units = (ratio.numerator + ratio.denominator - 1n) / ratio.denominator;
+  return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null;
+}
+
+/**
+ * As quantityUnits, but `fraction` for a quantity that is not a whole number of units: an amount a person entered,
+ * which is refused rather than rounded.
+ */
+export function wholeQuantityUnits(quantity: string, scale: 'unit' | 'milli' = 'unit'): number | 'fraction' | null {
+  const ratio = quantityRatio(quantity, scale);
+  if (!ratio) return null;
+  if (ratio.numerator % ratio.denominator !== 0n) return 'fraction';
+  const units = ratio.numerator / ratio.denominator;
+  return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null;
+}
+
+/** A plain decimal quantity as the exact ratio of units it is; null for anything else. */
+function quantityRatio(quantity: string, scale: 'unit' | 'milli'): { numerator: bigint; denominator: bigint } | null {
   const match = DECIMAL.exec(quantity);
   if (!match) return null;
   const [, whole, fraction = '', suffix = ''] = match;
@@ -81,8 +101,7 @@ export function quantityUnits(quantity: string, scale: 'unit' | 'milli' = 'unit'
   let denominator = 10n ** BigInt(fraction.length);
   if (suffix === 'm') denominator *= 1000n;
   else numerator *= SUFFIX[suffix];
-  const units = (numerator + denominator - 1n) / denominator;
-  return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null;
+  return { numerator, denominator };
 }
 
 /** Units a profile field must convert to; the profile validator has already checked the shape. */
