@@ -88,7 +88,8 @@ private struct DriveListColumn: View {
                     Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
                 }
                 VStack(spacing: 0) {
-                    table
+                    // 3 under the head, so the rows land on the web's lines (its column head is taller than the table's).
+                    table.padding(.top, 3)
                     if dropTargeted { dropBand }
                 }
             }
@@ -831,8 +832,9 @@ private struct DriveTreeColumn: View {
 
     var body: some View {
         ScrollView {
+            // Its first row level with the web's (`.files-tree`), right under the head.
             DriveTreeNode(model: model, id: nil, name: DriveLogic.title, depth: 0, startsOpen: true, drag: drag)
-                .padding(8)
+                .padding([.horizontal, .bottom], 8)
         }
         .accessibilityIdentifier("drive-tree")
     }
@@ -854,7 +856,8 @@ private struct DriveTreeNode: View {
     private var lit: Bool { model.folderID == id }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        // The web's 34pt rows, touching.
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Button { open = !isOpen } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
