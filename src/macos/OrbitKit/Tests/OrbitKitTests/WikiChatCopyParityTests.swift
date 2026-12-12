@@ -235,8 +235,12 @@ final class WikiChatCopyParityTests: XCTestCase {
             ("composerPlaceholder={draftOpen ? (origin.copy.placeholderDraft ?? origin.copy.placeholder) : origin.copy.placeholder}",
              "? WikiChatCopy.placeholderDraft : WikiChatCopy.placeholder", "a running chat's placeholder"),
             ("<span className=\"k\">{WIKI_CHAT_RUNS_IN}</span>", "Text(WikiChatCopy.runsIn)", "Runs in"),
-            ("shown={wikiChatWorkspaceName(runsIn.workspace)}", "Text(WikiChatLogic.workspaceName(workspace))",
-             "Runs in names the workspace"),
+            // The workspace alone when the composer says its machine: a picker for several, the add-a-machine line
+            // for none (b18565e61a).
+            ("shown={placement.machines.length > 1 || detached ? runsIn.workspace.name : wikiChatWorkspaceName(runsIn.workspace)}",
+             "Text(nameAlone ? workspace.name : WikiChatLogic.workspaceName(workspace))", "Runs in names the workspace"),
+            ("const detached = hasNoWorkspaceMachine(workspaceRow);",
+             "let nameAlone = (row?.machines?.count ?? 0) > 1 || row?.hasNoMachines == true", "which workspaces Runs in names alone"),
             ("...(vars.images.length > 0 ? { attachmentIds: vars.images.map((image) => image.id!) } : {}),",
              "WikiChatLogic.createRequest(", "a new chat's files go with its create"),
         ]
