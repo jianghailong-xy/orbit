@@ -1,0 +1,228 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Guest · Find in session</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eceef2;font-family:-apple-system,BlinkMacSystemFont,Inter,'Noto Sans SC',sans-serif;color:#1d1f23}
+.board{width:2280px;padding:40px 44px 48px;background:#eceef2}
+h1{font-size:30px;margin:0 0 6px}
+.lead{font-size:16px;color:#555;margin:0 0 26px;line-height:1.55}
+.row{display:flex;gap:28px;align-items:flex-start;margin-bottom:34px}
+.frame{background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.12);padding:16px 18px 18px}
+.ftitle{font-size:15px;font-weight:700;margin:0 0 10px}
+.ftitle .tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:9px;margin-right:6px;color:#fff;background:#8a8f99}
+.ftitle .tag.new{background:#2f6fec}
+.cap{font-size:13.5px;color:#555;margin-top:10px;line-height:1.55;max-width:900px}
+.mark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:11px;background:#e5484d;color:#fff;font:700 12px Inter,sans-serif;box-shadow:0 0 0 2px #fff}
+.abs{position:absolute}
+/* ── web ─────────────────────────────── */
+.web{width:900px;height:560px;border:1px solid #d9dce1;border-radius:10px;overflow:hidden;position:relative;background:#fff;font-size:13.5px}
+.w-head{height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid #eceef1}
+.w-crumb{font-weight:600;font-size:14.5px}
+.w-sub{color:#80858f;font-size:12.5px;margin-left:10px}
+.w-right{display:flex;align-items:center;gap:8px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:3px 10px;border-radius:12px;background:#eef0f3;color:#3b3f46}
+.pill .dot{width:7px;height:7px;border-radius:4px;background:#e59a2b}
+.badge{font-size:12px;font-weight:600;padding:3px 9px;border-radius:12px;background:#e6eeff;color:#2f6fec}
+.ibtn{width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:#4b5058;border:1px solid transparent}
+.ibtn.hl{background:#f0f2f5;border-color:#dfe2e7}
+.w-body{padding:18px 120px 0;color:#2a2d33;line-height:1.6}
+.msg-u{margin:0 0 14px auto;max-width:430px;background:#f1f3f6;border-radius:14px;padding:9px 14px}
+.msg-a{margin:0 0 14px;max-width:560px}
+.tool{display:inline-block;font:12px 'JetBrains Mono',monospace;color:#6b7079;background:#f6f7f9;border:1px solid #eceef1;border-radius:7px;padding:4px 9px;margin-bottom:14px}
+.older{text-align:center;margin:2px 0 14px}.older span{font-size:12px;color:#80858f;background:#f4f5f7;border-radius:10px;padding:3px 10px}
+.w-comp{position:absolute;left:120px;right:120px;bottom:16px;height:64px;border:1px solid #dfe2e7;border-radius:14px;color:#9aa0a8;padding:12px 14px;font-size:13.5px}
+.findbar{position:absolute;right:16px;top:64px;width:400px;background:#fff;border:1px solid #dfe2e7;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.14);overflow:hidden}
+.fb-head{display:flex;align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid #eef0f3}
+.fb-in{flex:1;font-size:13.5px}
+.fb-count{font-size:12px;color:#80858f}
+.fb-btn{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;color:#5a5f68}
+.fb-row{padding:8px 12px;border-bottom:1px solid #f3f4f6}
+.fb-row.on{background:#eef3ff}
+.fb-k{display:flex;justify-content:space-between;font-size:11.5px;color:#80858f;margin-bottom:2px}
+.fb-k b{color:#4b5058;font-weight:600}
+.fb-s{font-size:12.5px;color:#2a2d33;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+mark{background:#ffe58a;color:inherit;border-radius:2px;padding:0 1px}
+mark.cur{background:#ffb347}
+.tip{position:absolute;background:#24272c;color:#fff;font-size:12px;border-radius:6px;padding:5px 9px;white-space:nowrap}
+.flash{outline:2px solid #ffb347;outline-offset:4px;border-radius:6px}
+/* ── phone ───────────────────────────── */
+.phone{width:393px;height:852px;border-radius:48px;background:#fff;border:10px solid #1d1f23;position:relative;overflow:hidden;font-size:15px}
+.p-status{height:50px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 30px 6px;font:600 15px Inter,sans-serif}
+.p-nav{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;color:#2f6fec;font-size:22px}
+.p-navbtn{width:34px;height:34px;border-radius:17px;display:inline-flex;align-items:center;justify-content:center;background:#f2f3f5;color:#1d1f23;font-size:18px}
+.p-head{padding:6px 16px 10px;border-bottom:1px solid #eceef1}
+.p-title{font-weight:600;font-size:16.5px}
+.p-sub{font-size:13px;color:#80858f;margin:2px 0 8px}
+.p-badges{display:flex;gap:6px}
+.p-body{padding:12px 14px;font-size:14.5px;line-height:1.5}
+.p-body .msg-u{max-width:290px}
+.p-comp{position:absolute;left:12px;right:12px;bottom:30px;height:46px;border:1px solid #dfe2e7;border-radius:23px;color:#9aa0a8;padding:12px 16px;font-size:14.5px}
+.menu{position:absolute;right:12px;top:142px;width:236px;background:rgb(250,250,251);border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.22);overflow:hidden;font-size:16px}
+.menu div{padding:12px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:.5px solid #e3e4e8}
+.menu div:last-child{border-bottom:none}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.06)}
+.p-search{display:flex;align-items:center;gap:10px;padding:8px 14px}
+.p-field{flex:1;height:36px;border-radius:10px;background:#eff0f3;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:16px}
+.p-cancel{color:#2f6fec;font-size:16px}
+.p-meta{display:flex;justify-content:space-between;padding:6px 16px;font-size:12.5px;color:#80858f}
+.p-row{padding:10px 16px;border-bottom:.5px solid #e6e7ea}
+.p-row .fb-s{white-space:normal;font-size:14px}
+.p-pill{position:absolute;left:12px;right:12px;top:100px;height:44px;border-radius:22px;background:rgba(255,255,255,.98);box-shadow:0 4px 18px rgba(0,0,0,.16);display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;font-size:14.5px}
+.p-pill .q{flex:1;display:flex;gap:6px;align-items:center}
+.p-pill .n{font-size:13px;color:#80858f}
+.notes{display:flex;gap:28px}
+table{border-collapse:collapse;font-size:13.5px;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+th,td{padding:9px 14px;border-bottom:1px solid #eef0f3;text-align:left;vertical-align:top;line-height:1.5}
+th{background:#f6f7f9;font-weight:700}
+.q-box{background:#fff8e6;border:1px solid #f1d58a;border-radius:12px;padding:14px 18px;font-size:14px;line-height:1.6;width:760px}
+.q-box h3{margin:0 0 8px;font-size:16px}
+code{font:12.5px 'JetBrains Mono',monospace;background:#f1f3f6;border-radius:4px;padding:1px 5px}
+</style></head>
+<body><div class="board">
+<h1>访客 · Find in session（Web + iPhone/Mac）</h1>
+<p class="lead">被分享的访客（Guest）今天在任何端都不能搜索会话。方案：把会话主人那套 Find in session 原样搬到访客页 —— 同一个查找条 / 同一套结果列表 / 同样跳回更早的历史，只是查询走访客门 <code>GET /guest-sessions/:id/events/search</code>，翻页走访客门自己的 <code>/guest-sessions/:id/events?before=</code>。<br>
+标注用中文，界面文字全部英文（与主人端已有文案一致：Find in session · Find in session… · Previous match · Next match · Close）。</p>
+
+<!-- ═════════ WEB ═════════ -->
+<div class="row">
+  <div class="frame">
+    <div class="ftitle"><span class="tag">① 今天</span>Web 访客页 · 头部没有任何查找入口；⌘F 落到浏览器自带查找（只能搜已加载的尾部）</div>
+    <div class="web">
+      <div class="w-head">
+        <div><span class="w-crumb">Fix login redirect on Safari</span><span class="w-sub">Shared by Olivia</span></div>
+        <div class="w-right"><span class="pill"><span class="dot"></span>Awaiting reply</span><span class="badge">Guest</span></div>
+      </div>
+      <div class="w-body">
+        <div class="older"><span>Loading earlier messages…</span></div>
+        <div class="msg-a">I traced the redirect: Safari drops the <b>state</b> cookie when the callback returns through a 302.</div>
+        <div class="tool">Bash · grep -rn "SameSite" src/auth</div>
+        <div class="msg-u">Can you keep the fix small and add a test?</div>
+        <div class="msg-a">Done — one line in <code>cookie-options.ts</code> plus a spec covering the Safari path.</div>
+      </div>
+      <div class="w-comp">Reply to Olivia…</div>
+    </div>
+  </div>
+  <div class="frame">
+    <div class="ftitle"><span class="tag new">② 方案 A（推荐）</span>头部加一个放大镜按钮 → 打开主人同款查找条</div>
+    <div class="web">
+      <div class="w-head">
+        <div><span class="w-crumb">Fix login redirect on Safari</span><span class="w-sub">Shared by Olivia</span></div>
+        <div class="w-right" style="position:relative">
+          <span class="ibtn hl"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6 14 14"/></svg></span>
+          <span class="pill"><span class="dot"></span>Awaiting reply</span><span class="badge">Guest</span>
+          <span class="mark abs" style="left:-14px;top:-12px">1</span>
+        </div>
+      </div>
+      <div class="tip" style="right:150px;top:46px;display:none">Find in session ⌘F</div>
+      <div class="w-body">
+        <div class="msg-a flash" style="margin-top:6px">Checked the old ticket: the <mark class="cur">SameSite</mark> default changed in Safari 17, which is why it only broke last week.</div>
+        <div class="tool">Bash · grep -rn "<mark>SameSite</mark>" src/auth</div>
+        <div class="msg-u">Can you keep the fix small and add a test?</div>
+      </div>
+      <div class="findbar">
+        <div class="fb-head">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#80858f" stroke-width="1.7"><circle cx="7" cy="7" r="4.8"/><path d="M10.6 10.6 14 14"/></svg>
+          <span class="fb-in">SameSite</span><span class="fb-count">3/4</span>
+          <span class="fb-btn">⌃</span><span class="fb-btn">⌄</span><span class="fb-btn">✕</span>
+        </div>
+        <div class="fb-row"><div class="fb-k"><b>Reply</b><span>2m ago</span></div><div class="fb-s">…set <mark>SameSite</mark>=Lax only on the callback cookie…</div></div>
+        <div class="fb-row"><div class="fb-k"><b>Bash</b><span>9m ago</span></div><div class="fb-s">grep -rn "<mark>SameSite</mark>" src/auth</div></div>
+        <div class="fb-row on"><div class="fb-k"><b>Reply</b><span>3d ago</span></div><div class="fb-s">…the <mark>SameSite</mark> default changed in Safari 17, which is why…</div></div>
+        <div class="fb-row"><div class="fb-k"><b>Message</b><span>3d ago</span></div><div class="fb-s">Is this the <mark>SameSite</mark> thing again?</div></div>
+      </div>
+      <span class="mark abs" style="right:404px;top:70px">2</span>
+      <span class="mark abs" style="left:108px;top:76px">3</span>
+      <div class="w-comp">Reply to Olivia…</div>
+    </div>
+    <div class="cap"><span class="mark">1</span> 放大镜按钮，悬停提示 <b>Find in session ⌘F</b>（Windows/Linux 为 Ctrl F）；⌘F / Ctrl+F 在页面任何位置都打开它（包括输入框里），Esc 关闭。
+      <span class="mark">2</span> 就是主人端的 <code>SessionFind</code> 组件本身（参数化查询与翻页函数，不复制组件），搜整个历史而不是已加载的尾部，最新在前。
+      <span class="mark">3</span> 选中 3 天前的命中：页面通过访客门一页页往前翻，直到那条事件进来，滚过去并闪一下橙框。</div>
+  </div>
+</div>
+
+<!-- ═════════ iPhone ═════════ -->
+<div class="row">
+  <div class="frame">
+    <div class="ftitle"><span class="tag">① 今天</span>iPhone 访客页</div>
+    <div class="phone">
+      <div class="p-status"><span>9:41</span><span>●●● ▮</span></div>
+      <div class="p-nav"><span class="p-navbtn">☰</span><span></span></div>
+      <div class="p-head"><div class="p-title">Fix login redirect on Safari</div><div class="p-sub">Shared by Olivia</div>
+        <div class="p-badges"><span class="pill"><span class="dot"></span>Awaiting reply</span><span class="badge">Guest</span></div></div>
+      <div class="p-body">
+        <div class="msg-a">I traced the redirect: Safari drops the <b>state</b> cookie when the callback returns through a 302.</div>
+        <div class="tool">Bash · grep -rn "SameSite"</div>
+        <div class="msg-u">Can you keep the fix small and add a test?</div>
+      </div>
+      <div class="p-comp">Reply to Olivia…</div>
+    </div>
+  </div>
+  <div class="frame">
+    <div class="ftitle"><span class="tag new">② ⋯ 菜单</span>导航栏右上角 ⋯ → Find in session</div>
+    <div class="phone">
+      <div class="p-status"><span>9:41</span><span>●●● ▮</span></div>
+      <div class="p-nav"><span class="p-navbtn">☰</span><span class="p-navbtn" style="background:#e3e6ea">⋯</span></div>
+      <div class="p-head"><div class="p-title">Fix login redirect on Safari</div><div class="p-sub">Shared by Olivia</div>
+        <div class="p-badges"><span class="pill"><span class="dot"></span>Awaiting reply</span><span class="badge">Guest</span></div></div>
+      <div class="p-body">
+        <div class="msg-a">I traced the redirect: Safari drops the <b>state</b> cookie when the callback returns through a 302.</div>
+        <div class="tool">Bash · grep -rn "SameSite"</div>
+      </div>
+      <div class="p-comp">Reply to Olivia…</div>
+      <div class="dim"></div>
+      <div class="menu" style="top:100px"><div>Find in session <span>⌕</span></div></div>
+      <span class="mark abs" style="right:6px;top:52px">4</span>
+    </div>
+  </div>
+  <div class="frame">
+    <div class="ftitle"><span class="tag new">③ 查找列表</span>主人 iPhone 同款：搜索框 + 整屏结果</div>
+    <div class="phone">
+      <div class="p-status"><span>9:41</span><span>●●● ▮</span></div>
+      <div class="p-search"><div class="p-field"><span style="color:#80858f">⌕</span>SameSite</div><span class="p-cancel">Cancel</span></div>
+      <div class="p-meta"><span>4 matches</span><span>Newest first</span></div>
+      <div class="p-row"><div class="fb-k"><b>Reply</b><span>2m ago</span></div><div class="fb-s">…set <mark>SameSite</mark>=Lax only on the callback cookie…</div></div>
+      <div class="p-row"><div class="fb-k"><b>Bash</b><span>9m ago</span></div><div class="fb-s">grep -rn "<mark>SameSite</mark>" src/auth</div></div>
+      <div class="p-row" style="background:#eef3ff"><div class="fb-k"><b>Reply</b><span>3d ago</span></div><div class="fb-s">…the <mark>SameSite</mark> default changed in Safari 17, which is why it only broke last week.</div></div>
+      <div class="p-row"><div class="fb-k"><b>Message</b><span>3d ago</span></div><div class="fb-s">Is this the <mark>SameSite</mark> thing again?</div></div>
+      <span class="mark abs" style="right:10px;top:236px">5</span>
+    </div>
+  </div>
+  <div class="frame">
+    <div class="ftitle"><span class="tag new">④ 跳到旧命中</span>列表收成顶部胶囊，正文定位</div>
+    <div class="phone">
+      <div class="p-status"><span>9:41</span><span>●●● ▮</span></div>
+      <div class="p-nav"><span class="p-navbtn">☰</span><span class="p-navbtn">⋯</span></div>
+      <div class="p-head"><div class="p-title">Fix login redirect on Safari</div><div class="p-sub">Shared by Olivia</div>
+        <div class="p-badges"><span class="pill"><span class="dot"></span>Awaiting reply</span><span class="badge">Guest</span></div></div>
+      <div class="p-body" style="padding-top:60px">
+        <div class="msg-u">Is this the SameSite thing again?</div>
+        <div class="msg-a flash">Checked the old ticket: the <mark class="cur">SameSite</mark> default changed in Safari 17, which is why it only broke last week.</div>
+      </div>
+      <div class="p-pill"><span class="q"><span style="color:#80858f">⌕</span>SameSite</span><span class="n">3/4</span><span class="fb-btn">⌃</span><span class="fb-btn">⌄</span><span class="fb-btn">✕</span></div>
+      <div class="p-comp">Reply to Olivia…</div>
+      <span class="mark abs" style="left:4px;top:92px">6</span>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <table>
+    <tr><th style="width:56px">#</th><th style="width:520px">规则</th><th>落到哪些文件</th></tr>
+    <tr><td>1–3</td><td>Web：头部放大镜（<code>aria-label</code> “Find in session”）、⌘F / Ctrl+F、Esc；查找条和结果列表就是 <code>SessionFind</code>，只把查询（<code>searchQuery</code>）作为参数传入；跳转复用访客页已有的 <code>loadOlder</code>（访客门 <code>events?before=</code>）。</td><td><code>components/SessionFind.tsx</code>（加一个可选参数）、<code>pages/GuestSessionPage.tsx</code>、<code>lib/guestSession.ts</code>/<code>queries.ts</code></td></tr>
+    <tr><td>4</td><td>iPhone/iPad：导航栏右上角 ⋯ 菜单，唯一一项 <b>Find in session</b>（放大镜图标）；Mac：同一个 ⋯ 放在窗口工具栏，⌘F 打开。</td><td><code>Views/GuestSessionView.swift</code></td></tr>
+    <tr><td>5–6</td><td>复用 <code>SessionFindState</code> / <code>SessionFindOverlay</code>：iPhone 是整屏列表 → 点命中收成顶部胶囊；Mac/iPad 是右上浮动条。跳转走访客模型自己的 <code>loadOlder()</code>（访客门翻页），找到行后滚过去并高亮。</td><td><code>Console/SessionFindBar.swift</code>（把依赖的 ConsoleModel 抽成一个小协议）、OrbitKit <code>APIClient.searchGuestSessionEvents</code></td></tr>
+    <tr><td>服务器</td><td><code>GET /guest-sessions/:id/events/search</code>：与其他访客读取同一个 404（未邀请 / 已移除 / 已离开 / 回收站）；只搜访客页能看到的事件。</td><td><code>session-guests.*</code>、<code>sessions.service.ts</code>（已写，pg spec 覆盖）</td></tr>
+    <tr><td>Android</td><td>不在本次范围；会在证据里写明 Android 访客页现在有没有查找。</td><td>—</td></tr>
+  </table>
+  <div class="q-box">
+    <h3>待你定</h3>
+    <b>Q1 · Web 头部入口的样子</b><br>
+    <b>A（推荐）</b> 一个放大镜图标按钮（悬停 “Find in session ⌘F”）。访客头部今天没有菜单，为一项功能新增 ⋯ 菜单是多一次点击。<br>
+    <b>B</b> 头部加 ⋯ 菜单，里面一项 “Find in session ⌘F”（和主人端菜单一致，以后访客功能多了可以往里放）。<br><br>
+    <b>Q2 · 用户消息命中的标签</b>（结果行左上角那个词）<br>
+    <b>A（推荐）</b> 访客视角下写 <b>Message</b>：主人端写 “You”，但在访客页里这条消息可能是主人、别的访客或自己发的，写 “You” 会说错。<br>
+    <b>B</b> 保持和主人端一样写 “You”。<br><br>
+    iPhone 的 ⋯ 菜单按任务说明做（菜单里一项 Find in session），不另设问题。
+  </div>
+</div>
+</div></body></html>
