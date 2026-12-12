@@ -1068,10 +1068,7 @@ struct SettingsMacAccessTokensPage: View {
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
-        .background(GeometryReader { geometry in
-            Color.clear.preference(key: AccessTokenTableWidthKey.self, value: geometry.size.width)
-        })
-        .onPreferenceChange(AccessTokenTableWidthKey.self) { tableWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
     }
 
     /// One column's width: the share of the table the web's auto layout gives it (`columns`), inside its 1 pt frame.
@@ -1225,12 +1222,6 @@ struct SettingsMacAccessTokensPage: View {
         guard let accessTokens = model.accessTokens else { return }
         outcome = await accessTokens.revoke(token).map(AccessTokensList.notRevoked) ?? AccessTokensList.revoked
     }
-}
-
-/// The access tokens table's drawn width, so its heads and cells share one set of column shares.
-private struct AccessTokenTableWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 // MARK: - Updates

@@ -781,10 +781,9 @@ struct RunnerDetailContent: View {
         .formStyle(.grouped)
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
         #if os(macOS)
-        // A26: the grouped Form's card is centred in its column; the rows take the Settings pages' web column, and the
-        // whole form sits 4 pt left so the card's edges land on the web's (304–1067 at 1100, 520–1351 at 1600).
+        // A26: the grouped Form's card is centred in its column; the rows take the Settings pages' web column, so the
+        // card's edges land on the web's (305–1067 at 1100, 521–1351 at 1600).
         .environment(\.machineFormMinWidth, machineColumnMinWidth)
-        .offset(x: -4)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { formWidth = $0 }
         #endif
         .navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
