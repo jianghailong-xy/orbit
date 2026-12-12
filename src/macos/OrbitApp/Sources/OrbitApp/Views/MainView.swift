@@ -1749,6 +1749,13 @@ struct MacPagePanel: View {
             if taskBesideTable { taskSplit } else { page }
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowWidth = $0 }
+        // Drive opened after the window was resized on another page: its chat takes the window's width now, not the
+        // one it kept from Drive's last visit, so it docks (or stays closed) as the web's at this width.
+        .onChange(of: section) { _, section in
+            if section == .drive, let chat = model.driveChat, chat.windowWidth != windowWidth.rounded() {
+                chat.windowWidth = windowWidth.rounded()
+            }
+        }
     }
 
     /// Tasks with a task open, as the web's shell has it: the table keeps its own panel and the task opens in a second
