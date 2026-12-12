@@ -26,7 +26,6 @@ struct WorktreeReviewSheet: View {
     @State private var opened = false
     /// Folder rows opened or shut by hand, by path; the rest follow `Folder.binaryOnly`.
     @State private var shut: [String: Bool] = [:]
-    @State private var branchCopied = false
 
     static let listWidthDefault: CGFloat = 248
     static let listWidthMin: CGFloat = 160
@@ -118,7 +117,7 @@ struct WorktreeReviewSheet: View {
 
     // MARK: header
 
-    /// The web drawer's header: the title and branch, then its actions and the close × at the far end. No bottom bar.
+    /// The web drawer's header: the title and branch, then the close × at the far end. No bottom bar.
     private func header(_ detail: SessionDetail?) -> some View {
         HStack(spacing: 10) {
             Text("Worktree changes").font(.headline)
@@ -126,11 +125,6 @@ struct WorktreeReviewSheet: View {
                 BranchLabelView(branch: branch).font(.orbitMono).foregroundStyle(OrbitTokens.Palette.text3)
             }
             Spacer(minLength: 0)
-            if let branch = branch(detail) {
-                HeaderButton(title: branchCopied ? "Copied" : "Copy branch",
-                             systemImage: branchCopied ? "checkmark" : "doc.on.doc") { copyBranch(branch) }
-                    .help("Copy branch name")
-            }
             CloseButton { dismiss() }
         }
         .padding(.leading, 16)
@@ -142,15 +136,6 @@ struct WorktreeReviewSheet: View {
         detail?.projectMembership?.role == .coordinator
             ? (detail?.projectIntegrationRef ?? detail?.branch)
             : detail?.branch
-    }
-
-    private func copyBranch(_ branch: String) {
-        PlatformPasteboard.copyString(branch)
-        branchCopied = true
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            branchCopied = false
-        }
     }
 
     // MARK: rail
@@ -491,28 +476,6 @@ private struct TreeFileRowLabel: View {
         case "R": return OrbitTokens.Palette.brand
         default: return OrbitTokens.Palette.warningSolid
         }
-    }
-}
-
-/// The web drawer's header action (`.wt-diff-max-btn`): a small outlined button.
-private struct HeaderButton: View {
-    let title: String
-    let systemImage: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.orbitLabel)
-                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(hovering ? OrbitTokens.Palette.bgHover : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(OrbitTokens.Palette.borderSubtle))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
     }
 }
 
