@@ -1673,10 +1673,11 @@ struct ProjectDetailView: View {
                 #endif
                 .monospacedDigit()
             #if os(macOS)
-            // The web's 11.5 on 16.1 pt lines (line-height 1.4), so it wraps where the web's does.
+            // The web's 11.5 on its 1.4 line height, so it wraps where the web's does: a one-line note's tile 103 tall
+            // and a two-line one's 118, as the web's.
             Text(cell.footnote)
                 .font(.orbitFine)
-                .lineSpacing(2.4)
+                .lineSpacing(1.4)
                 .padding(.vertical, 1.2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
