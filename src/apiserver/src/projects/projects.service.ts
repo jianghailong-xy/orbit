@@ -1,6 +1,6 @@
 import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
-import { previousCoordinatorAnchor } from '../workspaces/start-anchor';
+import { ANCHOR_ROLE, previousCoordinatorAnchor, sessionAnchor, type AnchorSeed } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import {
   BadRequestException,
@@ -98,6 +98,7 @@ import {
   MAX_PROJECT_ACCEPTANCE_CRITERIA_CHARS,
   MAX_PROJECT_ACCEPTANCE_CRITERIA_ITEMS,
   MAX_PROJECT_ACCEPTANCE_VERIFICATION_METHOD_CHARS,
+  MAX_PROJECT_BRIEF_CHARS,
   REMOVED_CRITERION_WIRING_FIELDS,
   removedCriterionWiring,
   type MoveCriterionDto,
@@ -158,9 +159,11 @@ import {
 import {
   authorityPrincipal,
   refuseHumanOnlyAction,
+  refuseJudgmentProjectSpinoff,
   refuseProjectStatusWrite,
   refuseSessionAuthoredCriteriaDecision,
 } from './coordinator-authority';
+import { verifyProjectSpinoffApproval } from './project-spinoff-approval';
 import { LEGACY_STATUS_SELECT } from '../sessions/session-legacy-words';
 import { isParked, TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { withSessionState } from '../sessions/session-state';
@@ -331,6 +334,13 @@ export type CoordinatorIntent = 'open' | 'replace';
 export interface ProjectCoordinatorSeed {
   sessionId: string;
   workspaceId: string;
+  dispatchOrigin?: string | null;
+}
+
+/** Provenance stamped on a spin-off project (`newCoordinator: true`), never read from the DTO. */
+export interface ProjectSpinoffProvenance {
+  createdByApprovalId: string;
+  originSessionId: string;
 }
 
 /** Authenticated provenance for an atomic creation-time owner decision. It is transport context,
@@ -2374,6 +2384,7 @@ export class ProjectsService {
     coordinator?: ProjectCoordinatorSeed,
     principal: ProjectCreatePrincipal = { type: 'SYSTEM', id: ownerId },
     credential?: AuthCredential,
+    spinoff?: ProjectSpinoffProvenance,
   ) {
     if (!dto.title) throw new BadRequestException('title is required');
     refuseOwnerFieldsToToken(credential, { integration: dto.integration, ...ProjectsService.governanceFields(dto) });
@@ -2413,6 +2424,12 @@ export class ProjectsService {
                 ? { coordinatorIdentityLandingId: coordinator.workspaceId }
                 : {},
             },
+            ...(spinoff
+              ? {
+                  createdByApprovalId: spinoff.createdByApprovalId,
+                  originSessionId: spinoff.originSessionId,
+                }
+              : {}),
             // Both columns in the SAME insert as the project itself, which is the whole of
             // "bound atomically": one statement, so there is no instant in which the project exists
             // pointing at no conversation, and no failure in which the row lands and the binding
@@ -2454,9 +2471,9 @@ export class ProjectsService {
               dto.acceptanceCriteriaItems ?? [],
             ),
             // The conversation this project was recorded from, when there was one. `coordinator`
-            // is the same server-derived seed the paragraph above refuses to take from the DTO, so
+            // and `spinoff` are server-derived from the authenticated session context, so
             // authorship cannot be claimed for a session the caller merely names.
-            coordinator?.sessionId ?? null,
+            coordinator?.sessionId ?? spinoff?.originSessionId ?? null,
           );
           finalProject = await client.project.findUniqueOrThrow({
             where: { id: created.id },
@@ -2614,6 +2631,62 @@ export class ProjectsService {
       // acceptance definitions, and the role change is what the currently-running turn must see.
       ...project,
     };
+  }
+
+  /**
+   * Spin off a new project with a fresh coordinator session (`project_create` with
+   * `newCoordinator: true`), without rebinding or renaming the calling session and without
+   * requiring Session Orchestration.
+   *
+   * Authority comes from a server-verified, human-decided `orbit_project_create` confirmation card
+   * (`approvalId`, `decidedById != null`, same session, canonical payload match). One-shot judgment
+   * sessions (`dispatchOrigin = 'PROJECT_COORDINATOR'`) are refused 403. The new coordinator opens
+   * in the calling session's workspace anchored to its engine/provider/model, with
+   * `parentSessionId: null`, and the response is `get()` (with `coordinatorSessionId` and no
+   * `coordinatorInstructions`) so the calling session is never told it was promoted.
+   */
+  async createWithNewCoordinator(
+    ownerId: string,
+    runnerId: string,
+    sessionId: string,
+    dto: CreateProjectDto,
+  ) {
+    ProjectsService.assertIntegrationIsNotWrittenFromASession(dto, sessionId);
+    if (dto.brief !== undefined && dto.brief.length > MAX_PROJECT_BRIEF_CHARS) {
+      throw new BadRequestException(`brief must be at most ${MAX_PROJECT_BRIEF_CHARS} characters`);
+    }
+    const seed = await this.coordinatorFromSession(ownerId, runnerId, sessionId);
+    const judgmentRefusal = refuseJudgmentProjectSpinoff(authorityPrincipal(seed.dispatchOrigin));
+    if (judgmentRefusal) throw new ForbiddenException(judgmentRefusal);
+    const verified = await verifyProjectSpinoffApproval(this.prisma, {
+      ownerId,
+      sessionId: seed.sessionId,
+      approvalId: dto.approvalId,
+      dto,
+    });
+    const createdByApprovalId = verified.approvalId;
+    const findStampedProject = () => this.prisma.project.findUnique({
+      where: { createdByApprovalId },
+      select: { id: true, coordinatorSessionId: true },
+    });
+    let project = await findStampedProject();
+    if (!project) {
+      try {
+        project = await this.create(ownerId, dto, undefined, { type: 'RUNNER', id: runnerId }, undefined,
+          { createdByApprovalId, originSessionId: seed.sessionId });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+        project = await findStampedProject();
+        if (!project) throw error;
+      }
+    }
+    if (!project.coordinatorSessionId) {
+      await this.coordinator(ownerId, project.id, seed.workspaceId, 'open', undefined, {
+        anchor: () => sessionAnchor(this.prisma, ownerId, seed.sessionId, ANCHOR_ROLE.origin, true),
+        brief: dto.brief,
+      });
+    }
+    return this.get(ownerId, project.id);
   }
 
   /**
@@ -2785,12 +2858,12 @@ export class ProjectsService {
         // is non-nullable with a default, which is how sessions.create reads it.
         workspace: { deletedAt: null, enabled: true },
       },
-      select: { workspaceId: true },
+      select: { workspaceId: true, dispatchOrigin: true },
     });
     if (!session?.workspaceId) throw new ForbiddenException(ProjectsService.NO_SESSION_COORDINATOR);
     // `id` rather than the header: what was validated is what gets bound, in the spelling the
     // column keys by.
-    return { sessionId: id, workspaceId: session.workspaceId };
+    return { sessionId: id, workspaceId: session.workspaceId, dispatchOrigin: session.dispatchOrigin };
   }
 
   /**
@@ -4877,6 +4950,7 @@ export class ProjectsService {
      * the one the handoff started from. Only with `replace`.
      */
     handoff?: CoordinatorHandoffBinding,
+    options?: { anchor?: () => Promise<AnchorSeed | null>; brief?: string },
   ): Promise<{
     sessionId: string;
     created: boolean;
@@ -4892,6 +4966,7 @@ export class ProjectsService {
         // Whether the opening asks for a tier: the owner's smart model selection, the switch
         // delivery reads (`coordinator-opening.ts`).
         owner: { select: { preferences: true } },
+        originSessionId: true,
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
         // Both halves of the fold `deriveSessionLifecycleState` takes, rather than a second reading
@@ -4977,6 +5052,15 @@ export class ProjectsService {
     const openingHandoff = handoff || project.coordinatorSessionId
       ? { note: handoff?.note ?? null, digest: await readStateDigest(this.prisma, ownerId, project.id) }
       : null;
+    const originSessionId = !openingHandoff ? project.originSessionId : null;
+    const origin = originSessionId ? await this.prisma.session.findFirst({
+      where: { id: originSessionId, ownerId },
+      select: {
+        coordinatorForProject: { select: { id: true } },
+        task: { select: { projectId: true } },
+        contextTask: { select: { projectId: true } },
+      },
+    }) : null;
     let session: { id: string };
     try {
       session = await this.sessions.create(
@@ -4994,6 +5078,11 @@ export class ProjectsService {
             project.id,
             modelRoutingEnabled(project.owner),
             openingHandoff,
+            originSessionId ? {
+              sessionId: originSessionId,
+              projectId: origin?.coordinatorForProject?.id ?? origin?.task?.projectId ?? origin?.contextTask?.projectId,
+              brief: options?.brief,
+            } : null,
           ),
         },
         // The opening is the platform's own words, not the owner's (0493, design §3.5).
@@ -5005,7 +5094,8 @@ export class ProjectsService {
           // A re-created or replacing coordinator starts where the one before it ran, not on the
           // workspace's newest conversation (docs/workspace-default-model-design.md §2.1). Read before
           // the pointer swap below, so it is the previous coordinator, trashed or completed.
-          anchor: () => previousCoordinatorAnchor(this.prisma, project.id),
+          // A spin-off passes its own anchor resolving to the calling session's engine/provider/model.
+          anchor: options?.anchor ?? (() => previousCoordinatorAnchor(this.prisma, project.id)),
         },
       );
     } catch (e) {

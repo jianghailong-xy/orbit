@@ -197,7 +197,7 @@ func TestOrbitProjectInstructionsDifferInsideRecordedWork(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"The card is the only yes", "never create a project another way", "from this same session",
-		"Inside a task's run, work you discover is a task of that task's project", "bound to THIS session as its coordinator"} {
+		"Inside a task's run, work you discover is a task of that task's project", "Omit newCoordinator to bind this session by default", "pass newCoordinator: true"} {
 		if !strings.Contains(create, want) {
 			t.Errorf("project_create's description does not say %q", want)
 		}

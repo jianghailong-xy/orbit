@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { uuidToBase62 } from '@orbit/shared';
 
-import { CreateProjectDto, UpdateProjectDto } from './dto';
+import { CreateProjectDto, MAX_PROJECT_BRIEF_CHARS, UpdateProjectDto } from './dto';
 
 type DtoConstructor = new () => object;
 
@@ -57,4 +58,30 @@ test('structured acceptance input requires a verification method on every assert
       assert.match(JSON.stringify(refused), new RegExp(`${field} was removed by migration 0233`));
     }
   }
+});
+
+test('CreateProjectDto accepts newCoordinator, brief up to 10,000 chars, and public-id approvalId', async () => {
+  const approvalUuid = '019fe1dd-3f39-7610-8e5d-507e36a4ea9b';
+  const valid = plainToInstance(CreateProjectDto, {
+    title: 'Spin-off',
+    newCoordinator: true,
+    brief: 'x'.repeat(MAX_PROJECT_BRIEF_CHARS),
+    approvalId: uuidToBase62(approvalUuid),
+  });
+  assert.deepEqual(await validate(valid), []);
+  assert.equal(valid.approvalId, approvalUuid);
+
+  const tooLongBrief = await validationErrors(CreateProjectDto, {
+    title: 'Spin-off',
+    newCoordinator: true,
+    brief: 'x'.repeat(MAX_PROJECT_BRIEF_CHARS + 1),
+  });
+  assert.deepEqual(tooLongBrief.map((e) => e.property), ['brief']);
+
+  const badApproval = await validationErrors(CreateProjectDto, {
+    title: 'Spin-off',
+    newCoordinator: true,
+    approvalId: 'not-an-id',
+  });
+  assert.deepEqual(badApproval.map((e) => e.property), ['approvalId']);
 });

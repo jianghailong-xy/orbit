@@ -11665,7 +11665,16 @@ export class SessionsService {
       orderBy: { createdAt: 'asc' },
     });
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
-    return (await visibleQuestions(this.prisma, answerable)).map((a) => this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
+      this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
+    if (!ids.length) return cards;
+    const projects = await this.prisma.project.findMany({
+      where: { ownerId, createdByApprovalId: { in: ids } },
+      select: { createdByApprovalId: true, id: true, coordinatorSessionId: true },
+    });
+    const byApproval = new Map(projects.map(({ createdByApprovalId, ...project }) => [createdByApprovalId, project]));
+    return cards.map(card => ({ ...card, createdProject: byApproval.get(card.id) }));
   }
 
   /**
