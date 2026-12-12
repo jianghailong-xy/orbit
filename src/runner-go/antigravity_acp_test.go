@@ -303,7 +303,7 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 	workDir := filepath.Join(base, "work")
 	uploads := filepath.Join(base, "uploads")
 	outside := filepath.Join(base, "outside")
-	for _, dir := range []string{workDir, uploads, outside} {
+	for _, dir := range []string{filepath.Join(workDir, "subdir"), uploads, outside} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -393,18 +393,21 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		name, cwd string
-		wantCard  bool
+		name, cwdKey, cwd, command string
+		wantCard                   bool
 	}{
-		{"stored workspace Cwd", workDir, false},
-		{"stored outside Cwd", outside, true},
+		{"stored workspace Cwd", "Cwd", workDir, "git status", false},
+		{"stored outside Cwd", "Cwd", outside, "git status", true},
+		{"stored outside lowercase cwd", "cwd", outside, "git status", true},
+		{"stored relative subdirectory cwd", "cwd", "subdir", "git -C .. status", false},
+		{"workspace root with the same relative command", "cwd", workDir, "git -C .. status", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, seen, asked, _, _ := newEnv(t, nil)
 			d.handleToolUpdate(d.turn, map[string]interface{}{
 				"toolCallId": "tc-stored",
 				"name":       "run_command",
-				"rawInput":   map[string]interface{}{"CommandLine": "git status", "Cwd": tc.cwd},
+				"rawInput":   map[string]interface{}{"CommandLine": tc.command, tc.cwdKey: tc.cwd},
 			})
 			d.handlePermissionRequest(agyACPPermReq{
 				id: 1, params: map[string]interface{}{

@@ -748,6 +748,12 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 			continue
 		}
 		c := text[i]
+		if c == '#' && !inWord {
+			for i < n && text[i] != '\n' {
+				i++
+			}
+			continue
+		}
 		if c == ' ' || c == '\t' || c == '\r' {
 			flushWord()
 			i++
@@ -869,6 +875,9 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 			ch := text[i]
 			if dshIsShellDelimiter(ch) {
 				break
+			}
+			if ch == '$' && i+1 < n && (text[i+1] == '\'' || text[i+1] == '"') {
+				return nil, false
 			}
 			if ch == '\'' {
 				hasQuoted = true
@@ -1635,15 +1644,15 @@ func dshGrepTakesValueFlag(w string, isRG, isGitGrep bool) bool {
 	switch w {
 	case "-A", "-B", "-C", "-m", "--max-count", "--context", "--after-context", "--before-context",
 		"-d", "--directories", "-D", "--devices", "--include", "--exclude", "--exclude-dir",
-		"--label", "--color", "--colour", "--binary-files", "--exclude-from", "--max-depth",
-		"-j", "--threads":
+		"--label", "--binary-files", "--exclude-from":
 		return true
 	}
 	if isRG {
 		switch w {
 		case "-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "--ignore-file",
 			"--type-add", "--type-clear", "-M", "--max-columns", "-r", "--replace", "-E", "--encoding",
-			"--engine", "--sort", "--sortr", "--path-separator", "--field-context-separator":
+			"--engine", "--sort", "--sortr", "--path-separator", "--field-context-separator",
+			"--color", "--colour", "--max-depth", "-j", "--threads":
 			return true
 		}
 	}

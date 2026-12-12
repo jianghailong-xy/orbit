@@ -1522,6 +1522,17 @@ func TestCursorPermissionBridge(t *testing.T) {
 			}}
 		}
 		for command, routine := range map[string]bool{
+			"echo ok # '\ncp ./sample /outside-workspace/report.txt # '": false,
+			"echo foo#bar": true,
+			"grep --color 'root' '/outside-workspace/report.txt'":  false,
+			"grep --colour 'root' '/outside-workspace/report.txt'": false,
+			"grep --color 'root' src/main.go":                      true,
+			"rg --color never 'foo' src/":                          true,
+			"cat .$'\\x2e\\x2fsample.txt'":                         false,
+			"cat $'/outside-workspace/report.txt'":                 false,
+			"cat $\"src/main.go\"":                                 false,
+			"echo \"literal $' text\"":                             true,
+
 			"cp {./a,/etc/evil}":            false,
 			"cat {,/etc/passwd}":            false,
 			"cat {../secret,a}":             false,

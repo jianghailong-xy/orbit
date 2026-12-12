@@ -1568,11 +1568,13 @@ func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
 		return
 	}
 
-	if mode == "auto" && name == "Bash" && agyACPCommandCwdAllowed(rawInput, d.execDir, uploads) &&
-		cursorAutoAllows(firstString(inputMap, "command"), d.execDir, false, uploads) {
-		d.notePermission("permission_auto_allowed", toolCallID, name, "Auto allows a routine command in the workspace")
-		_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
-		return
+	if mode == "auto" && name == "Bash" {
+		cwd, allowed := agyACPCommandCwd(rawInput, d.execDir, uploads)
+		if allowed && cursorAutoAllows(firstString(inputMap, "command"), cwd, false, d.execDir, uploads) {
+			d.notePermission("permission_auto_allowed", toolCallID, name, "Auto allows a routine command in the workspace")
+			_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
+			return
+		}
 	}
 
 	reqKey := agyACPIDKey(req.id)
@@ -1653,18 +1655,18 @@ func (d *agyACPDriver) uploadsEdit(name string, input map[string]interface{}, up
 	return pathWithin(path, uploads) || pathWithinAny(path, driveGrantRoots())
 }
 
-func agyACPCommandCwdAllowed(rawInput interface{}, execDir, uploads string) bool {
-	cwd := strings.TrimSpace(firstString(mapValue(rawInput), "Cwd"))
+func agyACPCommandCwd(rawInput interface{}, execDir, uploads string) (string, bool) {
+	cwd := strings.TrimSpace(firstString(mapValue(rawInput), "Cwd", "cwd"))
 	if cwd == "" {
-		return true
+		return execDir, true
 	}
 	if !filepath.IsAbs(cwd) {
 		if !filepath.IsAbs(execDir) {
-			return false
+			return "", false
 		}
 		cwd = filepath.Join(execDir, cwd)
 	}
-	return pathWithin(cwd, execDir) || pathWithin(cwd, uploads)
+	return cwd, pathWithin(cwd, execDir) || pathWithin(cwd, uploads)
 }
 
 func (d *agyACPDriver) notePermission(subtype, toolUseID, name, reason string) {
