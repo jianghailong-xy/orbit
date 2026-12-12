@@ -285,7 +285,7 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                             style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                 } else {
-                    val time = previewTimestamp?.let { WikiDate.relative(it) }
+                    val time = previewTimestamp?.let { WikiDate.relative(it, Instant.now()) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(previewTitle, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = muted)
