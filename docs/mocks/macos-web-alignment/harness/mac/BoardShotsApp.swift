@@ -170,6 +170,7 @@ enum Board {
             }
         }
         if arg("-board.keys") != "off" { await keyWalk(model, out: out) }
+        if arg("-board.press") == "on" { await pressProbe(model, seed, pages: pages, out: out) }
         log("done")
         exit(0)
     }
@@ -743,4 +744,174 @@ enum WindowUnclamp {
 
 extension NSWindow {
     @objc func board_constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+// MARK: Press probe (probe branch only, task 35D6ZFimYswTBboCUAaqR)
+
+/// The first-row controls under main's window toolbar band, at 1100x720: for each, where the title bar's views stop
+/// taking presses down its column (a hit-test sweep), whether a press in its middle answers, and the highest point
+/// of its column that still answers (a binary search to 0.25 pt between the band and its middle). A press answers
+/// when the page, a menu, a window, a sheet, a modal panel, the first responder or the model moved. press.txt is
+/// rewritten after every line.
+extension Board {
+    struct Probe { let page: String; let name: String; let x: CGFloat; let mid: CGFloat }
+
+    static let probes: [Probe] = [
+        Probe(page: "projects", name: "Projects › History", x: 887, mid: 54),
+        Probe(page: "projects", name: "Projects › New project", x: 995, mid: 54),
+        Probe(page: "tasks", name: "Tasks › All tasks menu", x: 365, mid: 50),
+        Probe(page: "drive", name: "Drive › search field", x: 470, mid: 54),
+        Probe(page: "drive", name: "Drive › New folder", x: 541, mid: 54),
+        Probe(page: "drive", name: "Drive › Upload", x: 590, mid: 54),
+        Probe(page: "drive", name: "Drive › Agents", x: 641, mid: 54),
+        Probe(page: "drive", name: "Drive chat › New chat menu", x: 740, mid: 31),
+        Probe(page: "drive", name: "Drive chat › +", x: 1035, mid: 31),
+        Probe(page: "drive", name: "Drive chat › close", x: 1068, mid: 31),
+        Probe(page: "wiki", name: "Wiki › space switcher", x: 330, mid: 48),
+        Probe(page: "project", name: "Project › ← Back", x: 345, mid: 46),
+        Probe(page: "scheduled", name: "Scheduled › All workspaces", x: 378, mid: 103),
+        Probe(page: "scheduled", name: "Scheduled › Chat", x: 1010, mid: 103),
+        Probe(page: "settings", name: "Settings › Back to Orbit", x: 75, mid: 60),
+        Probe(page: "settings-storage-trash", name: "Storage › Trash › Storage crumb", x: 330, mid: 54),
+        Probe(page: "settings-storage-trash", name: "Storage › Trash › Empty Trash…", x: 1000, mid: 55),
+    ]
+
+    struct Look: Equatable {
+        var model: String
+        var windows: Int
+        var sheet: Bool
+        var responder: String
+    }
+
+    @MainActor
+    static func pressProbe(_ model: AppModel, _ seed: Seed, pages: [String], out: String) async {
+        let mine = probes.filter { pages.contains($0.page) }
+        guard !mine.isEmpty else { return }
+        resize(1100, 720)
+        try? await Task.sleep(for: .seconds(2))
+        guard let window = mainWindow, let root = window.contentView?.superview else { log("press: no window"); return }
+        var lines = (try? String(contentsOfFile: "\(out)/press.txt", encoding: .utf8))?.split(separator: "\n").map(String.init) ?? []
+        func note(_ line: String) {
+            lines.append(line)
+            try? (lines.joined(separator: "\n") + "\n").write(toFile: "\(out)/press.txt", atomically: true, encoding: .utf8)
+            log("press: " + line)
+        }
+        func chain(_ x: CGFloat, _ y: CGFloat) -> [String] {
+            var view = root.hitTest(NSPoint(x: x, y: window.frame.height - y))
+            var names: [String] = []
+            while let v = view, names.count < 3 { names.append(NSStringFromClass(type(of: v))); view = v.superview }
+            return names
+        }
+        func inBand(_ names: [String]) -> Bool {
+            names.contains { $0.contains("Titlebar") || $0.contains("Toolbar") || $0.contains("NSThemeFrame") }
+        }
+        // Menus opened by a press are read and closed by a timer inside their own tracking loop; a modal panel (Upload's
+        // open panel, an alert) is stopped the same way.
+        var menus = 0
+        var modals = 0
+        let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in
+            guard let menu = n.object as? NSMenu else { return }
+            MainActor.assumeIsolated { menus += 1 }
+            let t = Timer(timeInterval: 0.6, repeats: false) { _ in menu.cancelTrackingWithoutAnimation() }
+            RunLoop.main.add(t, forMode: .common); RunLoop.main.add(t, forMode: .eventTracking)
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        func look() -> Look {
+            let place = model.drive.map { "\($0.place)" } ?? "-"
+            let chat = model.driveChat?.presented == true
+            let state = "\(model.selectedSection.rawValue) project=\(model.selectedProjectID ?? "-") place=\(place) chat=\(chat) agent=\(model.selectedAgentID ?? "-") draft=\(model.projectDraftIntent)"
+            let windows = NSApp.windows.filter { $0.isVisible && $0 !== window && $0.frame.width > 20 }.count
+            return Look(model: state, windows: windows, sheet: window.attachedSheet != nil,
+                        responder: window.firstResponder.map { NSStringFromClass(type(of: $0)) } ?? "nil")
+        }
+        func picture() -> [UInt8]? {
+            guard let (rep, scale) = windowPixels(window), let data = rep.bitmapData else { return nil }
+            var out: [UInt8] = []
+            let spp = rep.samplesPerPixel, row = rep.bytesPerRow
+            // The panel and the content beside it, skipping the sidebar's spinner column; every other point.
+            var y = 0
+            while y < rep.pixelsHigh {
+                var x = Int(280 * scale)
+                while x < rep.pixelsWide { out.append(data[y * row + x * spp + 1]); x += 2 }
+                y += 2
+            }
+            return out
+        }
+        func differs(_ a: [UInt8]?, _ b: [UInt8]?) -> Int {
+            guard let a, let b, a.count == b.count else { return -1 }
+            var n = 0
+            for i in 0..<a.count where abs(Int(a[i]) - Int(b[i])) > 40 { n += 1 }
+            return n
+        }
+        func reset(_ page: String) async {
+            window.makeFirstResponder(nil)
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            for w in NSApp.windows where w.isVisible && w !== window && w.frame.width > 20 && !(w is NSPanel && w.title.isEmpty && w.frame.width < 30) {
+                if NSStringFromClass(type(of: w)).contains("StatusBar") { continue }
+                w.orderOut(nil)
+            }
+            _ = await open(page, model, seed, out: out)
+            try? await Task.sleep(for: .seconds(1.5))
+        }
+        func pressAnswers(_ p: Probe, _ y: CGFloat, chatWas: Bool) async -> (Bool, String) {
+            await reset(p.page)
+            if model.driveChat?.presented != chatWas, p.page == "drive" {
+                if chatWas { model.driveChat?.presented = true } else { model.driveChat?.closeByOwner() }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            let before = look(), pic = picture(), menus0 = menus, modals0 = modals
+            let stop = Timer(timeInterval: 1.2, repeats: false) { _ in
+                MainActor.assumeIsolated { if NSApp.modalWindow != nil { modals += 1; NSApp.abortModal() } }
+            }
+            RunLoop.main.add(stop, forMode: .common); RunLoop.main.add(stop, forMode: .modalPanel)
+            trackedClick(window, x: p.x, yFromTop: y)
+            try? await Task.sleep(for: .seconds(1.5))
+            stop.invalidate()
+            let after = look(), changed = differs(pic, picture())
+            var what: [String] = []
+            if menus > menus0 { what.append("menu opened") }
+            if modals > modals0 { what.append("modal panel opened") }
+            if after.model != before.model { what.append("model \(before.model) -> \(after.model)") }
+            if after.windows != before.windows { what.append("windows \(before.windows) -> \(after.windows)") }
+            if after.sheet != before.sheet { what.append("sheet") }
+            if after.responder != before.responder { what.append("responder \(before.responder) -> \(after.responder)") }
+            if changed > 60 { what.append("picture changed (\(changed) points)") }
+            return (!what.isEmpty, what.joined(separator: "; "))
+        }
+        note("== press probe at 1100x720, window \(window.frame.size), pages \(pages.joined(separator: ","))")
+        var opened = ""
+        for p in mine {
+            if opened != p.page {
+                await reset(p.page)
+                try? await Task.sleep(for: .seconds(2))
+                shoot(to: "\(out)/press-\(p.page)-0.png")
+                opened = p.page
+            }
+            let chatWas = model.driveChat?.presented == true
+            // Where the band stops taking presses down this column.
+            var bandEnd: CGFloat = -1
+            var y: CGFloat = 0
+            var last: [String] = []
+            while y <= p.mid + 4 {
+                let names = chain(p.x, y)
+                if !inBand(names) { bandEnd = y; last = names; break }
+                y += 0.25
+            }
+            note("\(p.name) x \(p.x): band ends at y \(bandEnd) (\(last.prefix(2).joined(separator: " < "))); at y 37.5 \(chain(p.x, 37.5).prefix(2).joined(separator: " < ")), at \(p.mid) \(chain(p.x, p.mid).prefix(2).joined(separator: " < "))")
+            let (midOK, midWhat) = await pressAnswers(p, p.mid, chatWas: chatWas)
+            note("  PRESS middle y \(p.mid): \(midOK ? "answers" : "NO ANSWER") \(midWhat)")
+            guard midOK else { continue }
+            // The highest point of the column that answers, between 20 pt and the middle.
+            var lo: CGFloat = 20, hi = p.mid
+            while hi - lo > 0.25 {
+                let m = ((lo + hi) / 2 * 4).rounded() / 4
+                if m <= lo || m >= hi { break }
+                let (ok, _) = await pressAnswers(p, m, chatWas: chatWas)
+                if ok { hi = m } else { lo = m }
+            }
+            let (topOK, topWhat) = await pressAnswers(p, hi, chatWas: chatWas)
+            note("  answers from y \(hi) (not at \(lo)); press at \(hi): \(topOK ? "answers" : "NO ANSWER") \(topWhat)")
+        }
+        await reset(mine.last!.page)
+    }
 }
