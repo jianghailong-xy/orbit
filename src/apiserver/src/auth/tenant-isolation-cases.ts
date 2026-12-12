@@ -1788,6 +1788,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /projects body approvalId':
+    'ignored by ProjectsController.create: both create paths use ProjectsService.create without spin-off provenance or an approval lookup (projects/projects.service.ts:2380)',
   'GET /workspaces/:id/main-checkout query machineId':
     'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
   'POST /workspaces/:id/main-checkout/actions query machineId':

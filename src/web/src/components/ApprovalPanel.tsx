@@ -27,6 +27,8 @@ import { CardTranslationFoot, UntranslatedDecisionFoot } from './TranslationPart
 import { CONDITION_COPY } from '../lib/conditions';
 import { Tooltip } from './ui/Tooltip';
 import { ToolCallBody, toolCallHeading, toolCallSummary } from './ToolCallBody';
+import { encodeId } from '../lib/idCodec';
+import { Link } from 'react-router-dom';
 
 /**
  * What the card says once nothing is listening for its answer.
@@ -198,6 +200,8 @@ interface CreateInput {
   preview: BatchPreview | null;
   /** The completion criterion the caller declared; empty on a project, which declares criteria instead. */
   criterion: string;
+  brief: string;
+  coordinatorLine: string;
 }
 
 /** Where a single create lands and how it settles, under the pill. The assignee is deliberately not
@@ -578,6 +582,16 @@ function createInput(a: ApprovalInfo, shown?: ApprovalTranslation): CreateInput 
   const obj = (a.input ?? {}) as Record<string, unknown>;
   const text = (v: unknown): string => (typeof v === 'string' ? v : '');
   const items = Array.isArray(obj.acceptanceCriteriaItems) ? obj.acceptanceCriteriaItems : [];
+  const coordinator = project && obj.coordinator && typeof obj.coordinator === 'object'
+    ? obj.coordinator as { mode?: unknown; currentProject?: { title?: unknown } | null; workspace?: { name?: unknown } | null }
+    : null;
+  const projectTitle = text(coordinator?.currentProject?.title);
+  const workspaceName = text(coordinator?.workspace?.name);
+  const coordinatorLine = coordinator?.mode === 'bind'
+    ? "This session becomes this project's coordinator."
+    : coordinator?.mode === 'new'
+      ? `${projectTitle ? `This session coordinates ${projectTitle} and stays with it. ` : ''}Approving creates this project and opens a new coordinator session${workspaceName ? ` in ${workspaceName}` : ''}.`
+      : '';
   return {
     isProject: project,
     title: shown?.title || text(obj.title),
@@ -593,6 +607,8 @@ function createInput(a: ApprovalInfo, shown?: ApprovalTranslation): CreateInput 
     // body is not. A project create has no dispatch to report, so it carries none.
     preview: project ? null : (obj.preview as BatchPreview | undefined) ?? null,
     criterion: text(obj.completionCriterion),
+    brief: project ? text(obj.brief) : '',
+    coordinatorLine,
   };
 }
 
@@ -863,6 +879,12 @@ export function ApprovalPanel({
   useApproveHotkey(keys && rules.length > 0, () => {
     if (rules.length) onDecide(approval.id, 'allow', undefined, undefined, rules);
   }, { anchor });
+  if (approval.status === 'ALLOWED' && isProjectCreate(approval) && approval.createdProject) {
+    const { id, coordinatorSessionId } = approval.createdProject;
+    return <div className="approval-card"><Link to={coordinatorSessionId ? `/sessions/${encodeId(coordinatorSessionId)}` : `/projects/${encodeId(id)}`}>
+      Created · {coordinatorSessionId ? 'Open coordinator' : 'Open project'}
+    </Link></div>;
+  }
   if (isQuestion) {
     // A form over options, whatever the options say. The completion decision is Orbit's own card
     // (`EvidenceDecisionCard.tsx`), drawn from the pending read; a question offering the same two
@@ -1347,6 +1369,7 @@ function Command({ label, command }: { label: string; command: string }): JSX.El
 function CreateBody({ input }: { input: CreateInput }): JSX.Element {
   const [descriptionOpen, setDescriptionOpen] = useState(false);
   const [criteriaOpen, setCriteriaOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
   const noun = createFoldNoun(input);
   const detail = createDetail(input);
   const startWhen = startWhenOf(input);
@@ -1361,6 +1384,11 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
     <div className="dag-approval">
       <ImpactPills preview={input.preview} withZeroStarting={false} />
       {detail && <p className="dag-approval-foot">{detail}</p>}
+      {input.coordinatorLine && <p className="dag-approval-foot">{input.coordinatorLine}</p>}
+      {input.brief && <details className="create-fold" open={briefOpen} onToggle={(e) => setBriefOpen(e.currentTarget.open)}>
+        <summary>{briefOpen ? createFoldHideLabel('brief') : createFoldLabel('brief', input.brief.length)}</summary>
+        <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeCodeWords]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink, img: MarkdownImage }}>{input.brief}</Markdown>
+      </details>}
       {!input.isProject && input.title && <p className="create-title">{input.title}</p>}
       {startWhen && <StartWhenFacts lines={startWhen} />}
       {input.prose && (

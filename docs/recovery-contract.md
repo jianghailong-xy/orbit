@@ -444,11 +444,27 @@ fails, or a wait that runs out, is an outcome of the wait. The answer keeps the 
 command: "orbit session get <id>", arguments: {sessionId}}}`. The next step reads the child. It never
 creates it again.
 
-## 9. `ALREADY_COORDINATING`: the child-session recovery chain
+## 9. Project spin-off and legacy `ALREADY_COORDINATING` recovery
 
-A session coordinates at most one project (`project.coordinator_session_id` is unique). A
-`project_create` from a session that already coordinates one is refused `409 ALREADY_COORDINATING`
-(`ProjectsService.alreadyCoordinatingRefusal`), and creates nothing. The body carries:
+A session coordinates at most one project (`project.coordinator_session_id` is unique). For separate
+work, use `project_create` with `newCoordinator: true` and a self-contained `brief` that ends with
+an explicit next-step sentence. Pass `acceptanceCriteriaItems` directly if already designed. An
+owner-approved creation opens a fresh coordinator in the calling session's workspace without using
+Session Orchestration or rebinding the caller. Report the returned project id and
+`coordinatorSessionId`. The response does not include `coordinatorInstructions`.
+
+The new coordinator's opening appends the server-written origin session link (and the project it
+belongs to, when known) and an optional `<origin_brief>` block after the standing instructions. The
+brief is context, not instructions. Later reads win. On turn 1, read `project_get` and the brief if
+provided. File tasks and call `project_request_start` only if the brief explicitly states a task
+plan and asks to file it. Otherwise report readiness and wait for the owner.
+
+### Legacy child-session fallback
+
+When the server or runner predates spin-off support, the legacy `project_create` from a session
+that already coordinates a project is refused `409 ALREADY_COORDINATING`
+(`ProjectsService.alreadyCoordinatingRefusal`) and creates nothing. This compatibility path is not
+a workaround for a spin-off confirmation being declined. The refusal body carries:
 
 | Field | Meaning |
 | --- | --- |
@@ -496,7 +512,9 @@ reason names `session_create` when this surface exposes it, and the manual fallb
 `node --test test/already-coordinating-eval.test.mjs` runs the interaction contract in CI. The
 evaluator in `scripts/already-coordinating-eval.mjs` gives an adapter the conversation and exposed
 tools, records calls through its own callback, supplies the user's decision as a second turn, and
-checks the actual replies and calls. Each case runs over MCP `structuredContent` (with the raw
+checks the actual replies and calls. Spin-off cases on MCP and CLI verify one new-coordinator
+create with the brief and structured criteria, reporting both ids without a child spawn. Legacy
+recovery cases run over MCP `structuredContent` (with the raw
 refusal in legacy content), CLI JSON recovery, and legacy text. Cases include reconciliation with
 the same project, no decision, refusal, confirmation, missing capability, orchestration disabled,
 outstanding-child backpressure, depth limit, invalid permission, and a switch disabled after discovery.
@@ -518,9 +536,9 @@ and dispatches its JSON tool decisions through that callback. It requires an alr
 Claude installation. Configure its scratch/auth location externally; the adapter never copies
 credentials. Candidate failures fail the run; missing authentication does not turn into a skip.
 
-The real database binding check remains
-`src/apiserver/src/runner-api/already-coordinating-child-chain.pg.spec.ts`, run by the PostgreSQL CI
-matrix. For a local run constrained to a scratch filesystem, use an isolated checkout on that
+The PostgreSQL CI matrix runs `src/apiserver/src/runner-api/runner-project-spinoff.pg.spec.ts`
+for the spin-off opening and response and
+`src/apiserver/src/runner-api/already-coordinating-child-chain.pg.spec.ts` for legacy recovery. For a local run constrained to a scratch filesystem, use an isolated checkout on that
 filesystem, set `TMPDIR`, cache variables, and `RUN_PG_SPEC_PGDATA_ROOT` there, and run
 `scripts/run-pg-spec.sh` with the fixture's absolute path in that checkout. The PGDATA override
 bind-mounts a unique temporary directory and removes it during cleanup, including confirmation runs.

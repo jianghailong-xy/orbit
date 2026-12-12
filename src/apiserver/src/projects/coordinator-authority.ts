@@ -554,3 +554,25 @@ export function refuseTaskOpening(
 /** How far back `openedInWindow` counts. A rolling window, so there is no reset a caller can wait
  *  for the edge of and no midnight at which a day's worth of authority arrives at once. */
 export const TASK_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** One-shot judgment sessions (`dispatch_origin = 'PROJECT_COORDINATOR'`) are scoped strictly to
+ *  evaluating a single project fact and must never spin off new projects with their own coordinators. */
+export const PROJECT_SPINOFF_JUDGMENT_FORBIDDEN = 'PROJECT_SPINOFF_JUDGMENT_FORBIDDEN';
+
+export function refuseJudgmentProjectSpinoff(principal: AuthorityPrincipal): {
+  code: typeof PROJECT_SPINOFF_JUDGMENT_FORBIDDEN;
+  kind: 'REFUSAL';
+  requiredAction: 'ASK_A_PERSON';
+  message: string;
+} | null {
+  if (principal !== 'JUDGMENT') return null;
+  return {
+    code: PROJECT_SPINOFF_JUDGMENT_FORBIDDEN,
+    kind: 'REFUSAL',
+    requiredAction: 'ASK_A_PERSON',
+    message:
+      'A one-shot project judgment session cannot spin off a new project with newCoordinator: true. '
+      + 'Judgment sessions exist only to evaluate a single project fact; report what follow-up '
+      + 'project is needed so a person or long-lived session can open it. Nothing was written.',
+  };
+}
