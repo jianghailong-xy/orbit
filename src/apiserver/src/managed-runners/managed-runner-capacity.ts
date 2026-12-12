@@ -356,19 +356,41 @@ export function holdsCompute(mapping: Pick<ManagedRunner, 'reservation'>): boole
   return !!readReservation(mapping.reservation)?.compute;
 }
 
-/** A client-safe sentence for what was short (nothing named: another admission took the room first). */
-export function capacityShortMessage(short: readonly CapacityDimension[]): string {
+/**
+ * A client-safe sentence for what was short (nothing named: another admission took the room first). `size`, the
+ * runner's own size as said ("4 cores / 8 GiB"), is named when it has one; `tooLarge`, that size is more than the
+ * environment holds with nothing else running, so only a smaller size or more room lets it start.
+ */
+export function capacityShortMessage(short: readonly CapacityDimension[], size?: string, tooLarge = false): string {
+  if (size && tooLarge) {
+    return `This runner's size (${size}) is more than the managed environment can hold even with nothing else running, so it is queued and cannot start at this size. `
+      + 'It starts once an administrator gives it a smaller size or an operator adds room; nothing was removed or resized to make room.';
+  }
+  if (size) {
+    const what = short.length ? ` (short of ${shortNames(short)})` : '';
+    return `The managed environment has no room for this runner's size (${size}) right now${what}, so it is queued. It starts by itself when room frees up; nothing was removed or resized to make room.`;
+  }
   if (short.length === 0) {
     return 'The managed environment had no room for this runner when it was admitted. It starts by itself when room frees up; nothing was removed or resized to make room.';
   }
-  const names: Record<CapacityDimension, string> = {
-    cpu: 'CPU',
-    memory: 'memory',
-    ephemeralStorage: 'temporary storage',
-    pods: 'runner slots',
-    attachments: 'volume attachments',
-    activeUsers: 'active managed users',
-    storage: 'storage pool space',
-  };
-  return `The managed environment has no room for this runner right now (${short.map((d) => names[d]).join(', ')}). It starts by itself when room frees up; nothing was removed or resized to make room.`;
+  return `The managed environment has no room for this runner right now (${shortNames(short)}). It starts by itself when room frees up; nothing was removed or resized to make room.`;
+}
+
+const DIMENSION_NAMES: Record<CapacityDimension, string> = {
+  cpu: 'CPU',
+  memory: 'memory',
+  ephemeralStorage: 'temporary storage',
+  pods: 'runner slots',
+  attachments: 'volume attachments',
+  activeUsers: 'active managed users',
+  storage: 'storage pool space',
+};
+
+function shortNames(short: readonly CapacityDimension[]): string {
+  return short.map((d) => DIMENSION_NAMES[d]).join(', ');
+}
+
+/** Whether `compute` alone is more CPU or memory than the pool's whole budget: it cannot be admitted until that changes. */
+export function exceedsBudget(pool: CapacityPool, compute: ComputeAmounts | null): boolean {
+  return !!compute && (compute.cpuMillis > pool.budget.cpuMillis || compute.memoryBytes > pool.budget.memoryBytes);
 }

@@ -58,6 +58,7 @@ import {
   type ManagedRunnerIdentity,
 } from './managed-runner-resources';
 import { profileDefaultSize, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
+import { schedulerMessage, unschedulableSince } from './sandbox-queue';
 
 /**
  * The Kubernetes + Ceph RBD backend (docs/managed-runner-design.md): the managed runner's objects in
@@ -185,6 +186,12 @@ function podPreparing(pod: Pod): boolean {
   });
 }
 
+/** Since when the scheduler has found no node with room for `pod`, and what it said; null when it has not refused it. */
+function unschedulableOf(pod: Pod): { since: Date; detail: string } | null {
+  const since = unschedulableSince(pod);
+  return since ? { since, detail: schedulerMessage(pod) } : null;
+}
+
 /**
  * Whether the next Pod for `mapping` may omit the root `private-volume-directories` (`init-volume`)
  * initContainer: only when the current volume is already confirmed initialized (`volumeInitializedAt`
@@ -208,6 +215,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
     phase: pod.status?.phase,
     running: pod.status?.phase === 'Running',
     preparing: podPreparing(pod),
+    unschedulable: unschedulableOf(pod),
     terminated,
     stopConfirmed: podStopConfirmed(pod),
     // A deleted Pod that has ended and that the stop-report finalizer still holds does not go by

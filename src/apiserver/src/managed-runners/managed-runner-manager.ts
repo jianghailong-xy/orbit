@@ -32,6 +32,7 @@ import {
 import {
   capacityShortMessage,
   computeOf,
+  exceedsBudget,
   readCapacityPool,
   readReservation,
   releaseCapacity,
@@ -46,10 +47,11 @@ import {
 import { ownerAccountDisabled } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
-import { ownSize, pendingResize, sizeText, type ManagedRunnerSizeAmounts } from './managed-runner-size';
+import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
+import { SANDBOX_UNSCHEDULABLE_AFTER_MS } from './sandbox-queue';
 import { readVolumeMeasurement, type VolumeMeasurement } from './managed-runner-storage';
 import { managedKeySupply, managedRuntimeSupply, managedTrialSupply, type ManagedSupplyRunner } from './managed-runner-supply';
 import {
@@ -393,7 +395,7 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
  * The waits for room (`waitForRoom`): a create the environment refused for now — its cap, or on Docker its
  * firewall for managed runners not in force — made again once it would be admitted.
  */
-const ROOM_WAITS: ReadonlySet<string> = new Set(['CONTAINER_LIMIT', 'KUBERNETES_QUOTA_EXCEEDED', 'FIREWALL_NOT_ENFORCED']);
+const ROOM_WAITS: ReadonlySet<string> = new Set(['CONTAINER_LIMIT', 'KUBERNETES_QUOTA_EXCEEDED', 'FIREWALL_NOT_ENFORCED', MANAGED_RUNNER_UNSCHEDULABLE]);
 
 /**
  * The slow tier (`fail`, `crashRetried`): a retryable failure, once the fast attempts are spent, is tried again by
@@ -860,7 +862,10 @@ export class ManagedRunnerManager {
     const now = this.now();
     const pool = await readCapacityPool(this.prisma, poolId);
     const short = pool ? shortDimensions(pool, compute, storage) : [];
-    const detail = short.length ? `short of ${short.join(', ')}` : 'the pool moved while admitting';
+    // A runner with a size of its own is told that size, and whether it can ever fit this environment at it.
+    const size = this.builtSize(mapping);
+    const tooLarge = !!pool && exceedsBudget(pool, compute);
+    const detail = (short.length ? `short of ${short.join(', ')}` : 'the pool moved while admitting') + (tooLarge ? '; its size exceeds the whole budget' : '');
     const entering = mapping.managementState !== 'WAITING_CAPACITY';
     if (entering) this.log.warn(`managed runner ${mapping.id}: WAITING_CAPACITY: ${detail}`);
     await this.commit(mapping, {
@@ -869,7 +874,7 @@ export class ManagedRunnerManager {
       ...(entering ? { stateEnteredAt: now } : {}),
       lastError: {
         code: MANAGED_RUNNER_CAPACITY_UNAVAILABLE,
-        message: capacityShortMessage(short),
+        message: capacityShortMessage(short, size ? sizeText(size) : undefined, tooLarge),
         retryable: true,
         detail,
         short,
@@ -970,6 +975,15 @@ export class ManagedRunnerManager {
     if (instance.terminated) return this.terminated(mapping, instance);
     // A released instance still being removed: wait for it to go, then the gate decides.
     if (instance.removing) return this.waitWithin(mapping, 'INSTANCE_REMOVING', instance.omittedVolumeInit === true);
+    const unschedulable = instance.unschedulable ?? null;
+    if (unschedulable && this.now().getTime() - unschedulable.since.getTime() >= SANDBOX_UNSCHEDULABLE_AFTER_MS) {
+      return this.whileUnschedulable(mapping, instance, unschedulable);
+    }
+    // Placed after a wait for room: the wait's reason goes, and the startup deadline runs from now.
+    if ((mapping.lastError as { code?: unknown } | null)?.code === MANAGED_RUNNER_UNSCHEDULABLE && !unschedulable) {
+      this.log.warn(`managed runner ${mapping.id}: its ${this.backend.terms.instance} ${instance.uid} was placed after waiting for room`);
+      mapping = await this.commit(mapping, this.roomMade(mapping));
+    }
     if (!instance.running && instance.preparing) return this.whilePreparing(mapping, instance);
     const report = instance.running ? await this.reportSince(mapping, mapping.stateEnteredAt) : null;
     if (!report) return this.waitWithin(mapping, instance.running ? 'AWAITING_HEARTBEAT' : 'AWAITING_RUNNING', instance.omittedVolumeInit === true);
@@ -2592,6 +2606,44 @@ export class ManagedRunnerManager {
       await this.commit(mapping, { startupDeadlineAt: new Date(now.getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000) });
     }
     return { done: 'WAITING', transientWait: 'AWAITING_RUNNING' };
+  }
+
+  /**
+   * No machine has had room for the instance for SANDBOX_UNSCHEDULABLE_AFTER_MS (Kubernetes: its Pod Pending and
+   * `Unschedulable`, as a sandbox's is queued for, sandbox-queue.ts): its size does not fit the cluster now. It is not
+   * a silent runner, so the startup deadline does not fail it; nor is its Pod deleted: the scheduler places it the
+   * moment room frees. It waits as for a held volume — no attempt spent, no deadline running — under a reason naming
+   * the size, which the owner's status reads as WAITING_CAPACITY (`managedRunnerRoomWait`), and is looked at again
+   * after `capacityRetrySeconds`. Once placed, `starting` ends the wait (`roomMade`).
+   */
+  private async whileUnschedulable(mapping: ManagedRunner, instance: ManagedInstance, unschedulable: { since: Date; detail: string }): Promise<Step> {
+    const size = this.builtSize(mapping) ?? this.backend.standardSize?.() ?? null;
+    const { since, detail: scheduler } = unschedulable;
+    const said = (mapping.lastError as { code?: unknown } | null)?.code === MANAGED_RUNNER_UNSCHEDULABLE;
+    if (!said) {
+      this.log.warn(
+        `managed runner ${mapping.id}: its ${this.backend.terms.instance} ${instance.uid} has been unschedulable since ${since.toISOString()}`
+          + `${size ? ` at ${sizeText(size)}` : ''}: ${scheduler}; it waits for room`,
+      );
+    }
+    const restart = this.restartReason(mapping);
+    await this.commit(mapping, {
+      ...(said
+        ? {}
+        : {
+            lastError: {
+              code: MANAGED_RUNNER_UNSCHEDULABLE,
+              message: size ? unschedulableMessage(size) : 'No machine in the cluster has room for this runner right now, so it is queued. It starts by itself once room frees up; nothing was removed or resized to make room.',
+              retryable: true,
+              detail: scheduler,
+              ...(size ? { size: { cpuMillis: size.cpuMillis, memoryMiB: size.memoryMiB } } : {}),
+              ...(restart === Prisma.DbNull ? {} : { restart: restart as Prisma.InputJsonValue }),
+            },
+          }),
+      startupDeadlineAt: null,
+      nextAttemptAt: new Date(this.now().getTime() + this.profile.lifecycle.capacityRetrySeconds * 1000),
+    });
+    return { done: 'WAITING' };
   }
 
   /** Keep waiting, unless the startup deadline has passed. */

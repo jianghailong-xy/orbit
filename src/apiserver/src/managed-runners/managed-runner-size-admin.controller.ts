@@ -33,7 +33,8 @@ import {
   profileMinimumSize,
   type ManagedRunnerSizeAmounts,
 } from './managed-runner-size';
-import { managedRunnerUnavailableReason } from './managed-runner-status';
+import { managedRunnerRoomWait, managedRunnerUnavailableReason } from './managed-runner-status';
+import type { ManagedRunnerReason } from '@orbit/shared';
 
 /** The Activity row of a Cloud Runner size set or cleared: the administrator's, with the size before and after. */
 export const MANAGED_RUNNER_SIZE_ACTIVITY = 'managed_runner.size';
@@ -44,12 +45,15 @@ export interface ManagedRunnerSizeAnswer {
   /** Whether the account has a Cloud Runner a size can be stored on. */
   hasCloudRunner: boolean;
   size: (ManagedRunnerSizeAmounts & { sizeSetBy: string; sizeSetAt: Date }) | null;
+  /** While the account's Cloud Runner waits for room — its size does not fit the cluster or the environment now — the
+   *  notice its owner reads (managed-runner-status.ts `managedRunnerRoomWait`); null otherwise. */
+  waitingForCapacity: ManagedRunnerReason | null;
   default: ManagedRunnerSizeAmounts;
   minimum: ManagedRunnerSizeAmounts;
   maximum: ManagedRunnerSizeAmounts;
 }
 
-const SIZE_SELECT = { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, sizeSetBy: true, sizeSetAt: true } as const;
+const SIZE_SELECT = { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, sizeSetBy: true, sizeSetAt: true, managementState: true, lastError: true } as const;
 type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
 
 /**
@@ -144,6 +148,7 @@ function answer(userId: string, row: SizeRow | null, profile: AnyManagedRunnerPr
     userId,
     hasCloudRunner: row !== null,
     size: amounts && row?.sizeSetBy && row.sizeSetAt ? { ...amounts, sizeSetBy: row.sizeSetBy, sizeSetAt: row.sizeSetAt } : null,
+    waitingForCapacity: row ? managedRunnerRoomWait(row) : null,
     default: profileDefaultSize(profile),
     minimum: profileMinimumSize(profile),
     maximum: MANAGED_RUNNER_SIZE_MAX,

@@ -181,6 +181,10 @@ export interface ManagedInstance {
    *  ContainerCreating or PodInitializing). A pull can outlast the startup deadline; the runner has not had a
    *  chance to report in, so the deadline does not fail it. Absent where the backend makes an instance whole. */
   readonly preparing?: boolean;
+  /** No machine has had room for it since `since` (Kubernetes: not placed, its `PodScheduled` condition False for the
+   *  reason Unschedulable, sandbox-queue.ts `unschedulableSince`), with the scheduler's word for the operator's log.
+   *  Absent or null: placed, or not refused. */
+  readonly unschedulable?: { readonly since: Date; readonly detail: string } | null;
   /** Finished, never to start again (Kubernetes: Succeeded or Failed). */
   readonly terminated: boolean;
   /** Terminated, and the host itself reported every process of it ended (Kubernetes: the kubelet's

@@ -29,6 +29,7 @@ const {
   CLOUD_RUNNER_SIZE,
   CLOUD_RUNNER_SIZE_RESET,
   CLOUD_RUNNER_SIZE_SAVED,
+  CLOUD_RUNNER_WAITING_CAPACITY,
   RESET_TO_DEFAULT,
 } = await import('./AdminUsersPage');
 
@@ -255,5 +256,21 @@ describe('Admin → Users · Cloud Runner size', { timeout: 60_000 }, () => {
     expect(d.textContent).toContain('This account has no Cloud Runner yet. It gets one when it first uses Orbit Cloud, and its size can be set then.');
     expect(d.querySelector('input[aria-label="CPU (cores)"]')).toBeNull();
     expect(button(d, 'Save')?.disabled).toBe(true);
+  });
+
+  it('shows the owner’s notice while the account’s Cloud Runner waits for room at its size, and none otherwise', async () => {
+    stored.U2 = captures.waitingForCapacity;
+    await open();
+    const d = await openSize('mira@example.test');
+    expect(current(d)).toBe('Current size: 8 cores / 64 GiB, set by an administrator.');
+    expect(d.querySelector('[role="status"]')?.textContent).toBe(
+      `${CLOUD_RUNNER_WAITING_CAPACITY} No machine in the cluster has room for this runner's size (8 cores / 64 GiB) right now, so it is queued. `
+        + 'It starts by itself once room frees up; nothing was removed or resized to make room.',
+    );
+    await closeMenu();
+    stored.U2 = captures.profileDefault;
+    await open();
+    const plain = await openSize('admin@example.test');
+    expect(plain.querySelector('[role="status"]')).toBeNull();
   });
 });

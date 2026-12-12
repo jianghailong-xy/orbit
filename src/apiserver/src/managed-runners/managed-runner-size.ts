@@ -118,6 +118,19 @@ export function sizeText(size: ManagedRunnerSizeAmounts): string {
   return `${coresText(size.cpuMillis)} / ${memoryText(size.memoryMiB)}`;
 }
 
+/**
+ * The cause a runner whose instance no machine has room for waits under (Kubernetes: its Pod reported `Unschedulable`
+ * for SANDBOX_UNSCHEDULABLE_AFTER_MS, as a sandbox's is). The instance is kept, and placed by the scheduler once room
+ * frees; meanwhile the owner's status reads WAITING_CAPACITY (managed-runner-status.ts `managedRunnerRoomWait`).
+ */
+export const MANAGED_RUNNER_UNSCHEDULABLE = 'INSTANCE_UNSCHEDULABLE';
+
+/** The owner's and the administrator's sentence for MANAGED_RUNNER_UNSCHEDULABLE, naming the size that does not fit. */
+export function unschedulableMessage(size: ManagedRunnerSizeAmounts): string {
+  return `No machine in the cluster has room for this runner's size (${sizeText(size)}) right now, so it is queued. `
+    + 'It starts by itself once room frees up; nothing was removed or resized to make room.';
+}
+
 /** `amount` × request / limit, rounded up, and never above `amount`. */
 function scaled(amount: number, request: number, limit: number): number {
   const value = (BigInt(amount) * BigInt(request) + BigInt(limit) - 1n) / BigInt(limit);

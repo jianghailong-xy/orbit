@@ -6,9 +6,10 @@
     },
     "status": 200,
     "body": {
-      "userId": "3qq7HUFmJZGei7anmnnckB",
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
       "hasCloudRunner": true,
       "size": null,
+      "waitingForCapacity": null,
       "default": {
         "cpuMillis": 2000,
         "memoryMiB": 4096
@@ -21,7 +22,7 @@
         "cpuMillis": 8000,
         "memoryMiB": 65536
       },
-      "userPublicId": "3qq7HUFmJZGei7anmnnckB"
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
     }
   },
   "set": {
@@ -34,14 +35,15 @@
     },
     "status": 200,
     "body": {
-      "userId": "3qq7HUFmJZGei7anmnnckB",
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
       "hasCloudRunner": true,
       "size": {
         "cpuMillis": 4000,
         "memoryMiB": 8192,
-        "sizeSetBy": "7fucrx2J0iYkjPTOKrUnxz",
-        "sizeSetAt": "2026-12-12T11:47:56.001Z"
+        "sizeSetBy": "6L5xBkqJQa0WZGd2bkdEwG",
+        "sizeSetAt": "2026-12-12T12:58:45.439Z"
       },
+      "waitingForCapacity": null,
       "default": {
         "cpuMillis": 2000,
         "memoryMiB": 4096
@@ -54,7 +56,7 @@
         "cpuMillis": 8000,
         "memoryMiB": 65536
       },
-      "userPublicId": "3qq7HUFmJZGei7anmnnckB"
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
     }
   },
   "changed": {
@@ -67,14 +69,15 @@
     },
     "status": 200,
     "body": {
-      "userId": "3qq7HUFmJZGei7anmnnckB",
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
       "hasCloudRunner": true,
       "size": {
         "cpuMillis": 2500,
         "memoryMiB": 12288,
-        "sizeSetBy": "7fucrx2J0iYkjPTOKrUnxz",
-        "sizeSetAt": "2026-12-12T11:47:56.002Z"
+        "sizeSetBy": "6L5xBkqJQa0WZGd2bkdEwG",
+        "sizeSetAt": "2026-12-12T12:58:45.440Z"
       },
+      "waitingForCapacity": null,
       "default": {
         "cpuMillis": 2000,
         "memoryMiB": 4096
@@ -87,7 +90,7 @@
         "cpuMillis": 8000,
         "memoryMiB": 65536
       },
-      "userPublicId": "3qq7HUFmJZGei7anmnnckB"
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
     }
   },
   "refused": {
@@ -112,9 +115,10 @@
     },
     "status": 200,
     "body": {
-      "userId": "3qq7HUFmJZGei7anmnnckB",
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
       "hasCloudRunner": true,
       "size": null,
+      "waitingForCapacity": null,
       "default": {
         "cpuMillis": 2000,
         "memoryMiB": 4096
@@ -127,7 +131,7 @@
         "cpuMillis": 8000,
         "memoryMiB": 65536
       },
-      "userPublicId": "3qq7HUFmJZGei7anmnnckB"
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
     }
   },
   "noCloudRunner": {
@@ -137,9 +141,10 @@
     },
     "status": 200,
     "body": {
-      "userId": "2YC9rmHWnzcB9pXDYs8Wg3",
+      "userId": "h9wBYEvoUhCB7KQ62LHKy",
       "hasCloudRunner": false,
       "size": null,
+      "waitingForCapacity": null,
       "default": {
         "cpuMillis": 2000,
         "memoryMiB": 4096
@@ -152,7 +157,7 @@
         "cpuMillis": 8000,
         "memoryMiB": 65536
       },
-      "userPublicId": "2YC9rmHWnzcB9pXDYs8Wg3"
+      "userPublicId": "h9wBYEvoUhCB7KQ62LHKy"
     }
   },
   "noCloudRunnerSet": {
@@ -168,6 +173,41 @@
       "message": "This account has no Cloud Runner yet, so it has no size to set. It gets one when it first uses Orbit Cloud.",
       "error": "Conflict",
       "statusCode": 409
+    }
+  },
+  "waitingForCapacity": {
+    "request": {
+      "method": "GET",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "userId": "3SX1eTccqYLrDq5MDVfc41",
+      "hasCloudRunner": true,
+      "size": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536,
+        "sizeSetBy": "6L5xBkqJQa0WZGd2bkdEwG",
+        "sizeSetAt": "2026-12-12T12:58:45.435Z"
+      },
+      "waitingForCapacity": {
+        "code": "INSTANCE_UNSCHEDULABLE",
+        "message": "No machine in the cluster has room for this runner's size (8 cores / 64 GiB) right now, so it is queued. It starts by itself once room frees up; nothing was removed or resized to make room.",
+        "retryable": true
+      },
+      "default": {
+        "cpuMillis": 2000,
+        "memoryMiB": 4096
+      },
+      "minimum": {
+        "cpuMillis": 500,
+        "memoryMiB": 2048
+      },
+      "maximum": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536
+      },
+      "userPublicId": "3SX1eTccqYLrDq5MDVfc41"
     }
   }
 }

@@ -16,7 +16,7 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
 import { MANAGED_RUNNER_GATE, ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME } from './managed-runner-runtime';
-import { checkManagedRunnerSize, profileDefaultSize, profileMinimumSize } from './managed-runner-size';
+import { checkManagedRunnerSize, MANAGED_RUNNER_UNSCHEDULABLE, profileDefaultSize, profileMinimumSize, unschedulableMessage } from './managed-runner-size';
 import { MANAGED_RUNNER_SIZE_ACTIVITY, ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
 
 /**
@@ -41,7 +41,11 @@ interface UserRow {
 const admin: UserRow = { id: randomUUID(), email: 'admin@example.test', role: 'ADMIN' };
 const member: UserRow = { id: randomUUID(), email: 'member@example.test', role: 'MEMBER' };
 const unmapped: UserRow = { id: randomUUID(), email: 'unmapped@example.test', role: 'MEMBER' };
-const users = [admin, member, unmapped];
+/** An account whose 8-core / 64 GiB runner's Pod no node has room for: STARTING, waiting for capacity. */
+const queued: UserRow = { id: randomUUID(), email: 'queued@example.test', role: 'MEMBER' };
+const users = [admin, member, unmapped, queued];
+/** The notice its owner reads, which the administrator's answer carries. */
+const QUEUED_NOTICE = unschedulableMessage({ cpuMillis: 8000, memoryMiB: 65536 });
 
 const kubernetesProfile = {
   runner: {
@@ -61,12 +65,19 @@ interface MappingRow {
   sizeMemoryMiB: number | null;
   sizeSetBy: string | null;
   sizeSetAt: Date | null;
+  managementState: string;
+  lastError: unknown;
 }
 
 /** An in-memory managed_runner and activity, holding every write made to them. */
 function store() {
   const mappings: MappingRow[] = [
-    { id: randomUUID(), ownerId: member.id, deletedAt: null, revision: 7, sizeCpuMillis: null, sizeMemoryMiB: null, sizeSetBy: null, sizeSetAt: null },
+    { id: randomUUID(), ownerId: member.id, deletedAt: null, revision: 7, sizeCpuMillis: null, sizeMemoryMiB: null, sizeSetBy: null, sizeSetAt: null, managementState: 'READY', lastError: null },
+    {
+      id: randomUUID(), ownerId: queued.id, deletedAt: null, revision: 3, sizeCpuMillis: 8000, sizeMemoryMiB: 65536, sizeSetBy: admin.id, sizeSetAt: new Date(),
+      managementState: 'STARTING',
+      lastError: { code: MANAGED_RUNNER_UNSCHEDULABLE, message: QUEUED_NOTICE, retryable: true, detail: '0/3 nodes are available: 3 Insufficient cpu.' },
+    },
   ];
   const writes: Array<Record<string, unknown>> = [];
   const activities: Array<Record<string, unknown>> = [];
@@ -300,11 +311,19 @@ test('the answers Admin → Users reads: the default, set, changed, refused, cle
     cleared: await exchange('DELETE', member),
     noCloudRunner: await exchange('GET', unmapped),
     noCloudRunnerSet: await exchange('PUT', unmapped, { cpu: '4', memory: '8Gi' }),
+    waitingForCapacity: await exchange('GET', queued),
   };
   assert.deepEqual(
     Object.fromEntries(Object.entries(captured).map(([key, value]) => [key, value.status])),
-    { profileDefault: 200, set: 200, changed: 200, refused: 400, cleared: 200, noCloudRunner: 200, noCloudRunnerSet: 409 },
+    { profileDefault: 200, set: 200, changed: 200, refused: 400, cleared: 200, noCloudRunner: 200, noCloudRunnerSet: 409, waitingForCapacity: 200 },
   );
+  // Waiting for room: the owner's notice, never the scheduler's words; nothing while it is not waiting.
+  assert.deepEqual(captured.waitingForCapacity.body.waitingForCapacity, { code: 'INSTANCE_UNSCHEDULABLE', message: QUEUED_NOTICE, retryable: true });
+  assert.equal(
+    QUEUED_NOTICE,
+    "No machine in the cluster has room for this runner's size (8 cores / 64 GiB) right now, so it is queued. It starts by itself once room frees up; nothing was removed or resized to make room.",
+  );
+  for (const key of ['profileDefault', 'set', 'changed', 'cleared', 'noCloudRunner'] as const) assert.equal(captured[key].body.waitingForCapacity, null, key);
   assert.deepEqual(captured.changed.body.size && [captured.changed.body.size.cpuMillis, captured.changed.body.size.memoryMiB], [2500, 12288]);
   assert.equal(captured.cleared.body.size, null);
 

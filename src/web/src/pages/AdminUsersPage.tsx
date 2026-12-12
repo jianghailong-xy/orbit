@@ -102,6 +102,8 @@ export const CLOUD_RUNNER_SIZE = 'Cloud Runner size…';
 export const CLOUD_RUNNER_SIZE_SAVED = 'Cloud Runner size saved';
 export const CLOUD_RUNNER_SIZE_RESET = 'Cloud Runner back to the default size';
 export const RESET_TO_DEFAULT = 'Reset to default';
+/** The heading of the server's notice while the account's Cloud Runner waits for room at its size. */
+export const CLOUD_RUNNER_WAITING_CAPACITY = 'Waiting for capacity.';
 /** What any change of size does to the runner, said before it is saved. */
 export const CLOUD_RUNNER_RESTART_NOTE =
   'A new size restarts this account’s Cloud Runner once its running sessions finish. No running turn is stopped.';
@@ -823,6 +825,8 @@ interface CloudRunnerSize {
   userId: string;
   hasCloudRunner: boolean;
   size: (RunnerSizeAmounts & { sizeSetBy: string; sizeSetAt: string }) | null;
+  /** While the runner waits for room — its size does not fit the cluster now — the notice its owner reads. */
+  waitingForCapacity?: { code: string; message: string; retryable: boolean } | null;
   default: RunnerSizeAmounts;
   minimum: RunnerSizeAmounts;
   maximum: RunnerSizeAmounts;
@@ -908,6 +912,11 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
                 <>Current size: <strong>Default ({runnerSizeText(read.data.default)})</strong>, the server’s profile.</>
               )}
             </div>
+            {read.data.waitingForCapacity && (
+              <div className="admin-drive-quota-warning" role="status">
+                <strong>{CLOUD_RUNNER_WAITING_CAPACITY}</strong> {read.data.waitingForCapacity.message}
+              </div>
+            )}
             {read.data.hasCloudRunner ? (
               <>
                 <div className="admin-runner-size-fields">

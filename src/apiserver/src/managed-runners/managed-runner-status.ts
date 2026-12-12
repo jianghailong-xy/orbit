@@ -10,7 +10,7 @@ import {
 
 import { managedRunnerAccountDisabledReason, managedRunnerNotEligibleReason } from './managed-runner-eligibility';
 import { managedRunnerDisabledReason } from './managed-runner-gate';
-import { pendingResize, sizeText, type ManagedRunnerSizeAmounts } from './managed-runner-size';
+import { MANAGED_RUNNER_UNSCHEDULABLE, pendingResize, sizeText, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { managedFirstSessionProvider, type ManagedEngine, type ManagedSupplyRunner } from './managed-runner-supply';
 import { runnerLastBeatAt, type RunnerBeats } from '../runners/runner-presence';
 
@@ -62,6 +62,18 @@ function storedReason(value: unknown): ManagedRunnerReason | null {
   const { code, message, retryable } = value as Record<string, unknown>;
   if (typeof code !== 'string' || typeof message !== 'string') return null;
   return { code, message, retryable: retryable === true };
+}
+
+/**
+ * The notice of a runner waiting for room, or null: refused by the environment's budget (WAITING_CAPACITY), or its
+ * instance made and no machine with room for its size (STARTING with MANAGED_RUNNER_UNSCHEDULABLE, the way a sandbox's
+ * unschedulable Pod queues it). The owner's status reads both as WAITING_CAPACITY, and the administrator's size answer
+ * carries the same sentence (managed-runner-size-admin.controller.ts).
+ */
+export function managedRunnerRoomWait(mapping: Pick<ManagedRunner, 'managementState' | 'lastError'>): ManagedRunnerReason | null {
+  const reason = storedReason(mapping.lastError);
+  if (mapping.managementState === 'WAITING_CAPACITY') return reason;
+  return mapping.managementState === 'STARTING' && reason?.code === MANAGED_RUNNER_UNSCHEDULABLE ? reason : null;
 }
 
 /** The build a managed runner image's runner reports as its version (deploy/managed-runner/image/Dockerfile): `managed-<sha>`
@@ -203,7 +215,8 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
     contractVersion: MANAGED_RUNNER_CONTRACT_VERSION,
     enabled,
     revision: mapping.revision,
-    managementState: mapping.managementState,
+    // An instance no machine has room for is waiting for capacity, as one the budget refused is.
+    managementState: !disabled && managedRunnerRoomWait(mapping) ? 'WAITING_CAPACITY' : mapping.managementState,
     desiredState: mapping.desiredState,
     runnerId: mapping.runnerId,
     // Always null since 0930: a managed runner has no default workspace. Kept for clients that still read it.
