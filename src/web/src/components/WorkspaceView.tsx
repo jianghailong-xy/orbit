@@ -15610,6 +15610,20 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             onCancelReply();
             return;
           }
+          // Esc with nothing above left to dismiss lets go of the box. The draft stays; a second
+          // Esc, now outside the box, reaches the page's own Esc (a side panel's close, say).
+          if (
+            e.key === 'Escape' &&
+            !e.shiftKey &&
+            !e.altKey &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.nativeEvent.isComposing
+          ) {
+            e.preventDefault();
+            e.currentTarget.blur();
+            return;
+          }
           // Tab takes the offered suggestion. An open menu above has already had the key, and
           // with no suggestion on offer Tab moves focus as it always has.
           if (
