@@ -299,6 +299,8 @@ var workspaceConfinementCases = map[string]bool{
 	"cat a://../../../../../../etc/passwd":                           false,
 	"cat file:///etc/passwd":                                         false,
 	"cat /outside/path://host/file":                                  false,
+	"cat /srv/work/path://host/file":                                 true,
+	"cat custom://host/file":                                         false,
 	"cat https://example.com/../../../../../../etc/passwd":           false,
 	"cat https://example.com/a/b":                                    true,
 	"cat HTTP://example.com/a":                                       true,

@@ -1456,22 +1456,16 @@ func dshTokenStaysInRootsFrom(tok dshShellToken, cwd string, roots []string) boo
 	return true
 }
 
-var dshVariableExpansion = regexp.MustCompile(`\$[A-Za-z0-9_{@*#?!-]`)
+var (
+	dshVariableExpansion = regexp.MustCompile(`\$[A-Za-z0-9_{@*#?!-]`)
+	dshNetworkURL        = regexp.MustCompile(`(?i)^(https?|wss?|git|ssh)://`)
+)
 
 func dshSubwordsStayInRoots(text, cwd string, roots []string) bool {
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n;|&<>()'\"`=", r) }) {
 		switch {
 		case strings.HasPrefix(word, "~"), (strings.ContainsAny(word, `/\`) || strings.Contains(word, "..")) && dshVariableExpansion.MatchString(word),
 			runtime.GOOS == "windows" && strings.Count(word, "%") >= 2: // %USERPROFILE%\x
-			return false
-		case strings.Contains(word, "://"):
-			scheme, _, _ := strings.Cut(word, "://")
-			switch strings.ToLower(scheme) {
-			case "http", "https", "ws", "wss", "git", "ssh":
-				if !strings.Contains(word, "..") {
-					continue
-				}
-			}
 			return false
 		case dshWindowsPathWord(word):
 			// C:\x, C:/x, \\server\share: a Windows path, which only a Windows runner can place, and only a whole
@@ -1486,6 +1480,15 @@ func dshSubwordsStayInRoots(text, cwd string, roots []string) bool {
 				continue
 			}
 			return false
+		case strings.Contains(word, "://"):
+			// A local URI such as file:///etc/passwd cannot be validated
+			// as a relative path just because it starts with a scheme.
+			if !dshNetworkURL.MatchString(word) {
+				return false
+			}
+			if strings.Contains(word, "..") && !codexPathWithinRootsFrom(word, cwd, roots) {
+				return false
+			}
 		case word == ".." || strings.HasPrefix(word, "../") || strings.Contains(word, "/../") || strings.HasSuffix(word, "/..") ||
 			strings.HasPrefix(word, `..\`) || strings.Contains(word, `\..\`) || strings.HasSuffix(word, `\..`):
 			if !codexPathWithinRoots(filepath.Join(cwd, word), roots) {
