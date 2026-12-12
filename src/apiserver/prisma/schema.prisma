@@ -1916,7 +1916,8 @@ model ManagedRunner {
   /// This runner's own size (migration 2282): its CPU in millicores and memory in MiB, with the user who set it and
   /// when. All four null: the profile's default size. Set by an administrator today (managed-runner-size.ts); kept
   /// neutral so another writer, such as the owner buying a larger one, can write the same columns. A CHECK holds the
-  /// four together. Stored only: nothing builds an instance from it yet.
+  /// four together. Each new Pod or container, and the compute it reserves, is made from it (sizedProfile); a running
+  /// one keeps the size it was made with.
   sizeCpuMillis       Int?                        @map("size_cpu_millis")
   sizeMemoryMiB       Int?                        @map("size_memory_mib")
   sizeSetBy           String?                     @map("size_set_by") @db.Uuid

@@ -795,7 +795,7 @@ export class ManagedRunnerManager {
     const pool = await this.capacityPool();
     const held = readReservation(mapping.reservation);
     const needStorage = held?.storage ? null : this.backend.storageShare();
-    const needCompute = held?.compute ? null : this.backend.computeShare();
+    const needCompute = held?.compute ? null : this.backend.computeShare(mapping);
     const reservation: ManagedRunnerReservation = {
       version: 1,
       pool: held?.pool ?? pool.id,

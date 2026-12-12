@@ -1,11 +1,14 @@
+import type { ManagedRunner } from '@prisma/client';
+
 import { quantityUnits, wholeQuantityUnits } from './managed-runner-capacity';
-import type { AnyManagedRunnerProfile } from './managed-runner-profile';
+import type { AnyManagedRunnerProfile, ManagedRunnerResourceAmounts } from './managed-runner-profile';
 import { coresText } from './sandbox-sizes';
 
 /**
  * A Cloud Runner's own size (managed_runner.size_cpu_millis / size_memory_mib, migration 2282): the CPU and memory
- * one account's runner is given instead of the profile's. None set: the profile's size. This module only says what a
- * size may be; nothing builds a runner from it yet.
+ * one account's runner is given instead of the profile's. None set: the profile's size. This module says what a size
+ * may be, and (`sizedProfile`) what a runner of a mapping is built with: each new Pod or container, and the compute
+ * share it reserves, are made from the size stored when it is made. A running one keeps the size it was made with.
  *
  * Bounds: at most MAX (8 cores, 64 GiB); at least what the runner needs to run, which is the profile's runner request
  * on Kubernetes (a limit below the request is not a Pod) and 1 GiB of memory, one session's worth
@@ -33,6 +36,49 @@ const DOCKER_MIN_CPU_MILLIS = 10;
 export function profileDefaultSize(profile: AnyManagedRunnerProfile): ManagedRunnerSizeAmounts {
   const limits = profile.backend === 'docker' ? profile.runner.resources : profile.runner.resources.runner.limits;
   return { cpuMillis: profileUnits(limits.cpu, 'milli'), memoryMiB: Math.floor(profileUnits(limits.memory) / MiB) };
+}
+
+/** The columns of a mapping that hold its size. */
+export type ManagedRunnerSized = Pick<ManagedRunner, 'sizeCpuMillis' | 'sizeMemoryMiB'>;
+
+/** A mapping's own size, or null when it has none and is the profile's. */
+export function mappingSize(mapping: ManagedRunnerSized | null | undefined): ManagedRunnerSizeAmounts | null {
+  if (!mapping || mapping.sizeCpuMillis == null || mapping.sizeMemoryMiB == null) return null;
+  return { cpuMillis: mapping.sizeCpuMillis, memoryMiB: mapping.sizeMemoryMiB };
+}
+
+/**
+ * The profile a mapping's runner is built from: `profile` itself when the mapping has no size of its own, or one at
+ * the profile's default size; otherwise the same profile with the runner container's CPU and memory taken from the
+ * size. On Kubernetes those are the limits, and each request keeps the profile's request-to-limit ratio, rounded up to
+ * a whole millicore or MiB (never above the limit); the init container, the PID limit and everything else stay the
+ * profile's. On Docker the size is the container's limits, which are also its share.
+ */
+export function sizedProfile<P extends AnyManagedRunnerProfile>(profile: P, mapping: ManagedRunnerSized | null | undefined): P {
+  const size = mappingSize(mapping);
+  if (!size) return profile;
+  const standard = profileDefaultSize(profile);
+  if (size.cpuMillis === standard.cpuMillis && size.memoryMiB === standard.memoryMiB) return profile;
+  const cpu = `${size.cpuMillis}m`;
+  const memory = `${size.memoryMiB}Mi`;
+  if (profile.backend === 'docker') {
+    return { ...profile, runner: { ...profile.runner, resources: { ...profile.runner.resources, cpu, memory } } } as P;
+  }
+  const { requests, limits } = profile.runner.resources.runner;
+  const runner: ManagedRunnerResourceAmounts = {
+    requests: {
+      cpu: `${scaled(size.cpuMillis, profileUnits(requests.cpu, 'milli'), profileUnits(limits.cpu, 'milli'))}m`,
+      memory: `${scaled(size.memoryMiB, profileUnits(requests.memory), profileUnits(limits.memory))}Mi`,
+    },
+    limits: { cpu, memory },
+  };
+  return { ...profile, runner: { ...profile.runner, resources: { ...profile.runner.resources, runner } } } as P;
+}
+
+/** `amount` × request / limit, rounded up, and never above `amount`. */
+function scaled(amount: number, request: number, limit: number): number {
+  const value = (BigInt(amount) * BigInt(request) + BigInt(limit) - 1n) / BigInt(limit);
+  return Math.min(amount, Number(value));
 }
 
 /** The least size a runner of this profile can run with. */
