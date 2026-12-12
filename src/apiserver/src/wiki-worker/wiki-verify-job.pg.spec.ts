@@ -642,3 +642,141 @@ test('a worker stopped after two verdicts hands the job back, and the report the
     outputTokens: requests.reduce((total, request) => total + (request.outputTokens ?? 0), 0),
   });
 });
+
+// ── 7. Phase 3: DB-only negative ops verify in wiki-verify-job; repo-backed stay verifying ───────
+
+test('wiki-verify-job verifies DB-grounded owner_words/merge_receipt negative ops immediately and defers repo-backed ones', { skip, timeout: 90_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h);
+
+  // Seed three active Machine-Tier entries.
+  const seedEntry = async (title: string): Promise<string> => {
+    const id = randomUUID();
+    await h.prisma.wikiEntry.create({
+      data: {
+        id,
+        ownerId: h.ownerId,
+        spaceId: fx.spaceId,
+        kind: 'pitfall',
+        status: 'active',
+        trust: 'auto',
+        currentRevision: 1,
+        title,
+        summary: `Summary for ${title}.`,
+        fields: { trigger: { paths: ['src/app.ts'], commands: [] }, symptom: 'broken', cause: 'bug', fix: 'patch' },
+        anchors: [{ type: 'path', path: 'src/app.ts' }],
+        validFrom: new Date(),
+        recordedAt: new Date(),
+      },
+    });
+    const revId = randomUUID();
+    await h.prisma.wikiEntryRevision.create({
+      data: {
+        id: revId,
+        ownerId: h.ownerId,
+        entryId: id,
+        revision: 1,
+        title,
+        summary: `Summary for ${title}.`,
+        fields: { trigger: { paths: ['src/app.ts'], commands: [] }, symptom: 'broken', cause: 'bug', fix: 'patch' },
+        anchors: [{ type: 'path', path: 'src/app.ts' }],
+        contentSha256: 'a'.repeat(64),
+        authorKind: 'agent',
+        authorSessionId: fx.sessionId,
+      },
+    });
+    return id;
+  };
+  const ownerRetireTarget = await seedEntry('Entry retired by owner turn');
+  const receiptSupTarget = await seedEntry('Entry superseded by landed merge receipt');
+  const repoRetireTarget = await seedEntry('Entry retired by unverified repo claim');
+
+  // DB-readable owner_words turn and landed merge_receipt.
+  const ownerTurnId = randomUUID();
+  await h.sql.query(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","content","status","kind","send_intent")
+     VALUES ($1,$2,1,$3,'Retire the legacy retry entry immediately.','ANSWERED','message','NEXT_TURN')`,
+    [ownerTurnId, fx.sessionId, randomUUID()],
+  );
+  const receiptId = randomUUID();
+  await h.prisma.sessionMergeReceipt.create({
+    data: {
+      id: receiptId,
+      ownerId: h.ownerId,
+      sessionId: fx.sessionId,
+      sourceBranch: 'feat/v2',
+      sourceSha: '1'.repeat(40),
+      targetBranch: 'main',
+      targetShaAfter: '2'.repeat(40),
+      result: 'MERGED',
+      recordedBy: 'RUNNER',
+      idempotencyKey: `mr-v2-${randomUUID()}`,
+    },
+  });
+
+  const principal: WikiPrincipal = { origin: 'agent', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId };
+  const submitted = await h.service.submitChangeset(principal, fx.spaceId, {
+    rationale: 'mixed DB-grounded and repo-backed negative ops',
+    ops: [
+      {
+        op: 'retire',
+        entryId: ownerRetireTarget,
+        baseRevision: 1,
+        reason: 'Owner asked to retire the legacy retry entry.',
+        sources: [{ kind: 'turn', ref: ownerTurnId }],
+      },
+      {
+        op: 'supersede',
+        entryId: receiptSupTarget,
+        baseRevision: 1,
+        entry: {
+          kind: 'pitfall',
+          title: 'V2 pitfall after landed merge',
+          summary: 'Updated pitfall after feat/v2 landed on main.',
+          fields: { trigger: { paths: ['src/app.ts'], commands: [] }, symptom: 's2', cause: 'c2', fix: 'f2' },
+        },
+        sources: [{ kind: 'merge_receipt', ref: receiptId }],
+      },
+      {
+        op: 'retire',
+        entryId: repoRetireTarget,
+        baseRevision: 1,
+        reason: 'Deleted src/app.ts in local worktree.',
+        sources: [{ kind: 'tool_call', ref: fx.cite }],
+      },
+    ],
+    idempotencyKey: `p3-verify-job-${randomUUID()}`,
+  });
+  const ops = submitted.ops as Array<{ status: string; waitsFor?: string; opId: string; entryId: string }>;
+  assert.equal(ops.length, 3);
+  for (const op of ops) assert.equal(op.waitsFor, 'verification');
+
+  const prompts: string[] = [];
+  h.model.answer = (hit) => {
+    prompts.push(hit.prompt);
+    return '{"verdict": "supported", "reason": "The cited record clearly confirms this."}';
+  };
+
+  const [job] = await jobs(h, fx.sessionId);
+  assert.ok(job, 'verify job enqueued');
+  const done = await settle(h, job.id);
+  assert.equal(done.state, 'succeeded', `${done.state}: ${done.error}`);
+
+  // Model was called ONLY for the 2 DB-grounded negative ops, never for the repo-backed one.
+  assert.equal(prompts.length, 2, 'only DB-grounded negative ops asked in wiki-verify-job');
+  assert.ok(prompts[0].includes('## The entry to retire'), 'retire prompt loads target entry');
+  assert.ok(prompts[0].includes('Entry retired by owner turn'));
+  assert.ok(prompts[1].includes('## The existing entry to supersede'), 'supersede prompt loads target entry');
+  assert.ok(prompts[1].includes('Entry superseded by landed merge receipt'));
+  assert.ok(prompts[1].includes('## The proposed replacement entry'));
+
+  // DB-grounded ops applied cleanly; repo-backed op stayed decision='verifying' without false rejection.
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: ownerRetireTarget } })).status, 'retired');
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: receiptSupTarget } })).status, 'superseded');
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: ops[1].entryId } })).status, 'active');
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: repoRetireTarget } })).status, 'active', 'repo-backed target untouched');
+  const repoOpRow = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: ops[2].opId } });
+  assert.equal(repoOpRow.decision, 'verifying', 'repo-backed negative op remains verifying for WikiMaintainRun');
+  assert.equal(repoOpRow.verificationVerdict, null, 'repo-backed negative op was not falsely rejected');
+});

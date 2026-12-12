@@ -237,7 +237,10 @@ export function useRevertRun(spaceSlug: string) {
   const toast = useToast();
   const navigate = useNavigate();
   const write = useWikiWrite((changesetId: string) => revertWikiChangeset(changesetId));
-  const revert = (changesetId: string, summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends'>) => {
+  const revert = (
+    changesetId: string,
+    summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends' | 'revertRetires' | 'revertSupersedes'>,
+  ) => {
     void confirm({
       title: WIKI_REVERT_TITLE,
       description: (

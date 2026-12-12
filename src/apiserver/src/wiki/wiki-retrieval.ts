@@ -94,6 +94,8 @@ export interface WikiSearchRequest {
   semantic?: boolean;
   /** The calling session: it reads active entries, plus the ones IT proposed and that still wait. */
   sessionId?: string | null;
+  /** Include challenged or missing-anchor Machine-Tier entries (default false). */
+  includeChallenged?: boolean;
 }
 
 /** The answer: the query as it was understood, whether the semantic leg ran, and the entries. */
@@ -392,6 +394,13 @@ function hardFilterSql(request: WikiSearchRequest): Prisma.Sql {
   if (request.kinds?.length) parts.push(Prisma.sql`e."kind" = ANY(${textArray(request.kinds)})`);
   if (request.topic) parts.push(Prisma.sql`e."topics" @> ARRAY[${request.topic}]::text[]`);
   if (request.trust?.length) parts.push(Prisma.sql`e."trust" = ANY(${textArray(request.trust)})`);
+  // Phase 1A: Quarantine Machine-Tier entries that are challenged or have missing anchors unless includeChallenged is true.
+  // Vouched-Tier entries (owner/confirmed) stay visible to prevent challenge-based DoS.
+  if (!request.includeChallenged) {
+    parts.push(
+      Prisma.sql`(e."trust" = ANY(${textArray(WIKI_VOUCHED_TRUST)}) OR (NOT e."challenged" AND e."anchor_state" <> 'missing'))`,
+    );
+  }
   return Prisma.sql`(${Prisma.join(parts, ' AND ')})`;
 }
 
@@ -677,6 +686,7 @@ export class WikiRetrieval {
         summary: true,
         trust: true,
         anchorState: true,
+        challenged: true,
         stats: true,
         // How old the entry is, which every hit says (contract `agentSurface.toolSpecs.wiki_search.age`).
         recordedAt: true,
@@ -690,6 +700,22 @@ export class WikiRetrieval {
       },
     });
     const changedTimes = await this.changedAt(ownerId, ids);
+    const challengedIds = entries.filter((entry) => entry.challenged).map((entry) => entry.id);
+    const openChallengeReasons = new Map<string, string>();
+    if (challengedIds.length > 0) {
+      const challengeOps = await this.prisma.wikiChangesetOp.findMany({
+        where: { entryId: { in: challengedIds }, ownerId, op: 'challenge', decision: 'pending' },
+        orderBy: [{ changeset: { createdAt: 'desc' } }, { seq: 'desc' }],
+        select: { entryId: true, payload: true },
+      });
+      for (const op of challengeOps) {
+        if (!op.entryId || openChallengeReasons.has(op.entryId)) continue;
+        const reason = (op.payload as { reason?: unknown } | null)?.reason;
+        if (typeof reason === 'string' && reason.trim().length > 0) {
+          openChallengeReasons.set(op.entryId, reason);
+        }
+      }
+    }
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
 
     return fused
@@ -704,6 +730,8 @@ export class WikiRetrieval {
             summary: entry.summary,
             trust: entry.trust as WikiTrust,
             anchorState: entry.anchorState as WikiAnchorState,
+            challenged: entry.challenged,
+            challengeReason: openChallengeReasons.get(entry.id),
             stats: entry.stats,
             changedAt: changedTimes.get(entry.id) ?? null,
             // Carried through the ranking, not read off it: `compareRanked` orders by score, trust,
@@ -734,6 +762,9 @@ export class WikiRetrieval {
         changedAt: hit.changedAt?.toISOString() ?? null,
         anchorCheckedRef: hit.anchorCheckedRef,
         anchorCheckedAt: hit.anchorCheckedAt?.toISOString() ?? null,
+        ...(hit.challenged
+          ? { challenged: true, ...(hit.challengeReason ? { challengeReason: hit.challengeReason } : {}) }
+          : {}),
         // Each of the two only when it was named, so a hit answered without `include` is exactly
         // the contract's list of fields (`hit`) — which `wiki-search.pg.spec.ts` pins key by key.
         ...(include.includes('space') ? { spaceSlug: hit.spaceSlug } : {}),

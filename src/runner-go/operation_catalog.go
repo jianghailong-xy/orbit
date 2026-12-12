@@ -3523,6 +3523,10 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 		"maximum":     wikiSearchLimitMax,
 		"description": "How many entries to return at most, 1 to " + strconv.Itoa(wikiSearchLimitMax) + ".",
 	}
+	includeChallengedProp := map[string]interface{}{
+		"type":        "boolean",
+		"description": "Include challenged or missing-anchor Machine-Tier entries (default false).",
+	}
 	return []map[string]interface{}{
 		{
 			"name": "wiki_search",
@@ -3537,11 +3541,12 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 				"only the space its workspace is bound to, plus the proposals it made itself and the owner has not " +
 				"decided yet; another session's pending proposal is not visible here.",
 			"inputSchema": obj(map[string]interface{}{
-				"query": queryProp,
-				"kinds": kindsProp,
-				"topic": topicProp,
-				"paths": pathsProp,
-				"limit": limitProp,
+				"query":             queryProp,
+				"kinds":             kindsProp,
+				"topic":             topicProp,
+				"paths":             pathsProp,
+				"limit":             limitProp,
+				"includeChallenged": includeChallengedProp,
 			}, "query"),
 			"outputSchema": obj(map[string]interface{}{
 				"q":        map[string]interface{}{"type": "string", "description": "The query as the server normalized it."},
@@ -3570,6 +3575,10 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 							"description": "The commit its anchors were last checked at. Absent until a check; it can be older than changedAt."},
 						"anchorCheckedAt": map[string]interface{}{"type": "string",
 							"description": "When that check was made, ISO 8601 in UTC. A check finds the anchors as recorded or not; it does not re-read what the entry says."},
+						"challenged": map[string]interface{}{"type": "boolean",
+							"description": "Present and true when an open challenge exists against this entry."},
+						"challengeReason": map[string]interface{}{"type": "string",
+							"description": "Reason from the open challenge op when challenged is true."},
 					}, "id", "kind", "title"),
 				},
 				"unavailable": map[string]interface{}{
@@ -3583,7 +3592,7 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 		{
 			"name": "wiki_get",
 			"description": "Read whole wiki entries by id, as wiki_search returned them: the content, its anchors each " +
-				"with the last check of it (the ref and when), and — with include: sources, the default — the records " +
+				"with the last check of it (the ref and when), open pending challenges [{ opId, reason, createdAt }], and — with include: sources, the default — the records " +
 				"it came from, each with the orbit-* link that reaches that record. Read the sources before you rely " +
 				"on an entry and before you propose against it: a claim whose sources you cannot open is a claim you " +
 				"cannot check. 1 to " + strconv.Itoa(wikiGetIDsMax) + " ids; an id this session may not read answers " +
@@ -4391,13 +4400,14 @@ var wikiCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "wiki_search",
 		Argv:  []string{"orbit", "wiki", "search"},
-		Usage: "orbit wiki search <query> [--kind KIND]... [--topic SLUG] [--path PATH]... [--limit N] [--json]",
+		Usage: "orbit wiki search <query> [--kind KIND]... [--topic SLUG] [--path PATH]... [--limit N] [--include-challenged] [--json]",
 		Arguments: []string{
 			"[query] (required; the words to look for, or one repo-relative path)",
 			"--kind <" + strings.Join(wikiEntryKinds, "|") + "> (kinds; repeatable)",
 			"--topic <slug>",
 			"--path <repo-relative path> (paths; repeatable)",
 			"--limit <n> (1-" + fmt.Sprint(wikiSearchLimitMax) + ")",
+			"--include-challenged (includeChallenged; include challenged or missing-anchor Machine-Tier entries)",
 			"--json",
 		},
 		SessionOnly: true,

@@ -53,7 +53,7 @@ var wikiActionHelp = map[string]string{
 	"search": `orbit wiki search — what the wiki already knows about this codebase
 
 Usage:
-  orbit wiki search <query> [--kind KIND]... [--topic SLUG] [--path PATH]... [--limit N] [--json]
+  orbit wiki search <query> [--kind KIND]... [--topic SLUG] [--path PATH]... [--limit N] [--include-challenged] [--json]
 
 Options:
   [query]                  The first argument: the words to look for, or one repo-relative path.
@@ -63,6 +63,7 @@ Options:
   --path PATH              A repo-relative path: entries anchored or triggered under it are
                            recalled by the path leg whether or not the query names it. Repeatable
   --limit N                How many entries to return at most, 1 to 10
+  --include-challenged     Include challenged or missing-anchor Machine-Tier entries
   --json
 
 Search before proposing: a near neighbour is better reinforced than duplicated, and a proposal's
@@ -281,6 +282,7 @@ func cliWikiSearch(args []string, out io.Writer, ctx cliOrchestrationContext) er
 	fs.Var(&paths, "path", "a repo-relative path to recall by")
 	topic := fs.String("topic", "", "only entries filed under this topic slug")
 	limit := fs.Int("limit", 0, "how many entries to return at most")
+	includeChallenged := fs.Bool("include-challenged", false, "include challenged or missing-anchor Machine-Tier entries")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	// The query comes first in the usage line and the flags may follow it: Go's flag package stops
 	// at the first argument that is not a flag, so the words in front of the flags are taken off
@@ -291,7 +293,7 @@ func cliWikiSearch(args []string, out io.Writer, ctx cliOrchestrationContext) er
 	}
 	// Copied rather than appended onto `words`: that slice still shares its array with the flags
 	// this command parsed out of the same argument list.
-	toolArgs, err := wikiSearchToolArgs(append(append([]string{}, words...), fs.Args()...), kinds, *topic, paths, *limit, flagWasSet(fs, "limit"))
+	toolArgs, err := wikiSearchToolArgs(append(append([]string{}, words...), fs.Args()...), kinds, *topic, paths, *limit, flagWasSet(fs, "limit"), *includeChallenged)
 	if err != nil {
 		return err
 	}
@@ -456,7 +458,7 @@ func runWikiCLIAnswer(tool string, args map[string]interface{}, out io.Writer, j
 // These build the argument map wiki_search / wiki_get / wiki_propose read, which is the same map
 // over MCP and at a terminal: one set of rules, two doors.
 
-func wikiSearchToolArgs(positional []string, kinds stringList, topic string, paths stringList, limit int, limitSet bool) (map[string]interface{}, error) {
+func wikiSearchToolArgs(positional []string, kinds stringList, topic string, paths stringList, limit int, limitSet bool, includeChallenged bool) (map[string]interface{}, error) {
 	// A query the shell split into words is read as one query rather than refused: `orbit wiki search
 	// trgm index` means what `orbit wiki search "trgm index"` means.
 	query := strings.TrimSpace(strings.Join(positional, " "))
@@ -478,6 +480,9 @@ func wikiSearchToolArgs(positional []string, kinds stringList, topic string, pat
 			return nil, fmt.Errorf("--limit must be a whole number from 1 to %d", wikiSearchLimitMax)
 		}
 		args["limit"] = float64(limit)
+	}
+	if includeChallenged {
+		args["includeChallenged"] = true
 	}
 	if query == "" && len(paths) == 0 {
 		return nil, fmt.Errorf("the query is required: the words to look for, or a repo-relative path")
