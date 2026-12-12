@@ -651,6 +651,9 @@ type sandboxExecClient struct {
 	// commandIDFile, when set, is where the command's id is written once the sandbox names it: the runner reads it
 	// to kill a bg_run {sandbox} job's command by its id (envSandboxCommandIDFile).
 	commandIDFile string
+	// onCommandID, when set, is told the command's id once the sandbox names it: a landing step kills it by that id
+	// when its limits or a stop end the step (landing_step_sandbox.go).
+	onCommandID func(id string)
 }
 
 // newSandboxExecClient is the client `orbit sandbox exec` and `cp` use: the runner's credential, with this process's
@@ -814,7 +817,13 @@ func (c *sandboxExecClient) fail(message string) int {
 // runSandboxExec runs opts' command (or a shell) and returns the status to exit with: the command's own, or 255
 // with what happened on stderr.
 func runSandboxExec(c *sandboxExecClient, opts sandboxExecOptions) int {
-	ctx, cancel := context.WithCancel(context.Background())
+	return runSandboxExecUntil(context.Background(), c, opts)
+}
+
+// runSandboxExecUntil is runSandboxExec ending when ctx does: it stops relaying and reattaching and answers 255. The
+// command itself runs on in the sandbox until the caller kills it by its id (killSandboxCommand).
+func runSandboxExecUntil(parent context.Context, c *sandboxExecClient, opts sandboxExecOptions) int {
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	q := url.Values{"v": {sandboxExecProtocol}, "op": {"run"}}
 	for _, word := range opts.argv {
@@ -855,6 +864,9 @@ func runSandboxExec(c *sandboxExecClient, opts sandboxExecOptions) int {
 		end := c.session(ctx, conn, s, opts.tty)
 		if end.done {
 			return end.code
+		}
+		if ctx.Err() != nil {
+			return sandboxExecFailed
 		}
 		if s.commandID == "" {
 			// Lost before the command was named: there is nothing to reattach to.
@@ -1044,6 +1056,9 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 // noteCommandID writes the command's id where the runner reads it (commandIDFile), replacing it atomically so a reader
 // never sees half of one.
 func (c *sandboxExecClient) noteCommandID(id string) {
+	if c.onCommandID != nil && id != "" {
+		c.onCommandID(id)
+	}
 	if c.commandIDFile == "" || id == "" {
 		return
 	}
