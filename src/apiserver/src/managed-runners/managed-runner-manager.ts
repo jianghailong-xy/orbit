@@ -46,6 +46,7 @@ import {
 import { ownerAccountDisabled } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { ownSize, pendingResize, sizeText, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
@@ -789,18 +790,27 @@ export class ManagedRunnerManager {
    * and asks for compute alone; one whose generation advanced on a retry holds both. The share and
    * the pool's figures change in one transaction, the pool's by a single conditional UPDATE that
    * takes nothing unless every dimension still fits (managed-runner-capacity.ts).
+   *
+   * A compute share records the size it was taken for (managed-runner-size.ts). One held for another size than the
+   * mapping's now — a retry that kept it after the size changed, or a size changed between admission and the instance
+   * being made (`starting` sends that one back here) — is given back and taken again at the size the instance will be
+   * built at, in the same transaction, so the pool counts the new size alone, never the old one or both.
    */
   private async admitted(mapping: ManagedRunner): Promise<Step> {
     const now = this.now();
     const pool = await this.capacityPool();
     const held = readReservation(mapping.reservation);
+    const resized = held?.compute ? this.resizeTo(mapping) : null;
     const needStorage = held?.storage ? null : this.backend.storageShare();
-    const needCompute = held?.compute ? null : this.backend.computeShare(mapping);
+    const needCompute = held?.compute && !resized ? null : this.backend.computeShare(mapping);
+    const size = this.builtSize(mapping);
     const reservation: ManagedRunnerReservation = {
       version: 1,
       pool: held?.pool ?? pool.id,
       storage: held?.storage ?? { ...needStorage!, reservedAt: now.toISOString() },
-      compute: held?.compute ?? { ...needCompute!, reservedAt: now.toISOString(), generation: mapping.generation },
+      compute: needCompute
+        ? { ...needCompute, reservedAt: now.toISOString(), generation: mapping.generation, ...(size ? { size } : {}) }
+        : held!.compute,
     };
     const onward: Prisma.ManagedRunnerUpdateManyMutationInput = {
       managementState: 'PROVISIONING',
@@ -819,7 +829,9 @@ export class ManagedRunnerManager {
           data: { ...onward, reservation: reservation as unknown as Prisma.InputJsonValue, revision: { increment: 1 }, leaseExpiresAt: this.leaseUntil(now) },
         });
         if (count === 0) throw new Superseded();
-        // Refused, the transaction is rolled back whole: the mapping is not moved either.
+        // The share taken for the old size goes back first, so the new one is measured against the pool without it.
+        if (resized) await releaseCapacity(tx, held!.pool, computeOf(held), null);
+        // Refused, the transaction is rolled back whole: the mapping is not moved either, and keeps what it held.
         if (!(await reserveCapacity(tx, reservation.pool, needCompute, needStorage))) throw new CapacityRefused();
         return true;
       },
@@ -828,7 +840,10 @@ export class ManagedRunnerManager {
       if (error instanceof CapacityRefused) return false;
       throw error;
     });
-    if (taken) return { next: await this.reread(mapping.id) };
+    if (taken) {
+      if (resized) this.log.warn(`managed runner ${mapping.id}: its compute was held for another size; taken again at ${sizeText(resized)}`);
+      return { next: await this.reread(mapping.id) };
+    }
     // The revision read before the attempt: a release that lands after it moves the pool past it, and
     // the intent looks again at once rather than at its retry time.
     return this.waitForCapacity(mapping, reservation.pool, pool.revision, needCompute, needStorage);
@@ -907,6 +922,11 @@ export class ManagedRunnerManager {
       return this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', this.goneUnproven(mapping));
     }
     if (!instance) {
+      // A size set since its compute was taken: back through admission (`admitted`), which takes it again at the size
+      // this instance would be built at, before anything is made.
+      if (this.resizeTo(mapping)) {
+        return { next: await this.commit(mapping, { managementState: 'REQUESTED', stateEnteredAt: this.now(), startupDeadlineAt: null }) };
+      }
       // The one instance of this generation, created only on a volume nothing else holds (a backup's
       // helper container, an attachment left behind), and only where the backend's single-instance
       // guard is known to refuse any other.
@@ -1000,6 +1020,7 @@ export class ManagedRunnerManager {
     // and on its own it authorizes nothing. Of a previous image, on a link-only server, it is asked to stop.
     return (await this.stopSilentPrevious(mapping, instance))
       ?? (await this.rollAllowedImage(mapping, instance, channel))
+      ?? (await this.resizeWhenIdle(mapping, instance, channel))
       ?? (await this.beginDrain(mapping))
       ?? { done: 'READY' };
   }
@@ -1010,6 +1031,38 @@ export class ManagedRunnerManager {
     if (instance.previousImage && await heldBetaVersion(this.prisma, mapping.ownerId, instance.currentImageVersion)) return null;
     const image = channel === 'stable' ? (this.backend.stableImage ?? this.backend.rollImage) : this.backend.rollImage;
     return (await this.ownerUpdate(mapping, instance, image)) ?? this.rollPreviousImage(mapping, instance, image);
+  }
+
+  /**
+   * A READY runner running at another size than its own (`resizeTo`: an administrator set, changed or cleared its size
+   * since its instance was built) is recreated at the new one by the image roll's drain (`rollWhenIdle`): once it is
+   * idle — by its own fresh report and by the records, without waiting out the idle interval — it drains as for sleep,
+   * marked as a roll to the image its instances are made from now, and once its instance has accepted and exited it
+   * wakes at once as the next generation on the same volume and runner, its compute taken again and its instance built
+   * at the new size (`fallAsleep`, `admitted`). Nothing in flight is cut short: while it has work it stays READY at the
+   * old size, and the owner's status says it restarts once that work is done (managed-runner-status.ts `resize`);
+   * demand before the instance accepts calls the drain off, as it calls off an automatic roll, and the next idle pass
+   * tries again. While that image is not known (Docker before its first reading), it waits. Null when it stays.
+   */
+  private async resizeWhenIdle(mapping: ManagedRunner, instance: ManagedInstance, channel: ManagedImageChannel): Promise<Step | null> {
+    if (!instance.running || mapping.desiredState !== 'RUNNING') return null;
+    const size = this.resizeTo(mapping);
+    if (!size) return null;
+    const image = channel === 'stable' ? (this.backend.stableImage ?? this.backend.rollImage) : this.backend.rollImage;
+    if (!image) return null;
+    return this.rollWhenIdle(mapping, image, `idle at a size it no longer has, to be ${sizeText(size)}`);
+  }
+
+  /** The size the mapping's running instance is to be recreated at (managed-runner-size.ts `pendingResize`), or null. */
+  private resizeTo(mapping: ManagedRunner): ManagedRunnerSizeAmounts | null {
+    const standard = this.backend.standardSize?.();
+    return standard ? pendingResize(standard, mapping) : null;
+  }
+
+  /** The size the mapping's next instance is built at, as its compute share records it: its own, or null for the profile's. */
+  private builtSize(mapping: ManagedRunner): ManagedRunnerSizeAmounts | null {
+    const standard = this.backend.standardSize?.();
+    return standard ? ownSize(standard, mapping) : null;
   }
 
   /**

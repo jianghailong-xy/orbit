@@ -2,7 +2,7 @@ import type { ManagedRunner } from '@prisma/client';
 
 import type { CapacityBudget, ComputeAmounts, StorageAmounts } from './managed-runner-capacity';
 import type { FencingReceiptVerdict, ManagedRunnerPredecessor, ObservedStopProof } from './managed-runner-fencing';
-import type { ManagedRunnerSized } from './managed-runner-size';
+import type { ManagedRunnerSized, ManagedRunnerSizeAmounts } from './managed-runner-size';
 import type { VolumeFigures } from './managed-runner-storage';
 
 /**
@@ -332,6 +332,9 @@ export interface ManagedRunnerBackend {
   /** What one running instance reserves from the pool: one of `mapping`'s size (managed-runner-size.ts), or with no
    *  mapping, one of the profile's. */
   computeShare(mapping?: ManagedRunnerSized): ComputeAmounts;
+  /** The size its runners are built at when they have none of their own: the profile's (managed-runner-size.ts
+   *  `profileDefaultSize`). Absent on a backend that builds every runner alike, whose runners are never resized. */
+  standardSize?(): ManagedRunnerSizeAmounts;
   /** What one data volume reserves from the pool, for as long as it exists. */
   storageShare(): StorageAmounts;
 

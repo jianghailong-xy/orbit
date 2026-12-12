@@ -1,6 +1,6 @@
 import type { ManagedRunner } from '@prisma/client';
 
-import { quantityUnits, wholeQuantityUnits } from './managed-runner-capacity';
+import { quantityUnits, readReservation, wholeQuantityUnits } from './managed-runner-capacity';
 import type { AnyManagedRunnerProfile, ManagedRunnerResourceAmounts } from './managed-runner-profile';
 import { coresText } from './sandbox-sizes';
 
@@ -8,7 +8,8 @@ import { coresText } from './sandbox-sizes';
  * A Cloud Runner's own size (managed_runner.size_cpu_millis / size_memory_mib, migration 2282): the CPU and memory
  * one account's runner is given instead of the profile's. None set: the profile's size. This module says what a size
  * may be, and (`sizedProfile`) what a runner of a mapping is built with: each new Pod or container, and the compute
- * share it reserves, are made from the size stored when it is made. A running one keeps the size it was made with.
+ * share it reserves, are made from the size stored when it is made. A running one keeps the size it was made with
+ * until the manager recreates it at the new one (`pendingResize`): once it is idle, by the drain an image roll takes.
  *
  * Bounds: at most MAX (8 cores, 64 GiB); at least what the runner needs to run, which is the profile's runner request
  * on Kubernetes (a limit below the request is not a Pod) and 1 GiB of memory, one session's worth
@@ -73,6 +74,48 @@ export function sizedProfile<P extends AnyManagedRunnerProfile>(profile: P, mapp
     limits: { cpu, memory },
   };
   return { ...profile, runner: { ...profile.runner, resources: { ...profile.runner.resources, runner } } } as P;
+}
+
+/** Whether two sizes are the same; null (the profile's) only equals null. */
+export function sameSize(a: ManagedRunnerSizeAmounts | null, b: ManagedRunnerSizeAmounts | null): boolean {
+  if (!a || !b) return a === b;
+  return a.cpuMillis === b.cpuMillis && a.memoryMiB === b.memoryMiB;
+}
+
+/**
+ * The size a mapping's runner is built at, as its own: its stored size, or null where it has none or that size is the
+ * profile's default (`standard`), which builds it exactly as an unsized one (`sizedProfile`). What a compute share
+ * records it was taken for (ManagedRunnerReservation `compute.size`).
+ */
+export function ownSize(standard: ManagedRunnerSizeAmounts, mapping: ManagedRunnerSized | null | undefined): ManagedRunnerSizeAmounts | null {
+  const size = mappingSize(mapping);
+  return size && !sameSize(size, standard) ? size : null;
+}
+
+/**
+ * The size a mapping's runner is to be recreated at, or null when nothing is to change. Its held compute share records
+ * the size it was taken for (`compute.size`; a share from before sizes is the profile's), which is the size its
+ * instance was built at: the manager takes the share again before it makes an instance whenever the two disagree
+ * (ManagedRunnerManager.admitted). When the mapping's own size (`ownSize`) is another one, the runner is running at
+ * the old size: this answers the new one, the profile's default (`standard`) where the size was cleared. A mapping
+ * holding no compute — asleep, or not yet admitted — has nothing running to recreate: null, and it is simply built at
+ * its size when it is next admitted.
+ */
+export function pendingResize(
+  standard: ManagedRunnerSizeAmounts,
+  mapping: ManagedRunnerSized & Pick<ManagedRunner, 'reservation'>,
+): ManagedRunnerSizeAmounts | null {
+  const held = readReservation(mapping.reservation)?.compute;
+  if (!held) return null;
+  const recorded = held.size && !sameSize(held.size, standard) ? held.size : null;
+  const own = ownSize(standard, mapping);
+  if (sameSize(recorded, own)) return null;
+  return own ?? standard;
+}
+
+/** "4 cores / 8 GiB": a size as the owner's status says it. */
+export function sizeText(size: ManagedRunnerSizeAmounts): string {
+  return `${coresText(size.cpuMillis)} / ${memoryText(size.memoryMiB)}`;
 }
 
 /** `amount` × request / limit, rounded up, and never above `amount`. */

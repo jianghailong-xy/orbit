@@ -1,6 +1,7 @@
 import { Prisma, type ManagedRunner } from '@prisma/client';
 
 import type { ManagedRunnerProfile } from './managed-runner-profile';
+import type { ManagedRunnerSizeAmounts } from './managed-runner-size';
 
 /**
  * Capacity admission (docs/managed-runner-design.md, "Resource admission model supply and
@@ -44,7 +45,10 @@ export interface ManagedRunnerReservation {
   /** The budget row the share was taken from. */
   pool: string;
   storage: (StorageAmounts & { reservedAt: string }) | null;
-  compute: (ComputeAmounts & { reservedAt: string; generation: number }) | null;
+  /** `size`: the Cloud Runner size the share was taken for, and its instance is built at — the mapping's own
+   *  (managed-runner-size.ts `ownSize`), or null for the profile's; absent from a share taken before sizes, which was
+   *  the profile's. */
+  compute: (ComputeAmounts & { reservedAt: string; generation: number; size?: ManagedRunnerSizeAmounts | null }) | null;
 }
 
 /** The dimensions a refusal names, in the order a reason lists them. */

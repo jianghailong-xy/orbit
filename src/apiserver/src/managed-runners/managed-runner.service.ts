@@ -49,6 +49,7 @@ import { clampManagedConcurrency, managedConcurrencyCeiling } from './managed-ru
 import type { ManagedRunnerSignIn } from './managed-runner-sign-in';
 import { SIGNED_IN_PAGE, SIGNED_IN_PASS_SECONDS, SignedInPassTimer, signedInWithoutMapping } from './managed-runner-signed-in';
 import { managedRunnerWork, recordManagedDemand } from './managed-runner-work';
+import { pendingResize } from './managed-runner-size';
 import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { DEFAULT_HEARTBEAT_FRESH_MS, managedRunnerStatus, managedRunnerUnavailableReason, ownerUpdatePending } from './managed-runner-status';
 import { ownerModels } from '../free-model-trial/free-model-trial';
@@ -136,6 +137,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const available = !!this.runtime?.available;
     // Off, management is frozen and nothing more is read than the mapping and its runner.
     const ownerDisabled = this.gate.enabled ? await ownerAccountDisabled(this.prisma, ownerId) : false;
+    const standardSize = mapping && this.runtime?.available ? this.managerOf(this.runtime, mapping).backend.standardSize?.() : undefined;
+    // Counted only while a resize waits for them: the sentence names how many it waits for.
+    const runningSessions = mapping && standardSize && mapping.managementState === 'READY' && pendingResize(standardSize, mapping)
+      ? await this.prisma.session.count({ where: { assignedRunnerId: mapping.runnerId, ...turnStateFilter(['IN_FLIGHT']) } })
+      : 0;
     const status = managedRunnerStatus({
       enabled: this.gate.enabled,
       available,
@@ -155,6 +161,8 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       now: new Date(),
       heartbeatFreshMs: this.runtime?.available ? this.runtime.profile.lifecycle.heartbeatFreshSeconds * 1000 : DEFAULT_HEARTBEAT_FRESH_MS,
       stopsInstances: mapping && this.runtime?.available ? !!this.managerOf(this.runtime, mapping).backend.stopInstance : undefined,
+      standardSize,
+      runningSessions,
     });
     // A previous image can have a target release label without the commit needed for an update offer.
     const versionOnly = !ownerDisabled && mapping?.managementState === 'READY' && !mapping.currentImageSha

@@ -57,7 +57,7 @@ import {
   secretIdentityProblem,
   type ManagedRunnerIdentity,
 } from './managed-runner-resources';
-import { sizedProfile, type ManagedRunnerSized } from './managed-runner-size';
+import { profileDefaultSize, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 
 /**
  * The Kubernetes + Ceph RBD backend (docs/managed-runner-design.md): the managed runner's objects in
@@ -269,6 +269,10 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
     return computeShare(sizedProfile(this.profile, mapping));
+  }
+
+  standardSize(): ManagedRunnerSizeAmounts {
+    return profileDefaultSize(this.profile);
   }
 
   storageShare(): StorageAmounts {

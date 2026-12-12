@@ -55,7 +55,8 @@ type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
 /**
  * An administrator's setting of one account's Cloud Runner size (managed-runner-size.ts): read it with the profile's
  * default, set it, clear it back to the default. Stored on the account's managed_runner mapping, so an account without
- * one is refused a size. Only stored: the runner is not rebuilt with it here. The guards are the volume switch's
+ * one is refused a size. Only stored here, and the manager woken: it recreates a running runner at its new size once
+ * its work is done (ManagedRunnerManager.resizeWhenIdle), and an asleep one wakes at it. The guards are the volume switch's
  * (managed-runner-admin.controller.ts): off, 404 MANAGED_RUNNER_DISABLED; on, an administrator only, and no personal
  * access token. A refused size is a 400 naming every problem, and nothing is read or written.
  */
@@ -115,6 +116,7 @@ export class ManagedRunnerSizeAdminController {
       });
       return { ...before, ...data };
     }, loggedRetry(this.log, 'managedRunners.size'));
+    if (this.runtime?.available) this.runtime.worker.kick();
     return answer(userId, row, profile);
   }
 

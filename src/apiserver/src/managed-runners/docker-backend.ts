@@ -28,7 +28,7 @@ import { quantityUnits, type CapacityBudget, type ComputeAmounts, type StorageAm
 import { readDockerFencingReceipt, type ManagedRunnerPredecessor, type ObservedStopProof } from './managed-runner-fencing';
 import { DOCKER_IMAGE_FROM_CHANNEL, type DockerRunnerProfile } from './managed-runner-profile';
 import { managedPodName, managedPvcName, managedSecretName } from './managed-runner-resources';
-import { sizedProfile, type ManagedRunnerSized } from './managed-runner-size';
+import { profileDefaultSize, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { isByteCount, type VolumeFigures } from './managed-runner-storage';
 
 /**
@@ -295,6 +295,10 @@ export class DockerBackend implements ManagedRunnerBackend {
 
   computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
     return dockerComputeShare(sizedProfile(this.profile, mapping));
+  }
+
+  standardSize(): ManagedRunnerSizeAmounts {
+    return profileDefaultSize(this.profile);
   }
 
   storageShare(): StorageAmounts {
