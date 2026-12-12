@@ -42,7 +42,7 @@ struct ShotApp: App {
         WindowGroup("Worktree changes", id: ReviewWindows.worktreeWindowID, for: String.self) { $id in
             if let id { WorktreeChangesWindow(sessionID: id).environment(model) }
         }
-        .defaultSize(width: 1200, height: 820)
+        .defaultSize(width: 1440, height: 880)
         WindowGroup(MainCheckoutCopy.label, id: ReviewWindows.mainCheckoutWindowID, for: String.self) { $id in
             if let id { MainCheckoutWindow(workspaceID: id).environment(model) }
         }
@@ -102,6 +102,10 @@ final class Shooter {
     }
 
     var sheet: NSWindow? { main?.attachedSheet }
+
+    func tablesIn(_ view: NSView) -> [NSTableView] {
+        ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap { tablesIn($0) }
+    }
 
     func hideEverything() { for w in NSApp.windows { w.alphaValue = 0 } }
 
@@ -168,9 +172,15 @@ final class Shooter {
         NotificationCenter.default.post(name: Notification.Name("shot.diff"), object: false)
         if variant == "after" {
             try await until("the Worktree changes window") { window("worktree-changes") != nil }
-            window("worktree-changes")?.setContentSize(NSSize(width: 1200, height: 760))
             try await until("the diff") { console.worktree.diff.count == 3 }
             check("the session window has no sheet", sheet == nil)
+            window("worktree-changes")?.setContentSize(NSSize(width: 1440, height: 860))
+            await sleep(2)
+            // What each list in the window holds, whatever the picture can draw of a glass sidebar.
+            let tables = window("worktree-changes").map { tablesIn($0.contentView?.superview ?? $0.contentView!) } ?? []
+            let rows = tables.map { $0.numberOfRows }
+            say("lists in the window: \(rows)")
+            check("two lists, the changes column holding All changes and three commits", rows.count >= 2 && rows.contains { $0 >= 5 }, "\(rows)")
             await shot("02-review-commit", of: { window("worktree-changes") })
             NotificationCenter.default.post(name: Notification.Name("shot.diff"), object: true)
             check("asking again keeps one window",
