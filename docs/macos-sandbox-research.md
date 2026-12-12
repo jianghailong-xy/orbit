@@ -31,7 +31,7 @@ Windows: `docs/windows-sandbox-design.md` on `project/orbit-cloud-windows-sandbo
 | `Virtualization.framework` refuses a third macOS VM | [wiki: Apple limits macOS VMs to 2](orbit-wiki:35BEhK6zN57bWRHaL4INk) | The channel counts slots itself and S29 queues the rest. |
 | Guest macOS ≤ host macOS | Virtualization.framework | Host 27.2.1 runs 26.x and 27.x guests. A host upgrade comes before a guest upgrade. |
 | No nested virtualization in a macOS guest | Virtualization.framework | No Android emulator or Docker inside a macOS sandbox. Use `kind=android` / `linux` beside it. |
-| Save/restore of a running VM (`saveMachineStateTo` / `restoreMachineStateFrom`) since macOS 14, arm64 only | [Apple docs](https://developer.apple.com/documentation/virtualization/vzvirtualmachine/restoremachinestatefrom(url:completionhandler:)) | The Windows "restore a `clean` checkpoint" lifetime (D1) carries over: boot once at image build, restore per create. |
+| Save/restore of a running VM (`saveMachineStateTo` / `restoreMachineStateFrom`) since macOS 14, arm64 only | [Apple docs](https://developer.apple.com/documentation/virtualization/vzvirtualmachine/restoremachinestatefrom(url:completionhandler:)) | The Windows "restore a `clean` checkpoint" lifetime (D1) can carry over: boot once at image build, restore per create. Not yet working on 10.66.0.5 (§5). |
 | A VM process needs the `com.apple.security.virtualization` entitlement | Virtualization.framework | Free entitlement, no Apple approval; a Developer ID-signed helper is enough. Root is not needed to run a VM. |
 
 ## 3. Options
@@ -91,17 +91,17 @@ Tart 2.43.0 from the notarized release (checksum matched), everything under `/Vo
 | --- | --- |
 | Pull 33 GB from ghcr.io to the external disk | 793 s (~40 MB/s) |
 | Clone the 50 GB VM (APFS clone) | **0.05 s** |
-| Cold boot to `tart exec` answering, on the spinning disk | **19 min 9 s** (sshd banner at ~100 s, desktop drawn at ~3 min, the agent last). A first boot right after the clone never got that far in 10 min. |
-| `exec true` round trip right after boot | 10.8 s (guest still I/O bound) |
+| Cold boot to `tart exec` answering, on the spinning disk | **19 min 9 s** on the second boot (sshd banner at ~100 s, desktop drawn at ~3 min, the agent last); **448 s** and **519 s** on the third and fourth, with the host's cache warmer. A first boot right after the clone never got that far in 10 min. |
+| `exec true` round trip | 10.8 s right after boot, 5.1 s a minute later, 3.1 s on a settled guest (guest I/O bound; this is the disk, not vsock) |
+| Stop | 0.7 s |
 | `git clone --depth 1` of swift-argument-parser in the guest | not finished after 13 min at ~100 IOPS; stopped |
-| Suspend of a VM started without `--suspendable` | Refused: "The virtual machine failed to save with error “permission denied”", no state file. Save needs a configuration without audio, entropy and some input devices (`validateSaveRestoreSupport()`); the helper must build that configuration. |
-| Suspend (save state), started with `--suspendable` | SUSPEND |
-| Resume to `exec` answering | RESUME |
+| Suspend (save state) | **Failed twice**, with and without `--suspendable` (which drops the audio, entropy and input devices save cannot carry): "The virtual machine failed to save with error “permission denied”", no state file written. The next `run` was therefore a cold boot (519 s) and the marker file was gone. **Not explained yet.** Candidates: the state file is on an external volume and Virtualization's sandboxed XPC service writes it, from a process started over SSH with no Removable Volumes (TCC) grant; or a macOS 27.2 host change. Not tested: the internal SSD has no room for a VM. Save/restore is what the `clean`-checkpoint lifetime (M5) rests on, so it is the lab's first check. |
 | Guest | macOS 26.6.2, user `admin` with passwordless `sudo`, 46 GiB disk with 17 GiB free, git, CLT swift, Homebrew, Node 24, Python 3 |
 | Guest network on the default NAT | Public HTTPS 200. **Reached the host (192.168.64.1), the LAN router (192.168.1.1) and the k3s node .3 (192.168.1.11).** Did not reach WireGuard 10.66.0.x. |
 
-**What this proves.** The VM path works on this Mac without root: clone, headless boot, agent exec with stdin
-and exit codes, suspend and resume. **What it does not prove** is speed: every timing above is the spinning disk's.
+**What this proves.** The VM path works on this Mac without root: clone, headless boot from an SSH session,
+agent exec with stdin and exit codes, stop. **What it does not prove** is speed, since every timing above is the
+spinning disk's, or save/restore, which failed here.
 The NVMe figures (cold boot, restore, builds) are not measured yet; the lab measures them on this Mac
 before any target is set.
 
@@ -118,8 +118,9 @@ before any target is set.
 
 ## 7. Next steps once M1–M3 are decided
 
-1. NVMe on 10.66.0.5; repeat §5 there: cold boot, `exec` round trip, a Swift and a Go build, suspend/resume, a
-   restore from a `clean` state file, 1 GiB copy over vsock, two VMs at once with host memory, and a third VM refused.
+1. NVMe on 10.66.0.5; first make save/restore work (§5: on the internal SSD, on the NVMe, from a launchd agent in
+   the GUI session rather than SSH). Then repeat §5 there: cold boot, `exec` round trip, a Swift and a Go build,
+   a restore from a `clean` state file, 1 GiB copy over vsock, two VMs at once with host memory, and a third VM refused.
 2. Network: Tart `--net-fd` with a userspace stack, proving the §4 readiness matrix with 0 private targets reached.
 3. Then a design document in the shape of the Windows one, and a project for it.
 
