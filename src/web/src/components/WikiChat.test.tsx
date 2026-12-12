@@ -118,6 +118,14 @@ const LONG: WikiDocView = (() => {
 const DEVELOP: WikiChatWorkspace = { id: 'w1', name: 'orbit-develop', runner: 'HPC', online: true };
 const MAC: WikiChatWorkspace = { id: 'w2', name: 'orbit-mac', runner: 'austin', online: false };
 const NO_COUNTS = { needsYou: 0, working: false, updated: 0 };
+const labRunner = { id: 'r2', name: 'Lab Mac', online: true,
+  modelCatalog: { claude: [{ value: 'claude-sonnet-5-5', label: 'Lab Sonnet' }] },
+  runtimeDefaultModels: { claude: 'claude-sonnet-5-5' } };
+const machines = [
+  { id: 'm1', runnerId: 'r1', runner: { name: 'HPC', online: true }, schedulingMode: 'MANUAL' },
+  { id: 'm2', runnerId: 'r2', runner: labRunner, schedulingMode: 'AUTO' },
+];
+let attached: typeof machines | undefined;
 
 /** The space's chats as the server serves them; a case sets what it needs. */
 let chats: WikiChatList;
@@ -149,6 +157,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (method !== 'GET') {
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     writes.push({ method, path, body });
+    if (path === '/api/workspaces/w1/resolve-machine') return reply(200, { machineId: 'm2', machines: [] });
     if (path === `${space}/chats`) {
       chats = { ...chats, workspace: { ...(chats.choices.find((c) => c.id === body.workspaceId) ?? DEVELOP), eligible: true } };
       return reply(201, { sessionId: 'S1chat', chat: { sessionId: 'S1chat', title: '', status: 'QUEUED', open: true } });
@@ -179,13 +188,15 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (path === `${space}/entries`) return reply(200, []);
   if (path === `${space}/timeline`) return reply(200, { items: [] });
   if (path === '/api/sessions/S1chat') return reply(200, session);
-  if (path === '/api/workspaces') return reply(200, [{ id: 'w1', name: 'orbit-develop', runnerId: 'r1', provider: null, model: null }]);
+  if (path === '/api/workspaces') return reply(200, [{ id: 'w1', name: 'orbit-develop', runnerId: 'r1', provider: null, model: null,
+    ...(attached && { machines: attached, source: 'GITHUB', recommendedMachineId: attached.length ? 'm2' : null }) }]);
   if (path === '/api/runners') {
     return reply(200, [
       {
         id: 'r1', name: 'hpc-01', displayName: 'HPC', online: true,
         modelCatalog: { claude: [{ value: 'claude-opus-5-5', label: 'Claude Opus 5.5' }, { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }] },
       },
+      ...(attached ? [labRunner] : []),
     ]);
   }
   if (path === '/api/providers') return reply(200, []);
@@ -225,6 +236,7 @@ function windowWidth(width: number): void {
 }
 
 beforeEach(() => {
+  attached = undefined;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   chats = { spaceId: SPACE_ID, workspace: { ...DEVELOP, eligible: true }, choices: [DEVELOP, MAC], fab: NO_COUNTS, chats: [] };
   writes = [];
@@ -466,7 +478,7 @@ describe('the panel (design §4.1, board 42 ①)', () => {
     expect(host().className).toMatch(/is-docked/);
     // Board docs/mocks/wiki-rail 03 Ⓑ C2: a column beside the page, which keeps its directory; the sidebar gives the width.
     expect(host().className).not.toMatch(/is-fold/);
-    expect(host().parentElement!.className).toBe('wk-chat-frame is-columned');
+    expect(host().parentElement!.className).toBe('wk-chat-frame panel-row is-columned');
     expect(panel()!.parentElement).toBe(host().parentElement);
     expect(panel()!.style.width, 'a third of 1300').toBe('433px');
     expect(panel()!.style.top, 'a column has no top of its own').toBe('');
@@ -567,6 +579,32 @@ describe('where a chat runs (design §5.1)', () => {
     chats = { ...chats, workspace: { ...MAC, eligible: false }, choices: [DEVELOP] };
     await open('/wiki/orbit?chat=new');
     expect(panel()!.querySelector('.wk-chat-choose .h')?.textContent).toBe("Choose where this space's chats run");
+  });
+
+  it.each([false, true])('uses the recommended wiki catalog and sends a runner only for an override (override=%s)', async (override) => {
+    attached = machines;
+    await open('/wiki/orbit?chat=new');
+    const picker = composer()!.querySelector<HTMLElement>('.composer-machine-pill [role="combobox"]')!;
+    expect(picker.textContent).toContain('Auto · Lab Mac');
+    expect(composer()!.querySelector('.composer-model-name')?.textContent).toBe('Lab Sonnet');
+    if (override) {
+      await act(async () => picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+      await settle();
+      await press([...document.querySelectorAll('[role="option"]')].find(row => row.textContent?.includes('Manual only')));
+      expect(composer()!.querySelector('.composer-model-name')?.textContent).toBe('Claude Opus 5.5');
+    }
+    await type('Review this article');
+    await press(byLabel('Send'));
+    const body = writes.find(write => write.path === `/api/wiki/spaces/${SPACE_ID}/chats`)!.body;
+    if (override) expect(body.assignedRunnerId).toBe('r1');
+    else expect(body).not.toHaveProperty('assignedRunnerId');
+  });
+
+  it('links a detached wiki workspace to Machines and disables Send', async () => {
+    attached = [];
+    await open('/wiki/orbit?chat=new');
+    expect(panel()!.querySelector('.wm-recover a')?.getAttribute('href')).toBe('/settings/workspaces/w1?addMachine=1');
+    expect(panel()!.querySelector<HTMLButtonElement>('.wm-empty-composer button')?.disabled).toBe(true);
   });
 
   it('says what to do when no workspace runs in worktrees, and offers no composer', async () => {

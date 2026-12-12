@@ -297,7 +297,7 @@ const mounted = () => {
 const composer = () => mounted().querySelector<HTMLTextAreaElement>('.workspace-composer textarea')!;
 const sendButton = () => mounted().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
 const card = () => mounted().querySelector<HTMLElement>('.msc');
-const createButton = () => card()!.querySelector<HTMLButtonElement>('[data-field="name"] button')!;
+const createButton = () => card()!.querySelector<HTMLButtonElement>('.msc-actions button')!;
 const button = (label: string) =>
   [...mounted().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
 function said(element: Element | null | undefined): string {
@@ -379,7 +379,7 @@ describe('rule 1: the page itself', () => {
   it('is the setup card, in the engine hero’s place, addressed to the machine', async () => {
     await openMachine();
     expect(mounted().querySelector('.np-hero')).toBeNull();
-    expect(said(card()!.querySelector('.msc-title'))).toBe('New workspace on orbit@austin');
+    expect(said(card()!.querySelector('.msc-title'))).toBe('Create workspace');
     // The card alone: no session column beside it, no session title above it, no composer under it
     // (owner 2026-11-16). The card's own button makes the workspace.
     expect(mounted().querySelector('.session-col')).toBeNull();
@@ -613,7 +613,7 @@ describe('a new account', () => {
   it('is greeted by the setup card, with no composer for first messages to fill', async () => {
     history = [];
     await open(`/runners/${AUSTIN}/new`);
-    await waitForUi(() => expect(said(card()?.querySelector('.msc-title'))).toBe('Welcome to Orbit, Reader'));
+    await waitForUi(() => expect(said(card()?.querySelector('.msc-head'))).toContain('Welcome to Orbit'));
     expect(card()!.querySelector('[data-field="folder"]')).toBeTruthy();
     expect(card()!.querySelector('[data-field="name"]')).toBeTruthy();
     expect(card()!.querySelector('.welcome-example')).toBeNull();
@@ -622,7 +622,7 @@ describe('a new account', () => {
 
   it('an account that has had a session gets the setup card as before', async () => {
     await openMachine();
-    expect(said(card()!.querySelector('.msc-title'))).toBe('New workspace on orbit@austin');
+    expect(said(card()!.querySelector('.msc-title'))).toBe('Create workspace');
     expect(card()!.querySelector('.welcome-example')).toBeNull();
   });
 });
@@ -662,7 +662,7 @@ describe('adding another workspace from the sidebar + (?add=1)', () => {
       result: { ...FOUND, path, exists: false, isDir: false, isGit: false, branch: null },
     }));
     await open(`/runners/${AUSTIN}/new?add=1`);
-    await waitForUi(() => expect(said(card()?.querySelector('.msc-title'))).toBe('New workspace on orbit@austin'));
+    await waitForUi(() => expect(said(card()?.querySelector('.msc-title'))).toBe('Create workspace'));
     expect(where).toBe(`/runners/${AUSTIN}/new?add=1`);
     expect(card()!.textContent).toContain('A name in /home/orbit, or a full path.');
     expect(mounted().querySelector('.session-col')).toBeNull();

@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, TaskStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { INTEGRATION_CLAIM_STALE_MS, type IntegrationGithubCheck } from '@orbit/shared';
@@ -2632,6 +2633,7 @@ async function queueLandTask(
     codebaseId: input.codebase.id,
     taskId: input.taskId,
   });
+  const runnerId = await jobRunnerId(tx, input.session.id);
   const jobId = randomUUID();
   const created = await tx.projectIntegrationJob.createManyAndReturn({
     data: [{
@@ -2653,7 +2655,7 @@ async function queueLandTask(
       targetRef: input.codebase.integrationRef,
       upstreamRef: input.codebase.upstreamRef,
       sourceRef: `refs/heads/${input.session.branch}`,
-      runnerId: input.session.runnerId,
+      runnerId,
       idempotencyKey,
       ...(input.notBeforeAt ? { notBeforeAt: input.notBeforeAt } : {}),
       ...(input.retry
@@ -2718,7 +2720,7 @@ async function queueLandTask(
     }),
   });
   if (!input.notBeforeAt || input.notBeforeAt.getTime() <= Date.now()) {
-    await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.session.id));
+    await notifyRunnerWakeOnCommit(tx, runnerId);
   }
   // §2.9: the subject's session id travels with the row it was queued under, so a caller that
   // answers with "which landing did I queue" (the retry doors) needs no second read.
@@ -2841,6 +2843,7 @@ async function queueStageTask(
     codebaseId: input.codebase.id,
     taskId: input.taskId,
   });
+  const runnerId = await jobRunnerId(tx, input.session.id);
   const jobId = randomUUID();
   const created = await tx.projectIntegrationJob.createManyAndReturn({
     data: [{
@@ -2863,7 +2866,7 @@ async function queueStageTask(
       upstreamRef: input.codebase.upstreamRef,
       sourceRef: `refs/heads/${input.session.branch}`,
       ...(sourceSha ? { sourceSha } : {}),
-      runnerId: input.session.runnerId,
+      runnerId,
       idempotencyKey,
       ...(input.retry
         ? {
@@ -2902,23 +2905,21 @@ async function queueStageTask(
       cause,
     }),
   });
-  await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.session.id));
+  await notifyRunnerWakeOnCommit(tx, runnerId);
   return { jobId: created[0].id, landingSessionId: landing.sessionId };
 }
 
 /**
  * The runner whose heartbeat carries a queued job: the one the job's session checkout lives on.
- * integration-job-relay.ts#claimOne joins exactly this path — `project_integration_job.session_id`
- * → `session.workspace_id` → `workspace.runner_id` — so a wake for anybody else would nudge a
- * machine that cannot claim the job, and the job would wait out its tick regardless.
  */
 async function jobRunnerId(tx: Prisma.TransactionClient, sessionId: string | null): Promise<string | null> {
   if (!sessionId) return null;
-  const row = await tx.session.findUnique({
-    where: { id: sessionId },
-    select: { workspace: { select: { runnerId: true } } },
-  });
-  return row?.workspace?.runnerId ?? null;
+  const [machine] = await tx.$queryRaw<Array<{ runnerId: string }>>`
+    SELECT wm."runner_id" AS "runnerId"
+      FROM "session" s
+      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
+     WHERE s."id" = ${sessionId}::uuid`;
+  return machine?.runnerId ?? null;
 }
 
 /**

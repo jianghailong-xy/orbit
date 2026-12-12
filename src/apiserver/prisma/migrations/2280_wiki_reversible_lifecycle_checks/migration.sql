@@ -23,9 +23,9 @@
 --
 -- NUMBERING, RE-RUNNABILITY
 -- -------------------------
--- 2275: 2274 was claimed on origin/main by `2274_landing_candidate_single_active`, so this branch's
--- migration (written as 2274) takes the next free number. 2273 was the highest number on origin/main
--- and this branch before that. Every statement can run twice: each CHECK is dropped IF EXISTS
+-- 2280: 2275 was claimed on origin/main by `2275_session_folder_pinned_at` (and 2276-2279 after it), so
+-- this branch's migration (written as 2274, then 2275) takes the next free number. 2279 is the highest
+-- number on origin/main. Every statement can run twice: each CHECK is dropped IF EXISTS
 -- before it is added again.
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 

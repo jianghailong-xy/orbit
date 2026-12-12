@@ -1,3 +1,4 @@
+import { PANEL_BREAKPOINT } from './panelLayout';
 /**
  * What a Drive chat changed and asked, on the web (board docs/mocks/drive-chat/01-board.html ③ ④, owner Q2 A and Q4 A):
  * the change groups and overwrite questions the server keeps per chat, the words of their cards, the marks they leave on
@@ -192,7 +193,7 @@ export function writeSeenMark(scope: string | null, key: string): void {
 // ── The details ─────────────────────────────────────────────────────────────────────────────────
 
 /** The window width from which file details stand beside the list even while the chat is open (board ④ ⑤). */
-export const DRIVE_DETAILS_BESIDE_WIDTH = 1760;
+export const DRIVE_DETAILS_BESIDE_WIDTH = PANEL_BREAKPOINT.driveWithChat;
 
 /** Details overlay the list while the chat panel is open and the window is narrower than 1760; else they are a column. */
 export const driveDetailsOverlay = (chatOpen: boolean, windowWidth: number): boolean =>

@@ -143,8 +143,8 @@
 /* Board dark-palette (docs/mocks/dark-palette). The session list sits one step below the
    conversation: sidebar --bg-sunken < list < conversation --bg-base. Its sticky section heads paint the
    list's colour behind them, so they follow it. */
-:root[data-theme='dark'] .app-shell .workspace-split > .session-col:not(.session-project-column, .ss-column),
-:root[data-theme='dark'] .app-shell .workspace-split > .session-col:not(.session-project-column, .ss-column) .session-section-head {
+:root[data-theme='dark'] .app-shell .workspace-main > .session-col,
+:root[data-theme='dark'] .app-shell .workspace-main > .session-col .session-section-head {
   background: #1c1c1f;
 }
 /* The composer's prompt reads in the quietest text colour rather than the field's own grey. */
@@ -698,6 +698,8 @@ button.toast--pill:focus-visible {
   min-width: 0;
 }
 .app-view--doc {
+  height: 100%;
+  min-width: 0;
   overflow: auto;
   padding: 24px 32px;
 }
@@ -3221,24 +3223,21 @@ button.toast--pill:focus-visible {
      to 2×--pane-gutter — that's inherent, tune the single token to taste. */
   --pane-gutter: 20px;
 }
+/* Session list + conversation share one Plan C panel; clip keeps rounded corners clean without
+   turning the container into a scroll container (see overflow: clip on .app-main). */
+.workspace-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+}
 .session-col {
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
   padding: 24px var(--pane-gutter);
-}
-/* The project column unfolded on demand in a window too narrow for it beside the conversation:
-   it lies over the conversation's right edge rather than squeezing it under 480px. */
-.session-project-column-over {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 20;
-  background: var(--bg-raised);
-  border-left: 1px solid var(--border-subtle);
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08);
 }
 /* At phone width the project's sessions page comes up as a bottom sheet over the conversation
    (owner 2026-11-11, board 5): the shared bottom drawer, rounded on top, its title kept for the
@@ -6863,6 +6862,24 @@ button.toast--pill:focus-visible {
   margin-top: 5px;
 }
 /* What the sessions inside are doing, on the folder as the sidebar marks a Workspace: a dot while one runs. */
+.session-folder-pin {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #5856d6;
+  color: #fff;
+  font-size: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1.5px var(--row-bg, var(--bg-raised));
+}
+:root[data-theme='dark'] .session-folder-pin {
+  background: #5e5ce6;
+}
 .session-folder-activity {
   position: absolute;
   right: -3px;
@@ -8806,6 +8823,42 @@ button.toast--pill:focus-visible {
 }
 .composer-pill:hover {
   background: var(--bg-hover);
+}
+.composer-machine-pill {
+  min-width: 0;
+  max-width: min(14rem, 32vw);
+}
+.composer-machine-pill .orbit-select {
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-machine-option {
+  display: grid;
+  gap: 2px;
+  max-width: min(22rem, 75vw);
+  white-space: normal;
+}
+.composer-machine-option small {
+  color: var(--text-3);
+}
+.composer-box:has(.composer-machine-pill) {
+  container: machine-composer / inline-size;
+}
+@container machine-composer (max-width: 30rem) {
+  .composer-toolbar {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .composer-toolbar > .composer-pill-spacer {
+    flex: 0 0 100%;
+    height: 0;
+  }
+  .composer-toolbar > .composer-model-pill {
+    margin-left: auto;
+  }
+  .composer-machine-pill {
+    max-width: 52cqw;
+  }
 }
 /* The Mode capsule while the mode running is not the one asked for (board
    docs/mocks/permission-mode-actual, A1): amber, with a spinner while it switches ("Default → Auto")
@@ -11129,12 +11182,12 @@ button.chat-jump-start:hover {
   flex: 1;
   min-width: 0;
 }
-.workspace-split.html-expanded > .workspace-view {
-  display: none;
+.workspace-split.html-expanded > .workspace-main {
+  flex: none;
 }
-.app-shell .workspace-split.html-expanded > .session-col:not(.session-project-column, .ss-column) {
-  border-right: 1px solid var(--border-subtle);
-  border-radius: var(--panel-radius);
+.workspace-split.html-expanded .workspace-main > .session-resizer,
+.workspace-split.html-expanded .workspace-main > .workspace-view {
+  display: none;
 }
 .html-panel {
   display: flex;
@@ -13492,6 +13545,12 @@ button.chat-jump-start:hover {
 }
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
+}
+.chat-subagent-sync {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 10px 6px;
 }
 .chat-subagent-why {
   padding: 8px 10px 4px;
@@ -17233,13 +17292,7 @@ button.chat-jump-start:hover {
 }
 /* Drag handle on the panel's left edge — a 1px line (over the border) with a wider hit area. */
 .tdp-resizer {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1px;
-  height: 100%;
-  cursor: col-resize;
-  z-index: 2;
+  align-self: stretch;
 }
 .tdp-resizer::before {
   content: '';
@@ -19514,7 +19567,8 @@ button.chat-jump-start:hover {
   .app-main {
     padding-top: 48px;
   }
-  .app-view--doc {
+  .app-view--doc,
+  .wk-chat-host--doc {
     padding: 16px;
   }
 
@@ -24621,11 +24675,9 @@ button.chat-jump-start:hover {
    (the panel's own rule). */
 @media (min-width: 961px) {
   .project-task-panel > .task-detail-panel {
-    position: fixed;
-    top: 0;
-    right: 0;
-    z-index: 40;
-    box-shadow: -12px 0 32px rgba(31, 35, 41, 0.1);
+    --side-panel-position: fixed;
+    --side-panel-inset: var(--panel-gap, 0px) var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
+    --side-panel-z: 40;
   }
 }
 /* Preserve the reading order but stop fixed metadata from squeezing the identity down to a few
@@ -31706,15 +31758,16 @@ button.agent-progress-agent:hover {
    window's foot when the page scrolls to its end. */
 .wk-chat-host.has-fab .wk-page--railed { padding-bottom: 0; }
 .wk-chat-host.has-fab .wk-page--railed .wk-main { padding-bottom: 88px; }
-/* Where it docks the panel is a column of the page (board docs/mocks/wiki-rail 03 Ⓑ): beside the page, from the window's
-   top to its foot as the directory's column is, held there while the page scrolls; before the chats are read an empty
-   slot of its width keeps the page from moving when it comes. */
-.wk-chat-frame.is-columned { display: flex; align-items: flex-start; }
-.wk-chat-frame.is-columned > .wk-chat-host { flex: 1; min-width: 0; }
+/* Where it docks the panel is a column of the page (board docs/mocks/wiki-rail 03 Ⓑ): beside the page, inside the
+   shared .panel-row frame; before the chats are read an empty slot of its width keeps the page from moving when it
+   comes. .wk-chat-host always owns the Wiki page's panel surface and scroll container (or stays bare for multi-panel
+   pages like Drive and Scheduled), so opening or closing the chat never swaps scrollers. */
+.wk-chat-frame > .wk-chat-host { flex: 1; min-width: 0; min-height: 0; height: 100%; }
+.wk-chat-host--doc { overflow-y: auto; padding: 24px 32px; }
+.wk-chat-host--bare { display: flex; flex-direction: column; }
 .wk-chat-frame.is-columned > .wk-chat-panel,
-.wk-chat-frame.is-columned > .wk-chat-slot { position: sticky; top: -24px; right: auto; bottom: auto; flex: none; box-sizing: border-box;
-                                             height: var(--app-vh, 100vh); margin: -24px -32px -24px 32px;
-                                             border: 0; border-left: 1px solid var(--border-subtle); border-radius: 0; }
+.wk-chat-frame.is-columned > .wk-chat-slot { position: relative; top: auto; right: auto; bottom: auto; flex: none; box-sizing: border-box; height: auto; }
+.wk-chat-frame.is-columned > .wk-chat-panel { overflow: hidden; }
 .wk-chat-host.is-open:not(.is-sheet) .wk-drawer,
 .wk-chat-host.is-open:not(.is-sheet) .wk-with-drawer .wk-scrim { right: var(--wk-chat-w, 400px); }
 .wk-chat-host.is-fold .wk-layout { display: block; }
@@ -31740,16 +31793,16 @@ button.agent-progress-agent:hover {
 .wk-chat-fab-badge.amb { background: var(--warning-solid); }
 .wk-chat-fab-badge.ok { background: var(--success-solid); font-size: 9px; padding: 0; }
 
-.wk-chat-panel { position: fixed; right: 0; bottom: 0; z-index: 6; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
+.wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
+                 --side-panel-z: 6; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
                  background: var(--bg-raised); border-left: 1px solid var(--border); border-top: 1px solid var(--border-subtle);
                  border-top-left-radius: 10px; font-size: 13.5px; line-height: 1.6; color: var(--text-1); }
-.wk-chat-panel.is-over { box-shadow: -10px 0 28px rgba(15, 23, 42, .14); }
-.wk-chat-panel.is-sheet { left: 0; top: auto; height: 50%; border-left: 0; border-radius: 14px 14px 0 0;
+.wk-chat-panel.is-sheet { position: fixed; right: 0; bottom: 0; z-index: 6; left: 0; top: auto; height: 50%; border-left: 0; border-radius: 14px 14px 0 0;
                           box-shadow: 0 -4px 22px rgba(0, 0, 0, .16); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .wk-chat-panel.is-sheet.is-full { height: calc(var(--app-vh, 100vh) - 48px); }
 .wk-chat-grab { flex: none; display: flex; justify-content: center; padding: 7px 0 3px; border: 0; background: none; cursor: pointer; }
 .wk-chat-grab > span { width: 36px; height: 5px; border-radius: 3px; background: var(--border); }
-.wk-chat-resizer { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 1; cursor: col-resize; touch-action: none; }
+
 .wk-chat-resizer:hover { background: linear-gradient(to right, transparent 3px, var(--brand-border) 3px, var(--brand-border) 5px, transparent 5px); }
 .wk-chat-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 9px 10px 9px 14px; border-bottom: 1px solid var(--border-subtle); }
 .wk-chat-title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; border: 0; background: none;
@@ -33393,6 +33446,26 @@ td > .routing-report-tier + .model-routing-flag {
    right-hand column (project column, session settings, task detail) is a second panel of the same kind
    beside it: one radius, one gap, one elevation, so opening it adds a panel and moves nothing else.
    Prefixed with .app-shell so these win over the per-component rules above and in component CSS. */
+.panel,
+.app-shell .panel {
+  background: var(--bg-base);
+  border-radius: var(--panel-radius, 0px);
+  box-shadow: var(--panel-shadow, none);
+}
+.panel--float,
+.app-shell .panel--float {
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--panel-radius, 0px);
+  box-shadow: var(--panel-float, -8px 0 24px rgba(0, 0, 0, 0.08));
+}
+.panel-row {
+  display: flex;
+  gap: var(--panel-gap, 0px);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
 @media (min-width: 961px) {
   .app-shell,
   .settings-shell:not(.settings-shell--narrow) {
@@ -33407,7 +33480,28 @@ td > .routing-report-tier + .model-routing-flag {
   :root[data-theme='dark'] :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) {
     --canvas: var(--bg-sunken);
   }
-  .app-shell .app-nav {
+  .panel,
+  .app-shell .panel,
+  .app-shell > .task-detail-panel.panel,
+  .settings-shell:not(.settings-shell--narrow) > .settings-main,
+  .app-shell > .app-html-column.panel {
+    background: var(--bg-base);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow);
+  }
+  .panel-row > :is(.session-resizer, .side-panel-resizer) {
+    width: var(--panel-gap);
+    margin: 0 calc(-1 * var(--panel-gap));
+    background: transparent;
+    z-index: 2;
+  }
+  .panel-row > :is(.session-resizer, .side-panel-resizer):is(:hover, .resizing),
+  .sched-page.is-resizing > .sched-resizer {
+    background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
+  }
+  .app-shell .app-nav,
+  .settings-shell:not(.settings-shell--narrow) > .settings-nav {
     background: transparent;
     border-right: 0;
   }
@@ -33417,101 +33511,24 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell .app-main {
     padding: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
-  /* Every page's content is one panel... */
-  .app-shell .app-main > .app-view {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  /* ...except the session console, whose list + conversation is the panel and whose right column is
-     a second one, so the view itself stays bare. */
-  .app-shell .app-main > .app-view:has(> .workspace-split) {
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .app-shell .workspace-split > .session-col:not(.session-project-column, .ss-column) {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-right: 0;
-    border-radius: var(--panel-radius) 0 0 var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  .app-shell .workspace-split > .workspace-view {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-left: 0;
-    border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
-    box-shadow: var(--panel-shadow);
-  }
-  /* A machine with no workspace shows the conversation pane alone. */
-  .app-shell .workspace-split > .workspace-view:first-child {
-    border-left: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-  }
-  .app-shell :is(.session-project-column, .ss-column),
-  .app-shell .app-main + .task-detail-panel {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
   .app-shell :is(.session-project-column, .ss-column) {
     overflow: hidden;
   }
-  /* The task detail panel is the shell's own column, beside .app-main rather than inside it; its
-     resize handle stays on its left edge (not clipped, so its grab area reaches into the gap). */
-  .app-shell .app-main + .task-detail-panel {
-    height: auto;
+  /* Shell-level columns beside the main view sit directly on the canvas. */
+  .app-shell > .task-detail-panel.panel,
+  .settings-shell:not(.settings-shell--narrow) > .settings-main,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
-  .app-shell .app-main:has(+ .task-detail-panel) {
-    padding-right: var(--panel-gap);
-  }
-  /* The divider before a right column is the canvas gap between two panels: still a drag handle, no
-     line until it is hovered or dragged. */
-  .app-shell .session-resizer:has(+ :is(.session-project-column, .ss-column)) {
-    width: var(--panel-gap);
-    background: transparent;
-  }
-  .app-shell .session-resizer:has(+ :is(.session-project-column, .ss-column)):is(:hover, .resizing) {
-    background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
-  }
-  /* In a window too narrow for it beside the conversation the column lies over it: the same panel,
-     floating one level up. */
-  .app-shell :is(.session-project-column-over, .ss-column-over) {
-    border-left: 1px solid var(--border-subtle);
-    box-shadow: var(--panel-float);
-  }
-
-  /* Settings (and Admin, Help): the same window, its nav on the canvas and its page a panel. */
-  .settings-shell:not(.settings-shell--narrow) > .settings-nav {
-    background: transparent;
-    border-right: 0;
-  }
-  .settings-shell:not(.settings-shell--narrow) > .settings-main {
-    margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-
-  /* The help drawer is a column of the shell beside the page (or Settings' page): a second panel. */
+  .app-shell > .task-detail-panel.panel,
   :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
   .app-shell > .app-html-column {
     height: auto;
-    margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-    overflow: hidden;
   }
-  .app-shell .app-main:has(~ :is(.help-drawer, .app-html-column)) {
-    padding-right: var(--panel-gap);
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  .app-shell > .app-html-column {
+    overflow: hidden;
   }
 
   /* Wiki: the directory column stands the panel's height (the window's, less the gaps and the panel's border). */
@@ -33522,51 +33539,16 @@ td > .routing-report-tier + .model-routing-flag {
     height: calc(var(--app-vh, 100vh) - 2 * var(--panel-gap) - 2px);
     max-height: none;
   }
-  /* Wiki: where the chat docks as a column beside the page, the page and the chat are two panels. The
-     page's own panel scrolls (it was the view's), so its sticky directory and head behave as before. */
-  .app-shell .app-main > .app-view:has(> .wk-chat-frame.is-columned > :is(.wk-chat-panel, .wk-chat-slot)) {
-    padding: 0;
-    overflow: hidden;
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .app-shell .wk-chat-frame.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) {
-    height: 100%;
-    align-items: stretch;
-  }
-  .app-shell .wk-chat-frame.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) > .wk-chat-host {
-    box-sizing: border-box;
-    height: 100%;
-    overflow-y: auto;
-    padding: 24px 32px;
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  .app-shell .wk-chat-frame.is-columned > :is(.wk-chat-panel, .wk-chat-slot) {
-    position: relative;
-    top: auto;
-    height: auto;
-    margin: 0 0 0 var(--panel-gap);
-  }
-  .app-shell .wk-chat-frame.is-columned > .wk-chat-panel {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-    overflow: hidden;
-  }
-  /* The entry drawer, and the chat where it lies over the page, float as panels inside the window. */
+  /* The entry drawer floats inside the window. */
   .app-shell .wk-drawer {
     top: var(--panel-gap);
     right: var(--panel-gap);
-    bottom: var(--panel-gap);
     border: 1px solid var(--border-subtle);
     border-radius: var(--panel-radius);
     box-shadow: var(--panel-float);
+  }
+  .app-shell .wk-drawer {
+    bottom: var(--panel-gap);
   }
   .app-shell .wk-chat-host.is-open:not(.is-sheet) .wk-drawer {
     right: calc(var(--wk-chat-w, 400px) + 2 * var(--panel-gap));
@@ -33574,24 +33556,8 @@ td > .routing-report-tier + .model-routing-flag {
   .app-shell .wk-chat-host.is-open:not(.is-sheet) .wk-with-drawer .wk-scrim {
     right: calc(var(--wk-chat-w, 400px) + var(--panel-gap));
   }
-  .app-shell .wk-chat-panel.is-over {
-    right: var(--panel-gap);
-    bottom: var(--panel-gap);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-float);
-    overflow: hidden;
-  }
-
-  /* A task open over its project's page floats the same way. */
   .app-shell .project-task-panel > .task-detail-panel {
-    top: var(--panel-gap);
-    right: var(--panel-gap);
     height: calc(var(--app-vh) - 2 * var(--panel-gap));
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-float);
   }
   /* Beside a conversation on a wide window it is a column in the shell's row instead, narrowing the
      page as Help does (docs/mocks/session-task-column, A: 420px). TaskOverPagePanel sets .is-docked. */
@@ -33612,7 +33578,7 @@ td > .routing-report-tier + .model-routing-flag {
   }
   /* Over an open project column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
      column's own box, width and divider stay, so going from the coordinator to a run moves nothing. */
-  .app-shell .session-project-column:has(> .session-project-task-host) {
+  .app-shell .session-project-column.is-task-host {
     padding: 0;
   }
   .app-shell .session-project-task-host {
@@ -33632,116 +33598,19 @@ td > .routing-report-tier + .model-routing-flag {
     box-shadow: none;
     background: none;
   }
+}
 
-  /* Scheduled: the list is one panel and the inspector beside it another; with the chat docked, the chat a third
-     (board scheduled-chat 01 parts 1–2). The chat's host steps aside so the list is the panel. */
-  .app-shell .app-main > .app-view:has(> .wk-chat-frame > .wk-chat-host > .sched-page > .sched-inspector) {
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
+/* Keep the desktop values first for gen-mac-tokens, then flatten mobile panels. */
+@media (max-width: 960px) {
+  .app-shell,
+  .settings-shell {
+    --panel-gap: 0px;
+    --panel-radius: 0px;
   }
-  .app-shell .wk-chat-frame.is-sched.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) > .wk-chat-host {
-    padding: 0;
-    overflow: hidden;
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .app-shell .wk-chat-frame.is-sched.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) .sched-page > .sched-list,
-  .app-shell .sched-page:has(> .sched-inspector) > .sched-list,
-  .app-shell .sched-page > .sched-inspector {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  .app-shell .sched-page > .sched-resizer {
-    width: var(--panel-gap);
-    margin-right: 0;
-    background: transparent;
-  }
-  .app-shell .sched-page > .sched-resizer:hover,
-  .app-shell .sched-page.is-resizing > .sched-resizer {
-    background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
-  }
-
-  /* Drive: with a file's details open, the head, folders and list are one panel and the details
-     another. The body steps aside (display: contents) so the details can stand beside the head too. */
-  .app-shell .app-main > .app-view:has(.files-page .files-pane:not(.is-over)) {
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) {
-    display: grid;
-    grid-template-columns: var(--files-side-w, 220px) minmax(0, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) > .files-body {
-    display: contents;
-  }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) > .files-head {
-    grid-column: 1 / 3;
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
-  }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-side {
-    background: var(--bg-base);
-    border-left: 1px solid var(--border-subtle);
-    border-bottom: 1px solid var(--border-subtle);
-    border-radius: 0 0 0 var(--panel-radius);
-  }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-list-wrap {
-    background: var(--bg-base);
-    border-right: 1px solid var(--border-subtle);
-    border-bottom: 1px solid var(--border-subtle);
-    border-radius: 0 0 var(--panel-radius) 0;
-  }
-  .app-shell .files-page .files-pane:not(.is-over) {
-    grid-column: 3;
-    grid-row: 1 / 3;
-    margin-left: var(--panel-gap);
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  /* Trash (docs/mocks/trash-redesign ③) has no folder tree: its list takes the tree's column, the details the next. */
-  .app-shell .files-trash:has(.files-pane:not(.is-over)) {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .app-shell .files-trash:has(.files-pane:not(.is-over)) > .files-head {
-    grid-column: 1;
-  }
-  .app-shell .files-trash:has(.files-pane:not(.is-over)) .files-list-wrap {
-    border-left: 1px solid var(--border-subtle);
-    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
-  }
-  .app-shell .files-trash .files-pane:not(.is-over) {
-    grid-column: 2;
-  }
-  /* Drive with its chat docked (board drive-chat 01 ②): the files and the chat are two panels on the canvas. The chat's
-     host steps aside, so the files page is the panel — or, with a file's details open, its own panels are. */
-  .app-shell .wk-chat-frame.is-drive.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) > .wk-chat-host {
-    padding: 0;
-    overflow: hidden;
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .app-shell .wk-chat-frame.is-drive.is-columned > .wk-chat-host > .files-page:not(:has(.files-pane:not(.is-over))) {
-    box-sizing: border-box;
-    overflow: hidden;
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
+}
+.settings-shell--narrow {
+  --panel-gap: 0px;
+  --panel-radius: 0px;
 }
 
 /* Drive's Agents button (board drive-web 01 ①④): pressed while the chat panel is open; a white ring while work runs. */
@@ -33822,4 +33691,19 @@ td > .routing-report-tier + .model-routing-flag {
   border: 1.5px dashed var(--border-strong, var(--border));
   background: transparent;
   color: var(--text-2);
+}
+
+.side-panel--over.panel--float {
+  position: var(--side-panel-position, absolute);
+  inset: var(--side-panel-inset, 0 0 0 auto);
+  z-index: var(--side-panel-z, 20);
+  max-width: 100%;
+  overflow: auto;
+}
+.side-panel-resizer {
+  position: relative;
+  flex: none;
+  width: var(--panel-gap, 8px);
+  z-index: 2;
+  cursor: col-resize;
 }

@@ -102,23 +102,36 @@ struct WorkspaceNavigationRow: View {
     /// This workspace's managed runner, when it runs on it: the shared short state (Asleep, Waking
     /// up…, Ready…) in place of the heartbeat's Offline (D4).
     private var managed: ManagedRunnerRow? {
-        ManagedRunnerLogic.row(runnerID: agent.runnerId, status: app.managedRunner?.status)
+        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status)
     }
 
     var body: some View {
         let managedRow = managed
+        let warning = agent.machineRoutingWarning(wakeableRunnerID: app.managedRunner?.status?.runnerId)
         // The heartbeat's offline reading is not said of a managed runner: its shared state is.
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
             waiting: waiting, running: running, runnerOffline: offlineNow)
         HStack(spacing: 12) {
             WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
-                                cloud: RunnerPageFormat.isManaged(agent.runnerId, managedRunnerID: app.managedRunner?.status?.runnerId),
+                                cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
                                 managed: managedRow)
             HStack(spacing: 0) {
                 workspaceName
                 disabledBadge
-                if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
+                if let warning {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.orange)
+                        .padding(.leading, 4)
+                        .accessibilityLabel(warning)
+                        .help(warning)
+                }
+                if let count = agent.machineCountLabel {
+                    Text(" · \(count)")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
+                } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
@@ -1083,6 +1096,12 @@ struct AgentPanes: View {
             Spacer(minLength: 8)
             scopeMenu
             OrbitMenu(align: .trailing, minWidth: 180) {
+                if let currentFolder {
+                    OrbitMenuAction(currentFolder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                                    systemImage: currentFolder.isPinned ? "pin.slash" : "pin") {
+                        app.setSessionFolderPinned(currentFolder, pinned: !currentFolder.isPinned)
+                    }
+                }
                 OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", disabled: currentFolder == nil) {
                     renamingFolder = currentFolder
                 }
@@ -1532,33 +1551,106 @@ struct AgentPanes: View {
 
     /// One folder's row: the glyph, name, count and the state it reports, as the whole row (the
     /// page it opens is pushed by the container's own navigation — a tap lands on `AppModel`'s one
-    /// entry point for both shells). A long press offers the two management acts (§3.4) — on the
-    /// row itself, since a `Button` does not pass its label's modifiers up to the `List` (see
-    /// `SessionListRow`).
+    /// entry point for both shells). On iOS, swipe right reveals Pin/Unpin (full-swipe) + New Session
+    /// and swipe left reveals Rename + Delete; the long-press / right-click menu stays the superset
+    /// across all platforms, attached to the row itself since a `Button` does not pass its label's
+    /// modifiers up to the `List` (see `SessionListRow`).
     private func folderRow(_ row: SessionFolderRow) -> some View {
-        Button {
+        let content = Button {
             app.openFolder(SessionFolderAddress(folderID: row.folder.id, agentID: agent.id, view: view))
         } label: {
             SessionFolderRowView(row: row)
         }
         .buttonStyle(.plain)
         .orbitFolderRow(
+            isPinned: row.folder.isPinned,
+            onNewSession: { app.startComposingSession(inFolder: row.folder.id, of: agent.id) },
+            onTogglePin: { app.setSessionFolderPinned(row.folder, pinned: !row.folder.isPinned) },
             onRename: { renamingFolder = row.folder },
             onDelete: { deletingFolder = SessionFolderDeletion(folder: row.folder) }
         )
         .sessionFolderDropTarget(folderID: row.folder.id, workspaceID: agent.id, drag: drag, app: app)
         .contextMenu {
             Button {
+                app.startComposingSession(inFolder: row.folder.id, of: agent.id)
+            } label: {
+                Label(SessionFolderCopy.newSession, systemImage: "square.and.pencil")
+            }
+            Button {
+                app.setSessionFolderPinned(row.folder, pinned: !row.folder.isPinned)
+            } label: {
+                Label(row.folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                      systemImage: row.folder.isPinned ? "pin.slash" : "pin")
+            }
+            Button {
                 renamingFolder = row.folder
             } label: {
                 Label(SessionFolderCopy.rename, systemImage: "pencil")
             }
+            Divider()
             Button(role: .destructive) {
                 deletingFolder = SessionFolderDeletion(folder: row.folder)
             } label: {
                 Label(SessionFolderCopy.delete, systemImage: "trash")
             }
         }
+        return folderSwipeable(row, content: content)
+    }
+
+    /// Attaches Option C folder swipe actions on iOS (47pt circles + 13pt labels via `CircleSwipeRow`
+    /// on iOS 26 compact width, sharing `rowSwipe` with session rows; native `.swipeActions` on iPad
+    /// regular width and iOS < 26). `.contextMenu` stays inside `content` so `.circleSwipeActions`
+    /// remains outermost on the `List` row, matching `SessionListRow`. No-op on macOS.
+    @ViewBuilder
+    private func folderSwipeable<Row: View>(_ row: SessionFolderRow, content: Row) -> some View {
+        #if os(iOS)
+        let pinned = row.folder.isPinned
+        let leading = [
+            RowSwipeAction(title: pinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                           systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
+                app.setSessionFolderPinned(row.folder, pinned: !pinned)
+            },
+            RowSwipeAction(title: SessionFolderCopy.newSession,
+                           systemImage: "square.and.pencil", tint: .blue) {
+                app.startComposingSession(inFolder: row.folder.id, of: agent.id)
+            },
+        ]
+        // Outermost first: left-to-right on screen reads Rename · Delete.
+        let trailing = [
+            RowSwipeAction(title: SessionFolderCopy.deleteSwipe,
+                           systemImage: "trash", tint: .red, role: .destructive) {
+                deletingFolder = SessionFolderDeletion(folder: row.folder)
+            },
+            RowSwipeAction(title: SessionFolderCopy.renameSwipe,
+                           systemImage: "pencil", tint: .indigo) {
+                renamingFolder = row.folder
+            },
+        ]
+        if #available(iOS 26.0, *),
+           SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact) == .compact {
+            content
+                .circleSwipeActions(id: "folder:\(row.folder.id)", leading: leading, trailing: trailing,
+                                    leadingFullSwipe: true, fullSwipeRemovesRow: false)
+        } else {
+            content
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    ForEach(leading) { action in
+                        Button(action: action.perform) { Label(action.title, systemImage: action.systemImage) }
+                            .tint(action.tint)
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    // Never `.destructive` on the system swipe button — Delete asks confirmation first,
+                    // so the row must stay put until the alert is answered.
+                    ForEach(trailing) { action in
+                        Button(action: action.perform) { Label(action.title, systemImage: action.systemImage) }
+                            .tint(action.tint)
+                    }
+                }
+        }
+        #else
+        content
+        #endif
     }
 
     /// True while the list is showing search results in place of its sections. Always false on
@@ -1855,7 +1947,7 @@ struct AgentSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            AgentFormContent(agents: agents, agent: agent)
+            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent)
                 .navigationTitle("\(agent.name) settings")
         }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
@@ -1872,7 +1964,7 @@ struct AgentSettingsSheet: View {
 func newSessionDraftIdentity(_ agent: Agent, folderID: String? = nil) -> String {
     [
         agent.id, agent.defaultProvider,
-        agent.effort ?? "", agent.runnerId ?? "host",
+        agent.effort ?? "",
         // The folder whose page the draft was opened from is part of the draft's identity: the same
         // workspace's ✎ outside a folder and ✎ inside one are two different drafts, and the one
         // that creates a session files it in its folder (§3.3).
@@ -2010,7 +2102,7 @@ struct AgentConsoleDetail: View {
                            configuredProvidersLoaded: agents.configuredProvidersLoaded,
                            providerPools: agents.providerPools,
                            sharedPools: agents.sharedPools,
-                           modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                           modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
                            defaultEffort: app.user?.preferences?.defaultEffort,
                            // ✎ on a folder's page: the draft's frame names the folder, and the
                            // session it creates lands in it (§3.3).
@@ -2212,7 +2304,7 @@ struct NewSessionView: View {
                         if draft.draftFallback != nil, let from = draft.rememberedDraftEngine,
                            let line = SessionProviderChoices.fallbackLine(from: from, to: currentEngine, machine: machineName) {
                             Button {
-                                if let rid = agent.runnerId, let engine = from.provider?.fixEngine {
+                                if let rid = draft.runnerID, let engine = from.provider?.fixEngine {
                                     if let url = draft.webFixURL(engine: engine) { openURL(url) }
                                     else { app.openRunnerEngine(rid, engine: engine) }
                                 }
@@ -2222,14 +2314,14 @@ struct NewSessionView: View {
                                     .multilineTextAlignment(.center)
                             }
                             .buttonStyle(.plain)
-                            .disabled(agent.runnerId == nil || from.provider?.fixEngine == nil)
+                            .disabled(draft.runnerID == nil || from.provider?.fixEngine == nil)
                         // The pick is sticky, so it can point at an engine this machine can no
                         // longer run — and the session would only fail minutes later, at the runner.
                         // Say so here, and make the line the route to the fix (web parity).
                         } else if let blocker = currentProviderChoice.unavailable,
                            currentProviderChoice.fixEngine != nil {
                             Button {
-                                if let rid = agent.runnerId {
+                                if let rid = draft.runnerID {
                                     let engine = currentProviderChoice.fixEngine ?? ""
                                     if let url = draft.webFixURL(engine: engine) { openURL(url) }
                                     else { app.openRunnerEngine(rid, engine: engine) }
@@ -2242,7 +2334,7 @@ struct NewSessionView: View {
                                     .multilineTextAlignment(.center)
                             }
                             .buttonStyle(.plain)
-                            .disabled(agent.runnerId == nil)
+                            .disabled(draft.runnerID == nil)
                         } else if let blocker = currentProviderChoice.unavailable {
                             // An account pool the server says cannot run at all: no runner fixes
                             // that, so the line only says why — in the picker row's own words.
@@ -2323,6 +2415,9 @@ struct NewSessionView: View {
                 #if os(macOS)
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
+                if let agents = app.agents {
+                    WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
+                }
                 ComposerView(console: draft, autoFocus: focusesComposer)
             }
         }
@@ -2437,9 +2532,8 @@ struct NewSessionView: View {
                         text: SessionProviderChoices.engineSwitchNote(engineLabel: label, agentName: agent.name))
                 }
             },
-            // The draft's own runnerID is only set for a live session, so take the agent's — it is
-            // the machine this draft would run on, and the one whose engine page fixes a row.
-            onFixRunner: agent.runnerId.map { rid in { engine in
+            // Open the engine page on the machine whose catalog this draft is showing.
+            onFixRunner: draft.runnerID.map { rid in { engine in
                 if let url = draft.webFixURL(engine: engine) { openURL(url) }
                 else { app.openRunnerEngine(rid, engine: engine) }
             } },
@@ -2582,7 +2676,7 @@ struct NewSessionView: View {
     private var sources: ChoiceSources {
         var sources = draft.choiceSources
         sources.antigravityKeyAvailable =
-            agent.antigravityKeyAvailableByRunner?[draft.runnerID ?? agent.runnerId ?? ""] == true
+            agent.antigravityKeyAvailableByRunner?[draft.runnerID ?? ""] == true
         return sources
     }
 
@@ -2604,7 +2698,7 @@ struct NewSessionView: View {
 
     /// The machine this draft would run on, by the name its page gives it.
     private var machineName: String? {
-        agent.runnerId.flatMap { app.agents?.runnerLabel($0) }
+        draft.runnerID.flatMap { app.agents?.runnerLabel($0) }
     }
 
     private var currentProviderChoice: ProviderChoice {
@@ -3387,7 +3481,7 @@ struct AgentFormContent: View {
     private var effortOptions: [Effort] {
         // `model` / `modelCatalog` were dropped when agents stopped storing a model default; the
         // Runtime-resolved `effectiveModel` and the runner's own catalog replace them.
-        let catalog = agents.modelCatalog(for: agent.runnerId)
+        let catalog = agents.modelCatalog(for: agent.recommendedRunnerID)
         let options = AgentDefaults.efforts(for: engine, provider: provider, model: effectiveModel,
                                             catalog: catalog, configured: agents.configuredProviders)
         let current = AgentDefaults.normalizedEffort(
@@ -3399,7 +3493,7 @@ struct AgentFormContent: View {
     /// Agents no longer store a model default. Resolve the model this Runtime will provide, which
     /// is what the effort vocabulary above is drawn from.
     private var effectiveModel: String {
-        agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.runnerId)
+        agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.recommendedRunnerID)
     }
 
     var body: some View {
@@ -3445,9 +3539,13 @@ struct AgentFormContent: View {
             }
             #endif
 
-            Section("Working directory") {
-                TextField("Path", text: $workDir,
-                          prompt: Text("/path/to/project on the runner (optional)"))
+            if agent.machines != nil {
+                Section("Machines") { WorkspaceMachinesSection(agents: agents, workspace: agent) }
+            } else {
+                Section("Working directory") {
+                    TextField("Path", text: $workDir,
+                              prompt: Text("/path/to/project on the runner (optional)"))
+                }
             }
 
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
@@ -3464,20 +3562,20 @@ struct AgentFormContent: View {
             }
 
             Section {
-                Button("Delete agent", role: .destructive) { confirmingDelete = true }
+                Button("Delete workspace", role: .destructive) { confirmingDelete = true }
                     // Delete is destructive and drops the agent from the list, so gate it behind an
                     // explicit confirmation — on the button that asks, so the panel opens against it
                     // rather than at the top of the form. The server soft-deletes (its sessions are
                     // kept and stay linked); close the sheet afterward since the agent is gone from
                     // here.
                     .orbitConfirmation("Delete \(agent.name)?", isPresented: $confirmingDelete) {
-                        Button("Delete agent", role: .destructive) {
+                        Button("Delete workspace", role: .destructive) {
                             dismiss()
                             Task { await agents.delete(agent.id) }
                         }
                         Button("Cancel", role: .cancel) { }
                     } message: {
-                        Text("This removes the workspace from your Workspaces list. Its sessions are kept.")
+                        Text(agent.deleteMessage)
                     }
             }
         }
@@ -3538,7 +3636,7 @@ struct AgentFormContent: View {
         name != agent.name
         || effort != prefilledEffort
         || instructions != (agent.appendSystemPrompt ?? "")
-        || workDir != (agent.workDir ?? "")
+        || (agent.machines == nil && workDir != (agent.workDir ?? ""))
         || enabled != (agent.enabled ?? true)
         || subagentsEnabled != (agent.subagentsEnabled ?? true)
         || workflowsEnabled != (agent.workflowsEnabled ?? true)
@@ -3560,7 +3658,7 @@ struct AgentFormContent: View {
             // Always send the raw value ("" for Default) so picking Default actually clears a
             // previously-set effort — omitting (nil) would leave the old value unchanged.
             effort: effort.rawValue,
-            workDir: workDir.isEmpty ? nil : workDir,
+            workDir: agent.machines == nil && !workDir.isEmpty ? workDir : nil,
             enabled: enabled,
             // SubAgents: each only when moved.
             subagentsEnabled: subagentsEnabled != (agent.subagentsEnabled ?? true) ? subagentsEnabled : nil,

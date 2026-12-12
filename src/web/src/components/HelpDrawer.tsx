@@ -1,3 +1,8 @@
+import { createPortal } from 'react-dom';
+import { useRightSlot } from '../lib/rightSlot';
+import { useCallback, useState } from 'react';
+import { SidePanel } from './ui/SidePanel';
+import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { CloseOutlined, ExportOutlined, LeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -21,12 +26,16 @@ const TABS: { value: HelpTab; label: string }[] = [
 
 /**
  * The help drawer (board docs/mocks/help-center/01-web.png ①): docked at the window's right, 380 wide, a column beside
- * the page that narrows it rather than lying over it. It takes the right-hand slot the wiki chat docks in, so the two
- * never show together (WikiChatHost closes its panel when this opens, and closes this when its panel opens).
+ * the page that narrows it rather than lying over it.
  * Drawn by each window that has it — the app shell and Settings — from the state `HelpDrawerProvider` keeps.
  */
 export function HelpDrawer() {
+  const [row, setRow] = useState<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
+  const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
   const help = useHelpDrawer();
+  const { top, below, back } = useRightSlot();
+  const host = top?.host;
   const navigate = useNavigate();
   const { language } = useHelpLanguage();
   const index = useQuery({ ...helpIndexQuery(language), enabled: help.open });
@@ -36,12 +45,19 @@ export function HelpDrawer() {
     navigate(path);
   };
   const reading = help.tab === 'articles' && help.slug ? index.data?.articles.find((a) => a.slug === help.slug) : undefined;
-  return (
-    <aside className="help-drawer" aria-label="Help">
+  const drawer = (
+    <SidePanel ref={attach} className="help-drawer" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} label="Help" onClose={help.closeHelp}>
       <header className="help-drawer-head">
         {help.tab === 'articles' && help.slug && (
           <Tooltip content="All articles">
             <button type="button" className="help-drawer-icon" aria-label="All articles" onClick={() => help.openHelp({ tab: 'articles' })}>
+              <LeftOutlined />
+            </button>
+          </Tooltip>
+        )}
+        {below?.backLabel && (
+          <Tooltip content={`Back to ${below.backLabel}`}>
+            <button type="button" className="help-drawer-icon" aria-label={`Back to ${below.backLabel}`} onClick={back}>
               <LeftOutlined />
             </button>
           </Tooltip>
@@ -75,6 +91,7 @@ export function HelpDrawer() {
           What's new in {SERVER_VERSION}
         </button>
       </footer>
-    </aside>
+    </SidePanel>
   );
+  return host ? createPortal(drawer, host) : drawer;
 }

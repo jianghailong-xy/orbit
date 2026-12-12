@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
@@ -911,8 +912,8 @@ async function claimOne(
       SELECT c."id", c."state"
         FROM "project_integration_job" c
         JOIN "session" s ON s."id" = c."session_id"
-        JOIN "workspace" w ON w."id" = s."workspace_id"
-       WHERE w."runner_id" = ${runnerId}::uuid
+        JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
+       WHERE wm."runner_id" = ${runnerId}::uuid
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch
@@ -1042,6 +1043,7 @@ async function claimOne(
              ELSE j."push_reported_generation" END,
            "updated_at" = now()
       FROM candidate, "project_codebase" cb, "session" s
+      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
       LEFT JOIN "workspace" w ON w."id" = s."workspace_id"
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE j."id" = candidate."id"
@@ -1060,7 +1062,7 @@ async function claimOne(
 
 /**
  * The columns a `HeldClaim` is read from, over the aliases both statements that read one use: the
- * job as `j`, its codebase as `cb`, its source session as `s`, that session's workspace as `w` and
+ * job as `j`, its codebase as `cb`, its source session as `s`, its machine as `wm`, its workspace as `w` and
  * the session's task as `t`. One list, because a claim handed out again (J-T3a) must be handed the
  * very command the claim itself was.
  */
@@ -1073,7 +1075,7 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
       j."upstream_ref" AS "upstreamRef",
       j."source_ref" AS "sourceRef",
       j."serial_key" AS "serialKey",
-      w."work_dir" AS "workDir",
+      wm."work_dir" AS "workDir",
       cb."remote_name" AS "remoteName",
       cb."ref_authority" AS "refAuthority",
       s."base_sha" AS "sessionBaseSha",
@@ -1161,12 +1163,13 @@ async function silentClaimsOf(
       FROM "project_integration_job" j
       JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
       JOIN "session" s ON s."id" = j."session_id"
+      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
       JOIN "workspace" w ON w."id" = s."workspace_id"
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE j."state" = 'RUNNING'
        AND j."runner_id" = ${runnerId}::uuid
        AND j."claim_lease_owner" = ${leaseOwner}
-       AND w."runner_id" = ${runnerId}::uuid
+       AND wm."runner_id" = ${runnerId}::uuid
        AND COALESCE(j."heartbeat_at", j."claimed_at")
            < now() - (${INTEGRATION_CLAIM_STALE_MS}::int * interval '1 millisecond')
        AND (j."progress_protocol" = ${INTEGRATION_PROGRESS_V2_PROTOCOL}

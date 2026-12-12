@@ -57,6 +57,8 @@ final class GithubWorkspaceTests: XCTestCase {
         XCTAssertNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root,
                                              probe: probe(exists: false, error: "permission denied")))
         XCTAssertNil(MachineSetup.githubPick(repo, name: "../x", ref: nil, reposRoot: root, probe: probe(exists: false)))
+        XCTAssertNotNil(MachineSetup.githubPick(repo, name: "orbit-web", ref: nil, reposRoot: root, probe: nil, queued: true),
+                        "provisioning Orbit Cloud accepts a clone before it can probe")
         let picked = MachineSetup.githubPick(repo, name: "orbit-web", ref: "dev", reposRoot: root, probe: probe(exists: false))
         XCTAssertEqual(picked, .github(GithubPick(repoId: 42, repository: "orbit-labs/orbit-web", isPrivate: true,
                                                   defaultBranch: "main", ref: "dev", name: "orbit-web",
@@ -73,7 +75,10 @@ final class GithubWorkspaceTests: XCTestCase {
         XCTAssertTrue(body.contains("\"repoId\":42"), body)
         XCTAssertFalse(body.contains("\"ref\""), "the default branch is asked for by leaving ref out: \(body)")
         // Create workspace (board 04 A on the one-field card) sends it as POST /workspaces `github`, under the Name.
-        let create = MachineSetup.createRequest(folder: pick, name: " orbit-web ", runnerID: "r1")
+        let create = MachineSetup.createRequest(folder: pick, name: " orbit-web ", runnerID: "r1", githubRunnerIDs: ["r2", "r1"])
+        XCTAssertEqual(create.source, "GITHUB")
+        XCTAssertEqual(create.runnerIds, ["r2", "r1"])
+        XCTAssertNil(create.runnerId)
         let sent = String(decoding: try JSONEncoder().encode(create), as: UTF8.self)
         XCTAssertTrue(sent.contains("\"github\":{"), sent)
         XCTAssertTrue(sent.contains("\"name\":\"orbit-web\""), sent)

@@ -1684,6 +1684,9 @@ type ClaimedSession struct {
 	Provider  string          `json:"provider,omitempty"`
 	Prompt    string          `json:"prompt"`
 	Agent     AgentExecConfig `json:"agent"`
+	// WorkspaceFreshBase refreshes the base only for newly created GitHub branches.
+	WorkspaceFreshBase bool `json:"workspaceFreshBase,omitempty"`
+	FreshBaseNotice    string `json:"-"`
 	// OverCapacity authorizes this turn to use the runner's burst headroom.
 	OverCapacity bool `json:"overCapacity,omitempty"`
 	// liveMode is the session's permission mode as the goroutines serving its socket read it

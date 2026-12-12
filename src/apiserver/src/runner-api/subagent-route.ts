@@ -200,6 +200,7 @@ export interface SubagentRouteArgs {
   ownerId: string;
   /** The workspace and runner the SubAgent runs on: the parent's, or a remote SubAgent's target (§10.3). */
   workspaceId: string | null;
+  workspaceEnv?: Record<string, string>;
   runnerId: string | null;
   dto: SubagentRunCreateRequest;
   parent: { engine: string; provider: string; model: string; effort: string | null };
@@ -268,7 +269,11 @@ export async function subagentRouteInput(
   const reads = taskRouteReads(db as unknown as PrismaService, ownerId, args.now ?? new Date());
   const owner = await reads.owner();
   const read = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
-  const agent = read && args.claudeAccount ? { ...read, claudeAccount: args.claudeAccount } : read;
+  const agent = read && {
+    ...read,
+    ...(args.workspaceEnv && { env: args.workspaceEnv }),
+    ...(args.claudeAccount && { claudeAccount: args.claudeAccount }),
+  };
   const runner = args.runnerId ? await reads.runner(args.runnerId) : null;
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();

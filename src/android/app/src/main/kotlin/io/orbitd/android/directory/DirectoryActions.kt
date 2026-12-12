@@ -59,7 +59,8 @@ sealed interface DirectoryDialog {
 /** [openSessions] opens a project's sessions page, by its id: a marked member's Sessions ([DirectoryDialog.SessionMenu.project]). */
 @Composable
 fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: DirectoryData,
-    setDialog: (DirectoryDialog?) -> Unit, openSessions: (String) -> Unit = {}, onChanged: () -> Unit) = key(dialog) {
+    setDialog: (DirectoryDialog?) -> Unit, openSessions: (String) -> Unit = {},
+    openNewSessionInFolder: (Folder) -> Unit = {}, onChanged: () -> Unit) = key(dialog) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -176,6 +177,18 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
                 }
             },
         ) {
+            RowContextMenuItem("New Session", R.drawable.ic_compose, enabled = canWrite) {
+                setDialog(null)
+                openNewSessionInFolder(dialog.folder)
+            }
+            RowContextMenuItem(
+                if (dialog.folder.isPinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+                if (dialog.folder.isPinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
+                enabled = canWrite,
+            ) {
+                setDialog(null)
+                actions.pinFolder(dialog.folder.id, !dialog.folder.isPinned)
+            }
             RowContextMenuItem(SessionListCopy.FOLDER_RENAME, R.drawable.ic_edit, enabled = canWrite) {
                 setDialog(DirectoryDialog.EditFolder(dialog.folder))
             }

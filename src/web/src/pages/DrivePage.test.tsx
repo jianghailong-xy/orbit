@@ -445,9 +445,9 @@ describe('the folder tree and the list', () => {
     handle.parentElement!.getBoundingClientRect = () => ({ width: 220 }) as DOMRect;
     document.querySelector<HTMLElement>('.files-list-wrap')!.getBoundingClientRect = () => ({ width: 900 }) as DOMRect;
     await act(async () => {
-      handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 220, bubbles: true }));
-      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 300 }));
-      window.dispatchEvent(new MouseEvent('mouseup'));
+      handle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 220, bubbles: true }));
+      handle.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, bubbles: true }));
+      handle.dispatchEvent(new MouseEvent('pointerup', { clientX: 300, bubbles: true }));
     });
     expect(page().style.getPropertyValue('--files-side-w')).toBe('300px');
     expect(localStorage.getItem('orbit:drive-folders-width')).toBe('300');

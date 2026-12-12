@@ -93,6 +93,9 @@ object ManagedRunner {
         val reasonRetryable: Boolean = false,
         /** Its next automatic try, as the server stored it; null when none is scheduled (and from an older server). */
         val nextAttemptAt: String? = null,
+        /** `betaHeld.latest`: the newer beta the account's Beta updates holds it back from (docs/runner-beta-updates-design.md); null when
+         *  none is held, and from an older server. */
+        val betaHeld: String? = null,
     )
 
     data class Display(
@@ -143,6 +146,7 @@ object ManagedRunner {
             update = ManagedRunnerUpdateLogic.update(o),
             reasonRetryable = reason?.bool("retryable") == true,
             nextAttemptAt = o.str("nextAttemptAt"),
+            betaHeld = (o["betaHeld"] as? JsonObject)?.str("latest")?.takeIf { it.isNotEmpty() },
         )
     }
 

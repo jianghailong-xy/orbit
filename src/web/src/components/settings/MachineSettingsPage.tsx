@@ -32,6 +32,7 @@ import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/mana
 import { RunnerBrowserSection } from './RunnerBrowserSection';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
 import { ManagedUpdateCard } from '../ManagedUpdateCard';
+import { BetaHeldCard } from '../BetaHeldCard';
 import { managedVersionLine, readUpdateOutcome } from '../../lib/managedRunnerUpdate';
 import { machineEmpty, START_A_SESSION } from '../../lib/machineSetupCopy';
 import { publishedRunnerVersionQuery, workspaceSessionCountsQuery } from '../../lib/queries';
@@ -162,7 +163,7 @@ const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by se
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
 const DELETE_MACHINE = 'Delete machine';
 const DELETE_MACHINE_NOTE =
-  'This removes the runner and its workspaces from your account. Re-register the machine to add it back.';
+  'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.';
 
 const fmtTime = (d?: string | null): string =>
   d
@@ -482,6 +483,8 @@ export function MachineSettingsPage() {
     if (!version || !latestVersion) return null;
     const stuck = attention.find((item) => item.kind === 'cannotSelfUpdate');
     if (stuck) return { text: stuck.short, warn: true };
+    // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
+    if (runner.betaHeld) return null;
     if (compareRunnerVersions(version, latestVersion) >= 0) return { text: RUNNER_VERSION_LATEST, warn: false };
     // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`, in the card's amber.
     const target = runner.selfUpdate?.targetVersion;
@@ -519,6 +522,8 @@ export function MachineSettingsPage() {
   const canUpdateNow = runnerCanUpdateNow(runner, nowMs) && !takesUpdateNow;
   // Where a release it is behind stands, from a runner that says (null for one that doesn't).
   const updateCard = runnerUpdateCard(runner.selfUpdate, nowMs, runner.updateTurns);
+  // A self-managed runner held back from a newer beta by the account's Beta updates; Orbit Cloud's hold comes on its managed status.
+  const betaHeld = managed ? null : runner.betaHeld ?? null;
   // An engine update shares the runner's one relay slot with an engine's install. Only a run in
   // `update` mode is Engines' news; an install's belongs to the row that started it.
   const relay = runner.install;
@@ -798,8 +803,12 @@ export function MachineSettingsPage() {
         <ManagedUpdateCard managed={managed} machine={shownName} runnerId={runnerId ?? ""} idle={(runner.activeSessions ?? 0) === 0} onChange={refreshOutcome} />
       )}
 
+      {/* Held back from a newer beta by the account's Beta updates (docs/runner-beta-updates-design.md): that line, in the
+          Update card's place, with no Update Now. Orbit Cloud's is drawn by ManagedUpdateCard from its managed status. */}
+      {betaHeld && <BetaHeldCard latest={betaHeld.latest} />}
+
       {/* The Update card (board 4): a release this runner is behind, in the phase it reports. */}
-      {updateCard && (
+      {updateCard && !betaHeld && (
         <section className={`rd-update-card ${updateCard.tone}`} aria-label={updateCard.title} data-phase={updateCard.phase}>
           <div className="rd-update-head">
             <div className="rd-update-title">{updateCard.title}</div>

@@ -34,6 +34,7 @@ import {
   ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Image } from './ui/Image';
+import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
@@ -6003,6 +6004,12 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             </>
           )}
         </div>
+        {isDelegate && run?.syncBaseSha && (
+          <div className="chat-subagent-sync">
+            <Badge tone="info" title={run.syncBaseSha}>{run.targetMachineName ?? 'Removed machine'} · synced <code>{run.syncBaseSha.slice(0, 7)}</code></Badge>
+            {run.syncResultSha && <Badge tone="success" title={run.syncResultSha}>returned <code>{run.syncResultSha.slice(0, 7)}</code></Badge>}
+          </div>
+        )}
         {isBackgroundTask &&
           !(hasDetail && open) &&
           (waitingLine ??

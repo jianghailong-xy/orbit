@@ -58,7 +58,7 @@ final class ControlEventRouteTests: XCTestCase {
         for type in ["session.created", "session.updated", "approval.requested", "approval.resolved", "task.changed",
                      "task.list.changed", "agent.changed", "provider.changed", "project.changed",
                      "project.criteria_decisions.changed", "watch.changed", "folder.changed", "wiki.changed",
-                     "notification", "sessions.list_changed"] + always {
+                     "notification", "sessions.list_changed", "owner_requests.changed"] + always {
             XCTAssertEqual(ControlEventRoute.of(event(type)).readsOpenList, always.contains(type), type)
         }
     }
@@ -86,6 +86,16 @@ final class ControlEventRouteTests: XCTestCase {
         XCTAssertEqual(ControlEventRoute.of(hint), .listHint(version: "ab12"))
         XCTAssertFalse(ControlEventRoute.of(hint).readsOpenList, "the poll reads for it, a burst merged into one")
         XCTAssertEqual(ControlEventRoute.of(event("sessions.list_changed")), .listHint(version: nil))
+    }
+
+    /// `owner_requests.changed` (docs/realtime-control-plane-stream.md §4.9) re-reads the owner
+    /// requests list carrying its version, and never reads the Open list.
+    func testOwnerRequestsChangedReadsOnlyOwnerRequests() {
+        let hint = event("owner_requests.changed", data: #"{"version":"2:1797000000000"}"#)
+        XCTAssertEqual(hint.type, .ownerRequestsChanged)
+        XCTAssertEqual(ControlEventRoute.of(hint), .ownerRequests(version: "2:1797000000000"))
+        XCTAssertFalse(ControlEventRoute.of(hint).readsOpenList)
+        XCTAssertEqual(ControlEventRoute.of(event("owner_requests.changed")), .ownerRequests(version: nil))
     }
 
     /// `tag.changed` re-reads the tag library (the picker, the chips) and the Open list, whose rows draw

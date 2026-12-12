@@ -586,7 +586,7 @@ describe('a runner’s page, laid out as web.png', () => {
     await click(button('Delete', $('.machine-section-delete')));
     confirm = $('[role="alertdialog"]');
     expect(descriptionOf(confirm)).toBe(
-      'This removes the runner and its workspaces from your account. Re-register the machine to add it back.',
+      'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.',
     );
     await click(button('Delete', confirm));
     expect(sent).toEqual([{ method: 'DELETE', path: `/runners/${RUNNER_ID}` }]);
@@ -706,8 +706,8 @@ describe('the Workspaces section of a machine with none', () => {
     expect(addWorkspace().className).toContain('orbit-button-default');
     expect(button('Start a session').className).toContain('orbit-button-primary');
     await click(addWorkspace());
-    expect(text($('.settings-header-title'))).toBe('New workspace');
-    expect(text($('.settings-header-description'))).toBe('On orbit@austin · Change machine');
+    expect(text($('.settings-header-title'))).toBe('Create workspace');
+    expect(text($('.settings-header-description'))).toBe('Choose where your workspace starts.');
     expect($('input[aria-label="Name"]')).toBeTruthy();
   });
 
@@ -736,7 +736,7 @@ describe('the Add workspace form', () => {
   it('opens New workspace on this machine: the setup card, under the page’s own header', async () => {
     const { sent } = await mount(machine('no CLI signed in and no workspace'));
     await click(button('Add workspace'));
-    expect($('.settings-header-description')?.textContent).toContain('Change machine');
+    expect($('.settings-header-description')?.textContent).toContain('Choose where your workspace starts.');
     expect($('.workspace-new .msc')).not.toBeNull();
     expect(document.querySelector('.msc-head')).toBeNull();
     expect(field('Folder')).not.toBeNull();

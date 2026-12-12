@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { readTaskIntegrationViews } from './project-task-integration';
 import { asLegacyMainSyncItem } from '../test-support/legacy-main-sync';
 import { openItemMessage } from './project-open-item';
@@ -213,6 +214,7 @@ async function world(stack: Stack, label: string, coordinated = true): Promise<W
       workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.session.create({
     data: {
       id: coordinatorSessionId,

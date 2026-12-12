@@ -68,12 +68,13 @@ public enum ControlStreamError: Error, Equatable {
 
 /// Where the control-plane stream connects.
 public enum ControlStreamURL {
-    /// `GET /api/events`, declaring the hints this client follows: `list_changed`, without which the
-    /// server never sends `sessions.list_changed` (docs/realtime-control-plane-stream.md §4.8).
+    /// `GET /api/events`, declaring the hints this client follows: `list_changed` for
+    /// `sessions.list_changed` (docs/realtime-control-plane-stream.md §4.8) and `owner_requests`
+    /// for `owner_requests.changed` (§4.9). Without each hint, the server never sends its event.
     public static func events(_ baseURL: URL) -> URL {
         let events = baseURL.appendingPathComponent("api/events")
         guard var parts = URLComponents(url: events, resolvingAgainstBaseURL: false) else { return events }
-        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "hints", value: "list_changed")]
+        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "hints", value: "list_changed,owner_requests")]
         return parts.url ?? events
     }
 }
