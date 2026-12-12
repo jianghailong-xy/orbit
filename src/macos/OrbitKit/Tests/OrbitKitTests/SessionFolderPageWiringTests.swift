@@ -562,7 +562,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertEqual(try branches(of: ".circleSwipeActions(id: \"folder:\\(row.folder.id)\"", in: agents), ["os(iOS)"])
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.pin"))
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.unpin"))
-        XCTAssertTrue(swipeable.contains("SessionFolderCopy.newSession"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.newSessionSwipe"))
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.renameSwipe"))
         XCTAssertTrue(swipeable.contains("SessionFolderCopy.deleteSwipe"))
         XCTAssertTrue(swipeable.contains("leadingFullSwipe: true, fullSwipeRemovesRow: false"))
