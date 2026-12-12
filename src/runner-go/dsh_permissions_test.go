@@ -250,6 +250,78 @@ func TestDshPermissionBridge(t *testing.T) {
 	})
 }
 
+// Both unsandboxed classifiers must check the same paths before granting Auto approval.
+var workspaceConfinementCases = map[string]bool{
+	"grep --regexp=root '/etc/passwd'":                           false,
+	"grep --regexp=. '/root/.orbit/runs/other-session/bg.token'": false,
+	"grep --file=pat '/etc/passwd'":                              false,
+	"grep -eroot '/etc/passwd'":                                  false,
+	"grep -f/etc/passwd src/main.go":                             false,
+	"grep -f /etc/passwd src/main.go":                            false,
+	"grep --file=/etc/passwd src/main.go":                        false,
+	"grep -fpatterns.txt '/etc/passwd'":                          false,
+	"grep -nf/etc/passwd src/main.go":                            false,
+	"rg --files '/root/.orbit'":                                  false,
+	"rg --type-list '/root/.orbit'":                              false,
+	"rg '/root/.orbit' --files":                                  false,
+	"git grep --no-index --regexp=root '/etc/passwd'":            false,
+	"grep --regexp=root src/main.go":                             true,
+	"grep --file=patterns.txt src/main.go":                       true,
+	"grep -fpatterns.txt src/main.go":                            true,
+	"grep -eroot src/main.go":                                    true,
+	"rg --files src/":                                            true,
+	"rg --type-list":                                             true,
+
+	"cat a$IFS/etc/passwd":                 false,
+	"echo pwn | tee a$IFS/etc/cron.d/evil": false,
+	"cp ./payload a${IFS}/etc/cron.d":      false,
+	"cp ./a b$IFS/etc/evil":                false,
+	"cat a${IFS}b":                         false,
+	"cat a$IFS":                            false,
+	"cat a${VAR}b":                         false,
+	"cat ${a:-/etc/passwd}":                false,
+	"cat a$VAR/../x":                       false,
+	"cat src/a$VAR":                        false,
+	"cat a$1..x":                           false,
+	`cat "a$VAR/foo"`:                      false,
+	`cat "a$VAR\foo"`:                      false,
+	`echo "$HOME"`:                         true,
+	`cat "$HOME"`:                          false,
+	`echo "literal $VAR"`:                  true,
+	"rg '^foo/bar$'":                       true,
+	"cat 'a${IFS}b'":                       true,
+
+	"mkdir a: && cp ./payload a://../../../../../../etc/cron.d/evil": false,
+	"mkdir a: && cat a://../../../../../../etc/passwd":               false,
+	"cp ./payload a://../../../../../../etc/cron.d/evil":             false,
+	"cat a://../../../../../../etc/passwd":                           false,
+	"cat file:///etc/passwd":                                         false,
+	"cat /outside/path://host/file":                                  false,
+	"cat https://example.com/../../../../../../etc/passwd":           false,
+	"cat https://example.com/a/b":                                    true,
+	"cat HTTP://example.com/a":                                       true,
+}
+
+func TestDshNetworkSchemes(t *testing.T) {
+	for _, scheme := range []string{"HTTP", "https", "ws", "wss", "git", "ssh"} {
+		if !dshSubwordsStayInRoots(scheme+"://example.com/a/b", "/srv/work", []string{"/srv/work"}) {
+			t.Errorf("rejected network scheme %q", scheme)
+		}
+	}
+}
+
+func TestDshWorkspaceConfinement(t *testing.T) {
+	t.Setenv("ORBIT_HOME", "/orbit-runner-home")
+	for command, want := range workspaceConfinementCases {
+		ask := dshPermissionAsk{Name: "bash", Input: map[string]interface{}{
+			"command": command, "sandbox_permissions": "danger-full-access", "justification": "probe",
+		}}
+		if got := dshAutoRoutineEscalation(ask, "/srv/work"); got != want {
+			t.Errorf("dshAutoRoutineEscalation(%q) = %v, want %v", command, got, want)
+		}
+	}
+}
+
 // TestDshAutoRoutineEscalation: which escalations Auto may allow without a person. The commands are
 // shaped like the ones dsh task sessions escalated in an isolated worktree (2026-10-07/08).
 func TestDshAutoRoutineEscalation(t *testing.T) {

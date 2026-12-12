@@ -2173,6 +2173,15 @@ func TestCursorAgentInstructions(t *testing.T) {
 	})
 }
 
+func TestCursorWorkspaceConfinement(t *testing.T) {
+	t.Setenv("ORBIT_HOME", "/orbit-runner-home")
+	for command, want := range workspaceConfinementCases {
+		if got := cursorAutoAllows(command, "/srv/work", false); got != want {
+			t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, want)
+		}
+	}
+}
+
 // TestCursorAutoSandboxInline covers the sandbox switch independently of host sandbox availability.
 func TestCursorAutoSandboxInline(t *testing.T) {
 	for _, tc := range []struct {
