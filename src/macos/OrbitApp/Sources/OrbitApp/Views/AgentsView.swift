@@ -40,6 +40,15 @@ struct WorkspaceFolderIcon: View {
     /// The account's managed runner, when this workspace runs on it (D4): Asleep is a moon, never the
     /// heartbeat's "Runner offline" slash.
     var managed: ManagedRunnerRow? = nil
+    /// The runner's name, for the offline badge's hover ("orbit-ws01 is offline", as the web says it).
+    var runnerLabel: String = ""
+
+    /// What the corner badge says on hover, word for word the web sidebar's tooltip for the same mark.
+    private var badgeHelp: String {
+        if let managed { return managed.detail.map { "\(managed.label) · \($0)" } ?? managed.label }
+        if offline { return runnerLabel.isEmpty ? "Runner offline" : "\(runnerLabel) is offline" }
+        return QueuedDiskLow.title
+    }
 
     var body: some View {
         Image(systemName: cloud ? "cloud" : "folder")
@@ -52,6 +61,7 @@ struct WorkspaceFolderIcon: View {
                             .controlSize(.mini)
                             .padding(1)
                             .background(.background, in: Circle())
+                            .help(badgeHelp)
                             .offset(x: 4, y: 4)
                     } else {
                         Image(systemName: managed.asleep ? "moon.zzz.fill" : "exclamationmark.circle.fill")
@@ -59,6 +69,7 @@ struct WorkspaceFolderIcon: View {
                             .foregroundStyle(managed.ink)
                             .padding(1)
                             .background(.background, in: Circle())
+                            .help(badgeHelp)
                             .offset(x: 4, y: 4)
                     }
                 } else if offline {
@@ -67,6 +78,7 @@ struct WorkspaceFolderIcon: View {
                         .foregroundStyle(.secondary)
                         .padding(1)
                         .background(.background, in: Circle())
+                        .help(badgeHelp)
                         .offset(x: 4, y: 4)
                 } else if diskHeld {
                     Image(systemName: "exclamationmark.circle.fill")
@@ -74,6 +86,7 @@ struct WorkspaceFolderIcon: View {
                         .foregroundStyle(.orange)
                         .padding(1)
                         .background(.background, in: Circle())
+                        .help(badgeHelp)
                         .offset(x: 4, y: 4)
                 } else if waiting > 0 {
                     Image(systemName: "clock")
@@ -134,7 +147,7 @@ struct WorkspaceNavigationRow: View {
                                 waiting: running ? 0 : capacityHeld,
                                 waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel),
                                 cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
-                                managed: managedRow)
+                                managed: managedRow, runnerLabel: runnerLabel)
             HStack(spacing: 0) {
                 workspaceName
                 disabledBadge

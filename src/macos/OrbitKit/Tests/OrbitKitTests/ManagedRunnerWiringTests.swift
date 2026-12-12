@@ -253,6 +253,17 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(picker.contains("Text(managed.label).font(.orbitLabel).foregroundStyle(managed.ink)"))
     }
 
+    func testFolderBadgeSaysItsReasonOnHoverAsTheWebDoes() throws {
+        // The web sidebar's badge tooltips: "Low disk space", "<runner> is offline", "<state> · <detail>".
+        let agents = code(try source("Views/AgentsView.swift"))
+        let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
+        XCTAssertEqual(icon.components(separatedBy: ".help(badgeHelp)").count - 1, 4, "every corner badge has its hover")
+        XCTAssertTrue(icon.contains("runnerLabel.isEmpty ? \"Runner offline\" : \"\\(runnerLabel) is offline\""))
+        XCTAssertTrue(icon.contains("return QueuedDiskLow.title"))
+        let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
+        XCTAssertTrue(row.contains("managed: managedRow, runnerLabel: runnerLabel)"))
+    }
+
     func testDraftShowsTheModelInTheComposer() throws {
         let composer = code(try source("Views/ComposerView.swift"))
         let toolbar = try slice(composer, from: "private var toolbar: some View {", to: "sendControls\n")
