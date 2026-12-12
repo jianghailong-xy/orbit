@@ -1487,10 +1487,11 @@ final class DriveClickToPlay {
 
     func armed(_ open: @escaping @MainActor () -> Void) {
         disarm()
-        guard let event = NSApp.currentEvent, event.clickCount == 1,
+        // The type first: AppKit raises on `clickCount` for any event but a mouse one (a key press, the arrow keys).
+        guard let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .leftMouseUp,
+              event.clickCount == 1,
               event.modifierFlags.intersection([.shift, .command, .control, .option]).isEmpty else { return }
         if event.type == .leftMouseUp { open(); return }
-        guard event.type == .leftMouseDown else { return }
         let start = event.locationInWindow
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp, .leftMouseDragged]) { [weak self] next in
             MainActor.assumeIsolated {
