@@ -597,8 +597,8 @@ struct MainCheckoutReviewSheet: View {
     /// past-the-cap line with the rows. Otherwise a long unfolded list scrolls inside the group.
     private func notPushedGroup(_ group: MainCheckoutNotPushed, fillsSheet: Bool = false) -> some View {
         let rows = VStack(spacing: 0) {
+            // One flat row per commit (ListRowShapeTests): the divider above every row but the first is an overlay.
             ForEach(Array(group.shown.enumerated()), id: \.element.id) { index, commit in
-                if index > 0 { Divider().padding(.leading, 32) }
                 NavigationLink {
                     MainCheckoutCommitView(model: model, workspaceID: workspaceID, commit: commit,
                                            onDone: { dismiss() })
@@ -606,6 +606,7 @@ struct MainCheckoutReviewSheet: View {
                     notPushedRow(commit)
                 }
                 .buttonStyle(.plain)
+                .overlay(alignment: .top) { Divider().padding(.leading, 32).opacity(index > 0 ? 1 : 0) }
             }
             if group.hidden > 0 {
                 if !group.shown.isEmpty { Divider().padding(.leading, 32) }
