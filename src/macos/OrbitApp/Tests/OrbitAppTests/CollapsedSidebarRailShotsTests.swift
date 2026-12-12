@@ -150,7 +150,7 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
         let panelWidth = WidthBox()
 
         let root = HStack(spacing: 0) {
-            CollapsedSidebarRail(isAdmin: false)
+            CollapsedSidebarRail()
                 .background(GeometryReader { geo -> Color in
                     railWidth.value = geo.size.width
                     return Color.clear

@@ -9,7 +9,6 @@ import OrbitKit
 /// whenever the `NavigationSplitView` sidebar is collapsed outside Settings.
 struct CollapsedSidebarRail: View {
     @Environment(AppModel.self) private var model
-    let isAdmin: Bool
     /// The workspace whose settings its avatar's right-click menu opened.
     @State private var editingWorkspace: Agent?
 
@@ -104,7 +103,7 @@ struct CollapsedSidebarRail: View {
             .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
             Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
-            AccountFooter(isAdmin: isAdmin, collapsed: true)
+            AccountFooter(collapsed: true)
         }
         .frame(width: OrbitTokens.Sidebar.collapsedWidth)
         .frame(maxHeight: .infinity)

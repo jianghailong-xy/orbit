@@ -70,7 +70,7 @@ Sources/OrbitApp/
   ConsoleModel.swift      @Observable: one session's SSE loop + send/approve/commit/merge actions
   ConsoleRegistry.swift   per-instance console cache (+ on-disk transcript store), so switching
                           sessions rehydrates instead of rebuilding and replaying from seq 0
-  AgentsModel · TasksModel · RunnersModel · AdminModel · WorktreeModel   the other surfaces
+  AgentsModel · TasksModel · RunnersModel · WorktreeModel   the other surfaces
   AttachmentImageStore.swift  fetch + cache attachment images
   NotificationManager.swift   UNUserNotificationCenter shell (auth, categories, post, responses)
   RunnerControl.swift     launchctl via Process + config/log IO + one-app device enrollment  [macOS]
@@ -83,7 +83,7 @@ Sources/OrbitApp/
     Console/              ConsoleView · MessageBubbles · ToolCards · attachments · image viewer ·
                           link detection · selectable text
     ComposerView · ApprovalCards · WorktreeBar · MarkdownView · ToastHost
-    AgentsView · TasksView · SkillsRunnersView · SettingsAdminView · SessionSearchView ·
+    AgentsView · TasksView · SkillsRunnersView · SettingsMacPage · SessionSearchView ·
     SessionTagViews · SessionRowActions · ShareSheet · AgentIdentity · BrandMarks
     MenuBarContent.swift · RunnerControlPane.swift    [macOS]
 ```

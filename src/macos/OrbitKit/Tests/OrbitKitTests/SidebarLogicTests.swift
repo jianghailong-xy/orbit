@@ -154,7 +154,7 @@ final class SidebarLogicTests: XCTestCase {
         XCTAssertTrue(rail.hasPrefix("#if os(macOS)"), "CollapsedSidebarRail.swift must stay macOS-only so iOS compiles")
         XCTAssertTrue(rail.contains("AgentListLogic.sidebarSections("))
         XCTAssertTrue(rail.contains("CollapsedRailLogic.workspaceMark("))
-        XCTAssertTrue(rail.contains("AccountFooter(isAdmin: isAdmin, collapsed: true)"))
+        XCTAssertTrue(rail.contains("AccountFooter(collapsed: true)"))
         // Keeping AccountFooter inside the fixed-width VStack (never in an outer .safeAreaInset)
         // ensures CollapsedSidebarRail stays 56pt wide in standalone previews/tests instead of expanding 50/50.
         XCTAssertFalse(rail.contains(".safeAreaInset(edge: .bottom"),
