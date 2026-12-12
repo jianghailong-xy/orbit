@@ -7,7 +7,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/dop251/goja v0.0.0-20260226184354-913bd86fb70c
 	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.3.8
+	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
 )
 
