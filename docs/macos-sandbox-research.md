@@ -119,12 +119,24 @@ request), the VM bundle was copied to `~/orbit-macvm` and its zero blocks releas
 The unified log (`/usr/bin/log`: zsh's `log` is a builtin) names the cause at the moment of the save:
 `com.apple.Virtualization.VirtualMachine: SecKeyCreateRandomKey_ios failed: -25308 errSecInteractionNotAllowed
 ("Failed to generate keypair")`. The console session was locked (`CGSSessionScreenIsLocked=Yes`), so the keychain
-could not make the key that encrypts the state file, and Tart reported it as "permission denied". Not yet
-retested with the screen unlocked.
+could not make the key that encrypts the state file, and Tart reported it as "permission denied".
+
+**Suspend/resume with the console unlocked** (owner unlocked it; two cycles, same VM, 4 GiB guest):
+
+| Step | Cycle 1 | Cycle 2 |
+| --- | --- | --- |
+| Suspend (pause, save, exit) | 4.39 s | 3.99 s |
+| State file `state.vzvmsave` | 1.78 GB | 1.68 GB |
+| Resume to `exec` answering | **18.07 s** | **6.79 s** (state file still in the host's cache) |
+| After resume | marker file and a background `sleep` (same PID) intact; guest uptime 40 s → 43 s, so a true resume, not a boot | same |
+
+Tart deletes the state file once it has resumed. For the `clean`-checkpoint lifetime the helper must keep it and
+restore a copy per create. The key is in this user's keychain on this Mac, so a checkpoint restores only where it
+was made: each Mac builds its own `clean` state from the shared disk image, and cannot pull one from a registry.
 
 **What this proves.** The VM path works on this Mac without root: clone, headless boot from an SSH session,
 agent exec with stdin and exit codes, a real build, stop, at usable speed on the internal SSD. **Not yet proven:**
-save/restore (needs an unlocked session), and the network filter.
+restoring one `clean` state many times (Tart consumes it), two VMs at once, and the network filter.
 
 ## 6. Decisions for the owner
 
@@ -139,7 +151,7 @@ save/restore (needs an unlocked session), and the network filter.
 
 ## 7. Next steps once M1–M3 are decided
 
-1. On 10.66.0.5's SSD: save/restore with the screen unlocked, then a restore from a `clean` state file and its time, 1 GiB copy over vsock, two VMs at once with host memory, and a third VM refused.
+1. On 10.66.0.5's SSD: restore one kept `clean` state file into fresh APFS clones several times, and its time, 1 GiB copy over vsock, two VMs at once with host memory, and a third VM refused.
 2. Network: Tart `--net-fd` with a userspace stack, proving the §4 readiness matrix with 0 private targets reached.
 3. Then a design document in the shape of the Windows one, and a project for it.
 
