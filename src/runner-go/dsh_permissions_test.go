@@ -277,6 +277,8 @@ var workspaceConfinementCases = map[string]bool{
 	"cp ./payload a${IFS}/etc/cron.d":      false,
 	"cp ./a b$IFS/etc/evil":                false,
 	"cat a${IFS}b":                         false,
+	"cat a$I\\\nFS":                        false,
+	"cat a$PWDX/file":                      false,
 	"cat a$IFS":                            false,
 	"cat a${VAR}b":                         false,
 	"cat ${a:-/etc/passwd}":                false,

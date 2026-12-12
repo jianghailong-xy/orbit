@@ -544,6 +544,7 @@ func dshCommandStaysInWorkspaceFromCwds(text string, initialCwds, roots []string
 type dshShellToken struct {
 	raw              string
 	value            string
+	patternFile      string
 	staticQuoted     bool
 	substBodies      []string
 	isRedirect       bool
@@ -866,6 +867,7 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 
 		// Read a shell word token (possibly mixing quoted and unquoted segments).
 		braceDepth, braceStart := 0, 0
+		unquotedDollar := -1
 		inWord = true
 		for i < n {
 			if skip := dshIsLineContinuation(text, i); skip > 0 {
@@ -1019,6 +1021,16 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 			}
 			rawBuf.WriteByte(ch)
 			valBuf.WriteByte(ch)
+			// Check after removing line continuations, while quote context is
+			// still available. Splitting can introduce new path arguments.
+			if ch == '$' {
+				unquotedDollar = rawBuf.Len() - 1
+			} else if unquotedDollar >= 0 {
+				switch rawBuf.String()[unquotedDollar:] {
+				case "${", "$IFS":
+					return nil, false
+				}
+			}
 			i++
 		}
 	}
@@ -1210,7 +1222,7 @@ func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, t
 		case "echo", "printf":
 			if topLevel && frame.compoundDepth == 0 && !hasFileRedir && seg.opAfter != "|" {
 				for _, idx := range nonRedir[pos+1:] {
-					if tokens[idx].staticQuoted {
+					if tokens[idx].staticQuoted || (prog == "echo" && tokens[idx].raw == `"$HOME"`) {
 						skipIdx[idx] = true
 					}
 				}
@@ -1424,26 +1436,42 @@ func dshValidateAttachedGitC(tokens []dshShellToken, argIndices []int, cwds, roo
 	return true
 }
 
+var dshPWDExpansion = regexp.MustCompile(`\$PWD\b|\$\{PWD\}`)
+
 func dshTokenStaysInRootsFrom(tok dshShellToken, cwd string, roots []string) bool {
-	replacer := strings.NewReplacer("${PWD}", cwd, "$PWD", cwd)
-	if !dshSubwordsStayInRoots(replacer.Replace(tok.raw), cwd, roots) {
+	expandPWD := func(s string) string {
+		return dshPWDExpansion.ReplaceAllStringFunc(s, func(string) string { return cwd })
+	}
+	if tok.patternFile != "" && !codexPathWithinRootsFrom(expandPWD(tok.patternFile), cwd, roots) {
+		return false
+	}
+	if !dshSubwordsStayInRoots(expandPWD(tok.raw), cwd, roots) {
 		return false
 	}
 	if runtime.GOOS != "windows" && tok.value != tok.raw {
-		if !dshSubwordsStayInRoots(replacer.Replace(tok.value), cwd, roots) {
+		if !dshSubwordsStayInRoots(expandPWD(tok.value), cwd, roots) {
 			return false
 		}
 	}
 	return true
 }
 
+var dshVariableExpansion = regexp.MustCompile(`\$[A-Za-z0-9_{@*#?!-]`)
+
 func dshSubwordsStayInRoots(text, cwd string, roots []string) bool {
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune(" \t\r\n;|&<>()'\"`=", r) }) {
 		switch {
-		case strings.Contains(word, "://"):
-			continue // a URL, not a path
-		case strings.HasPrefix(word, "~"), strings.HasPrefix(word, "$") && strings.ContainsAny(word, `/\`),
+		case strings.HasPrefix(word, "~"), (strings.ContainsAny(word, `/\`) || strings.Contains(word, "..")) && dshVariableExpansion.MatchString(word),
 			runtime.GOOS == "windows" && strings.Count(word, "%") >= 2: // %USERPROFILE%\x
+			return false
+		case strings.Contains(word, "://"):
+			scheme, _, _ := strings.Cut(word, "://")
+			switch strings.ToLower(scheme) {
+			case "http", "https", "ws", "wss", "git", "ssh":
+				if !strings.Contains(word, "..") {
+					continue
+				}
+			}
 			return false
 		case dshWindowsPathWord(word):
 			// C:\x, C:/x, \\server\share: a Windows path, which only a Windows runner can place, and only a whole
@@ -1589,6 +1617,7 @@ func dshIsStaticQuotedLiteral(s string) bool {
 
 func dshMarkGrepSkippedTokens(tokens []dshShellToken, argIndices []int, isRG, isGitGrep bool, skipIdx map[int]bool) bool {
 	sawPattern := false
+	positional := -1
 	unknownFlag := false
 	for i := 0; i < len(argIndices); i++ {
 		idx := argIndices[i]
@@ -1602,21 +1631,39 @@ func dshMarkGrepSkippedTokens(tokens []dshShellToken, argIndices []int, isRG, is
 		if isGitGrep && (w == "-O" || w == "--open-files-in-pager" || strings.HasPrefix(w, "--open-files-in-pager=") || (strings.HasPrefix(w, "-O") && len(w) > 2)) {
 			return false
 		}
-		if w == "-e" || w == "--regexp" {
-			if i+1 < len(argIndices) {
-				nextIdx := argIndices[i+1]
-				if tokens[nextIdx].staticQuoted {
-					skipIdx[nextIdx] = true
-				}
-				sawPattern = true
-				i++
-				continue
+		// A cluster of boolean flags can end with a pattern option (-nf/path).
+		if strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") {
+			if j := strings.IndexAny(w, "ef"); j > 1 && dshGrepBooleanFlag(w[:j], isRG, isGitGrep) {
+				w = "-" + w[j:]
 			}
-			return true
 		}
-		if w == "-f" || w == "--file" {
+		switch {
+		case w == "-e", w == "--regexp", w == "-f", w == "--file":
 			sawPattern = true
 			i++
+			if i >= len(argIndices) {
+				return false
+			}
+			next := argIndices[i]
+			if w == "-f" || w == "--file" {
+				tokens[next].patternFile = tokens[next].value
+			} else if tokens[next].staticQuoted {
+				skipIdx[next] = true
+			}
+			continue
+		case strings.HasPrefix(w, "-f"), strings.HasPrefix(w, "--file="):
+			// Check the entire path in each cwd, including the leading slash
+			// that the option prefix hides from the ordinary token scan.
+			path, ok := strings.CutPrefix(w, "--file=")
+			if !ok {
+				path = w[2:]
+			}
+			tokens[idx].patternFile = path
+			sawPattern = true
+			continue
+		case strings.HasPrefix(w, "-e"), strings.HasPrefix(w, "--regexp="),
+			isRG && (w == "--files" || w == "--type-list"):
+			sawPattern = true
 			continue
 		}
 		if dshGrepTakesValueFlag(w, isRG, isGitGrep) {
@@ -1630,12 +1677,13 @@ func dshMarkGrepSkippedTokens(tokens []dshShellToken, argIndices []int, isRG, is
 			unknownFlag = true
 			continue
 		}
-		if !sawPattern && !unknownFlag {
-			if tokens[idx].staticQuoted {
-				skipIdx[idx] = true
-			}
-			sawPattern = true
+		if !sawPattern && !unknownFlag && positional < 0 {
+			positional = idx
 		}
+	}
+	// Later flags can turn even the first positional argument into a path.
+	if !sawPattern && positional >= 0 && tokens[positional].staticQuoted {
+		skipIdx[positional] = true
 	}
 	return true
 }
@@ -1680,7 +1728,7 @@ func dshGrepBooleanFlag(w string, isRG, isGitGrep bool) bool {
 		case "--heading", "--no-heading", "--break", "--vimgrep", "--json", "--smart-case",
 			"--case-sensitive", "--hidden", "--no-ignore", "--no-ignore-vcs", "--no-ignore-dot",
 			"--unrestricted", "--multiline", "--multiline-dotall", "--pcre2", "--no-line-number",
-			"--files", "--stats", "--trace", "--follow", "--trim", "--passthru", "--crlf",
+			"--stats", "--trace", "--follow", "--trim", "--passthru", "--crlf",
 			"--one-file-system", "--search-zip":
 			return true
 		}
