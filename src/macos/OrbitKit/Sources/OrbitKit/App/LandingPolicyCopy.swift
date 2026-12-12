@@ -144,6 +144,8 @@ public enum InlineLandingCopy {
     public static let badgeAgent = "AGENT"
     public static let badgeGithub = "GITHUB"
     public static let badgeReused = "REUSED"
+    public static let badgeSandbox = "Sandbox"
+    public static let sandboxTitleDefault = "Runs in a fresh Orbit sandbox (default image)."
     public static let badgeQuiet = "QUIET"
     public static let transcriptLink = "Transcript"
     public static let logLink = "Log"
@@ -212,6 +214,7 @@ public enum InlineLandingCopy {
     public static let landingBlocked = "Landing blocked"
     public static let landingBlockedAgent = "Landing blocked · Agent check failed"
     public static let landingBlockedShell = "Landing blocked · Shell check failed"
+    public static let landingBlockedSandbox = "Landing blocked · Sandbox couldn't run a check"
     public static let landingBlockedConflict = "Landing blocked · Conflict"
 
     public static func blockedTitle(agentCheckFailed: Bool) -> String {

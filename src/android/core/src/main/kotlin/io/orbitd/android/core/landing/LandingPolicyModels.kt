@@ -542,11 +542,14 @@ object LandingCandidateCopy {
     const val badgeAgent = "AGENT"
     const val badgeGithub = "GITHUB"
     const val badgeReused = "REUSED"
+    const val badgeSandbox = "Sandbox"
+    const val sandboxTitleDefault = "Runs in a fresh Orbit sandbox (default image)."
     const val badgeQuiet = "QUIET"
 
     const val landingBlockedBase = "Landing blocked"
     const val landingBlockedAgent = "Landing blocked · Agent check failed"
     const val landingBlockedShell = "Landing blocked · Shell check failed"
+    const val landingBlockedSandbox = "Landing blocked · Sandbox couldn't run a check"
     const val landingBlockedConflict = "Landing blocked · Conflict"
 
     const val policyAgentIndependentGate = "POLICY AGENT · INDEPENDENT GATE"

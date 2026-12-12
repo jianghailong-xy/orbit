@@ -591,6 +591,36 @@
   background: rgba(22, 163, 74, 0.12);
 }
 
+/* A SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1) */
+.candidate-sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 1px 7px 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0e7490;
+  background: rgba(8, 145, 178, 0.12);
+}
+
+.candidate-sandbox-badge svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.candidate-sandbox-image {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-weight: 500;
+}
+
 /* Intentionally skipped box */
 .candidate-skipped-box {
   border: 1px solid var(--border, rgba(15, 23, 42, 0.1));
