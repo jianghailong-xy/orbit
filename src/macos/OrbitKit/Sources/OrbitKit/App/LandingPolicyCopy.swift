@@ -217,8 +217,28 @@ public enum InlineLandingCopy {
     public static let landingBlockedSandbox = "Landing blocked · Sandbox couldn't run a check"
     public static let landingBlockedConflict = "Landing blocked · Conflict"
 
-    public static func blockedTitle(agentCheckFailed: Bool) -> String {
-        agentCheckFailed ? landingBlockedAgent : landingBlocked
+    public static func blockedTitle(agentCheckFailed: Bool, failureCode: String? = nil) -> String {
+        if failureCode == "STEP_SANDBOX_FAILED" { return landingBlockedSandbox }
+        return agentCheckFailed ? landingBlockedAgent : landingBlocked
+    }
+
+    /// "2 CPU", "0.5 CPU" — the way web prints a step sandbox's cpu.
+    public static func sandboxCPU(_ cpu: Double) -> String {
+        cpu == cpu.rounded() ? "\(Int(cpu)) CPU" : "\(cpu) CPU"
+    }
+
+    /// The Sandbox badge's detail: a custom image's last path segment and a set cpu ("ci-node:22-bookworm · 2 CPU");
+    /// nil for the default image at the default size.
+    public static func sandboxDetail(_ sandbox: LandingStepSandbox) -> String? {
+        let parts = [sandbox.image.map { $0.split(separator: "/").last.map(String.init) ?? $0 },
+                     sandbox.cpu.map(sandboxCPU)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// The Sandbox badge's hover text, with the full image reference.
+    public static func sandboxHelp(_ sandbox: LandingStepSandbox) -> String {
+        let full = [sandbox.image, sandbox.cpu.map(sandboxCPU)].compactMap { $0 }
+        return full.isEmpty ? sandboxTitleDefault : "Runs in a fresh Orbit sandbox: \(full.joined(separator: " · "))"
     }
 
     public static func verifiedTree(_ sha: String) -> String {
@@ -534,14 +554,14 @@ public enum InlineLandingCompact {
 
     public static func compactTitle(branch: String, taskCount: Int,
                                     state: ProjectLandingCandidateState,
-                                    agentCheckFailed: Bool) -> String {
+                                    agentCheckFailed: Bool, failureCode: String? = nil) -> String {
         switch state {
         case .landed:
             return InlineLandingCopy.landedIntoTitle(branch, taskCount: taskCount)
         case .awaitingOwner:
             return InlineLandingCopy.readyForApprovalTitle(branch)
         case .conflict, .failed:
-            return InlineLandingCopy.blockedTitle(agentCheckFailed: agentCheckFailed)
+            return InlineLandingCopy.blockedTitle(agentCheckFailed: agentCheckFailed, failureCode: failureCode)
         default:
             return InlineLandingCopy.landingIntoTitle(branch, taskCount: taskCount, batched: false)
         }
