@@ -134,9 +134,33 @@ Tart deletes the state file once it has resumed. For the `clean`-checkpoint life
 restore a copy per create. The key is in this user's keychain on this Mac, so a checkpoint restores only where it
 was made: each Mac builds its own `clean` state from the shared disk image, and cannot pull one from a registry.
 
+**One `clean` state restored many times.** The VM booted fresh (21.9 s), wrote `/tmp/clean-marker` and started a
+background `sleep`, and was saved once (2.3 s, 1.78 GB). Each trial APFS-cloned the bundle (`cp -c` of disk, NVRAM,
+config and state file: 0.02–0.03 s), resumed the clone, checked it, wrote `/tmp/trial-N`, stopped and deleted it:
+
+| Trial | Restore to `exec` answering | Clean marker | `sleep` from the checkpoint | Files of earlier trials | Saved state afterwards |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 10.42 s | present | same PID 674 | none | unchanged (SHA-256) |
+| 2 | 9.68 s | present | same PID 674 | none | unchanged |
+| 3 | 9.68 s | present | same PID 674 | none | unchanged |
+| 4 | 5.90 s | present | same PID 674 | none | unchanged |
+
+So the Windows D1 lifetime carries over: one checkpoint, a CoW clone per create, about 6–10 s to a working guest,
+nothing leaking between creates, and the checkpoint never consumed. Each clone keeps the checkpoint's MAC address,
+so the helper must give concurrent clones their own MAC (and machine identifier) before restoring.
+
+**Clock.** Each restored guest's uptime read 23–26 s, the checkpoint's. Trials 1–3 showed the host's time, but trial
+4's guest clock still read the checkpoint's (26 min behind) when checked. The helper sends `set-time` after every
+restore, as Windows does, rather than waiting for the guest to sync.
+
+**The keychain rule, measured.** Saving needs the key once (first save, console unlocked); later saves work while
+locked. **Restoring needs the console unlocked every time:** four restores while it was locked all failed with
+`VZErrorDomain Code=12 … “permission denied”`, logged as `SecKeyCreateDecryptedDataWithParameters failed: -25308`
+on a Secure Enclave key (`sepk:p256`). The same four succeeded once it was unlocked.
+
 **What this proves.** The VM path works on this Mac without root: clone, headless boot from an SSH session,
 agent exec with stdin and exit codes, a real build, stop, at usable speed on the internal SSD. **Not yet proven:**
-restoring one `clean` state many times (Tart consumes it), two VMs at once, and the network filter.
+two VMs at once (clones need their own MAC), and the network filter.
 
 ## 6. Decisions for the owner
 
@@ -151,7 +175,8 @@ restoring one `clean` state many times (Tart consumes it), two VMs at once, and 
 
 ## 7. Next steps once M1–M3 are decided
 
-1. On 10.66.0.5's SSD: restore one kept `clean` state file into fresh APFS clones several times, and its time, 1 GiB copy over vsock, two VMs at once with host memory, and a third VM refused.
+1. On 10.66.0.5's SSD, now that restoring one `clean` state into fresh clones is proven (6–10 s): a 1 GiB copy over
+   vsock, two VMs at once with their own MACs and the host's memory, and a third VM refused.
 2. Network: Tart `--net-fd` with a userspace stack, proving the §4 readiness matrix with 0 private targets reached.
 3. Then a design document in the shape of the Windows one, and a project for it.
 
