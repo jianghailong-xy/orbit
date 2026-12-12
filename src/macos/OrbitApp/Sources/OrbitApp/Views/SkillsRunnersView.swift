@@ -1396,9 +1396,10 @@ struct RunnerDetailContent: View {
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
-            RunnerEngineTableRow(health: health, runner: runner, offline: offline, now: now,
+            RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
                                  open: RunnerEngineRow.opensPage(health, runner: runner)
-                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil)
+                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
+                                 show: { show($0) })
             if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
                 Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
                     .buttonStyle(RunnerCapsuleButtonStyle())
