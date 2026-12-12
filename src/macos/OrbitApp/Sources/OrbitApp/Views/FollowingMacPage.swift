@@ -361,7 +361,8 @@ private struct WatchCardMac: View {
                 .fixedSize()
         }
         .padding(.horizontal, 14)
-        .padding(.top, 12)
+        // The web's 12 under its 1 px border; the Mac's border is drawn inside the card.
+        .padding(.top, 13)
         .padding(.bottom, 8)
     }
 
@@ -440,7 +441,8 @@ private struct WatchCardMac: View {
                 .font(.orbitLabel)
                 .foregroundStyle(OrbitTokens.Palette.text2)
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        // 8 above and below, then the card's 1 px border, which the web draws outside the bar and the Mac inside it.
+        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 9)
         .background(WatchCardInk.bgSubtle)
     }
 
