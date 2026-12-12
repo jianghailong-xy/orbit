@@ -1324,6 +1324,21 @@ struct ComposerView: View {
                 // A send that arrives while an attachment is still uploading waits for the
                 // bytes (ConsoleModel.send) rather than dropping it. Spin in place — same
                 // footprint, so nothing reflows — so that wait doesn't read as a dead tap.
+                #if os(macOS)
+                // The web's loading Send (`.composer-send` with `loading`): the grey disc, the
+                // arrow swapped for LoadingOutlined's white arc, the whole button at 65%.
+                if console.sending || console.waitingForUploads {
+                    SpinnerGlyph(color: .white, size: 14)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(OrbitTokens.Palette.border))
+                        .opacity(0.65)
+                        .contentShape(Rectangle())
+                } else {
+                    sendGlyph
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                #else
                 sendGlyph
                     .opacity(console.waitingForUploads ? 0 : 1)
                     .overlay {
@@ -1331,6 +1346,7 @@ struct ComposerView: View {
                     }
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
+                #endif
             }
             .buttonStyle(.plain)
             .disabled(!console.canSend)
