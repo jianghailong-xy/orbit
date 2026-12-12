@@ -1627,6 +1627,8 @@ struct MacPagePanel: View {
     /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay or
     /// right-hand file preview is visible, so ordinary window resizing does not re-evaluate `MacPagePanel.body`.
     @State private var overlayDetailWidth: CGFloat?
+    /// Window width, measured for the project sessions column's drag limit (half the window).
+    @State private var projectColWindowWidth: CGFloat?
     /// Measured outer panel width tracked ONLY while a floating right-sidebar overlay is visible.
     @State private var overlayContainerWidth: CGFloat?
     /// Measured outer panel width tracked ONLY on chat-hosted sections (Wiki, Scheduled, Drive)
@@ -1652,7 +1654,8 @@ struct MacPagePanel: View {
     }
 
     private var projectColRange: ClosedRange<CGFloat> {
-        let range = SessionProjectSheet.columnDragRange(detailWidth: model.macProjectColumnLastDetailWidth)
+        let range = SessionProjectSheet.columnDragRange(detailWidth: model.macProjectColumnLastDetailWidth,
+                                                         windowWidth: projectColWindowWidth.map(Double.init))
         return CGFloat(range.lowerBound)...CGFloat(range.upperBound)
     }
 
@@ -1991,6 +1994,11 @@ struct MacPagePanel: View {
                 return
             }
             applyDetailWidth(detailWidth)
+        }
+        .onGeometryChange(for: CGFloat?.self) { proxy in
+            section == .agents ? proxy.frame(in: .global).maxX.rounded() : nil
+        } action: { windowWidth in
+            if let windowWidth, projectColWindowWidth != windowWidth { projectColWindowWidth = windowWidth }
         }
         .onGeometryChange(for: CGFloat?.self) { proxy in
             hasRightSidebarOverlay ? proxy.size.width.rounded() : nil
