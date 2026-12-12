@@ -4472,6 +4472,17 @@ model Project {
   coordinatorWorkspaceId String?    @map("coordinator_workspace_id") @db.Uuid
   coordinatorWorkspace   Workspace? @relation("ProjectCoordinatorWorkspace", fields: [coordinatorWorkspaceId], references: [id], onDelete: SetNull)
 
+  /// The human-decided `orbit_project_create` approval card that authorised spinning off this
+  /// project with `newCoordinator: true` (migration 2275). Unique across projects so retries with
+  /// the same card never create a duplicate project and settled cards can resolve this project's
+  /// current coordinator dynamically. Provenance only — no FK, so session/approval retention never
+  /// blocks or erases it.
+  createdByApprovalId    String?    @unique @map("created_by_approval_id") @db.Uuid
+  /// The calling session that spun off this project with `newCoordinator: true` (migration 2275).
+  /// Recorded here instead of setting `parentSessionId` on the new coordinator session so long-lived
+  /// coordinators stay outside spawn-tree depth/outstanding caps. Provenance only — no FK.
+  originSessionId        String?    @map("origin_session_id") @db.Uuid
+
   /// How many of this project's tasks may be in flight at once — the user's own number, and an
   /// ADMISSION limit rather than a statement about the present: lowering it is always allowed,
   /// never cancels anything already running, and applies to the next start. (Killing sessions to
