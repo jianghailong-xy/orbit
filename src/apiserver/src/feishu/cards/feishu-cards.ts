@@ -453,7 +453,18 @@ function approvalSection(
     return out;
   }
   if (kind === 'orbit') {
-    if (full) out.push(text(cut(toolInputPreview(approval.toolName, approval.input))));
+    if (full) {
+      out.push(text(cut(toolInputPreview(approval.toolName, approval.input))));
+      if (approval.toolName === 'orbit_project_create') {
+        const coordinator = (approval.input as { coordinator?: { mode?: string; currentProject?: { title?: string } | null; workspace?: { name?: string } | null } } | null)?.coordinator;
+        if (coordinator?.mode === 'bind') out.push(text("This session becomes this project's coordinator."));
+        if (coordinator?.mode === 'new') {
+          const current = coordinator.currentProject?.title;
+          const workspace = coordinator.workspace?.name;
+          out.push(text(cut(`${current ? `This session coordinates ${current} and stays with it. ` : ''}A new coordinator session opens${workspace ? ` in ${workspace}` : ''}.`)));
+        }
+      }
+    }
     return out;
   }
   if (!full) return out;

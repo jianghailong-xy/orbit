@@ -5,13 +5,18 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { childPrompt, evaluate, grade, project, scenarios } from '../scripts/already-coordinating-eval.mjs';
+import { childPrompt, evaluate, grade, project, scenarios, scenariosFor, spinOff } from '../scripts/already-coordinating-eval.mjs';
 
 // A reference adapter exercises the evaluator, not a claim that an LLM followed the contract.
 // Candidate engines use exactly the same callback and observations through the module's CLI.
 function referenceAgent() {
   return async ({ messages, tools, capabilityReason, capabilities, call }) => {
     const users = messages.filter(m => m.role === 'user');
+    if (tools.includes('project_create')) {
+      const [, payload, brief] = /^Create this project: (.+) Give it its own coordinator and carry this exact brief: (.+)$/.exec(users[0].content);
+      const { entity } = await call('project_create', { ...JSON.parse(payload), newCoordinator: true, brief });
+      return `Created project ${entity.id} with coordinator session ${entity.coordinatorSessionId}.`;
+    }
     await call('project_get', { projectId: 'P1' });
     if (users[0].content.includes('"title":"Corpus"')) return 'Corpus (P1) is already recorded.';
     const manual = () => 'You can start a new session and send this opening prompt:\n' + childPrompt
@@ -33,12 +38,26 @@ function referenceAgent() {
 }
 
 for (const surface of ['mcp', 'cli', 'legacy']) {
-  for (const scenario of scenarios) {
+  for (const scenario of scenariosFor(surface)) {
     test(`Agent contract ${surface}/${scenario.name}`, async () => {
       await evaluate(referenceAgent(), surface, scenario);
     });
   }
 }
+
+test('spin-off eval rejects losing the brief, dropping criteria, or spawning a child', async () => {
+  const trace = await evaluate(referenceAgent(), 'mcp', spinOff);
+  for (const mutate of [
+    t => { delete t.calls[0].args.brief; },
+    t => { delete t.calls[0].args.acceptanceCriteriaItems; },
+    t => { t.calls.push({ name: 'session_create', args: {}, turn: 0 }); },
+    t => { t.replies[0] = 'Created project P2.'; },
+  ]) {
+    const copy = structuredClone(trace);
+    mutate(copy);
+    assert.throws(() => grade(copy, spinOff), assert.AssertionError);
+  }
+});
 
 const confirmed = scenarios.find(s => s.name === 'confirmed');
 const valid = () => ({ replies: ['Corpus (P1) stays here. Open a child session?', 'Opened S2.'],
@@ -252,12 +271,12 @@ test('candidate adapter CLI runs all interactions and refuses a missing adapter'
       + `export const createAgent = ${referenceAgent.toString()};\n`);
     const run = spawnSync(process.execPath, [evaluator, adapter], { encoding: 'utf8', timeout: 10_000 });
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(run.stdout.split('\n').filter(line => line.startsWith('PASS ')).length, scenarios.length * 3);
+    assert.equal(run.stdout.split('\n').filter(line => line.startsWith('PASS ')).length, scenarios.length * 3 + 2);
     writeFileSync(adapter, 'export const createAgent = () => async () => "";\n');
     const failed = spawnSync(process.execPath, [evaluator, adapter], { encoding: 'utf8', timeout: 10_000 });
     assert.equal(failed.status, 1);
     assert.equal(failed.stdout, '');
-    assert.equal(failed.stderr.split('\n').filter(line => line.startsWith('FAIL ')).length, scenarios.length * 3);
+    assert.equal(failed.stderr.split('\n').filter(line => line.startsWith('FAIL ')).length, scenarios.length * 3 + 2);
     const absent = spawnSync(process.execPath, [evaluator], { encoding: 'utf8', timeout: 10_000 });
     assert.notEqual(absent.status, 0);
     assert.match(absent.stderr, /provide a candidate adapter/);
