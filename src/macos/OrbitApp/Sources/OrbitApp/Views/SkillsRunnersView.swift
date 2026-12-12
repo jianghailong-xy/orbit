@@ -1,28 +1,6 @@
 import SwiftUI
 import OrbitKit
 
-/// A grouped row's minimum width (A26): the machine page's cards take the Settings pages' web column, where a macOS
-/// grouped Form otherwise caps its card at about 600 pt. Zero (iOS, or before the form is measured) changes nothing.
-struct MachineFormColumn: ViewModifier {
-    let minWidth: CGFloat
-
-    @ViewBuilder func body(content: Content) -> some View {
-        #if os(macOS)
-        if minWidth > 0 {
-            content.frame(minWidth: minWidth, alignment: .leading)
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-}
-
-extension View {
-    func machineFormColumn(_ minWidth: CGFloat) -> some View { modifier(MachineFormColumn(minWidth: minWidth)) }
-}
-
 /// The machine form's rows' minimum width, set on the Form so a Section drawn by another view takes it too.
 private struct MachineFormMinWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
 
@@ -742,7 +720,9 @@ struct RunnerDetailContent: View {
                 Section {
                     ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)
                 }
-                .machineFormColumn(machineColumnMinWidth)
+                #if os(macOS)
+                .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+                #endif
             }
             // A managed runner that has not reported yet has no release, readings or engines to show:
             // no Update card, and one quiet line where Resources and Engines would be.
@@ -923,7 +903,9 @@ struct RunnerDetailContent: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             #endif
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// This machine as the managed runner's row, when it is the account's managed runner (D4): nil for
@@ -949,7 +931,9 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader(title)
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// The Update card (board 4): a release this runner is behind, in the phase it reports — amber
@@ -1038,7 +1022,9 @@ struct RunnerDetailContent: View {
                 }
             }
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// A turn the Update card names: its conversation, after the Settings sheet comes down.
@@ -1059,7 +1045,9 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_NEEDS_ATTENTION)
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// The machine's CPU, memory and disk, each with its last hour (docs/mocks/runner-resource-monitor):
@@ -1089,7 +1077,9 @@ struct RunnerDetailContent: View {
                 .padding(.top, -2)
                 #endif
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     private func resourceTilesInARow(_ section: MachineResources.Section,
@@ -1148,7 +1138,9 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(RunnerPageCopy.RUNNER_CAPACITY_FOOTER)
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// Max Concurrent's sheet (docs/mocks/ios-max-concurrent-sheet/02-board.png A1): content-fitted
@@ -1220,7 +1212,9 @@ struct RunnerDetailContent: View {
                 Text(RunnerPageFormat.enginesFooter(runner, fleet: runners.runners, offline: offline))
             }
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// Where it runs: each workspace and how many of its sessions are running. A row opens the
@@ -1261,7 +1255,9 @@ struct RunnerDetailContent: View {
                 Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)
             }
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     #if os(macOS)
@@ -1291,7 +1287,9 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader("This Mac")
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
     #endif
 
@@ -1332,7 +1330,9 @@ struct RunnerDetailContent: View {
                 Text(RunnerPageCopy.RUNNER_ROOT_NO_BYPASS)
             }
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// A new credential for the machine — asked first, and shown here once.
@@ -1355,7 +1355,9 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(runnerStyledText(RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER, code: ["~/.orbit/config.json"]))
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     /// Off the account, with its workspaces — asked first.
@@ -1375,7 +1377,9 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(RunnerPageCopy.RUNNER_REMOVE_FOOTER)
         }
-        .machineFormColumn(machineColumnMinWidth)
+        #if os(macOS)
+        .frame(minWidth: machineColumnMinWidth, alignment: .leading)
+        #endif
     }
 
     // MARK: rows
