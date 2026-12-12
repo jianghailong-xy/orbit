@@ -1376,7 +1376,7 @@ function WikiChatNew({
             configuredProviders={machine.configured}
             showStop={false}
             onStop={() => undefined}
-            canSend={canStart && !create.isPending && !draft.uploading && !!draft.text.trim()}
+            canSend={canStart && !create.isPending && !!draft.text.trim()}
             sending={create.isPending}
             onSend={onSend}
             queueOffered={false}
@@ -2083,7 +2083,7 @@ export function WikiChatSession({
             showStop={showStop}
             onStop={() => !stop.isPending && stop.mutate()}
             stopping={stop.isPending}
-            canSend={(!!draft.text.trim() || draft.readyImages.length > 0) && !send.isPending && !draft.uploading && (live || resumable)}
+            canSend={(!!draft.text.trim() || draft.images.length > 0) && !send.isPending && (live || resumable)}
             sending={send.isPending}
             onSend={onSend}
             queueOffered={queueOffered}

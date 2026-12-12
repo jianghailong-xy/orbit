@@ -9317,15 +9317,6 @@ export function WorkspaceView({
   // with whatever images are ready plus the text. Either text or an image is enough.
   const uploading = images.some((im) => im.status === 'uploading');
   const readyImages = images.filter((im) => im.status === 'done' && im.id);
-  // A Send pressed while a chip is still uploading is held, not refused (macOS
-  // `ConsoleModel.send` → `waitingForUploads`): the button spins, the composer keeps what it
-  // holds, and the send goes out once the last upload settles, reading the composer then, so
-  // text typed during the wait goes with it. Kept against the draft it was pressed in: moving
-  // to another session drops the wait rather than sending there.
-  const [sendAfterUpload, setSendAfterUpload] = useState<{
-    draftKey: string;
-    intent?: SessionTurnIntent;
-  } | null>(null);
 
   function showLocalStatus(): void {
     const planRow = shownPlanUsage
@@ -9571,16 +9562,10 @@ export function WorkspaceView({
     [],
   );
 
-  // `heldPress` is the held press itself going out (the effect below); any other press while one
-  // is held is a second tap on a spinning button.
-  const onSend = (intentOverride?: SessionTurnIntent, heldPress = false): void => {
-    if (send.isPending || (sendAfterUpload && !heldPress)) return;
-    if (uploading && !localSlashReady) {
-      setSendAfterUpload({ draftKey, intent: intentOverride });
-      return;
-    }
+  const onSend = (intentOverride?: SessionTurnIntent): void => {
     const intent = intentOverride ?? defaultSendIntent;
     const c = text.trim();
+    if (send.isPending) return;
     const commandName = slashCommandName(c);
     if (commandName !== null) {
       if (isLocalSlashCommand(commandName)) {
@@ -9612,6 +9597,7 @@ export function WorkspaceView({
       message.info(sameSessionSendBlockedCopy);
       return;
     }
+    if (uploading) return;
     // Replying to a pending AskUserQuestion: resolve it with the text as a deny+message
     // (claude reads it as feedback and continues) instead of a fresh turn. The deny channel
     // is text-only — a blocking question can only be answered with text — so attached images
@@ -9786,7 +9772,6 @@ export function WorkspaceView({
     ? !send.isPending
     : (!!text.trim() || images.length > 0) &&
       !send.isPending &&
-      !sendAfterUpload &&
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
       !(draftCantRun && !trialOffer) &&
@@ -9796,19 +9781,6 @@ export function WorkspaceView({
       !loadingSession &&
       // One first message at a time (decision Ⓐ): one that reads Not sent is retried or put back first.
       !(!selected && draftPending);
-  // Release a held press (see `sendAfterUpload`) once nothing staged is uploading: a failed upload
-  // has already dropped its chip, so what goes out is whatever is left.
-  useEffect(() => {
-    if (!sendAfterUpload) return;
-    if (sendAfterUpload.draftKey !== draftKey) {
-      setSendAfterUpload(null);
-      return;
-    }
-    if (uploading) return;
-    setSendAfterUpload(null);
-    onSend(sendAfterUpload.intent, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the upload settling, with this render's onSend
-  }, [sendAfterUpload, uploading, draftKey]);
   // The single send button morphs into a Stop while the session has something to stop AND the
   // composer is empty — interrupting it. With content typed it stays Send, so a follow-up can
   // still be queued mid-turn. Ending the whole session isn't a button here: it's destructive
@@ -14451,7 +14423,7 @@ export function WorkspaceView({
           stopping={control.isPending || awaitingStop}
           canSend={canSend && !handingOver}
           // A send waiting as a bubble says Sending… there; the button need not say it too.
-          sending={(send.isPending && !send.variables?.pendingKey) || !!sendAfterUpload}
+          sending={send.isPending && !send.variables?.pendingKey}
           onSend={onSend}
           queueOffered={queueOffered}
           defaultSendIntent={defaultSendIntent}
@@ -14880,6 +14852,35 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   useEffect(() => {
     if (!queueOffered) setQueueOffer(false);
   }, [queueOffered]);
+  // A Send pressed while a chip is still uploading is held, not refused (macOS
+  // `ConsoleModel.send` → `waitingForUploads`): the button spins, the box keeps what it holds,
+  // and the host's `onSend` runs once the last upload settles, so it reads the composer then and
+  // text typed during the wait goes too. A failed upload has already dropped its chip, so what
+  // goes out is whatever is left. Kept against the session it was pressed in: opening another one
+  // drops the wait rather than sending there. A local command (`/status`) carries no attachments
+  // and runs at once. Every host of this composer gets this; none gates Send on an upload itself.
+  const [heldSend, setHeldSend] = useState<{ sessionId: string | null; intent?: SessionTurnIntent } | null>(null);
+  const uploading = images.some((im) => im.status === 'uploading');
+  const pressSend = (intent?: SessionTurnIntent): void => {
+    if (heldSend) return;
+    const command = slashCommandName(text.trim());
+    if (uploading && !(command !== null && isLocalSlashCommand(command))) {
+      setHeldSend({ sessionId: selectedId, intent });
+      return;
+    }
+    onSend(intent);
+  };
+  useEffect(() => {
+    if (!heldSend) return;
+    if (heldSend.sessionId !== selectedId) {
+      setHeldSend(null);
+      return;
+    }
+    if (uploading) return;
+    setHeldSend(null);
+    onSend(heldSend.intent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the upload settling, with this render's onSend
+  }, [heldSend, uploading, selectedId]);
   const suggestionHintId = useId();
   const optimizeHintId = useId();
   // The composer's last tap on a touch screen, to tell a double-tap from two taps; `held` is the
@@ -15678,7 +15679,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             if (text.trim() || images.length > 0 || replyTo) e.stopPropagation();
             // ⌥Enter sends it the other way while a turn runs: queued for the next turn instead
             // of into this one (decided 2026-10-16, docs/mocks/steer-tray).
-            onSend(e.altKey ? 'NEXT_TURN' : undefined);
+            pressSend(e.altKey ? 'NEXT_TURN' : undefined);
           }
         }}
       />
@@ -16114,15 +16115,15 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 className="composer-send"
                 variant="primary"
                 icon={<ArrowUpOutlined />}
-                disabled={!canSend}
-                loading={sending}
+                disabled={!canSend || !!heldSend}
+                loading={sending || !!heldSend}
                 onClick={() => {
                   // The press that opened the offer is not a send as well.
                   if (sendHold.current?.fired) {
                     sendHold.current = null;
                     return;
                   }
-                  onSend();
+                  pressSend();
                 }}
                 onPointerDown={() => {
                   sendHold.current = null;
@@ -16152,7 +16153,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                   role="menuitem"
                   onClick={() => {
                     setQueueOffer(false);
-                    onSend('NEXT_TURN');
+                    pressSend('NEXT_TURN');
                   }}
                 >
                   Queue for next turn

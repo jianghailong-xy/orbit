@@ -676,10 +676,11 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     };
   }, [head?.title]);
 
-  const canSend = (!!draft.trim() || readyIds.length > 0) && !uploading && !sending;
+  // An upload still in flight doesn't grey Send out: the composer holds the press until it lands.
+  const canSend = (!!draft.trim() || images.length > 0) && !sending;
   const send = (intentOverride?: SessionTurnIntent) => {
     const typed = draft.trim();
-    if (!canSend) return;
+    if (!canSend || uploading) return;
     const activeQuote = replyQuote;
     const activeOptimized = optimizedInsert;
     const content = activeQuote ? formatQuotedMessage(activeQuote.text, typed) : typed;
