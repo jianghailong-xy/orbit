@@ -132,7 +132,13 @@ struct UserBubbleView: View {
                         // bubble still hugs the wider of its two lines rather than taking the row.
                         .hugWidth(!showsCard)
                         .padding(.horizontal, bubbleInset(showsCard))
+                        #if os(macOS)
+                        // The web's bubble holds its words in 22.5px line boxes: 3pt more above and below than
+                        // SwiftUI's lines leave (a one-line bubble 39pt tall, not 33; board row A8).
+                        .padding(.vertical, showsCard ? 5 : 11)
+                        #else
                         .padding(.vertical, showsCard ? 5 : 8)
+                        #endif
                         .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
                         // A card takes the bubble's whole width (the owner's mock ②: the card sits in
                         // the bubble where the address was), so the bubble grows to the row for it —
@@ -615,6 +621,12 @@ struct AssistantBubbleView: View {
             .opacity(awaiting ? 0.5 : 1)
             .textSelection(.enabled)
             .environment(\.previewOwnerID, bubble.id)
+            #if os(macOS)
+            // The web's reply sits in 22.5px line boxes, which keep room above its first line and under its last;
+            // SwiftUI's line spacing only goes between lines. The 4pt is what that room measures against the
+            // web's tool rows, time foot and turn head (parity run 48909308269, board row A8).
+            .padding(.vertical, 4)
+            #endif
             if !bubble.isFinalized { TypingDots() }
             if let english {
                 BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)

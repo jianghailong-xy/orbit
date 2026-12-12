@@ -529,20 +529,12 @@ struct ConsoleView: View {
                                 storedAt: console.cloneWorkspaceReadAt)
     }
 
-    /// The band's side room. On the Mac the web's: its composer card stands 21pt in from the conversation's
-    /// edges on both sides (449pt wide in a 1100pt window, parity run 48909308269), 5pt more than the phone's 16.
-    #if os(macOS)
-    private static let bandSide: CGFloat = 21
-    #else
-    private static let bandSide: CGFloat = 16
-    #endif
-
     private func bandMembers(_ console: ConsoleModel) -> some View {
         // Unread messages, error, background tray, git bar, composer — web's order
         // (`workspace-composer`). Staged attachments are not a member: they sit inside the
         // composer's card, above the text they go out with. The band owns the gutter and the
         // gaps; members only say whether they are on screen.
-        ComposerBand(side: Self.bandSide) {
+        ComposerBand {
             // Under a transcript that has content, the clone's wait stands as a note beneath it (web's compact card).
             if let card = cloneWaitCard(console), !console.state.items.isEmpty {
                 CloneWaitCardView(card: card, machine: console.runnerName, compact: true)
@@ -744,6 +736,11 @@ struct ConsoleView: View {
                     .padding(.top, 4)
             }
         }
+        #if os(macOS)
+        // The web's side room: its composer card stands 21pt in from the conversation's edges, 5pt more than
+        // the band's 16 (449pt wide in a 1100pt window, not 458; parity run 48909308269, board row A34).
+        .padding(.horizontal, 5)
+        #endif
     }
 
     /// A press on the handoff's row: Skip the note, Cancel handover, or a failure's way out. The
@@ -2343,6 +2340,11 @@ struct TranscriptView: View {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
         case .bottom:    return EdgeInsets()
         case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
+        #if os(macOS)
+        // The person's message stands under the turn foot above it with the web's room: the foot keeps 16 under
+        // itself, and the bubble's taller box (`UserBubbleView`) takes the rest (board row A8).
+        case .item(.user): return EdgeInsets(top: 0, leading: leading, bottom: 6, trailing: trailing)
+        #endif
         default:         return EdgeInsets(top: 6, leading: leading, bottom: 6, trailing: trailing)
         }
     }
