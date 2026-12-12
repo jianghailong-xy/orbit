@@ -1317,6 +1317,14 @@ export interface OpenItemChat {
   refusal: OpenItemChatRefusal | null;
 }
 
+/** What binds a `COORDINATOR_QUESTION` to one landing candidate (`ProjectOpenItemRow.landingApproval`). */
+export interface OpenItemLandingApproval {
+  candidateId: string;
+  candidateTreeSha: string;
+  policyRevision: number;
+  approveOption: number;
+}
+
 /**
  * One open exception, as `GET /projects/:id/open-items` serves it (§4.8).
  *
@@ -1388,8 +1396,13 @@ export interface ProjectOpenItemRow<Instant = string> {
     pushReported: boolean;
   } | null;
   promotionId: string | null;
-  /** Live `AWAITING_OWNER` landing candidate synthesized as a read-only `PROMOTION_APPROVAL` row; null/absent for legacy rows. */
+  /** Live `AWAITING_OWNER` landing candidate synthesized as a read-only `PROMOTION_APPROVAL` row, or the
+   *  candidate a `COORDINATOR_QUESTION` is bound to (`landingApproval.candidateId`); null/absent otherwise. */
   landingCandidateId?: string | null;
+  /** A `COORDINATOR_QUESTION` bound to one landing candidate: the candidate, the tree and policy
+   *  revision the server captured when it was asked, and the option index that approves (merges) it.
+   *  The owner still answers by option; the server applies the binding. Absent on every other row. */
+  landingApproval?: OpenItemLandingApproval;
   fuseEpisodeId: string | null;
   delivery: { state: OpenItemDeliveryState; sessionId: string | null; at: Instant | null };
   actions: OpenItemAction[];
