@@ -1500,6 +1500,9 @@ struct MacPagePanel: View {
             ? model.macProjectColumnAddress : nil
         let panelInset: CGFloat = sidebarVisible ? OrbitTokens.Space.panelGap : 0
         let panelRadius: CGFloat = sidebarVisible ? OrbitTokens.Radius.panel : 0
+        // Scheduled's right-hand column is a panel of its own beside the list's, as the web draws it
+        // (`.app-shell .sched-page > .sched-inspector`), not a column inside the list's panel.
+        let scheduleColumn = detail && section == .scheduled
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 if !pageOnly {
@@ -1516,13 +1519,9 @@ struct MacPagePanel: View {
                     .frame(minWidth: detail && fixedDetail == nil ? nil : 0,
                            maxWidth: detail && fixedDetail == nil ? nil : .infinity)
                 }
-                if detail {
+                if detail && !scheduleColumn {
                     if let fixedDetail {
-                        if section == .scheduled {
-                            ListColumnDivider(width: scheduleInspectorWidthBinding, range: 320...1400, invertDrag: true)
-                        } else if fixedDetail > 0 {
-                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
-                        }
+                        if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
                     } else if !pageOnly {
                         ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
                                                          set: { listWidths[section] = $0 }),
@@ -1562,6 +1561,22 @@ struct MacPagePanel: View {
                     .frame(maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
                     .background { panelSurface(radius: panelRadius) }
+            } else if scheduleColumn, let fixedDetail {
+                // The web's `.sched-resizer`: the canvas gap between the two panels, dragged to size the column.
+                if sidebarVisible {
+                    PanelGapDivider(width: scheduleInspectorWidthBinding, range: 320...1400, invertDrag: true)
+                } else {
+                    ListColumnDivider(width: scheduleInspectorWidthBinding, range: 320...1400, invertDrag: true)
+                }
+                ZStack {
+                    SectionDetail(section: section)
+                        .accessibilityHidden(model.taskOverPageID != nil)
+                    if model.taskOverPageID != nil { TaskOverPagePanel() }
+                }
+                .frame(width: fixedDetail)
+                .frame(maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
+                .background { panelSurface(radius: panelRadius) }
             } else if let address = dockedProjectAddress {
                 // Web `.app-shell .session-project-column`: a second white rounded panel separated by
                 // the 8pt canvas gap while framed, or a 1pt draggable hairline while full-bleed.

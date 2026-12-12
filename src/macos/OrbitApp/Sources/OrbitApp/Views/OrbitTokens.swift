@@ -26,6 +26,8 @@ enum OrbitTokens {
         static let bgHoverStrong = Color(light: OrbitTokens.hex(0xE3E6EB), dark: OrbitTokens.hex(0x424246))
         /// `--fill-muted`: a quiet pill's fill.
         static let fillMuted = Color(light: OrbitTokens.hex(0xF1F1F4), dark: OrbitTokens.hex(0x38383C))
+        /// `--bg-subtle`: a pane's quiet head and a card that sits in it (Scheduled's right column).
+        static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-sunken`: inline code's chip.
         static let bgSunken = Color(light: OrbitTokens.hex(0xF7F8FA), dark: OrbitTokens.hex(0x17171A))
         /// `--border`.
