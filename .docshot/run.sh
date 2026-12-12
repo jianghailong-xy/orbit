@@ -15,7 +15,7 @@ done
 set -a; . /tmp/docshot-run/account; set +a
 rc=0
 for v in before after; do
-  SHOT_SERVER=http://127.0.0.1:38080 SHOT_VARIANT=$v SHOT_OUT="$OUT" /tmp/shot-pkg-$v/.build/debug/Shot > "$OUT/shot-$v.log" 2>&1
+  SHOT_SERVER=http://127.0.0.1:38080 SHOT_VARIANT=$v SHOT_OUT="$OUT" /tmp/shot-pkg-$v/.build/release/Shot > "$OUT/shot-$v.log" 2>&1
   r=$?; echo "Shot $v exit $r"; [ $r = 0 ] || rc=1
 done
 "$H/server.sh" down
