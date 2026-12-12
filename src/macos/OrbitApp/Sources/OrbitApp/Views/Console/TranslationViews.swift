@@ -356,13 +356,15 @@ struct InterleavedReplyView: View {
     }
 
     #if os(macOS)
-    private static let indentStep: CGFloat = 20
-    /// Compensates for SwiftUI's lack of CSS half-leading above/below blocks so bilingual pairs
-    /// separate into clear, scannable groups matching web's ~16px visual gap.
-    private static let pairSpacing: CGFloat = 12
-    private static let withinPairSpacing: CGFloat = 5
-    private static let headingExtraTop: CGFloat = 10
-    private static let headingBottomTighten: CGFloat = -4
+    /// Web's `paddingLeft: depth * 22px` per nested pair.
+    private static let indentStep: CGFloat = 22
+    /// Measured against the web's interleaved reply (`.chat-interleaved-pair + …` 8px,
+    /// `.chat-bilingual-original` 2px, a heading pair 14px): the original's 12.5pt lines already carry
+    /// `ProseLayout.bilingualLineSpacing`, so the web's own values land on its baselines here.
+    private static let pairSpacing: CGFloat = 8
+    private static let withinPairSpacing: CGFloat = 3
+    private static let headingExtraTop: CGFloat = 4
+    private static let headingBottomTighten: CGFloat = 0
     #else
     private static let indentStep: CGFloat = 16
     private static let pairSpacing: CGFloat = 8
