@@ -168,7 +168,7 @@ two VMs at once (clones need their own MAC), and the network filter.
 | --- | --- | --- |
 | M1 | Host for the lab | 10.66.0.5, VMs on the internal SSD (one VM; 21 GiB left free). A USB4/Thunderbolt NVMe SSD for a second VM or an Xcode image. The spinning disk holds image archives only. |
 | M2 | Host for production | A **dedicated** Mac (M4, ≥ 32 GB, ≥ 512 GB, FileVault off or `authrestart`, automatic login, **screen never locked** (save/restore needs it), no desktop apps, no personal files): the guest is untrusted code beside the host, and 16 GiB already swaps under the desktop load. |
-| M3 | VM manager | Own Swift helper (§3 A) for production; Tart for the lab now. |
+| M3 | VM manager | Superseded by the [integration plan](macos-sandbox-plan.md): Go on Code-Hex/vz inside a `vm-init` shared with Windows, not a separate Swift helper. Tart for the lab now. |
 | M4 | Accounts | Owner-only, recorded as for Windows O1, until Apple's terms for serving others are settled. |
 | M5 | Lifetime | Ephemeral with a `clean` checkpoint, as Windows D1. |
 | M6 | First profile | macOS 26 + CLT (`macos26-dev`); an Xcode + Simulator profile after the first is proven (~60–90 GB each). |
@@ -178,7 +178,7 @@ two VMs at once (clones need their own MAC), and the network filter.
 1. On 10.66.0.5's SSD, now that restoring one `clean` state into fresh clones is proven (6–10 s): a 1 GiB copy over
    vsock, two VMs at once with their own MACs and the host's memory, and a third VM refused.
 2. Network: Tart `--net-fd` with a userspace stack, proving the §4 readiness matrix with 0 private targets reached.
-3. Then a design document in the shape of the Windows one, and a project for it.
+3. The [integration plan](macos-sandbox-plan.md) carries these as phase M1.
 
 Lab files on 10.66.0.5: `~/orbit-macvm` (Tart, VM `orbit-spike-1`, 28 GB, scripts) and `/Volumes/long/orbit-macvm`
 (the 33 GB OCI image, the spinning-disk copy of the VM). Removable with `rm -rf` of both.
