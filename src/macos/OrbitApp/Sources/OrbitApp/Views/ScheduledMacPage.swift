@@ -69,7 +69,7 @@ struct ScheduledMacPage: View {
                 } else {
                     tools(scheduled)
                     ForEach(groups) { group in
-                        groupHeader(group)
+                        groupHeader(group, first: group.id == groups.first?.id)
                         ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true,
                                                           openTask: { id in model.route(to: .task(id)) })) { row in
                             // A clicked past run is the tinted row, not its schedule's row further down.
@@ -79,7 +79,7 @@ struct ScheduledMacPage: View {
                                 } ?? false))
                         }
                     }
-                    quickAdd(scheduled).padding(.top, 18)
+                    quickAdd(scheduled).padding(.top, 23)
                 }
                 if let error = scheduled.errorText {
                     Text(error).font(.orbitLabel).foregroundStyle(.red).padding(.top, 6)
@@ -202,7 +202,7 @@ struct ScheduledMacPage: View {
     private var chatOpen: Bool { model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false }
 
     /// "Today  Fri, Nov 14"; Paused grey (web board ① 2–3).
-    private func groupHeader(_ group: ScheduleDisplay.TimelineGroup) -> some View {
+    private func groupHeader(_ group: ScheduleDisplay.TimelineGroup, first: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(group.title)
                 .font(.orbitHeader)
@@ -212,10 +212,11 @@ struct ScheduledMacPage: View {
             }
             Spacer()
         }
-        // The web's 20 over its group sits under a 28pt tools row; the Mac's chips make that row 7 shorter, so the
-        // heading takes the 7 here and lands on the web's line.
-        .padding(.top, 27).padding(.bottom, 6)
+        // The web's `.sched-group > h2`: 20 over the group, its rule 25pt under the heading's ink, 2 under the rule. Under
+        // the tools row the first takes 7 more, the Mac's chips making that row 7 shorter than the web's 28.
+        .padding(.top, first ? 27 : 20).padding(.bottom, 11)
         .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+        .padding(.bottom, 2)
     }
 
     /// One row: the state circle, the title with its tag and time at the end, and the long line under it. The row a
