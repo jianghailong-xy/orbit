@@ -3975,7 +3975,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2279_subagent_received_sha',
       // 2282 adds a managed runner's own size, nullable, with a CHECK that holds all four columns together. All existing rows
       // retain their values.
-      '2282_managed_runner_size'],
+      '2282_managed_runner_size',
+      // 2287 restates `project_coordinator_wake_event_chk` with `LANDING_CANDIDATE_DECLINED` added and every other
+      // spelling kept, and adds three nullable, CHECK-constrained columns to `project_landing_candidate`
+      // (needs_owner_reason, owner_review_holder, owner_review_escalate_at). No row is written, and no task, preserved
+      // relation, trigger, function, or DONE fence is named.
+      '2287_landing_candidate_coordinator_first'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

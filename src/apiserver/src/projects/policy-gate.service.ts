@@ -63,6 +63,7 @@ import {
   type StepJudgingReceipt,
 } from './policy-gate';
 import { effectiveHardGuardrails, readProjectLandingPolicy } from './project-landing-policy';
+import { openCandidateNeedsOwnerItemInTx } from './landing-fix-handoff';
 import { ProjectOpenItemService } from './project-open-item.service';
 import type { SourceCodebaseInput } from './source-selector';
 
@@ -1222,7 +1223,7 @@ export class PolicyGateService {
       });
     }
 
-    const { verdict, summary, attributedTaskId, baselineFailure } = validateGateVerdictInput(input.rawVerdict);
+    const { verdict, summary, attributedTaskId, baselineFailure, needsOwnerReason } = validateGateVerdictInput(input.rawVerdict);
 
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
@@ -1333,22 +1334,47 @@ export class PolicyGateService {
       }
 
       if (verdict === 'NEEDS_OWNER') {
+        // Coordinator first (owner ruling 2026-12-12), unless a person must look before any agent
+        // does: a verdict that names prompt injection — or names no reason at all — a plan that asked
+        // for owner review, or a project with nobody coordinating it goes straight to the owner.
+        const project = await tx.project.findFirst({
+          where: { id: candidate.projectId, ownerId: candidate.ownerId },
+          select: { coordinatorSessionId: true, exceptionEscalationSeconds: true },
+        });
+        const coordinatorFirst = needsOwnerReason === 'OWNER_JUDGMENT'
+          && (plan?.requiresOwnerNote ?? null) === null
+          && !!project?.coordinatorSessionId;
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
           data: {
             state: 'AWAITING_OWNER',
             gateVerdict: 'NEEDS_OWNER',
             gateSummary: summary,
+            needsOwnerReason: needsOwnerReason ?? null,
+            ownerReviewHolder: coordinatorFirst ? 'COORDINATOR' : 'OWNER',
+            ownerReviewEscalateAt: coordinatorFirst
+              ? new Date(now.getTime() + project!.exceptionEscalationSeconds * 1_000)
+              : null,
           },
           select: { id: true },
         });
+        const opened = coordinatorFirst
+          ? await openCandidateNeedsOwnerItemInTx(tx, {
+              ownerId: candidate.ownerId,
+              projectId: candidate.projectId,
+              candidateId: candidate.id,
+              summary,
+              now,
+            })
+          : null;
         return {
           candidateId: candidate.id,
           landingId: candidate.landingId,
           verdict,
           summary,
           candidateState: 'AWAITING_OWNER' as const,
-          openItemId: null,
+          openItemId: opened?.itemId ?? null,
+          routedTo: coordinatorFirst ? 'COORDINATOR' as const : 'OWNER' as const,
           landJobId: null as string | null,
           inheritedOwnerApproval: false,
           wakeRunnerId: null as string | null,
@@ -1529,7 +1555,12 @@ export class PolicyGateService {
         this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
       }
     } else if (committed.candidateState === 'AWAITING_OWNER') {
-      void this.push?.notifyLandingCandidateAwaitingOwner(committed.candidateId);
+      if (committed.openItemId) {
+        // Held by the coordinator: its item is delivered, and the owner is not notified yet.
+        await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+      } else {
+        void this.push?.notifyLandingCandidateAwaitingOwner(committed.candidateId);
+      }
     }
 
     return {

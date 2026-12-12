@@ -1658,6 +1658,17 @@ func buildOperationCatalog() []*operation {
 						"owner can decide how urgent this is.",
 				},
 				"forRunQuestion": map[string]interface{}{"type": "string", "description": "The request-id of the run question you cannot answer without the owner."},
+				"landingCandidateId": map[string]interface{}{
+					"type": "string",
+					"description": "Only for a landing candidate whose Policy Gate verdict NEEDS_OWNER and " +
+						"which you hold: bind the question to it. Give options and approveOption too. If the " +
+						"owner picks approveOption, Orbit lands exactly this candidate, and only while its tree " +
+						"and the landing policy revision are the ones you asked about.",
+				},
+				"approveOption": map[string]interface{}{
+					"type":        "integer",
+					"description": "With landingCandidateId: the index into options of the option that means \"land it\".",
+				},
 				"clientQuestionId": map[string]interface{}{
 					"type": "string",
 					"description": "Your own key for this question. A call retried under the same key " +
