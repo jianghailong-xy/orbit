@@ -122,6 +122,45 @@ export function landingApprovalBindingOf(payload: unknown): LandingApprovalBindi
   };
 }
 
+/**
+ * The words that open the approve option of a question bound to a candidate, written by the SERVER
+ * into the stored question so every client that draws the card shows them with no change of its own.
+ * The coordinator writes every label and picks which option approves; without this, a mislabelled
+ * approve option would merge code on a press the owner did not read as an approval. The coordinator
+ * cannot remove it, and no other option of a bound question may carry it (`LANDING_APPROVE_MARKER_PHRASE`).
+ */
+export function landingApproveMarker(candidateTreeSha: string, upstreamRef: string): string {
+  const branch = upstreamRef.replace(/^refs\/heads\//, '');
+  return `Merges tree ${candidateTreeSha.slice(0, 7)} into ${branch} now.`;
+}
+
+/** The phrase that makes an option read as the merging one, matched without regard to case. */
+export const LANDING_APPROVE_MARKER_PHRASE = 'merges tree';
+
+/** Whether an option's own words claim to be the merging one. */
+export function optionCarriesApproveMarker(option: { label: string; description?: string }): boolean {
+  return `${option.label}\n${option.description ?? ''}`.toLowerCase().includes(LANDING_APPROVE_MARKER_PHRASE);
+}
+
+/**
+ * The question with the server's marker opening the approve option's description; whatever the
+ * coordinator wrote there follows it. The caller has already refused a question whose other options
+ * carry the phrase, so the marker names exactly one option.
+ */
+export function withLandingApproveMarker<Q extends { options: Array<{ label: string; description?: string }> }>(
+  question: Q,
+  approveOption: number,
+  marker: string,
+): Q {
+  return {
+    ...question,
+    options: question.options.map((option, index) => index !== approveOption ? option : {
+      ...option,
+      description: option.description ? `${marker} ${option.description}` : marker,
+    }),
+  };
+}
+
 /** What the owner's bound answer did to the candidate (`ProjectOpenItemService.answerOpenItem`). */
 export type LandingApprovalOutcome =
   | { outcome: 'LANDING'; candidateId: string; landJobId: string }

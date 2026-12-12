@@ -3179,7 +3179,9 @@ function needsOwnerCandidateMessage(
     + `candidate: pass landingCandidateId: ${candidateId} and approveOption, the index of the option that means `
     + '"land it". If the owner picks that option, Orbit lands exactly this candidate, and only while its tree and '
     + 'the landing policy revision are still the ones you asked about; if either has moved, the answer lands '
-    + 'nothing and you have to ask again.\n\n'
+    + 'nothing and you have to ask again. Orbit opens that option\'s description with "Merges tree <sha> into '
+    + '<branch> now." so the owner sees which option merges; no other option may say "merges tree", or the '
+    + 'question is refused.\n\n'
     + 'You cannot approve or decline this candidate yourself; both stay the account owner\'s. If you neither ask '
     + 'the owner nor replace the candidate within this project\'s exceptionEscalationSeconds — or if you close or '
     + `hand over this item without doing either — the candidate goes to the account owner's approval card as it is.\n\n${notice}`;

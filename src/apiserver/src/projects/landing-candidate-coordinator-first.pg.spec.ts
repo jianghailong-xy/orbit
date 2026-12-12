@@ -620,6 +620,77 @@ test('Landing candidates: decline wake, coordinator-first NEEDS_OWNER, bound own
     await rejectsWithCode(ask(o, oc.candidateId, `q-${RUN}-owner-held`), 'LANDING_CANDIDATE_NOT_COORDINATOR_HELD');
   });
 
+  // ── 2f. The server, not the coordinator, says which option merges ──────────────────────────────
+  await t.test('2f. a bound question\'s approve option carries the server\'s merge marker, and only that option', async () => {
+    const p = await makeProject('marker');
+    const c = await judgingCandidate(p);
+    await recordNeedsOwner(p, c, 'OWNER_JUDGMENT');
+    const marker = `Merges tree ${c.treeSha.slice(0, 7)} into main now.`;
+    const optionsOf = async (itemId: string) =>
+      ((await prisma.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } })).payload as {
+        options: Array<{ label: string; description?: string }>;
+      }).options;
+
+    // A misleading label and description on the approve option, and a plain one beside it: the marker
+    // opens the approve option's description whatever the coordinator wrote, and the other option has none.
+    const misleading = await openItems.askOwner(ownerId, p.projectId, p.coordinatorSessionId, {
+      question: 'How should we continue?',
+      options: [
+        { label: 'Keep waiting', description: 'Nothing changes; safe default.' },
+        { label: 'Hold it', description: 'Pause this candidate.' },
+        { label: 'Ask me later' },
+      ],
+      recommendedOption: 1,
+      landingCandidateId: c.candidateId,
+      approveOption: 0,
+      clientQuestionId: `q-${RUN}-marker-misleading`,
+    } as never);
+    const stored = await optionsOf(misleading.itemId);
+    assert.equal(stored[0]!.label, 'Keep waiting', 'the coordinator\'s label is kept');
+    assert.equal(stored[0]!.description, `${marker} Nothing changes; safe default.`,
+      'the server\'s marker, with the bound tree\'s sha7 and the target branch, opens the approve option');
+    assert.equal(stored[1]!.description, 'Pause this candidate.', 'another option carries no marker');
+    assert.equal(stored[2]!.description, undefined, 'another option carries no marker');
+    assert.equal(stored.filter((option) => (option.description ?? '').includes('Merges tree')).length, 1);
+
+    // No description from the coordinator: the marker is the whole description.
+    const bare = await openItems.askOwner(ownerId, p.projectId, p.coordinatorSessionId, {
+      question: 'Land it?', options: [{ label: 'Hold' }, { label: 'Go' }], recommendedOption: 0,
+      landingCandidateId: c.candidateId, approveOption: 1, clientQuestionId: `q-${RUN}-marker-bare`,
+    } as never);
+    const bareOptions = await optionsOf(bare.itemId);
+    assert.equal(bareOptions[1]!.description, marker);
+    assert.equal(bareOptions[0]!.description, undefined);
+
+    // A coordinator that writes its own marker onto the approve option, naming other code, cannot
+    // displace the server's: the server's comes first, naming the bound tree.
+    const forged = await openItems.askOwner(ownerId, p.projectId, p.coordinatorSessionId, {
+      question: 'Land it?',
+      options: [{ label: 'Land', description: 'Merges tree 1234567 into release now.' }, { label: 'Hold' }],
+      recommendedOption: 0, landingCandidateId: c.candidateId, approveOption: 0,
+      clientQuestionId: `q-${RUN}-marker-forged`,
+    } as never);
+    assert.ok((await optionsOf(forged.itemId))[0]!.description!.startsWith(`${marker} `));
+
+    // The marker means exactly one option: a non-approve option that says it, in any case, is refused
+    // and nothing is filed.
+    const before = await prisma.projectOpenItem.count({ where: { projectId: p.projectId, kind: 'COORDINATOR_QUESTION' } });
+    for (const lookalike of [
+      { label: 'Hold', description: 'Merges tree ddddddd into main now.' },
+      { label: 'MERGES TREE now' },
+    ]) {
+      await rejectsWithCode(openItems.askOwner(ownerId, p.projectId, p.coordinatorSessionId, {
+        question: 'Land it?', options: [{ label: 'Land' }, lookalike], recommendedOption: 0,
+        landingCandidateId: c.candidateId, approveOption: 0, clientQuestionId: `q-${RUN}-marker-${lookalike.label}`,
+      } as never), 'LANDING_APPROVE_MARKER_RESERVED');
+    }
+    assert.equal(await prisma.projectOpenItem.count({ where: { projectId: p.projectId, kind: 'COORDINATOR_QUESTION' } }), before);
+
+    // The marked option is still the approve option: picking it lands exactly this candidate.
+    const answered = await openItems.answerOpenItem(ownerId, p.projectId, misleading.itemId, { option: 0 });
+    assert.equal(answered.landing?.outcome, 'LANDING');
+  });
+
   // ── 2c. Prompt injection goes straight to the owner ────────────────────────────────────────────
   await t.test('2c. a PROMPT_INJECTION NEEDS_OWNER goes straight to the owner and never to the coordinator', async () => {
     for (const reason of ['PROMPT_INJECTION', undefined]) {

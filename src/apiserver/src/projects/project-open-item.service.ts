@@ -126,8 +126,12 @@ import { branchName, mainBranchOf, taskLandingSql } from './project-criterion-la
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
 import {
+  LANDING_APPROVE_MARKER_PHRASE,
   OWNER_HELD_CANDIDATE_WHERE,
   landingApprovalBindingOf,
+  landingApproveMarker,
+  optionCarriesApproveMarker,
+  withLandingApproveMarker,
   type LandingApprovalBinding,
   type LandingApprovalDoor,
   type LandingApprovalOutcome,
@@ -1472,7 +1476,11 @@ export class ProjectOpenItemService {
         throw new NotFoundException('blocksTaskIds names a task this account does not have');
       }
     }
-    const landingApproval = await this.landingApprovalBindingFor(ownerId, projectId, question, asked);
+    const bound = await this.landingApprovalBindingFor(ownerId, projectId, question, asked);
+    // The server, not the coordinator, says which option merges: its marker opens that option's
+    // description in the stored question, so every card shows it (`landingApproveMarker`).
+    if (bound) question = withLandingApproveMarker(question, bound.binding.approveOption, bound.marker);
+    const landingApproval = bound?.binding ?? null;
     // The caller's own key for this question, so a tool call retried after a lost response files
     // one question rather than asking the owner the same thing twice.
     const dedupeKey = `CQ:${asked.clientQuestionId?.trim() || randomKey()}`;
@@ -1941,7 +1949,7 @@ export class ProjectOpenItemService {
     projectId: string,
     question: CoordinatorQuestion,
     asked: { landingCandidateId?: string; approveOption?: number },
-  ): Promise<LandingApprovalBinding | null> {
+  ): Promise<{ binding: LandingApprovalBinding; marker: string } | null> {
     const raw = asked.landingCandidateId?.trim();
     if (!raw) {
       if (asked.approveOption !== undefined) {
@@ -1960,9 +1968,19 @@ export class ProjectOpenItemService {
     if (approveOption === undefined || !Number.isInteger(approveOption) || approveOption < 0 || approveOption >= options) {
       throw new BadRequestException('a question bound to a landing candidate needs options and an approveOption naming one of them');
     }
+    // The server's marker names the one option that merges; an option the coordinator wrote to read the
+    // same way would let a press the owner took for that one merge nothing, or the other way round.
+    const lookalike = question.options.findIndex((option, index) => index !== approveOption && optionCarriesApproveMarker(option));
+    if (lookalike !== -1) {
+      throw new BadRequestException({
+        code: 'LANDING_APPROVE_MARKER_RESERVED',
+        message: `option ${lookalike} says "${LANDING_APPROVE_MARKER_PHRASE}", which only the approve option of a question `
+          + 'bound to a landing candidate may say, and Orbit writes it there itself. Reword that option.',
+      });
+    }
     const candidate = await this.prisma.projectLandingCandidate.findFirst({
       where: { id: candidateId, projectId, ownerId },
-      select: { state: true, ownerReviewHolder: true, candidateTreeSha: true, policyRevision: true },
+      select: { state: true, ownerReviewHolder: true, candidateTreeSha: true, policyRevision: true, upstreamRef: true },
     });
     if (!candidate) throw new NotFoundException('landing candidate not found in this project');
     if (candidate.state !== 'AWAITING_OWNER' || candidate.ownerReviewHolder !== 'COORDINATOR' || !candidate.candidateTreeSha) {
@@ -1973,10 +1991,13 @@ export class ProjectOpenItemService {
       });
     }
     return {
-      candidateId,
-      candidateTreeSha: candidate.candidateTreeSha,
-      policyRevision: candidate.policyRevision,
-      approveOption,
+      binding: {
+        candidateId,
+        candidateTreeSha: candidate.candidateTreeSha,
+        policyRevision: candidate.policyRevision,
+        approveOption,
+      },
+      marker: landingApproveMarker(candidate.candidateTreeSha, candidate.upstreamRef),
     };
   }
 
