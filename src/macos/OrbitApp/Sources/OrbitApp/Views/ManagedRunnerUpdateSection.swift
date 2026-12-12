@@ -58,8 +58,8 @@ struct ManagedRunnerUpdateSection: View {
                     }
                 }
             }
+            .modifier(MachineFormColumn(minWidth: machineFormMinWidth))
         }
-        .modifier(MachineFormColumn(minWidth: machineFormMinWidth))
     }
 
     private var askingShown: Binding<Bool> {
