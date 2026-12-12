@@ -1,4 +1,4 @@
-import { quantityUnits } from './managed-runner-capacity';
+import { quantityUnits, readReservation } from './managed-runner-capacity';
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { type ManagedRunnerSized, sizedProfile } from './managed-runner-size';
@@ -24,6 +24,12 @@ import { type ManagedRunnerSized, sizedProfile } from './managed-runner-size';
  * ceiling, and with it what a stored Max Concurrent is answered and clamped to; raising it raises only the ceiling,
  * never the stored value, which stays the owner's to raise. No profile (the switch off, or one that did not load): no
  * ceiling, and the daemon's own memory reserve still holds.
+ *
+ * A running runner keeps the size it was built at until the manager recreates it once its work drains (`pendingResize`),
+ * possibly hours after an administrator changed the stored size. Its held compute share records that size
+ * (`reservation.compute.size`, null or absent for the profile's), so while it holds one the ceiling is the smaller of
+ * the two: lowering the size clamps at once, raising it waits until the instance is rebuilt at the new size. With no
+ * compute held (asleep, or not yet admitted) nothing is running, and the stored size alone is read.
  */
 
 const GiB = 2 ** 30;
@@ -48,17 +54,27 @@ export interface ManagedConcurrencyCeiling {
   limitBytes: number;
 }
 
+/** What a ceiling is read from: a mapping's stored size and, while it holds compute, the share recording the size its
+ *  instance was built at. */
+export type ManagedCeilingSource = ManagedRunnerSized & { reservation?: unknown };
+
 /**
  * The ceiling of the managed runner whose mapping holds `mapping`'s size (null: a mapping with none, or none yet, which
- * is the profile's), or null when the server has no profile to read it from.
+ * is the profile's) — the smaller of it and the size its held compute share was taken for, as above — or null when the
+ * server has no profile to read it from.
  */
 export function managedConcurrencyCeiling(
   runtime: ManagedRunnerRuntime | null | undefined,
-  mapping: ManagedRunnerSized | null,
+  mapping: ManagedCeilingSource | null,
 ): ManagedConcurrencyCeiling | null {
   if (!runtime?.available) return null;
-  const limitBytes = managedRunnerMemoryLimitBytes(sizedProfile(runtime.profile, mapping));
-  if (limitBytes === null) return null;
+  const stored = managedRunnerMemoryLimitBytes(sizedProfile(runtime.profile, mapping));
+  if (stored === null) return null;
+  const held = readReservation(mapping?.reservation)?.compute;
+  const built = held
+    ? managedRunnerMemoryLimitBytes(sizedProfile(runtime.profile, held.size ? { sizeCpuMillis: held.size.cpuMillis, sizeMemoryMiB: held.size.memoryMiB } : null))
+    : null;
+  const limitBytes = built === null ? stored : Math.min(stored, built);
   return { ceiling: concurrencyCeilingForMemory(limitBytes), limitBytes };
 }
 

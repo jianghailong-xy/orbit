@@ -2,7 +2,9 @@ import { MANAGED_RUNNER_SLEEP_CAPABILITY, type ManagedRunnerSleepRequest, type M
 
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ManagedRunnerInstance } from './managed-runner-instance';
-import { type ManagedRunnerSized, mappingSize } from './managed-runner-size';
+import { readReservation } from './managed-runner-capacity';
+import type { ManagedCeilingSource } from './managed-runner-concurrency';
+import { mappingSize } from './managed-runner-size';
 import { ownerUpdateDrain } from './managed-runner-status';
 import { managedRunnerWork } from './managed-runner-work';
 
@@ -121,9 +123,9 @@ export interface ManagedHeartbeatAnswer {
    *  operations, merges, commits, rate-limit resets). */
   draining: boolean;
   concurrencyCap?: number;
-  /** The mapping's own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts); absent
-   *  when it has none, and is the profile's. */
-  size?: ManagedRunnerSized;
+  /** The mapping's own size and its held compute share (the size its running instance was built at), which its Max
+   *  Concurrent ceiling is read from (managed-runner-concurrency.ts); absent when both are the profile's. */
+  size?: ManagedCeilingSource;
   /** The sleep request to answer with, confirmed once the instance's acceptance is recorded. */
   sleep?: ManagedRunnerSleepRequest;
   /** The mapping is STARTING and this beat may be the one READY waits for: the route kicks the manager rather than
@@ -148,11 +150,14 @@ export async function managedRunnerHeartbeat(
       id: true, runnerId: true, generation: true, podUid: true, managementState: true, desiredState: true, concurrencyCap: true,
       demandRevision: true, drainDemandRevision: true, stopRequestedAt: true, stopAcknowledgedAt: true,
       imageRollTo: true, updateRequestedAt: true, updateCompletedAt: true, sizeCpuMillis: true, sizeMemoryMiB: true,
+      reservation: true,
     },
   });
   if (!mapping) return { draining: false };
   const cap = {
-    ...(mappingSize(mapping) ? { size: { sizeCpuMillis: mapping.sizeCpuMillis, sizeMemoryMiB: mapping.sizeMemoryMiB } } : {}),
+    ...(mappingSize(mapping) || readReservation(mapping.reservation)?.compute?.size
+      ? { size: { sizeCpuMillis: mapping.sizeCpuMillis, sizeMemoryMiB: mapping.sizeMemoryMiB, reservation: mapping.reservation } }
+      : {}),
     ...(mapping.concurrencyCap == null ? {} : { concurrencyCap: mapping.concurrencyCap }),
   };
   if (mapping.managementState === 'STARTING') return { draining: false, ...cap, starting: true };

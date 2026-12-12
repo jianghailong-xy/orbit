@@ -239,7 +239,7 @@ export class RunnersService {
         // Whether this is the account's managed runner, which every client labels Orbit Cloud: said on
         // the row, so a client never has to wait for GET /managed-runner to name it.
         // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts).
-        managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true } },
+        managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true } },
       },
     });
     // How many slots each runner is currently using, so the list can show
@@ -318,7 +318,7 @@ export class RunnersService {
       ...r,
       managed: !!managedRunner,
       // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
-      // ceiling, from its own size (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
+      // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
       // no profile loaded.
       maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
       // When it was last present — a beat from either record of it, or heard over the link: what every client reads
@@ -607,7 +607,7 @@ export class RunnersService {
     if (dto.maxConcurrent !== undefined && this.managedRuntime?.available) {
       const mapping = await this.prisma.managedRunner.findUnique({
         where: { runnerId: id },
-        select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true },
+        select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true },
       });
       const ceiling = mapping ? managedConcurrencyCeiling(this.managedRuntime, mapping) : null;
       if (ceiling && dto.maxConcurrent > ceiling.ceiling) {
