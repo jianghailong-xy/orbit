@@ -59,9 +59,7 @@ struct ManagedRunnerUpdateSection: View {
                 }
             }
         }
-        #if os(macOS)
-        .frame(minWidth: machineFormMinWidth, alignment: .leading)
-        #endif
+        .modifier(MachineFormColumn(minWidth: machineFormMinWidth))
     }
 
     private var askingShown: Binding<Bool> {
