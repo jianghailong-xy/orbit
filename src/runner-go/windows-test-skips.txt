@@ -42,6 +42,7 @@ TestManagedStartupEngineProbeTimingUnder500ms | not Windows | skips itself on Wi
 TestIntegrationCheckKilledByDirectSIGKILL | not Windows | Windows has no signals: a check killed with `kill -9` exits with a code, which isSigkillExit (integrate_kill_other.go) never reads as a kill, so the landing reports CHECK_FAILED, not CHECK_KILLED [integrate_kill_test.go]
 TestPromotionCheckKilledReportsCheckKilled | not Windows | Windows has no signals: a check killed with `kill -9` exits with a code, which isSigkillExit (integrate_kill_other.go) never reads as a kill, so the landing reports CHECK_FAILED, not CHECK_KILLED [integrate_kill_test.go]
 TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
+TestWorkspaceFreshBaseTimeoutFallsBackWithNotice | shells/process | skips itself on Windows: the slow fetch fixture is a POSIX `sh -c 'exec sleep 10'` upload-pack command [worktree_fresh_base_test.go]
 TestCodexResumeOnTheBuiltInProviderForAConfiguredOneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
 TestDefaultSignOutKimiRealCLI | engines | skips itself on Windows: set ORBIT_TEST_REAL_KIMI_CLI=1 to test against the real kimi CLI [default_sign_out_test.go]
 TestDshRealMidTurnSteerAndChainedDoubleSteer | engines | skips itself on Windows: pinned dsh 0.2.0-rc.2 not installed on this runner (DSH_NOT_INSTALLED) [dsh_steer_test.go]
