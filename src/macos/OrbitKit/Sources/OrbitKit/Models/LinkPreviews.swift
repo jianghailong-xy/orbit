@@ -87,6 +87,7 @@ public struct LinkPreviewSession: Codable, Equatable, Sendable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     public let runState: SessionRunState?
     public let sessionState: SessionState?
     public let lifecycleState: SessionLifecycleState?

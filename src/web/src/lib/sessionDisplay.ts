@@ -59,9 +59,6 @@ export function sessionDisplayState(session: SessionStateSource): SessionDisplay
   return { phase, ...STATES[phase] };
 }
 
-/** The word a session held by its paused account says where a held one says On hold. */
-export const ACCOUNT_PAUSED_WORD = 'Account paused';
-
 export type SessionMark =
   | 'NEEDS_YOU'
   | 'FAILED'
@@ -80,9 +77,12 @@ export const SESSION_MARKS: Record<SessionMark, { word: string; tone: SessionMar
   RETRYING: { word: 'Retrying', tone: 'grey' },
   ON_HOLD: { word: 'On hold', tone: 'grey' },
   // Held by the account it runs on, paused by hand: amber, because only the person can move it or resume the account.
-  ACCOUNT_PAUSED: { word: ACCOUNT_PAUSED_WORD, tone: 'amber' },
+  ACCOUNT_PAUSED: { word: 'Account paused', tone: 'amber' },
   RUNNER_UNREACHABLE: { word: 'Runner unreachable', tone: 'grey' },
 };
+
+/** The word a session held by its paused account says where a held one says On hold. */
+export const ACCOUNT_PAUSED_WORD = SESSION_MARKS.ACCOUNT_PAUSED.word;
 
 /** The fields beside the six facts that a mark reads: the approvals count, and the background work the server counts
  *  (read by sessionRowIcons). */
