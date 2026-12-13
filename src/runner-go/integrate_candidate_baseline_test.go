@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The baseline view of a failed LANDING_STEP_SHELL (docs/landing-agent-first-design.md §3.1), on a repository shaped
@@ -227,5 +228,65 @@ func TestLandingStepBaselineNotComparable(t *testing.T) {
 	// The step's cwd is the candidate's own directory, which the base does not have.
 	if b := job(r.originRev("refs/heads/main"), "newdir").Baseline; b == nil || !strings.Contains(b.Error, "base tree") || b.ExitCode != nil {
 		t.Fatalf("cwd missing on base: baseline = %+v, want an error and no run", b)
+	}
+}
+
+// A sandboxed step (tree "copy") is run again in the same view, built in the sandbox: the base's files staged in /work
+// under the seed commit, the candidate's own files gone and the files it deleted back.
+func TestLandingStepBaselineViewInASandbox(t *testing.T) {
+	r := newIntegrationRepo(t)
+	r.write("drift.txt", "BAD\n")
+	r.write("old.txt", "BAD\n")
+	r.commit("base: two files already fail the check")
+	r.push("main")
+	baseSha := r.originRev("refs/heads/main")
+	r.checkoutNew("orbit/task/sbx-red", "main")
+	r.write("drift.txt", "BAD\nedited by the candidate\n")
+	mustGit(t, r.work, "rm", "-q", "old.txt")
+	r.write("new.txt", "BAD\n")
+	sha := r.commit("candidate")
+	tree := strings.TrimSpace(mustGit(t, r.work, "rev-parse", sha+"^{tree}"))
+	ref := "refs/heads/orbit/candidate/cand-sbx-red"
+	mustGit(t, r.work, "push", "origin", sha+":"+ref)
+	r.checkout("main")
+
+	sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+	res := runIntegrationJob(IntegrationJobCommand{
+		JobID: "job-sbx-red", Kind: "LANDING_STEP_SHELL", WorkDir: r.work, RemoteName: "origin", RefAuthority: "REMOTE",
+		CandidateID: "cand-sbx-red", CandidateRef: ref, CandidateCommitSha: sha, CandidateTreeSha: tree,
+		BaselineSha: baseSha, PlanStepID: "step-sbx-red",
+		ShellStep: &IntegrationShellStepSpec{
+			Name:    "no BAD files",
+			Command: "grep -l BAD *.txt | sort; ! grep -q BAD *.txt",
+			Sandbox: &IntegrationShellStepSandbox{},
+		},
+		scratchRoot: t.TempDir(), stepSandbox: sb, sandboxPoll: time.Millisecond,
+	}, silent)
+	if res.State != "CHECK_FAILED" || len(res.Checks) != 1 || res.Checks[0].ExitCode == nil || *res.Checks[0].ExitCode != 1 {
+		t.Fatalf("result = %s %s %+v, want CHECK_FAILED with exit 1", res.State, res.ErrorCode, res.Checks)
+	}
+	if got := strings.Fields(res.Checks[0].OutputTail); strings.Join(got, ",") != "drift.txt,new.txt" {
+		t.Fatalf("candidate output = %q, want drift.txt and new.txt", got)
+	}
+	b := res.Checks[0].Baseline
+	if b == nil || b.Error != "" || b.ExitCode == nil || *b.ExitCode != 1 {
+		t.Fatalf("baseline = %+v, want a run that exited 1", b)
+	}
+	if got := strings.Fields(b.OutputTail); strings.Join(got, ",") != "drift.txt,old.txt" {
+		t.Fatalf("baseline output = %q, want the base's drift.txt and old.txt (new.txt gone, old.txt back)", got)
+	}
+
+	// A base the runner does not have is reported, not run.
+	res = runIntegrationJob(IntegrationJobCommand{
+		JobID: "job-sbx-red-2", Kind: "LANDING_STEP_SHELL", WorkDir: r.work, RemoteName: "origin", RefAuthority: "REMOTE",
+		CandidateID: "cand-sbx-red", CandidateRef: ref, CandidateCommitSha: sha, CandidateTreeSha: tree,
+		BaselineSha: strings.Repeat("cd", 20), PlanStepID: "step-sbx-red",
+		ShellStep: &IntegrationShellStepSpec{
+			Name: "no BAD files", Command: "! grep -q BAD *.txt", Sandbox: &IntegrationShellStepSandbox{},
+		},
+		scratchRoot: t.TempDir(), stepSandbox: &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}, sandboxPoll: time.Millisecond,
+	}, silent)
+	if b := res.Checks[0].Baseline; b == nil || b.Error == "" || b.ExitCode != nil {
+		t.Fatalf("unknown base: baseline = %+v, want an error and no run", b)
 	}
 }

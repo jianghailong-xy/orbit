@@ -601,11 +601,7 @@ func landingStepBaseline(stop context.Context, cmd IntegrationJobCommand, scratc
 		stop, execDir, cmd.ShellStep.Command, idleLimit, hardCeiling,
 		func(out *integrationOutput) {
 			if progress != nil {
-				// The baseline's output goes to the step's log under a heading of its own, after the candidate's.
-				heading := newIntegrationOutput()
-				progress.uploadOutput(heading, IntegrationJobOutputCheck{Name: wireCheckName, Index: 1})
-				_, _ = heading.Write([]byte("\n" + landingBaselineHeading + " " + shortSha(baseSha) + "\n"))
-				heading.closeSink()
+				uploadBaselineHeading(progress, baseSha)
 				progress.beginStep("CHECK", "", currentCheck, out)
 				progress.uploadOutput(out, IntegrationJobOutputCheck{Name: wireCheckName, Index: 1})
 			}
@@ -648,6 +644,17 @@ func landingStepBaseline(stop context.Context, cmd IntegrationJobCommand, scratc
 
 // landingBaselineHeading opens the baseline run's part of a step's log.
 const landingBaselineHeading = "Baseline view: the same command with the base tree's files under the candidate HEAD, base"
+
+// uploadBaselineHeading puts the heading in the step's log, so the baseline's output reads apart from the candidate's.
+func uploadBaselineHeading(progress *integrationProgress, baseSha string) {
+	if progress == nil {
+		return
+	}
+	heading := newIntegrationOutput()
+	progress.uploadOutput(heading, IntegrationJobOutputCheck{Name: "LANDING_CHECK", Index: 1})
+	_, _ = heading.Write([]byte("\n" + landingBaselineHeading + " " + shortSha(baseSha) + "\n"))
+	heading.closeSink()
+}
 
 // landingBaselineViewDrift is how the scratch worktree differs from the baseline view, or "" when it is the view:
 // HEAD the candidate commit, the index the base tree, and no tracked file changed against the index.
