@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -34,6 +35,7 @@ type fakeConfig struct {
 	NoAgent      bool    `json:"noAgent"`
 	RestoreFails bool    `json:"restoreFails"`
 	EvalDays     float64 `json:"evalDays"`
+	EvalFile     string  `json:"evalFile"` // when set, the days left are read from it at each check, so a test can change them
 	Breach       bool    `json:"breach"`
 	FreeBytes    uint64  `json:"freeBytes"`
 	SecureBootOK bool    `json:"secureBootOk"`
@@ -172,6 +174,11 @@ func fakeGuest(l net.Listener, cfg fakeConfig, silence <-chan os.Signal) {
 	}
 	a.Evaluation = func(context.Context) wire.Check {
 		days := cfg.EvalDays
+		if cfg.EvalFile != "" {
+			if b, err := os.ReadFile(cfg.EvalFile); err == nil {
+				days, _ = strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
+			}
+		}
 		return wire.Check{OK: true, DaysLeft: &days}
 	}
 	a.Network = func(_ context.Context, n wire.NetworkCheck) wire.Check {
