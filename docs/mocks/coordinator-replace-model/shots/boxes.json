@@ -1,0 +1,303 @@
+{
+  "1-today-retry-armed": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 742
+    },
+    "marks": {
+      "strip": null,
+      "picker": null,
+      "listbox": null,
+      "confirm": null
+    },
+    "strip": null,
+    "options": []
+  },
+  "2-today-confirm": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 742
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 494.8125,
+        "w": 769,
+        "h": 140.1875
+      },
+      "picker": null,
+      "listbox": null,
+      "confirm": {
+        "x": 32,
+        "y": 554.203125,
+        "w": 745,
+        "h": 69.796875
+      }
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?Complete and start newCancel",
+    "options": []
+  },
+  "3-after-retry-armed": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 742
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 536.609375,
+        "w": 769,
+        "h": 98.390625
+      },
+      "picker": null,
+      "listbox": null,
+      "confirm": null
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Resume coordinatorStart a new coordinator",
+    "options": []
+  },
+  "4-after-confirm": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 742
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 406.625,
+        "w": 769,
+        "h": 228.375
+      },
+      "picker": {
+        "x": 42,
+        "y": 508.8125,
+        "w": 725,
+        "h": 71.1875
+      },
+      "listbox": null,
+      "confirm": {
+        "x": 32,
+        "y": 466.015625,
+        "w": 745,
+        "h": 157.984375
+      }
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Same as this oneComplete and start newCancel",
+    "options": []
+  },
+  "5-after-picker-open": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 882
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 546.625,
+        "w": 769,
+        "h": 228.375
+      },
+      "picker": {
+        "x": 42,
+        "y": 648.8125,
+        "w": 725,
+        "h": 71.1875
+      },
+      "listbox": {
+        "x": 51,
+        "y": 414.5,
+        "w": 707,
+        "h": 268.28125
+      },
+      "confirm": {
+        "x": 32,
+        "y": 606.015625,
+        "w": 745,
+        "h": 157.984375
+      }
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Same as this oneComplete and start newCancel",
+    "options": [
+      "Same as this one",
+      "Claude Code",
+      "Codex",
+      "Kimi Code · Not signed in",
+      "OOpenCode · Not installed",
+      "DeepSeek Harness · Update runner",
+      "Grok Build"
+    ]
+  },
+  "6-after-picked": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 742
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 406.625,
+        "w": 769,
+        "h": 228.375
+      },
+      "picker": {
+        "x": 42,
+        "y": 508.8125,
+        "w": 725,
+        "h": 71.1875
+      },
+      "listbox": {
+        "x": -602,
+        "y": -9,
+        "w": 0,
+        "h": 0
+      },
+      "confirm": {
+        "x": 32,
+        "y": 466.015625,
+        "w": 745,
+        "h": 157.984375
+      }
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Claude CodeComplete and start newCancel",
+    "options": [
+      "Same as this one",
+      "Claude Code",
+      "Codex",
+      "Kimi Code · Not signed in",
+      "OOpenCode · Not installed",
+      "DeepSeek Harness · Update runner",
+      "Grok Build"
+    ]
+  },
+  "7-proposal-confirm": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 742
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 406.625,
+        "w": 769,
+        "h": 228.375
+      },
+      "picker": {
+        "x": 42,
+        "y": 508.8125,
+        "w": 725,
+        "h": 71.1875
+      },
+      "listbox": null,
+      "confirm": {
+        "x": 32,
+        "y": 466.015625,
+        "w": 745,
+        "h": 157.984375
+      }
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Pick a model…Complete and start newCancel",
+    "options": []
+  },
+  "8-proposal-picker-open": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 882
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 546.625,
+        "w": 769,
+        "h": 228.375
+      },
+      "picker": {
+        "x": 42,
+        "y": 648.8125,
+        "w": 725,
+        "h": 71.1875
+      },
+      "listbox": {
+        "x": 51,
+        "y": 414.5,
+        "w": 402,
+        "h": 268.28125
+      },
+      "confirm": {
+        "x": 32,
+        "y": 606.015625,
+        "w": 745,
+        "h": 157.984375
+      }
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Pick a model…Complete and start newCancel",
+    "options": [
+      "Antigravity CLI (this one) · Quota used up",
+      "Claude Code",
+      "Codex",
+      "Kimi Code · Not signed in",
+      "OOpenCode · Not installed",
+      "DeepSeek Harness · Update runner",
+      "Grok Build"
+    ]
+  },
+  "9-proposal-picked": {
+    "clip": {
+      "x": 602,
+      "y": 9,
+      "width": 809,
+      "height": 742
+    },
+    "marks": {
+      "strip": {
+        "x": 20,
+        "y": 406.625,
+        "w": 769,
+        "h": 228.375
+      },
+      "picker": {
+        "x": 42,
+        "y": 508.8125,
+        "w": 725,
+        "h": 71.1875
+      },
+      "listbox": {
+        "x": -602,
+        "y": -9,
+        "w": 0,
+        "h": 0
+      },
+      "confirm": {
+        "x": 32,
+        "y": 466.015625,
+        "w": 745,
+        "h": 157.984375
+      }
+    },
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Claude CodeComplete and start newCancel",
+    "options": [
+      "Same as this one",
+      "Claude Code",
+      "Codex",
+      "Kimi Code · Not signed in",
+      "OOpenCode · Not installed",
+      "DeepSeek Harness · Update runner",
+      "Grok Build"
+    ]
+  }
+}
