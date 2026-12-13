@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { toUuid, uuidToBase62 } from '@orbit/shared';
+import { MANAGED_RUNNER_SLEEP_CAPABILITY, toUuid, uuidToBase62 } from '@orbit/shared';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
@@ -42,8 +42,14 @@ const admin: UserRow = { id: randomUUID(), email: 'admin@example.test', role: 'A
 const member: UserRow = { id: randomUUID(), email: 'member@example.test', role: 'MEMBER' };
 const unmapped: UserRow = { id: randomUUID(), email: 'unmapped@example.test', role: 'MEMBER' };
 /** An account whose 8-core / 64 GiB runner's Pod no node has room for: STARTING, waiting for capacity. */
+const RESIZING_RUNNER = randomUUID();
 const queued: UserRow = { id: randomUUID(), email: 'queued@example.test', role: 'MEMBER' };
-const users = [admin, member, unmapped, queued];
+/** An account whose running runner was built at the profile's 2 cores / 4 GiB and is now sized 4 cores / 8 GiB, and
+ *  which reports no turn and two background jobs: its resize waits for them. */
+const resizing: UserRow = { id: randomUUID(), email: 'resizing@example.test', role: 'MEMBER' };
+const users = [admin, member, unmapped, queued, resizing];
+/** What its owner's status says, which the administrator's answer carries. */
+const RESIZE_NOTICE = 'Restarting at 4 cores / 8 GiB after 2 background jobs finish.';
 /** The notice its owner reads, which the administrator's answer carries. */
 const QUEUED_NOTICE = unschedulableMessage({ cpuMillis: 8000, memoryMiB: 65536 });
 
@@ -54,6 +60,7 @@ const kubernetesProfile = {
       init: { requests: { cpu: '100m', memory: '64Mi' }, limits: { cpu: '100m', memory: '64Mi' } },
     },
   },
+  lifecycle: { heartbeatFreshSeconds: 90 },
 } as unknown as AnyManagedRunnerProfile;
 
 interface MappingRow {
@@ -67,6 +74,12 @@ interface MappingRow {
   sizeSetAt: Date | null;
   managementState: string;
   lastError: unknown;
+  desiredState?: string;
+  imageRollTo?: string | null;
+  reservation?: unknown;
+  runnerId?: string;
+  generation?: number;
+  podUid?: string | null;
 }
 
 /** An in-memory managed_runner and activity, holding every write made to them. */
@@ -78,7 +91,24 @@ function store() {
       managementState: 'STARTING',
       lastError: { code: MANAGED_RUNNER_UNSCHEDULABLE, message: QUEUED_NOTICE, retryable: true, detail: '0/3 nodes are available: 3 Insufficient cpu.' },
     },
+    {
+      id: randomUUID(), ownerId: resizing.id, deletedAt: null, revision: 5, sizeCpuMillis: 4000, sizeMemoryMiB: 8192, sizeSetBy: admin.id, sizeSetAt: new Date(),
+      managementState: 'READY', lastError: null, desiredState: 'RUNNING', imageRollTo: null,
+      // Its compute held for the profile's size: a share from before sizes records none.
+      reservation: { version: 1, pool: 'p', storage: null, compute: { cpuMillis: 500, memoryBytes: 2 * 2 ** 30, ephemeralBytes: 0, pods: 1, attachments: 1, activeUsers: 1, reservedAt: new Date().toISOString(), generation: 1 } },
+      runnerId: RESIZING_RUNNER, generation: 1, podUid: 'pod-resizing',
+    },
   ];
+  /** The resizing runner's row: beating now, its fresh report no turn and two background jobs. */
+  const runner = () => ({
+    capabilities: [MANAGED_RUNNER_SLEEP_CAPABILITY],
+    lastHeartbeatAt: new Date(),
+    presence: null,
+    managedWorkload: {
+      activeTurns: 0, backgroundJobs: 2, operations: 0, unflushedEvents: 0, idleSeconds: 0,
+      generation: 1, podUid: 'pod-resizing', receivedAt: new Date().toISOString(), draining: false,
+    },
+  });
   const writes: Array<Record<string, unknown>> = [];
   const activities: Array<Record<string, unknown>> = [];
   const pick = (row: MappingRow, select: Record<string, boolean>) =>
@@ -101,6 +131,15 @@ function store() {
         return { count: 1 };
       },
     },
+    runner: {
+      findUnique: async ({ where }: { where: { id: string } }) => (where.id === RESIZING_RUNNER ? runner() : null),
+    },
+    // No session of its runner in the records: what holds it is its own report.
+    session: {
+      count: async () => 0,
+      findMany: async () => [],
+    },
+    $queryRaw: async () => [{}],
     activity: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         activities.push(data);
@@ -312,11 +351,17 @@ test('the answers Admin → Users reads: the default, set, changed, refused, cle
     noCloudRunner: await exchange('GET', unmapped),
     noCloudRunnerSet: await exchange('PUT', unmapped, { cpu: '4', memory: '8Gi' }),
     waitingForCapacity: await exchange('GET', queued),
+    resizing: await exchange('GET', resizing),
   };
   assert.deepEqual(
     Object.fromEntries(Object.entries(captured).map(([key, value]) => [key, value.status])),
-    { profileDefault: 200, set: 200, changed: 200, refused: 400, cleared: 200, noCloudRunner: 200, noCloudRunnerSet: 409, waitingForCapacity: 200 },
+    { profileDefault: 200, set: 200, changed: 200, refused: 400, cleared: 200, noCloudRunner: 200, noCloudRunnerSet: 409, waitingForCapacity: 200, resizing: 200 },
   );
+  // Waiting to be recreated at its new size: what holds the drain, in the owner's sentence; nothing otherwise.
+  assert.deepEqual(captured.resizing.body.resize, {
+    size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'waiting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 2, message: RESIZE_NOTICE,
+  });
+  for (const key of ['profileDefault', 'set', 'changed', 'cleared', 'noCloudRunner', 'waitingForCapacity'] as const) assert.equal(captured[key].body.resize, null, key);
   // Waiting for room: the owner's notice, never the scheduler's words; nothing while it is not waiting.
   assert.deepEqual(captured.waitingForCapacity.body.waitingForCapacity, { code: 'INSTANCE_UNSCHEDULABLE', message: QUEUED_NOTICE, retryable: true });
   assert.equal(

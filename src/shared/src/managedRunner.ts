@@ -252,6 +252,7 @@ export interface ManagedRunnerStatus {
 /**
  * A running Cloud Runner whose size was changed (an administrator set, changed or cleared it). It is never stopped
  * with a turn running: it keeps its old size until its work is done, then drains and comes back at the new one.
+ * The administrator's Cloud Runner size answer carries the same (`resize`).
  */
 export interface ManagedRunnerResize {
   /** The size it comes back at: CPU in millicores, memory in MiB. */
@@ -260,7 +261,14 @@ export interface ManagedRunnerResize {
   phase: 'waiting' | 'restarting';
   /** While `waiting`: the sessions with a turn running on it now. 0 otherwise. */
   runningSessions: number;
-  /** One English sentence for the owner: "Restarting at 4 cores / 8 GiB after 2 running sessions finish." */
+  /** While `waiting`: the sessions with a turn queued for it, which it takes before it drains. 0 otherwise. Absent
+   *  from an older server. */
+  queuedSessions?: number;
+  /** While `waiting`: the background jobs running on it, by its own report or the records, whichever is more. 0
+   *  otherwise. Absent from an older server. */
+  backgroundJobs?: number;
+  /** One English sentence for the owner and the administrator: "Restarting at 4 cores / 8 GiB after 2 background jobs
+   *  finish.", or "Restarting at 4 cores / 8 GiB now." once nothing holds it. */
   message: string;
 }
 
