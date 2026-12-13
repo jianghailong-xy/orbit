@@ -1554,11 +1554,16 @@ export function validateGateVerdictInput(raw: unknown): {
   };
 }
 
-/** Physics guard (§7.1): `GateVerdict = PASS` requires every step in the plan to be `PASSED` or `REUSED`. */
+/**
+ * Physics guard (§7.1): `GateVerdict = PASS` requires every current step to be `PASSED`, `REUSED` or
+ * `PREEXISTING` (failed the same way on main); `AMENDED` steps were replaced and are not counted
+ * (docs/landing-agent-first-design.md §10).
+ */
 export function assertStepsAllowPassVerdict(
   steps: ReadonlyArray<{ id: string; name: string; status: string }>,
 ): void {
-  const blocking = steps.filter((s) => s.status !== 'PASSED' && s.status !== 'REUSED');
+  const blocking = steps.filter((s) =>
+    s.status !== 'PASSED' && s.status !== 'REUSED' && s.status !== 'PREEXISTING' && s.status !== 'AMENDED');
   if (blocking.length > 0) {
     throw new ConflictException({
       code: 'GATE_VERDICT_PASS_REFUSED',

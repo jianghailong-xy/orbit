@@ -32,6 +32,7 @@ import {
   candidateStepSerialKey,
   deterministicLandingSessionId,
   isLandingJ1Conflict,
+  landTreePreconditionFailure,
   mayReachOwner,
 } from './landing-candidate';
 import { failAsVerificationIncompleteInTx, unfinishedStepNames } from './landing-owner-reach';
@@ -1475,6 +1476,45 @@ export class PolicyGateService {
       }
 
       if (!canAutoLand && !inheritedOwnerApproval) {
+        // R1 (docs/landing-agent-first-design.md §2.2): a PASS waits for the owner only when the owner
+        // could merge it. Every step passed (the guard above), so what is left is the policy (moved or
+        // unconfirmed) or the tree; that goes to agents through the landing-fix path, never the owner.
+        if (!mayReachOwner({ ...candidate, gateVerdict: 'PASS', needsOwnerReason: null }, policyRow, plan, steps)) {
+          const refusal = landTreePreconditionFailure({
+            candidate,
+            policy: policyRow,
+            plan,
+            steps,
+            mode: { kind: 'OWNER_APPROVE', candidateTreeSha: candidate.candidateTreeSha ?? '', policyRevision: candidate.policyRevision },
+            effectiveGateVerdict: 'PASS',
+          });
+          const opened = await failAsVerificationIncompleteInTx(tx, {
+            ownerId: candidate.ownerId,
+            projectId: candidate.projectId,
+            candidateId: candidate.id,
+            detail: `The Policy Gate signed PASS, but the owner could not merge this candidate as it stands `
+              + `(${refusal?.body.code ?? 'not landable'}: ${refusal?.body.message ?? 'unknown'}). `
+              + 'Orbit puts only a landing the owner can merge in front of them, so agents resubmit it.'
+              + `\nThe reviewer wrote: ${summary}`,
+            data: { gateVerdict: 'PASS', gateSummary: summary },
+            attributedTaskId,
+            now,
+          });
+          return {
+            candidateId: candidate.id,
+            landingId: candidate.landingId,
+            verdict,
+            summary,
+            candidateState: 'FAILED' as const,
+            openItemId: opened.itemId,
+            routedTo: opened.routedTo,
+            workSessionId: opened.workSessionId,
+            roundsExhausted: opened.roundsExhausted,
+            landJobId: null as string | null,
+            inheritedOwnerApproval: false,
+            wakeRunnerId: null as string | null,
+          };
+        }
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
           data: {

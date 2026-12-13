@@ -6,7 +6,9 @@
  *      (OWNER_JUDGMENT or none) becomes FAILED / VERIFICATION_INCOMPLETE with a landing-fix item and no
  *      owner card; PROMPT_INJECTION reaches the owner with Decline and, when incomplete, "let agents
  *      continue" and no Merge; a complete one is coordinator-first, and a missing reason reads as
- *      OWNER_JUDGMENT; a plan owner note still sends a complete one to the owner.
+ *      OWNER_JUDGMENT; a plan owner note still sends a complete one to the owner. A PASS under ASK_OWNER
+ *      reaches the owner only when landable: unfinished steps are refused, a moved or unconfirmed policy
+ *      goes to agents (R1).
  *   2. surfaceOwnerReviewsDue escalates only a landable candidate; one that is not goes to agents.
  *   3. landingApprovalBindingFor refuses a candidate that is not landable (LANDING_CANDIDATE_NOT_LANDABLE).
  *   4. The clear-injection door: owner only, exactly the clearInjection condition, AWAITING_OWNER -> FAILED.
@@ -518,6 +520,47 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
     const nir = await recordNeedsOwner(noteIncomplete, ni, 'OWNER_JUDGMENT');
     assert.equal(nir.candidateState, 'FAILED');
     await assertWentToAgents(noteIncomplete, ni.candidateId, ni.landingId);
+  });
+
+  await t.test('1d. a PASS under ASK_OWNER reaches the owner only when landable: unfinished steps are refused, a moved or unconfirmed policy goes to agents', async () => {
+    const recordPass = (p: Fixture, c: { candidateId: string; policySessionId: string }) => policyGate.recordVerdict({
+      ownerId, projectId: p.projectId, candidateId: c.candidateId, actingSessionId: c.policySessionId,
+      rawVerdict: { verdict: 'PASS', summary: 'Every check passed.' },
+    });
+    const PASSED: StepSeed[] = [{ name: 'go build', status: 'PASSED' }, { name: 'gofmt on changed lines', status: 'PREEXISTING' }];
+
+    // Landable: the owner's approval card, with Merge.
+    const ok = await makeProject('pass-landable');
+    const okc = await judgingCandidate(ok, PASSED);
+    const okr = await recordPass(ok, okc);
+    assert.equal(okr.candidateState, 'AWAITING_OWNER');
+    assert.equal((await dtoOf(ok.projectId, okc.candidateId)).ownerActions?.merge, true);
+    assert.equal((await ownerApprovalCards(ok.projectId, okc.candidateId)).length, 1);
+
+    // Unfinished steps: the PASS itself is refused, nothing is written, nothing reaches the owner.
+    const red = await makeProject('pass-incomplete');
+    const redc = await judgingCandidate(red, INCOMPLETE);
+    await rejectsWithCode(recordPass(red, redc), 'GATE_VERDICT_PASS_REFUSED');
+    assert.equal((await rowOf(redc.candidateId)).state, 'JUDGING');
+    assert.deepEqual(await ownerApprovalCards(red.projectId, redc.candidateId), []);
+
+    // The policy moved while the gate judged, or was never confirmed: FAILED / VERIFICATION_INCOMPLETE.
+    const moved = await makeProject('pass-policy-moved');
+    const movedc = await judgingCandidate(moved, PASSED);
+    await prisma.projectLandingPolicy.update({ where: { projectId: moved.projectId }, data: { policyRevision: 2 } });
+    const movedr = await recordPass(moved, movedc);
+    assert.equal(movedr.candidateState, 'FAILED');
+    assert.equal(movedr.routedTo, 'COORDINATOR');
+    const { item } = await assertWentToAgents(moved, movedc.candidateId, movedc.landingId);
+    assert.match((item.payload as { detail: string }).detail, /LANDING_POLICY_REVISION_MISMATCH/);
+    assert.equal((await rowOf(movedc.candidateId)).gateVerdict, 'PASS');
+
+    const unconfirmed = await makeProject('pass-policy-unconfirmed');
+    const uc = await judgingCandidate(unconfirmed, PASSED);
+    await prisma.projectLandingPolicy.update({ where: { projectId: unconfirmed.projectId }, data: { confirmedAt: null, confirmedByUserId: null } });
+    const ur = await recordPass(unconfirmed, uc);
+    assert.equal(ur.candidateState, 'FAILED');
+    await assertWentToAgents(unconfirmed, uc.candidateId, uc.landingId);
   });
 
   // ── 2. surfaceOwnerReviewsDue ──────────────────────────────────────────────────────────────────
