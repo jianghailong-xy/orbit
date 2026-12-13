@@ -411,20 +411,22 @@ Every owner frame follows the same rules:
 
 | Frame | When | Title | Buttons |
 |---|---|---|---|
-| **N1 Decision** (new; replaces "Review this landing yourself") | Owner-held and landable: PASS under ASK_OWNER or with an owner note, or a complete NEEDS_OWNER that the owner holds | "Ready to merge into main · 1 task", plus "What changes for you" | Decline… · Merge into main |
+| **N1 Decision** (new; replaces "Review this landing yourself") | Owner-held and landable: PASS under ASK_OWNER or with an owner note, or a complete NEEDS_OWNER that the owner holds | "Ready to merge into main · 11 tasks", plus "What changes for you" | Decline… · Merge into main |
 | **C Coordinator handling** (12-12) | Coordinator-held, now always complete | "Coordinator is sorting out one check" | "Decide myself ›" reveals Decline… · Merge, both of which work |
 | **D One question** (12-12) | Bound question, now only on landable candidates | "One question before landing into main" | The question's options, whose approve option works |
 | **E1 Untrusted, complete** | `PROMPT_INJECTION`, landable | "The diff tried to steer the reviewer." | Decline… · Merge into main |
-| **E2 Untrusted, incomplete** (new) | `PROMPT_INJECTION`, not landable | same, plus "3 checks didn't run" | Decline… · It's safe · let agents continue |
+| **E2 Untrusted, incomplete** (new) | `PROMPT_INJECTION`, not landable | same, plus "N checks didn't run" | Decline… · It's safe · let agents continue |
 | **G Declined** (12-12) | `DECLINED` | "You declined this landing" | none |
 
 Two cards are **not** owner cards and never enter Needs you:
 
-- **F Agents are fixing a check:** `FAILED` with `VERIFICATION_INCOMPLETE`. It shows who is fixing
-  it (the existing, unused `FIXING_IN_AUTHOR` copy, or "Coordinator is fixing a check") and has no
-  buttons.
-- **The running card's `PREEXISTING` row:** "Checking main…" while the baseline runs, then "Fails
-  the same way on main".
+- **F Agents are fixing a check before this can land:** `FAILED` with `VERIFICATION_INCOMPLETE`. It
+  shows who is fixing it (the coordinator, or the author's session with the existing, unused
+  `FIXING_IN_AUTHOR` copy) and has no buttons. The checks that never ran read "Didn't run yet · runs
+  on the fixed landing", not "Waits for the check above".
+- **The running card's `PREEXISTING` row:** "Exit 1 on this tree · checking whether main fails the
+  same way…" while the baseline runs, then "Fails the same way on main (30a0a6c): <file> · not
+  caused by this change" with an "On main" badge (board frame V).
 
 **"It's safe · let agents continue"** is a new owner-only door,
 `POST /projects/:id/landings/:candidateId/clear-injection`. It records `injection_cleared_at/by`,
@@ -796,7 +798,7 @@ Line numbers are at `30a0a6c458`.
   - The foot at 1189-1199 uses the same seal rule and `ownerActions`.
 - **`stepRow` (654-717):**
   - a `PREEXISTING` glyph, an "On main" badge and the sub-line;
-  - "Checking main…" while `baseline.outcome === 'RUNNING'`.
+  - "…checking whether main fails the same way…" while `baseline.outcome === 'RUNNING'`.
 - **The fold (720-722):** `PREEXISTING` rows stay visible next to the folded passed rows. `AMENDED`
   rows appear only in the reviewer fold, as "Replaced by the reviewer".
 - **`errorAlert` (879):** `CANDIDATE_NOT_AWAITING_OWNER` refetches and shows "This landing moved
