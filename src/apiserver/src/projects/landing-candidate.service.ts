@@ -39,6 +39,7 @@ import {
   isLandingJ1Conflict,
   isTerminalCandidateState,
   refuseLandingCandidateActingSession,
+  shellStepResultSummary,
   type CandidateFailureCode,
 } from './landing-candidate';
 import {
@@ -2365,9 +2366,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       const checks = Array.isArray(event.checks) ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown }>) : [];
       const firstCheck = checks[0];
       const exitCode = typeof firstCheck?.exitCode === 'number' ? firstCheck.exitCode : null;
-      const summary = typeof firstCheck?.outputTail === 'string' && firstCheck.outputTail.trim()
-        ? firstCheck.outputTail.trim().slice(-500)
-        : null;
+      const summary = shellStepResultSummary(firstCheck?.outputTail, event.errorDetail);
       await this.onShellStepCompleted({
         ownerId: event.ownerId,
         integrationJobId: event.jobId,

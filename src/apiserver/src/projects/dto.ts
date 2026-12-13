@@ -29,6 +29,7 @@ import {
   PROJECT_RULING_LIMITS,
   ProjectStatus,
   type AcceptedGap,
+  type CoordinatorHandoffSuccessor,
   type DeliveryMode,
   type DoneRequestGap,
   type HardGuardrailSpec,
@@ -450,6 +451,10 @@ export class ReplaceProjectCoordinatorDto {
   /** Where the replacement opens. Optional: without it, where the last coordinator ran. Naming
    *  another workspace moves the project's coordination there with the new conversation. */
   @IsOptional() @IsPublicId() workspaceId?: string;
+  /** What the replacement runs on: engine, provider and model, as a handoff's successor is named.
+   *  Left out (or null), it starts on what the last coordinator ran on. Checked before the outgoing
+   *  conversation is completed, so a pick that cannot start refuses without ending anything. */
+  @IsOptional() @IsObject() successor?: CoordinatorHandoffSuccessor | null;
 }
 
 export class RebindProjectCoordinatorDto {

@@ -780,7 +780,7 @@ from their own terminal (S17) runs for no session.
   - a `git bundle` of the worktree's `HEAD`, cloned there, because a worktree's `.git` is a pointer file that would
     dangle;
   - then a tar of tracked changes and untracked files that are not ignored, and the deletions;
-  - at most 2 GiB.
+  - at most 4 GiB.
 
   The tool's description warns that whatever the checkout holds (a `.env` included) goes into the sandbox and stays
   there up to 30 days after it stops. It also warns that a wake does not reseed: `/work` is as the sandbox left it, so
@@ -791,7 +791,7 @@ from their own terminal (S17) runs for no session.
   job service, over its socket, to seed. The service watches the sandbox (every 5 s, for at most 2 h) and seeds
   once it reads `SEEDING`. Without a session there is no checkout, so the create is refused and says to use `cp`.
 - **The bundle is one commit.** The bundle holds `HEAD`'s tree as a single commit on the checkout's branch, not its
-  history. This repository's full history is a 2.44 GB bundle, over the 2 GiB cap on its own. The commit's message
+  history. This repository's full history is a 2.44 GB bundle, over the copy cap of the time (2 GiB) on its own. The commit's message
   names the branch and `HEAD`'s sha. Paths a sparse checkout leaves out are left out of it too.
 - **The copy.** The bundle and the list of deletions go to `/var/tmp/orbit-seed` by `tar-in`, a script clones
   them into `/work` (it refuses a `/work` that is not empty and an image with no `git`), and then a second `tar-in`
@@ -808,7 +808,7 @@ from their own terminal (S17) runs for no session.
 | --- | --- |
 | `orbit sandbox exec <id>` | An interactive shell (a pty) in the sandbox, in `/work` when it exists. |
 | `orbit sandbox exec <id> -- <cmd…>` | One command, no pty unless `-t`. stdin is forwarded; the exit code is the command's (§8 for a lost connection). `-w <dir>` sets the directory. |
-| `orbit sandbox cp <path> <id>:<path>` / `orbit sandbox cp <id>:<path> <path>` | Copy files or a directory in or out (a tar), at most 2 GiB. |
+| `orbit sandbox cp <path> <id>:<path>` / `orbit sandbox cp <id>:<path> <path>` | Copy files or a directory in or out (a tar), at most 4 GiB. |
 | `orbit sandbox create` / `wake` / `list` / `extend` / `stop` / `delete` | As the tools in §7.1, with the same inputs as flags. |
 
 - **Credential:** the CLI calls with its runner's credential and names its session when it runs in one (S9:
@@ -842,7 +842,7 @@ from their own terminal (S17) runs for no session.
     `tar -C dir -x` would.
   - A copy out is extracted into a staging directory inside the destination. Nothing moves into place until the
     whole stream, the sandbox's exit included, has passed. A copy out never replaces what is already there.
-  - Its caps are 2 GiB and 1,000,000 entries.
+  - Its caps are 4 GiB and 1,000,000 entries.
   - It refuses a hard link unless it points at a file the same copy made, and any entry whose path goes through a
     link. Once every entry is in, each link is followed through the others to check that none leads out.
 
@@ -932,7 +932,8 @@ use sandboxes."
   heartbeat, so every apiserver sees the same counts. At most 8 execs are attached per sandbox.
 
 **Copies** use the same WebSocket: `orbit sandbox cp` and the seed run `/.orbit/init ctl tar-in <path>` or `tar-out
-<path>` and stream the tar as stdin or stdout, at most 2 GiB. There is no archive route. A request body would meet
+<path>` and stream the tar as stdin or stdout, at most 4 GiB (2 GiB until the owner raised it on 2026-12-13, when a landing step's
+seed of this repository's 2.7 GiB tree met it). There is no archive route. A request body would meet
 every proxy's body limit between a registered machine and Orbit (Q5); a WebSocket stream does not. A copy cannot
 reattach as a command can — its tar would start over — so a stopping apiserver lets one in flight finish, up to 15
 seconds, and only then closes its socket 1012 with "retry the copy". The seed's copies (the checkout's bundle, then

@@ -25,7 +25,7 @@ import (
 // (apiserver managed-runners/sandbox-lifecycle.ts): SEEDING fails after 120 s with no byte of the seed, and never
 // runs past 3600 s; either way the sandbox goes on RUNNING with `seedFailure` recorded, and the session is told.
 //
-// What goes in, at most 2 GiB in all:
+// What goes in, at most 4 GiB in all:
 //   - a git bundle of one commit holding HEAD's tree as this checkout holds it (paths a sparse checkout leaves out
 //     are not in it), on HEAD's branch, cloned into /work. Not HEAD's history: a full-history bundle of this
 //     repository's HEAD was 2.44 GB on 2026-12-02, over the cap by itself, and the seed moves under 1 MB/s through
@@ -201,7 +201,7 @@ func (sd *sandboxSeeder) seed(ctx context.Context) string {
 		return err.Error()
 	}
 	if material.bytes > sandboxtar.MaxBytes {
-		return fmt.Sprintf("the checkout is %s as a seed (its HEAD as one commit, %s, and %d changed or untracked files), over the 2 GiB a seed copies; copy what you need with orbit sandbox cp",
+		return fmt.Sprintf("the checkout is %s as a seed (its HEAD as one commit, %s, and %d changed or untracked files), over the 4 GiB a seed copies; copy what you need with orbit sandbox cp",
 			humanBytes(material.bytes), humanBytes(material.bundleBytes), len(material.files))
 	}
 	sd.progress()
