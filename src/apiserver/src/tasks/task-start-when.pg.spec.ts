@@ -25,6 +25,7 @@
  *
  * Not destructive: every row belongs to a user this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
@@ -114,6 +115,7 @@ async function world(label: string): Promise<World> {
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-ws`, workDir: `/srv/${label}`, enabled: true },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { ownerId, runnerId, workspaceId };
 }
 

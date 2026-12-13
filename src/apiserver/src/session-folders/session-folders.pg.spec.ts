@@ -23,6 +23,7 @@
  *
  * Not destructive: every row belongs to an owner this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
@@ -147,13 +148,17 @@ test('session folders: owned, unique per workspace, deleted without deleting a s
   const gone = randomUUID();
   const theirs = randomUUID();
   await db.workspace.create({ data: { id: alpha, ownerId, runnerId, name: `alpha ${RUN}`, enabled: true } });
+  await reconcileMachineFromWorkspace(db, alpha);
   await db.workspace.create({ data: { id: beta, ownerId, runnerId, name: `beta ${RUN}`, enabled: true } });
+  await reconcileMachineFromWorkspace(db, beta);
   await db.workspace.create({
     data: { id: gone, ownerId, runnerId, name: `gone ${RUN}`, enabled: true, deletedAt: new Date() },
   });
+  await reconcileMachineFromWorkspace(db, gone);
   await db.workspace.create({
     data: { id: theirs, ownerId: otherId, runnerId: otherRunnerId, name: `theirs ${RUN}`, enabled: true },
   });
+  await reconcileMachineFromWorkspace(db, theirs);
 
   /** A session written straight into the table, in whatever state the case needs. */
   async function conversation(
@@ -531,23 +536,34 @@ test('session folders: owned, unique per workspace, deleted without deleting a s
     // The folder is deleted between the check and the INSERT: its foreign key refuses the row, and
     // that is answered as the 400 a folder that was never there gets — not as a 500.
     const doomed = await folder(alpha, 'Gone mid-create');
-    const racing = new Proxy(server, {
+    // The INSERT is made on the service's client or, since a session is bound to its workspace's machine in the
+    // same statement (3af36fc24d), on the transaction client that locks that machine: both are raced.
+    const racingClient = <C extends object>(client: C): C => new Proxy(client, {
       get(target, prop) {
         if (prop === 'session') {
-          return new Proxy(target.session, {
-            get(delegate, method) {
-              if (method !== 'create') return Reflect.get(delegate, method);
+          const delegate = Reflect.get(target, prop) as object;
+          return new Proxy(delegate, {
+            get(inner, method) {
+              const value = Reflect.get(inner, method);
+              if (method !== 'create') return typeof value === 'function' ? value.bind(inner) : value;
               return async (args: unknown) => {
                 await sql.query('DELETE FROM session_folder WHERE id = $1::uuid', [doomed]);
-                return (delegate.create as (a: unknown) => unknown)(args);
+                return (value as (a: unknown) => unknown).call(inner, args);
               };
             },
           });
+        }
+        if (prop === '$transaction') {
+          const begin = Reflect.get(target, prop) as (...a: unknown[]) => unknown;
+          return (first: unknown, ...rest: unknown[]) => begin.call(target,
+            typeof first === 'function' ? (tx: object) => (first as (t: object) => unknown)(racingClient(tx)) : first,
+            ...rest);
         }
         const value = Reflect.get(target, prop);
         return typeof value === 'function' ? value.bind(target) : value;
       },
     });
+    const racing = racingClient(server);
     const racer = new SessionsService(racing as unknown as PrismaService, queue as never, realtime);
     const title = `Raced ${RUN}`;
     await assert.rejects(

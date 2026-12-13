@@ -95,7 +95,7 @@ func orbitCLIInstructionExecutable(exe string) string {
 const orbitCLIUseInstructions = "The Orbit CLI is for pipes, scripts, bulk input from a file or stdin, the few operations " +
 	"with no MCP tool and commands that outlive this turn; otherwise prefer {{orbit_tools}}. Run it as `{{cli}}`: it " +
 	"reaches the same server under the same approvals and attributes work to you, so a refusal, a declined card or a " +
-	"missing switch there is the same answer. `{{cli}} guide [topic] --json` gives a recipe's argv; `--receipt` prints " +
+	"missing switch there is the same answer.{{cli_sandbox_note}} `{{cli}} guide [topic] --json` gives a recipe's argv; `--receipt` prints " +
 	"a write's receipt. Never run `{{cli}} mcp`."
 
 // orbitReplyFileInstructions says which files a reply can really hand over. The runner uploads a linked

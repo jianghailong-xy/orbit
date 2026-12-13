@@ -46,9 +46,11 @@ type natsStandIn struct {
 }
 
 type natsClient struct {
-	conn net.Conn
-	wmu  sync.Mutex
-	subs map[string]string // sid → subject
+	conn         net.Conn
+	wmu          sync.Mutex
+	subs         map[string]string // sid → subject
+	noEcho       bool
+	noResponders bool
 }
 
 // listenNATS serves on addr; "127.0.0.1:0" picks a port.
@@ -104,6 +106,20 @@ func (s *natsStandIn) serve(c *natsClient) {
 			continue
 		}
 		switch strings.ToUpper(f[0]) {
+		case "CONNECT":
+			raw := strings.TrimSpace(strings.TrimPrefix(strings.TrimRight(line, "\r\n"), f[0]))
+			var opts struct {
+				Echo         *bool `json:"echo"`
+				NoResponders bool  `json:"no_responders"`
+			}
+			if json.Unmarshal([]byte(raw), &opts) == nil {
+				s.mu.Lock()
+				if opts.Echo != nil && !*opts.Echo {
+					c.noEcho = true
+				}
+				c.noResponders = opts.NoResponders
+				s.mu.Unlock()
+			}
 		case "PING":
 			c.write("PONG\r\n")
 		case "SUB": // SUB <subject> [queue] <sid>
@@ -127,7 +143,7 @@ func (s *natsStandIn) serve(c *natsClient) {
 			if len(f) == 4 {
 				reply = f[2]
 			}
-			s.deliverMsg(f[1], reply, nil, payload[:size])
+			s.deliverMsgFrom(c, f[1], reply, nil, payload[:size])
 		case "HPUB": // HPUB <subject> [reply] <header size> <total size>
 			hdr, _ := strconv.Atoi(f[len(f)-2])
 			total, _ := strconv.Atoi(f[len(f)-1])
@@ -220,6 +236,10 @@ func (s *natsStandIn) publishedUnder(prefix string) []string {
 // deliverMsg delivers payload on subject as the apiserver publishes it with headers and a reply subject: an HMSG when
 // there are headers, a MSG with a reply subject otherwise.
 func (s *natsStandIn) deliverMsg(subject, reply string, header map[string]string, payload []byte) int {
+	return s.deliverMsgFrom(nil, subject, reply, header, payload)
+}
+
+func (s *natsStandIn) deliverMsgFrom(sender *natsClient, subject, reply string, header map[string]string, payload []byte) int {
 	s.mu.Lock()
 	type target struct {
 		c   *natsClient
@@ -227,13 +247,30 @@ func (s *natsStandIn) deliverMsg(subject, reply string, header map[string]string
 	}
 	var targets []target
 	for c := range s.clients {
+		if c == sender && c.noEcho {
+			continue
+		}
 		for sid, subj := range c.subs {
 			if subjectMatches(subj, subject) {
 				targets = append(targets, target{c, sid})
 			}
 		}
 	}
+	var noRespSid string
+	if len(targets) == 0 && reply != "" && sender != nil && sender.noResponders {
+		for sid, subj := range sender.subs {
+			if subjectMatches(subj, reply) {
+				noRespSid = sid
+				break
+			}
+		}
+	}
 	s.mu.Unlock()
+	if noRespSid != "" {
+		hdr := "NATS/1.0 503\r\n\r\n"
+		sender.write(fmt.Sprintf("HMSG %s %s %d %d\r\n%s\r\n", reply, noRespSid, len(hdr), len(hdr), hdr))
+		return 0
+	}
 	replyField := ""
 	if reply != "" {
 		replyField = " " + reply

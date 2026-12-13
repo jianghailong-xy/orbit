@@ -839,7 +839,61 @@ func invalidArgumentsReceipt(op *operation, args map[string]interface{}, violati
 	if _, topLevel := accepts[""]; topLevel && op.MCP != nil {
 		r.Error.Accepts = declaredFieldNames(op.MCP.InputSchema)
 	}
+	if note := collapsedObjectArrayNote(op, args); note != "" {
+		r.Notes = append(r.Notes, note)
+	}
 	return r
+}
+
+// collapsedObjectArrayNote detects when an array whose schema expects objects arrived holding only
+// scalars (for example tasks: [-1] after a tool-call transport drops a large nested array). Naming
+// that shape directly lets the caller switch to stdin/file transport instead of retrying the same
+// inline call in a loop.
+func collapsedObjectArrayNote(op *operation, args map[string]interface{}) string {
+	if op == nil || op.MCP == nil || op.MCP.InputSchema == nil || len(args) == 0 {
+		return ""
+	}
+	props, _ := op.MCP.InputSchema["properties"].(map[string]interface{})
+	if len(props) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(props))
+	for k := range props {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, field := range keys {
+		prop, _ := props[field].(map[string]interface{})
+		if prop == nil || !contains(schemaTypes(prop["type"]), "array") {
+			continue
+		}
+		itemSchema, _ := prop["items"].(map[string]interface{})
+		if itemSchema == nil || !contains(schemaTypes(itemSchema["type"]), "object") {
+			continue
+		}
+		items, ok := args[field].([]interface{})
+		if !ok || len(items) == 0 {
+			continue
+		}
+		allScalars := true
+		for _, item := range items {
+			switch item.(type) {
+			case map[string]interface{}, []interface{}, []string:
+				allScalars = false
+			}
+			if !allScalars {
+				break
+			}
+		}
+		if !allScalars {
+			continue
+		}
+		if op.Tool == "task_create_batch" && field == "tasks" {
+			return `The "tasks" array arrived containing only scalar values instead of task objects, which means the tool-call transport dropped the payload before it reached Orbit; re-sending the same inline call will fail the same way. Write the JSON array to a file and pipe it to ` + "`orbit task create-batch --tasks-file -`" + ` instead.`
+		}
+		return `The "` + field + `" array arrived containing only scalar values instead of objects, which means the tool-call transport likely dropped the payload before it reached Orbit; re-sending the same large inline call will likely fail the same way.`
+	}
+	return ""
 }
 
 // splitProseAndJSON separates a tool's text into the JSON document it carries and the prose around it:

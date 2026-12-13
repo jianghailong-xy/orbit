@@ -957,6 +957,14 @@ public enum ScheduleDisplay {
         return value.asString ?? ""
     }
 
+    /// A new prompt or intent as its change line says it: one line of at most 120 characters; Open shows the whole text.
+    static func promptChangeText(_ text: String) -> String {
+        let flat = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard flat.count > 120 else { return flat }
+        // `flat` starts with no space, so trimming both ends only drops the cut's trailing space.
+        return String(flat.prefix(119)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
     static func ruleChangeText(before: ScheduleRule?, after: ScheduleRule) -> (field: String?, text: String) {
         if let before, let bt = before.time, let at = after.time {
             let sameShape: Bool
@@ -1011,7 +1019,9 @@ public enum ScheduleDisplay {
         }
         let label = C.History.fields[key] ?? key
         let a = fieldValueText(key, after[key], names: names)
-        if key == "prompt" || key == "intent" { return (label, fill(C.History.changeText, ["field": label, "after": a])) }
+        if key == "prompt" || key == "intent" {
+            return (label, fill(C.History.changeText, ["field": label, "after": promptChangeText(a)]))
+        }
         if key == "title" {
             return (label, fill(C.History.changeText,
                                 ["field": label, "after": "\(fieldValueText(key, before[key], names: names)) → \(a)"]))

@@ -90,6 +90,26 @@ private struct ScheduleClockHands: Shape {
     }
 }
 
+#if os(macOS)
+/// A door of Scheduled's right column as the web draws it: a small button (`.orbit-button-small`, 24 tall, corners 6,
+/// 14 type), brand-filled when it is the primary one, else white with the border and the text in the first colour.
+struct ScheduleSmallDoor: View {
+    let title: String
+    var prominent = false
+
+    var body: some View {
+        Text(title).font(.system(size: 14)).lineLimit(1)
+            .frame(maxWidth: .infinity).frame(height: 24)
+            .foregroundStyle(prominent ? Color.white : OrbitTokens.Palette.text1)
+            .background(prominent ? OrbitTokens.Palette.brand : OrbitTokens.Palette.bgBase,
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(prominent ? Color.clear : OrbitTokens.Palette.border))
+            .contentShape(Rectangle())
+    }
+}
+#endif
+
 extension Color {
     /// The detail panel's ground and its blocks': the grouped greys on a phone, the window's and a control's on a Mac.
     static var schedulePanelFill: Color {
@@ -725,6 +745,60 @@ private extension View {
 
 // MARK: - The detail panel (board 01 ③, 02 ③)
 
+/// The detail panel's type and spacing: on the Mac the web inspector's (`.sched-inspector`, `.sched-block`,
+/// `.sched-section` in Scheduled.css: 22 around, a 19 title, 13.5 blocks of 11 by 13 with corners 10, 12 labels), on a
+/// phone the grouped look it had.
+private enum DetailLook {
+    #if os(macOS)
+    static let title = Font.system(size: 19, weight: .bold)
+    static let titleGap: CGFloat = 2
+    static let meta = Font.system(size: 12.5)
+    static let quiet = OrbitTokens.Palette.text3
+    static let label = Font.system(size: 12)
+    static let big = Font.system(size: 18, weight: .bold)
+    static let body = Font.system(size: 13.5)
+    static let figureWeight = Font.Weight.semibold
+    static let gap: CGFloat = 12
+    static let doorGap: CGFloat = 8
+    static let padding: CGFloat = 22
+    /// Clear: the panel under it is already the white one, and a fill would paint over its hairline edge.
+    static let ground = Color.clear
+    static let lastLine = OrbitTokens.Palette.text1
+    static let lastLineFont = Font.system(size: 13.5)
+    static let blockPadding = CGSize(width: 13, height: 11)
+    static let blockFill = OrbitTokens.Palette.bgBase
+    static let blockEdge = OrbitTokens.Palette.borderSubtle
+    static let blockRadius: CGFloat = 10
+    static let section = Font.system(size: 12, weight: .semibold)
+    static let sectionGap: CGFloat = 4
+    static let sectionInset: CGFloat = 0
+    static let sectionTop: CGFloat = 4
+    #else
+    static let title = Font.title2.weight(.bold)
+    static let titleGap: CGFloat = 4
+    static let meta = Font.orbitLabel
+    static let quiet = Color.secondary
+    static let label = Font.orbitLabel
+    static let big = Font.title2.weight(.bold)
+    static let body = Font.orbitSubtext
+    static let figureWeight = Font.Weight.regular
+    static let gap: CGFloat = 14
+    static let doorGap: CGFloat = 10
+    static let padding: CGFloat = 16
+    static let ground = Color.schedulePanelFill
+    static let lastLine = Color.secondary
+    static let lastLineFont = Font.orbitLabel
+    static let blockPadding = CGSize(width: 14, height: 14)
+    static let blockFill = Color.scheduleCardFill
+    static let blockEdge = Color.scheduleCardEdge
+    static let blockRadius: CGFloat = 12
+    static let section = Font.orbitLabel
+    static let sectionGap: CGFloat = 6
+    static let sectionInset: CGFloat = 4
+    static let sectionTop: CGFloat = 0
+    #endif
+}
+
 /// A schedule's detail, from the bottom: what it does and was asked, notes for the next run, this month's use and
 /// the history, with Run now, Pause and Change… (a conversation, not a form). Delete is behind ⋯ and asks first.
 struct ScheduleDetailPanel: View {
@@ -845,8 +919,8 @@ extension ScheduleDetailPanel {
             lastLine = [SC.Inspector.last, at, what].joined(separator: SC.separator)
         }
         return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: DetailLook.gap) {
+                VStack(alignment: .leading, spacing: DetailLook.titleGap) {
                     #if os(macOS)
                     if scheduled.renamingID.map(PublicID.storageKey) == PublicID.storageKey(s.id) {
                         ScheduleTitleField(
@@ -859,18 +933,18 @@ extension ScheduleDetailPanel {
                                 }
                             })
                     } else {
-                        Text(s.title).font(.title2.weight(.bold))
+                        Text(s.title).font(DetailLook.title)
                             .onTapGesture { scheduled.renamingID = s.id }
                             .help(SC.Actions.rename)
                     }
                     #else
-                    Text(s.title).font(.title2.weight(.bold))
+                    Text(s.title).font(DetailLook.title)
                     #endif
                     HStack(spacing: 4) {
                         if ScheduleDisplay.ruleRepeats(s.rule) { Text("↻") }
                         Text(meta)
                     }
-                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .font(DetailLook.meta).foregroundStyle(DetailLook.quiet)
                 }
                 if let end = ScheduleDisplay.endText(s, now: now, timezone: zone) {
                     block {
@@ -892,15 +966,15 @@ extension ScheduleDetailPanel {
                 } else {
                     block {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(SC.Inspector.nextRun).font(.orbitLabel).foregroundStyle(.secondary)
-                            Text(next).font(.title2.weight(.bold))
+                            Text(SC.Inspector.nextRun).font(DetailLook.label).foregroundStyle(DetailLook.quiet)
+                            Text(next).font(DetailLook.big)
                             if let lastLine {
                                 lastRunLine(lastLine, lastRun, scheduled, s)
                             }
                         }
                     }
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: DetailLook.doorGap) {
                     doorButton(SC.Actions.runNow, prominent: true) { await scheduled.runNow(s.id) }
                     if s.state == "PAUSED" || s.state == "HELD" {
                         doorButton(SC.Actions.resume) { await scheduled.resume(s.id) }
@@ -930,13 +1004,14 @@ extension ScheduleDetailPanel {
                             }
                         }
                     } label: { isOpen in
+                        // `.sched-more`: a small button 34 wide.
                         Image(systemName: "ellipsis")
-                            .font(.orbitGlyph)
+                            .font(.system(size: 13))
                             .foregroundStyle(OrbitTokens.Palette.text1)
-                            .padding(.horizontal, 10).padding(.vertical, 9)
-                            .background(isOpen ? OrbitTokens.Palette.fillMuted : Color.scheduleCardFill,
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.scheduleCardEdge))
+                            .frame(width: 34, height: 24)
+                            .background(isOpen ? OrbitTokens.Palette.fillMuted : OrbitTokens.Palette.bgBase,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
                     }
                     .fixedSize()
                     .accessibilityLabel("More")
@@ -947,16 +1022,16 @@ extension ScheduleDetailPanel {
                     Text(error).font(.orbitLabel).foregroundStyle(.red)
                 }
                 section(SC.Inspector.whatWasAsked) {
-                    Text(s.intent).font(.orbitSubtext)
+                    Text(s.intent).font(DetailLook.body)
                 }
                 if let note = s.note, !note.isEmpty {
                     section(SC.Inspector.notesForNextRun) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(note).font(.orbitSubtext)
+                            Text(note).font(DetailLook.body)
                             if let lastRun, let at = ScheduleDisplay.parse(lastRun.plannedAt) {
                                 Text(ScheduleDisplay.fill(SC.Inspector.leftByRunOf,
                                                           ["date": ScheduleDisplay.dateText(at, timezone: zone)]))
-                                .font(.orbitLabel).foregroundStyle(.secondary)
+                                .font(DetailLook.label).foregroundStyle(DetailLook.quiet)
                             }
                         }
                     }
@@ -964,40 +1039,50 @@ extension ScheduleDetailPanel {
                 section(SC.Inspector.thisMonth) {
                     VStack(alignment: .leading, spacing: 4) {
                         if let usage = detail?.usage {
-                            Text(ScheduleDisplay.usageText(runs: usage.runs, minutes: usage.minutes)).font(.orbitSubtext)
+                            Text(ScheduleDisplay.usageText(runs: usage.runs, minutes: usage.minutes)).font(DetailLook.body)
+                                .fontWeight(DetailLook.figureWeight)
                         }
                         Text(ScheduleDisplay.allowedText(runsPerWeek: s.envelope.runsPerWeek))
-                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .font(DetailLook.label).foregroundStyle(DetailLook.quiet)
                     }
                 }
                 historySection(scheduled, s, detail, condition: condition, now: now, zone: zone)
             }
-            .padding(16)
+            .padding(DetailLook.padding)
         }
         .task(id: conditionID) { if let conditionID { await scheduled.loadCondition(conditionID) } }
-        .background(Color.schedulePanelFill)
+        .background(DetailLook.ground)
         .accessibilityIdentifier("schedule-detail-panel")
     }
 
     /// "Last · Today 06:00 · …": on the Mac, Open run › shows that run's session in the column (schedule-run-session ⑤).
     private func lastRunLine(_ line: String, _ lastRun: ScheduleRunView?, _ scheduled: ScheduledModel,
                              _ s: ScheduleView) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(line).foregroundStyle(.secondary)
-            #if os(macOS)
-            if let lastRun, lastRun.sessionId != nil {
-                Button(SC.Inspector.openRun) {
+        #if os(macOS)
+        // One run of text, as the web's: Open run › follows the line's last word and wraps with it, a link this
+        // view handles itself.
+        var text = AttributedString(line)
+        text.foregroundColor = DetailLook.lastLine
+        if let lastRun, lastRun.sessionId != nil {
+            var link = AttributedString(" " + SC.Inspector.openRun)
+            link.foregroundColor = OrbitTokens.Palette.brand
+            link.link = URL(string: "orbit-schedule-open-run:")
+            text += link
+        }
+        return Text(text)
+            .font(DetailLook.lastLineFont)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.openURL, OpenURLAction { _ in
+                if let lastRun {
                     scheduled.inspectedID = s.id
                     scheduled.inspectedRunID = lastRun.id
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .fixedSize()
-                .accessibilityIdentifier("schedule-detail-open-run")
-            }
-            #endif
-        }
-        .font(.orbitLabel)
+                return .handled
+            })
+            .accessibilityIdentifier("schedule-detail-open-run")
+        #else
+        return Text(line).foregroundStyle(DetailLook.lastLine).font(DetailLook.lastLineFont)
+        #endif
     }
 
     private func doorButton(_ title: String, prominent: Bool = false, _ action: @escaping () async -> Void) -> some View {
@@ -1008,12 +1093,16 @@ extension ScheduleDetailPanel {
                 busy = false
             }
         } label: {
+            #if os(macOS)
+            ScheduleSmallDoor(title: title, prominent: prominent)
+            #else
             Text(title).font(.orbitControl.weight(.medium)).frame(maxWidth: .infinity).padding(.vertical, 9)
                 .foregroundStyle(prominent ? Color.white : Color.accentColor)
                 .background(prominent ? Color.accentColor : Color.scheduleCardFill,
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(prominent ? Color.clear : Color.scheduleCardEdge))
+            #endif
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("schedule-door-\(title)")
@@ -1022,16 +1111,19 @@ extension ScheduleDetailPanel {
     private func block<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color.scheduleCardFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.scheduleCardEdge))
+            .padding(.vertical, DetailLook.blockPadding.height).padding(.horizontal, DetailLook.blockPadding.width)
+            .background(DetailLook.blockFill, in: RoundedRectangle(cornerRadius: DetailLook.blockRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: DetailLook.blockRadius, style: .continuous)
+                .strokeBorder(DetailLook.blockEdge))
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased()).font(.orbitLabel).foregroundStyle(.secondary).padding(.leading, 4)
+        VStack(alignment: .leading, spacing: DetailLook.sectionGap) {
+            Text(title.uppercased()).font(DetailLook.section).foregroundStyle(DetailLook.quiet)
+                .padding(.leading, DetailLook.sectionInset)
             block(content)
         }
+        .padding(.top, DetailLook.sectionTop)
     }
 
     private enum HistoryEntry: Identifiable {

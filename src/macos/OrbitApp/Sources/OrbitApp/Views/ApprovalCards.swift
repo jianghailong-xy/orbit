@@ -1224,7 +1224,7 @@ private struct OptionRow: View {
     // (`--bg-sunken`, `--border`) and tight padding. The phone keeps its 44pt rows.
     // The label is web's 12.5/600 and the description its 12 in `--text-2` at a 1.55 line height.
     #if os(macOS)
-    private static let labelFont: Font = .orbitNote.weight(.semibold)
+    private static var labelFont: Font { .orbitNote.weight(.semibold) }
     private static let padH: CGFloat = 10
     private static let padV: CGFloat = 6
     private static let glyphGap: CGFloat = 8
@@ -4134,20 +4134,12 @@ struct StartProjectCard: View {
         failure
     }
 
-    /// Zone B: the coordinator's words, what done means, and how it runs.
+    /// Zone B: the coordinator's words, how it runs, and what done means.
     @ViewBuilder
     private var decision: some View {
         let editable = standing == .live && !starting && record == nil
         if asked, !request.why.isEmpty { coordinatorQuote }
 
-        StartSectionHead(title: StartProject.doneWhenHead(criteria.count))
-        criteriaList
-        // What the start would commit the project to — said before the press, not on its record.
-        if record == nil {
-            Text(StartProject.explanation(criteria.count))
-                .font(.orbitLabel).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
         if record != nil, let started = recordSettings {
             StartSectionHead(title: StartProject.howItRuns)
             StartPanel {
@@ -4157,6 +4149,14 @@ struct StartProjectCard: View {
             }
         } else {
             howItRunsSection(editable: editable)
+        }
+        StartSectionHead(title: StartProject.doneWhenHead(criteria.count))
+        criteriaList
+        // What the start would commit the project to — said before the press, not on its record.
+        if record == nil {
+            Text(StartProject.explanation(criteria.count))
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

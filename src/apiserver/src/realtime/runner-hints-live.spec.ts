@@ -122,6 +122,49 @@ test('a count that is not zero is published again, so the gateway keeps it; one 
   await hints.onModuleDestroy();
 });
 
+test('periodic watcher refreshes reuse the cached runner assignment for 120 s and still respect forgetSession', async () => {
+  const nats = fakeBus();
+  let now = 1_000_000;
+  let lookups = 0;
+  const prisma = {
+    session: {
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        lookups += 1;
+        return where.id === SESSION_ON_A ? { assignedRunnerId: RUNNER_A } : null;
+      },
+    },
+  };
+  const hints = new RunnerHints(prisma as never, 'nats://nats.test:4222', () => nats.bus, () => now);
+  (hints as unknown as { log: { log(): void; warn(): void } }).log = { log: () => undefined, warn: () => undefined };
+  hints.onModuleInit();
+
+  const release = hints.watch(SESSION_ON_A);
+  await settle();
+  assert.equal(lookups, 1);
+
+  // Past the 30 s inbox TTL, periodic watcher refresh still avoids re-querying Postgres until 120 s.
+  now += 50_000;
+  hints.refreshWatchers();
+  await settle();
+  assert.equal(lookups, 1);
+  assert.deepEqual(watchersSent(nats.sent).map(([n]) => n), [1, 1]);
+
+  now += 70_000; // total 120 s
+  hints.refreshWatchers();
+  await settle();
+  assert.equal(lookups, 2);
+
+  // Moving a session still invalidates immediately.
+  hints.forgetSession(SESSION_ON_A);
+  hints.refreshWatchers();
+  await settle();
+  assert.equal(lookups, 3);
+
+  release();
+  await settle();
+  await hints.onModuleDestroy();
+});
+
 test('the heartbeat route is given this instance\'s counts of the sessions it names', () => {
   const nats = fakeBus();
   const hints = hintsOver(nats.bus);

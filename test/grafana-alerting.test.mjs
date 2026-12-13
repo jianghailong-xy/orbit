@@ -23,7 +23,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-edge-target-down', 'orbit-gateway-5xx', 'orbit-gateway-internal-tls-expiring', 'orbit-http-5xx', 'orbit-http-p95', 'orbit-k8s-node-condition', 'orbit-k8s-pod-failed',
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
     'orbit-machine-unreachable', 'orbit-mirror-failing',
-    'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
+    'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
     'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
@@ -261,8 +261,20 @@ test('the Kubernetes dashboard reads what the rules read, and CPU and memory by 
   assert.match(queries, /sum by \(namespace, phase\) \(kube_pod_status_phase\)/);
   for (const panel of dashboard.panels) {
     assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
-    assert.ok(panel.targets.length > 0, panel.title);
+    if (panel.type !== 'row') assert.ok(panel.targets.length > 0, panel.title);
   }
+  // Node capacity: what each node offers, what Running and Pending Pods reserve, and what is in use, each panel explained.
+  const row = dashboard.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Node capacity');
+  assert.ok(row >= 0, 'no Node capacity row');
+  const capacity = dashboard.panels.slice(row + 1);
+  const capacityQueries = capacity.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of ['kube_node_status_allocatable', 'kube_pod_container_resource_requests', 'node_cpu_usage_seconds_total', 'node_memory_working_set_bytes']) {
+    assert.match(capacityQueries, new RegExp(`\\b${family}\\b`), `no Node capacity panel reads ${family}`);
+  }
+  for (const expr of capacityQueries.split('\n').filter((expr) => expr.includes('kube_pod_container_resource_requests'))) {
+    assert.ok(expr.includes('kube_pod_status_phase{phase=~"Running|Pending"} == 1'), expr);
+  }
+  for (const panel of capacity) assert.match(panel.description ?? '', /scheduler places a Pod by reservations/, panel.title);
   // Of the kubelet's /metrics, Prometheus keeps the volume statistics alone: a panel or a rule reads no other family of it.
   const exprs = queries + [...read(`${dir}/rules.yml`).matchAll(/expr: '(.*)', instant/g)].map((m) => m[1]).join('\n');
   assert.deepEqual([...new Set([...exprs.matchAll(/\bkubelet_\w+/g)].map((m) => m[0]))].filter((name) => !name.startsWith('kubelet_volume_stats_')), []);
@@ -307,6 +319,8 @@ test('the gateway, NATS and database proxy rules wait as long as they say, and s
     ['orbit-nats-slow-consumers', '0s', 'warning', 'max(increase(gnatsd_varz_slow_consumers{job="nats"}[5m]))', 'gt', '0'],
     // Only while a runner is online: a stack nobody uses has nothing to say to NATS.
     ['orbit-nats-no-connections', '5m', 'critical', 'max(gnatsd_varz_connections{job="nats"}) and on() (max(orbit_runners{state="online"}) > 0)', 'lt', '1'],
+    // Catches a one-sided disconnect (only apiserver or only link-gateway down), which gnatsd_varz_connections < 1 misses.
+    ['orbit-nats-client-disconnected', '5m', 'critical', 'min by (job) ({__name__=~"link_nats_connected|orbit_nats_connected", job=~"link-gateway|apiserver"}) and on() (max(orbit_runners{state="online"}) > 0)', 'lt', '1'],
     ['orbit-db-proxy-backend-down', '2m', 'critical', 'min by (proxy) (haproxy_backend_active_servers{job="db-proxy",proxy="postgres"})', 'lt', '1'],
     // nginx_up too: the exporter answers while the gateway does not.
     ['orbit-edge-target-down', '5m', 'warning', 'min by (job) ({__name__=~"up|nginx_up", job=~"nginx|nats|db-proxy"})', 'lt', '1'],

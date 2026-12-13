@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { OWNER_HELD_CANDIDATE_WHERE } from './landing-owner-review';
 import type {
   SessionOwnerItem,
   SessionOwnerRequest,
@@ -463,6 +464,8 @@ async function readOwnerItemSignals(
         where: {
           ownerId,
           state: 'AWAITING_OWNER',
+          // A candidate its coordinator holds (NEEDS_OWNER, coordinator first) is not the owner's yet.
+          ...OWNER_HELD_CANDIDATE_WHERE,
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: {

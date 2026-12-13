@@ -86,7 +86,7 @@ final class SettingsStackWiringTests: XCTestCase {
         let compact = code(try appSource("Views/CompactShell.swift"))
         XCTAssertTrue(compact.contains("model.settingsPresented = true"), "the drawer's gear opens it")
         XCTAssertFalse(compact.contains("model.selectedSection = .settings"), "rather than switching to it")
-        let arm = try slice(compact, from: "case .settings:", to: "case .admin:")
+        let arm = try slice(compact, from: "case .settings:", to: "\n        }\n")
         XCTAssertTrue(arm.contains("EmptyView()"), "and the section has nothing of its own to draw")
         XCTAssertFalse(arm.contains("NavigationStack"), "no second stack for a section that is never shown")
 
@@ -96,7 +96,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(main.contains("model.settingsPresented = true"),
                        "no second way in beside the gear: the macOS source list has none to intercept")
         let content = try slice(main, from: "struct SectionContent: View {", to: "struct SectionDetail: View {")
-        let contentArm = try slice(content, from: "case .settings:", to: "case .admin:")
+        let contentArm = try slice(content, from: "case .settings:", to: "\n        }\n")
         XCTAssertTrue(contentArm.contains("EmptyView()"),
                       "SectionContent draws nothing for Settings on either platform")
         XCTAssertFalse(contentArm.contains("SettingsView()"),
@@ -108,8 +108,8 @@ final class SettingsStackWiringTests: XCTestCase {
     /// and the app menu's Settings… (⌘,) opens the same in-window Settings shell.
     func testMachinesAndModelsIsReachedFromSettingsOnTheMac() throws {
         XCTAssertFalse(AppSection.workSections.contains(.runners))
-        let admin = code(try appSource("Views/SettingsAdminView.swift"))
-        XCTAssertFalse(admin.contains("struct SettingsView"),
+        let pages = code(try appSource("Views/SettingsMacPage.swift"))
+        XCTAssertFalse(pages.contains("struct SettingsView"),
                        "legacy grouped SettingsView has been retired in favour of SettingsMacCorePages")
         let app = code(try appSource("OrbitApp.swift"))
         XCTAssertFalse(app.contains("Settings {"),
@@ -187,7 +187,6 @@ final class SettingsStackWiringTests: XCTestCase {
         // stack on screen; the machines are the list's own Machines group, with no page of their own.
         XCTAssertTrue(pages.contains("case .providers:      RunnersListView(rowNavigation: .push, part: .providers)"))
         XCTAssertFalse(pages.contains("part: .machines"))
-        XCTAssertFalse(pages.contains("AdminUsersView"), "Admin is the drawer's, as the web's Settings has none")
     }
 
     /// The list draws `SettingsHome` — its groups, in order, and each group's rows — and has a
@@ -535,7 +534,7 @@ final class SettingsStackWiringTests: XCTestCase {
 
         let app = try appSource("AppModel.swift")
         let root = code(try slice(app, from: "var sectionAtRoot: Bool {", to: "/// ⌘D: complete the open"))
-        XCTAssertTrue(root.contains("case .skills, .runners, .following, .admin, .settings: return nav.sectionAtRoot"),
+        XCTAssertTrue(root.contains("case .skills, .runners, .following, .settings: return nav.sectionAtRoot"),
                       "at root is an empty stack for Settings too")
         XCTAssertFalse(root.contains("case .settings:"),
                        "Settings no longer answers from a flag of its own")
