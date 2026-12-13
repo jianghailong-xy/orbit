@@ -34,13 +34,14 @@ final class LiteralSearchTests: XCTestCase {
 
     func testReadsABridgedNSString() {
         // A UTF-16 NSString bridged to String has no contiguous UTF-8: it is read through a copy, never missed.
-        let utf16 = NSMutableString(string: "前言 — ")
-        utf16.append(String(repeating: "x", count: 200) + "\n<orbit-workflow-finished>\nbody")
-        let bridged = utf16 as String
+        let text = "前言 — " + String(repeating: "x", count: 200) + "\n<orbit-workflow-finished>\nbody"
+        let units = Array(text.utf16)
+        let bridged = NSString(characters: units, length: units.count) as String
         XCTAssertNil(bridged.utf8.withContiguousStorageIfAvailable { $0.count })
         XCTAssertTrue(bridged.containsLiteral("<orbit-workflow-finished>"))
         XCTAssertFalse(bridged.containsLiteral("<orbit-subagent-finished>"))
 
+        // One the bridge copied into UTF-8 of its own is read in place.
         let mutable = NSMutableString(string: "<background-job-stall>")
         mutable.append(" ✓ ")
         XCTAssertTrue((mutable as String).containsLiteral("<background-job-stall>"))
