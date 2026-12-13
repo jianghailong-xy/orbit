@@ -464,10 +464,11 @@ func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...st
 		return false
 	}
 	roots := append(dshWritableRoots(workspace), nonEmptyStrings(extraRoots...)...)
-	if !filepath.IsAbs(cwd) || !codexPathWithinRoots(cwd, roots) {
+	if !filepath.IsAbs(cwd) || !codexPathWithinRoots(cwd, roots) || !dshPathResolvesWithinRoots(cwd, roots) {
 		return false
 	}
-	return dshCommandStaysInWorkspaceFromCwds(text, []string{filepath.Clean(cwd)}, roots, true)
+	st := &dshScanState{command: command}
+	return dshCommandStaysInWorkspaceFromCwds(text, []string{filepath.Clean(cwd)}, roots, true, st) && !st.wroteAndRan()
 }
 
 const dshMaxTrackedCwds = 8
@@ -480,7 +481,7 @@ type dshShellFrame struct {
 	prevOp        string
 }
 
-func dshCommandStaysInWorkspaceFromCwds(text string, initialCwds, roots []string, topLevel bool) bool {
+func dshCommandStaysInWorkspaceFromCwds(text string, initialCwds, roots []string, topLevel bool, st *dshScanState) bool {
 	items, ok := dshParseShellItems(text)
 	if !ok {
 		return false
@@ -512,7 +513,7 @@ func dshCommandStaysInWorkspaceFromCwds(text string, initialCwds, roots []string
 			frame.prevOp = item.opAfter
 		case dshItemSegment:
 			frame := &stack[len(stack)-1]
-			if !dshProcessSegment(item, frame, roots, topLevel && len(stack) == 1) {
+			if !dshProcessSegment(item, frame, roots, topLevel && len(stack) == 1, st) {
 				return false
 			}
 			frame.prevOp = item.opAfter
@@ -530,6 +531,8 @@ type dshShellToken struct {
 	isRedirect       bool
 	isFileRedirect   bool
 	isRedirectTarget bool
+	// hasGlob: the word has an unquoted *, ? or [, so the shell may replace it with the names it matches.
+	hasGlob bool
 }
 
 type dshShellItemKind int
@@ -680,6 +683,7 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 	hasUnquoted := false
 	hasQuoted := false
 	hasDynamic := false
+	hasGlob := false
 	nextIsRedirectTarget := false
 
 	allDigits := func(s string) bool {
@@ -703,6 +707,7 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 			staticQuoted:     hasQuoted && !hasUnquoted && !hasDynamic,
 			substBodies:      substBodies,
 			isRedirectTarget: nextIsRedirectTarget,
+			hasGlob:          hasGlob,
 		})
 		rawBuf.Reset()
 		valBuf.Reset()
@@ -711,6 +716,7 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 		hasUnquoted = false
 		hasQuoted = false
 		hasDynamic = false
+		hasGlob = false
 		nextIsRedirectTarget = false
 	}
 	emitSegment := func(op string) {
@@ -756,6 +762,11 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 			continue
 		}
 		if c == '(' {
+			// A ( against a word is not a subshell: a function definition (which can stand in for any command
+			// name, cd included), an array, or a zsh glob qualifier or extended glob, either of which can run code.
+			if inWord {
+				return nil, false
+			}
 			flushWord()
 			if nextIsRedirectTarget {
 				return nil, false
@@ -1008,6 +1019,9 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 			}
 			rawBuf.WriteByte(ch)
 			valBuf.WriteByte(ch)
+			if ch == '*' || ch == '?' || ch == '[' {
+				hasGlob = true
+			}
 			// Check after removing line continuations, while quote context is
 			// still available. Splitting can introduce new path arguments.
 			if ch == '$' {
@@ -1029,7 +1043,7 @@ func dshParseShellItems(text string) ([]dshShellItem, bool) {
 	return items, true
 }
 
-func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, topLevel bool) bool {
+func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, topLevel bool, st *dshScanState) bool {
 	tokens := seg.tokens
 	hasFileRedir := false
 	hasInputRedir := false
@@ -1067,10 +1081,18 @@ func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, t
 		}
 	}
 
+	// Past the assignments, keywords and the programs that only start the next word (env, nice, xargs, …), to the
+	// program the segment runs. Only builtin and command leave a cd that follows the shell's own.
 	pos := 0
+	stdinArgs, startsProgram := false, false
+	var assignments []string
 	for pos < len(nonRedir) {
 		w := tokens[nonRedir[pos]].value
 		if codexShellEnvAssignment(w) {
+			if dshRoutineEnvOverride(w) {
+				return false
+			}
+			assignments = append(assignments, w)
 			pos++
 			continue
 		}
@@ -1084,117 +1106,34 @@ func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, t
 			frame.loopDepth++
 			pos++
 			continue
-		case "then", "elif", "else", "do", "!", "nohup":
+		case "then", "elif", "else", "do", "!":
 			pos++
-			continue
-		case "exec":
-			pos++
-			for pos < len(nonRedir) {
-				ew := tokens[nonRedir[pos]].value
-				if ew == "--" {
-					pos++
-					break
-				}
-				if ew == "-c" || ew == "-l" {
-					pos++
-					continue
-				}
-				if ew == "-a" {
-					if pos+1 >= len(nonRedir) {
-						return false
-					}
-					pos += 2
-					continue
-				}
-				if strings.HasPrefix(ew, "-") && ew != "-" {
-					return false
-				}
-				break
-			}
-			continue
-		case "time", "command":
-			pos++
-			for pos < len(nonRedir) && tokens[nonRedir[pos]].value == "-p" {
-				pos++
-			}
-			if pos < len(nonRedir) && tokens[nonRedir[pos]].value == "--" {
-				pos++
-			}
-			continue
-		case "builtin":
-			pos++
-			if pos < len(nonRedir) && tokens[nonRedir[pos]].value == "--" {
-				pos++
-			}
-			continue
-		case "env":
-			pos++
-			for pos < len(nonRedir) {
-				ew := tokens[nonRedir[pos]].value
-				if ew == "--" {
-					pos++
-					break
-				}
-				if ew == "-i" || ew == "-0" || ew == "--ignore-environment" || ew == "--null" ||
-					ew == "-v" || ew == "--debug" || strings.HasPrefix(ew, "--unset=") {
-					pos++
-					continue
-				}
-				if ew == "-u" || ew == "--unset" {
-					if pos+1 >= len(nonRedir) {
-						return false
-					}
-					pos += 2
-					continue
-				}
-				if strings.HasPrefix(ew, "-") && ew != "-" {
-					return false
-				}
-				break
-			}
-			continue
-		case "timeout":
-			pos++
-			for pos < len(nonRedir) {
-				tw := tokens[nonRedir[pos]].value
-				if tw == "--" {
-					pos++
-					break
-				}
-				if tw == "-k" || tw == "--kill-after" || tw == "-s" || tw == "--signal" {
-					if pos+1 >= len(nonRedir) {
-						return false
-					}
-					pos += 2
-					continue
-				}
-				if tw == "--foreground" || tw == "--preserve-status" || tw == "-v" || tw == "--verbose" ||
-					strings.HasPrefix(tw, "--kill-after=") || strings.HasPrefix(tw, "--signal=") {
-					pos++
-					continue
-				}
-				if strings.HasPrefix(tw, "-") && tw != "-" {
-					return false
-				}
-				break
-			}
-			if pos < len(nonRedir) {
-				// Consume timeout's DURATION operand before resolving the wrapped command.
-				pos++
-			}
 			continue
 		}
-		break
+		next, xargs, wrapper, ok := dshWrapperStep(tokens, nonRedir, pos)
+		if !ok {
+			return false
+		}
+		if !wrapper {
+			break
+		}
+		if ident := dshProgramIdentity(w); ident != "builtin" && ident != "command" {
+			startsProgram = true
+		}
+		pos, stdinArgs = next, stdinArgs || xargs
 	}
 
 	cmdTokenIdx := -1
 	prog := ""
 	if pos < len(nonRedir) {
 		cmdTokenIdx = nonRedir[pos]
-		prog = filepath.Base(tokens[cmdTokenIdx].value)
+		prog = dshProgramIdentity(tokens[cmdTokenIdx].value)
 	}
 
 	if prog == "eval" || prog == "pushd" || prog == "popd" {
+		return false
+	}
+	if (prog == "make" || prog == "gmake") && slices.ContainsFunc(assignments, dshAssignmentHoldsCommand) {
 		return false
 	}
 
@@ -1244,25 +1183,39 @@ func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, t
 			continue
 		}
 		for _, body := range tok.substBodies {
-			if !dshCommandStaysInWorkspaceFromCwds(body, frame.active, roots, false) {
+			if !dshCommandStaysInWorkspaceFromCwds(body, frame.active, roots, false, st) {
 				return false
 			}
 		}
 		for _, c := range frame.active {
-			if !dshTokenStaysInRootsFrom(tok, c, roots) {
+			if !dshTokenStaysInRootsFrom(tok, c, roots) || tok.hasGlob && !dshGlobStaysInRoots(tok.value, c, roots) {
 				return false
 			}
 		}
 	}
 
-	// Fail closed on shells reading stdin from a pipe/redirection and recursively validate `-c` scripts.
-	if dshIsPosixShellName(prog) && cmdTokenIdx >= 0 {
-		if frame.prevOp == "|" || hasInputRedir {
-			return false
+	// The files the segment's redirections write, for a script it or a later segment runs.
+	values := make([]string, 0, len(tokens))
+	for i, tok := range tokens {
+		values = append(values, tok.value)
+		if tok.isRedirect && tok.isFileRedirect && strings.Contains(tok.raw, ">") && i+1 < len(tokens) && tokens[i+1].isRedirectTarget {
+			for _, path := range dshPathsFrom(tokens[i+1].value, frame.active) {
+				st.wrote(path)
+			}
 		}
-		if !dshValidateNestedShellArgs(tokens, nonRedir[pos+1:], frame.active, roots) {
-			return false
-		}
+	}
+	// Codex's high-impact rules once more, on the words as the shell hands them over: `.e''nv` names .env and
+	// `r''m -rf` is rm -rf. curl is judged by its own rule below, which reads the whole line's loopback probe.
+	if prog != "curl" && codexAutoCommandNeedsApprovalWithInline(strings.Join(values, " "), nil, false) {
+		return false
+	}
+	if cmdTokenIdx >= 0 && !st.routineProgram(tokens, nonRedir[pos:], frame.active, roots, stdinArgs) {
+		return false
+	}
+
+	// Fail closed on shells reading stdin from a pipe/redirection; their `-c` scripts are read by routineProgram.
+	if dshIsPosixShellName(prog) && cmdTokenIdx >= 0 && (frame.prevOp == "|" || hasInputRedir) {
+		return false
 	}
 
 	// For git -C<attached>, also verify attached path directly against active cwds.
@@ -1274,6 +1227,11 @@ func dshProcessSegment(seg dshShellItem, frame *dshShellFrame, roots []string, t
 
 	// Update working-directory tracking for `cd` and statement operators.
 	if prog == "cd" && cmdTokenIdx >= 0 {
+		// Only the builtin changes the shell's directory: /usr/bin/cd, CD on a case-insensitive disk, or a cd that
+		// env, nohup or xargs start runs in a process of its own and leaves the directory as it was.
+		if tokens[cmdTokenIdx].value != "cd" || startsProgram {
+			return false
+		}
 		target, ok := dshCdTarget(tokens, nonRedir[pos+1:])
 		if !ok {
 			return false
@@ -1354,7 +1312,8 @@ func dshCdTarget(tokens []dshShellToken, argIndices []int) (string, bool) {
 				afterDashDash = true
 				continue
 			}
-			if w == "-L" || w == "-P" || w == "-e" || w == "-@" {
+			// -P resolves links before .., which the tracking does not model.
+			if w == "-L" || w == "-e" || w == "-@" {
 				continue
 			}
 			if strings.HasPrefix(w, "-") {
@@ -1368,35 +1327,6 @@ func dshCdTarget(tokens []dshShellToken, argIndices []int) (string, bool) {
 		return "", false
 	}
 	return args[0], true
-}
-
-func dshIsPosixShellName(prog string) bool {
-	switch prog {
-	case "bash", "sh", "dash", "zsh", "ksh":
-		return true
-	}
-	return false
-}
-
-func dshValidateNestedShellArgs(tokens []dshShellToken, argIndices []int, cwds, roots []string) bool {
-	for i := 0; i < len(argIndices); i++ {
-		arg := tokens[argIndices[i]].value
-		if arg == "--" {
-			break
-		}
-		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsRune(arg[1:], 'c') {
-			if i+1 >= len(argIndices) {
-				return false
-			}
-			scriptTok := tokens[argIndices[i+1]]
-			if !scriptTok.staticQuoted {
-				return false
-			}
-			script, ok := dshStripQuotedHeredocs(scriptTok.value)
-			return ok && dshCommandStaysInWorkspaceFromCwds(script, cwds, roots, false)
-		}
-	}
-	return true
 }
 
 func dshValidateAttachedGitC(tokens []dshShellToken, argIndices []int, cwds, roots []string) bool {
@@ -1413,7 +1343,7 @@ func dshValidateAttachedGitC(tokens []dshShellToken, argIndices []int, cwds, roo
 			if strings.HasPrefix(w, "-C") && len(w) > 2 {
 				path := w[2:]
 				for _, c := range cwds {
-					if !codexPathWithinRootsFrom(path, c, roots) {
+					if !codexPathWithinRootsFrom(path, c, roots) || !dshWordResolvesWithinRoots(path, c, roots) {
 						return false
 					}
 				}
@@ -1507,6 +1437,14 @@ func dshSubwordsStayInRoots(text, cwd string, roots []string) bool {
 			if !codexPathWithinRoots(filepath.Join(cwd, word), roots) {
 				return false
 			}
+		}
+		// Inside as written, and still inside once the links on its existing part are followed: with up a link to
+		// the workspace's parent, up/x is outside.
+		if strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "--") && len(word) > 2 {
+			word = word[2:] // the value a short option carries, as in -oup
+		}
+		if !dshWordResolvesWithinRoots(word, cwd, roots) {
+			return false
 		}
 	}
 	return true

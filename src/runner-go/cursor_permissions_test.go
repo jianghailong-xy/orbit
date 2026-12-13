@@ -2249,7 +2249,7 @@ func TestCursorAutoSandboxInline(t *testing.T) {
 					"status": "pending", "rawInput": call["rawInput"]}})
 				rig.bridge.permission(1, cursorPermissionParams(call))
 				rig.bridge.wait()
-				wantAllowed := sandboxed && tc.allowed || !sandboxed && tc.name == "pip3"
+				wantAllowed := sandboxed && tc.allowed
 				if (len(rig.cards) == 0) != wantAllowed {
 					t.Fatalf("sandbox=%v cards=%v, auto allow=%v", sandboxed, rig.cards, wantAllowed)
 				}

