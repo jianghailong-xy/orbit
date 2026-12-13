@@ -3,7 +3,7 @@ import { ExclamationCircleFilled, PauseCircleFilled } from '@ant-design/icons';
 import type { CoordinatorHandoffSuccessor, ProjectOpenItemRow } from '@orbit/shared';
 import type { EngineChoice } from '../lib/sessionProviderChoices';
 import { AppLink } from './AppLink';
-import { SuccessorPicker } from './CoordinatorHandoff';
+import { type FailedSuccessorModel, SuccessorPicker } from './CoordinatorHandoff';
 import type { PendingDecisionRow } from './DecisionRail';
 import { routeId } from '../lib/idCodec';
 import { elapsedLabel } from '../lib/projectAttention';
@@ -131,6 +131,7 @@ export function CoordinatorWaitingStrip({
   onStartNewCoordinator,
   startingCoordinator = false,
   engines,
+  failedModel,
 }: {
   mode: CoordinatorWaitingMode;
   entries: readonly CoordinatorWaitingEntry[];
@@ -141,6 +142,8 @@ export function CoordinatorWaitingStrip({
   startingCoordinator?: boolean;
   /** The engines the replace confirm offers for the new coordinator; without them it keeps the last one's. */
   engines?: readonly EngineChoice[];
+  /** The model this coordinator failed on (quota, sign-in): the confirm then waits for another pick. */
+  failedModel?: FailedSuccessorModel | null;
 }) {
   const [expanded, setExpanded] = useState(true);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
@@ -226,13 +229,14 @@ export function CoordinatorWaitingStrip({
             <div className="coord-wait-confirm">
               <div className="coord-wait-confirm-text">{COORDINATOR_WAITING_COPY.replaceConfirmText}</div>
               {engines && engines.length > 0 && (
-                <SuccessorPicker engines={engines} successor={successor} onChange={setSuccessor} disabled={busy} />
+                <SuccessorPicker engines={engines} successor={successor} failed={failedModel} onChange={setSuccessor} disabled={busy} />
               )}
               <div className="coord-wait-foot">
                 <button
                   type="button"
                   className="coord-wait-btn is-primary"
-                  disabled={busy}
+                  // Its own model can't run, so there is nothing to start until another one is picked.
+                  disabled={busy || (!!failedModel && !!engines?.length && !successor)}
                   onClick={() => {
                     setConfirmingReplace(false);
                     onStartNewCoordinator(successor);

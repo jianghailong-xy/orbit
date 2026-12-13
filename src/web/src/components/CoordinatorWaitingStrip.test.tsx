@@ -143,6 +143,51 @@ describe('CoordinatorWaitingStrip', () => {
     expect(onStart).toHaveBeenCalledWith({ engine: 'codex', provider: 'codex' });
   });
 
+  it('after a failure on its model, preselects nothing, greys that model with its reason and waits for a pick', async () => {
+    const onStart = vi.fn();
+    const brand = { from: '#000000', to: '#111111' };
+    const engines = [
+      { slug: 'codex', label: 'Codex', brand, providers: [], provider: { slug: 'codex', label: 'Codex' } },
+    ] as unknown as EngineChoice[];
+    act(() => {
+      root.render(
+        <MemoryRouter>
+          <CoordinatorWaitingStrip
+            mode="failed"
+            entries={[]}
+            now={NOW}
+            onStartNewCoordinator={onStart}
+            engines={engines}
+            failedModel={{ engine: 'antigravity', provider: 'antigravity', reason: 'Quota used up' }}
+          />
+        </MemoryRouter>,
+      );
+    });
+    const click = async (el: Element | null | undefined) => {
+      if (!el) throw new Error('nothing to click');
+      await act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); });
+    };
+    const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>('.coord-wait-btn')].find((b) => b.textContent === text);
+    await click(button(COORDINATOR_WAITING_COPY.startNewCoordinator));
+    const picker = () => container.querySelector('.handoff-successor [role="combobox"]');
+    expect(picker()?.textContent).toBe('Pick a model…');
+    expect(button(COORDINATOR_WAITING_COPY.replaceConfirmAction)?.disabled).toBe(true);
+
+    await click(picker());
+    const options = () => [...document.querySelectorAll('[role="listbox"] [role="option"]')];
+    expect(options().map((o) => o.textContent)).toEqual(['Antigravity CLI (this one) · Quota used up', 'Codex']);
+    expect(options()[0].getAttribute('aria-disabled')).toBe('true');
+    const codex = options()[1];
+    await act(async () => {
+      codex.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 0 }));
+    });
+    await click(codex);
+    expect(picker()?.textContent).toBe('Codex');
+    expect(button(COORDINATOR_WAITING_COPY.replaceConfirmAction)?.disabled).toBe(false);
+    await click(button(COORDINATOR_WAITING_COPY.replaceConfirmAction));
+    expect(onStart).toHaveBeenCalledWith({ engine: 'codex', provider: 'codex' });
+  });
+
   it('shows waiting exceptions expanded by default when the coordinator failed, collapsible via header', () => {
     const entries = buildCoordinatorWaitingEntries(
       [
