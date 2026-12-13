@@ -739,15 +739,15 @@ test('a pitfall Tiered applied as Unreviewed becomes Auto once its anchors verif
   assert.equal(broken.outcomes[0].status, 'recorded', 'the next check');
   assert.equal((broken.outcomes[0] as { challenged?: boolean }).challenged, true);
   assert.equal((await pushed(h, m)).has(twice), false);
-  // Re-confirming what the machine wrote confirms it.
+  // Keeping what the machine wrote preserves its machine trust instead of silently promoting to confirmed.
   const challenge = await theChallenge(h, m, twice);
   expectStatus(await decide(h, m, challenge.changesetId, { opId: challenge.opId, action: 'reconfirm' }), 200, 'the owner re-confirms');
-  const confirmed = await entryRow(h, twice);
-  assert.equal(confirmed.trust, 'confirmed');
-  assert.deepEqual(confirmed.anchors, [], 'the anchor that went is dropped');
-  assert.equal(confirmed.anchorState, 'unchecked', 'an entry with no anchor is unchecked');
-  const sources = await h.prisma.wikiSource.count({ where: { revision: { entryId: twice, revision: confirmed.currentRevision } } });
+  const kept = await entryRow(h, twice);
+  assert.equal(kept.trust, 'auto', 'Keep preserves machine trust until the owner explicitly confirms');
+  assert.deepEqual(kept.anchors, [], 'the anchor that went is dropped');
+  assert.equal(kept.anchorState, 'unchecked', 'an entry with no anchor is unchecked');
+  const sources = await h.prisma.wikiSource.count({ where: { revision: { entryId: twice, revision: kept.currentRevision } } });
   assert.equal(sources, 2, 'the owner\'s revision rests on the sources the entry rested on');
-  assert.equal(confirmed.unsupported, false);
+  assert.equal(kept.unsupported, false);
   assert.equal((await pushed(h, m)).has(twice), true, 'and it is pushed again');
 });

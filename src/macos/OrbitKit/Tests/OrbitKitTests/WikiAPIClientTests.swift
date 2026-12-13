@@ -174,4 +174,27 @@ final class WikiAPIClientTests: XCTestCase {
         XCTAssertEqual(space.slug, "orbit")
         XCTAssertEqual(log.all, ["POST /api/wiki/spaces"])
     }
+
+    func testWikiReviewPaginatesAcrossCursorPages() async throws {
+        let log = WikiRequestLog()
+        WikiAPIURLProtocol.handler = { request in
+            log.record(request)
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let cursor = query.first(where: { $0.name == "cursor" })?.value
+            switch cursor {
+            case nil:
+                return (200, #"[{"id":"C1","spaceId":"S1","origin":"maintenance","status":"pending","ops":[]},{"id":"C2","spaceId":"S1","origin":"maintenance","status":"pending","ops":[]}]"#)
+            case "C2":
+                return (200, #"[{"id":"C3","spaceId":"S1","origin":"maintenance","status":"pending","ops":[]}]"#)
+            default:
+                return (200, "[]")
+            }
+        }
+        let rows = try await client().wikiReview(spaceID: "S1", pageSize: 2)
+        XCTAssertEqual(rows.map(\.id), ["C1", "C2", "C3"])
+        XCTAssertEqual(log.all, [
+            "GET /api/wiki/review?space=S1&limit=2",
+            "GET /api/wiki/review?space=S1&limit=2&cursor=C2",
+        ])
+    }
 }
