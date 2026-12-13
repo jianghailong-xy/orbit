@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>12 Segmented control</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="board">
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 12 · Wave 2 · inputs</div><h1 class="sb-title">Segmented control</h1><p class="sb-sub">Switch between 2–5 views or filters of the same thing, with short labels. The chosen segment is a raised block that slides.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
+<div class="sb-grid">
+<div class="sb-stage ">
+  <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
+  <div class="sb-canvas t-light d-desk "><div class="col" style="gap:16px"><div class="row"><span class="o-seg"><span class="on">All</span><span>Running</span><span>Waiting</span><span>Done</span></span><span class="note">medium · 28 inner</span></div>
+<div class="row"><span class="o-seg"><span class="on">Open <span class="o-count muted">12</span></span><span>Waiting <span class="o-count">3</span></span><span class="is-hover">Done</span><span class="dis">Archived</span></span><span class="note">counts · hover · disabled</span></div>
+<div class="row"><span class="o-seg sm"><span>Day</span><span class="on">Week</span><span>Month</span></span><span class="note">small · 20 inner, in dense panels</span></div>
+<div style="width:420px"><span class="o-seg full"><span class="on">Projects</span><span>Archived</span></span></div><span class="note">equal widths</span></div></div>
+</div>
+<div class="sb-stage dark">
+  <div class="sb-stage-head">Desktop · dark<span>web · macOS</span></div>
+  <div class="sb-canvas t-dark d-desk "><div class="col" style="gap:16px"><div class="row"><span class="o-seg"><span class="on">All</span><span>Running</span><span>Waiting</span><span>Done</span></span><span class="note">medium · 28 inner</span></div>
+<div class="row"><span class="o-seg"><span class="on">Open <span class="o-count muted">12</span></span><span>Waiting <span class="o-count">3</span></span><span class="is-hover">Done</span><span class="dis">Archived</span></span><span class="note">counts · hover · disabled</span></div>
+<div class="row"><span class="o-seg sm"><span>Day</span><span class="on">Week</span><span>Month</span></span><span class="note">small · 20 inner, in dense panels</span></div>
+<div style="width:420px"><span class="o-seg full"><span class="on">Projects</span><span>Archived</span></span></div><span class="note">equal widths</span></div></div>
+</div></div><div class="sb-grid">
+<div class="sb-stage ">
+  <div class="sb-stage-head">Touch · light<span>iOS · Android</span></div>
+  <div class="sb-canvas t-light d-touch "><div class="phone"><p class="cap">Full width under the nav bar</p><span class="o-seg full"><span class="on">Open</span><span>Waiting</span><span>Done</span></span><p class="cap gap">With counts</p><span class="o-seg full"><span class="on">Open <span class="o-count muted">12</span></span><span>Waiting <span class="o-count">3</span></span></span><p class="note" style="margin-top:14px">Android draws this Orbit control too, not Material's outlined SegmentedButton, so both phones match.</p></div></div>
+</div>
+<div class="sb-stage dark">
+  <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="phone"><p class="cap">Full width under the nav bar</p><span class="o-seg full"><span class="on">Open</span><span>Waiting</span><span>Done</span></span><p class="cap gap">With counts</p><span class="o-seg full"><span class="on">Open <span class="o-count muted">12</span></span><span>Waiting <span class="o-count">3</span></span></span><p class="note" style="margin-top:14px">Android draws this Orbit control too, not Material's outlined SegmentedButton, so both phones match.</p></div></div>
+</div></div>
+<div class="sb-foot">
+  <div class="sb-box"><h3>Measurements</h3><table><tr><th></th><th>Desktop</th><th>Touch</th></tr><tr><td>Track</td><td>muted, radius 10, padding 2</td><td>radius 10, padding 2</td></tr><tr><td>Segment</td><td>28 high, 11 side, radius 8</td><td>30 high, 14 side</td></tr><tr><td>Small</td><td>20 high, 7 side, radius 4</td><td>—</td></tr><tr><td>Selected</td><td>raised surface, text-1, soft shadow</td><td>same</td></tr><tr><td>Motion</td><td>slides 200 ms</td><td>same</td></tr></table></div>
+  <div class="sb-box"><h3>Rules</h3><ul><li><b>2–5 segments</b> with one or two words each. More than that: Select or tabs.</li><li><b>Changes the view, not data.</b> It never saves anything.</li><li><b>Counts</b> use Count (sheet 03); muted except for needs-you.</li></ul></div>
+  <div class="sb-box"><h3>One implementation per client</h3><table><tr><th></th><th></th></tr><tr><td>Web</td><td><code>Segmented</code> (exists)</td></tr><tr><td>macOS + iOS</td><td><code>OrbitSegmented</code> grows from <code>MacSegmented</code>, used on iOS too</td></tr><tr><td>Android</td><td><code>OrbitSegmented</code></td></tr><tr><td>Replaces</td><td>Apple <code>.pickerStyle(.segmented)</code> (22), <code>MacSegmented</code> (13) · Android <code>SegmentedButton</code> (35)</td></tr><tr><td>Stays native</td><td>—</td></tr></table></div>
+</div>
+</div></body></html>

@@ -1,11 +1,14 @@
 import { MANAGED_RUNNER_SLEEP_CAPABILITY, type ManagedRunnerSleepRequest, type ManagedRunnerWorkload } from '@orbit/shared';
 
+import { heldFilter } from '../common/session-release';
 import type { PrismaService } from '../prisma/prisma.service';
+import { RUNNER_BEATS, runnerLastBeatAt } from '../runners/runner-presence';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import type { ManagedRunnerInstance } from './managed-runner-instance';
 import { readReservation } from './managed-runner-capacity';
 import type { ManagedCeilingSource } from './managed-runner-concurrency';
 import { mappingSize } from './managed-runner-size';
-import { ownerUpdateDrain } from './managed-runner-status';
+import { ownerUpdateDrain, type ManagedRunnerResizeHold } from './managed-runner-status';
 import { managedRunnerWork } from './managed-runner-work';
 
 /**
@@ -116,6 +119,39 @@ export function freshInstanceReport(
 /** Nothing in flight, by the runner's own account. */
 export function workloadIdle(workload: ManagedRunnerWorkload): boolean {
   return workload.activeTurns === 0 && workload.backgroundJobs === 0 && workload.operations === 0 && workload.unflushedEvents === 0 && !workload.driveWrites;
+}
+
+/**
+ * What holds a pending resize's drain, read the way ManagedRunnerManager.rollWhenIdle reads it: the instance's fresh
+ * report and the records. Turns running and background jobs are each the report's count or the records', whichever is
+ * more (a background job is a shell the records show alive); queued turns are the records' alone. `idle` is what lets
+ * the drain begin: a fresh report of idle, not draining, and no work in the records. Says nothing of when it begins.
+ */
+export async function managedRunnerResizeHold(
+  prisma: Pick<PrismaService, 'runner' | 'session' | '$queryRaw'>,
+  mapping: { runnerId: string; generation: number; podUid: string | null },
+  now: Date,
+  freshMs: number,
+): Promise<ManagedRunnerResizeHold> {
+  const runner = await prisma.runner.findUnique({
+    where: { id: mapping.runnerId },
+    select: { capabilities: true, ...RUNNER_BEATS, managedWorkload: true },
+  });
+  const report = freshInstanceReport(runner, runnerLastBeatAt(runner), mapping, now, freshMs);
+  const onRunner = { assignedRunnerId: mapping.runnerId };
+  const [running, queued, open, work] = await Promise.all([
+    prisma.session.count({ where: { ...onRunner, ...turnStateFilter(['IN_FLIGHT']) } }),
+    prisma.session.count({ where: { ...onRunner, ...turnStateFilter(['QUEUED']), cancelRequestedAt: null } }),
+    prisma.session.findMany({ where: { ...onRunner, ...heldFilter() }, select: { runningBgShells: true } }),
+    managedRunnerWork(prisma, mapping.runnerId),
+  ]);
+  const recordedJobs = open.reduce((sum, s) => sum + s.runningBgShells.length, 0);
+  return {
+    runningSessions: Math.max(running, report?.activeTurns ?? 0),
+    queuedSessions: queued,
+    backgroundJobs: Math.max(recordedJobs, report?.backgroundJobs ?? 0),
+    idle: !!report && workloadIdle(report) && !report.draining && work.length === 0,
+  };
 }
 
 export interface ManagedHeartbeatAnswer {

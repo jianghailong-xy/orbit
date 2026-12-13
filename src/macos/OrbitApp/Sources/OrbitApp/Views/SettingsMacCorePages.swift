@@ -37,24 +37,22 @@ struct SettingsMacGeneralPage: View {
     @State private var loaded = false
 
     var body: some View {
-        page
-        .onChange(of: translation) { saveTranslation() }
-        .onChange(of: promptOptimizer) { savePromptOptimizer() }
-        .onChange(of: translationLanguage) { saveTranslationLanguage() }
-        .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
-        .onChange(of: bilingual) { saveBilingual() }
-        // Another client changed it: follow the account.
-        .onChange(of: model.user?.preferences?.translationBilingual) {
-            bilingual = model.user?.preferences?.translationBilingual == true
-        }
-        .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
-            cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
-        }
+        savingPreferences
+            .onChange(of: translationLanguage) { saveTranslationLanguage() }
+            .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
+            .onChange(of: bilingual) { saveBilingual() }
+            // Another client changed it: follow the account.
+            .onChange(of: model.user?.preferences?.translationBilingual) {
+                bilingual = model.user?.preferences?.translationBilingual == true
+            }
+            .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
+                cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+            }
     }
 
-    /// The page and its first writers. Apart from `body`: Xcode 26.3 could not type-check `body` as one expression
-    /// (parity run 48745669206).
-    private var page: some View {
+    /// The page and the first half of its saves. Split from `body` so that each chain is short
+    /// enough for the release build's type-checker, which timed out on the whole chain.
+    private var savingPreferences: some View {
         // The web's three sections in its order, then what only the Mac has: the Model routing row closes
         // Orchestration, and Launch at login is a Startup card of its own at the end.
         SettingsMacPageBody {
@@ -69,6 +67,8 @@ struct SettingsMacGeneralPage: View {
         .onChange(of: orchestration) { saveOrchestration() }
         .onChange(of: promptSuggestions) { savePromptSuggestions() }
         .onChange(of: recaps) { saveRecaps() }
+        .onChange(of: translation) { saveTranslation() }
+        .onChange(of: promptOptimizer) { savePromptOptimizer() }
     }
 
     /// The controls, read once from the account's preferences when General first appears.

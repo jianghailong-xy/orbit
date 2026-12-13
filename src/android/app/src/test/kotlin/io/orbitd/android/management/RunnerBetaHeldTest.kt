@@ -114,7 +114,7 @@ class RunnerBetaHeldTest {
             File(dir, "src/web/src/lib/runnerCopy.ts").takeIf { it.isFile }?.let { web = it.readText() }
             dir = dir.parentFile
         }
-        assertTrue(web!!.contains("`Beta \${latest} available\${RUNNER_LINE_SEPARATOR}Beta updates are off`"))
+        assertTrue(web!!.contains("`Beta \${latest} available · Beta updates are off`"))
         assertTrue(web!!.contains("export const RUNNER_BETA_HELD_ACTION = 'Beta updates…';"))
     }
 

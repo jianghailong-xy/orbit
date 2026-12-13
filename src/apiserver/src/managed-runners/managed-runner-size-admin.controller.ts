@@ -30,11 +30,13 @@ import {
   checkManagedRunnerSize,
   MANAGED_RUNNER_SIZE_MAX,
   profileDefaultSize,
+  pendingResize,
   profileMinimumSize,
   type ManagedRunnerSizeAmounts,
 } from './managed-runner-size';
-import { managedRunnerRoomWait, managedRunnerUnavailableReason } from './managed-runner-status';
-import type { ManagedRunnerReason } from '@orbit/shared';
+import { managedRunnerResizeHold } from './managed-runner-sleep';
+import { managedRunnerResize, managedRunnerRoomWait, managedRunnerUnavailableReason } from './managed-runner-status';
+import type { ManagedRunnerReason, ManagedRunnerResize } from '@orbit/shared';
 
 /** The Activity row of a Cloud Runner size set or cleared: the administrator's, with the size before and after. */
 export const MANAGED_RUNNER_SIZE_ACTIVITY = 'managed_runner.size';
@@ -48,12 +50,20 @@ export interface ManagedRunnerSizeAnswer {
   /** While the account's Cloud Runner waits for room — its size does not fit the cluster or the environment now — the
    *  notice its owner reads (managed-runner-status.ts `managedRunnerRoomWait`); null otherwise. */
   waitingForCapacity: ManagedRunnerReason | null;
+  /** While the account's running Cloud Runner is still at another size than its stored one, what it is restarted at and
+   *  what it waits for, in the sentence its owner reads (managed-runner-status.ts `managedRunnerResize`); null
+   *  otherwise. */
+  resize: ManagedRunnerResize | null;
   default: ManagedRunnerSizeAmounts;
   minimum: ManagedRunnerSizeAmounts;
   maximum: ManagedRunnerSizeAmounts;
 }
 
-const SIZE_SELECT = { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, sizeSetBy: true, sizeSetAt: true, managementState: true, lastError: true } as const;
+const SIZE_SELECT = {
+  id: true, sizeCpuMillis: true, sizeMemoryMiB: true, sizeSetBy: true, sizeSetAt: true, managementState: true, lastError: true,
+  // What says whether a resize waits, and what for.
+  desiredState: true, imageRollTo: true, reservation: true, runnerId: true, generation: true, podUid: true,
+} as const;
 type SizeRow = Prisma.ManagedRunnerGetPayload<{ select: typeof SIZE_SELECT }>;
 
 /**
@@ -80,7 +90,7 @@ export class ManagedRunnerSizeAdminController {
     const profile = this.profile();
     await this.account(userId);
     const row = await this.prisma.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null }, select: SIZE_SELECT });
-    return answer(userId, row, profile);
+    return answer(userId, row, profile, await this.resize(row, profile));
   }
 
   @Put(':id/cloud-runner-size')
@@ -121,7 +131,17 @@ export class ManagedRunnerSizeAdminController {
       return { ...before, ...data };
     }, loggedRetry(this.log, 'managedRunners.size'));
     if (this.runtime?.available) this.runtime.worker.kick();
-    return answer(userId, row, profile);
+    return answer(userId, row, profile, await this.resize(row, profile));
+  }
+
+  /** The resize the owner's status says (ManagedRunnerService.status), counted the same way; null when none waits. */
+  private async resize(row: SizeRow | null, profile: AnyManagedRunnerProfile): Promise<ManagedRunnerResize | null> {
+    if (!row) return null;
+    const standard = profileDefaultSize(profile);
+    const hold = row.managementState === 'READY' && pendingResize(standard, row)
+      ? await managedRunnerResizeHold(this.prisma, row, new Date(), profile.lifecycle.heartbeatFreshSeconds * 1000)
+      : undefined;
+    return managedRunnerResize(row, standard, hold) ?? null;
   }
 
   /** The profile the bounds come from; without one, no size can be checked. */
@@ -142,13 +162,14 @@ function amountsOf(row: SizeRow): ManagedRunnerSizeAmounts | null {
   return row.sizeCpuMillis !== null && row.sizeMemoryMiB !== null ? { cpuMillis: row.sizeCpuMillis, memoryMiB: row.sizeMemoryMiB } : null;
 }
 
-function answer(userId: string, row: SizeRow | null, profile: AnyManagedRunnerProfile): ManagedRunnerSizeAnswer {
+function answer(userId: string, row: SizeRow | null, profile: AnyManagedRunnerProfile, resize: ManagedRunnerResize | null): ManagedRunnerSizeAnswer {
   const amounts = row ? amountsOf(row) : null;
   return {
     userId,
     hasCloudRunner: row !== null,
     size: amounts && row?.sizeSetBy && row.sizeSetAt ? { ...amounts, sizeSetBy: row.sizeSetBy, sizeSetAt: row.sizeSetAt } : null,
     waitingForCapacity: row ? managedRunnerRoomWait(row) : null,
+    resize,
     default: profileDefaultSize(profile),
     minimum: profileMinimumSize(profile),
     maximum: MANAGED_RUNNER_SIZE_MAX,

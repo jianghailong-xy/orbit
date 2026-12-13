@@ -273,4 +273,15 @@ describe('Admin → Users · Cloud Runner size', { timeout: 60_000 }, () => {
     const plain = await openSize('admin@example.test');
     expect(plain.querySelector('[role="status"]')).toBeNull();
   });
+
+  it('says under the current size what a running Cloud Runner waits for before it restarts at its new size', async () => {
+    stored.U2 = captures.resizing;
+    await open();
+    const d = await openSize('mira@example.test');
+    expect(current(d)).toBe('Current size: 4 cores / 8 GiB, set by an administrator.');
+    const notice = d.querySelector('[role="status"]');
+    expect(notice?.textContent).toBe('Restarting at 4 cores / 8 GiB after 2 background jobs finish.');
+    // Right under the current size.
+    expect(notice?.previousElementSibling?.classList.contains('admin-drive-quota-use')).toBe(true);
+  });
 });

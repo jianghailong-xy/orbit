@@ -827,6 +827,9 @@ interface CloudRunnerSize {
   size: (RunnerSizeAmounts & { sizeSetBy: string; sizeSetAt: string }) | null;
   /** While the runner waits for room — its size does not fit the cluster now — the notice its owner reads. */
   waitingForCapacity?: { code: string; message: string; retryable: boolean } | null;
+  /** While the running runner is still at another size than this one, the sentence its owner reads: what it restarts at
+   *  and what it waits for ("Restarting at 4 cores / 8 GiB after 2 background jobs finish."). */
+  resize?: { message: string } | null;
   default: RunnerSizeAmounts;
   minimum: RunnerSizeAmounts;
   maximum: RunnerSizeAmounts;
@@ -912,6 +915,11 @@ function CloudRunnerSizeDialog({ user, onClose }: { user: AdminUser; onClose: ()
                 <>Current size: <strong>Default ({runnerSizeText(read.data.default)})</strong>, the server’s profile.</>
               )}
             </div>
+            {read.data.resize && (
+              <div className="admin-signin-hint" role="status">
+                {read.data.resize.message}
+              </div>
+            )}
             {read.data.waitingForCapacity && (
               <div className="admin-drive-quota-warning" role="status">
                 <strong>{CLOUD_RUNNER_WAITING_CAPACITY}</strong> {read.data.waitingForCapacity.message}
