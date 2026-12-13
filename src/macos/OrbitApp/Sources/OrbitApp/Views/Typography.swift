@@ -56,6 +56,8 @@ import AppKit
 // orbitTooltipText(Mono) the hover tooltip's text (macOS only)       —                     OrbitTooltipMetrics 14 / 12.5 mono
 // orbitViewer*Glyph the Drive viewer's fixed-button glyphs (macOS)   —                     44/15 semi/16 semi/15 (static)
 // orbitSchedule*   the Scheduled page and run column (macOS only)   —                     12–19 at the web's sizes (static)
+// orbitMachines*   Settings › workspace machines (macOS only)       —                     11.2/14/14 bold/14 mono (static)
+// orbitMachineBadge, orbitSignInNote  Settings badge, sign-in note  —                     12/12 (static)
 // orbitPip … orbitChipLabel  micro marks and chips (both, static)    8/9/9.5/10/10.5/11/11.5 on both platforms
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
@@ -283,6 +285,16 @@ extension Font {
     /// A block's label: 12; a section head: 12 semibold.
     static let orbitScheduleLabel: Font = .system(size: 12)
     static let orbitScheduleSection: Font = .system(size: 12, weight: .semibold)
+    /// Settings › a workspace's machines (`SettingsMacWorkspaceMachines`), at the web's WorkspaceMachines.css sizes:
+    /// the `<small>` hint 11.2, the reorder handle 14, the summary and a machine's name 14 bold, its folder 14 mono.
+    static let orbitMachinesSmall: Font = .system(size: 11.2)
+    static let orbitMachinesHandle: Font = .system(size: 14)
+    static let orbitMachinesStrong: Font = .system(size: 14, weight: .bold)
+    static let orbitMachinesPath: Font = .system(size: 14, design: .monospaced)
+    /// The web's `Badge` in Settings (`SettingsMacMachineBadge`): 12.
+    static let orbitMachineBadge: Font = .system(size: 12)
+    /// The note under a Profile sign-in method row (`SettingsMacCorePages`): 12.
+    static let orbitSignInNote: Font = .system(size: 12)
 
     static func orbitHeading(_ level: Int) -> Font {
         // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
