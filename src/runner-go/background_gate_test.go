@@ -646,6 +646,17 @@ func TestBgGateAutoRoutineAcrossAllEngines(t *testing.T) {
 			nonRout: true,
 		},
 		{
+			// The program the shell runs once quotes are removed, and the program xargs is handed.
+			name:    "non-routine-quoted-program",
+			args:    map[string]interface{}{"command": "g''it pu\\sh", "kind": bgKindJob},
+			nonRout: true,
+		},
+		{
+			name:    "non-routine-forwarded",
+			args:    map[string]interface{}{"command": "echo push | xargs git", "kind": bgKindJob},
+			nonRout: true,
+		},
+		{
 			name:    "routine-with-LD_PRELOAD",
 			args:    map[string]interface{}{"command": "echo ok", "kind": bgKindJob, "env": map[string]interface{}{"LD_PRELOAD": "/tmp/orbit-probe.so"}},
 			nonRout: true,
