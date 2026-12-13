@@ -17,6 +17,8 @@ const block = (sel) => {
 const light = block('.t-light');
 const dark = block('.t-dark');
 const THEMES = { light, 'desktop dark': dark, 'phone black': { ...dark, ...block('.t-black') } };
+// Option B (board F1d): the ink palette over the same themes.
+if (css.includes('.t-light.ink')) Object.assign(THEMES, { 'ink light': { ...light, ...block('.t-light.ink') }, 'ink dark': { ...dark, ...block('.t-dark.ink') }, 'ink phone': { ...dark, ...block('.t-black'), ...block('.t-dark.ink') } });
 
 const parse = (v) => {
   let m = v.match(/^#([0-9a-f]{6})$/i);
@@ -40,11 +42,12 @@ const PAIRS = [
   ['Body text (text-1)', 't1', SURFACES, 4.5], ['Secondary text (text-2)', 't2', SURFACES, 4.5],
   ['Meta, placeholders (text-3)', 't3', SURFACES, 4.5], ['Icons, chevrons (text-4)', 't4', SURFACES, 3],
   ['Brand text, links', 'brand', SURFACES, 4.5],
+  ['Working now (live accent)', 'live', [...SURFACES, ...on('live-tint')], 4.5],
   ['Selected text (rows, options, chips)', 'brand-on-tint', on('brand-tint'), 4.5],
   ['Second line on a selected row', 't2', on('brand-tint'), 4.5],
   ['Link and secondary hover text', 'brand-hover', [...SURFACES, ...on('hover-bg')], 4.5],
   ['Link and secondary pressed text', 'brand-active', [...SURFACES, ...on('brand-tint')], 4.5],
-  ['White on primary', 'on-fill', ['fill', 'fill-hover', 'fill-active'], 4.5],
+  ['Words, thumb and check on primary', 'on-fill', ['fill', 'fill-hover', 'fill-active'], 4.5],
   ['White on destructive', '#ffffff', ['danger', 'danger-hover', 'danger-active'], 4.5],
   ['Destructive and error text', 'error', [...SURFACES, 'danger-bg', 'danger-bg-active', ...on('error-bg')], 4.5],
   ['Success text', 'success', [...OPAQUE, ...on('success-bg')], 4.5], ['Warning text', 'warning', [...OPAQUE, ...on('warning-bg')], 4.5],

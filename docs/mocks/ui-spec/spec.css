@@ -23,7 +23,7 @@
   --shadow-card: 0 1px 2px rgba(0, 0, 0, .04);
   --seg-track: #f2f3f5; --seg-sel: #ffffff; --skel: rgba(0, 0, 0, 0.06); --skel-hi: rgba(0, 0, 0, 0.11);
   --switch-off: #8b8f95;
-  --brand-hover: #2552c6; --brand-active: #2049b0; --brand-on-tint: #2552c6; --solid-fg: #ffffff;
+  --brand-hover: #2552c6; --brand-active: #2049b0; --brand-on-tint: #2552c6; --solid-fg: #ffffff; --live: #2e64e4; --live-tint: #eaf1ff;
   --av-0: #2e64e4; --av-1: #1a7f37; --av-2: #a5600a; --av-3: #c73933; --av-4: #5b4bd6; --av-5: #0f766e; --av-6: #646a73; --av-7: #b8327d;
   color-scheme: light;
 }
@@ -46,7 +46,7 @@
   --shadow-card: none;
   --seg-track: #2b2b2e; --seg-sel: #424246; --skel: rgba(255, 255, 255, 0.07); --skel-hi: rgba(255, 255, 255, 0.13);
   --switch-off: #7d7d7f;
-  --brand-hover: #8fb1ff; --brand-active: #a9c4ff; --brand-on-tint: #a9c4ff; --solid-fg: #16171a;
+  --brand-hover: #8fb1ff; --brand-active: #a9c4ff; --brand-on-tint: #a9c4ff; --solid-fg: #16171a; --live: #8fb1ff; --live-tint: rgba(91, 140, 255, .16);
   --av-0: #2e64e4; --av-1: #1a7f37; --av-2: #a5600a; --av-3: #c73933; --av-4: #5b4bd6; --av-5: #0f766e; --av-6: #646a73; --av-7: #b8327d;
   color-scheme: dark;
 }
@@ -54,6 +54,18 @@
 /* Touch dark (owner 12-13, board F1b): phones keep iOS's pure-black surfaces; text, brand and status stay .t-dark's. */
 .t-black { --bg: #000000; --sunken: #000000; --raised: #1c1c1e; --subtle: #1c1c1e; --hover: #2c2c2e; --hover-strong: #3a3a3c;
   --muted: #2c2c2e; --border: #38383a; --border-subtle: #2c2c2e; --elev: #2c2c2e; --seg-track: #1c1c1e; --seg-sel: #3a3a3c; }
+
+/* Option B, board F1d: ink first, colour only for state. Controls, selection and links turn ink; blue stays for
+   identity (logo), the focus line and "an agent is working" (--live); amber, red and green keep their meaning. */
+.t-light.ink { --brand: #1f2329; --brand-hover: #000000; --brand-active: #000000; --brand-on-tint: #1f2329;
+  --brand-tint: #eceef1; --brand-border: #c9cdd3; --fill: #1f2329; --fill-hover: #3a3f47; --fill-active: #000000;
+  --info-bg: #f5f6f7; --info-border: #dee0e3; }
+.t-dark.ink { --brand: #e6e8eb; --brand-hover: #ffffff; --brand-active: #ffffff; --brand-on-tint: #f0f1f3;
+  --brand-tint: rgba(255, 255, 255, .08); --brand-border: rgba(255, 255, 255, .22); --fill: #e6e8eb; --fill-hover: #ffffff;
+  --fill-active: #c9ced5; --on-fill: #16171a; --info-bg: #252528; --info-border: #424246; }
+.ink .o-btn.link, .ink .lk { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ctl-border); }
+.ink .o-box.on, .ink .o-box.on .ic { color: var(--on-fill); }
+.ink .o-switch.on::after { background: var(--on-fill); }
 
 /* Density. Desktop = the web's shipped values; touch = iOS-led, the same values on Android. */
 .d-desk {
@@ -174,7 +186,7 @@ body { margin: 0; background: #e9ebef; font-family: Inter, -apple-system, BlinkM
 .o-badge .ic { width: 12px; height: 12px; stroke-width: 2.4; }
 .o-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .tone-neutral { color: var(--t2); background: var(--muted); }
-.tone-brand { color: var(--brand); background: var(--brand-tint); }
+.tone-brand { color: var(--live); background: var(--live-tint); }
 .tone-success { color: var(--success); background: var(--success-bg); }
 .tone-warning { color: var(--warning); background: var(--warning-bg); }
 .tone-error { color: var(--error); background: var(--error-bg); }
@@ -197,7 +209,7 @@ body { margin: 0; background: #e9ebef; font-family: Inter, -apple-system, BlinkM
 .o-chip .ic { width: 13px; height: 13px; }
 
 /* ---------- 4 Spinner & progress ---------- */
-.o-spin { display: inline-block; border-radius: 50%; border: 2px solid var(--brand-tint); border-top-color: var(--brand); }
+.o-spin { display: inline-block; border-radius: 50%; border: 2px solid var(--live-tint); border-top-color: var(--live); }
 .o-spin.s14 { width: 14px; height: 14px; }
 .o-spin.s20 { width: 20px; height: 20px; border-width: 2.5px; }
 .o-spin.s32 { width: 32px; height: 32px; border-width: 3px; }
