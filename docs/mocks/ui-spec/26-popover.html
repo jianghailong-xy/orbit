@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>26 Popover</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="board">
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 26 · Wave 4 · overlays</div><h1 class="sb-title">Popover</h1><p class="sb-sub">A small anchored panel with a little content and maybe an action, for a detail that belongs to one control. Desktop only; on touch it becomes a sheet.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-grid">
+<div class="sb-stage ">
+  <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
+  <div class="sb-canvas t-light d-desk "><div class="col" style="gap:10px;align-items:flex-start"><span class="o-badge tone-warning" style="margin-left:14px"><svg class="ic" viewBox="0 0 24 24" ><path d="M12 3.5L21.5 20h-19zM12 10v4.5M12 17.2v.3"/></svg>Usage 92%</span><div class="o-popover"><div class="pt">Claude · this week</div><div class="pd">92% of the weekly limit is used. Tasks keep running until it is reached, then wait for the reset on Monday 09:00.</div><div class="o-bar" style="width:100%;margin-top:12px"><i style="width:92%;background:var(--warning-solid)"></i></div><div class="pf"><span class="o-btn secondary sm"><span>Switch account</span></span></div></div></div></div>
+</div>
+<div class="sb-stage dark">
+  <div class="sb-stage-head">Desktop · dark<span>web · macOS</span></div>
+  <div class="sb-canvas t-dark d-desk "><div class="col" style="gap:10px;align-items:flex-start"><span class="o-badge tone-warning" style="margin-left:14px"><svg class="ic" viewBox="0 0 24 24" ><path d="M12 3.5L21.5 20h-19zM12 10v4.5M12 17.2v.3"/></svg>Usage 92%</span><div class="o-popover"><div class="pt">Claude · this week</div><div class="pd">92% of the weekly limit is used. Tasks keep running until it is reached, then wait for the reset on Monday 09:00.</div><div class="o-bar" style="width:100%;margin-top:12px"><i style="width:92%;background:var(--warning-solid)"></i></div><div class="pf"><span class="o-btn secondary sm"><span>Switch account</span></span></div></div></div></div>
+</div></div><div class="sb-grid">
+<div class="sb-stage ">
+  <div class="sb-stage-head">Touch · light<span>iOS · Android</span></div>
+  <div class="sb-canvas t-light d-touch "><div class="o-scrim" style="display:inline-block;padding:120px 0 0;border-radius:28px;overflow:hidden"><div class="o-sheet"><div class="grab"></div><div class="sh"><span class="l"></span><span class="c">Claude · this week</span><span class="r">Done</span></div><div class="sbody" style="background:var(--elev);padding:4px 16px 24px"><div style="font:400 15px/1.45 Inter;color:var(--t2)">92% of the weekly limit is used. Tasks wait for the reset on Monday 09:00.</div><div class="o-bar" style="width:100%;margin:14px 0"><i style="width:92%;background:var(--warning-solid)"></i></div><span class="o-btn secondary block"><span>Switch account</span></span></div></div></div></div>
+</div>
+<div class="sb-stage dark">
+  <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
+  <div class="sb-canvas t-dark d-touch "><div class="o-scrim" style="display:inline-block;padding:120px 0 0;border-radius:28px;overflow:hidden"><div class="o-sheet"><div class="grab"></div><div class="sh"><span class="l"></span><span class="c">Claude · this week</span><span class="r">Done</span></div><div class="sbody" style="background:var(--elev);padding:4px 16px 24px"><div style="font:400 15px/1.45 Inter;color:var(--t2)">92% of the weekly limit is used. Tasks wait for the reset on Monday 09:00.</div><div class="o-bar" style="width:100%;margin:14px 0"><i style="width:92%;background:var(--warning-solid)"></i></div><span class="o-btn secondary block"><span>Switch account</span></span></div></div></div></div>
+</div></div>
+<div class="sb-foot">
+  <div class="sb-box"><h3>Measurements</h3><table><tr><th></th><th>Desktop</th><th>Touch</th></tr><tr><td>Width</td><td>280–360</td><td>sheet, medium detent</td></tr><tr><td>Radius / padding</td><td>14 / 14 × 16</td><td>system</td></tr><tr><td>Arrow</td><td>11, toward the anchor</td><td>—</td></tr><tr><td>Opens</td><td>on click (not hover)</td><td>on tap</td></tr></table></div>
+  <div class="sb-box"><h3>Rules</h3><ul><li><b>Opens on click</b>, closes on outside click or Esc.</li><li><b>A few lines and at most one action.</b> Anything longer is a Drawer.</li><li><b>Not a tooltip</b>: it can hold controls.</li></ul></div>
+  <div class="sb-box"><h3>One implementation per client</h3><table><tr><th></th><th></th></tr><tr><td>Web</td><td><code>Popover</code> (exists)</td></tr><tr><td>macOS + iOS</td><td>Mac <code>.popover</code>; iOS <code>.sheet(.medium)</code> via <code>.orbitPopover</code></td></tr><tr><td>Android</td><td><code>OrbitSheet</code></td></tr><tr><td>Replaces</td><td>Apple direct <code>.popover</code> (15)</td></tr><tr><td>Stays native</td><td>Mac popover chrome</td></tr></table></div>
+</div>
+</div></body></html>
