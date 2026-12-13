@@ -11,7 +11,7 @@ let scale = CGFloat(Double(arg("scale", "1")) ?? 1)
 let fontScale = CGFloat(Double(arg("fonts", "1")) ?? 1)
 let outDir = arg("out", "/tmp")
 var logLines: [String] = []
-func log(_ s: String) { logLines.append(s); print("[\(mode)] \(s)") }
+func log(_ s: String) { logLines.append(s); print("[\(mode)] \(s)"); fflush(stdout) }
 
 final class Probe: ObservableObject {
     @Published var clicks = 0
@@ -64,6 +64,7 @@ struct Content: View {
 final class Delegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     func applicationDidFinishLaunching(_ n: Notification) {
+        log("launched"); fflush(stdout)
         let size = NSSize(width: 900, height: 520)
         window = NSWindow(contentRect: NSRect(origin: NSPoint(x: 40, y: 200), size: size),
                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -106,9 +107,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func run() {
+        log("run start")
         let shot = "\(outDir)/\(mode)-\(scale)-f\(fontScale).png"
         let t = Process(); t.launchPath = "/usr/sbin/screencapture"; t.arguments = ["-o", "-x", "-l", "\(window.windowNumber)", shot]
-        try? t.run(); t.waitUntilExit()
+        try? t.run()
+        let deadline = Date().addingTimeInterval(10); while t.isRunning && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        log("screencapture running=\(t.isRunning) status=\(t.isRunning ? -1 : Int(t.terminationStatus))"); if t.isRunning { t.terminate() }
         log("contentView frame=\(window.contentView!.frame) bounds=\(window.contentView!.bounds)")
         log("buttonFrame(logical)=\(probe.buttonFrame) textFrame=\(probe.textFrame)")
         let b = probe.buttonFrame

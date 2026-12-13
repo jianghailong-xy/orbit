@@ -12,9 +12,11 @@ jobs:
         run: |
           mkdir -p out
           system_profiler SPDisplaysDataType | grep -iE "resolution|retina" > out/display.txt || true
-          ./spike/zoom -mode none -scale 1 -fonts 1 -out "$PWD/out" || true
-          ./spike/zoom -mode none -scale 1 -fonts 1.5 -out "$PWD/out" || true
-          for m in bounds scroll effect; do ./spike/zoom -mode $m -scale 1.5 -fonts 1 -out "$PWD/out" || true; done
+          run1() { echo "== $*"; perl -e 'alarm 60; exec @ARGV' ./spike/zoom "$@" -out "$PWD/out" > "out/run-$2-$6.log" 2>&1; echo "exit $?"; tail -5 "out/run-$2-$6.log"; }
+          run1 -mode none -scale 1 -fonts 1
+          run1 -mode none -scale 1 -fonts 1.5
+          for m in bounds scroll effect; do run1 -mode $m -scale 1.5 -fonts 1; done
           ls -la out; cat out/*.txt
       - uses: actions/upload-artifact@v4
+        if: always()
         with: { name: zoom-spike, path: out }
