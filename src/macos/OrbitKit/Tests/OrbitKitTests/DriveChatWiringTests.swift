@@ -211,6 +211,16 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(main.contains("DriveFileViewer(model: drive)"), "over the whole window")
     }
 
+    /// On a Mac a plain click on a folder's row opens it, as the web's row press does; it does not just select it and
+    /// show its details.
+    func testMacPlainClickOpensAFolder() throws {
+        let mac = code(try source("Views/DriveViews.swift"))
+        let change = try slice(mac, from: ".onChange(of: model.selection) { _, selection in",
+                               to: ".onChange(of: visibleMarkKeys, initial: true)")
+        assertOrder(change, ["if entry.isFolder {", "clickToPlay.armed { model.open(folder: entry.id) }"],
+                    "a plain click")
+    }
+
     /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,
     /// closed by ✕ or Esc, never for several rows — and stand beside the chat at 1760 or wider (frame 3).
     func testMacDetailsOverlayTheListWhileTheChatIsOpen() throws {
