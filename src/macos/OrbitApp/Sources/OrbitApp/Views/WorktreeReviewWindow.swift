@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import AppKit
 import OrbitKit
 
 // The Mac's review windows (board docs/mocks/macos-worktree-review-window): a session's Worktree changes and a
@@ -36,13 +37,90 @@ final class ReviewWindows {
 
     func openWorktree(_ openWindow: OpenWindowAction, sessionID: String, commitSha: String?, allChanges: Bool) {
         worktreeStarts[sessionID] = WorktreeStart(commitSha: commitSha, allChanges: allChanges)
+        placeForOpener(Self.worktreeWindowID + ":" + sessionID)
         openWindow(id: Self.worktreeWindowID, value: sessionID)
     }
 
     func openMainCheckout(_ openWindow: OpenWindowAction, workspaceID: String, model: MainCheckoutModel,
                           console: ConsoleModel?) {
         mainCheckoutOpeners[workspaceID] = MainCheckoutOpener(model: model, console: console)
+        placeForOpener(Self.mainCheckoutWindowID + ":" + workspaceID)
         openWindow(id: Self.mainCheckoutWindowID, value: workspaceID)
+    }
+
+    // MARK: fullscreen (board 02-fullscreen, A)
+    // Opened from a fullscreen window, a review window floats in that window's Space, as Mail's new message does,
+    // instead of taking a fullscreen Space of its own and sliding the session out of sight. It cannot go
+    // fullscreen itself while it floats; once the session window leaves fullscreen it is an ordinary window again.
+
+    /// The open review windows, by "<window id>:<value>".
+    @ObservationIgnored private let windows = NSMapTable<NSString, NSWindow>.strongToWeakObjects()
+    /// Windows asked for from a fullscreen window that have not appeared yet.
+    @ObservationIgnored private var pendingOverFullScreen: Set<String> = []
+    @ObservationIgnored private var fullScreenExit: NSObjectProtocol?
+
+    private init() {
+        fullScreenExit = NotificationCenter.default.addObserver(
+            forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                let shared = ReviewWindows.shared
+                for case let window as NSWindow in shared.windows.objectEnumerator() ?? NSEnumerator() {
+                    Self.setOverFullScreen(window, false)
+                }
+            }
+        }
+    }
+
+    /// Before a review window is asked for: where should it go, given the window the click came from?
+    private func placeForOpener(_ key: String) {
+        let over = (NSApp.keyWindow ?? NSApp.mainWindow)?.styleMask.contains(.fullScreen) == true
+        if let window = windows.object(forKey: key as NSString) {
+            // Already open: fronting it pulls it into this Space rather than sliding over to its own.
+            Self.setOverFullScreen(window, over)
+        } else if over {
+            pendingOverFullScreen.insert(key)
+        } else {
+            pendingOverFullScreen.remove(key)
+        }
+    }
+
+    /// A review window's view reached its `NSWindow`, before it is first shown.
+    func attach(_ window: NSWindow, key: String) {
+        windows.setObject(window, forKey: key as NSString)
+        if pendingOverFullScreen.remove(key) != nil { Self.setOverFullScreen(window, true) }
+    }
+
+    private static func setOverFullScreen(_ window: NSWindow, _ over: Bool) {
+        // A window that is itself fullscreen keeps its Space; fronting it goes there.
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        if over {
+            window.collectionBehavior.remove(.fullScreenPrimary)
+            window.collectionBehavior.insert([.fullScreenAuxiliary, .moveToActiveSpace])
+        } else {
+            window.collectionBehavior.remove([.fullScreenAuxiliary, .moveToActiveSpace])
+        }
+    }
+}
+
+/// Hands a review window's `NSWindow` to `ReviewWindows` (`viewDidMoveToWindow`: the window is not attached yet
+/// in `makeNSView`).
+private struct ReviewWindowHook: NSViewRepresentable {
+    let key: String
+    func makeNSView(context: Context) -> NSView { HookView(key: key) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class HookView: NSView {
+        let key: String
+        init(key: String) {
+            self.key = key
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { ReviewWindows.shared.attach(window, key: key) }
+        }
     }
 }
 
@@ -67,6 +145,7 @@ struct WorktreeChangesWindow: View {
             }
         }
         .frame(minWidth: WorktreeDiff.sheetMinimum.width, minHeight: WorktreeDiff.sheetMinimum.height)
+        .background(ReviewWindowHook(key: ReviewWindows.worktreeWindowID + ":" + sessionID))
         .task(id: app.signedIn) {
             guard app.signedIn, console == nil else { return }
             console = app.consoleRegistry?.model(for: sessionID)
@@ -90,6 +169,7 @@ struct MainCheckoutWindow: View {
                     .navigationTitle(MainCheckoutCopy.label)
             }
         }
+        .background(ReviewWindowHook(key: ReviewWindows.mainCheckoutWindowID + ":" + workspaceID))
         .task(id: app.signedIn) {
             // Restored at launch, nobody opened it: read the checkout with a model of its own.
             guard app.signedIn, ReviewWindows.shared.mainCheckoutOpeners[workspaceID] == nil,
