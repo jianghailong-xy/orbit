@@ -466,7 +466,32 @@ if (process.env.SEED_RUNNER_FULL === '1') {
   console.log('runner full', runnerFull);
 }
 
+// ── a big Completed list (SEED_BIG_COMPLETED=1, the `big-completed` page): folder "Orbit iOS" in storefront-web
+// and 11,000 completed sessions, 24 of them filed in it. Past ~10,922 the flat Completed read once failed with
+// Prisma P2029 (the move-request read named every id three times), and the Mac's Completed folder read empty.
+let bigCompleted = null;
+if (process.env.SEED_BIG_COMPLETED === '1') {
+  const folder = await http('POST', '/session-folders', { workspaceId: pubOf(web.id), name: 'Orbit iOS' });
+  const folderId = (await db.sessionFolder.findFirst({ where: { ownerId, name: 'Orbit iOS' } })).id;
+  const total = Number(process.env.SEED_BIG_COMPLETED_COUNT || 11000);
+  await db.$transaction([
+    db.$executeRawUnsafe(`CREATE TEMP TABLE big_tpl ON COMMIT DROP AS SELECT * FROM session WHERE id = '${checkout}'::uuid`),
+    db.$executeRawUnsafe(`CREATE TEMP TABLE big_rows ON COMMIT DROP AS SELECT big_tpl.*, g AS big_n FROM big_tpl, generate_series(1, ${total}) g`),
+    db.$executeRawUnsafe(`UPDATE big_rows SET id = gen_random_uuid(), workspace_id = $1::uuid,
+        title = CASE WHEN big_n <= 24 THEN 'iOS fix ' || big_n ELSE 'Older completed session ' || big_n END,
+        folder_id = CASE WHEN big_n <= 24 THEN $2::uuid ELSE NULL END,
+        completed_at = now() - make_interval(mins => big_n), archived_at = now() - make_interval(mins => big_n),
+        deleted_at = NULL, pinned_at = NULL, share_token = NULL, client_request_id = NULL, task_id = NULL,
+        parent_session_id = NULL, listed_at = now() - make_interval(mins => big_n)`, web.id, folderId),
+    db.$executeRawUnsafe(`ALTER TABLE big_rows DROP COLUMN big_n`),
+    db.$executeRawUnsafe(`INSERT INTO session SELECT * FROM big_rows`),
+  ]);
+  bigCompleted = { folder: folderId, total, filed: 24 };
+  console.log('big completed', bigCompleted, folder?.id ?? '');
+}
+
 const pub = {
+  bigCompletedFolder: bigCompleted ? pubOf(bigCompleted.folder) : null,
   sessions: { checkout: pubOf(checkout), migrate: pubOf(migrate), docs: pubOf(docsSession) },
   project: pubOf(projectId),
   workspaces: { web: pubOf(web.id), api: pubOf(apiWs.id), docs: pubOf(docsWs.id) },

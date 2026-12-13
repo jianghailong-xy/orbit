@@ -369,6 +369,16 @@ enum Board {
                 model.selectedAgentID = seed.id("workspaces.docs")
                 model.route(to: .session(id))
             }
+        case "big-completed":   // ../pages.mjs EXTRA_PAGES, seeded with SEED_BIG_COMPLETED=1: folder "Orbit iOS" in Completed
+            guard let ws = seed.id("workspaces.web"), let folder = seed.id("bigCompletedFolder") else { return false }
+            model.selectedSection = .agents
+            model.selectedAgentID = ws
+            model.setSessionListView(.completed, for: ws)
+            model.openFolder(SessionFolderAddress(folderID: folder, agentID: ws, view: .completed))
+            // The whole account's Completed list is 11,000 rows: give the read time to answer.
+            try? await Task.sleep(for: .seconds(20))
+            let rows = model.agents?.agentSessions ?? []
+            log("big-completed: \(rows.count) completed rows in the workspace, \(rows.filter { $0.folderId == folder }.count) in the folder, error \(model.agents?.errorText ?? "none")")
         case "projects":
             model.selectedSection = .projects
             model.selectedProjectID = nil
