@@ -151,8 +151,8 @@ final class PromptSuggestionTests: XCTestCase {
         XCTAssertTrue(composer.contains("ComposerLogic.offeredPromptSuggestion(\n            console.state.shownPromptSuggestion,"),
                       "the offer is the transcript's suggestion (translated where the server translated it, "
                           + "Settings › Translation), held to ComposerLogic's rule")
-        XCTAssertTrue(composer.contains("PromptSuggestionLine(text: suggestion, tabTakesIt: boxFocused)"),
-                      "the empty field draws it, on a Mac with the Tab key while the caret is in the box")
+        XCTAssertTrue(composer.contains("PromptSuggestionLine(text: suggestion)"),
+                      "the empty field draws it, on a Mac followed by the Tab key whether or not the box has the caret")
         XCTAssertTrue(composer.contains("if offeredSuggestion != nil { return \"\" }"),
                       "and gives it the placeholder's line")
         XCTAssertTrue(composer.contains("console.sending || console.awaitingReply"),
@@ -204,6 +204,7 @@ final class PromptSuggestionTests: XCTestCase {
         XCTAssertTrue(lineBody.contains(".accessibilityHidden(true)"), "VoiceOver hears it from the field")
         XCTAssertTrue(lineBody.contains("Text(\"Tab\")"), "the Mac says Tab, as the web does")
         XCTAssertFalse(lineBody.contains("Button("), "no platform draws a button to take it")
+        XCTAssertFalse(lineBody.contains("if tabTakesIt"), "the Mac's Tab key shows whether or not the box has the caret")
     }
 
     /// The guess takes the box's line (docs/mocks/prompt-suggestion-room, option B): the translation tag

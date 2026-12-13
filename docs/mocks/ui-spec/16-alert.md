@@ -4,7 +4,7 @@ A message that stays on the page until its cause is gone: a state to know about,
 
 Group: Wave 3 · containers and feedback. Mockup: `16-alert.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
@@ -12,7 +12,7 @@ Group: Wave 3 · containers and feedback. Mockup: `16-alert.png` (desktop = web 
 |---|---|---|
 | Compact | 9 × 12 padding, icon 16, radius 10 | same, 15 text |
 | With title | 14 × 16, icon 20, title 600 | same |
-| Colours | status tint bg + border + solid icon | same |
+| Colours | quiet tint + border; the icon names the state | same |
 | Action | one, secondary small or link | one |
 | Close | only when dismissing is safe | same |
 

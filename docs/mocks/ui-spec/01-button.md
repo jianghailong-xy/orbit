@@ -4,24 +4,25 @@ A labelled action. Four kinds by emphasis, plus a destructive flag that works on
 
 Group: Wave 1 · actions and status. Mockup: `01-button.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
 |  | Desktop | Touch |
 |---|---|---|
 | Height s / m / l | 24 / 32 / 40 | 30 / 36 / 50 |
-| Padding (side) | 8 / 15 / 16 | 12 / 16 / 20 |
+| Padding (side) | 7 / 15 / 15 | 12 / 16 / 20 |
 | Radius s / m / l | 6 / 10 / 12 | 8 / 10 / 14 |
-| Label | 13 (s) · 14 / 16 · 500 | 15 / 17 · 500 |
+| Label | 14 / 14 / 16 · 400 (the web today) | 15 / 15 / 17 · 500 (proposed) |
+| Hit target | the button | 44 pt iOS · 48 dp Android |
 | Icon ↔ label | 8 | 6 |
-| Focus ring | 3 px brand-focus, 1 px out | system (keyboard only) |
+| Focus | 2-px ink line, 1-px gap, soft halo | system (keyboard only) |
 | Loading | spinner replaces icon; 65% | same; label may change |
 
 ## Rules
 
 - **One primary per surface** (a page, card, dialog or sheet). Use secondary for the rest; text for low-weight actions in toolbars and rows.
-- **Destructive is a flag, not a kind.** In a dialog the destructive action is primary + destructive. In a row it is text + destructive.
+- **Destructive is a flag, not a kind.** In a dialog the destructive action is primary + destructive, the one red fill. In a row it is text + destructive: ink words with the trash icon, no red.
 - **Order:** desktop footer right-aligned, Cancel then confirm. Touch stacks full-width, primary on top.
 - **Labels are verbs** ("Delete project"), never "OK" or "Yes".
 - **Loading** keeps the width, blocks a second press, and announces busy.
