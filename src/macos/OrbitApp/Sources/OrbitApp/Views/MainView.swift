@@ -42,6 +42,8 @@ struct MainView: View {
     @State private var macTaskSidebarRoomy = false
     /// The sidebar's width as dragged on the Mac, starting at the web's 280pt rail.
     @State private var macSidebarWidth: CGFloat = MacChromeLayout.webSidebarWidth
+    /// `macSidebarWidth` is kept at actual size; it is drawn at the text size (⌘+ / ⌘−), so the rail grows with its words.
+    private var macSidebarDrawnWidth: CGFloat { OrbitTextScale.points(macSidebarWidth) }
     /// Whether the main window is currently in native macOS fullscreen (traffic lights hidden).
     @State private var macWindowFullScreen = false
     /// True during a sidebar collapse/expand animation so `MacPagePanel` defers intermediate
@@ -111,16 +113,16 @@ struct MainView: View {
             let sidebarOpen = columnVisibility == .all
             let railShown = !sidebarOpen && !inSettings
             let railWidth = MacChromeLayout.railWidth(fullScreen: macWindowFullScreen)
-            let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : railShown ? railWidth : 0
+            let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarDrawnWidth : railShown ? railWidth : 0
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     ZStack(alignment: .topLeading) {
                         if sidebarOpen {
                             macSidebarContent
-                                .frame(width: macSidebarWidth)
+                                .frame(width: macSidebarDrawnWidth)
                                 .overlay(alignment: .trailing) {
-                                    SidebarResizeHandle(width: $macSidebarWidth,
-                                                        range: OrbitTokens.Sidebar.minWidth...OrbitTokens.Sidebar.maxWidth)
+                                    SidebarResizeHandle(width: OrbitTextScale.scaled($macSidebarWidth),
+                                                        range: OrbitTextScale.points(OrbitTokens.Sidebar.minWidth)...OrbitTextScale.points(OrbitTokens.Sidebar.maxWidth))
                                 }
                                 .transition(.opacity)
                         } else if railShown {
@@ -155,7 +157,7 @@ struct MainView: View {
 
                     if macSidebarPeek {
                         macSidebarContent
-                            .frame(width: macSidebarWidth)
+                            .frame(width: macSidebarDrawnWidth)
                             .frame(maxHeight: .infinity)
                             .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
                             .overlay(alignment: .trailing) {
@@ -637,7 +639,7 @@ struct SectionSidebar: View {
                         } trailing: { _ in EmptyView() }
                     }
                 }
-                .padding(.bottom, 12)
+                .padding(.bottom, OrbitTextScale.points(12))
             }
             .scrollIndicators(.never)
             .clipped()
@@ -766,7 +768,7 @@ struct SectionSidebar: View {
             Text(place.title).lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.leading, 14)
+        .padding(.leading, OrbitTextScale.points(14))
         .sidebarRow(tag, selection: $selection)
         .accessibilityIdentifier("sidebar-drive-\(place.rawValue)")
     }
@@ -872,7 +874,7 @@ struct SectionSidebar: View {
     /// blue can't be read, and the list knows what a selected row's text should be.
     private func setUpRow(_ machine: MachineToSetUp, separates: Bool) -> some View {
         let ink = model.machineDraftRunnerID == machine.id ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: OrbitTextScale.points(4)) {
             Label {
                 Text(MachineSetupCopy.setupTitle(machine: machine.name))
                     .foregroundStyle(ink)
@@ -1021,7 +1023,7 @@ private struct SidebarBrandRow: View {
                 SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
             }
         }
-        .padding(.leading, 16)
+        .padding(.leading, OrbitTextScale.points(16))
         .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.top, OrbitTokens.Space.panelGap)
@@ -1131,7 +1133,7 @@ private struct SidebarIcon: View {
         Image(systemName: systemImage)
             .font(.orbitSidebarIcon)
             .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
-            .frame(width: 20)
+            .frame(width: OrbitTextScale.points(20))
     }
 }
 
@@ -1150,10 +1152,10 @@ private struct SidebarProjectDot: View {
             } else {
                 Circle()
                     .fill(working ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
-                    .frame(width: 7, height: 7)
+                    .frame(width: OrbitTextScale.points(7), height: OrbitTextScale.points(7))
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: OrbitTextScale.points(20), height: OrbitTextScale.points(20))
         .help(working ? "Work in flight" : "")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(working ? "Work in flight" : "")
@@ -1304,7 +1306,7 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: OrbitTextScale.points(8)) {
                 Text(title)
                     .font(.orbitSidebarGroup)
                     .foregroundStyle(OrbitTokens.Palette.text2)
@@ -1394,7 +1396,7 @@ extension SectionSidebar {
     /// it stands are its tooltip and the head of its menu: Open, Copy link and Leave….
     func sharedWithMeRow(_ session: GuestSessionSummary) -> some View {
         let about = SharedWithMe.about(session)
-        return HStack(spacing: 8) {
+        return HStack(spacing: OrbitTextScale.points(8)) {
             Image(systemName: "person.2").foregroundStyle(.secondary)
             Text(SharedWithMe.title(session)).lineLimit(1)
             Spacer(minLength: 6)
@@ -1421,7 +1423,7 @@ extension SectionSidebar {
             Divider()
             Button(SharedWithMe.leave, role: .destructive) { leavingShared = session }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, OrbitTextScale.points(6))
         .sidebarRow(.guestSession(session.id), selection: $selection)
     }
 }
@@ -1696,9 +1698,10 @@ struct MacPagePanel: View {
     }
 
     private var projectColWidthBinding: Binding<CGFloat> {
-        Binding(get: { min(max(CGFloat(projectColWidth), projectColRange.lowerBound), projectColRange.upperBound) },
+        // Stored at actual size, drawn at the text size (⌘+ / ⌘−), within what the window leaves it.
+        Binding(get: { min(max(OrbitTextScale.points(CGFloat(projectColWidth)), projectColRange.lowerBound), projectColRange.upperBound) },
                 set: { next in
-                    projectColWidth = Double(next)
+                    projectColWidth = Double(next / OrbitTextScale.shared.factor)
                     if let detailWidth = model.macProjectColumnLastDetailWidth, detailWidth > 0 {
                         model.updateMacProjectColumnLayout(detailWidth: detailWidth, columnWidth: Double(next))
                     }
@@ -1844,7 +1847,8 @@ struct MacPagePanel: View {
         let extraListWidth: CGFloat = (!sidebarVisible && !macWindowFullScreen && section == .agents)
             ? MacChromeLayout.collapsedAgentsListExtraWidth : 0
         let baseWidth = listWidths[section] ?? range.ideal
-        let width = baseWidth + extraListWidth
+        // The list column's widths are kept at actual size and drawn at the text size (⌘+ / ⌘−).
+        let width = OrbitTextScale.points(baseWidth) + extraListWidth
         let showsProjectColumnHost = section == .agents
             && !model.composingAgentSession
             && model.guestSessionID == nil
@@ -1924,9 +1928,9 @@ struct MacPagePanel: View {
                 }
                 if detail && !scheduleColumn {
                     if !pageOnly && !filePreviewExpanded {
-                        ListColumnDivider(width: Binding(get: { (listWidths[section] ?? range.ideal) + extraListWidth },
-                                                         set: { listWidths[section] = max(range.min, $0 - extraListWidth) }),
-                                          range: (range.min + extraListWidth)...(range.max + extraListWidth))
+                        ListColumnDivider(width: Binding(get: { OrbitTextScale.points(listWidths[section] ?? range.ideal) + extraListWidth },
+                                                         set: { listWidths[section] = max(range.min, ($0 - extraListWidth) / OrbitTextScale.shared.factor) }),
+                                          range: (OrbitTextScale.points(range.min) + extraListWidth)...(OrbitTextScale.points(range.max) + extraListWidth))
                     }
                     SectionDetail(section: section)
                         .accessibilityHidden(filePreviewExpanded || (model.taskOverPageID != nil && !dockedTask))
@@ -2307,11 +2311,11 @@ private struct MacPageHeader: View {
 
     var body: some View {
         if let title {
-            HStack(spacing: 8) {
+            HStack(spacing: OrbitTextScale.points(8)) {
                 if let online {
                     Circle()
                         .fill(online ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.text4)
-                        .frame(width: 8, height: 8)
+                        .frame(width: OrbitTextScale.points(8), height: OrbitTextScale.points(8))
                 }
                 Text(title)
                     .font(section == .agents ? .orbitHeader : .orbitPageTitle)
@@ -2373,7 +2377,7 @@ struct ListColumnDivider: View {
             .overlay {
                 Rectangle()
                     .fill((hovering || dragStart != nil) ? OrbitTokens.Palette.brand.opacity(0.12) : Color.clear)
-                    .frame(width: 6)
+                    .frame(width: OrbitTextScale.points(6))
                     .contentShape(Rectangle())
                     .onHover { inside in
                         hovering = inside

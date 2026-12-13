@@ -1,5 +1,5 @@
-#if os(macOS)
 import SwiftUI
+#if os(macOS)
 import AppKit
 import Observation
 import OrbitKit
@@ -35,6 +35,12 @@ final class OrbitTextScale: @unchecked Sendable {
     /// A token's point size at the current text size.
     static func points(_ size: CGFloat) -> CGFloat { size * shared.factor }
 
+    /// A width kept at actual size, read and written at the current text size: what a resize handle
+    /// drags, so the stored value means the same at any text size.
+    static func scaled(_ width: Binding<CGFloat>) -> Binding<CGFloat> {
+        Binding(get: { points(width.wrappedValue) }, set: { width.wrappedValue = $0 / shared.factor })
+    }
+
     /// ⌘= is ⌘+ without Shift, as in a browser: the key is passed on as ⌘+, so Bigger in the menu
     /// (or an open picture's own zoom) answers both.
     static func installPlusWithoutShift() {
@@ -62,5 +68,12 @@ extension EnvironmentValues {
         get { self[OrbitTextScaleKey.self] }
         set { self[OrbitTextScaleKey.self] = newValue }
     }
+}
+#endif
+
+#if os(iOS)
+/// The iPhone has Dynamic Type and no ⌘+ / ⌘−: a size shared with the Mac's layout stays as written.
+enum OrbitTextScale {
+    static func points(_ size: CGFloat) -> CGFloat { size }
 }
 #endif
