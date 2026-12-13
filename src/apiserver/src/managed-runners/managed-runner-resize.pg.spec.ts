@@ -279,10 +279,11 @@ test('a resized Cloud Runner is recreated at its new size only after its running
 
     await setSize(sized, null);
     assert.deepEqual((await w.service.status(ownerId)).resize, {
-      size: { cpuMillis: 2000, memoryMiB: 4096 }, phase: 'waiting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 0, message: 'Restarting at 2 cores / 4 GiB now.',
-    });
+      size: { cpuMillis: 2000, memoryMiB: 4096 }, phase: 'waiting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 0, message: 'Restarting at 2 cores / 4 GiB once its work is done.',
+    }, 'no report from the new generation yet: nothing proves it idle');
     w.advance(1_000);
     await w.heartbeat(sized.runnerId);
+    assert.equal((await w.service.status(ownerId)).resize?.message, 'Restarting at 2 cores / 4 GiB now.', 'its fresh report of idle: starting now');
     assert.equal(await w.primary.reconcile(sized.id), 'DRAINING');
     await acceptAndExit(w, await w.mappingOf(ownerId));
     await untilReady(w, ownerId);
