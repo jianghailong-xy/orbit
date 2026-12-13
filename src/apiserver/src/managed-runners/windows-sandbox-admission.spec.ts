@@ -190,6 +190,8 @@ const NEGATIVE: Array<[string, (pod: any) => void]> = [
   ['args', p => { p.spec.containers[0].args = ['--debug']; }],
   ['a tampered env value', p => { p.spec.containers[0].env[0].value = '10.0.0.1:6443'; }],
   ['extra env', p => { p.spec.containers[0].env.push({ name: 'ORBIT_DEBUG', value: '1' }); }],
+  // orbit-win-init's lab-only clock offset (design §9): a lab may set it, a production Pod never carries it.
+  ['the lab clock offset', p => { p.spec.containers[0].env.push({ name: 'ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS', value: '2592000' }); }],
   ['env from a Secret', p => { p.spec.containers[0].envFrom = [{ secretRef: { name: 'adb-key' } }]; }],
   ['an added Secret volume', p => { p.spec.volumes.push({ name: 'key', secret: { secretName: 'win-key' } }); p.spec.containers[0].volumeMounts.push({ name: 'key', mountPath: '/run/key' }); }],
   ['a projected token', p => { p.spec.volumes.push({ name: 'token', projected: { sources: [{ serviceAccountToken: { path: 'token' } }] } }); }],
