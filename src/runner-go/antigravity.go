@@ -696,6 +696,22 @@ const agyEntityNotFound = "NOT_FOUND (code 404): Requested entity was not found.
 const agyEntityNotFoundText = "Google's server stopped this turn partway, answering a model request with " +
 	agyEntityNotFound + " It has been a passing fault on Google's side: send a message to carry on."
 
+// agyOutputRetriesExhausted is agy giving up on a turn after the model's reply failed to generate on every attempt
+// ("agent executor error: generating and executing: A response attempt was discarded due to a generation error
+// Output retries exhausted after 4 attempts", seen by the owner 2026-12-13). Both sentences are agy's own (its
+// binary carries "Output retries exhausted after %d attempts"). agy prints the short one on stderr as well, so
+// the ACP stderr writer holds that line back: the turn's error says it once.
+const agyOutputRetriesExhausted = "Output retries exhausted after "
+
+// agyOutputRetriesExhaustedText is what the transcript shows for it. Not re-sent automatically: tools may already
+// have run in the turn.
+func agyOutputRetriesExhaustedText(said string) string {
+	tail := said[strings.Index(said, agyOutputRetriesExhausted):]
+	return "The model failed to produce a usable reply, so Antigravity stopped this turn (" +
+		strings.TrimSuffix(strings.TrimSpace(tail), ".") +
+		"). Send a message to carry on from where it stopped; if it keeps happening, switch to another model."
+}
+
 // antigravityErrorText is the reason a turn failed with, in the shape the clients key on: a rejected
 // key reads as the sign-in failure it is (isAuthErrorText in @orbit/shared).
 func antigravityErrorText(report *agyErrorReport, resultError string) string {
@@ -708,6 +724,9 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 	}
 	if text == agyEntityNotFound {
 		return agyEntityNotFoundText
+	}
+	if strings.Contains(text, agyOutputRetriesExhausted) {
+		return agyOutputRetriesExhaustedText(text)
 	}
 	if strings.Contains(text, "API_KEY_INVALID") || strings.Contains(text, "API key not valid") ||
 		(report != nil && (report.ErrorCode == 401 || report.Status == "UNAUTHENTICATED")) {
