@@ -126,10 +126,15 @@ private struct DriveListColumn: View {
         }
         .onChange(of: model.selection) { _, selection in
             if overlayClosedFor != selection { overlayClosedFor = nil }
-            // A plain click on a video plays it, as the web's; a drag, a ⇧ or ⌘ click, or the arrow keys only select.
+            // A plain click opens a folder and plays a video, as the web's; a drag, a ⇧ or ⌘ click, or the arrow keys
+            // only select.
             if selection.count == 1, let id = selection.first,
-               let entry = model.rows.first(where: { $0.id == id }), entry.isFile, DriveLogic.isVideo(entry.name) {
-                clickToPlay.armed { model.view(entry) }
+               let entry = model.rows.first(where: { $0.id == id }) {
+                if entry.isFolder {
+                    clickToPlay.armed { model.open(folder: entry.id) }
+                } else if entry.isFile, DriveLogic.isVideo(entry.name) {
+                    clickToPlay.armed { model.view(entry) }
+                }
             }
             // A row's details open: its mark is seen.
             if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }
@@ -1520,7 +1525,7 @@ private struct DriveVideoBox: View {
     }
 }
 
-/// Tells a plain click on a video's row from a drag or a ⇧ or ⌘ click. The table selects on the press, so the video
+/// Tells a plain click on a folder's or a video's row from a drag or a ⇧ or ⌘ click. The table selects on the press, so it
 /// opens when that press lets go without moving; a selection by the keyboard or a modified click opens nothing.
 @MainActor
 final class DriveClickToPlay {
