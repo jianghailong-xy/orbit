@@ -166,7 +166,7 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 	}
 
 	// ── seed: the commit's bare tree, committed in /work so its state after the command can be compared ──────────
-	seedErr := sb.copyIn(stop, sandboxID, landingStepSandboxWorkDir, func(w io.Writer) error {
+	seedErr := copyLandingStepTree(stop, sb, sandboxID, func(w io.Writer) error {
 		archive := exec.CommandContext(stop, "git", "-C", repoRoot, "archive", "--format=tar", result.TestedSha)
 		var stderr bytes.Buffer
 		archive.Stdout, archive.Stderr = w, &stderr
@@ -298,6 +298,31 @@ func runLandingStepCommand(stop context.Context, cmd IntegrationJobCommand, sb l
 	}
 	addFailureLines(&outcome, output, 1, progress)
 	return outcome, result, true
+}
+
+// copyLandingStepTree copies the tree into /work, starting over when the copy's connection drops mid-stream, as a
+// session's seed does (sandboxSeeder.copy): every attempt sends the same archive, which the sandbox extracts over
+// what a cut attempt left, by name. A refusal, a non-zero exit in the sandbox or a failing `git archive` is not a
+// dropped connection and ends the seed at once.
+func copyLandingStepTree(stop context.Context, sb landingStepSandbox, sandboxID string, write func(io.Writer) error) error {
+	for attempt := 1; ; attempt++ {
+		err := sb.copyIn(stop, sandboxID, landingStepSandboxWorkDir, write)
+		var lost *copyConnectionLost
+		if err == nil || !errors.As(err, &lost) || attempt >= sandboxSeedCopyAttempts {
+			if err != nil && attempt > 1 {
+				return fmt.Errorf("%w (after %d attempts)", err, attempt)
+			}
+			return err
+		}
+		wait := sandboxSeedRetryWait(attempt - 1)
+		logln(fmt.Sprintf("landing step: the copy into sandbox %s lost its connection (%v); copying it again in %s (attempt %d of %d)",
+			sandboxID, lost, wait, attempt+1, sandboxSeedCopyAttempts))
+		select {
+		case <-stop.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
 }
 
 // awaitLandingStepSandbox asks for the claim's sandbox until it is RUNNING. It answers the sandbox, or why there is
