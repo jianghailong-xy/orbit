@@ -102,8 +102,6 @@ import '../components/Scheduled.css';
 const C = SCHEDULE_COPY;
 const K = CONDITION_COPY;
 const REPEAT = '↻';
-/** Below this width the chat slides over the page (design §6). */
-const SLIDE_OVER_BELOW = PANEL_BREAKPOINT.chatDock;
 const LAST_WORKSPACE_KEY = 'orbit:scheduled-quick-add-workspace';
 
 interface WorkspaceRow {
@@ -309,6 +307,9 @@ export function ScheduledPage(): JSX.Element {
   const placed = new Map(runs.map((run) => [run.id, run]));
   const groups = scheduleTimeline({ schedules, runs, drafts: draftCards, now, timezone });
 
+  // The page's chat, read by `select` (the chat is set up further down, with the list it needs).
+  const chatOpenRef = useRef(false);
+  const closeChatRef = useRef<(edit: (search: string) => string) => void>(() => {});
   const select = (next: Selection) => {
     const p = new URLSearchParams(params);
     p.delete('id');
@@ -321,7 +322,10 @@ export function ScheduledPage(): JSX.Element {
     if (next?.kind === 'schedule' && next.schedule) p.set('view', 'schedule');
     if (next?.kind === 'draft') p.set('draft', next.id);
     if (next?.kind === 'pending') p.set('pending', next.sessionId);
-    setParams(p, { replace: true });
+    // The page has one right-hand column: a row picked while the chat holds it closes the chat, and the row's own
+    // column comes back in its place.
+    if (next && chatOpenRef.current) closeChatRef.current(() => p.toString());
+    else setParams(p, { replace: true });
   };
   const setParam = (key: string, value: string | null) => {
     const p = new URLSearchParams(params);
@@ -570,7 +574,7 @@ export function ScheduledPage(): JSX.Element {
   });
   // The page's chat (docs/scheduled-chat-design.md §2, §3): docked on the right, opened by the tools row's Chat button.
   // A change the chat made flashes its row once (board scheduled-chat 01 ①); a name or Open in a change line selects the
-  // row and opens the inspector, and below 1200 px, where the chat slides over the page, closes the slide-over.
+  // row and opens it in the chat's place, at every width.
   const [flash, setFlash] = useState<{ id: string; n: number } | null>(null);
   const onChanged = useCallback((id: string) => setFlash((cur) => ({ id, n: (cur?.n ?? 0) + 1 })), []);
   useEffect(() => {
@@ -578,22 +582,17 @@ export function ScheduledPage(): JSX.Element {
     const timer = window.setTimeout(() => setFlash(null), 1800);
     return () => window.clearTimeout(timer);
   }, [flash]);
-  const closeChatRef = useRef<(edit: (search: string) => string) => void>(() => {});
   const chatHost = useMemo(
     () => ({
       find: (id: string) => {
         const row = schedules.find((s) => sameResourceId(s.id, id));
         return row ? { id: row.id, title: row.title, state: row.state } : null;
       },
-      openSchedule: (id: string) => {
-        // Below 1200 the chat slides over the page: the same address change selects the row and closes it.
-        if (window.innerWidth < SLIDE_OVER_BELOW) closeChatRef.current((search) => withSelection(search, id));
-        else select({ kind: 'schedule', id });
-      },
+      // The schedule opens in the page's one right-hand column, in the chat's place: the same address change selects
+      // the row and closes the chat.
+      openSchedule: (id: string) => closeChatRef.current((search) => withSelection(search, id)),
     }),
-    // `select` reads the address as it is when called.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [params, schedules],
+    [schedules],
   );
   const chat = useScheduledChatPanel({
     workspaceFilter,
@@ -602,6 +601,7 @@ export function ScheduledPage(): JSX.Element {
     onChanged,
   });
   closeChatRef.current = chat.close;
+  chatOpenRef.current = chat.open;
   const chatButton = <ScheduledChatButton open={chat.open} onPress={chat.toggle} state={chat.button.state} count={chat.button.count} />;
   const quickAdd = (
     <QuickAdd
@@ -692,7 +692,8 @@ export function ScheduledPage(): JSX.Element {
           </>
         )}
       </div>
-      {inspectorKind && <SidePanel
+      {/* One right-hand column: while the chat holds it the selected row rides in its composer as a chip instead. */}
+      {inspectorKind && !chat.open && <SidePanel
         mode={stacked ? 'phone' : fit}
         label="Schedule inspector"
         className={`sched-inspector${inspectorKind === 'run' || inspectorKind === 'not-started' ? ' sched-run-pane' : ''}`}
