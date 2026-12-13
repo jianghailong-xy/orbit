@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	picture "image"
 	"image/color"
 	"image/png"
@@ -39,7 +40,11 @@ type fakeConfig struct {
 	Breach       bool    `json:"breach"`
 	FreeBytes    uint64  `json:"freeBytes"`
 	SecureBootOK bool    `json:"secureBootOk"`
-	Path         string  `json:"path"` // put before the guest's PATH: the bake tests' powershell.exe
+	Path         string  `json:"path"`       // put before the guest's PATH: the bake tests' powershell.exe
+	DelayMs      int     `json:"delayMs"`    // how long the hook and each guest check take
+	PublicLost   int     `json:"publicLost"` // the first n network checks report a public resolver lost
+	NetworkLog   string  `json:"networkLog"` // when set, each network check appends what it was asked to probe
+	EvalLog      string  `json:"evalLog"`    // when set, each evaluation check appends a line
 }
 
 func TestMain(m *testing.M) {
@@ -168,11 +173,20 @@ func fakeGuest(l net.Listener, cfg fakeConfig, silence <-chan os.Signal) {
 	a := agent.New(cfg.Profile, "test", filepath.Join(cfg.Root, "exec"))
 	a.Root = cfg.Root
 	a.SetTime = func(time.Time) error { return nil }
-	a.PostRestore = func(context.Context) string { return "renewed" }
+	delay := func() { time.Sleep(time.Duration(cfg.DelayMs) * time.Millisecond) }
+	a.PostRestore = func(context.Context) string { delay(); return "renewed" }
 	a.SecureBoot = func(context.Context) wire.Check {
+		delay()
 		return wire.Check{OK: cfg.SecureBootOK, Detail: "Secure Boot and TPM 2.0"}
 	}
 	a.Evaluation = func(context.Context) wire.Check {
+		delay()
+		if cfg.EvalLog != "" {
+			if f, err := os.OpenFile(cfg.EvalLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+				fmt.Fprintln(f, "evaluation")
+				f.Close()
+			}
+		}
 		days := cfg.EvalDays
 		if cfg.EvalFile != "" {
 			if b, err := os.ReadFile(cfg.EvalFile); err == nil {
@@ -181,9 +195,26 @@ func fakeGuest(l net.Listener, cfg fakeConfig, silence <-chan os.Signal) {
 		}
 		return wire.Check{OK: true, DaysLeft: &days}
 	}
+	var netMu sync.Mutex
+	netCalls := 0
 	a.Network = func(_ context.Context, n wire.NetworkCheck) wire.Check {
+		delay()
+		netMu.Lock()
+		netCalls++
+		call := netCalls
+		if cfg.NetworkLog != "" {
+			if f, err := os.OpenFile(cfg.NetworkLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+				fmt.Fprintf(f, "blocked=%d resolvers=%d host=%s url=%s\n", len(n.Blocked)+len(n.BlockedUDP),
+					len(n.Resolvers), n.PublicHost, n.PublicURL)
+				f.Close()
+			}
+		}
+		netMu.Unlock()
 		if cfg.Breach {
 			return wire.Check{Breach: true, Detail: n.Blocked[0] + " answered"}
+		}
+		if call <= cfg.PublicLost {
+			return wire.Check{Detail: "the public resolver 8.8.8.8 did not answer: read udp4: i/o timeout"}
 		}
 		return wire.Check{OK: true, Detail: "confined"}
 	}

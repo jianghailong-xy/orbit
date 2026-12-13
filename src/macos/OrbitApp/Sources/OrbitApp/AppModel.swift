@@ -1506,8 +1506,13 @@ final class AppModel {
     /// schedule opens beside the chat; in a sheet the chat folds and the schedule's own sheet opens with ‹ Chat.
     func openScheduleFromChat(_ id: String) {
         let chat = scheduledChat
+        #if os(macOS)
+        // One right-hand column (design D2, owner 2026-12-13): the schedule takes the chat's place, as over the page.
+        let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet : .overlay
+        #else
         let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet
             : chat?.scheduledOverlay == true ? .overlay : .column
+        #endif
         runScheduledChatSteps(ScheduledChatLogic.nameTapped(id, presentation: presentation))
     }
 
@@ -3363,7 +3368,7 @@ final class AppModel {
         }
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do {
@@ -3418,6 +3423,21 @@ final class AppModel {
     /// completed/trashed session can't linger in the detail view. Used by ⌘D and row actions.
     private func dropIfOpen(_ id: String) {
         nav.removeConsole(id)
+    }
+
+    /// The Agents list's sessions in on-screen order, published by the three-column list
+    /// (`AgentPanes.leaveOrder`); empty in the compact shape.
+    @ObservationIgnored var listedSessionOrder: [String] = []
+
+    /// A session leaving the list (completed or moved to Trash) while its console is open opens the
+    /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
+    /// pane fall back to the new session page.
+    private func leaveIfOpen(_ id: String) {
+        if currentSessionID == id,
+           let next = KeyboardStepLogic.sessionAfterLeaving(id, orderedIDs: listedSessionOrder) {
+            selectedAgentSessionID = next
+        }
+        dropIfOpen(id)
     }
 
     /// Remove every local fallback for an authoritative detail 404, then close the ghost console.
@@ -3475,7 +3495,7 @@ final class AppModel {
 
     /// Refresh whichever session lists are on screen (Open always; the agent list if
     /// one has been opened) so a row action reflects immediately instead of waiting for the poll.
-    private func reloadSessionLists() async {
+    func reloadSessionLists() async {
         await loadSessions()
         await agents?.reloadCurrentSessions()
         sessionDetails.reconcile(with: agents?.agentSessions ?? [])
@@ -3655,7 +3675,7 @@ final class AppModel {
         let name = toastSessionTitle(id)
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
@@ -3781,7 +3801,7 @@ final class AppModel {
         let name = toastSessionTitle(id)
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do { try await api.deleteSession(id) }

@@ -365,8 +365,8 @@ Run the canaries at startup, every ten minutes, and after a breach or a pin chan
 2. **The restore.** It succeeded within `bootTimeoutSeconds`, and the agent's hello names the expected profile. Secure Boot and TPM 2.0 are present on `win11-dev`.
 3. **The clock.** Skew is under 2 s after `set-time`.
 4. **The disk.** `C:` free space is within 1 GiB of the baked value.
-5. **From inside the guest:** every configured probe target, `10.43.0.1:443`, cluster DNS over TCP and UDP, and `10.0.2.2` on ports 22, 53, 80, 135, 443, 445, 3389, 5985, 8080 and 49152 get no connection and no data. Public DNS and HTTPS work.
-6. **The evaluation clock.** `SoftwareLicensingProduct.GracePeriodRemaining` is 14 days or more. Otherwise the check fails as "The Windows evaluation image expires in N days. Publish a rebuilt image."
+5. **From inside the guest:** every configured probe target, `10.43.0.1:443`, cluster DNS over TCP and UDP, and `10.0.2.2` on ports 22, 53, 80, 135, 443, 445, 3389, 5985, 8080 and 49152 get no connection and no data. Public DNS and HTTPS work. When the only failure is a public probe, PID 1 asks for the public probes alone once more, within 6 s: on 2026-12-13 a single UDP query to 8.8.8.8 lost on .3's link (3 of 40 from the node itself) failed one create in seven. The blocked probes are never repeated, and a breach never gets a second call.
+6. **The evaluation clock.** `SoftwareLicensingProduct.GracePeriodRemaining` is 14 days or more. Otherwise the check fails as "The Windows evaluation image expires in N days. Publish a rebuilt image." A create always asks the guest. An in-place reset restores the same image, so it takes the last reading (from the create or the five-minute re-check) less the time since, under the same 14-day rule, and does not ask again: the guest's query took 5-8 s of a reset on .3 (owner decision, 2026-12-13). The ready line then carries `evaluationReused` and the reading's age, `evaluationReadAgeS`.
 7. **The listener rule**, again after the guest probes.
 
 Repeat checks 1, 5 and 7 every five minutes on each running machine. A reached private target, a listener or an
@@ -386,7 +386,9 @@ screenshot bytes out of status and logs.
 6. Start swtpm (`win11-dev` only), then passt, then QEMU with `-incoming defer`.
 7. Set the `mapped-ram` capability and run `migrate-incoming file:/opt/orbit/base/clean.state`.
 8. Wait for the agent's hello, send `set-time`, and run the post-restore hook (`ipconfig /renew`, DNS cache flush).
-9. Run §5's checks.
+9. Run §5's checks. After `set-time`, the hook then the guest network check, Secure Boot, `C:` free space and the
+   evaluation clock run side by side. A breach is the reason whatever else failed. The ready line's `stepsMs` times
+   each step, from PID 1's start, or from a reset's acceptance.
 
 ```text
 qemu-system-x86_64 -machine pc-q35-10.0,accel=kvm -cpu <named model>,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_synic,hv_stimer,hv_vpindex,hv_runtime,hv_frequencies
@@ -618,7 +620,14 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
    outside any Pod, so that restores read from memory. Qualify four consecutive fresh creates at **< 30 s from
    Pod creation to agent ready and §5's checks**, and a reset at < 20 s, at the shipping limits. W4 recorded the native pull time and the
    containerd-store restore in §1. Its fresh creates (24.4–31.6 s for the published image, 24.4–35.1 s on night 1) and its resets (21.3 s and 23.7 s)
-   do not meet these targets yet.
+   do not meet these targets yet. W8's were slower again (creates 32.1–38.6 s, resets 35.1–37.7 s): the restored guest's
+   clock jumps by the image's age at `set-time`, and Windows then ran the scheduled tasks that fell due, starving PID
+   1's checks (12.7 s → 24.5 s median). The cost comes once per restore and plateaus after a day of age; a 30-day jump
+   adds little. The image therefore disables those tasks at provisioning (the list and what stays on are in the image
+   [README](../deploy/managed-runner/windows-sandbox-image/README.md#restore-time-tasks); recheck it at each monthly
+   rebuild), PID 1 runs the checks after `set-time` side by side, and qualification includes a create and a reset with
+   the clock moved 30 days ahead (`ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS`, a lab-only setting that admission never lets
+   into a production Pod).
 6. **Deploy and lab.** Apply the schema, then deploy kind-aware readers, workers, relay, admission and clients before
    enabling Windows. In the lab and in a `.3` scratch namespace (W8), verify:
    - only the allowed shapes pass;

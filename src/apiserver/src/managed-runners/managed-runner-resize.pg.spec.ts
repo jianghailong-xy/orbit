@@ -17,7 +17,10 @@
  *   (3) asleep when resized: it is not woken for it, and wakes at the new size on demand;
  *   (4) an instance that stops by itself after a resize (a retry that keeps its compute) is made at the new size, and
  *       the compute it held for the old one is given back: the pool counts the new size, not the old one or both;
- *   (5) a size cleared back to the profile's: recreated at the profile's limits once idle.
+ *   (5) a size cleared back to the profile's: recreated at the profile's limits once idle;
+ *   (6) held by background jobs alone (the runner reports backgroundJobs=2, activeTurns=0, as production's did): it
+ *       stays READY, and its owner's status and the administrator's size answer both name the 2 background jobs, then
+ *       1 running session and 1 background job; idle, both say it restarts now, and it drains.
  *
  * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own.
  */
@@ -37,6 +40,7 @@ import { managedRunnerInstanceClaimable } from './managed-runner-instance';
 import type { ReconcileOutcome } from './managed-runner-manager';
 import { managedPodName, managedPvcName } from './managed-runner-resources';
 import { managedRunnerHeartbeat } from './managed-runner-sleep';
+import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
 import { recordManagedDemand } from './managed-runner-work';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -137,7 +141,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
     assert.equal(managedRunnerInstanceClaimable(busy, instanceOf(busy)), true, 'it still takes turns');
     const waiting = await w.service.status(ownerId);
     assert.deepEqual(waiting.resize, {
-      size: BIGGER, phase: 'waiting', runningSessions: 1, message: 'Restarting at 4 cores / 8 GiB after 1 running session finishes.',
+      size: BIGGER, phase: 'waiting', runningSessions: 1, queuedSessions: 0, backgroundJobs: 0, message: 'Restarting at 4 cores / 8 GiB after 1 running session finishes.',
     });
     // The records alone hold it too: a report of idle with the turn still in the records.
     w.advance(1_000);
@@ -148,7 +152,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
     // The session is done: idle by its report and the records, it drains without waiting out the idle interval.
     await sql.query(`DELETE FROM "session" WHERE id = $1`, [session]);
     const idleStatus = await w.service.status(ownerId);
-    assert.equal(idleStatus.resize?.message, 'Restarting at 4 cores / 8 GiB once its work is done.');
+    assert.equal(idleStatus.resize?.message, 'Restarting at 4 cores / 8 GiB now.', 'idle by its report and the records: the restart is starting');
     w.advance(1_000);
     await w.heartbeat(mapping.runnerId);
     assert.equal(await w.primary.reconcile(mapping.id), 'DRAINING', 'idle, it drains to be recreated');
@@ -157,7 +161,7 @@ test('a resized Cloud Runner is recreated at its new size only after its running
     assert.ok(draining.imageRollTo, 'marked as a roll: it wakes at once');
     assert.equal(managedRunnerInstanceClaimable(draining, instanceOf(draining)), false, 'a draining instance is handed no turn');
     assert.deepEqual((await w.service.status(ownerId)).resize, {
-      size: BIGGER, phase: 'restarting', runningSessions: 0, message: 'Restarting at 4 cores / 8 GiB.',
+      size: BIGGER, phase: 'restarting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 0, message: 'Restarting at 4 cores / 8 GiB.',
     });
     await poolHolds(w, 1000, 2 * GiB, 'while it drains, the old share stands');
 
@@ -275,10 +279,11 @@ test('a resized Cloud Runner is recreated at its new size only after its running
 
     await setSize(sized, null);
     assert.deepEqual((await w.service.status(ownerId)).resize, {
-      size: { cpuMillis: 2000, memoryMiB: 4096 }, phase: 'waiting', runningSessions: 0, message: 'Restarting at 2 cores / 4 GiB once its work is done.',
-    });
+      size: { cpuMillis: 2000, memoryMiB: 4096 }, phase: 'waiting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 0, message: 'Restarting at 2 cores / 4 GiB once its work is done.',
+    }, 'no report from the new generation yet: nothing proves it idle');
     w.advance(1_000);
     await w.heartbeat(sized.runnerId);
+    assert.equal((await w.service.status(ownerId)).resize?.message, 'Restarting at 2 cores / 4 GiB now.', 'its fresh report of idle: starting now');
     assert.equal(await w.primary.reconcile(sized.id), 'DRAINING');
     await acceptAndExit(w, await w.mappingOf(ownerId));
     await untilReady(w, ownerId);
@@ -286,5 +291,53 @@ test('a resized Cloud Runner is recreated at its new size only after its running
     assert.deepEqual(runnerResources(w, cleared), w.profile.runner.resources.runner, 'the profile\'s resources again');
     assert.equal(computeOf(cleared)!.size, undefined, 'a share of the profile\'s size records none');
     await poolHolds(w, 1000, 2 * GiB, 'back at the profile\'s size');
+  });
+
+  await t.test('(6) held by background jobs: the owner and the administrator are told what it waits for', async () => {
+    const w = managedRunnerWorld(db);
+    const { ownerId, mapping } = await w.readyRunner('resize-jobs');
+    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime);
+    const told = async () => {
+      const owner = (await w.service.status(ownerId)).resize;
+      const answer = await admin.read(ownerId);
+      assert.deepEqual(answer.resize, owner, 'the administrator\'s answer carries the owner\'s resize');
+      return owner;
+    };
+    await setSize(mapping, BIGGER);
+
+    // Production's runner: no turn, two background jobs. A day of passes: it stays READY at its old size.
+    for (let i = 0; i < 6; i += 1) {
+      w.advance(w.profile.lifecycle.idleSeconds * 1000);
+      await w.heartbeat(mapping.runnerId, { activeTurns: 0, backgroundJobs: 2 });
+      assert.equal(await w.primary.reconcile(mapping.id), 'READY', `pass ${i}: its background jobs keep it READY`);
+    }
+    const held = await w.mappingOf(ownerId);
+    assert.equal(held.podUid, mapping.podUid, 'the same Pod');
+    assert.equal(held.stopRequestedAt, null, 'never asked to stop');
+    assert.deepEqual(await told(), {
+      size: BIGGER, phase: 'waiting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 2,
+      message: 'Restarting at 4 cores / 8 GiB after 2 background jobs finish.',
+    });
+
+    // A turn starts and one job ends.
+    const session = await runningSession(mapping);
+    w.advance(1_000);
+    await w.heartbeat(mapping.runnerId, { activeTurns: 1, backgroundJobs: 1 });
+    assert.equal(await w.primary.reconcile(mapping.id), 'READY');
+    assert.deepEqual(await told(), {
+      size: BIGGER, phase: 'waiting', runningSessions: 1, queuedSessions: 0, backgroundJobs: 1,
+      message: 'Restarting at 4 cores / 8 GiB after 1 running session and 1 background job finish.',
+    });
+
+    // Both done: idle by its report and the records, it says the restart is starting, and drains.
+    await sql.query(`DELETE FROM "session" WHERE id = $1`, [session]);
+    w.advance(1_000);
+    await w.heartbeat(mapping.runnerId);
+    assert.deepEqual(await told(), {
+      size: BIGGER, phase: 'waiting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 0,
+      message: 'Restarting at 4 cores / 8 GiB now.',
+    });
+    assert.equal(await w.primary.reconcile(mapping.id), 'DRAINING', 'idle, it drains to be recreated');
+    assert.equal((await told())?.message, 'Restarting at 4 cores / 8 GiB.');
   });
 });

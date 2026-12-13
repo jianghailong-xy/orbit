@@ -76,6 +76,8 @@ const (
 	freeSlack      = 1 << 30  // check 4: C: free space within 1 GiB of the baked value
 	maxSkew        = 2 * time.Second
 	minEvalDays    = 14
+	// check 5's one retry of the public probes: twice their 3 s timeout, so a create still ends well inside §9's 30 s
+	publicRetryLimit = 6 * time.Second
 )
 
 func readImage(p paths) (image, profile, error) {
@@ -101,6 +103,10 @@ func readImage(p paths) (image, profile, error) {
 type settings struct {
 	network   probe.Network
 	bootLimit time.Duration
+	// clockOffset is a lab's stand-in for an image's age: set-time puts the guest this far ahead of the Pod's clock,
+	// and the skew is measured against that, so a restore sees the jump a month-old checkpoint would. Production's
+	// Pods never set it: admission accepts only the exact Windows template.
+	clockOffset time.Duration
 }
 
 func readSettings(getenv func(string) string) (settings, error) {
@@ -115,6 +121,13 @@ func readSettings(getenv func(string) string) (settings, error) {
 			return settings{}, errors.New("ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS must be whole seconds from 1 to 3600")
 		}
 		s.bootLimit = time.Duration(secs) * time.Second
+	}
+	if raw := getenv("ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS"); raw != "" {
+		secs, err := strconv.Atoi(raw)
+		if err != nil || secs < 0 || secs > 40*86400 {
+			return settings{}, errors.New("ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS must be whole seconds from 0 to 40 days")
+		}
+		s.clockOffset = time.Duration(secs) * time.Second
 	}
 	return s, nil
 }

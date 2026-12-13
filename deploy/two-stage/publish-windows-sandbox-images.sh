@@ -15,6 +15,8 @@
 #
 # ORBIT_WINDOWS_BAKE_REVISION=<earlier commit> wraps that commit's bake, still on this node, with this commit's PID 1
 # instead of baking again: the guest, its agent and the checkpoint stay as they were. image.lock must not have changed.
+# ORBIT_WINDOWS_REWRAP=<registry>/orbit-windows-<profile>@sha256:… does the same from a published image of one profile,
+# when its bake is no longer on the node: the image's own layers are reused, and only this commit's PID 1 is added.
 set -euo pipefail
 umask 022
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -30,6 +32,28 @@ REGISTRY=${ORBIT_REGISTRY:?Set the private OCI registry host and optional port, 
 [[ "$REGISTRY" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo "Invalid registry." >&2; exit 2; }
 recipe=deploy/managed-runner/windows-sandbox-image
 git cat-file -e "$commit:$recipe/bake.sh" 2>/dev/null || { echo "$commit has no $recipe/bake.sh." >&2; exit 1; }
+rewrap=${ORBIT_WINDOWS_REWRAP:-}
+if [[ -n "$rewrap" ]]; then
+  [[ "$rewrap" =~ ^${REGISTRY}/orbit-windows-([a-z0-9-]+)@sha256:[0-9a-f]{64}$ && ${BASH_REMATCH[1]} == "$*" ]] ||
+    { echo "ORBIT_WINDOWS_REWRAP must be one published image of the one profile named, by digest in $REGISTRY." >&2; exit 2; }
+  # Its labels, read from the registry: the bake it wraps, and the profile and image.lock it was made with.
+  read -r rewrap_bake rewrap_profile rewrap_lock < <(python3 -I - "$REGISTRY" "$rewrap" <<'PY'
+import json, sys, urllib.request
+registry, pin = sys.argv[1:3]
+repository, digest = pin.split("/", 1)[1].split("@")
+def get(path, accept):
+    request = urllib.request.Request(f"http://{registry}/v2/{repository}/{path}", headers={"Accept": accept})
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.load(answer)
+manifest = get(f"manifests/{digest}", "application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json")
+labels = (get(f"blobs/{manifest['config']['digest']}", "*/*").get("config") or {}).get("Labels") or {}
+print(labels.get("dev.orbit.windows.bake-revision", "-"), labels.get("dev.orbit.windows.profile", "-"),
+      labels.get("dev.orbit.windows.image-lock", "-"))
+PY
+  )
+  [[ "$rewrap_profile" == "$*" ]] || { echo "$rewrap is a $rewrap_profile image, not $*." >&2; exit 1; }
+  ORBIT_WINDOWS_BAKE_REVISION=$rewrap_bake
+fi
 bake_commit=$(git rev-parse --verify "${ORBIT_WINDOWS_BAKE_REVISION:-$commit}^{commit}")
 context=$(mktemp -d)
 trap 'rm -rf -- "$context"' EXIT
@@ -45,6 +69,8 @@ lock=$src/image.lock
 lock_sha=$(sha256sum < "$lock" | cut -d' ' -f1)
 cmp -s "$lock" "$context/$bake_commit/$recipe/image.lock" ||
   { echo "image.lock changed since $bake_commit: QEMU, OVMF, the machine or the guest differ, so bake again." >&2; exit 1; }
+[[ -z "$rewrap" || "$rewrap_lock" == "sha256:$lock_sha" ]] ||
+  { echo "$rewrap was made with image.lock $rewrap_lock, not this commit's sha256:$lock_sha." >&2; exit 1; }
 export ORBIT_WINDOWS_BAKE_DIR=${ORBIT_WINDOWS_BAKE_DIR:-/var/lib/orbit-windows-bake}
 
 # The baker, its agent and the bake are the bake revision's.
@@ -104,7 +130,20 @@ PY
 published=$context/published
 for profile in "$@"; do
   image=$REGISTRY/orbit-windows-$profile:$commit
-  if ! in_registry "$image"; then
+  if [[ -n "$rewrap" ]] && ! in_registry "$image"; then
+    # The other labels (packages, firmware, ISOs, vm.json, toolchain) are the published image's, the same bake's.
+    push_preflight
+    docker build --progress=plain --provenance=false --target rewrap --build-arg "REVISION=$commit" \
+      --build-arg "PUBLISHED=$rewrap" \
+      --label "org.opencontainers.image.revision=$commit" \
+      --label "dev.orbit.windows.bake-revision=$bake_commit" \
+      --label "dev.orbit.windows.profile=$profile" \
+      --label "dev.orbit.windows.image-lock=sha256:$lock_sha" \
+      -f "$src/Dockerfile" -t "$image" "$context/$commit"
+    docker push "$image" >&2
+    # BuildKit pulled the published image for FROM without tagging it, so only this image is docker's to remove.
+    docker image rm "$image" >/dev/null
+  elif ! in_registry "$image"; then
     prepare_baker
     "$context/$bake_commit/$recipe/bake.sh" "$profile" "$baker_pin" "$bake_commit" >&2
     base=$ORBIT_WINDOWS_BAKE_DIR/$bake_commit/$profile/base

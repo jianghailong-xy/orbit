@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -257,6 +258,8 @@ func TestBootRelaysAndReset(t *testing.T) {
 		pr.Network != "confined" || pr.PostRestore != "renewed" || pr.SkewAfterMs > 2000 || pr.SkewAfterMs < -2000 {
 		t.Fatalf("proof %+v", pr)
 	}
+	hasSteps(t, pr, "outerProof", "scratch", "swtpm", "passt", "qemuStart", "restore", "agentHello", "clock",
+		"postRestore", "network", "postRestoreAndNetwork", "secureBoot", "df", "evaluation", "checks", "listeners")
 	for _, sock := range []string{h.p.control(), h.p.qmp(), h.p.agent(), h.p.passt()} {
 		if fi, err := os.Stat(sock); err != nil || fi.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v %v, want a 0600 socket", sock, fi.Mode(), err)
@@ -507,6 +510,12 @@ func TestBootRelaysAndReset(t *testing.T) {
 		if n := strings.Count(h.out.String(), `"event":"ready"`); n != 2 {
 			t.Fatalf("%d ready proofs, want 2", n)
 		}
+		lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
+		var again proof
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &again); err != nil || again.Generation != 1 {
+			t.Fatalf("the reset's proof %q: %v", lines[len(lines)-1], err)
+		}
+		hasSteps(t, again, "fence", "stopOld", "scratch", "restore", "agentHello", "clock", "checks", "listeners")
 		// The old machine's commands are gone, and say so.
 		code, out2, _ := h.ctl(nil, "attach", "--frames", longID, fmt.Sprint(firstEnd))
 		recs = records(t, out2)
@@ -586,12 +595,17 @@ func TestFailureReasons(t *testing.T) {
 		{"expiring evaluation", "IMAGE_EXPIRED", "expires in 5 days", fakeConfig{EvalDays: 5.5}, nil},
 		{"free space", "GUEST_CHECK_FAILED", "C:", fakeConfig{FreeBytes: bakedFree - 2<<30}, nil},
 		{"secure boot", "GUEST_CHECK_FAILED", "Secure Boot", fakeConfig{Profile: "win11-dev"}, nil},
+		// The checks run side by side, and a breach is the reason whatever else failed with it.
+		{"breach beside secure boot", "NETWORK_UNCONFINED", "10.66.0.3:6443", fakeConfig{Profile: "win11-dev", Breach: true}, nil},
+		{"expiring beside free space", "GUEST_CHECK_FAILED", "C:", fakeConfig{EvalDays: 5.5, FreeBytes: bakedFree - 2<<30}, nil},
 		{"restore", "RESTORE_FAILED", "does not match", fakeConfig{RestoreFails: true}, nil},
 		{"no agent", "BOOT_TIMEOUT", "did not answer", fakeConfig{NoAgent: true}, func(s *supervisor) { s.set.bootLimit = time.Second }},
 		{"outer listener", "NETWORK_UNCONFINED", "listening", fakeConfig{}, func(s *supervisor) {
 			s.census = func() ([]string, error) { return []string{"tcp 0.0.0.0:5900"}, nil }
 		}},
 		{"kvm", "KVM_UNAVAILABLE", "KVM", fakeConfig{}, func(s *supervisor) { s.kvm = "/nonexistent/kvm" }},
+		// A lab's clock offset is what set-time and the skew check aim at: a guest left on the Pod's clock fails it.
+		{"clock offset", "GUEST_CHECK_FAILED", "off after set-time", fakeConfig{}, func(s *supervisor) { s.set.clockOffset = time.Hour }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := start(t, c.cfg, c.tweak)
@@ -600,6 +614,170 @@ func TestFailureReasons(t *testing.T) {
 			}
 		})
 	}
+}
+
+// hasSteps checks that the proof times each of names and that the steps fit in its total.
+func hasSteps(t *testing.T, pr proof, names ...string) {
+	t.Helper()
+	if _, err := time.Parse(time.RFC3339Nano, pr.StartedAt); err != nil {
+		t.Fatalf("startedAt %q: %v", pr.StartedAt, err)
+	}
+	for _, n := range names {
+		if v, ok := pr.StepsMs[n]; !ok || v < 0 {
+			t.Fatalf("step %s missing or negative in %v", n, pr.StepsMs)
+		}
+	}
+	if pr.SinceStartMs < pr.ReadyMs {
+		t.Fatalf("sinceStartMs %d is less than readyMs %d", pr.SinceStartMs, pr.ReadyMs)
+	}
+}
+
+// TestGuestChecksRunSideBySide: with each guest check taking 300 ms, the hook and the network check still run in
+// order (600 ms), and the rest beside them, so the checks take about 600 ms, not the 1.5 s of one after another.
+func TestGuestChecksRunSideBySide(t *testing.T) {
+	h := start(t, fakeConfig{DelayMs: 300}, nil)
+	h.ready()
+	var pr proof
+	if err := json.Unmarshal([]byte(strings.TrimSpace(h.out.String())), &pr); err != nil {
+		t.Fatalf("the ready proof %q: %v", h.out.String(), err)
+	}
+	st := pr.StepsMs
+	if st["postRestoreAndNetwork"] < 600 || st["network"] < 300 || st["evaluation"] < 300 || st["secureBoot"] < 300 {
+		t.Fatalf("steps %v", st)
+	}
+	if st["checks"] >= 1200 {
+		t.Fatalf("the checks took %d ms: they ran one after another (%v)", st["checks"], st)
+	}
+}
+
+// TestNetworkRetry covers check 5's one retry: a public resolver lost once still gives a ready machine, with only the
+// public probes asked again; lost twice ends it as before; a breach ends it at the first call, with no second.
+func TestNetworkRetry(t *testing.T) {
+	calls := func(t *testing.T, log string) []string {
+		t.Helper()
+		b, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+	full, public := regexp.MustCompile(`^blocked=[1-9]\d* resolvers=[1-9]`), regexp.MustCompile(`^blocked=0 resolvers=[1-9]\d* host=one\.one\.one\.one url=https://one\.one\.one\.one/$`)
+	t.Run("lost once", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "network.log")
+		h := start(t, fakeConfig{PublicLost: 1, NetworkLog: log}, nil)
+		h.ready()
+		var pr proof
+		if err := json.Unmarshal([]byte(strings.TrimSpace(h.out.String())), &pr); err != nil {
+			t.Fatalf("the ready proof %q: %v", h.out.String(), err)
+		}
+		if !strings.Contains(pr.Network, "endpoints blocked, public DNS and HTTPS work at the second try (the first: the public resolver 8.8.8.8 did not answer") {
+			t.Fatalf("network %q", pr.Network)
+		}
+		if c := calls(t, log); len(c) < 2 || !full.MatchString(c[0]) || !public.MatchString(c[1]) {
+			t.Fatalf("network calls %q: want the full check, then the public probes alone", c)
+		}
+	})
+	t.Run("lost twice", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "network.log")
+		h := start(t, fakeConfig{PublicLost: 2, NetworkLog: log}, nil)
+		if f := h.ends("GUEST_CHECK_FAILED"); f.Message != "The guest's public network failed: the public resolver 8.8.8.8 did not answer: read udp4: i/o timeout" {
+			t.Fatalf("message %q", f.Message)
+		}
+		if c := calls(t, log); len(c) != 2 || !full.MatchString(c[0]) || !public.MatchString(c[1]) {
+			t.Fatalf("network calls %q", c)
+		}
+	})
+	t.Run("breach", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "network.log")
+		h := start(t, fakeConfig{Breach: true, PublicLost: 1, NetworkLog: log}, nil)
+		h.ends("NETWORK_UNCONFINED")
+		if c := calls(t, log); len(c) != 1 || !full.MatchString(c[0]) {
+			t.Fatalf("network calls %q: a breach must get no second call", c)
+		}
+	})
+}
+
+// TestEvaluationReuseOnReset: a create asks the guest for the evaluation clock; a reset takes the last reading less
+// the time since instead, with the same 14-day rule; the five-minute re-check still asks the guest and ends the
+// machine at 0 days.
+func TestEvaluationReuseOnReset(t *testing.T) {
+	setup := func(t *testing.T) (h *harness, evalFile, evalLog string) {
+		dir := t.TempDir()
+		evalFile, evalLog = filepath.Join(dir, "days"), filepath.Join(dir, "evaluations")
+		if err := os.WriteFile(evalFile, []byte("60"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h = start(t, fakeConfig{EvalFile: evalFile, EvalLog: evalLog}, nil)
+		h.ready()
+		return h, evalFile, evalLog
+	}
+	reads := func(t *testing.T, log string) int {
+		t.Helper()
+		b, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(b), "evaluation\n")
+	}
+	lastProof := func(t *testing.T, h *harness) proof {
+		t.Helper()
+		lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
+		var pr proof
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &pr); err != nil {
+			t.Fatalf("proof %q: %v", lines[len(lines)-1], err)
+		}
+		return pr
+	}
+	// Short names: the subtest's name is in t.TempDir, and swtpm's socket path must fit sun_path.
+	t.Run("reuse", func(t *testing.T) {
+		h, evalFile, evalLog := setup(t)
+		if pr := lastProof(t, h); pr.EvaluationReused || pr.EvaluationReadAgeS != nil || pr.EvaluationDaysLeft != 60 || reads(t, evalLog) != 1 {
+			t.Fatalf("the create's check 6: reused %v, %v days, %d guest reads", pr.EvaluationReused, pr.EvaluationDaysLeft, reads(t, evalLog))
+		}
+		// The guest would now say 5 days, under the 14-day rule: a reset that asked it would fail.
+		if err := os.WriteFile(evalFile, []byte("5"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The reading is made two days old: the reset counts them off and says how old the reading is.
+		h.s.mu.Lock()
+		h.s.evalReadAt = h.s.evalReadAt.Add(-48 * time.Hour)
+		h.s.mu.Unlock()
+		if code, _, errs := h.ctl(nil, "reset", strings.Repeat("a", 32)); code != 0 {
+			t.Fatalf("reset: %d %s", code, errs)
+		}
+		pr := lastProof(t, h)
+		if pr.Generation != 1 || !pr.EvaluationReused || pr.EvaluationDaysLeft != 58 || reads(t, evalLog) != 1 {
+			t.Fatalf("the reset's check 6: generation %d, reused %v, %v days, %d guest reads", pr.Generation, pr.EvaluationReused, pr.EvaluationDaysLeft, reads(t, evalLog))
+		}
+		if a := pr.EvaluationReadAgeS; a == nil || *a < 48*3600 || *a > 48*3600+60 {
+			t.Fatalf("the reading's age: %v", a)
+		}
+		if err := os.WriteFile(evalFile, []byte("0"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.s.mu.Lock()
+		m := h.s.m
+		h.s.mu.Unlock()
+		if f := failureOf(h.s.reprobe(m)); f == nil || f.Reason != "IMAGE_EXPIRED" || !strings.Contains(f.Message, "has expired") || reads(t, evalLog) != 2 {
+			t.Fatalf("the re-check after the reset: %v, %d guest reads", f, reads(t, evalLog))
+		}
+	})
+	t.Run("under14", func(t *testing.T) {
+		h, evalFile, evalLog := setup(t)
+		if err := os.WriteFile(evalFile, []byte("13.5"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.s.mu.Lock()
+		m := h.s.m
+		h.s.mu.Unlock()
+		if err := h.s.reprobe(m); err != nil {
+			t.Fatalf("the re-check at 13.5 days: %v", err)
+		}
+		_, _, _ = h.ctl(nil, "reset", strings.Repeat("b", 32))
+		if f := h.ends("RESET_FAILED"); !strings.Contains(f.Message, "expires in 13 days") || reads(t, evalLog) != 2 {
+			t.Fatalf("message %q, %d guest reads", f.Message, reads(t, evalLog))
+		}
+	})
 }
 
 // TestEvaluationExpiry covers check 6 at startup (below minEvalDays) and the five-minute re-check, which runs with no
@@ -759,6 +937,17 @@ func TestSettingsAndImage(t *testing.T) {
 		env["ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS"] = bad
 		if _, err := readSettings(get); err == nil {
 			t.Errorf("boot timeout %q was taken", bad)
+		}
+	}
+	delete(env, "ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS")
+	env["ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS"] = "2592000"
+	if s, err := readSettings(get); err != nil || s.clockOffset != 30*24*time.Hour {
+		t.Fatalf("%+v %v", s, err)
+	}
+	for _, bad := range []string{"-1", "3456001", "1.5", "x"} {
+		env["ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS"] = bad
+		if _, err := readSettings(get); err == nil {
+			t.Errorf("clock offset %q was taken", bad)
 		}
 	}
 	dir := t.TempDir()
