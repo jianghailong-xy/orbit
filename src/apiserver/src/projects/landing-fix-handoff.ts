@@ -211,9 +211,16 @@ export function attributeCandidateFailure(input: {
     return { attributedTaskId: input.sourceTaskIds[0], failureMode: 'CONFLICT' };
   }
 
+  // VERIFICATION_INCOMPLETE (docs/landing-agent-first-design.md §10): what is to blame is a check that
+  // went red, never a question the reviewer asked; with no red check at all, nobody's task is to blame.
+  const incomplete = input.failureCode === 'VERIFICATION_INCOMPLETE';
+  if (incomplete && !input.stepReceipts.some((s) => s.status === 'FAILED' || s.status === 'INCONCLUSIVE')) {
+    return { attributedTaskId: null, failureMode: 'ERROR' };
+  }
+
   // SHELL / AGENT_CHECK / VERDICT_FAIL / CHECK_FAILED: classify step modality first.
   const failedSteps = input.stepReceipts.filter(
-    (s) => s.status === 'FAILED' || s.status === 'INCONCLUSIVE' || s.status === 'NEEDS_OWNER',
+    (s) => s.status === 'FAILED' || s.status === 'INCONCLUSIVE' || (!incomplete && s.status === 'NEEDS_OWNER'),
   );
   const hasFailedShell = failedSteps.some((s) => s.kind === 'SHELL');
   const hasFailedAgent = failedSteps.some((s) => s.kind === 'AGENT_CHECK');
@@ -789,6 +796,13 @@ export async function openCandidateNeedsOwnerItemInTx(
   return { itemId: created.id };
 }
 
+/** The checks of a frozen receipt list that never ran: skipped after an earlier red, or cancelled. */
+export function checksThatNeverRan(
+  stepReceipts: readonly FrozenCandidateStepReceipt[],
+): FrozenCandidateStepReceipt[] {
+  return stepReceipts.filter((s) => s.status === 'SKIPPED_UPSTREAM_FAIL' || s.status === 'CANCELLED');
+}
+
 /**
  * Deterministic, immutable W6 landing-fix turn message for a failed `ProjectLandingCandidate`
  * (`landing-fix:v1:<candidateId>`, §8.1).
@@ -812,6 +826,11 @@ export function candidateLandingFixMessage(input: {
     `Orbit could not land your work for "${title}" into ${targetBranch} (candidate ${uuidToBase62(payload.candidateId)}).`,
     '',
   ];
+  const incomplete = payload.failureCode === 'VERIFICATION_INCOMPLETE';
+  if (incomplete) {
+    // R2: the gate asked for the owner while checks were unfinished; agents finish the work instead.
+    lines.push(payload.detail || 'Verification did not finish, so the owner was not asked.', '');
+  }
 
   if (payload.failureMode === 'CONFLICT') {
     lines.push(
@@ -855,7 +874,16 @@ export function candidateLandingFixMessage(input: {
       }
     }
 
-    if (failedShellSteps.length === 0 && failedAgentSteps.length === 0) {
+    const neverRan = payload.failureCode === 'VERIFICATION_INCOMPLETE' ? checksThatNeverRan(payload.stepReceipts) : [];
+    if (neverRan.length > 0) {
+      lines.push(
+        '',
+        `${neverRan.length} check(s) never ran because an earlier one failed; they run on the fixed landing:`,
+        ...neverRan.map((step) => `- ${step.name} (${step.status})`),
+      );
+    }
+
+    if (failedShellSteps.length === 0 && failedAgentSteps.length === 0 && !incomplete) {
       lines.push(`Policy Gate verdict failed: ${payload.detail || payload.failureCode}`);
       for (const step of payload.stepReceipts) {
         if (step.outputTail) {

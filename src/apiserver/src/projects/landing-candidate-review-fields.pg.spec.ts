@@ -408,11 +408,11 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     assert.equal(injectedDto.needsOwnerReason, 'PROMPT_INJECTION');
     assert.equal(injectedDto.reviewHolder, 'OWNER');
 
-    // A NEEDS_OWNER that named no kind.
+    // A NEEDS_OWNER that named no kind is read as OWNER_JUDGMENT (docs/landing-agent-first-design.md §3.3).
     const r = await makeProject('reason-none');
     const unnamed = await judgingCandidate(r);
     await recordNeedsOwner(r, unnamed);
-    assert.equal((await dtoOf(r.projectId, unnamed.candidateId)).needsOwnerReason, null);
+    assert.equal((await dtoOf(r.projectId, unnamed.candidateId)).needsOwnerReason, 'OWNER_JUDGMENT');
 
     // Other verdicts: PASS and FAIL. A stray column value under another verdict is not served either.
     const s2 = await makeProject('reason-other');

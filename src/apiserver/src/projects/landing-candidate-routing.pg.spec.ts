@@ -1,0 +1,780 @@
+/**
+ * Routing by completeness (docs/landing-agent-first-design.md §2.2 R1-R4, §3.3, §3.5, §3.6, §9.2;
+ * task 35E0PSDVcXlYQCzTCFb5z). Every case runs the real services against PostgreSQL:
+ *
+ *   1. recordVerdict, for every reason and none, complete and incomplete: an incomplete NEEDS_OWNER
+ *      (OWNER_JUDGMENT or none) becomes FAILED / VERIFICATION_INCOMPLETE with a landing-fix item and no
+ *      owner card; PROMPT_INJECTION reaches the owner with Decline and, when incomplete, "let agents
+ *      continue" and no Merge; a complete one is coordinator-first, and a missing reason reads as
+ *      OWNER_JUDGMENT; a plan owner note still sends a complete one to the owner.
+ *   2. surfaceOwnerReviewsDue escalates only a landable candidate; one that is not goes to agents.
+ *   3. landingApprovalBindingFor refuses a candidate that is not landable (LANDING_CANDIDATE_NOT_LANDABLE).
+ *   4. The clear-injection door: owner only, exactly the clearInjection condition, AWAITING_OWNER -> FAILED.
+ *   5. A policy revision change re-gates waiting candidates in the same transaction.
+ *   6. An owner Merge while J1 is busy is queued, not refused, and lands when the line frees.
+ *   7. The deploy-time reconcile pass is idempotent.
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-routing.pg.spec.ts
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+
+import {
+  CreatorType,
+  ProjectStatus,
+  RunnerStatus,
+  SessionDispatchOrigin,
+  TaskCompletionCriterion,
+  type Prisma,
+  type PrismaClient,
+} from '@prisma/client';
+import { AgentProvider } from '@orbit/shared';
+import { Client } from 'pg';
+
+import { hashPassword } from '../common/crypto.util';
+import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { SessionsService } from '../sessions/sessions.service';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
+import { CoordinatorConvergenceService } from './coordinator-convergence.service';
+import { CoordinatorDeliveryService } from './coordinator-delivery.service';
+import {
+  assertCoordinatorPgUrlIsIsolated,
+  verifyCoordinatorPgIdentity,
+} from './coordinator-pg-test-safety';
+import { CoordinatorWakeService } from './coordinator-wake.service';
+import { LandingCandidateCoordinatorProducer } from './landing-candidate-coordinator.producer';
+import { LandingCandidateService } from './landing-candidate.service';
+import { VERIFICATION_INCOMPLETE_TITLE } from './landing-owner-reach';
+import { needsOwnerItemDedupeKey } from './landing-owner-review';
+import { ensureLandingSession } from './landing-session';
+import { LandingVerifierService } from './landing-verifier.service';
+import { PolicyGateService } from './policy-gate.service';
+import { updateProjectLandingPolicy } from './project-landing-policy';
+import { taskHoldingRef } from './project-integration-job';
+import { ProjectOpenItemService } from './project-open-item.service';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const skip = !URL;
+const SHA = (ch: string) => ch.repeat(40);
+const RUN = randomUUID().slice(0, 8);
+const ESCALATION_SECONDS = 600;
+const GATE_SUMMARY = 'That gofmt failure was a false red from my own plan, not a defect in the candidate.';
+
+interface RecordedTurn { sessionId: string; clientTurnId: string; content: string }
+
+/**
+ * The conversation carrier, recorded. `createTurn` runs the caller's `participateSendTransaction` hook
+ * inside a real transaction, as the real one does, so wake and item deliveries bind exactly as in
+ * production; the words are kept for the assertions.
+ */
+function recordingSessions(prisma: PrismaClient, turns: RecordedTurn[], runnerId: string, workspaceId: string) {
+  return {
+    async createTurn(
+      _ownerId: string,
+      sessionId: string,
+      body: { clientTurnId: string; content: string },
+      opts?: { participateSendTransaction?: (tx: Prisma.TransactionClient) => Promise<unknown> },
+    ) {
+      const replay = turns.find((turn) => turn.sessionId === sessionId && turn.clientTurnId === body.clientTurnId);
+      if (!replay) {
+        if (opts?.participateSendTransaction) {
+          await prisma.$transaction(async (tx) => { await opts.participateSendTransaction!(tx); });
+        }
+        turns.push({ sessionId, clientTurnId: body.clientTurnId, content: body.content });
+      }
+      return { id: randomUUID(), clientTurnId: body.clientTurnId };
+    },
+    async resume(_ownerId: string, sessionId: string, body: { clientTurnId: string; content: string }) {
+      if (!turns.some((turn) => turn.sessionId === sessionId && turn.clientTurnId === body.clientTurnId)) {
+        turns.push({ sessionId, clientTurnId: body.clientTurnId, content: body.content });
+      }
+      return { id: randomUUID(), clientTurnId: body.clientTurnId };
+    },
+    async create(owner: string, dto: { prompt: string; title?: string }, opts?: { id?: string; openedBy?: string }) {
+      return prisma.session.create({
+        data: {
+          id: opts?.id ?? randomUUID(),
+          ownerId: owner,
+          creatorId: owner,
+          workspaceId,
+          assignedRunnerId: runnerId,
+          title: dto.title ?? 'Stub',
+          prompt: dto.prompt,
+          provider: AgentProvider.CLAUDE,
+          engine: AgentProvider.CLAUDE,
+          model: 'claude-opus-5-5',
+          dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
+          openedBy: opts?.openedBy ?? 'POLICY_GATE',
+        },
+        select: { id: true },
+      });
+    },
+    async receiveBlockedReasonFor() { return null; },
+    async interrupt() { return { interrupted: true }; },
+  } as unknown as SessionsService;
+}
+
+async function rejectsWithCode(promise: Promise<unknown>, code: string): Promise<void> {
+  await assert.rejects(promise, (error: unknown) => {
+    const body = (error as { getResponse?: () => unknown }).getResponse?.() as { code?: string } | undefined;
+    assert.equal(body?.code, code, `expected ${code}, got ${JSON.stringify(body)}`);
+    return true;
+  });
+}
+
+test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconcile', {
+  skip,
+  concurrency: 1,
+  timeout: 600_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const prisma: PrismaClient = prismaClientFor(url);
+  const db = prisma as unknown as PrismaService;
+  t.after(async () => {
+    await prisma.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+
+  const ownerId = randomUUID();
+  await prisma.user.create({
+    data: { id: ownerId, email: `rt-owner-${RUN}@test.invalid`, name: 'RT Owner', passwordHash: hashPassword('pw') },
+  });
+  const runnerId = randomUUID();
+  await prisma.runner.create({
+    data: {
+      id: runnerId,
+      ownerId,
+      name: `rt-runner-${RUN}`,
+      tokenHash: SHA('9').slice(0, 64),
+      status: RunnerStatus.ONLINE,
+      capabilities: ['integration-job/v1', 'integration-progress/v2'],
+      capabilitiesReportedAt: new Date(),
+      lastHeartbeatAt: new Date(),
+    },
+  });
+  const repoUrl = `https://github.com/acme/rt-landing-${RUN}`;
+  const workspaceId = randomUUID();
+  await prisma.workspace.create({
+    data: {
+      id: workspaceId, ownerId, runnerId, name: `rt-ws-${RUN}`, workDir: `/tmp/rt-${RUN}`, repoUrl, enabled: true,
+    },
+  });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
+
+  const turns: RecordedTurn[] = [];
+  const sessions = recordingSessions(prisma, turns, runnerId, workspaceId);
+  const wakes = new CoordinatorWakeService(db);
+  const convergence = new CoordinatorConvergenceService(db);
+  const deliveries = new CoordinatorDeliveryService(db, wakes, sessions);
+  const declinedProducer = new LandingCandidateCoordinatorProducer(db, convergence, deliveries);
+  const openItems = new ProjectOpenItemService(db, sessions);
+  const verifiers = new LandingVerifierService(db, sessions);
+  const policyGate = new PolicyGateService(db, verifiers, sessions, openItems);
+  const candidates = new LandingCandidateService(
+    db, policyGate, verifiers, sessions, openItems,
+    undefined, undefined, undefined, undefined, undefined,
+    declinedProducer,
+  );
+
+  let episode = 1;
+
+  async function makeSession(title: string, openedBy: string | null, taskId?: string): Promise<string> {
+    const id = randomUUID();
+    await prisma.session.create({
+      data: {
+        id,
+        ownerId,
+        creatorId: ownerId,
+        workspaceId,
+        assignedRunnerId: runnerId,
+        title,
+        prompt: title,
+        provider: AgentProvider.CLAUDE,
+        engine: AgentProvider.CLAUDE,
+        model: 'claude-opus-5-5',
+        dispatchOrigin: openedBy ? SessionDispatchOrigin.USER : SessionDispatchOrigin.PROJECT_COORDINATOR,
+        ...(openedBy ? { openedBy } : {}),
+        ...(taskId ? { taskId } : {}),
+      },
+    });
+    return id;
+  }
+
+  /** One project with a standing coordinator, a sealed ASK_OWNER policy and two staged DONE tasks. */
+  async function makeProject(label: string) {
+    const coordinatorSessionId = await makeSession(`${label} coordinator`, 'COORDINATOR');
+    const projectId = randomUUID();
+    await prisma.project.create({
+      data: {
+        id: projectId,
+        ownerId,
+        title: `RT ${label}`,
+        status: ProjectStatus.OPEN,
+        coordinatorSessionId,
+        coordinatorWorkspaceId: workspaceId,
+        exceptionEscalationSeconds: ESCALATION_SECONDS,
+      },
+    });
+    const codebaseId = randomUUID();
+    await prisma.projectCodebase.create({
+      data: {
+        id: codebaseId,
+        projectId,
+        ownerId,
+        slot: 'primary',
+        canonicalRepoUrl: `${repoUrl}-${label}`,
+        rootCommitSha: SHA('a'),
+        upstreamRef: 'refs/heads/main',
+        integrationRef: 'refs/heads/main',
+        integrationRefSource: 'EXPLICIT',
+        deliveryMode: 'PLATFORM',
+        refAuthority: 'REMOTE',
+      },
+    });
+    await prisma.projectLandingPolicy.create({
+      data: {
+        projectId,
+        ownerId,
+        policyText: 'Run the stages; the owner approves landing to main.',
+        authority: 'ASK_OWNER',
+        policyRevision: 1,
+        confirmedAt: new Date(),
+        confirmedByUserId: ownerId,
+        hardGuardrails: [],
+      },
+    });
+    const tasks: Array<{ id: string; sha: string }> = [];
+    for (const [index, ch] of ['1', '2'].entries()) {
+      const id = randomUUID();
+      const sha = SHA(ch);
+      await prisma.task.create({
+        data: {
+          id,
+          ownerId,
+          creatorType: CreatorType.USER,
+          creatorId: ownerId,
+          projectId,
+          title: `${label} task ${index + 1}`,
+          acceptanceCriteria: 'Passes',
+          completionCriterion: TaskCompletionCriterion.EXECUTABLE,
+          acceptanceCommand: 'true',
+          acceptanceExpectedExitCode: 0,
+          status: 'DONE',
+          deliveredSha: sha,
+          deliveredBaseSha: SHA('a'),
+          deliveredBranch: `orbit/task-${label}-${index}`,
+        },
+      });
+      // Staged check-free onto its holding ref, as STAGE_TASK leaves it (agent-first-landing §5.2).
+      await prisma.projectIntegrationJob.create({
+        data: {
+          projectId,
+          ownerId,
+          codebaseId,
+          taskId: id,
+          kind: 'STAGE_TASK',
+          generation: 1,
+          serialKey: `stage:${id}`,
+          targetRef: taskHoldingRef(id),
+          upstreamRef: 'refs/heads/main',
+          sourceRef: `refs/heads/orbit/task-${label}-${index}`,
+          sourceSha: sha,
+          landedSha: sha,
+          testedTreeSha: SHA(String.fromCharCode(ch.charCodeAt(0) + 4)),
+          landedTreeSha: SHA(String.fromCharCode(ch.charCodeAt(0) + 4)),
+          state: 'LANDED',
+          idempotencyKey: `ij:v1:STAGE_TASK:${id}:1`,
+        },
+      });
+      tasks.push({ id, sha });
+    }
+    return { projectId, codebaseId, coordinatorSessionId, tasks, serialKey: `${repoUrl}-${label}#refs/heads/main` };
+  }
+
+  type Fixture = Awaited<ReturnType<typeof makeProject>>;
+
+  interface StepSeed { name: string; kind?: 'SHELL' | 'AGENT_CHECK'; status: string; stageIndex?: number }
+  /** Every check done: a passed build and the reviewer's own question. */
+  const COMPLETE: StepSeed[] = [
+    { name: 'go build', status: 'PASSED', stageIndex: 0 },
+    { name: 'stage-4-evidence', kind: 'AGENT_CHECK', status: 'NEEDS_OWNER', stageIndex: 1 },
+  ];
+  /** 4fa1906's shape: a red in stage 0 skipped the stage after it. */
+  const INCOMPLETE: StepSeed[] = [
+    { name: 'gofmt clean on modified Go files', status: 'FAILED', stageIndex: 0 },
+    { name: 'go build', status: 'PASSED', stageIndex: 0 },
+    { name: 'runner-go tests', status: 'SKIPPED_UPSTREAM_FAIL', stageIndex: 1 },
+  ];
+
+  /** A candidate over both staged tasks, at `state`, with the given plan. */
+  async function seedCandidate(p: Fixture, opts: {
+    state: string;
+    steps: StepSeed[];
+    gateVerdict?: string | null;
+    needsOwnerReason?: string | null;
+    policySessionId?: string | null;
+    ownerReviewHolder?: string | null;
+    ownerReviewEscalateAt?: Date | null;
+    requiresOwnerNote?: string | null;
+    policyRevision?: number;
+    serialKey?: string;
+  }) {
+    const candidateId = randomUUID();
+    const landingId = randomUUID();
+    const treeSha = SHA('d');
+    await prisma.projectLanding.create({
+      data: {
+        id: landingId, ownerId, projectId: p.projectId, codebaseId: p.codebaseId,
+        subject: 'CANDIDATE', episode: episode++, sessionId: randomUUID(),
+      },
+    });
+    await ensureLandingSession(db, landingId);
+    await prisma.projectLandingCandidate.create({
+      data: {
+        id: candidateId,
+        projectId: p.projectId,
+        codebaseId: p.codebaseId,
+        ownerId,
+        landingId,
+        serialKey: opts.serialKey ?? p.serialKey,
+        policyRevision: opts.policyRevision ?? 1,
+        upstreamRef: 'refs/heads/main',
+        sourceTaskIds: p.tasks.map((task) => task.id),
+        sourceCommits: p.tasks.map((task) => ({ taskId: task.id, sha: task.sha, ref: taskHoldingRef(task.id) })),
+        baseSha: SHA('a'),
+        candidateCommitSha: SHA('c'),
+        candidateTreeSha: treeSha,
+        candidateRef: `refs/heads/orbit/candidate/${candidateId}`,
+        state: opts.state,
+        policySessionId: opts.policySessionId ?? null,
+        gateVerdict: opts.gateVerdict ?? null,
+        gateSummary: opts.gateVerdict ? GATE_SUMMARY : null,
+        needsOwnerReason: opts.needsOwnerReason ?? null,
+        ownerReviewHolder: opts.ownerReviewHolder ?? null,
+        ownerReviewEscalateAt: opts.ownerReviewEscalateAt ?? null,
+      },
+    });
+    // PREPARE_CANDIDATE, as the candidate was prepared: a re-gate prepares its replacement on the same host.
+    await prisma.projectIntegrationJob.create({
+      data: {
+        projectId: p.projectId, ownerId, codebaseId: p.codebaseId, kind: 'PREPARE_CANDIDATE', generation: 1,
+        sessionId: p.coordinatorSessionId, landingId, serialKey: `candidate:${candidateId}:prepare`,
+        targetRef: `refs/heads/orbit/candidate/${candidateId}`, upstreamRef: 'refs/heads/main',
+        sourceRef: `refs/heads/orbit/candidate/${candidateId}`, state: 'READY',
+        idempotencyKey: `ij:v1:PREPARE_CANDIDATE:${candidateId}:1`,
+      },
+    });
+    const plan = await prisma.projectLandingPlan.create({
+      data: {
+        candidateId, ownerId, candidateCommitSha: SHA('c'), candidateTreeSha: treeSha, riskLevel: 'HIGH',
+        rationale: 'Runner classifier change', staticDiffFindings: [], wikiSourcesUsed: [], explicitlySkipped: [],
+        requiresOwnerNote: opts.requiresOwnerNote ?? null,
+      },
+    });
+    for (const step of opts.steps) {
+      const kind = step.kind ?? 'SHELL';
+      await prisma.projectLandingPlanStep.create({
+        data: {
+          planId: plan.id, candidateId, ownerId, stageIndex: step.stageIndex ?? 0, kind, name: step.name,
+          why: step.name, spec: kind === 'SHELL' ? { command: 'true' } : { goal: step.name },
+          status: step.status, summary: `${step.name}: ${step.status}`,
+          exitCode: step.status === 'FAILED' && kind === 'SHELL' ? 1 : step.status === 'PASSED' && kind === 'SHELL' ? 0 : null,
+          finishedAt: ['PENDING', 'RUNNING'].includes(step.status) ? null : new Date(),
+        },
+      });
+    }
+    return { candidateId, landingId, treeSha };
+  }
+
+  async function judgingCandidate(p: Fixture, steps: StepSeed[], requiresOwnerNote: string | null = null) {
+    const policySessionId = await makeSession('policy gate', 'POLICY_GATE');
+    const seeded = await seedCandidate(p, { state: 'JUDGING', policySessionId, steps, requiresOwnerNote });
+    return { ...seeded, policySessionId };
+  }
+
+  async function recordNeedsOwner(p: Fixture, c: { candidateId: string; policySessionId: string }, reason?: string) {
+    return policyGate.recordVerdict({
+      ownerId,
+      projectId: p.projectId,
+      candidateId: c.candidateId,
+      actingSessionId: c.policySessionId,
+      rawVerdict: { verdict: 'NEEDS_OWNER', summary: GATE_SUMMARY, ...(reason ? { needsOwnerReason: reason } : {}) },
+    });
+  }
+
+  const turnsTo = (sessionId: string) => turns.filter((turn) => turn.sessionId === sessionId);
+  const rowOf = (candidateId: string) => prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: candidateId } });
+  const ownerApprovalCards = async (projectId: string, candidateId: string) =>
+    (await openItems.list(ownerId, projectId)).needsYou
+      .filter((card) => card.kind === 'PROMOTION_APPROVAL' && card.landingCandidateId === candidateId);
+  const dtoOf = async (projectId: string, candidateId: string) => {
+    const dto = (await candidates.listLandings({ ownerId, projectId })).candidates.find((c) => c.id === candidateId);
+    assert.ok(dto, `candidate ${candidateId} is listed`);
+    return dto;
+  };
+  const fixItemsOf = (projectId: string, candidateId: string) => prisma.projectOpenItem.findMany({
+    where: { projectId, dedupeKey: `IE:candidate:${candidateId}:VERIFICATION_INCOMPLETE` },
+  });
+
+  /** R2's outcome, asserted in one place: FAILED / VERIFICATION_INCOMPLETE, one fix item, nothing for the owner. */
+  async function assertWentToAgents(p: Fixture, candidateId: string, landingId: string) {
+    const row = await rowOf(candidateId);
+    assert.equal(row.state, 'FAILED');
+    assert.equal(row.failureCode, 'VERIFICATION_INCOMPLETE');
+    assert.ok(row.settledAt, 'settled');
+    const items = await fixItemsOf(p.projectId, candidateId);
+    assert.equal(items.length, 1, 'one landing-fix item');
+    assert.equal(items[0]!.assignee, 'COORDINATOR', 'two source tasks and no attribution: the coordinator fixes it');
+    assert.equal(items[0]!.state, 'OPEN');
+    assert.equal(items[0]!.title, VERIFICATION_INCOMPLETE_TITLE);
+    assert.equal((items[0]!.payload as { failureCode?: string }).failureCode, 'VERIFICATION_INCOMPLETE');
+    assert.deepEqual(await ownerApprovalCards(p.projectId, candidateId), [], 'no owner card');
+    const landing = await prisma.projectLanding.findUniqueOrThrow({ where: { id: landingId } });
+    assert.ok(landing.settledAt, 'the landing settles');
+    return { row, item: items[0]! };
+  }
+
+  // ── 1. recordVerdict routing ───────────────────────────────────────────────────────────────────
+  await t.test('1a. an incomplete NEEDS_OWNER with OWNER_JUDGMENT or no reason becomes FAILED / VERIFICATION_INCOMPLETE on the landing-fix path', async () => {
+    for (const reason of ['OWNER_JUDGMENT', undefined]) {
+      const p = await makeProject(`incomplete-${reason ?? 'none'}`);
+      const c = await judgingCandidate(p, INCOMPLETE);
+      const result = await recordNeedsOwner(p, c, reason);
+      assert.equal(result.candidateState, 'FAILED', `${reason ?? 'none'}: never the owner`);
+      assert.equal(result.routedTo, 'COORDINATOR');
+      assert.ok(result.openItemId);
+      assert.equal(result.reasonDefaulted, reason === undefined ? true : undefined);
+      const { row, item } = await assertWentToAgents(p, c.candidateId, c.landingId);
+      assert.equal(item.id, result.openItemId);
+      assert.equal(row.gateVerdict, 'NEEDS_OWNER');
+      assert.equal(row.needsOwnerReason, 'OWNER_JUDGMENT', 'a missing reason reads as OWNER_JUDGMENT');
+      assert.equal(row.ownerReviewHolder, null, 'nobody holds it for the owner');
+      assert.equal(await prisma.projectOpenItem.count({ where: { projectId: p.projectId, dedupeKey: needsOwnerItemDedupeKey(c.candidateId) } }), 0,
+        'no coordinator NEEDS_OWNER item: it is a fix, not a question');
+      const told = turnsTo(p.coordinatorSessionId);
+      assert.equal(told.length, 1, 'the coordinator is handed the fix');
+      assert.match(told[0]!.content, /VERIFICATION_INCOMPLETE/);
+      assert.match(told[0]!.content, /The owner was not asked/);
+      assert.match(told[0]!.content, /runner-go tests: SKIPPED_UPSTREAM_FAIL/);
+      assert.match(told[0]!.content, /while 2 check\(s\) had not finished/);
+      assert.ok(told[0]!.content.includes('gofmt clean on modified Go files (FAILED)'));
+      assert.ok(told[0]!.content.includes('runner-go tests (SKIPPED_UPSTREAM_FAIL)'));
+    }
+  });
+
+  await t.test('1b. an incomplete PROMPT_INJECTION reaches the owner with Decline and "let agents continue", and no Merge', async () => {
+    const p = await makeProject('incomplete-injection');
+    const c = await judgingCandidate(p, INCOMPLETE);
+    const result = await recordNeedsOwner(p, c, 'PROMPT_INJECTION');
+    assert.equal(result.candidateState, 'AWAITING_OWNER');
+    assert.equal(result.routedTo, 'OWNER');
+    const row = await rowOf(c.candidateId);
+    assert.equal(row.ownerReviewHolder, 'OWNER');
+    assert.equal(row.needsOwnerReason, 'PROMPT_INJECTION');
+    const dto = await dtoOf(p.projectId, c.candidateId);
+    assert.equal(dto.verification, 'INCOMPLETE');
+    assert.deepEqual(dto.ownerActions, { merge: false, decline: true, clearInjection: true });
+    assert.equal((await ownerApprovalCards(p.projectId, c.candidateId)).length, 1, 'the owner sees it');
+    assert.equal(turnsTo(p.coordinatorSessionId).length, 0, 'the coordinator never sees injected content');
+  });
+
+  await t.test('1c. a complete NEEDS_OWNER: injection to the owner with Merge, OWNER_JUDGMENT and no reason coordinator-first, an owner note to the owner', async () => {
+    const injected = await makeProject('complete-injection');
+    const ic = await judgingCandidate(injected, COMPLETE);
+    const ir = await recordNeedsOwner(injected, ic, 'PROMPT_INJECTION');
+    assert.equal(ir.routedTo, 'OWNER');
+    assert.deepEqual((await dtoOf(injected.projectId, ic.candidateId)).ownerActions,
+      { merge: true, decline: true, clearInjection: false });
+
+    for (const reason of ['OWNER_JUDGMENT', undefined]) {
+      const p = await makeProject(`complete-${reason ?? 'none'}`);
+      const c = await judgingCandidate(p, COMPLETE);
+      const result = await recordNeedsOwner(p, c, reason);
+      assert.equal(result.candidateState, 'AWAITING_OWNER');
+      assert.equal(result.routedTo, 'COORDINATOR', `${reason ?? 'none'}: coordinator first`);
+      const row = await rowOf(c.candidateId);
+      assert.equal(row.ownerReviewHolder, 'COORDINATOR');
+      assert.equal(row.needsOwnerReason, 'OWNER_JUDGMENT');
+      assert.equal(result.reasonDefaulted, reason === undefined ? true : undefined);
+      assert.deepEqual(await ownerApprovalCards(p.projectId, c.candidateId), []);
+      assert.equal((await dtoOf(p.projectId, c.candidateId)).ownerActions?.merge, true, 'complete: Merge works');
+    }
+
+    const noted = await makeProject('complete-owner-note');
+    const nc = await judgingCandidate(noted, COMPLETE, 'This widens what runs without a card.');
+    const nr = await recordNeedsOwner(noted, nc, 'OWNER_JUDGMENT');
+    assert.equal(nr.routedTo, 'OWNER', 'the plan asked for the owner');
+    assert.equal((await dtoOf(noted.projectId, nc.candidateId)).ownerActions?.merge, true);
+
+    // The same owner note on an incomplete candidate does not reach the owner (4fa1906's path).
+    const noteIncomplete = await makeProject('incomplete-owner-note');
+    const ni = await judgingCandidate(noteIncomplete, INCOMPLETE, 'This widens what runs without a card.');
+    const nir = await recordNeedsOwner(noteIncomplete, ni, 'OWNER_JUDGMENT');
+    assert.equal(nir.candidateState, 'FAILED');
+    await assertWentToAgents(noteIncomplete, ni.candidateId, ni.landingId);
+  });
+
+  // ── 2. surfaceOwnerReviewsDue ──────────────────────────────────────────────────────────────────
+  await t.test('2. surfaceOwnerReviewsDue escalates a landable coordinator-held candidate and sends one that is not to agents', async () => {
+    const past = new Date(Date.now() - 60_000);
+    const ok = await makeProject('surface-landable');
+    const okc = await seedCandidate(ok, {
+      state: 'AWAITING_OWNER', steps: COMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'COORDINATOR', ownerReviewEscalateAt: past,
+    });
+    const bad = await makeProject('surface-not-landable');
+    const badc = await seedCandidate(bad, {
+      state: 'AWAITING_OWNER', steps: INCOMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'COORDINATOR', ownerReviewEscalateAt: past,
+    });
+    const surfaced = await candidates.surfaceOwnerReviewsDue(new Date());
+    assert.ok(surfaced.includes(okc.candidateId), 'the landable one surfaces');
+    assert.ok(!surfaced.includes(badc.candidateId), 'the one the owner could not merge does not');
+    assert.equal((await rowOf(okc.candidateId)).ownerReviewHolder, 'OWNER');
+    assert.equal((await ownerApprovalCards(ok.projectId, okc.candidateId)).length, 1);
+    await assertWentToAgents(bad, badc.candidateId, badc.landingId);
+  });
+
+  // ── 3. landingApprovalBindingFor ───────────────────────────────────────────────────────────────
+  await t.test('3. a question cannot be bound to a candidate that is not landable (LANDING_CANDIDATE_NOT_LANDABLE)', async () => {
+    const p = await makeProject('bind-not-landable');
+    const c = await seedCandidate(p, {
+      state: 'AWAITING_OWNER', steps: INCOMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'COORDINATOR', ownerReviewEscalateAt: new Date(Date.now() + 600_000),
+    });
+    const ask = (candidateId: string, key: string) => openItems.askOwner(ownerId, p.projectId, p.coordinatorSessionId, {
+      question: 'Land it?', options: [{ label: 'Land it' }, { label: 'Hold' }], recommendedOption: 0,
+      landingCandidateId: candidateId, approveOption: 0, clientQuestionId: key,
+    } as never);
+    const before = await prisma.projectOpenItem.count({ where: { projectId: p.projectId, kind: 'COORDINATOR_QUESTION' } });
+    await rejectsWithCode(ask(c.candidateId, `q-${RUN}-not-landable`), 'LANDING_CANDIDATE_NOT_LANDABLE');
+    assert.equal(await prisma.projectOpenItem.count({ where: { projectId: p.projectId, kind: 'COORDINATOR_QUESTION' } }), before,
+      'nothing filed');
+
+    // A landable one binds, as before.
+    const q = await makeProject('bind-landable');
+    const qc = await seedCandidate(q, {
+      state: 'AWAITING_OWNER', steps: COMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'COORDINATOR', ownerReviewEscalateAt: new Date(Date.now() + 600_000),
+    });
+    const asked = await openItems.askOwner(ownerId, q.projectId, q.coordinatorSessionId, {
+      question: 'Land it?', options: [{ label: 'Land it' }, { label: 'Hold' }], recommendedOption: 0,
+      landingCandidateId: qc.candidateId, approveOption: 0, clientQuestionId: `q-${RUN}-landable`,
+    } as never);
+    assert.ok(asked.itemId);
+  });
+
+  // ── 4. The clear-injection door ────────────────────────────────────────────────────────────────
+  await t.test('4. clear-injection: owner only, exactly ownerActions.clearInjection, AWAITING_OWNER -> FAILED / VERIFICATION_INCOMPLETE', async () => {
+    const clear = (projectId: string, candidateId: string, actingSessionId?: string) =>
+      candidates.clearInjection({ ownerId, projectId, candidateId, actingSessionId });
+
+    const p = await makeProject('clear');
+    const c = await seedCandidate(p, {
+      state: 'AWAITING_OWNER', steps: INCOMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'PROMPT_INJECTION',
+      ownerReviewHolder: 'OWNER',
+    });
+    await rejectsWithCode(clear(p.projectId, c.candidateId, p.coordinatorSessionId), 'LANDING_CANDIDATE_OWNER_CHANNEL_ONLY');
+    assert.equal((await rowOf(c.candidateId)).state, 'AWAITING_OWNER', 'an agent wrote nothing');
+
+    const before = Date.now();
+    const cleared = await clear(p.projectId, c.candidateId);
+    assert.equal(cleared.state, 'FAILED');
+    assert.equal(cleared.failureCode, 'VERIFICATION_INCOMPLETE');
+    const { row, item } = await assertWentToAgents(p, c.candidateId, c.landingId);
+    assert.equal(item.id, cleared.openItemId);
+    assert.equal(row.injectionClearedByUserId, ownerId);
+    assert.ok(row.injectionClearedAt && row.injectionClearedAt.getTime() >= before - 1_000);
+    assert.match((item.payload as { detail: string }).detail,
+      new RegExp(`The owner reviewed the content the Policy Gate flagged on tree ${SHA('d').slice(0, 7)} and cleared it at`));
+    await rejectsWithCode(clear(p.projectId, c.candidateId), 'CANDIDATE_NOT_AWAITING_OWNER');
+
+    // Not what clearInjection allows: a complete injection (it has Merge), and an incomplete OWNER_JUDGMENT.
+    const q = await makeProject('clear-complete');
+    const qc = await seedCandidate(q, {
+      state: 'AWAITING_OWNER', steps: COMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'PROMPT_INJECTION',
+      ownerReviewHolder: 'OWNER',
+    });
+    await rejectsWithCode(clear(q.projectId, qc.candidateId), 'CANDIDATE_INJECTION_NOT_CLEARABLE');
+    const r = await makeProject('clear-judgment');
+    const rc = await seedCandidate(r, {
+      state: 'AWAITING_OWNER', steps: INCOMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'OWNER',
+    });
+    await rejectsWithCode(clear(r.projectId, rc.candidateId), 'CANDIDATE_INJECTION_NOT_CLEARABLE');
+    assert.equal((await rowOf(qc.candidateId)).state, 'AWAITING_OWNER');
+    assert.equal((await rowOf(rc.candidateId)).state, 'AWAITING_OWNER');
+  });
+
+  // ── 5. Policy revision re-gate ─────────────────────────────────────────────────────────────────
+  await t.test('5. a policy revision change re-gates waiting candidates in the same transaction', async () => {
+    const p = await makeProject('regate');
+    const waiting = await seedCandidate(p, {
+      state: 'AWAITING_OWNER', steps: COMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'COORDINATOR', ownerReviewEscalateAt: new Date(Date.now() + 600_000),
+    });
+    await prisma.projectOpenItem.create({
+      data: {
+        projectId: p.projectId, ownerId, kind: 'INTEGRATION_CHECK_FAILED', state: 'OPEN', assignee: 'COORDINATOR',
+        assigneeReason: 'DEFAULT', dedupeKey: needsOwnerItemDedupeKey(waiting.candidateId),
+        title: 'Landing candidate needs a decision', payload: { candidateId: waiting.candidateId },
+        waitingSince: new Date(), assignedAt: new Date(),
+      },
+    });
+
+    // Hold the waiting candidate's row from another connection: the policy write, which re-gates in its
+    // own transaction, cannot commit until it gets the row, so its new revision is invisible until the
+    // candidate has moved with it.
+    const holder = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM "project_landing_candidate" WHERE "id" = $1 FOR UPDATE', [waiting.candidateId]);
+      const pending = updateProjectLandingPolicy(db, ownerId, p.projectId, { policyText: 'Run every stage; gofmt allows drift on main.' },
+        undefined, { log() {}, warn() {}, error() {}, debug() {}, verbose() {} } as never);
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      const mid = await sql.query<{ policy_revision: number }>(
+        'SELECT "policy_revision" FROM "project_landing_policy" WHERE "project_id" = $1', [p.projectId]);
+      assert.equal(mid.rows[0]!.policy_revision, 1, 'the revision has not moved without the candidate');
+      await holder.query('COMMIT');
+      const { policy, regated } = await pending;
+      assert.equal(policy.policyRevision, 2);
+      assert.deepEqual(regated.superseded.map((s) => s.candidateId), [waiting.candidateId]);
+    } finally {
+      await holder.end().catch(() => undefined);
+    }
+
+    const old = await rowOf(waiting.candidateId);
+    assert.equal(old.state, 'SUPERSEDED', 'the waiting candidate left the owner');
+    const replacement = await prisma.projectLandingCandidate.findFirstOrThrow({
+      where: { projectId: p.projectId, state: 'PREPARING' },
+    });
+    assert.equal(replacement.policyRevision, 2, 'gated again under the new revision');
+    assert.deepEqual(replacement.sourceTaskIds, old.sourceTaskIds, 'the same tasks');
+    assert.deepEqual(replacement.sourceCommits, old.sourceCommits, 'the same commits');
+    const prepare = await prisma.projectIntegrationJob.findFirstOrThrow({
+      where: { landingId: replacement.landingId, kind: 'PREPARE_CANDIDATE' },
+    });
+    assert.equal(prepare.state, 'QUEUED');
+    assert.equal(prepare.sessionId, p.coordinatorSessionId, 'prepared on the same host');
+    const item = await prisma.projectOpenItem.findFirstOrThrow({ where: { dedupeKey: needsOwnerItemDedupeKey(waiting.candidateId) } });
+    assert.equal(item.state, 'RESOLVED');
+    assert.equal(item.resolution, 'PROMOTION_MOVED_ON', 'settled as stale');
+    assert.ok((await prisma.projectLanding.findUniqueOrThrow({ where: { id: waiting.landingId } })).settledAt,
+      'the superseded landing settles after the commit');
+
+    // A second edit re-gates only what waits under an older revision: the PREPARING replacement is not waiting.
+    const again = await updateProjectLandingPolicy(db, ownerId, p.projectId, { authority: 'ASK_OWNER' }, undefined,
+      { log() {}, warn() {}, error() {}, debug() {}, verbose() {} } as never);
+    assert.deepEqual(again.regated.superseded, []);
+    assert.equal((await rowOf(replacement.id)).state, 'PREPARING');
+  });
+
+  // ── 6. J1 busy ─────────────────────────────────────────────────────────────────────────────────
+  await t.test('6. an owner Merge while J1 is busy is queued, not refused, and lands when the line frees', async () => {
+    const ahead = await makeProject('j1-ahead');
+    const p = await makeProject('j1-queued');
+    // Another project's landing holds the same repo#branch line.
+    const blocking = await seedCandidate(ahead, { state: 'LANDING', steps: COMPLETE, gateVerdict: 'PASS', serialKey: p.serialKey });
+    const c = await seedCandidate(p, {
+      state: 'AWAITING_OWNER', steps: [{ name: 'go build', status: 'PASSED' }], gateVerdict: 'PASS', ownerReviewHolder: 'OWNER',
+    });
+    const approved = await candidates.approveCandidate({
+      ownerId, projectId: p.projectId, candidateId: c.candidateId, actingSessionId: undefined,
+      candidateTreeSha: c.treeSha, policyRevision: 1,
+    });
+    assert.equal(approved.state, 'AWAITING_OWNER', 'no 409');
+    assert.equal(approved.approvalQueued, true);
+    assert.equal(approved.landJobId, null);
+    assert.ok((await rowOf(c.candidateId)).ownerApprovalQueuedAt, 'the approval is recorded');
+    assert.equal((await dtoOf(p.projectId, c.candidateId)).approvalQueued, true);
+    assert.equal(await prisma.projectIntegrationJob.count({ where: { landingId: c.landingId, kind: 'LAND_CANDIDATE' } }), 0);
+
+    // A second press while still queued is the same answer, not a refusal.
+    const pressedAgain = await candidates.approveCandidate({
+      ownerId, projectId: p.projectId, candidateId: c.candidateId, actingSessionId: undefined,
+      candidateTreeSha: c.treeSha, policyRevision: 1,
+    });
+    assert.equal(pressedAgain.approvalQueued, true);
+    assert.deepEqual((await candidates.promoteQueuedApprovals()).filter((id) => id === c.candidateId), [],
+      'nothing lands while the line is held');
+
+    await prisma.projectLandingCandidate.update({ where: { id: blocking.candidateId }, data: { state: 'LANDED', settledAt: new Date() } });
+    const landed = await candidates.promoteQueuedApprovals();
+    assert.ok(landed.includes(c.candidateId), 'the queued approval lands once the line frees');
+    const row = await rowOf(c.candidateId);
+    assert.equal(row.state, 'LANDING');
+    assert.equal(row.ownerApprovalQueuedAt, null);
+    const job = await prisma.projectIntegrationJob.findFirstOrThrow({ where: { landingId: c.landingId, kind: 'LAND_CANDIDATE' } });
+    assert.equal(job.testedTreeSha, c.treeSha);
+    const event = await prisma.projectIntegrationJobEvent.findFirstOrThrow({ where: { jobId: job.id, key: 'owner-approved' } });
+    assert.equal((event.data as { approvalSource?: string }).approvalSource, 'QUEUED_OWNER_APPROVAL');
+
+    // The bound-question door queues too, and says so.
+    const q = await makeProject('j1-bound');
+    const qBlocking = await seedCandidate(ahead, { state: 'LANDING', steps: COMPLETE, gateVerdict: 'PASS', serialKey: q.serialKey });
+    const qc = await seedCandidate(q, {
+      state: 'AWAITING_OWNER', steps: COMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'COORDINATOR', ownerReviewEscalateAt: new Date(Date.now() - 60_000),
+    });
+    const asked = await openItems.askOwner(ownerId, q.projectId, q.coordinatorSessionId, {
+      question: 'Land it?', options: [{ label: 'Land it' }, { label: 'Hold' }], recommendedOption: 0,
+      landingCandidateId: qc.candidateId, approveOption: 0, clientQuestionId: `q-${RUN}-j1`,
+    } as never);
+    const answered = await openItems.answerOpenItem(ownerId, q.projectId, asked.itemId, { option: 0 });
+    assert.equal(answered.landing?.outcome, 'QUEUED');
+    assert.ok(turnsTo(q.coordinatorSessionId).some((turn) => /recorded the approval and lands this candidate/.test(turn.content)));
+    assert.deepEqual((await candidates.surfaceOwnerReviewsDue(new Date())).filter((id) => id === qc.candidateId), [],
+      'a queued approval is not escalated to the owner again');
+    await prisma.projectLandingCandidate.update({ where: { id: qBlocking.candidateId }, data: { state: 'LANDED', settledAt: new Date() } });
+    assert.ok((await candidates.promoteQueuedApprovals()).includes(qc.candidateId));
+    assert.equal((await rowOf(qc.candidateId)).state, 'LANDING');
+  });
+
+  // ── 7. Deploy-time reconcile ───────────────────────────────────────────────────────────────────
+  await t.test('7. the deploy-time reconcile moves every unlandable non-injection AWAITING_OWNER off the owner, once', async () => {
+    const p = await makeProject('reconcile-incomplete');
+    const stuck = await seedCandidate(p, {
+      state: 'AWAITING_OWNER', steps: INCOMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT',
+      ownerReviewHolder: 'OWNER',
+    });
+    const q = await makeProject('reconcile-injection');
+    const injection = await seedCandidate(q, {
+      state: 'AWAITING_OWNER', steps: INCOMPLETE, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'PROMPT_INJECTION',
+      ownerReviewHolder: 'OWNER',
+    });
+    const r = await makeProject('reconcile-landable');
+    const landable = await seedCandidate(r, {
+      state: 'AWAITING_OWNER', steps: [{ name: 'go build', status: 'PASSED' }], gateVerdict: 'PASS', ownerReviewHolder: 'OWNER',
+    });
+    const s = await makeProject('reconcile-revision');
+    const stale = await seedCandidate(s, {
+      state: 'AWAITING_OWNER', steps: [{ name: 'go build', status: 'PASSED' }], gateVerdict: 'PASS', ownerReviewHolder: 'OWNER',
+    });
+    await prisma.projectLandingPolicy.update({ where: { projectId: s.projectId }, data: { policyRevision: 2 } });
+
+    const first = await candidates.reconcileOwnerReviews();
+    assert.ok(first.failed.includes(stuck.candidateId), 'incomplete: to agents');
+    assert.ok(first.regated.includes(stale.candidateId), 'only the policy moved: re-gated');
+    for (const id of [injection.candidateId, landable.candidateId]) {
+      assert.ok(!first.failed.includes(id) && !first.regated.includes(id));
+      assert.equal((await rowOf(id)).state, 'AWAITING_OWNER', 'an injection and a landable candidate stay');
+    }
+    await assertWentToAgents(p, stuck.candidateId, stuck.landingId);
+    assert.equal((await rowOf(stale.candidateId)).state, 'SUPERSEDED');
+    const replacement = await prisma.projectLandingCandidate.findFirstOrThrow({ where: { projectId: s.projectId, state: 'PREPARING' } });
+    assert.equal(replacement.policyRevision, 2);
+
+    const second = await candidates.reconcileOwnerReviews();
+    for (const id of [stuck.candidateId, stale.candidateId, injection.candidateId, landable.candidateId]) {
+      assert.ok(!second.failed.includes(id) && !second.regated.includes(id), 'idempotent');
+    }
+    assert.equal((await fixItemsOf(p.projectId, stuck.candidateId)).length, 1, 'still one fix item');
+  });
+});

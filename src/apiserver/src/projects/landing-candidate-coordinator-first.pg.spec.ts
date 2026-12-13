@@ -693,15 +693,17 @@ test('Landing candidates: decline wake, coordinator-first NEEDS_OWNER, bound own
 
   // ── 2c. Prompt injection goes straight to the owner ────────────────────────────────────────────
   await t.test('2c. a PROMPT_INJECTION NEEDS_OWNER goes straight to the owner and never to the coordinator', async () => {
-    for (const reason of ['PROMPT_INJECTION', undefined]) {
-      const p = await makeProject(`injection-${reason ?? 'unnamed'}`);
+    // A verdict that names no reason reads as OWNER_JUDGMENT since docs/landing-agent-first-design.md §3.3
+    // (landing-candidate-routing.pg.spec.ts covers it); only a named injection goes straight to the owner.
+    for (const reason of ['PROMPT_INJECTION']) {
+      const p = await makeProject(`injection-${reason}`);
       const c = await judgingCandidate(p);
       const result = await recordNeedsOwner(p, c, reason);
       assert.equal(result.routedTo, 'OWNER');
       assert.equal(result.openItemId, null);
       const row = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
       assert.equal(row.ownerReviewHolder, 'OWNER');
-      assert.equal(row.needsOwnerReason, reason ?? null);
+      assert.equal(row.needsOwnerReason, reason);
       assert.equal(await prisma.projectOpenItem.count({ where: { projectId: p.projectId, assignee: 'COORDINATOR' } }), 0,
         'no coordinator item');
       assert.equal(turnsTo(p.coordinatorSessionId).length, 0, 'the coordinator is never told');

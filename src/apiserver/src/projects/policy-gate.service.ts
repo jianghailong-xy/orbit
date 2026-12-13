@@ -32,7 +32,9 @@ import {
   candidateStepSerialKey,
   deterministicLandingSessionId,
   isLandingJ1Conflict,
+  mayReachOwner,
 } from './landing-candidate';
+import { failAsVerificationIncompleteInTx, unfinishedStepNames } from './landing-owner-reach';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { settleCandidateLanding } from './landing-session';
 import { appendIntegrationJobEvent } from './project-integration-event';
@@ -112,6 +114,8 @@ export interface PolicyGateRecordVerdictResult {
   routedTo?: 'AUTHOR_SESSION' | 'COORDINATOR' | 'OWNER';
   workSessionId?: string | null;
   roundsExhausted?: boolean;
+  /** A NEEDS_OWNER verdict named no reason, and was read as OWNER_JUDGMENT (§3.3). */
+  reasonDefaulted?: boolean;
 }
 
 export interface PolicyGateSessionEndedResult {
@@ -1223,7 +1227,8 @@ export class PolicyGateService {
       });
     }
 
-    const { verdict, summary, attributedTaskId, baselineFailure, needsOwnerReason } = validateGateVerdictInput(input.rawVerdict);
+    const { verdict, summary, attributedTaskId, baselineFailure, needsOwnerReason, reasonDefaulted } =
+      validateGateVerdictInput(input.rawVerdict);
 
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
@@ -1278,7 +1283,7 @@ export class PolicyGateService {
         }),
         tx.projectLandingPlanStep.findMany({
           where: { candidateId: candidate.id },
-          select: { id: true, name: true, status: true, integrationJobId: true },
+          select: { id: true, name: true, status: true, integrationJobId: true, finishedAt: true },
         }),
         tx.projectLandingPolicy.findUnique({
           where: { projectId: candidate.projectId },
@@ -1334,9 +1339,56 @@ export class PolicyGateService {
       }
 
       if (verdict === 'NEEDS_OWNER') {
+        // R1/R2 first (docs/landing-agent-first-design.md §2.2, §3.3): a NEEDS_OWNER the owner could
+        // not merge — a check did not finish, or the policy moved — goes to agents through the
+        // landing-fix path, never to the owner, whatever its reason, unless it flags a prompt injection.
+        const reachesOwner = mayReachOwner(
+          { ...candidate, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: needsOwnerReason ?? null },
+          policyRow,
+          plan,
+          steps,
+        );
+        if (!reachesOwner) {
+          const unfinished = unfinishedStepNames(steps);
+          const opened = await failAsVerificationIncompleteInTx(tx, {
+            ownerId: candidate.ownerId,
+            projectId: candidate.projectId,
+            candidateId: candidate.id,
+            detail: (unfinished.length > 0
+              ? `The Policy Gate signed NEEDS_OWNER while ${unfinished.length} check(s) had not finished: `
+                + `${unfinished.join(', ')}. Orbit does not put unfinished verification in front of the owner, `
+                + 'so agents fix it and resubmit.'
+              : 'The Policy Gate signed NEEDS_OWNER, but the owner could not merge this candidate as it stands, '
+                + 'so agents fix it and resubmit.')
+              + `\nThe reviewer wrote: ${summary}`,
+            data: {
+              gateVerdict: 'NEEDS_OWNER',
+              gateSummary: summary,
+              needsOwnerReason: needsOwnerReason ?? null,
+            },
+            attributedTaskId,
+            now,
+          });
+          return {
+            candidateId: candidate.id,
+            landingId: candidate.landingId,
+            verdict,
+            summary,
+            candidateState: 'FAILED' as const,
+            openItemId: opened.itemId,
+            routedTo: opened.routedTo,
+            workSessionId: opened.workSessionId,
+            roundsExhausted: opened.roundsExhausted,
+            landJobId: null as string | null,
+            inheritedOwnerApproval: false,
+            wakeRunnerId: null as string | null,
+          };
+        }
+
         // Coordinator first (owner ruling 2026-12-12), unless a person must look before any agent
-        // does: a verdict that names prompt injection — or names no reason at all — a plan that asked
-        // for owner review, or a project with nobody coordinating it goes straight to the owner.
+        // does: a verdict that names prompt injection, a plan that asked for owner review, or a
+        // project with nobody coordinating it goes straight to the owner. A verdict that named no
+        // reason was read as OWNER_JUDGMENT (§3.3).
         const project = await tx.project.findFirst({
           where: { id: candidate.projectId, ownerId: candidate.ownerId },
           select: { coordinatorSessionId: true, exceptionEscalationSeconds: true },
@@ -1574,6 +1626,7 @@ export class PolicyGateService {
       ...(committed.routedTo ? { routedTo: committed.routedTo } : {}),
       ...(committed.workSessionId !== undefined ? { workSessionId: committed.workSessionId } : {}),
       ...(committed.roundsExhausted !== undefined ? { roundsExhausted: committed.roundsExhausted } : {}),
+      ...(reasonDefaulted ? { reasonDefaulted: true } : {}),
     };
   }
 
