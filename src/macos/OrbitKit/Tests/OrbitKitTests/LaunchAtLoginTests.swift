@@ -63,7 +63,8 @@ final class LaunchAtLoginTests: XCTestCase {
         let general = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacCorePages.swift")
         // Launch at login is per-Mac, so it sits on Updates, not on account-wide General.
         let generalBody = try XCTUnwrap(general.range(of: "private var savingPreferences").map { general[$0.lowerBound...] })
-        let generalPage = generalBody[..<XCTUnwrap(generalBody.range(of: ".settingsAnchorScroll()")).lowerBound]
+        let generalEnd = try XCTUnwrap(generalBody.range(of: ".settingsAnchorScroll()"))
+        let generalPage = generalBody[..<generalEnd.lowerBound]
         XCTAssertFalse(generalPage.contains("LaunchAtLoginMacSection()"))
         let updates = try XCTUnwrap(general.range(of: "struct SettingsMacUpdatesPage").map { general[$0.lowerBound...] })
         XCTAssertTrue(updates.contains("LaunchAtLoginMacSection()"))
