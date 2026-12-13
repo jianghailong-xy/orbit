@@ -327,9 +327,12 @@ struct ConsoleView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
-        // Unified 44pt header band inside the invariant 8pt framed card (center_y = 30pt, body starts at y = 52pt),
-        // level with `AgentsView.macListHeader` and the window chrome with zero vertical shift on sidebar toggle.
+        // Unified 44pt header band inside the invariant 8pt framed card, with zero vertical shift on sidebar toggle,
+        // centred on the web's 30pt `.workspace-header` row, which starts 8 above the web's page top: the title 40 down
+        // the window, as the web's.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 30))
+        .padding(.top, MacChromeLayout.webPageTop - 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
         // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
         // the owner 2026-12-09: in the title bar rather than over the messages).
@@ -740,6 +743,11 @@ struct ConsoleView: View {
                     .padding(.top, 4)
             }
         }
+        #if os(macOS)
+        // The web's side room: its composer card stands 21pt in from the conversation's edges, 5pt more than
+        // the band's 16 (449pt wide in a 1100pt window, not 458; parity run 48909308269, board row A34).
+        .padding(.horizontal, 5)
+        #endif
     }
 
     /// A press on the handoff's row: Skip the note, Cancel handover, or a failure's way out. The
@@ -2340,6 +2348,11 @@ struct TranscriptView: View {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
         case .bottom:    return EdgeInsets()
         case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
+        #if os(macOS)
+        // The person's message stands under the turn foot above it with the web's room: the foot keeps 16 under
+        // itself, and the bubble's taller box (`UserBubbleView`) takes the rest (board row A8).
+        case .item(.user): return EdgeInsets(top: 0, leading: leading, bottom: 6, trailing: trailing)
+        #endif
         default:         return EdgeInsets(top: 6, leading: leading, bottom: 6, trailing: trailing)
         }
     }

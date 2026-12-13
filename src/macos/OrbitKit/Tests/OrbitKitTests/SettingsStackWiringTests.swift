@@ -506,7 +506,7 @@ final class SettingsStackWiringTests: XCTestCase {
     /// on iOS), and the legacy grouped `SettingsView` is gone.
     func testMacOSKeepsTheWholeForm() throws {
         let pages = code(try appSource("Views/SettingsMacCorePages.swift"))
-        for section in ["New sessions", "Orchestration", "Basic information", "Security", "Release channel"] {
+        for section in ["New sessions", "Orchestration", "Basic information", "Sign-in methods", "Release channel"] {
             XCTAssertTrue(pages.contains("SettingsMacSection(title: \"\(section)\")"), "SettingsMacCorePages lost its \(section) section")
         }
         XCTAssertTrue(pages.contains("#if os(macOS)") && pages.contains("#endif"), "the whole file is macOS's")

@@ -100,15 +100,36 @@ const build = await runner('build-linux', 'build-01', 'ONLINE', ['os:linux'], 5_
 const laptop = await runner('travel-laptop', 'alex-mbp.local', 'OFFLINE', ['os:darwin'], 3 * DAY);
 
 // ── agents (workspaces) ──────────────────────────────────────────────────────────────────────────
+// Each workspace's machine is attached through a WorkspaceMachine row (position 0, matching its runnerId), the
+// row migration 2276's backfill writes for every workspace that has a runner: both clients count a machine as
+// attached only through `workspace.machines`, and offer "Set up <machine>" for every other online runner.
 async function workspace(name, r, workDir, description, position) {
-  return db.workspace.create({
-    data: { ownerId, runnerId: r.id, name, workDir, description, enabled: true, position, createdAt: ago(18 * DAY),
+  const createdAt = ago(18 * DAY);
+  const ws = await db.workspace.create({
+    data: { ownerId, runnerId: r.id, name, workDir, description, enabled: true, position, createdAt,
       model: 'claude-opus-5-5', workDirExists: true, workDirIsGit: true, canCreateTasks: true, canDelegate: true },
   });
+  await db.workspaceMachine.create({
+    data: { workspaceId: ws.id, runnerId: r.id, ownerId, position: 0, schedulingMode: 'AUTO', workDir,
+      workDirExists: true, workDirIsGit: true, createdAt },
+  });
+  return ws;
 }
 const web = await workspace('storefront-web', studio, '/Users/alex/code/storefront', 'React storefront and checkout', 0);
 const apiWs = await workspace('payments-api', build, '/srv/code/payments-api', 'Go payments service', 1);
 const docsWs = await workspace('docs-site', laptop, '/Users/alex/code/docs', 'Product documentation', 2);
+
+// ── a personal access token, through the owner's own Settings door ────────────────────────────────
+// Settings → Access tokens (task 35D6ZFlVrYL7GsFJXx6DW): one active token confined to a workspace, so both
+// clients draw every column of its row. The hint is made deterministic after issuing: the server mints a random
+// token, and the last four characters are drawn, so a random hint would make every parity run read as drift.
+const pat = await http('POST', '/access-tokens', {
+  name: 'Release script',
+  scopes: ['tasks:read', 'projects:read', 'sessions:read', 'workspaces:read', 'runners:read', 'wiki:read', 'events:read'],
+  workspaceIds: [uuidToBase62(web.id)],
+  expiresInDays: 90,
+});
+await db.personalAccessToken.update({ where: { id: toUuid(pat.id) }, data: { tokenHint: 'K3Fq' } });
 
 // ── sessions with transcripts, through the claim, the inbox, /events and /turn-complete ─────────
 let seq = 1;
@@ -295,6 +316,19 @@ const looseTasks = [];
 for (const title of ['Renew the TLS certificate for status.example.com', 'Write the Q1 incident review', 'Bump Go to 1.26 in payments-api', 'Archive the 2025 order exports', 'Add a staging smoke test for refunds', 'Document the webhook retry policy']) {
   looseTasks.push(toUuid((await http('POST', '/tasks', { title, description: title, assigneeId: apiWs.id, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0 })).id));
 }
+// Labels, so the Tasks page has batches to show (its Tasks | Batches switch and the Batches view); the label an
+// agent gives the tasks it files together.
+const looseLabels = ['ops', 'docs', 'payments', 'ops', 'payments', 'docs'];
+for (const [i, id] of looseTasks.entries()) await db.task.update({ where: { id }, data: { labels: [looseLabels[i]] } });
+
+// Three task runs sent to a subscription behind pace, so Settings → Model routing counts some on both clients. Only the
+// dispatcher writes a Route Decision; these name no session, and a task no page opens, so nothing else draws them.
+for (let i = 0; i < 3; i++) {
+  await db.taskRouteDecision.create({
+    data: { ownerId, taskId: looseTasks[0], requestToken: randomUUID(), applied: true, policyVersion: 9, level: 'M',
+      provider: 'codex', baseline: {}, features: { quotaPace: {} }, reasons: [], createdAt: ago((i + 1) * DAY) },
+  });
+}
 
 // ── the checkout session's last turn: the cards a run leaves (a question it asked, a task it filed,
 // the plan it kept, and links to Orbit objects, which both clients draw as cards) ───────────────
@@ -438,6 +472,8 @@ const pub = {
   workspaces: { web: pubOf(web.id), api: pubOf(apiWs.id), docs: pubOf(docsWs.id) },
   runners: { studio: pubOf(studio.id), build: pubOf(build.id), laptop: pubOf(laptop.id) },
   tasks: taskIds.map(pubOf),
+  // The loose task the Tasks page opens (`tasks-open`): the list's first row.
+  loose: { open: pubOf(looseTasks[5]) },
 };
 writeFileSync(join(OUT, 'seed.json'), JSON.stringify({
   owner: { ...OWNER, id: ownerId },
