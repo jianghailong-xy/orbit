@@ -2165,7 +2165,7 @@ private struct SettingsMacWorkspaceMachines: View {
 
 /// The web's `Badge` (components/ui/Badge.css): 12 px on a 20 px line, 7 px at the sides inside a 1 px border,
 /// 4 px corners, in its tone's colours (components/ui/foundation.css).
-private struct SettingsMacMachineBadge: View {
+struct SettingsMacMachineBadge: View {
     enum Tone { case neutral, info, success, warning, error }
     let text: String
     let tone: Tone

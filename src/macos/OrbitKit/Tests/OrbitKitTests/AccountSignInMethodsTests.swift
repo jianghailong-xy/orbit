@@ -51,4 +51,29 @@ final class AccountSignInMethodsTests: XCTestCase {
                          promptOptimizerAvailable: nil)
         XCTAssertNil(built.signInMethods)
     }
+
+    /// The Mac's Profile draws the web's `SignInMethodsCard` from this field (macOS only, in a macOS-only file): the
+    /// same title, rows, labels and badge words, and Change on the Password row opens Change password.
+    func testTheMacProfileDrawsTheWebsCardFromIt() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }  // src/macos
+        let mac = try String(contentsOf: root.appendingPathComponent(
+            "OrbitApp/Sources/OrbitApp/Views/SettingsMacCorePages.swift"), encoding: .utf8)
+        let web = try String(contentsOf: root.appendingPathComponent(
+            "../web/src/components/SignInMethodsCard.tsx").standardizedFileURL, encoding: .utf8)
+        XCTAssertTrue(mac.hasPrefix("#if os(macOS)"))
+        XCTAssertTrue(mac.contains("SettingsMacSection(title: \"Sign-in methods\")"))
+        XCTAssertFalse(mac.contains("SettingsMacSection(title: \"Security\")"))
+        XCTAssertTrue(mac.contains("model.user?.signInMethods ?? AccountSignInMethods(password: true, google: nil)"))
+        XCTAssertTrue(mac.contains("Button(\"Change\") { changingPassword = true }"))
+        for words in ["Sign-in methods", "You can sign in with your email and password.",
+                      "No password is set: you sign in with Google. An administrator can set one for you.",
+                      "Not connected", "Google sign-in is turned off on this server.",
+                      "Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.",
+                      "'Set'", "'Not set'", "Change"] {
+            let bare = words.trimmingCharacters(in: CharacterSet(charactersIn: "'"))
+            XCTAssertTrue(web.contains(words), "the web no longer says \(words)")
+            XCTAssertTrue(mac.contains("\"\(bare)\""), "the Mac does not say \(bare)")
+        }
+    }
 }
