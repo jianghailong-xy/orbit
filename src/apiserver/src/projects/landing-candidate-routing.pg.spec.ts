@@ -48,7 +48,7 @@ import {
 import { CoordinatorWakeService } from './coordinator-wake.service';
 import { LandingCandidateCoordinatorProducer } from './landing-candidate-coordinator.producer';
 import { LandingCandidateService } from './landing-candidate.service';
-import { VERIFICATION_INCOMPLETE_TITLE } from './landing-owner-reach';
+import { settleRegatedLandings, VERIFICATION_INCOMPLETE_TITLE } from './landing-owner-reach';
 import { needsOwnerItemDedupeKey } from './landing-owner-review';
 import { ensureLandingSession } from './landing-session';
 import { LandingVerifierService } from './landing-verifier.service';
@@ -689,6 +689,8 @@ test('Landing routing by completeness: R1-R4, clear-injection, J1 queue, reconci
       const { policy, regated } = await pending;
       assert.equal(policy.policyRevision, 2);
       assert.deepEqual(regated.superseded.map((s) => s.candidateId), [waiting.candidateId]);
+      // ProjectsService.updateLandingPolicy's post-commit step.
+      await settleRegatedLandings(db, regated);
     } finally {
       await holder.end().catch(() => undefined);
     }
