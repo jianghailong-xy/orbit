@@ -53,6 +53,8 @@ import AppKit
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
 // orbitCountFigure the menu bar card's waiting count (macOS only)    —                     22 bold
 // orbitTooltipText(Mono) the hover tooltip's text (macOS only)       —                     OrbitTooltipMetrics 14 / 12.5 mono
+// orbitViewer*Glyph the Drive viewer's fixed-button glyphs (macOS)   —                     44/15 semi/16 semi/15 (static)
+// orbitSchedule*   the Scheduled page and run column (macOS only)   —                     12–19 at the web's sizes (static)
 // orbitPip … orbitChipLabel  micro marks and chips (both, static)    8/9/9.5/10/10.5/11/11.5 on both platforms
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
@@ -244,6 +246,36 @@ extension Font {
     /// (`OrbitTooltipMetrics`), which also measures the bubble, so the two can't drift apart.
     static let orbitTooltipText: Font = .system(size: OrbitTooltipMetrics.fontSize)
     static let orbitTooltipTextMono: Font = .system(size: OrbitTooltipMetrics.monoFontSize, design: .monospaced)
+    /// The Drive file viewer's glyphs in their fixed buttons (`DriveViews`): the play mark over a video's poster 44,
+    /// the close ✕ 15 semibold, the previous/next chevrons 16 semibold, a pill button's icon 15. Fixed-container
+    /// glyphs, so they stay put under the text size like `orbitControlGlyph`.
+    static let orbitViewerPlayGlyph: Font = .system(size: 44)
+    static let orbitViewerCloseGlyph: Font = .system(size: 15, weight: .semibold)
+    static let orbitViewerStepGlyph: Font = .system(size: 16, weight: .semibold)
+    static let orbitViewerPillGlyph: Font = .system(size: 15)
+    /// The Scheduled page and its run column, at the web's Scheduled.css sizes (`ScheduledPage`,
+    /// `ScheduledMacColumn`): fixed sizes, as those pages drew them.
+    /// The run column's title (`.sched-run-pane-head`): 17 bold.
+    static let orbitScheduleColumnTitle: Font = .system(size: 17, weight: .bold)
+    /// The run column's head links: 13 medium.
+    static let orbitScheduleColumnLink: Font = .system(size: 13, weight: .medium)
+    /// The detail panel's title: 19 bold.
+    static let orbitScheduleDetailTitle: Font = .system(size: 19, weight: .bold)
+    /// A big figure in the detail panel: 18 bold.
+    static let orbitScheduleBig: Font = .system(size: 18, weight: .bold)
+    /// A run's title in the column: 15 semibold.
+    static let orbitScheduleRunTitle: Font = .system(size: 15, weight: .semibold)
+    /// A small door's title, a run's reason: 14.
+    static let orbitScheduleProse: Font = .system(size: 14)
+    /// A block's body, the last line, the not-started tail: 13.5.
+    static let orbitScheduleBody: Font = .system(size: 13.5)
+    /// An error line, the ⋯ glyph: 13.
+    static let orbitScheduleSmall: Font = .system(size: 13)
+    /// The meta line under a title: 12.5.
+    static let orbitScheduleMeta: Font = .system(size: 12.5)
+    /// A block's label: 12; a section head: 12 semibold.
+    static let orbitScheduleLabel: Font = .system(size: 12)
+    static let orbitScheduleSection: Font = .system(size: 12, weight: .semibold)
 
     static func orbitHeading(_ level: Int) -> Font {
         // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
