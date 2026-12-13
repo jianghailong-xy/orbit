@@ -87,7 +87,7 @@ so the guest's downloads reach the public internet and nothing private. Each Pod
 
 - no other Pod holds a KVM slot;
 - one Android sandbox (2 CPU, 8 GiB, 2 GiB) still fits beside it;
-- all four Cloud runners are Ready;
+- every Cloud runner the account has (however many) is Ready, and none restarts during the two-minute hold;
 - the node is healthy, and is the only node, with its name pinned.
 
 | Step | What happens |

@@ -90,8 +90,9 @@ spec_sha() { python3 -I -c 'import hashlib, json, sys; print(hashlib.sha256(json
   die "The scratch namespace's sandbox-egress differs from production's."
 
 # W1's capacity rule (W1b's gate): the bake takes a KVM slot only while no other Pod holds one, so one stays free for an
-# Android sandbox; CPU, memory and ephemeral storage left after it still fit one Android Pod (2 CPU, 8Gi, 2Gi); all four
-# Cloud runners are Ready; no Pod of orbit-cloud or orbit-cloud-sandboxes waits to be scheduled; the node is healthy. All
+# Android sandbox; CPU, memory and ephemeral storage left after it still fit one Android Pod (2 CPU, 8Gi, 2Gi); every
+# Cloud runner the account has (the mr- Pods of orbit-cloud, however many there are, at least one) is Ready and none
+# restarts during the hold; no Pod of orbit-cloud or orbit-cloud-sandboxes waits to be scheduled; the node is healthy. All
 # of it has to hold for two minutes, because production Pods start in bursts: on 2026-12-10 the managed runners came up
 # one by one over 90 s, and a gate that opened early in the burst left no room for Android. It waits, saying why once
 # per reason.
@@ -118,7 +119,9 @@ def quantity(v):
     return Decimal(m[1]) * scale[m[2] or ""]
 def get(*a):
     return subprocess.check_output(["kubectl", *a], text=True)
+fleet = None
 def refusal():
+    global fleet
     node = json.loads(get("get", "node", "workstation", "-o", "json"))["status"]
     cond = {c["type"]: c["status"] for c in node["conditions"]}
     if cond.get("Ready") != "True" or any(cond.get(k) != "False" for k in ("MemoryPressure", "DiskPressure", "PIDPressure")):
@@ -139,12 +142,14 @@ def refusal():
             return f"too little {r} would be left for an Android sandbox"
     pods = json.loads(get("-n", "orbit-cloud", "get", "pods", "-o", "json"))["items"]
     runners = [p for p in pods if p["metadata"]["name"].startswith("mr-")]
+    fleet = sorted((p["metadata"]["name"], sum(c.get("restartCount", 0) for c in p["status"].get("containerStatuses", [])))
+                   for p in runners)
     ready = sum(p["spec"].get("nodeName") == "workstation" and
                 any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])) for p in runners)
-    if ready < 4:
-        return f"{ready} of the four Cloud runners are Ready"
-    if waiver and ready < len(runners):
-        return "a Cloud runner is not Ready"
+    if not runners:
+        return "no Cloud runner is running"
+    if ready < len(runners):
+        return f"{ready} of the {len(runners)} Cloud runners are Ready"
     for space in ("orbit-cloud",) if waiver else ("orbit-cloud", "orbit-cloud-sandboxes"):
         items = pods if space == "orbit-cloud" else json.loads(get("-n", space, "get", "pods", "-o", "json"))["items"]
         if any(p["status"].get("phase") == "Pending" and not p["spec"].get("nodeName") for p in items):
@@ -153,9 +158,12 @@ def refusal():
             "requests.devices.kubevirt.io/kvm") != "1":
         return "the scratch quota does not cap the bake at one KVM slot"
     return None
-deadline, said, clear, hold = time.monotonic() + wait, None, None, 0 if waiver else 120
+deadline, said, clear, hold, held = time.monotonic() + wait, None, None, 0 if waiver else 120, None
 while True:
     why, now = refusal(), time.monotonic()
+    if why is None and clear is not None and fleet != held:
+        why = "a Cloud runner restarted or was replaced during the hold"
+    held = fleet
     if why is not None:
         clear = None
     else:
