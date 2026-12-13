@@ -6023,10 +6023,23 @@ export interface ShellStepSandboxSpec {
   image?: string;
   /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
   cpu?: number;
+  /**
+   * How the candidate's tree reaches `/work`, chosen by the Policy Agent. `copy` (the default): its bare tree is
+   * copied in before the command runs (at most 4 GiB, and the image needs git). `mount`: the runner serves its own
+   * checkout of the candidate read-write over a FUSE mount, nothing is copied up front and files are read as the
+   * command opens them.
+   */
+  tree?: ShellStepSandboxTree;
 }
+
+export type ShellStepSandboxTree = 'copy' | 'mount';
+export const SHELL_STEP_SANDBOX_TREES: readonly ShellStepSandboxTree[] = ['copy', 'mount'];
 
 /** A runner that runs a sandboxed `SHELL` step in its sandbox declares this (agent-first-landing.md §6.4.1). */
 export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
+
+/** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
+export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
 
 /** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
 export interface LandingStepSandboxRequest {

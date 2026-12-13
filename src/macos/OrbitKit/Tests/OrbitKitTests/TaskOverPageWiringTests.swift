@@ -40,6 +40,15 @@ final class TaskOverPageWiringTests: XCTestCase {
         return String(text[lower.lowerBound..<upper.upperBound])
     }
 
+    private func assertInOrder(_ text: String, _ pieces: [String], _ what: String) throws {
+        var from = text.startIndex
+        for piece in pieces {
+            let found = try XCTUnwrap(text.range(of: piece, range: from..<text.endIndex),
+                                      "\(what): `\(piece)` is missing or out of order")
+            from = found.upperBound
+        }
+    }
+
     /// The text without its comment lines, which are free to talk about what the code must not do.
     private func code(_ text: String) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false)
@@ -67,7 +76,7 @@ final class TaskOverPageWiringTests: XCTestCase {
         let reset = try slice(app, from: "private func resetNavigation() {", to: "\n    }")
         XCTAssertTrue(reset.contains("taskOverPageID = nil"), "signing out takes the overlay with it")
         let main = code(try source("Views/MainView.swift"))
-        XCTAssertTrue(main.contains(".onChange(of: model.selectedSection) { _, _ in model.closeTaskOverPage() }"),
+        XCTAssertTrue(main.contains(".onChange(of: model.selectedSection) { _, now in\n            if model.taskOverPageSection != now { model.closeTaskOverPage() }"),
                       "choosing another page from the sidebar takes the overlay down with it")
         let missing = try slice(app, from: "tasksModel.onSelectedDetailMissing = {", to: "\n        }")
         XCTAssertTrue(missing.contains("if self?.taskOverPageID == id { self?.closeTaskOverPage() }"),
@@ -98,6 +107,23 @@ final class TaskOverPageWiringTests: XCTestCase {
                       "the docked right sidebar reuses the same task detail page")
         XCTAssertTrue(panel.contains("Button { model.closeTaskOverPage() }"),
                       "one way down, back onto the page as it was")
+        // The Mac floats it as the web's `.project-task-panel` card, its own top bar carrying ✕ (owner ruling H).
+        let macPanel = try slice(panel, from: "#else", to: "#endif")
+        XCTAssertFalse(macPanel.contains("closeButton"), "no Close strip of the Mac's own")
+        // In the shared right-sidebar overlay, ahead of the project column (which it hides), so the task floats
+        // over that column too.
+        let float = try slice(main, from: "} else if openFilePreview == nil, overlayTask {",
+                              to: "} else if openFilePreview == nil, let address = overlayProjectAddress {")
+        try assertInOrder(float, ["MacRightSidebarOverlay(width: taskPanelWidth", "TaskOverPagePanel()"],
+                          "the full panel, a card clamp(460px, 52vw, 780px) wide at the window's right, floating")
+        XCTAssertFalse(float.contains("docked: true"), "over a page it is the web's panel, not the compact run card")
+        XCTAssertTrue(main.contains("let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask"),
+                      "the task's card draws over the project column")
+        // Docked by the web's rule: from a 1640-wide window, at 420 (owner ruling G).
+        XCTAssertTrue(main.contains("let autoWidth = TaskRunSidebarLayout.macWebColumnWidth(windowWidth: Double(proxy.frame(in: .global).maxX))"))
+        let tasks = code(try source("Views/TasksView.swift"))
+        XCTAssertTrue(tasks.contains("besideTable || (overPage && !docked)"),
+                      "over a page the Mac draws the web panel's top bar, presses and Runs with chips")
         XCTAssertFalse(panel.contains("TaskDetailView()"),
                        "not the Tasks pane: that one reads the section's stack and would need a switch")
 

@@ -10619,6 +10619,71 @@ button.chat-jump-start:hover {
   line-height: 1.3;
   text-align: center;
 }
+/* User-turn sent images: trailing-aligned rows with 2x2 for 4 images and up to 3 columns otherwise
+   (mirrors iOS/macOS SentImageGrid and Android UserTurnAttachments). Scoped away from `.chat-result`
+   so tool output screenshots keep their full readable width. */
+.chat-user > .chat-images {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.chat-user > .chat-images:not(:last-child) {
+  margin-bottom: 8px;
+}
+.chat-user > .chat-files {
+  justify-content: flex-end;
+}
+.chat-images-grid {
+  --sent-tile: 92px;
+  gap: 6px;
+}
+.chat-images-grid-2 {
+  --sent-tile: 104px;
+  max-width: calc(var(--sent-tile) * 2 + 6px);
+}
+.chat-images-grid-3 {
+  --sent-tile: 92px;
+  max-width: calc(var(--sent-tile) * 3 + 12px);
+}
+.chat-images-grid .chat-image-btn,
+.chat-images-grid .orbit-image,
+.chat-images-grid .chat-image-loading,
+.chat-images-grid .chat-expired {
+  width: var(--sent-tile);
+  height: var(--sent-tile);
+  border-radius: 10px;
+}
+.chat-images-grid .chat-expired {
+  margin: 0;
+}
+.chat-images-grid .chat-image {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.chat-images-grid > .chat-image {
+  width: var(--sent-tile);
+  height: var(--sent-tile);
+}
+.chat-user > .chat-images .chat-image-btn,
+.chat-user > .chat-images .orbit-image,
+.chat-user > .chat-images > .chat-image {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-1) 12%, transparent), 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+.chat-user > .chat-images .chat-image {
+  border-radius: 10px;
+}
+@media (max-width: 520px) {
+  .chat-images-grid-2 {
+    --sent-tile: 112px;
+  }
+  .chat-images-grid-3 {
+    --sent-tile: 82px;
+  }
+}
 /* A result image whose bytes the server dropped from the preview (see MAX_IMAGE_PAYLOAD): the card
    opens on the image block, so until the untrimmed payload lands there is a picture-shaped hole
    where the picture is going. Reserve that slot — the cap .chat-result .chat-image itself lands
@@ -11691,6 +11756,10 @@ button.chat-jump-start:hover {
   border-radius: 7px;
   background: var(--bg-base);
   border: 1px solid var(--border);
+}
+/* The model picker keeps a field's width instead of the strip's (board coordinator-replace-model ⑨). */
+.coord-wait-confirm .handoff-successor {
+  grid-template-columns: minmax(0, 420px);
 }
 .coord-wait-confirm-text {
   font-size: 12px;

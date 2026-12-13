@@ -62,7 +62,7 @@ describe('SHELL step sandbox: the plan contract', () => {
   });
 
   test('anything else in sandbox is refused, so no field looks honoured that is not', () => {
-    refusal(() => validateShellStepSandbox({ treeMode: 'mount' }, 'sandbox'), /accepts only image and cpu/);
+    refusal(() => validateShellStepSandbox({ treeMode: 'mount' }, 'sandbox'), /accepts only image, cpu and tree/);
     refusal(() => validateShellStepSandbox('yes', 'sandbox'), /must be an object/);
     refusal(() => validateShellStepSandbox([], 'sandbox'), /must be an object/);
   });
@@ -72,6 +72,17 @@ describe('SHELL step sandbox: the plan contract', () => {
       refusal(() => validateShellStepSandbox({ cpu }, 'sandbox'), /cpu must be 0.5 to 4/);
     }
     for (const cpu of [0.5, 1, 3.5, 4]) assert.deepEqual(validateShellStepSandbox({ cpu }, 'sandbox'), { cpu });
+  });
+
+  test('tree is "copy" or "mount"; copy, the default, is not written', () => {
+    assert.deepEqual(validateShellStepSandbox({ tree: 'mount', cpu: 1 }, 'sandbox'), { tree: 'mount', cpu: 1 });
+    assert.deepEqual(validateShellStepSandbox({ tree: 'copy' }, 'sandbox'), {});
+    for (const tree of ['Mount', 'fuse', '', 1, null]) {
+      refusal(() => validateShellStepSandbox({ tree }, 'sandbox'), /sandbox\.tree must be .*copy.* or .*mount/);
+    }
+    const parsed = validateSubmittedInspectionPlan(plan([shell({ sandbox: { tree: 'mount' } })]));
+    const step = parsed.stages[0].steps[0];
+    assert.deepEqual(step.kind === 'SHELL' && step.sandbox, { tree: 'mount' });
   });
 
   test('an image must parse as a reference', () => {
@@ -89,6 +100,9 @@ describe('SHELL step sandbox: where a step runs is part of what it proves', () =
     assert.equal(sameShellStepPlacement({ image: 'a:1' }, { image: 'a:1' }), true);
     assert.equal(sameShellStepPlacement({ image: 'a:1' }, { image: 'a:2' }), false);
     assert.equal(sameShellStepPlacement({ cpu: 1 }, {}), false);
+    assert.equal(sameShellStepPlacement({ tree: 'mount' }, {}), false);
+    assert.equal(sameShellStepPlacement({ tree: 'copy' }, {}), true);
+    assert.equal(sameShellStepPlacement({ tree: 'mount' }, { tree: 'mount' }), true);
   });
 
   const policy: Pick<ProjectLandingPolicyDto, 'hardGuardrails' | 'legacyMergeCheckGuardrail'> = {
@@ -156,10 +170,13 @@ describe('SHELL step sandbox: the planning prompt', () => {
     attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
   });
 
-  test('available: the bare tree, open network and owner review are said', () => {
+  test('available: the tree, copy or mount, open network and owner review are said', () => {
     const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true }));
     assert.match(prompt, /## Where SHELL Steps Run/);
-    assert.match(prompt, /bare tree at \/work/);
+    assert.match(prompt, /candidate commit's tree\. Nothing is installed/);
+    assert.match(prompt, /`"copy"` \(default\): the tree is copied to \/work .* at most 4 GiB/);
+    assert.match(prompt, /`"mount"`: the runner's checkout of the candidate is served read-write at \/mnt\/worktree/);
+    assert.match(prompt, /cannot be mapped into memory/);
     assert.match(prompt, /not an isolation boundary/);
     assert.match(prompt, /custom `image` puts the plan before the owner/);
   });
@@ -167,7 +184,8 @@ describe('SHELL step sandbox: the planning prompt', () => {
   test('unavailable: the reason, and not to use it', () => {
     const prompt = renderPolicyGatePlanningPrompt(bundle({ available: false, reason: 'SANDBOXES_TURNED_OFF: off' }));
     assert.match(prompt, /Sandboxes are unavailable for this account \(SANDBOXES_TURNED_OFF: off\)/);
-    assert.doesNotMatch(prompt, /bare tree/);
+    assert.doesNotMatch(prompt, /candidate commit's tree/);
+    assert.doesNotMatch(prompt, /`"mount"`/);
   });
 
   test('not read: nothing is said', () => {

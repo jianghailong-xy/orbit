@@ -4173,6 +4173,13 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   );
 }
 
+function sentImageGridClass(count: number): string {
+  if (count <= 1) return 'chat-images';
+  return count === 2 || count === 4
+    ? 'chat-images chat-images-grid chat-images-grid-2'
+    : 'chat-images chat-images-grid chat-images-grid-3';
+}
+
 // A user turn's images and files: the instant local previews when present, else the durable refs
 // (fetched on demand); non-image files always render as a downloadable chip. Shared by the bubble and
 // by the task-start card, which carries the task's inputs the same turn was delivered with.
@@ -4184,14 +4191,14 @@ function TurnAttachments({ node }: { node: TextNode }) {
   return (
     <>
       {localImgs && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(localImgs.length)}>
           {localImgs.map((im, i) => (
             <ChatImage key={i} src={im.url} />
           ))}
         </div>
       )}
       {imgRefs.length > 0 && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
             <AttachmentImage key={r.id} id={r.id} />
           ))}

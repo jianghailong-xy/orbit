@@ -4,7 +4,7 @@ A button with only an icon. It always has an accessible name, which also shows a
 
 Group: Wave 1 · actions and status. Mockup: `02-icon-button.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Measurements
 

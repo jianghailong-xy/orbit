@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import ObjectiveC
 import OrbitKit
+import Vision
 
 // The Mac half of the alignment board (docs/mocks/macos-web-alignment). The real app's shared
 // sources with this file in place of OrbitApp.swift: the same RootView chain, signed in to a real
@@ -19,10 +20,18 @@ import OrbitKit
 @main
 struct BoardShotsApp: App {
     @State private var model: AppModel
+    @State private var look = Board.look
     @StateObject private var updater = UpdaterModel()
+    /// Settings → General's Launch at login reads it, as OrbitApp.swift injects it (main 682c16f240).
+    @State private var launchAtLogin = LaunchAtLoginModel()
 
     init() {
         WindowUnclamp.install()
+        // The app's own scroll bars (OrbitApp.swift, main 8296d0849b): the overlay style, as on a Mac with a trackpad.
+        // A CI Mac has no trackpad, so without this every list that scrolls kept a 15pt legacy track at its right and
+        // laid its rows out 15pt narrower than the app does.
+        UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
+        MacOverlayScrollbars.install()
         Board.wipeLocalState()
         _model = State(initialValue: AppModel())
     }
@@ -32,7 +41,9 @@ struct BoardShotsApp: App {
             BoardRoot()
                 .environment(model)
                 .environmentObject(updater)
-                .preferredColorScheme(.light)
+                .environment(launchAtLogin)
+                // Light, but for a page marked dark (../pages.mjs `dark`), which the walk switches to.
+                .preferredColorScheme(look.dark ? .dark : .light)
                 .frame(minWidth: 820, minHeight: 520)
                 .hidesTitlebarSeparator()
                 .environment(\.openURL, OpenURLAction { url in
@@ -66,10 +77,23 @@ struct BoardRoot: View {
 /// MenuBarContent opens the runner window by this id (OrbitApp.swift, which the harness replaces).
 enum OrbitApp {
     static let runnerWindowID = "runner-manager"
+
+    /// MenuBarContent judges the main window through this (main 44221a587b's `OrbitApp.isMainWindow`,
+    /// which the replaced OrbitApp.swift holds). The harness opens no review windows, so the app's
+    /// extra exclusions do not apply here; the base test is the two the menu bar made before that commit.
+    static func isMainWindow(_ window: NSWindow) -> Bool {
+        window.canBecomeMain && !(window is NSPanel)
+    }
+}
+
+/// Whether the window is drawn dark: the page being shot is marked `dark` (../pages.mjs FOLLOWING_STATE_PAGES).
+@Observable final class BoardLook {
+    var dark = false
 }
 
 enum Board {
     static let args = ProcessInfo.processInfo.arguments
+    static let look = BoardLook()
 
     static func arg(_ name: String) -> String? {
         guard let i = args.firstIndex(of: name), args.count > i + 1 else { return nil }
@@ -112,7 +136,7 @@ enum Board {
         return Seed(email: email, password: password, pub: json["pub"] as? [String: Any] ?? [:])
     }
 
-    static let allPages = ["shell", "session", "projects", "project", "tasks", "wiki", "drive", "scheduled",
+    static let allPages = ["shell", "session", "projects", "project", "tasks", "tasks-open", "tasks-batches", "wiki", "drive", "scheduled",
                            "following", "settings", "machines"]
 
     @MainActor
@@ -140,16 +164,24 @@ enum Board {
         await model.agents?.load()
         try? await Task.sleep(for: .seconds(4))
 
-        for (sizeKey, width, height) in sizes {
-            resize(width, height)
-            try? await Task.sleep(for: .seconds(2))
-            for page in pages {
-                guard await open(page, model, seed, out: out) else { continue }
-                try? await Task.sleep(for: .seconds(settle))
-                shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
+        // The board pages at every size first, then Settings' own pages: the board pages are shot as long after the
+        // seed as in a run without Settings' pages, so their relative times ("1m ago") read the same.
+        let groups = [pages.filter { settingsRows[$0] == nil }, pages.filter { settingsRows[$0] != nil }]
+        for group in groups where !group.isEmpty {
+            for (sizeKey, width, height) in sizes {
+                // A page's own sizes (pages.mjs `sizes`, in the file run.sh writes): the rest take every size.
+                let groupHere = group.filter { pageSizes[$0].map { $0.contains(sizeKey) } ?? true }
+                guard !groupHere.isEmpty else { continue }
+                resize(width, height)
+                try? await Task.sleep(for: .seconds(2))
+                for page in groupHere {
+                    guard await open(page, model, seed, out: out) else { continue }
+                    try? await Task.sleep(for: .seconds(settle))
+                    shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
+                }
             }
         }
-        await keyWalk(model, out: out)
+        if arg("-board.keys") != "off" { await keyWalk(model, out: out) }
         log("done")
         exit(0)
     }
@@ -252,14 +284,74 @@ enum Board {
         return rows
     }()
 
+    /// The Following pages (../pages.mjs FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES), from the file run.sh writes:
+    /// key → the tab pressed, what is pressed in the cards (`more`, `details` or nothing), and whether it is dark.
+    struct FollowingPage: Decodable {
+        let tab: String
+        let press: String
+        let dark: Bool
+    }
+
+    static let followingPages: [String: FollowingPage] = {
+        guard let path = arg("-board.followingPages"), let data = FileManager.default.contents(atPath: path),
+              let pages = try? JSONDecoder().decode([String: FollowingPage].self, from: data) else { return [:] }
+        return pages
+    }()
+
+    /// Pages whose `sizes` in ../pages.mjs name their own sizes, from the file run.sh writes: key → the size keys
+    /// the page is shot at. A page it does not list takes every size asked.
+    static let pageSizes: [String: [String]] = {
+        guard let path = arg("-board.pageSizes"), let data = FileManager.default.contents(atPath: path),
+              let sizes = try? JSONSerialization.jsonObject(with: data) as? [String: [String]] else { return [:] }
+        return sizes
+    }()
+
     /// Opens the page; false when the Mac has no such page (a Settings row it does not list), so nothing is shot.
     @MainActor
     static func open(_ page: String, _ model: AppModel, _ seed: Seed, out: String) async -> Bool {
         log("open \(page)")
+        // Every page is light unless it says otherwise; a dark one is switched once its tab is pressed.
+        if look.dark {
+            look.dark = false
+            NSApp.appearance = NSAppearance(named: .aqua)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        if let following = followingPages[page] {
+            await openFollowing(following, model)
+            return true
+        }
+        // A workspace drawer the last page opened goes before the next page is opened.
+        model.workspaceDrawer = nil
+        // A drawer page opens its workspace page afresh, scrolled to the top, as the web's shot loads it anew; so do
+        // the Storage pages, so Trash opened by the last one is left.
+        if page.hasPrefix("settings-workspace-") || page.hasPrefix("settings-storage") {
+            model.selectedSection = .agents
+            try? await Task.sleep(for: .seconds(1))
+        }
         if let row = settingsRows[page] {
+            // A machine the board's Machines page opened would stay selected under Settings' own rows.
+            model.selectedRunnerID = nil
             if model.selectedSection != .settings && model.selectedSection != .runners { model.selectedSection = .settings }
             try? await Task.sleep(for: .seconds(1.5))
-            return await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
+            let found = await pressSidebarRow(row, dumpTo: "\(out)/\(page)-no-row-mac.png")
+            // The workspace page with a drawer open, as its Edit opens it (task 357xOBtua4T5wbmoYku54).
+            if found, let id = seed.id("workspaces.web") {
+                // The page's own reads (its Landing section) settle first, as the web's shot waits for them.
+                try? await Task.sleep(for: .seconds(2))
+                if page == "settings-workspace-env" { model.workspaceDrawer = .environment(id) }
+                if page == "settings-workspace-instructions" { model.workspaceDrawer = .instructions(id) }
+            }
+            // Trash is a step in from Storage: its Open Trash, found by its words and pressed.
+            if found, page == "settings-storage-trash" {
+                try? await Task.sleep(for: .seconds(3))
+                await pressOpenTrash()
+            }
+            return found
+        }
+        // A Settings page pages.mjs gives no Mac row (Feishu): the web's alone, nothing to open or shoot.
+        if page.hasPrefix("settings-") {
+            log("settings: \(page) has no Mac page")
+            return false
         }
         switch page {
         case "shell", "waiting":   // waiting: ../pages.mjs EXTRA_PAGES, seeded with SEED_RUNNER_FULL=1
@@ -277,6 +369,16 @@ enum Board {
                 model.selectedAgentID = seed.id("workspaces.docs")
                 model.route(to: .session(id))
             }
+        case "big-completed":   // ../pages.mjs EXTRA_PAGES, seeded with SEED_BIG_COMPLETED=1: folder "Orbit iOS" in Completed
+            guard let ws = seed.id("workspaces.web"), let folder = seed.id("bigCompletedFolder") else { return false }
+            model.selectedSection = .agents
+            model.selectedAgentID = ws
+            model.setSessionListView(.completed, for: ws)
+            model.openFolder(SessionFolderAddress(folderID: folder, agentID: ws, view: .completed))
+            // The whole account's Completed list is 11,000 rows: give the read time to answer.
+            try? await Task.sleep(for: .seconds(20))
+            let rows = model.agents?.agentSessions ?? []
+            log("big-completed: \(rows.count) completed rows in the workspace, \(rows.filter { $0.folderId == folder }.count) in the folder, error \(model.agents?.errorText ?? "none")")
         case "projects":
             model.selectedSection = .projects
             model.selectedProjectID = nil
@@ -285,17 +387,220 @@ enum Board {
         case "tasks":
             model.selectedSection = .tasks
             model.selectedTaskID = nil
+            model.tasks?.viewMode = .tasks
+        case "tasks-open":
+            model.selectedSection = .tasks
+            model.tasks?.viewMode = .tasks
+            model.selectedTaskID = seed.id("loose.open")
+        case "tasks-batches":
+            model.selectedSection = .tasks
+            model.selectedTaskID = nil
+            model.tasks?.viewMode = .batches
         case "wiki": model.selectedSection = .wiki
-        case "drive": model.selectedSection = .drive
+        case "drive", "drive-full": model.selectedSection = .drive
         case "scheduled": model.selectedSection = .scheduled
         case "following": model.selectedSection = .following
         case "settings": model.selectedSection = .settings
         case "machines":
             model.selectedSection = .runners
             model.selectedRunnerID = seed.id("runners.studio")
+        // The task panel states (../pages.mjs TASK_PANEL_PAGES, task 358ZIbjt7KJ6egGjeboqt). A task an earlier
+        // page left over the page goes before the next one opens.
+        case "task-panel-run-card":
+            // The live run's conversation with the task open beside it (G): at 1640 pt and wider the web docks the
+            // compact run card here; below, and before the fix, the full panel lies over the page.
+            guard let taskID = seed.id("taskPanel.running"), let sessionID = seed.id("taskPanel.runs.live") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .agents
+            model.selectedAgentID = seed.id("workspaces.web")
+            model.route(to: .session(sessionID))
+            try? await Task.sleep(for: .seconds(2))
+            model.openTaskOverPage(taskID)
+        case "task-panel-over":
+            // The running task's panel over the Wiki page (H, I), as a link on it opens it (`?task=`).
+            guard let taskID = seed.id("taskPanel.running") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .wiki
+            try? await Task.sleep(for: .seconds(1))
+            model.openTaskOverPage(taskID)
+        case "task-panel-project":
+            // A task's own address (J): the web redirects to the task's project page with the panel over it.
+            guard let taskID = seed.id("taskPanel.running") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            try? await Task.sleep(for: .milliseconds(500))
+            model.route(to: .task(taskID))
+            // The route lands beside the Tasks list at once; the rehome to the project's page follows the row read.
+            try? await Task.sleep(for: .seconds(3))
+        case "task-panel-failed":
+            // The failed task's panel over the Wiki page (H, I): Retry the task in the top bar, no Now block.
+            guard let taskID = seed.id("taskPanel.failed") else { return false }
+            model.closeTaskOverPage()
+            model.selectedTaskID = nil
+            model.selectedSection = .wiki
+            try? await Task.sleep(for: .seconds(1))
+            model.openTaskOverPage(taskID)
         default: log("unknown page \(page)"); return false
         }
         return true
+    }
+
+    /// Settings → Storage's "Open Trash", found on the window's picture and clicked: the only brand-blue ink in the
+    /// panel between 300 and 380 pt down, at either size. Not by its words: Vision passes over the link in the 1600
+    /// wide window (runs 47321643035, 47332176337, 47341162295).
+    @MainActor
+    static func pressOpenTrash() async {
+        guard let window = mainWindow, let (rep, scale) = windowPixels(window) else { log("storage: no window"); return }
+        var ink = CGRect.null
+        for y in stride(from: CGFloat(300), to: 380, by: 1) {
+            for x in stride(from: CGFloat(300), to: window.frame.width, by: 1) {
+                guard let c = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB),
+                      c.blueComponent > 0.85, c.redComponent < 0.6, c.greenComponent < 0.75 else { continue }
+                ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        guard !ink.isNull else { log("storage: no Open Trash on the page"); return }
+        trackedClick(window, x: ink.midX, yFromTop: ink.midY)
+        try? await Task.sleep(for: .seconds(1))
+        log("storage: pressed Open Trash at (\(Int(ink.midX)), \(Int(ink.midY))), ink \(ink)")
+    }
+
+    /// A Following page (../pages.mjs FOLLOWING_CARD_PAGES, FOLLOWING_STATE_PAGES): the page, its tab pressed as a person
+    /// presses it, then what the page presses in the cards, then dark mode when the page is dark. The tab is found on
+    /// the light picture, so a dark page is switched only once its tab is on.
+    @MainActor
+    static func openFollowing(_ page: FollowingPage, _ model: AppModel) async {
+        // A watch an earlier page opened in the detail column goes first, and the page is opened afresh, as the web's
+        // shot loads it anew: a card an earlier shot unfolded, or a tab it pressed, would otherwise stay as it was.
+        model.selectedWatchID = nil
+        model.selectedSection = .projects
+        try? await Task.sleep(for: .seconds(1))
+        model.selectedSection = .following
+        try? await Task.sleep(for: .seconds(2))
+        await pressFollowingTab(page.tab)
+        if page.press == "more" || page.press == "details" { await pressInCards(page.press) }
+        if page.dark {
+            look.dark = true
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            try? await Task.sleep(for: .seconds(1.5))
+            log("following: dark")
+        }
+    }
+
+    /// `more`: the first card's "+N more"; `details`: every Details on screen, the lowest first. Each is found by its
+    /// words on the window's picture (Vision), as ocr.swift reads the Mac's pictures, and clicked at their middle.
+    @MainActor
+    static func pressInCards(_ what: String) async {
+        guard let window = mainWindow else { log("following: no window"); return }
+        let pattern = what == "more" ? #"\+ ?\d+ ?more"# : #"(?<![A-Za-z] )\bDetails\b"#
+        // One press at a time, the lowest Details left, the window read again after each, until none is left (at most
+        // six): a card that unfolds can move the page, and one reading can miss a card (run 48240745584 opened one of
+        // two cards, a different one at each size).
+        var targets: [CGRect] = []
+        while targets.count < (what == "more" ? 1 : 6) {
+            let found = textRects(window, matching: pattern)
+            guard let rect = what == "more" ? found.first : found.max(by: { $0.midY < $1.midY }) else { break }
+            trackedClick(window, x: rect.midX, yFromTop: rect.midY)
+            targets.append(rect)
+            try? await Task.sleep(for: .seconds(0.8))
+        }
+        let open = textRects(window, matching: #"Hide details"#).count
+        log("following: pressed \(what) at \(targets.map { "(\(Int($0.midX)), \(Int($0.midY)))" }.joined(separator: " ")); \(open) card(s) read Hide details")
+    }
+
+    /// The window's words that match `pattern`, each as the rectangle (points from the window's top left) of the
+    /// match within its line.
+    @MainActor
+    static func textRects(_ window: NSWindow, matching pattern: String) -> [CGRect] {
+        guard let shot = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                 [.boundsIgnoreFraming, .bestResolution]),
+              let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        // Read at twice the runner's 1x: Vision misreads the cards' 11 pt words there ("Hido dataile", run 48240745584).
+        // The boxes are fractions of the picture, so the points below do not change.
+        let image = upscaled(shot, by: 2) ?? shot
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        let scale = width / max(window.frame.width, 1)
+        var rects: [CGRect] = []
+        for line in request.results ?? [] {
+            guard let text = line.topCandidates(1).first else { continue }
+            let string = text.string
+            for match in regex.matches(in: string, range: NSRange(string.startIndex..., in: string)) {
+                guard let range = Range(match.range, in: string),
+                      let box = try? text.boundingBox(for: range)?.boundingBox else { continue }
+                rects.append(CGRect(x: box.minX * width / scale, y: (1 - box.maxY) * height / scale,
+                                    width: box.width * width / scale, height: box.height * height / scale))
+            }
+        }
+        return rects
+    }
+
+    static func upscaled(_ image: CGImage, by factor: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: image.width * factor, height: image.height * factor,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width * factor, height: image.height * factor))
+        return context.makeImage()
+    }
+
+    /// Presses a tab of the Following page: Active, Needs attention or Triggered history. The strip is found on the
+    /// window's own picture (its muted track, under the page's head, which is one line or two by the window's width);
+    /// each tab is pressed inside the span it keeps whatever its count reads.
+    @MainActor
+    static func pressFollowingTab(_ tab: String) async {
+        guard let window = mainWindow else { log("following: no window"); return }
+        let x: CGFloat = tab == "attention" ? 450 : tab == "history" ? 600 : 340
+        guard let top = followingTabsTop(window) else { log("following: no tab strip on the page"); return }
+        trackedClick(window, x: x, yFromTop: top + 17)
+        try? await Task.sleep(for: .seconds(1))
+        // The picked tab is the white one. A press the button did not take is sent again as a plain click.
+        if !followingTabIsOn(window, x: x, top: top) {
+            click(window, x: x, yFromTop: top + 17)
+            try? await Task.sleep(for: .seconds(1))
+        }
+        log("following: pressed \(tab) at \(x), \(top + 17); picked: \(followingTabIsOn(window, x: x, top: top))")
+    }
+
+    /// The top of the Following page's tab strip, in points from the window's top: the first row, under the title,
+    /// where two tabs' spans are the track's muted grey (the picked tab is white). One grey pixel is not enough: at
+    /// 1100 the head's second line ("background.") has edge pixels of that grey at x 340 (run 48233256689).
+    @MainActor
+    static func followingTabsTop(_ window: NSWindow) -> CGFloat? {
+        guard let (rep, scale) = windowPixels(window) else { return nil }
+        var y: CGFloat = 90
+        while y < 260 {
+            if [CGFloat(340), 450, 600].filter({ isTrack(rep, x: $0, y: y, scale: scale) }).count >= 2 { return y }
+            y += 1
+        }
+        return nil
+    }
+
+    @MainActor
+    static func followingTabIsOn(_ window: NSWindow, x: CGFloat, top: CGFloat) -> Bool {
+        guard let (rep, scale) = windowPixels(window),
+              let c = rep.colorAt(x: Int(x * scale), y: Int((top + 5) * scale))?.usingColorSpace(.sRGB) else { return false }
+        return c.redComponent > 0.985 && c.greenComponent > 0.985 && c.blueComponent > 0.985
+    }
+
+    @MainActor
+    static func windowPixels(_ window: NSWindow) -> (NSBitmapImageRep, CGFloat)? {
+        guard let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                  [.boundsIgnoreFraming, .bestResolution]) else { return nil }
+        return (NSBitmapImageRep(cgImage: image), CGFloat(image.width) / max(window.frame.width, 1))
+    }
+
+    /// `--fill-inset` under the tabs: a light grey a touch blue (241, 241, 244), neither the page's white nor ink.
+    static func isTrack(_ rep: NSBitmapImageRep, x: CGFloat, y: CGFloat, scale: CGFloat) -> Bool {
+        guard let c = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { return false }
+        return (0.92...0.965).contains(c.redComponent) && (0.92...0.965).contains(c.greenComponent)
+            && (0.93...0.975).contains(c.blueComponent)
     }
 
     /// Opens the Settings page whose sidebar row is titled `title`, as a person would: types the title into "Search
@@ -305,15 +610,27 @@ enum Board {
     @MainActor
     static func pressSidebarRow(_ title: String, dumpTo path: String) async -> Bool {
         guard let window = mainWindow else { log("settings: no window"); return false }
-        let searchY = CGFloat(Double(arg("-board.searchY") ?? "161") ?? 161)
-        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "229") ?? 229)
+        // Where the search field is drawn, read from the field itself: the sidebar's top moved 39 pt up when main's
+        // sidebar header changed (e142a2cff4), and fixed 161/229 then missed every row (run 48238228449). Since the
+        // web's group heads (task 35CVXGwW: 16 over a 32 pt head, then 36 pt rows), a filtered group's first row has
+        // its middle 81 pt under the field's middle (200 against 119 at 1100×720); the old 68 reached only its top
+        // edge, so "Storage" fell through to the Resources head and stayed on General (run 48694873056).
+        let field = textField(placeholder: "Search settings", in: window.contentView?.superview ?? window.contentView)
+        let fieldY = field.map { window.frame.height - $0.convert($0.bounds, to: nil).midY } ?? 119
+        let searchY = CGFloat(Double(arg("-board.searchY") ?? "") ?? Double(fieldY))
+        let rowY = CGFloat(Double(arg("-board.firstRowY") ?? "") ?? Double(fieldY + 81))
         guard await typeInSearch(title, window: window, searchY: searchY) else { return false }
         try? await Task.sleep(for: .seconds(1))
-        let found = inked(window, x: 40...240, y: (rowY - 12)...(rowY + 12))
-        if found {
-            trackedClick(window, x: 90, yFromTop: rowY)
+        // Profile is the identity row on top (task 35CVXGwW, after the web's 12fb613cb4): its name sits 42 pt under
+        // the field's middle (161 against 119 at 1100×720), above where a group's first row is found.
+        let identityY = fieldY + 42
+        let at: CGFloat? = inked(window, x: 40...240, y: (rowY - 8)...(rowY + 8)) ? rowY
+            : inked(window, x: 40...240, y: (identityY - 8)...(identityY + 8)) ? identityY : nil
+        let found = at != nil
+        if let at {
+            trackedClick(window, x: 90, yFromTop: at)
             try? await Task.sleep(for: .seconds(0.8))
-            log("settings: clicked \"\(title)\" at y \(rowY)")
+            log("settings: clicked \"\(title)\" at y \(at)")
         } else {
             shoot(to: path)
             log("settings: no sidebar row \"\(title)\"")

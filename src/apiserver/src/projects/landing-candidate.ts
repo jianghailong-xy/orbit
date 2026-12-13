@@ -182,6 +182,19 @@ export function candidateStepSerialKey(candidateId: string, stepId: string): str
   return `candidate:${candidateId}:step:${stepId}`;
 }
 
+/**
+ * A finished LANDING_STEP_SHELL job's step summary: the tail of its command's output, or, for a step whose command
+ * never ran (its sandbox could not be provisioned or seeded, §6.4.1), the runner's own reason from
+ * `errorDetail.detail`, such as "copying the candidate tree into the sandbox: ...".
+ */
+export function shellStepResultSummary(outputTail: unknown, errorDetail: unknown): string | null {
+  if (typeof outputTail === 'string' && outputTail.trim()) return outputTail.trim().slice(-500);
+  const detail = errorDetail && typeof errorDetail === 'object' && !Array.isArray(errorDetail)
+    ? (errorDetail as { detail?: unknown }).detail
+    : undefined;
+  return typeof detail === 'string' && detail.trim() ? detail.trim().slice(0, 500) : null;
+}
+
 /** Maps a terminal candidate state to `project_landing.settled_as` (`project_landing_settled_as_check`, 0436). */
 export function candidateSettledAs(state: ProjectLandingCandidateTerminalState): LandingSettledAs {
   switch (state) {

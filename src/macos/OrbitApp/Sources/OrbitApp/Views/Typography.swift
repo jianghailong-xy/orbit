@@ -51,6 +51,7 @@ import AppKit
 // orbitHeroFigure  a single-value sheet's centerpiece numeral        56 bold (static)      44 bold
 // orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
+// orbitBatchLabel  a Batches row's label (macOS only)               —                     12.5 mono
 // orbitCountFigure the menu bar card's waiting count (macOS only)    —                     22 bold
 // orbitTooltipText(Mono) the hover tooltip's text (macOS only)       —                     OrbitTooltipMetrics 14 / 12.5 mono
 // orbitPip … orbitChipLabel  micro marks and chips (both, static)    8/9/9.5/10/10.5/11/11.5 on both platforms
@@ -143,14 +144,18 @@ extension Font {
     static var orbitShortcutHint: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.shortcutHint)) }
     /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
     static var orbitDisplayTitle: Font { .system(size: OrbitTextScale.points(30), weight: .bold) }
+    /// Drive's Trash on the Mac: a row's disclosure chevron, its file or folder glyph, and the empty page's.
+    static var orbitDisclosure: Font { .system(size: OrbitTextScale.points(10)) }
+    static var orbitFileGlyph: Font { .system(size: OrbitTextScale.points(16)) }
+    static var orbitEmptyGlyph: Font { .system(size: OrbitTextScale.points(32)) }
     /// A Settings page's title (General, Profile): 22 semibold.
     static var orbitSettingsTitle: Font { .system(size: OrbitTextScale.points(22), weight: .semibold) }
     /// A machine's name on its page: 24 semibold.
     static var orbitMachineName: Font { .system(size: OrbitTextScale.points(24), weight: .semibold) }
     /// A card's small caps label (Following's WATCHING, PROGRESS): 11 semibold.
     static var orbitCaps: Font { .system(size: OrbitTextScale.points(11), weight: .semibold) }
-    /// A watch card's target kind tag: 10 medium.
-    static var orbitTargetKind: Font { .system(size: OrbitTextScale.points(10), weight: .medium) }
+    /// A watch card's target kind tag (`.watch-target-kind`): 10 semibold.
+    static var orbitTargetKind: Font { .system(size: OrbitTextScale.points(10), weight: .semibold) }
     static var orbitLabel: Font { .system(size: OrbitTextScale.points(12)) }
     /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
     /// trailing chevron.
@@ -196,6 +201,8 @@ extension Font {
     static var orbitNote: Font { .system(size: OrbitTextScale.points(12.5)) }
     /// A group's note, a meter's figures: 11.5.
     static var orbitFine: Font { .system(size: OrbitTextScale.points(11.5)) }
+    /// A batch's label on the Tasks page's Batches table (`.batch-name`): 12.5 monospaced.
+    static var orbitBatchLabel: Font { .system(size: OrbitTextScale.points(12.5), design: .monospaced) }
     /// A row's badge and its task count: 11.
     static var orbitBadge: Font { .system(size: OrbitTextScale.points(11)) }
     // Web `.orbit-menu` type ramp (`Floating.css` & `index.css`): 15pt labels, 16pt icons, 13pt trailing values.

@@ -11,10 +11,10 @@
 | Hover / pressed | #2C2C2E / #3A3A3C | #343437 / #424246 |
 | Lines | #38383A / #2C2C2E | #424246 / #343437 |
 
-**A:** iOS's own dark system colours. Nothing changes on either phone (Android already copies iOS). Looks native on iPhone and saves OLED power. Cost: touch gets its own dark surface values, and phone and Mac look different side by side.
+**A:** iOS's own dark system colours. Pages and cards stay as they are (Android already copies iOS); Android's menus (#252527) and `surfaceVariant` (#292B2F) move to #2C2C2E and #1C1C1E. Looks native on iPhone and saves OLED power. Cost: touch gets its own dark surface values, and phone and Mac look different side by side.
 
 **B:** one dark palette for every client. Both phones get slightly lighter and iOS stops matching the system apps; cards stand out less from the page.
 
-**Ruling: A** (recommended). iOS sets the touch look, and A is what iOS does; both phones already ship it.
+**Ruling: A** (recommended). A is what iOS does, and both phones already ship it for pages and cards; two Android surfaces move. iOS sets the touch look in general (decided 12-13).
 
 Decided on 12-13: the dark focus ring is brand at 55%.
