@@ -1,6 +1,6 @@
 # F2 · Type scale
 
-Eight named steps, each with a desktop size and a touch size. Clients draw them in the system font (SF Pro, Roboto, the web's system stack); Inter stands in here. Touch sizes follow Dynamic Type / font scale; desktop sizes are fixed.
+Eight named steps, each with a desktop size and a touch size. Clients draw them in the system font (SF Pro, Roboto, the web's system stack); Inter stands in here. Touch sizes follow Dynamic Type / font scale. Desktop sizes are base sizes: the web follows browser zoom, and the Mac scales them with View ▸ Bigger / Smaller (`OrbitTextScale`).
 
 Group: Foundations. Mockup: `F2-type.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 

@@ -15,7 +15,8 @@ Group: Wave 2 · inputs. Mockup: `08-select.png` (desktop = web and macOS, touch
 | Option | 38 high, 15, radius 10, padding 7 × 12 | 44 pt / 48 dp high, 17 |
 | Selected | brand tint + check | check in brand |
 | Group header | 13 · text-3, padding 5 × 12 | 13 · grouped-list header |
-| Free entry | Combobox: typed text + suggestions | text field + suggestion list |
+| Sizes | small 24 · medium 32 (the web today); large 40 proposed | one size |
+| Free entry | Autocomplete: free text + suggestions; Enter submits unless one is picked with ↑/↓ | text field + suggestion list |
 
 ## Rules
 
@@ -23,13 +24,13 @@ Group: Wave 2 · inputs. Mockup: `08-select.png` (desktop = web and macOS, touch
 - **More than ~7 options** get a search field at the top (desktop) or a pushed page (touch).
 - **Disabled options say why** ("No key") instead of disappearing.
 - **Several values** show as removable tags; more than three collapse to "+N".
-- **Free entry** (a model name, a guest's email) is a Combobox: suggestions filter as you type, and the first row offers exactly what was typed. Enter takes it.
+- **Free entry is Autocomplete, not Select** (a guest's email in `SessionGuests.tsx`): typing stays free, suggestions filter under the field, and nothing is highlighted until ↑/↓, so Enter still submits the form. A known list with a search box is a Combobox.
 
 ## One implementation per client
 
 |  |  |
 |---|---|
-| Web | `Select`, `MultiSelect`, `Combobox` (exist) |
+| Web | `Select`, `MultiSelect`, `Combobox`, `Autocomplete` (exist; Select gains `large`) |
 | macOS + iOS | `OrbitSelect`: Mac a pop-up field; iOS a `Menu` row or a pushed list |
 | Android | `OrbitSelect`: a row with `OrbitDropdownMenu`, or a pushed list |
 | Replaces | Apple `Picker` (91, non-segmented) · Android dropdowns used as pickers · web raw `<select>` (5) |

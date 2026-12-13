@@ -10,7 +10,7 @@ Group: Wave 3 · containers and feedback. Mockup: `15-list-row.png` (desktop = w
 
 |  | Desktop | Touch |
 |---|---|---|
-| Height | 52 (one line 36) | 60 (one line 44) |
+| Height | 52 (one line 36) | 60 (one line 44 pt iOS / 48 dp Android) |
 | Padding | 8 × 14, radius 6, no dividers | 8 × 14, inset dividers |
 | Leading | 28 square, radius 8 | 28–32 |
 | Title / second | 14 · 500 / 13 · text-3 | 17 · 500 / 15 |

@@ -10,38 +10,42 @@ def over(fg,bg):
     return tuple(f[i]*a+b[i]*(1-a) for i in range(3))
 def lum(rgb):
     def ch(v):
-        v/=255; return v/12.92 if v<=0.03928 else ((v+0.055)/1.055)**2.4
+        v/=255; return v/12.92 if v<=0.04045 else ((v+0.055)/1.055)**2.4
     return 0.2126*ch(rgb[0])+0.7152*ch(rgb[1])+0.0722*ch(rgb[2])
+def mix(f,b):
+    a=f[3]; return tuple(f[i]*a+b[i]*(1-a) for i in range(3))
 def cr(fg,bg):
-    b=over(bg,'#ffffff') if bg.startswith('rgba') else hx(bg)[:3]
-    bgh='#%02x%02x%02x'%tuple(round(x) for x in b)
-    l1=lum(over(fg,bgh)); l2=lum(b)
+    b=hx(bg)[:3]
+    l1=lum(mix(hx(fg),b)); l2=lum(b)
     hi,lo=max(l1,l2),min(l1,l2); return (hi+.05)/(lo+.05)
 # (what, min, light before, light after, on light, dark before, dark after, on dark, kind)
 ROWS=[
  ('Meta text (text-3)',4.5,'#8f959e','#6d7178','#ffffff','#9a9fa8','#9a9fa8','#2b2b2e','text'),
- ('Brand words and links',4.5,'#3370ff','#2e64e4','#ffffff','#5b8cff','#6d99ff','#2b2b2e','text'),
+ ('Placeholder text',4.5,'rgba(0,0,0,.25)','#6d7178','#ffffff','rgba(255,255,255,.25)','#9a9fa8','#2b2b2e','text'),
+ ('Brand words and links',4.5,'#3370ff','#2e64e4','#ffffff','#5b8cff','#6d99ff','#202023','text'),
+ ('Red words on danger buttons',4.5,'#f54a45','#b9322d','#ffffff','#cf726c','#f2918a','#2b2b2e','text'),
+ ('Error messages',4.5,'#cf3b35','#b9322d','#ffffff','#f0837b','#f2918a','#2b2b2e','text'),
  ('White on primary',4.5,'#3370ff','#2e64e4','fill','#2e62dc','#2e62dc','fill','fill'),
  ('White on primary hover',4.5,'#5c92ff','#2757cf','fill','#5585e8','#2858c6','fill','fill'),
  ('White on destructive',4.5,'#f54a45','#d5403c','fill','#cf726c','#af605b','fill','fill'),
  ('Field and checkbox border',3,'#dee0e3','#8b8f95','#ffffff','#424246','#7d7d7f','#2b2b2e','line'),
  ('Switch off track',3,'rgba(0,0,0,.25)','#8b8f95','#ffffff','rgba(255,255,255,.25)','#7d7d7f','#2b2b2e','line'),
- ('Focus (line or ring)',3,'#adceff','#2e64e4','#ffffff','#1d305b','#6d99ff','#202023','line'),
+ ('Button focus (ring → line)',3,'#adceff','#2e64e4','#ffffff','#1d305b','#6d99ff','#202023','line'),
+ ('Field focus border',3,'#3370ff','#2e64e4','#ffffff','#2e62dc','#6d99ff','#2b2b2e','line'),
 ]
 def ratio(fg,on,dark):
     if on=='fill': return cr('#ffffff',fg)
-    if fg.startswith('rgba'):
-        base='#2b2b2e' if dark else '#ffffff'
-        c=over(fg,base); fg='#%02x%02x%02x'%tuple(round(x) for x in c)
     return cr(fg,on)
 def cell(v,m):
     ok=v>=m; return f'<b style="color:{"#1a7f37" if ok else "#c73933"}">{v:.2f}</b>'
 def sw(c): return f'<i style="display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px;background:{c};box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)"></i>'
+fails=lambda dark,col: sum(1 for r in ROWS if ratio(r[col],r[7 if dark else 4],dark)<r[1])
 trs=''
 for w,m,lb,la,ol,db,da,od,k in ROWS:
-    trs+=f'<tr><td>{w}</td><td>{m}:1</td><td>{sw(lb)}{lb} · {cell(ratio(lb,ol,0),m)}</td><td>{sw(la)}{la} · {cell(ratio(la,ol,0),m)}</td><td>{sw(db)}{db} · {cell(ratio(db,od,1),m)}</td><td>{sw(da)}{da} · {cell(ratio(da,od,1),m)}</td></tr>'
-BEFORE_L='--t3:#8f959e;--t4:#a8acb3;--brand:#3370ff;--brand-strong:#245ae0;--fill:#3370ff;--fill-hover:#5c92ff;--fill-active:#2152d9;--danger:#f54a45;--danger-hover:#ff7a70;--error:#cf3b35;--warning:#c2710c;--ctl-border:#dee0e3;--switch-off:rgba(0,0,0,.25);--focus:#adceff;'
-BEFORE_D='--brand:#5b8cff;--brand-strong:#7aa2ff;--fill:#2e62dc;--fill-hover:#5585e8;--fill-active:#2850ad;--danger:#cf726c;--danger-hover:#e5a19a;--ctl-border:#424246;--switch-off:rgba(255,255,255,.25);--focus:#1d305b;'
+    sl='white' if ol=='fill' else ol; sd='white' if od=='fill' else od
+    trs+=f'<tr><td>{w}<span style="color:#8a909b"> · on {('the fill' if ol=='fill' else ol+' / '+od)}</span></td><td>{m}:1</td><td>{sw(lb)}{lb} · {cell(ratio(lb,ol,0),m)}</td><td>{sw(la)}{la} · {cell(ratio(la,ol,0),m)}</td><td>{sw(db)}{db} · {cell(ratio(db,od,1),m)}</td><td>{sw(da)}{da} · {cell(ratio(da,od,1),m)}</td></tr>'
+BEFORE_L='--bf-danger-text:#f54a45;--bf-field-focus:rgba(5,122,255,.06);--bf-field-border:#3370ff;--t3:#8f959e;--t4:#a8acb3;--brand:#3370ff;--brand-strong:#245ae0;--fill:#3370ff;--fill-hover:#5c92ff;--fill-active:#2152d9;--danger:#f54a45;--danger-hover:#ff7a70;--error:#cf3b35;--warning:#c2710c;--ctl-border:#dee0e3;--switch-off:rgba(0,0,0,.25);--focus:#adceff;'
+BEFORE_D='--bf-danger-text:#cf726c;--bf-field-focus:rgba(1,58,182,.33);--bf-field-border:#2e62dc;--t2:#a7adb6;--error:#f0837b;--brand:#5b8cff;--brand-strong:#7aa2ff;--fill:#2e62dc;--fill-hover:#5585e8;--fill-active:#2850ad;--danger:#cf726c;--danger-hover:#e5a19a;--ctl-border:#424246;--switch-off:rgba(255,255,255,.25);--focus:#1d305b;'
 ic_check='<svg class="ic chk" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 def scene():
     return f'''<div class="col" style="gap:16px">
@@ -59,17 +63,19 @@ html=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>F1c W
 <style>
 /* Today's web focus: a 3-px ring in --focus, no inner line. */
 .f1c-before .is-focus {{ outline: 3px solid var(--focus) !important; outline-offset: 1px; box-shadow: none !important; }}
-.f1c-before .o-field.is-focus {{ outline: 0 !important; border-color: var(--brand); box-shadow: 0 0 0 3px var(--focus) !important; }}
+.f1c-before .o-field.is-focus {{ outline: 0 !important; border-color: var(--bf-field-border); box-shadow: 0 0 0 2px var(--bf-field-focus) !important; }}
+/* Today's placeholder is the disabled-text colour, and danger buttons' words use the control error red. */
+.f1c-before .ph {{ color: var(--dis-text); }}
+.f1c-before .o-btn.text.destructive {{ color: var(--bf-danger-text); }}
 .f1c-grid {{ display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 16px; margin-top: 24px; }}
 .f1c-t td, .f1c-t th {{ padding: 6px 14px 6px 0; }}
 </style></head><body><div class="board">
 <div class="sb-head"><div><div class="sb-num">Orbit UI spec · F1c · Foundations · question for you</div><h1 class="sb-title">What the web would see: today's colours vs the readable palette</h1>
 <p class="sb-sub">The same web controls drawn with main's colours and with the proposed ones. Everything not listed below stays as it is. Numbers are contrast ratios on the surface each colour sits on (red = below the WCAG minimum).</p></div>
-<div class="sb-pending"><b>Your call (README §6.4).</b> These are the web's only visible changes from the foundations. Of the 8 pairs below, today 8 fail in light and 6 in dark; with the change none do.</div></div>
+<div class="sb-pending"><b>Your call (README §6.4).</b> The panels are representative; the table lists every colour the web changes. Of the {len(ROWS)} pairs below, today {fails(0,2)} fail in light and {fails(1,5)} in dark; with the change none do.</div></div>
 <div class="f1c-grid">{stage('light','Light · before',True)}{stage('light','Light · after',False)}{stage('dark','Dark · before',True)}{stage('dark','Dark · after',False)}</div>
 <div class="sb-box" style="margin-top:20px"><h3>Each change, with its contrast</h3><table class="f1c-t"><tr><th>Role</th><th>Minimum</th><th>Light today</th><th>Light proposed</th><th>Dark today</th><th>Dark proposed</th></tr>{trs}</table>
-<p class="note" style="margin-top:10px;color:#6b7280">Also changing: red words use the error colour (#C73933 light) instead of the fill red, and warning words #A5600A. #3370FF stays the identity colour for the logo and decoration. Dark meta text (#9A9FA8) already passes.</p></div>
+<p class="note" style="margin-top:10px;color:#6b7280">Also changing: light warning words #C2710C → #A5600A; dark text-2 #A7ADB6 → #AEB4BD and dark status words a shade lighter, so they pass on tinted badges inside menus; selected rows and options use a selected-text colour (#2552C6 / #A9C4FF); links and secondary buttons get lighter, not darker, on hover in dark; solid badges use the tone's text colour with white (light) or near-black (dark) words. #3370FF stays the identity colour for the logo and decoration. Dark meta text (#9A9FA8) and dark white-on-primary already pass. Each row is measured on the surface named in it (page #202023 or card #2B2B2E in dark).</p></div>
 </div></body></html>'''
 open('F1c-web-colour-changes.html','w').write(html)
-fails=lambda dark,col: sum(1 for r in ROWS if ratio(r[col],r[7 if dark else 4],dark)<r[1])
 print('light fails before',fails(0,2),'after',fails(0,3),'dark before',fails(1,5),'after',fails(1,6))

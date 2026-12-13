@@ -14,9 +14,11 @@ check keeps new code from going around it.
    and spacing are shared. Press feedback, focus rings, haptics, system fonts, sheets and alerts stay
    native. This is the owner's Mac ruling (native, aligned to web) applied to every client.
 2. **Two densities, one spec.** *Desktop* (web at desktop width, macOS) and *touch* (iOS, Android,
-   web under 768px). A spec gives both columns; nothing else differs between clients of a density.
-3. **One source of values.** `src/web/src/index.css` stays the source (it already feeds the Mac through
-   `scripts/gen-mac-tokens.mjs`). The generator is extended to iOS and Android; `--check` guards all three.
+   web under 768px). A spec gives both columns. Inside a density, clients differ only where a sheet names a
+   platform exception (Android's 48 dp targets, Material radio circles and dialog button order; native Apple alerts).
+3. **One source of values.** The web's `src/web/src/index.css` and `components/ui/foundation.css` stay the source
+   (they already feed the Mac through `scripts/gen-mac-tokens.mjs`). The generator is extended to iOS and Android
+   (§5); `--check` guards all three.
 4. **One implementation per client per component**, named the same everywhere:
    web `components/ui/<Name>.tsx`, Apple `Views/Components/Orbit<Name>.swift` (one file for Mac and iPhone,
    density by platform), Android `ui/components/Orbit<Name>.kt`.
@@ -80,7 +82,7 @@ counts are call sites. "Replaces" names the raw APIs the ratchet counts once the
 |---|---|---|---|---|---|
 | 6 | **TextField**: single line, with password, number and search forms, clear button, invalid state | `Input` 38, `PasswordInput` 7, `NumberInput` 13; 42 raw `<input>` | `TextField` 111, `SecureField` 11 | `OutlinedTextField` 95, `BasicTextField` 8 (composer excluded) | raw fields outside the composer |
 | 7 | **TextArea**: multi-line, auto-grow (the composer is a composite, excluded) | `Textarea` 24 | `TextEditor` 5 | `OutlinedTextField` multi-line | same |
-| 8 | **Select**: pick one (or several) from a list; free entry with suggestions (Combobox, e.g. `SessionGuests.tsx`) | `Select` 21, `MultiSelect` 5, `Combobox` 4 | `Picker` 91 | `DropdownMenu`-based pickers (part of 70) | `Picker` (non-segmented), dropdown-as-picker |
+| 8 | **Select**: pick one (or several) from a list; Combobox when the list needs search; Autocomplete for free entry with suggestions (`SessionGuests.tsx`), where Enter still submits | `Select` 21, `MultiSelect` 5, `Combobox` 4 | `Picker` 91 | `DropdownMenu`-based pickers (part of 70) | `Picker` (non-segmented), dropdown-as-picker |
 | 9 | **Switch** | `Switch` 18 | `Toggle` 85 | `Switch` 36 | stock calls with ad hoc tint |
 | 10 | **Checkbox** | `Checkbox` 16 | `.toggleStyle(.checkbox)` 6 (Mac) | `Checkbox` 9 | same |
 | 11 | **RadioGroup**: Mac circles, iOS checked rows, Android Material circles; one radio-group semantics | `Radio` 12 | `Picker(.radioGroup/.inline)` | `RadioButton` 11 | same |
@@ -104,7 +106,7 @@ counts are call sites. "Replaces" names the raw APIs the ratchet counts once the
 
 | # | Component | Web | Apple | Android | What is unified |
 |---|---|---|---|---|---|
-| 22 | **ConfirmDialog**, including destructive, acknowledge-only notice, submitting lock, inline retry | `ConfirmDialog` 30, `Popconfirm` 18 | `.alert` 56, `.confirmationDialog` 2 | `AlertDialog` 91 (some are forms, e.g. "Add a label" in `SessionSettingsPage.kt`: those are Dialogs) | title/body pattern, button words, action roles (cancel, confirm, destructive, acknowledge); each platform orders the buttons; focus return |
+| 22 | **ConfirmDialog**, including destructive, acknowledge-only notice, submitting lock, inline retry (on Apple: native alert when it finishes at once, an Orbit modal when it must stay open) | `ConfirmDialog` 30, `Popconfirm` 18 | `.alert` 56, `.confirmationDialog` 2 | `AlertDialog` 91 (some are forms, e.g. "Add a label" in `SessionSettingsPage.kt`: those are Dialogs) | title/body pattern, button words, action roles (cancel, confirm, destructive, acknowledge); each platform orders the buttons; focus return |
 | 23 | **Dialog / Sheet**: a modal task (form, picker); Esc, focus return, at most one nested confirm | `Dialog` 49 | `.sheet` 153 | `ModalBottomSheet` 29, `Dialog` | header (title, close), footer actions, sizes; desktop = centred dialog, touch = sheet |
 | 24 | **Drawer / SidePanel** | `Drawer` 12, `SidePanel` 9 | Mac drawers | phone pushes a page | width, header, dismissal; touch maps to a pushed page or sheet |
 | 25 | **Menu**: ⋯ and action menus, with destructive item and divider | `Menu` 40 | `Menu` 205 | `DropdownMenu` 70, `OrbitDropdownMenu` | item order rules, destructive last, icons on or off per density |
