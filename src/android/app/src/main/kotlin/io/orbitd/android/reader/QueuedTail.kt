@@ -290,7 +290,7 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
             turn.translation?.held == true && turn.turnId != null -> {
                 val doors = LocalSessionConsole.current?.composer
                 UserTurnColumn {
-                    QueuedAttachments(turn, open)
+                    QueuedAttachments(turn, open, hasFollowingText = turn.translation.original.isNotBlank())
                     turn.translation.original.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
                     UserTranslationFoot(turn.translation, flipped = false, onFlip = {},
                         retry = doors?.let { { it.translationAction("turns/${turn.turnId}/translation/retry") } },
@@ -300,8 +300,9 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
             }
             // The reader's own message, drawn as its sent turn will be (iOS `UserBubbleView`), the queue's line under it.
             else -> UserTurnColumn {
-                QueuedAttachments(turn, open)
-                turn.event.fields.text("text")?.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
+                val queuedText = turn.event.fields.text("text")
+                QueuedAttachments(turn, open, hasFollowingText = !queuedText.isNullOrBlank())
+                queuedText?.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
                 foot()
             }
         }
@@ -313,8 +314,8 @@ private fun SteerLine() = Text("Sending…", Modifier.testTag("queued-steer"), s
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun QueuedAttachments(turn: QueuedTurn, open: (String) -> Unit) {
+private fun QueuedAttachments(turn: QueuedTurn, open: (String) -> Unit, hasFollowingText: Boolean = false) {
     UserTurnAttachments(turn.event.fields.objects("attachments").mapNotNull { a ->
         a.text("id")?.let { id -> SentFile("orbit-attachment:$id", a.text("name"), a.text("mime")) }
-    }, open)
+    }, open, hasFollowingText = hasFollowingText)
 }

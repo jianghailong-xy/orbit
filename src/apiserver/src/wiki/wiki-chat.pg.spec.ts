@@ -372,9 +372,6 @@ test('the wiki chat is an ordinary session of the workspace the space chose, sta
     const blank = await create({ workspaceId: '   ' });
     assert.equal(blank.status, 400, `a blank workspaceId is refused, never read as an id: ${blank.text}`);
     assert.equal(toUuid(await remembered() as string), wsOther, 'and nothing is remembered');
-    const blankMachine = await create({ workspaceId: pub(wsOther), assignedRunnerId: '   ' });
-    assert.equal(blankMachine.status, 400, `a blank assignedRunnerId is refused, never read as an id: ${blankMachine.text}`);
-    assert.match(blankMachine.text, /assignedRunnerId names a machine/u);
 
     // The settings PATCH sets it — to a machine that is offline, which is no reason to move anywhere else.
     const set = await api('PATCH', `/api/wiki/spaces/${pub(spaceId)}`, ownerToken, { chat: { workspaceId: pub(wsOffline) } });
@@ -833,6 +830,14 @@ test('the wiki chat is an ordinary session of the workspace the space chose, sta
       assert.equal(blank.status, 400, `a blank attachment id: ${blank.text}`);
       assert.match(blank.text, said);
       assert.equal(await sessionsIn(wsDelivery), before, 'a blank attachment id: nothing is made');
+    }
+    // A blank machine names none (b18565e61a): refused at the door, nothing made.
+    {
+      const before = await sessionsIn(wsDelivery);
+      const blank = await create({ workspaceId: pub(wsDelivery), assignedRunnerId: '   ' });
+      assert.equal(blank.status, 400, `a blank assignedRunnerId: ${blank.text}`);
+      assert.match(blank.text, /assignedRunnerId names a machine attached to the workspace/u);
+      assert.equal(await sessionsIn(wsDelivery), before, 'a blank assignedRunnerId: nothing is made');
     }
     assert.deepEqual(await attachment(picture), { session_id: null, turn_id: null }, 'the refused create took nothing of the owner\'s');
     assert.deepEqual(await attachment(theirs), { session_id: null, turn_id: null }, "nor of the stranger's");

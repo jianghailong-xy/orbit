@@ -385,6 +385,13 @@ test('the needs-you signal counts owner requests and waiting task moves', {
     const needsYou = await push.needsYouSessions(w.ownerId);
     assert.ok(needsYou.includes(w.coordA), 'the asking session needs you');
     assert.ok(needsYou.includes(w.coordB), 'the target coordinator needs you');
+
+    // A page as long as a big Completed list (12,000 ids): the move read once named it three times,
+    // past Postgres's 32,767 bind parameters, and failed the whole list read (P2029).
+    const page = [w.coordA, w.coordB, ...Array.from({ length: 12_000 }, () => randomUUID())];
+    const signals = await readOwnerDecisionsBySession(prisma as never, w.ownerId, { sessionIds: page });
+    assert.equal(signals.get(w.coordA)?.taskMoves.length, 1, 'a long page still reads the move on the asker');
+    assert.equal(signals.get(w.coordB)?.taskMoves.length, 1, 'and on the target coordinator');
   });
 
   await t.test('(e) DENIED and APPLIED take the moves out, on both rows at once', async () => {

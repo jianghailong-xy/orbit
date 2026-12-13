@@ -2,6 +2,7 @@ import type { ManagedRunner } from '@prisma/client';
 
 import type { CapacityBudget, ComputeAmounts, StorageAmounts } from './managed-runner-capacity';
 import type { FencingReceiptVerdict, ManagedRunnerPredecessor, ObservedStopProof } from './managed-runner-fencing';
+import type { ManagedRunnerSized, ManagedRunnerSizeAmounts } from './managed-runner-size';
 import type { VolumeFigures } from './managed-runner-storage';
 
 /**
@@ -180,6 +181,10 @@ export interface ManagedInstance {
    *  ContainerCreating or PodInitializing). A pull can outlast the startup deadline; the runner has not had a
    *  chance to report in, so the deadline does not fail it. Absent where the backend makes an instance whole. */
   readonly preparing?: boolean;
+  /** No machine has had room for it since `since` (Kubernetes: not placed, its `PodScheduled` condition False for the
+   *  reason Unschedulable, sandbox-queue.ts `unschedulableSince`), with the scheduler's word for the operator's log.
+   *  Absent or null: placed, or not refused. */
+  readonly unschedulable?: { readonly since: Date; readonly detail: string } | null;
   /** Finished, never to start again (Kubernetes: Succeeded or Failed). */
   readonly terminated: boolean;
   /** Terminated, and the host itself reported every process of it ended (Kubernetes: the kubelet's
@@ -328,8 +333,12 @@ export interface ManagedRunnerBackend {
   // ── capacity ──
   /** The pool's totals: from configuration, or (Docker) derived from the host where it does not say. */
   capacityBudget(): CapacityBudget | Promise<CapacityBudget>;
-  /** What one running instance reserves from the pool. */
-  computeShare(): ComputeAmounts;
+  /** What one running instance reserves from the pool: one of `mapping`'s size (managed-runner-size.ts), or with no
+   *  mapping, one of the profile's. */
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts;
+  /** The size its runners are built at when they have none of their own: the profile's (managed-runner-size.ts
+   *  `profileDefaultSize`). Absent on a backend that builds every runner alike, whose runners are never resized. */
+  standardSize?(): ManagedRunnerSizeAmounts;
   /** What one data volume reserves from the pool, for as long as it exists. */
   storageShare(): StorageAmounts;
 

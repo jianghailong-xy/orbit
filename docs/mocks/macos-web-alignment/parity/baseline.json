@@ -1,0 +1,1205 @@
+{
+  "source": "the signed-off board final.html (51 remaining differences; shots/final at fe0588e8ee, runs 46836971049 and 46831187571)",
+  "shots": "../shots/final",
+  "clock": "120208192026.00",
+  "clockNote": "UTC, date(1) format MMDDhhmmCCYY.ss: the host clock is set to this just before the seed (check.sh, harness/stack.sh), the minute the signed-off run seeded (08:19 UTC, 2026-12-02), so seeded dates and times read as on the board.",
+  "tolerance": {
+    "colour": 40,
+    "blurred": 24,
+    "cell": 8,
+    "cellPixels": 2,
+    "regionPixels": 10
+  },
+  "masks": {
+    "following-1100x720-mac": [
+      [
+        410,
+        702,
+        330,
+        14
+      ]
+    ],
+    "settings-feishu-1600x1000-web": [
+      [
+        590,
+        810,
+        28,
+        28
+      ]
+    ],
+    "*-*-mac": [
+      [
+        244,
+        434,
+        28,
+        34
+      ]
+    ],
+    "*-*-web": [
+      [
+        14,
+        445,
+        22,
+        22
+      ]
+    ],
+    "task-panel-run-card-*-web": [
+      [
+        298,
+        207,
+        31,
+        24
+      ],
+      [
+        337,
+        361,
+        236,
+        18
+      ],
+      [
+        498,
+        382,
+        80,
+        22
+      ]
+    ],
+    "shell-*-mac": [
+      [
+        440,
+        198,
+        70,
+        22
+      ],
+      [
+        440,
+        262,
+        70,
+        22
+      ],
+      [
+        440,
+        326,
+        70,
+        22
+      ]
+    ],
+    "shell-*-web": [
+      [
+        440,
+        198,
+        70,
+        22
+      ],
+      [
+        440,
+        262,
+        70,
+        22
+      ],
+      [
+        440,
+        326,
+        70,
+        22
+      ]
+    ],
+    "session-*-mac": [
+      [
+        440,
+        198,
+        70,
+        22
+      ],
+      [
+        440,
+        262,
+        70,
+        22
+      ],
+      [
+        440,
+        326,
+        70,
+        22
+      ]
+    ],
+    "session-*-web": [
+      [
+        440,
+        198,
+        70,
+        22
+      ],
+      [
+        440,
+        262,
+        70,
+        22
+      ],
+      [
+        440,
+        326,
+        70,
+        22
+      ]
+    ],
+    "task-panel-run-card-1800x1000-web": [
+      [
+        1215,
+        30,
+        20,
+        22
+      ]
+    ],
+    "task-panel-run-card-*-mac": [
+      [
+        298,
+        202,
+        44,
+        26
+      ],
+      [
+        500,
+        186,
+        75,
+        240
+      ],
+      [
+        336,
+        316,
+        245,
+        30
+      ],
+      [
+        248,
+        290,
+        20,
+        20
+      ]
+    ],
+    "task-panel-project-1100x720-mac": [
+      [
+        820,
+        700,
+        340,
+        14
+      ],
+      [
+        590,
+        94,
+        260,
+        24
+      ],
+      [
+        536,
+        88,
+        22,
+        24
+      ]
+    ],
+    "task-panel-over-*-mac": [
+      [
+        248,
+        290,
+        20,
+        20
+      ]
+    ],
+    "task-panel-project-*-mac": [
+      [
+        248,
+        290,
+        20,
+        20
+      ]
+    ],
+    "task-panel-failed-*-mac": [
+      [
+        248,
+        290,
+        20,
+        20
+      ]
+    ],
+    "task-panel-run-card-1800x1000-mac": [
+      [
+        1222,
+        26,
+        26,
+        39
+      ],
+      [
+        1394,
+        92,
+        20,
+        20
+      ]
+    ],
+    "settings-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-general-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-notifications-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-appearance-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-profile-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-shared-links-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-access-tokens-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-secrets-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-feishu-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-github-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-api-keys-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-pools-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-routing-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-workspace-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-workspace-env-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-workspace-instructions-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-updates-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ]
+    ],
+    "settings-storage-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ],
+      [
+        10,
+        12,
+        70,
+        30
+      ]
+    ],
+    "settings-storage-trash-*-mac": [
+      [
+        234,
+        750,
+        38,
+        60
+      ],
+      [
+        10,
+        12,
+        70,
+        30
+      ]
+    ],
+    "drive-full-1800x1000-mac": [
+      [
+        1250,
+        224,
+        50,
+        22
+      ]
+    ],
+    "task-panel-run-card-1600x1000-web": [],
+    "following-withdrawn-1600x1000-mac": [
+      [
+        500,
+        918,
+        220,
+        22
+      ],
+      [
+        355,
+        522,
+        190,
+        22
+      ]
+    ],
+    "task-panel-over-1600x1000-mac": [
+      [
+        975,
+        236,
+        100,
+        20
+      ],
+      [
+        832,
+        88,
+        22,
+        24
+      ]
+    ],
+    "following-attention-1600x1000-mac": [
+      [
+        428,
+        560,
+        240,
+        20
+      ]
+    ],
+    "task-panel-over-1100x720-mac": [
+      [
+        536,
+        88,
+        22,
+        24
+      ]
+    ],
+    "task-panel-project-1600x1000-mac": [
+      [
+        832,
+        88,
+        22,
+        24
+      ]
+    ],
+    "task-panel-run-card-1100x720-mac": [
+      [
+        536,
+        88,
+        22,
+        24
+      ],
+      [
+        700,
+        698,
+        290,
+        14
+      ]
+    ],
+    "task-panel-run-card-1600x1000-mac": [
+      [
+        832,
+        88,
+        22,
+        24
+      ]
+    ],
+    "following-withdrawn-1100x720-mac": [
+      [
+        355,
+        541,
+        190,
+        24
+      ]
+    ]
+  },
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift). following-1100x720-mac: the Updated row the window cuts at its bottom edge (its ink is at y 704–711 since the page starts 5 pt higher, task 3589zy4O) (\"Last change 1m ago · checked just now\"), too little of it for ocr.swift to read as a time. Task panel pages (task 358ZIbjt, measured on parity run 48250536099): the session list's and the run card head's loading spinners, caught at a different frame each run; the transcript line naming the seed's watch, whose id is new every seed (the web's x 518–544 y 389–399, the Mac's x 486–545 y 376–404, measured again on run 48259417844); the conversation head's spinner on the Mac at 1800 (x 1227–1243 y 45–60); the sidebar's spinner beside storefront-web while its run works (x 235–245 y 327–340); task-panel-project-1100x720-mac: the watch card's line the window cuts at its bottom edge (\"Then notify you · 0 met · checked 52s ago\"), too little of it for ocr.swift to read as a time. Re-measured for main’s 44pt band and the 54pt session rows on parity run 48499033717 (task 35BppJGi): the web’s watch line is the whole preview of “Upgrade React Router to 7.9” (x 337–573 y 361–379); on the Mac the Working row’s spinner (x 305–325 y 204–224), the session times the window’s age changes (x 490–560, y 186–208 and 270–344), the watch line (x 320–565 y 352–374) and the sidebar’s spinner beside storefront-web (x 236–256 y 298–318). Widened on parity run 48518483392 (task 35BppJGi), where each of these moved between runs with nothing changed: the Working row’s spinner also draws at x 300–304, so that mask starts at x 298; at 1800 the conversation head’s spinner now sits at y 32–39 under main’s band, so its mask spans y 26–65; on task-panel-project-1100x720-mac the session row’s age (“1m” against “<1m”) moves the storefront-web chip beside it (x 590–850 y 94–118); on both clients the session rows’ ages (“11m ago” against “12m ago”, “2m” against “3m”) cut each title one letter earlier or later, so the end of the three rows’ titles is masked on shell and session (x 440–506, y 194–212, 248–266, 302–320; seen on the web at 1600 in run 48518483392 and on the Mac at 1100 and 1600 in run 48536619341). Moved for the Mac sidebar opening at the web’s 280 pt and the 64 pt session rows (task 35CVXGwW, parity run 48667881239): the Mac sidebar’s spinners 16 pt right (beside Checkout v2 x 244, beside storefront-web x 252–272 y 298–318); on shell and session the three rows’ title ends at y 198–220, 262–284 and 326–348 (x 440–510) on both clients; on the run card page the Mac’s Working spinner (x 314–341 y 204–224), the session times’ column (x 500–575 y 186–426) and the watch line (x 336–581 y 316–346). Task 35CVXGwW, after parity run 48694873056: the online dots of mac-studio and build-linux in the Settings sidebar's Machines group (x 241, y 758/794 at 1000 tall) follow the seeded runners' heartbeats, so they are masked on every Settings page; the run card's spinner (x 305-341) turns between shots; the web's run card quotes a watch id minted per run (x 504, y 388 at every size); Drive's nearly-full list at 1800 shows the minute it was seeded (08:40/08:41); the traffic lights on Storage and Storage > Trash (every size) are drawn at 25.5 or 29.5 pt from run to run (70 accepted Mac pictures have 29.5, 26 have 25.5). Run 48703366743 added the relative times (“6m ago”/“7m ago”) of following-withdrawn at 1600, cut by the window's bottom edge so the OCR missed them as times. Run 48719296394 added the spinner beside the run panel’s “Running” at 1800 (x 1400, y 98). Run 48756694904 added the Now box’s “Started Dec 2, 8:44 AM” on task-panel-over at 1600 (x 979–1067, y 240–251): the clock time is the seed’s run-to-run minute (8:41 against 8:44), and the line holds other words, so the OCR does not mask it as a time. Task 35D6ZFim (parity run 48933912402 at 4b8b48b7cd): the Workspaces group now sits on the web’s line, 9 pt higher, so the sidebar’s spinner beside storefront-web moved from [252, 298] to x 251–264 y 293–306 and its rectangle to [248, 290, 20, 20]; following-attention-1600x1000-mac: the Updated row of the second Needs attention card, which the Mac draws only 7 pt tall (y 566, “Last change 1m ago · checked just now”), too little of it for ocr.swift to read as a time. Moved and added by task 35D6ZFkX on parity run 48997600042: main 2d3981a50c took the Wiki group out of both sidebars, so the project’s pulsing dot (web) and spinner (Mac) beside Checkout v2 sit 85 pt higher (the web’s dot at y 452–461, the Mac’s row at 448–466); the task panel head’s Running pill spinner, caught at a different frame each run (the Mac’s x 839–850 y 95–104 at 1600×1000, x 540–552 at 1100×720), on task-panel-over, -project and -run-card; following-withdrawn’s line naming the seed’s watch, whose id is new every seed (the Mac’s x 412–534 y 526–537 at 1600×1000, y 545–562 at 1100×720). Widened by the same task on parity run 49002924653: with the overlay scroll bars no legacy track narrows the Settings sidebar, so its machines’ online dots (mac-studio, build-linux), which turn offline when the seed’s runners go stale late in a run, sit at x 256–264 instead of 241–249; each Settings page’s mask now spans x 234–272. Task 35D6ZFlVrYL7GsFJXx6DW (the coordinator's note, before its parity runs): the run card's Working-row spinner also draws at x 300 on task-panel-run-card, just left of its mask, so task-panel-run-card-*-mac's first rectangle now starts at x 298 and spans 44 pt. Task 35D6ZFlVrYL7GsFJXx6DW on parity run 49025514796: the web's run-card loading spinner draws at x 301–305 at 1100 (22 pt, one frame of its animation), left of its mask, so task-panel-run-card-*-web's first rectangle now starts at x 298 and spans 31 pt, as the Mac's does. task-panel-run-card-1100x720-mac: the watch line under the composer (“Then notify you · 0 met · checked 10s ago · expires in 6d”) that the window cuts at its bottom edge: only its top 4–5 pt show (y 704–708), too little for ocr.swift to read the time, so its “checked …” changes from run to run (runs 49070877758, 49075367435, 49090589755); masked x 700–990, y 698–712 (task 35D6ZFmO).",
+  "accepted": [
+    {
+      "page": "shell",
+      "text": "The + on Workspaces stays on the Mac.",
+      "by": "foundation 354BJR9z",
+      "status": "retired 2026-12-11: main 5ebaa1464d shows the Workspaces + only while the pointer is over its head, on both clients, so at rest neither draws it (task 35CVXGwW)"
+    },
+    {
+      "page": "shell",
+      "text": "Projects has no ⌘P hint; the Mac has no such shortcut.",
+      "by": "foundation 354BJR9z",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "shell",
+      "text": "The session list search opens the ⌘K session search instead of filtering in place.",
+      "by": "console 354BJRAm",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "shell",
+      "text": "Main’s two-row windowed sidebar header (main e142a2cff4): the traffic lights, search and the sidebar toggle on row 1, the brand on row 2, where the web has one row. So the sidebar’s rows sit lower than the web’s. At 1100×720, measured on parity run 48240745584 (text middles, pt down the window): the nav rows 26–28 pt lower (Projects 97 against 70, Drive 241.5 against 214), the Workspaces group 35 pt (Workspaces 300 against 265), the Wiki group 25–27 pt, the Projects group 16 pt (Checkout v2 556.5 against 541); the account row within 2 pt. 1600×1000 reads the same. The Mac pictures of the pages whose only change was this offset were re-accepted under the ruling.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (keep main’s two-row sidebar header)"
+    },
+    {
+      "page": "session",
+      "text": "The title row sits about 12 pt lower than the web, under the traffic-light band.",
+      "by": "console 354BJRAm",
+      "status": "fixed 2026-12-10 (task 35BppJGi)"
+    },
+    {
+      "page": "session",
+      "text": "The legacy AppKit scroll bar takes 15 pt at the right of the transcript (runner setting).",
+      "by": "console 354BJRAm",
+      "status": "retired 2026-12-12: the parity harness now installs the overlay scroll bars the app’s own launch installs (main 8296d0849b), so no Mac page keeps the legacy track (task 35D6ZFkX)"
+    },
+    {
+      "page": "session",
+      "text": "The Create task glyph is OrbitKit’s checklist, not the web’s ticked square.",
+      "by": "console 354BJRAm",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "session",
+      "text": "Create task cards now stand alone on the iPhone too (the one approved OrbitKit change, TranscriptRows.isGroupable).",
+      "by": "console 354BJRAm",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "session",
+      "text": "After main’s merge the Mac transcript sits 2–5 pt higher than on the accepted picture (“Checking the tax line now.” 92 against 97 at 1100×720), its scroll anchored at the bottom; the sidebar moved by the accepted header offset. The shell page shows the same.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "projects",
+      "text": "Title and rows sat about 5 pt low. Now the page starts where the web’s does: the title is 40 pt down the window on both.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "projects",
+      "text": "The head row (title, History, New project) sits 5 pt below the web’s, so its buttons clear the title bar band: their frames are 38–69 pt down the window, the title’s ink 45 against the web’s 40. The lines under it are on the web’s.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
+    },
+    {
+      "page": "projects",
+      "text": "Under the title the Mac’s page was spaced tighter than the web’s (its lines 1 to 10 pt above the web’s). Now every line under the head row is within 2 pt of the web’s at both sizes: the search field (+1), the tabs (0 to +1), the group head (−2 to 0) and the first project’s row (−1 to 0).",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
+    },
+    {
+      "page": "projects",
+      "text": "The New project draft lacks the web’s “engine · model · Manage” line.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "projects",
+      "text": "The New project draft’s composer placeholder is “Reply…”; the web says “Send this workspace a task…”.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "“← Back” and the page under it sat 4 pt low. Now within 1 pt of the web’s (37 against 38 pt down the window).",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "project",
+      "text": "“← Back” sits 4 pt below the web’s (its ink 42 against 38 pt down the window), so the whole button lies under the title bar band; the page under it did not move.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
+    },
+    {
+      "page": "project",
+      "text": "Delete project is faded while the project has tasks.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "The ⋯ button is circled; the landing answer is not bold.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "Open items has chevrons and no divider.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "Goal has no icon and keeps a “More” link.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "Start coordinator is the system button under the text.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "No workspace square or pill ring on the tasks.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "The task graph is the Mac’s own drawing; a task opened from it fills the panel.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "Not compared by any shot: the page below its first screen, and states the seed lacks (History, running or failed tasks, batch dialogs, labels, a started coordinator).",
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "project",
+      "text": "Main’s OrbitMenu draws the head’s ⋯ and Copy link without the old glyphs (a 20×13 pt region).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "tasks",
+      "text": "Title sat about 5 pt low. No longer: measured on 2026-12-03, before the title bar fix, “All tasks” was within 1 pt of the web’s (42 against 43 pt down the window), and the fix did not move it.",
+      "by": "projects/tasks 354BJRBS",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "tasks-open",
+      "text": "With a task open, the Provider line reads “Runner sign-in” where the web reads “Sign-in on build-linux”. From OrbitKit: TaskRunPin.",
+      "by": "third pass 357xOBtu",
+      "status": "accepted by the owner 2026-12-03"
+    },
+    {
+      "page": "tasks-open",
+      "text": "At 1600×1000 a task title in the list truncates one letter later (“Document the webhook retry po…”); the rest moved by the accepted header offset.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "wiki",
+      "text": "The contents column sat 12 pt low. Now the space’s name is on the web’s line (33 pt down the window); the article beside it did not move.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "wiki",
+      "text": "The space switcher sits 5 pt below the web’s (its box drawn 38–59 pt down the window, the name’s ink 38 against 33), so it clears the title bar band; the rows under it are on the web’s. It is AppKit’s pull-down, which opens on a press anywhere inside its box’s 1 pt edge lines (39 to 58.5 pt) but not on the lines themselves (38 and 59), as every pull-down does anywhere in a window.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
+    },
+    {
+      "page": "wiki",
+      "text": "Under the space’s name the contents column was spaced unlike the web’s (Plan 10 pt below, the category rows 5 to 16 pt above). Now its rows are the web’s 32 pt rows and every line under the switcher is within 1 pt of the web’s at both sizes: Home −1, Browse +1, A–Z 0, Plan −1, Activity −1, Other 0, its topics +1.",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
+    },
+    {
+      "page": "wiki",
+      "text": "Wiki category rows below Plan keep system chevrons.",
+      "by": "wiki/Drive 354BJRC2",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "wiki",
+      "text": "The space switcher is a capsule.",
+      "by": "wiki/Drive 354BJRC2",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "wiki",
+      "text": "Contents tree is 220 pt wide; the web’s is 180 pt.",
+      "by": "wiki/Drive 354BJRC2",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "wiki",
+      "text": "Main’s rebuilt Mac Wiki put the home’s line and cards 21–31 pt and the contents column’s rows 7–17 pt under the web’s. Now the home is on the web’s (“3 articles” 48, “Other” 85, rows 128 / 170 / 212 on both) and every contents row within 1.5 pt (Home 83 against 82.5, Payments 353 against 351.5); 1100×720, parity run 48253583401.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "fixed 2026-12-09 (task 35BVkVcg)"
+    },
+    {
+      "page": "drive",
+      "text": "The head row (title, search and buttons) sat 8 pt low. Now on the web’s line (41 pt down the window); the tree and the list did not move.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "drive",
+      "text": "The head row sits 4 pt below the web’s (the search field’s and the buttons’ frames 38–69 pt down the window, Drive’s ink 46 against 42), so it clears the title bar band; the tree and the list did not move.",
+      "by": "title bar leftovers 358Op81Y",
+      "status": "accepted by the owner 2026-12-03 (ruling E: the first rows sit a few points lower than the web’s)"
+    },
+    {
+      "page": "drive",
+      "text": "Folders show “N items” where the web shows “—”.",
+      "by": "wiki/Drive 354BJRC2",
+      "status": "retired 2026-12-12: main’s Drive (web a8158b086b, Mac 0423668f6e) closed it (task 35D6ZFkX): the web’s folders now read “2 items” and “1 item” as the Mac’s do (parity run 48987170379)"
+    },
+    {
+      "page": "drive",
+      "text": "The “Last written by” column is dropped.",
+      "by": "wiki/Drive 354BJRC2",
+      "status": "retired 2026-12-12: main’s Drive (web a8158b086b, Mac 0423668f6e) closed it (task 35D6ZFkX): both clients now draw the column and both drop it on a narrow list (the web under a 687 px list, so at 1100×720 and beside the docked chat at 1600×1000; the Mac shows it at 1800×1000 beside the chat, parity run 48987170379)"
+    },
+    {
+      "page": "drive",
+      "text": "Finder’s status bar under the list reads “4 items • 302 B used” (items in the folder and the Drive’s size, in binary units); the web’s Drive has none.",
+      "by": "files drive 358hsWIs",
+      "status": "retired 2026-12-12: main’s Drive (web a8158b086b, Mac 0423668f6e) closed it (task 35D6ZFkX): main 0423668f6e took the status bar off the Mac’s list, so neither client draws one (drive-full 1800×1000, parity run 48987170379)"
+    },
+    {
+      "page": "drive",
+      "text": "Main’s web moves the Size and Modified columns 32 pt left (Size 779 against 811 at 1100×720); the Mac’s Files-style list is unchanged but for the sidebar. The same on Drive: nearly full.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "drive-full",
+      "text": "From 90% full a “Drive 92% full” pill beside the title opens Settings › Storage, in place of the gear, on both clients (the nearly full seed: 92%). The Mac’s is 24 pt tall in the system orange; the web’s is 26 pt in its warning colour (#c2710c) on a warm fill with a warm border. The status bar reads “4 items • 2 KiB used” here.",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native)"
+    },
+    {
+      "page": "scheduled",
+      "text": "No difference left was listed for Scheduled (row time is now 14 pt).",
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "closed 2026-12-13: the row lists no difference"
+    },
+    {
+      "page": "scheduled",
+      "text": "The title sat 11 pt low. Now on the web’s line (48 pt down the window); the filter and the rows did not move.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "scheduled",
+      "text": "Main’s web adds a Chat button at the right of the page head, which opens the page’s docked chat; main’s Mac has its Chat button in the title bar, beside the traffic lights. The Mac’s workspace chips are 2–3 pt narrower (All workspaces 100 against 103 pt).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "following",
+      "text": "No difference left was listed for Following (progress bar fixed).",
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "closed 2026-12-13: the row lists no difference"
+    },
+    {
+      "page": "following",
+      "text": "Progress read “0 finished”, “0 done” or “0 completed or trashed”; the web reads “0 met”. Now the web’s words (a new OrbitKit reading, WatchProjection.cardProgress).",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "A session watch’s title read “When the session is completed or trashed”; the web says “is moved to Completed or Trash”. Now the web’s sentence (a new OrbitKit reading, WatchProjection.cardCondition).",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "Expires said only how long is left; the web adds the date after it. Now “in 6d · Dec 9, 08:19 AM” (a new OrbitKit reading, WatchProjection.cardExpiry).",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "The Watching badge had no dot before its word, as the web’s has. Now the web’s pill: dot, frame and tone.",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "Stop was a plain bordered button, not the web’s red one. Now red words in a red frame, at the web’s size.",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "At 1100 the header sentence stayed on one line where the web’s wraps to two. Now the page heads itself at the web’s 32 pt side padding and 14 pt type, and the sentence wraps where the web’s does.",
+      "by": "Following alignment 357y9fs9",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 35827u7v)"
+    },
+    {
+      "page": "following",
+      "text": "Title and cards sat about 5 pt low: the Mac’s title bar band is 5 pt taller than the web’s page padding (the shell’s, as on Projects). Now the page starts where the web’s does, and the title and the cards are within 2 pt of the web’s.",
+      "by": "Following six 35827u7v",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "following",
+      "text": "No shot compared the Needs attention and Triggered history cards, a watch over more than three targets, or a condition newer than OrbitKit’s grammar (the Mac called it “a condition this version of Orbit can’t show”). Now three pages shoot them (following-active, following-attention, following-history), the Mac draws the web’s problem banner and frame, Result row, delivery words and “+N more”, and OrbitKit reads the conditions of grammars 2 to 4 (the iPhone too).",
+      "by": "Following six 35827u7v",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zuCV)"
+    },
+    {
+      "page": "following-active",
+      "text": "“+N more” names the rest of the targets in the Watching row; the web’s also opens the card’s details in place. The Mac’s Details opens the watch’s own page instead of unfolding the card. Now both unfold the card in place under its footer, with the web’s sections (Targets with “now” and “changed”, each trigger with its snapshot, Deliveries, the id line) and its “Hide details” (page following-more; following-deliveries-open and following-withdrawn press Details).",
+      "by": "Following cards 3589zuCV",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 358Gy5Qk)"
+    },
+    {
+      "page": "following-history",
+      "text": "Not compared by any shot: a watch that resumes a session (the web links the session’s name in Then; the Mac prints it), and a delivery that is retrying, was withdrawn or was not delivered (the Mac says the web’s words; no seeded watch has one). Now pages following-resume, following-deliveries, following-deliveries-open and following-withdrawn shoot them, and the Mac links the resumed session’s name, read from its own row (a session moved to Completed is named too).",
+      "by": "Following cards 3589zuCV",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 358Gy5Qk)"
+    },
+    {
+      "page": "settings",
+      "text": "The Mac caps the content column at 860 pt; the web’s is wider at 1600.",
+      "by": "Settings pages 357IEEfG",
+      "status": "closed 2026-12-13: the Settings pages take the web’s 880 / 1080 pt column with 24 pt sides (83dfb85fd6, row on settings)"
+    },
+    {
+      "page": "settings",
+      "text": "The ⌘, window keeps one column.",
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "closed 2026-12-13: Settings is one in-window page with its own sidebar, as the web’s (SettingsMacShell)"
+    },
+    {
+      "page": "settings",
+      "text": "General has no “Tasks a session files without asking” row: OrbitKit has no field for it (not approved for this pass).",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings",
+      "text": "Main’s Settings sidebar ignores the top safe area: its head sits higher than on the line tip and its rows within 5 pt of the web’s. At 1100×720 (parity run 48253583401): Back to Orbit 57 against 32, Settings 89 against 68, the search field 123 against 109, Personal 160 on both, General 190.5 against 194 (228 on the line tip), Secrets 441.5 against 446. Below Secrets the groups differ by the accepted Updates row and the missing Feishu row. The same sidebar is on every Settings page, Storage and the machine page.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "machines",
+      "text": "The machine’s name sat 15 pt low. Now on the web’s line (58 pt down the window): the whole page moved up 15 pt.",
+      "by": "title bar offset 3589zy4O",
+      "status": "fixed 2026-12-03 after the owner’s ruling (task 3589zy4O)"
+    },
+    {
+      "page": "machines",
+      "text": "Under its head the Mac’s form was spaced tighter than the web’s cards (its lines 6 to 25 pt above the web’s). Now every line in the top 330 pt is within 1 pt of the web’s at both sizes: the host line 0, Resources +1 and its note −1, the tiles’ names 0, Update runner −1, the two lines under it 0.",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
+    },
+    {
+      "page": "machines",
+      "text": "The Resources tiles lack the web’s card borders.",
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "machines",
+      "text": "Engines rows for engines the harness machine lacks (Kimi, DeepSeek Harness, Install) were not compared.",
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "machines",
+      "text": "Web-only shift: the web moved the Engines rows’ Install 6 pt right, level with DeepSeek Harness’s and Add account (web 7f1befaf61). The Mac’s table has no Install button, so the web shot was re-accepted with no Mac change.",
+      "by": "parity alignment 358sOVEd",
+      "status": "fixed 2026-12-05: web-only shift (coordinator, task 358sOVEd)"
+    },
+    {
+      "page": "machines",
+      "text": "Main’s web lists the engines a machine lacks, each with Install (Kimi Code, Grok Build), and DeepSeek Harness with Update runner; the Mac lists only the engines the runner reports. The Mac’s quota text now truncates a word earlier beside Add account (“No quota rep…”).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "machines",
+      "text": "Main’s longer remove-machine footer (OrbitKit RunnerPageCopy.RUNNER_REMOVE_FOOTER, the same words as the web’s MachineSettingsPage) makes the Mac page taller below the fold, so at 1600x1000 its scroll thumb ends about 4 pt higher. Nothing visible above the fold moved; the Mac shot was re-accepted with no Mac change.",
+      "by": "after main 5c64148 35D3ANF6",
+      "status": "fixed 2026-12-11: main’s shared copy, Mac shot re-accepted (task 35D3ANF6)"
+    },
+    {
+      "page": "settings-notifications",
+      "text": "No “This browser” card (web push).",
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "settings-secrets",
+      "text": "Dialogs are native sheets, not the web’s dialogs.",
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "settings-feishu",
+      "text": "No Mac page: OrbitKit has no Feishu calls (coordinator ruled it out).",
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "settings-feishu",
+      "text": "Main rebuilt the web’s Feishu page (agent-first setup, a progress stepper); the Mac still has no Feishu page (row above). Only the web picture changed.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "settings-api-keys",
+      "text": "Connect a provider and the empty “Add a provider” grid have no Mac page: OrbitKit has no create-provider call.",
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "settings-api-keys",
+      "text": "With keys, there is no Add key button: OrbitKit has no create-key call.",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-api-keys",
+      "text": "Main’s web adds xAI to the provider picker; the Mac’s API keys page has no picker (row above, needs OrbitKit). Only the web picture changed.",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "settings-pools",
+      "text": "New pool has no Mac page: OrbitKit has no create-pool call.",
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "tokens",
+      "text": "Session time: Mac 12 pt, web 12.5 (TypeSize.meta).",
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: TypeSize.meta is generated from the web’s .session-time: 12.5 on both (OrbitTokens.swift)"
+    },
+    {
+      "page": "tokens",
+      "text": "Session column header: Mac 17 pt, web 15 (TypeSize.header).",
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: TypeSize.header is generated from the web’s .session-col-title: 15 on both (OrbitTokens.swift)"
+    },
+    {
+      "page": "tokens",
+      "text": "Status pill radius: Mac 10, web 999 px (Radius.pill).",
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: Radius.pill is generated from the web’s .status-pill: 999 on both (OrbitTokens.swift)"
+    },
+    {
+      "page": "tokens",
+      "text": "Sidebar width: Mac 280, web 264 (Sidebar.width).",
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: Sidebar.width is generated from the web’s .app-nav (264), and both clients draw the sidebar at the same width (row on all, parity run 48685919122)"
+    },
+    {
+      "page": "settings-storage",
+      "text": "Neither Drive has a gear: Storage is a Settings page after Appearance on both. Open Trash stays inside Settings › Storage on the Mac (the Settings sidebar stays and “Storage /” goes back); the web goes to /drive/trash, a Drive page under the app’s sidebar. The contents are the same.",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-04 (Files-style Drive ruling, docs/mocks/drive-mac-android-files-native), ⑨: Trash opens inside Settings"
+    },
+    {
+      "page": "settings-storage",
+      "text": "The Mac’s column sits on its other Settings pages’ padding: about 4 pt left of the web’s and 7 pt narrower at 1100 (the shell’s narrower sidebar).",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "settings-storage-trash",
+      "text": "The head row (“Storage / Trash”, Empty Trash…) sits 5 pt below the web’s, so its button clears the title bar band, as ruling E’s first rows do; the lines under it are on the web’s.",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "settings-storage-trash",
+      "text": "The folder, agent-session and trash glyphs are SF Symbols, not the web’s; a folder’s “N items” tag sits closer to its name.",
+      "by": "files drive 358hsWIs",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "all",
+      "text": "Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).",
+      "by": "all tasks",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "all",
+      "text": "The window’s title bar band stays 38 pt tall (the traffic lights and the sidebar button are in it) and takes every press inside it, so the top 4 to 5 pt of some first-row controls did not answer a press: New project and History on Projects, the buttons of Drive’s head, the Wiki’s space switcher and ← Back. Now each of those rows starts lower, by the least that clears the band (Projects, Wiki and ← Back 5 pt, Drive 4 pt), and every one of those controls lies wholly at or below 38 pt: a press at 38.25 pt lands on the page and one at 37.5 on the title bar. A press probe pressed each control at 38.25 pt, and each one answered: History, New project, ← Back, and Drive’s New folder, Upload, the gear (since removed by main’s Files-style Drive) and Agents. The Wiki’s switcher answers from 39 pt (see its row). Drive’s search field takes the caret from its box’s left end and middle; over the text field’s own width the box’s top and bottom rows (38.25 and 69.5 pt) take no press, as the field’s AppKit host drops it there, at the bottom as at the top.",
+      "by": "title bar offset 3589zy4O, title bar leftovers 358Op81Y",
+      "status": "fixed 2026-12-04 after the owner’s ruling E+F (task 358Op81Y)"
+    },
+    {
+      "page": "settings-routing",
+      "text": "The Mac’s column is 1060 wide where the web’s wide page is 1080.",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-03"
+    },
+    {
+      "page": "settings-routing",
+      "text": "The web added a line over the tabs: how many task runs went to a subscription behind pace (web 4226f9c59d). The Mac now reads the same count and says it in the web’s words; the seed holds three such runs.",
+      "by": "parity alignment 358sOVEd",
+      "status": "fixed 2026-12-05 (task 358sOVEd)"
+    },
+    {
+      "page": "settings-routing",
+      "text": "The behind-pace line wraps earlier on the Mac, whose column is narrower. At 1100×720 the Mac’s column is 740 pt against the web’s 762: the web’s first line ends “in the last 30 days, to”, the Mac’s “in the last 30” (two words). At 1600×1000 it is 988 pt against 1032: the web’s ends “would otherwise reset”, the Mac’s “would otherwise” (one word). Two lines on both. Measured on run 47406812643.",
+      "by": "parity alignment 358sOVEd",
+      "status": "accepted by the coordinator 2026-12-04 (send-back of task 358sOVEd, which named the 1100 wrap)"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "The ⋮ menu has Open console only: no Duplicate, because OrbitKit’s create call cannot carry a workspace’s accounts or its worktree setting.",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "No per-engine account pickers.",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "No Import Claude Code history / Imported conversations rows.",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "G. Beside a run’s conversation the Mac laid the full task panel over the page. Now from a 1640 pt window (the web’s TASK_COLUMN_QUERY) it docks the compact run card in a 420 pt column, as the web does at 1800; under 1640 (1600, 1100) the panel floats over the page on both.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "The docked card’s head has ⤢ (open the full page) before ⋯ and ✕; the web’s has ⋮ and ✕.",
+      "by": "task panel 358ZIbjt",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "With the project column open the web docks the card inside that column (is-in-column); the Mac always docks it as its own 420 pt column.",
+      "by": "task panel 358ZIbjt",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "task-panel-over",
+      "text": "H. The Mac had its own Close strip, a full-width “Open the run” bar and “Runs with” as one line. Now the panel is the web’s floating card (clamp(460, 52% of the window, 780) wide, 8 pt from the top and the right) with one top row: project · Open the run · ⋮ · ✕, and Runs with as chips.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-over",
+      "text": "I. The Now block was a plain row with a relative time. Now the web’s tinted box (brand tint, brand border, 10 pt corners; 61 pt tall against the web’s 62 to 63) reading “Started Dec 9, 5:54 AM · Opus 5.5”; Followed by (N) is the web’s watch card with Follow task at its right, and Activity leads each row with the web’s clock time (“Dec 7, 5:54 AM”).",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-over",
+      "text": "The panel’s composer is the Mac’s pill (“To the run ⌄” in the field, a send arrow); the web’s is a To the run | Comment switch, a field and a Send button.",
+      "by": "task panel 358ZIbjt",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "task-panel-failed",
+      "text": "H. A failed task’s Retry is the web’s button in the top row, and its failed run sits on the error tint, as the web’s.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "task-panel-project",
+      "text": "J. A task’s own address replaced the project page with the task’s full page. Now it opens the project page with the panel over it, as the web does; ✕ takes the panel down and leaves the project page, and Back on the page returns where the web’s does.",
+      "by": "task panel 358ZIbjt",
+      "status": "fixed 2026-12-09 after the owner’s ruling G–J of 2026-12-04 (task 358ZIbjt)"
+    },
+    {
+      "page": "settings-shared-links",
+      "text": "Main’s OrbitMenu draws each link row’s trailing ⋯ and › differently (a 47×15 pt region at the row’s right end, 1100×720, parity run 48253583401).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "accepted by the owner 2026-12-09 (“Accept all five”, rulings on what main’s merge left)"
+    },
+    {
+      "page": "following-deliveries-open",
+      "text": "The harness unfolded one of the two cards only, a different one at each size, as Vision misread the runner’s 1x picture; it now reads a 2x copy and opens both, as on the web (parity run 48253583401).",
+      "by": "after main 7d464f5 35BVkVcg",
+      "status": "fixed 2026-12-09 (task 35BVkVcg)"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "The Mac’s rows were shorter than the web’s: a row with a description sat 57 pt tall where the web’s is 69. Now the Mac takes the web’s 22 pt title line, 20 pt description line (on every wrapped line), 24 pt section titles, 32 pt Name field and 64 pt page bottom; the page head, the Landing card, the SubAgents group (its 13/12 px rows, 12 pt under the card above, no gap before Agent environment) and the Compact Claude Code row take the web’s heights too. Measured from pixel edges (parity runs 48229204807 and, at the merged line tip 19042e20d1, 48243849833): every row line on settings-workspace sits 0–1 pt from the web’s at both sizes, and each row pitch is within 1 pt.",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-09 (task 358D0MU6)"
+    },
+    {
+      "page": "settings-workspace-instructions",
+      "text": "Behind the drawers the edited row was 18 pt (1100x720) and 54–87 pt (1600x1000) lower than the web’s, then 5 pt at 1600x1000 behind Instructions. Now the edited row’s top line is 2 pt (1100x720) / 3 pt (1600x1000) lower behind Instructions, and 1 pt (1100x720) / 0 pt (1600x1000) behind Environment variables (parity run 48243849833, at the merged line tip).",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-09 (task 358D0MU6)"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "With no drawer open the Mac’s page head was about 14 pt shorter and the Landing card about 11 pt shorter than the web’s. Both now match: the first row line is at 172 pt on both clients, and the Sessions rows at 483/528/591 pt on both.",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-09 (task 358D0MU6)"
+    },
+    {
+      "page": "settings-workspace-instructions",
+      "text": "A row with a one-line description is 68 pt on the Mac and 68–69 on the web (the web’s 22.4 + 20 pt lines fall on fractions of a point; the Mac draws whole points), and the SubAgents group’s rows are 65 pt against the web’s 64.8 (its last gap 99 against 98). Behind the Instructions drawer at 1600x1000 the page is scrolled to its end, so the rows below the edited one add up 2 pt shorter on the Mac and the edited row sits 3 pt lower than the web’s (parity run 48243849833). Within the task’s 1 pt pitch and 3 pt edited-row limits.",
+      "by": "workspace rows 358D0MU6",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "After main 5c64148 the web draws Machines above Location: the lead line “Manage where this workspace runs.”, one framed card per machine (its name in bold, ~/code/storefront, a green Online badge) and the hint “Local-folder workspaces run on one machine.” with no card around it, and it keeps Working directory for a local-folder workspace. Main’s Mac drew a carded Machines section after Location and hid Working directory. Now the Mac draws the web’s block above Location and keeps Working directory by the web’s rule: measured by ink at both sizes (parity run 48895891976), the block’s lines sit at the web’s y (lead 173, name 218, path 248, Online 279, hint 323, Location 369) and x within 1 pt. Its card ends at the Mac column’s right edge like the page’s other cards (the open width row above).",
+      "by": "after main 5c64148 35D3ANF6",
+      "status": "fixed 2026-12-11 (task 35D3ANF6)"
+    },
+    {
+      "page": "settings-workspace",
+      "text": "At 1600x1000 the Mac’s cards are 772 pt wide where the web’s are 831 (x 537–1309 against 520–1351): the Mac’s settings content column is narrower, so the Compact Claude Code hint wraps after “they can lose” on the web and after “but” on the Mac. Widths were not part of the row-height task.",
+      "by": "workspace rows 358D0MU6",
+      "status": "fixed 2026-12-13 (task 35D6ZFlV, parity run 49050765650): the cards are 831 pt wide (x 520–1351) on both clients at 1600 and 763 against the web's 761 (x 304–1067 against 305–1066) at 1100, and the Compact Claude Code hint wraps where the web's does."
+    },
+    {
+      "page": "tasks-open",
+      "text": "Measured on parity run 48987170379 at 9723f36b41 (ink: the first and last pixel rows of a line, pt down the window). With the panel’s head and first section on the web’s lines (A13, A16), the Form body under Done means is not the web’s blocks: the Mac draws Acceptance criteria, Automatic judgement and Brief for the agent as Form rows with rules between them, puts the command and “done when it exits 0” on two lines and cuts the judgement’s sentence to one line, where the web stacks them under one heading. So its lines read −5 to −11 just under Done means (Acceptance criteria 204–212 against 209–219, at 1100×720) and +8 to +12 from Runs with down (360–369 against 352–362, Activity 441–448 against 429–437). The same on task-panel-failed, and under Now on the run-card pages (the row on Main’s SelectableText above). Recommendation: a Mac-only follow-up that gives the panel’s body the web’s blocks (TaskDetailPanel’s sections, no Form rules), then measures it again.",
+      "by": "ruling fixes 2/4 35D6ZFkX",
+      "status": "accepted by the owner 2026-12-13 (“Accept all six”, 10:56Z)"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "Measured on parity run 48987170379 at 9723f36b41 (ink, pt down the window, 1800×1000, the conversation beside the docked card). Main 1568b7dc87 cleared the conversation header’s fade on both clients; the Mac keeps its header inset (ConsoleView `headerFade`, pinned by OrbitKit TailPinningWiringTests), and it has no “Working for 2m 23s” line over the agent’s reply. So the person’s bubble reads −13 (its words 86–97 against the web’s 99–110), and with the web’s “Working for” line (154–164) missing, the reply reads −31 (150–163 against 181–194) and “Ran 1 shell command” −30 (184–192 against 214–223). Recommendation: a follow-up that takes the fade’s inset off the Mac’s header as main did on the web (with the OrbitKit test), and gives the Mac the web’s “Working for” line; or accept.",
+      "by": "ruling fixes 2/4 35D6ZFkX",
+      "status": "accepted by the owner 2026-12-13 (“Accept all six”, 10:56Z)"
+    },
+    {
+      "page": "settings",
+      "text": "Measured on parity run 49050765650 at 61e4853e (ink, pt from the window's left edge): every Settings page's title is within 2 pt of the web's (521–522 against 520; the wide pages 421 against 420) and each page's first card row starts at the web's x 537 (wide 437). The card column is 763 pt wide at 1100 and 831 at 1600 (x 304–1067 and 520–1351) against the web's 761/831 (305–1066 and 520–1351). Pages: General, Notifications, Appearance, Profile, Shared links, Access tokens, Secrets, GitHub, API keys, Account pools, Model routing, a workspace, Storage. No layout row is more than 2 pt off; what remains on them is a missing feature or a Mac-only row already on the board.",
+      "by": "re-align 35BppJGi",
+      "status": "fixed 2026-12-13 (task 35D6ZFlV, parity run 49050765650)"
+    },
+    {
+      "page": "machines",
+      "text": "The machine page's form keeps its own narrower centred column (name at x 401 against the web's 306 at 1100, +130 at 1600).",
+      "by": "re-align after main 50d2f7b 35CVXGwW",
+      "status": "fixed 2026-12-13 (task 35D6ZFlV, parity run 49050765650): the grouped form's card is x 305–1067 at 1100 and 521–1351 at 1600 against the web's 305–1066 and 520–1351 (within 1 pt), and the machine's name ink is at 305/521 against the web's 306/521."
+    },
+    {
+      "page": "settings-general",
+      "text": "Your language and Agents work in are the system's Picker: at 1600×1000 its value ends at x 1122 against the web select's 1135 (−13), and it is 16 pt tall against the web's 32 pt box.",
+      "by": "re-align after main cd1520b 35CnKCqO",
+      "status": "fixed 2026-12-13 (task 35D6ZFlV, parity run 49050765650): both are MacWebSelect, the web's 32 pt select; their boxes are x 1135–1334 at 1600 against the web's 1135–1335 (within 1 pt), and the value starts 1141 against 1147, the same 6 pt inside the accepted Default permission mode select."
+    },
+    {
+      "page": "settings-access-tokens",
+      "text": "A token's row is still AccessTokenRow under the column heads, not one cell per column; no seeded page has a token, so no picture compares them.",
+      "by": "re-align after main cd1520b 35CnKCqO",
+      "status": "fixed 2026-12-13 (task 35D6ZFlV, parity run 49050765650): a token is one cell per column. On the seeded “Release script” token at 1600 the header text starts at 438/606/818/972/1104/1219 and the row's cells at 438/606/818 against the web's 438/606/819/973/1105/1221, so the cells and heads are within 2 pt; the table card is x 420–1451 on both. At 1100 the cells are within 2 pt of the web's (Name 320 against 322, Access 458 against 462, Workspaces 633 against 640, Expires 759 against 769), and the row is the web's 73 pt tall."
+    },
+    {
+      "page": "settings-profile",
+      "text": "The web's Sign-in methods card (Password · Set / Change, Google) was the Mac's Security card (Change password): OrbitKit exposed the server's sign-in methods, not the account's.",
+      "by": "re-align after main cd1520b 35CnKCqO",
+      "status": "fixed 2026-12-13 (task 35D6ZFmO, parity run 49079459886): OrbitKit's User decodes GET /users/me's signInMethods (additive), and the Mac draws the web's card from it. Border lines 388/465 on both; title ink 360–374 on both; Password and its detail 411–445 against 410–445; the Set badge 416–437 on both, x 926–960 against 925–959 at 1100 (1210–1244 on both at 1600); Change starts 969 against 968."
+    },
+    {
+      "page": "settings-profile",
+      "text": "The Mac's Google row has no Connect Google or Disconnect (OrbitKit has no link or unlink call), and its Change password sheet has no “Also revoke all my access tokens” box (ChangePasswordRequest carries no revokeAccessTokens). Neither shows on the seeded pages.",
+      "by": "ruling fixes 4/4 35D6ZFmO",
+      "status": "accepted by the owner 2026-12-13 (“Accept all six”, 10:56Z)"
+    },
+    {
+      "page": "drive",
+      "text": "Main 34b5ae39aa keeps the chevron's slot on the web's leaf tree rows (Designs, Reports 24 pt right); the Mac's tree sat 9 pt (1100) and 17 pt (1600) left of the web's.",
+      "by": "ruling fixes 4/4 35D6ZFmO",
+      "status": "fixed 2026-12-13 (task 35D6ZFmO, parity run 49079459886): the tree takes the web's 16/24 inset, 196/220 width and row spacing; names within 1 pt at both sizes on drive and drive-full (365 against 366, 373 against 374), the tree's edge 476/500 on both."
+    },
+    {
+      "page": "drive",
+      "text": "The list's words start 16 pt left of the web's at both sizes (Name 496 against 512 at 1100, 520 against 536 at 1600): the Files-style table's own inset. The same on Drive: nearly full.",
+      "by": "ruling fixes 4/4 35D6ZFmO",
+      "status": "accepted by the owner 2026-12-13 (“Accept all six”, 10:56Z)"
+    },
+    {
+      "page": "task-panel-run-card",
+      "text": "Main a28db08d73 draws the web's globe on the shared session's row (Mac globe 506–518 against the web's 510–519 at 1100×720); the Mac's eye is wider (479–495 against 491–500), so the title is cut at 452 against the web's 477.",
+      "by": "ruling fixes 4/4 35D6ZFmO",
+      "status": "accepted by the owner 2026-12-13 (“Accept all six”, 10:56Z)"
+    }
+  ]
+}

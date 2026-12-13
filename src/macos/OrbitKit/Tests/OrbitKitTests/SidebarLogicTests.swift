@@ -135,8 +135,8 @@ final class SidebarLogicTests: XCTestCase {
                        "orbit-ws01")
     }
 
-    /// Mac shell collapses the left drawer to 0pt full-bleed (no empty top space above the right window)
-    /// with hover-to-peek and smooth width animation, while keeping `CollapsedSidebarRail.swift` macOS-only.
+    /// Mac shell collapses the left drawer to the web's icon rail (80pt windowed, 56pt fullscreen) with Show Sidebar on
+    /// the rail; only Settings collapses to 0pt with hover-to-peek. `CollapsedSidebarRail.swift` stays macOS-only.
     func testMacCollapsedSidebarRailWiring() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // OrbitKitTests
@@ -147,14 +147,19 @@ final class SidebarLogicTests: XCTestCase {
         let main = try String(contentsOf: root.appendingPathComponent("MainView.swift"), encoding: .utf8)
         let rail = try String(contentsOf: root.appendingPathComponent("CollapsedSidebarRail.swift"), encoding: .utf8)
 
-        XCTAssertTrue(main.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0"))
-        XCTAssertTrue(main.contains(".environment(\\.macSidebarCollapsed, !sidebarOpen)"))
+        XCTAssertTrue(main.contains("let railShown = !sidebarOpen && !inSettings"))
+        XCTAssertTrue(main.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : railShown ? railWidth : 0"))
+        XCTAssertTrue(main.contains("CollapsedSidebarRail(width: railWidth, onToggleSidebar: toggleMacSidebar)"))
+        XCTAssertTrue(main.contains("sidebarVisible: sidebarOpen || railShown,"))
+        XCTAssertTrue(main.contains(".environment(\\.macSidebarCollapsed, !sidebarOpen && !railShown)"))
+        XCTAssertTrue(main.contains("if !sidebarOpen && !railShown {"), "edge peek only where there is no rail (Settings)")
         XCTAssertTrue(main.contains("if macSidebarPeek {"))
+        XCTAssertTrue(rail.contains("CollapsedRailToggleItem(action: onToggleSidebar)"))
         XCTAssertTrue(main.contains("var collapsed: Bool = false"))
         XCTAssertTrue(rail.hasPrefix("#if os(macOS)"), "CollapsedSidebarRail.swift must stay macOS-only so iOS compiles")
         XCTAssertTrue(rail.contains("AgentListLogic.sidebarSections("))
         XCTAssertTrue(rail.contains("CollapsedRailLogic.workspaceMark("))
-        XCTAssertTrue(rail.contains("AccountFooter(isAdmin: isAdmin, collapsed: true)"))
+        XCTAssertTrue(rail.contains("AccountFooter(collapsed: true)"))
         // Keeping AccountFooter inside the fixed-width VStack (never in an outer .safeAreaInset)
         // ensures CollapsedSidebarRail stays 56pt wide in standalone previews/tests instead of expanding 50/50.
         XCTAssertFalse(rail.contains(".safeAreaInset(edge: .bottom"),

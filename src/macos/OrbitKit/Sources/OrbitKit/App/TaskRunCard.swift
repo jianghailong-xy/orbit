@@ -211,7 +211,8 @@ public enum TaskRunCardLogic {
         }
     }
 
-    /// The line beside the pill: the run's date. A running task's pill already carries its elapsed time.
+    /// The line beside the pill: the run's date. A running card has none — its pill already carries
+    /// the elapsed time, and the card shows no money.
     public static func meta(state: TaskRunCardState?, run: SessionRef?, day: (String?) -> String?) -> String? {
         state == .running ? nil : run.flatMap { day($0.createdAt) }
     }
@@ -327,6 +328,16 @@ public enum TaskRunSidebarLayout {
     public static func macSidebarWidth(availableDetailWidth: Double) -> Double? {
         guard availableDetailWidth >= minWidth + macMinConversationWidth else { return nil }
         return min(maxWidth, max(minWidth, availableDetailWidth - 540))
+    }
+
+    /// The web's dock rule for the Mac (`TASK_COLUMN_QUERY`, `.project-task-panel.is-docked`): a window 1640 wide or
+    /// wider sits the task beside its conversation as a 420-wide column; narrower, the task lies over the page.
+    public static let macWebColumnBreakpoint: Double = 1640
+    public static let macWebColumnWidth: Double = 420
+
+    /// The docked column's width on the Mac for a window this wide, or `nil` below the web's breakpoint.
+    public static func macWebColumnWidth(windowWidth: Double) -> Double? {
+        windowWidth >= macWebColumnBreakpoint ? macWebColumnWidth : nil
     }
 
     /// Whether an iPad window has room to auto-open the task right sidebar beside the conversation.

@@ -157,7 +157,7 @@ class RowContextMenuTest {
         await { exists(hasTestTag("folder-row:34A05cFolderResearch1")) }
         compose.onNodeWithTag("folder-row:34A05cFolderResearch1").openRowMenu()
         await { exists(hasTestTag("folder-row-menu")) }
-        assertEquals(listOf("Rename…", "Delete Folder…"), dialogButtons())
+        assertEquals(listOf("New Session", "Pin", "Rename…", "Delete Folder…"), dialogButtons())
         dismissDialog()
     }
 

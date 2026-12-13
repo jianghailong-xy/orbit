@@ -357,7 +357,7 @@ class StartProjectCardTest {
     private fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
     private fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
 
-    /** A phone's sheet is compact: one column in the order Done when, How it runs, then the plan; one heading with FROM ORBIT and
+    /** A phone's sheet is compact: one column in the order How it runs, Done when, then the plan; one heading with FROM ORBIT and
      * Close; and the two buttons side by side, Chat first, equal in width. */
     @Config(qualifiers = "w411dp-h891dp")
     @Test fun aPhoneSheetIsOneColumnWithTheButtonsSideBySideAndEqual() {
@@ -372,8 +372,8 @@ class StartProjectCardTest {
         compose.onNodeWithTag("start-review-title").assertTextEquals(StartProjectCopy.title)
         compose.onNodeWithTag("start-review-badge").assertTextEquals("FROM ORBIT")
         compose.onAllNodes(hasText(StartProjectCopy.title)).assertCountEquals(1)
-        assertTrue(top(StartProjectCopy.doneWhenHead(2).uppercase()) < top(StartProjectCopy.howItRuns.uppercase()))
-        assertTrue(top(StartProjectCopy.howItRuns.uppercase()) < top("PLAN · 5 TASKS"))
+        assertTrue(top(StartProjectCopy.howItRuns.uppercase()) < top(StartProjectCopy.doneWhenHead(2).uppercase()))
+        assertTrue(top(StartProjectCopy.doneWhenHead(2).uppercase()) < top("PLAN · 5 TASKS"))
         val chat = bounds("$tag-chat"); val start = bounds("$tag-confirm")
         assertTrue("Chat is left of Start", chat.right <= start.left)
         assertEquals("equal width", (chat.right - chat.left).value, (start.right - start.left).value, 1f)

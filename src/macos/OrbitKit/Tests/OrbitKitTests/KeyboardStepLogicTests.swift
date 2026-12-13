@@ -188,4 +188,19 @@ final class KeyboardStepLogicTests: XCTestCase {
         XCTAssertTrue(platform.contains("NSEvent.addLocalMonitorForEvents(matching: .keyDown)"))
         XCTAssertTrue(platform.contains("NSEvent.removeMonitor(monitor)"))
     }
+
+    // MARK: - Leaving the open session (⌘D, Complete, Move to Trash)
+
+    func testSessionAfterLeavingOpensTheRowBelowElseAbove() {
+        let ids = ["a", "b", "c"]
+        XCTAssertEqual(KeyboardStepLogic.sessionAfterLeaving("a", orderedIDs: ids), "b")
+        XCTAssertEqual(KeyboardStepLogic.sessionAfterLeaving("b", orderedIDs: ids), "c")
+        XCTAssertEqual(KeyboardStepLogic.sessionAfterLeaving("c", orderedIDs: ids), "b")
+    }
+
+    func testSessionAfterLeavingIsNilForTheOnlyOrAnUnlistedRow() {
+        XCTAssertNil(KeyboardStepLogic.sessionAfterLeaving("a", orderedIDs: ["a"]))
+        XCTAssertNil(KeyboardStepLogic.sessionAfterLeaving("x", orderedIDs: ["a", "b"]))
+        XCTAssertNil(KeyboardStepLogic.sessionAfterLeaving("a", orderedIDs: []))
+    }
 }

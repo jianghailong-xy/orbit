@@ -22,7 +22,7 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-raised`: a raised surface: a card, a popover, the wiki chat's panel.
         static let bgRaised = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x2B2B2E))
-        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`).
+        /// `--bg-subtle`: a card standing in the composer band (web `.bg-tray`, `.wt-bar`); a table's day heading, a quiet tag; a pane's quiet head and a card that sits in it (Scheduled's right column).
         static let bgSubtle = Color(light: OrbitTokens.hex(0xFAFBFC), dark: OrbitTokens.hex(0x252528))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
@@ -56,14 +56,18 @@ enum OrbitTokens {
         static let brandTintHover = Color(light: OrbitTokens.hex(0xE1EBFF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.24))
         /// `--warning-solid`: the sidebar's waiting counts.
         static let warningSolid = Color(light: OrbitTokens.hex(0xFA8C16), dark: OrbitTokens.hex(0xE0902B))
-        /// `--warning-bg`: a warning note's fill (the wiki chat's offline note).
+        /// `--warning-bg`: a warning note's or pill's fill (the wiki chat's offline note, Drive's quota pill).
         static let warningBg = Color(light: OrbitTokens.hex(0xFFF4E6), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.15))
-        /// `--warning-border`: a warning note's edge.
+        /// `--warning-border`: a warning note's or pill's edge.
         static let warningBorder = Color(light: OrbitTokens.hex(0xFFD591), dark: Color(red: 250 / 255, green: 140 / 255, blue: 22 / 255, opacity: 0.38))
         /// `--error-solid`: a failed count, a cancelled prerequisite's lock.
         static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
         /// `--success-solid`: an online dot.
         static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
+        /// `--warning`: words that warn: the Drive near its quota.
+        static let warning = Color(light: OrbitTokens.hex(0xC2710C), dark: OrbitTokens.hex(0xE0A23B))
+        /// `--error`: words that refuse: the Drive full.
+        static let error = Color(light: OrbitTokens.hex(0xCF3B35), dark: OrbitTokens.hex(0xF0837B))
         /// `--dot-idle`: an idle project or status dot.
         static let dotIdle = Color(light: OrbitTokens.hex(0xC0C4CC), dark: OrbitTokens.hex(0x4A4E56))
         /// `--tone`: of `.chat-tone-exec`: a shell or job card's rail, icon and kind chip.
@@ -81,6 +85,10 @@ enum OrbitTokens {
         static let listSubtitle: CGFloat = 13
         /// `.page-title` `font-size`: A page's title in its header: semibold.
         static let pageTitle: CGFloat = 20
+        /// `.session-time` `font-size`: Glance metadata: a session row's time.
+        static let meta: CGFloat = 12.5
+        /// `.session-col-title` `font-size`: A column's or a session's header, semibold.
+        static let header: CGFloat = 15
         /// `.composer-field textarea.orbit-textarea` `font-size`: The composer's field.
         static let composer: CGFloat = 15
         /// `.tp-nav-shortcut` `font-size`: A sidebar row's shortcut hint (⌘P, ⌘1).
@@ -104,6 +112,8 @@ enum OrbitTokens {
         static let panelGap: CGFloat = 8
         /// `.workspace-split` `--pane-gutter`.
         static let paneGutter: CGFloat = 20
+        /// `.workspace-split` `--session-col-gutter`: Session column side padding.
+        static let sessionColGutter: CGFloat = 12
         /// `.session-row` `padding`: A list row's vertical padding.
         static let listRowV: CGFloat = 6
         /// `.session-row` `padding` (value 2 of the shorthand): A list row's side padding.
@@ -131,6 +141,8 @@ enum OrbitTokens {
         static let composer: CGFloat = 24
         /// `.md code` `border-radius`: An inline code chip.
         static let inlineCode: CGFloat = 4
+        /// `.status-pill` `border-radius`: A status pill: fully round.
+        static let pill: CGFloat = 999
         /// `.tp-item` `border-radius`: a sidebar row's selection.
         static let row: CGFloat = 6
         /// `.tp-rail-item` `border-radius`: a collapsed rail icon button.
@@ -151,6 +163,8 @@ enum OrbitTokens {
     // MARK: Sidebar (points) — the web's px
 
     enum Sidebar {
+        /// `.app-nav` `width`: The rail's width.
+        static let width: CGFloat = 264
         /// `.tp-item` `height`.
         static let rowHeight: CGFloat = 36
         /// `.tp-group-head` `height`.
@@ -184,6 +198,20 @@ enum OrbitTokens {
 // value was not changed (the board's measurements of the built web at 1100×720 are the Mac's reference).
 
 extension OrbitTokens.Palette {
+    /// The web `Badge`'s warning, `--orbit-badge-warning` and `-bg` (components/ui/foundation.css, which the
+    /// generator does not read).
+    static let badgeWarning = Color(light: OrbitTokens.hex(0xFF8800), dark: OrbitTokens.hex(0xC18D35))
+    static let badgeWarningBg = Color(light: OrbitTokens.hex(0xFFF7E6), dark: OrbitTokens.hex(0x271F15))
+    /// The web `Badge`'s other tones from the same file: default (`--orbit-badge-default-bg`), info
+    /// (`--orbit-control-primary` on `--orbit-badge-info-bg`), success (`--orbit-badge-success` and `-bg`) and error
+    /// (`--orbit-control-error` and `-bg`).
+    static let badgeDefaultBg = Color(light: OrbitTokens.hex(0xF5F5F5), dark: OrbitTokens.hex(0x3C3C3F))
+    static let badgeInfo = Color(light: OrbitTokens.hex(0x3370FF), dark: OrbitTokens.hex(0x2E62DC))
+    static let badgeInfoBg = Color(light: OrbitTokens.hex(0xF0F7FF), dark: OrbitTokens.hex(0x14192C))
+    static let badgeSuccess = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x399C50))
+    static let badgeSuccessBg = Color(light: OrbitTokens.hex(0xD7E0D3), dark: OrbitTokens.hex(0x152119))
+    static let badgeError = Color(light: OrbitTokens.hex(0xF54A45), dark: OrbitTokens.hex(0xCF726C))
+    static let badgeErrorBg = Color(light: OrbitTokens.hex(0xFFF3F0), dark: OrbitTokens.hex(0x291B1B))
     /// `.session-folder-icon` `color`: Move's indigo (`#5856d6` light, `#7d7aff` dark), not a `:root` custom property.
     static let folderIcon = Color(light: OrbitTokens.hex(0x5856D6), dark: OrbitTokens.hex(0x7D7AFF))
     /// `.composer-box:focus-within` `border-color`: `color-mix(in srgb, var(--text-1) 28%, var(--border))`.
@@ -195,10 +223,6 @@ extension OrbitTokens.Palette {
 extension OrbitTokens.TypeSize {
     /// `body` 14/22: no rule sets a font-size on body, html or :root; the 14 is what the board measured.
     static let base: CGFloat = 14
-    /// Glance metadata. The web's `.session-time` is 12.5; the Mac draws 12.
-    static let meta: CGFloat = 12
-    /// A column's or a session's header. The web's `.session-col-title` is 15; the Mac draws 17.
-    static let header: CGFloat = 17
     /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base. An em, which the
     /// generator does not resolve.
     static let inlineCode: CGFloat = 12.3
@@ -213,12 +237,12 @@ extension OrbitTokens.Space {
     static let listInset: CGFloat = 8
     /// Trailing half of macOS `List(.plain)`'s 17pt `intercellSpacing.width` (8pt leading + 9pt trailing).
     static let listTrailingInset: CGFloat = 9
-    /// Leading padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
-    /// headers outside the table (`macListHeader`, `macColumnHeader`): `20 - 8 = 12pt`.
-    static let listRowPaneLeading: CGFloat = paneGutter - listInset
-    /// Trailing padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
-    /// headers outside the table: `20 - 9 = 11pt`.
-    static let listRowPaneTrailing: CGFloat = paneGutter - listTrailingInset
+    /// Leading padding inside a `List(.plain)` row so its outer edge lands flush with `sessionColGutter` (12pt)
+    /// headers outside the table (`macListHeader`, `macColumnHeader`): `12 - 8 = 4pt`.
+    static let listRowPaneLeading: CGFloat = sessionColGutter - listInset
+    /// Trailing padding inside a `List(.plain)` row so its outer edge lands flush with `sessionColGutter` (12pt)
+    /// headers outside the table: `12 - 9 = 3pt`.
+    static let listRowPaneTrailing: CGFloat = sessionColGutter - listTrailingInset
 }
 
 extension OrbitTokens.Radius {
@@ -226,8 +250,6 @@ extension OrbitTokens.Radius {
     static let card: CGFloat = 10
     /// A field, a banner and a segment inside its track: likewise no single web rule.
     static let field: CGFloat = 8
-    /// A status pill. The web's `.status-pill` is fully round (999px); the Mac draws 10.
-    static let pill: CGFloat = 10
 }
 
 extension OrbitTokens.ListRow {
@@ -236,8 +258,6 @@ extension OrbitTokens.ListRow {
 }
 
 extension OrbitTokens.Sidebar {
-    /// The rail's width as the web draws it at 1100. The web's `.app-nav` is 264; the Mac draws 280.
-    static let width: CGFloat = 280
     /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
     static let minWidth: CGFloat = 220
     static let maxWidth: CGFloat = 360

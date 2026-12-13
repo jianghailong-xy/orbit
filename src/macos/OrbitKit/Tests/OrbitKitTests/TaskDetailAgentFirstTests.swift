@@ -22,8 +22,8 @@ final class TaskDetailAgentFirstTests: XCTestCase {
     func testOneStatusReadsRunningWithItsTime() {
         let running = task("""
         {"id":"T","title":"t","status":"OPEN","sessions":[
-          {"id":"S","status":"RUNNING","createdAt":"2026-11-12T09:42:00.000Z","costUsd":0.84,"model":"claude-opus-5-5"},
-          {"id":"R","status":"SUCCEEDED","createdAt":"2026-11-11T09:42:00.000Z","costUsd":2.16}]}
+          {"id":"S","status":"RUNNING","createdAt":"2026-11-12T09:42:00.000Z","model":"claude-opus-5-5"},
+          {"id":"R","status":"SUCCEEDED","createdAt":"2026-11-11T09:42:00.000Z"}]}
         """)
         XCTAssertEqual(TaskDetailLogic.headPill(running, now: now), TaskPill(kind: .running, label: "Running · 1h 12m"))
         XCTAssertEqual(TaskDetailLogic.liveRun(running)?.id, "S")

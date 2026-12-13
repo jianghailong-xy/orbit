@@ -361,7 +361,8 @@ A card is not standing permission for a world that has changed. Before each run 
 
 - the owner still owns the workspace, the workspace is not deleted, the agent exists and is enabled;
 - the schedule is inside its envelope, and the mode for its access level is still within the account's default mode;
-- for `OPEN_PR` and `LAND`: the workspace still has a repository;
+- for `LAND`: the workspace still has a repository. `OPEN_PR` needs none: like a task, a run in a workspace with no
+  git checkout edits in the workspace's folder (owner ruling 2026-12-13: a schedule's run is a task run on a timer);
 - for `LAND`: worktrees are enabled, so its sessions can be merged.
 
 When a check fails the run is HELD with the reason, the schedule moves to HELD, and the owner gets an item in
@@ -372,7 +373,7 @@ The reasons (`heldReason`, on the run and the schedule): `WORKSPACE_NOT_OWNED`, 
 `OUTSIDE_ENVELOPE`, `ACCESS_NOT_ENFORCEABLE` (§6.2, on the engine the run would use), `MODE_WIDER_THAN_ACCOUNT_DEFAULT`
 (its on-hold item and its refusal to resume say what to change: "your account's default permission mode is narrower
 than its runs use (set it to Default in Settings > General)"),
-`NO_REPOSITORY`, `WORKTREE_DISABLED` (LAND needs worktrees), and `SESSION_REFUSED` when the session door refuses the run's session before writing it (a 4xx: the
+`NO_REPOSITORY` (LAND only), `WORKTREE_DISABLED` (LAND needs worktrees), and `SESSION_REFUSED` when the session door refuses the run's session before writing it (a 4xx: the
 request cannot be served as it stands, and retrying would not change that). A run uses the engine and credential of
 the session that created the schedule while that session exists in the schedule's workspace and is not in Trash,
 else what the workspace last ran. Resuming a HELD schedule runs the

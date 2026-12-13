@@ -812,6 +812,8 @@ private fun AttentionButton(label: String, enabled: Boolean = true, onClick: () 
 private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, notice: Notice, api: ManagementApi) {
     val id = runner.text("id")
     val serverMax = runner.int("maxConcurrent") ?: 1
+    // The most it may be set to: a managed runner's memory ceiling, which the server lowers anything above to; else 64.
+    val ceiling = runner.int("maxConcurrentCeiling")?.takeIf { it >= 1 } ?: 64
     // Max Concurrent's dialog, and the number it holds while open.
     var editing by remember(id) { mutableStateOf(false) }
     var draft by remember(id) { mutableIntStateOf(serverMax) }
@@ -826,7 +828,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
                         Text("−", Modifier.clearAndSetSemantics { contentDescription = "Decrease ${RunnerCopy.MAX_CONCURRENT}" })
                     }
                     Text("$draft", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
-                    TextButton(onClick = { draft += 1 }, enabled = draft < 64) {
+                    TextButton(onClick = { draft += 1 }, enabled = draft < ceiling) {
                         Text("+", Modifier.clearAndSetSemantics { contentDescription = "Increase ${RunnerCopy.MAX_CONCURRENT}" })
                     }
                 }
@@ -852,7 +854,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
                 Text(slots?.let { (active, max) -> RunnerCopy.runningOf(active, max) } ?: "$serverMax",
                     style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 // No padding after Edit, so it ends where the bar under it does.
-                TextButton({ draft = serverMax; editing = true },
+                TextButton({ draft = minOf(serverMax, ceiling); editing = true },
                     Modifier.semantics { contentDescription = "${RunnerCopy.EDIT} ${RunnerCopy.MAX_CONCURRENT}" },
                     contentPadding = PaddingValues(start = 12.dp)) { Text(RunnerCopy.EDIT) }
             }

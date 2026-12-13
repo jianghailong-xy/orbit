@@ -249,12 +249,29 @@ interface ShellInspectionStep {
   command: string;           // Executed via ProjectIntegrationJob on candidateCommitSha
   cwd?: string;              // Relative to repo root
   expectedExitCode?: number; // Default 0
+  sandbox?: { image?: string; cpu?: number; tree?: 'copy' | 'mount' }; // §6.4.1; omitted: the runner host
   why: string;
   fromHardGuardrail?: boolean;
 }
 ```
 - Dispatched as a `ProjectIntegrationJob` (`kind = 'LANDING_STEP_SHELL'`) pinned to `candidateCommitSha` (fetched from `refs/heads/orbit/candidate/<candidateId>`), with `worktree-overlay.sh` prepared and `CHECK_MUTATED_TREE` enforced after exit.
 - Streams live logs into `ProjectIntegrationJobLog` and 30s `outputMovedAt` heartbeats.
+
+##### 6.4.1 A `SHELL` step in a sandbox
+
+`sandbox` runs the same deterministic command in a Linux Orbit Sandbox instead of on the runner host: for a check the host cannot run (a toolchain, a service or root it lacks). It keeps everything a `SHELL` step is — exit code, live log, idle kill and wall-clock ceiling, `CHECK_MUTATED_TREE`, no extra LLM turn. `ANDROID` emulators stay with `AGENT_CHECK (SANDBOX_SMOKE)`.
+
+- **Plan (Turn 1).** `{}` is the default image and size; `image` must parse as a reference, `cpu` is 0.5–4 in steps of 0.5, and `tree` is `copy` (the default, not stored) or `mount`; nothing else is accepted. The Policy Agent chooses `tree` per step from the prompt's account of both (below). A plan with a sandboxed step is refused `SHELL_STEP_SANDBOX_UNAVAILABLE` when the account cannot have a sandbox now (server without sandboxes, not eligible for managed compute, or the owner's Settings switch off). The planning prompt says which in a short `Where SHELL Steps Run` section.
+- **Trust.** A custom `image` adds a `requiresOwnerNote` (the diff is untrusted text the planner reads). A hard guardrail is satisfied only by a host step. A `REUSED` receipt stands only for a step that ran in the same place (host, or a sandbox of the same image, size and `tree`), Smart Catch-Up included.
+- **Dispatch.** A sandboxed step is claimed only by a runner that declared `landing-step-sandbox/v1`: an older runner would run the command on its host. A `tree: "mount"` step also needs `landing-step-sandbox-mount/v1`: a runner without it would copy the tree in.
+- **Provision, per claim.** The runner asks `POST /runner/integration-jobs/:jobId/sandbox`, fenced on (leaseOwner, claimGeneration) like a progress report; the server reads image and size from the step row and creates a sandbox made by no session and running for none, tagged `[landingStep:<id>]` and with the claim generation in its purpose, TTL 210 min. Its first call deletes any earlier claim's sandbox (takeover, re-hand-out, drain release), so an attempt never meets a dirty `/work` or a still-running command. Not created in the stage launch transaction (lock order with the account's sandbox lock). The runner waits up to 25 min for `RUNNING`; a sandbox that `FAILED` to start gets one `fresh` retry.
+- **Tree, `copy` (default).** The seed is `git archive <candidateCommitSha>` copied into `/work` (tar-in), then committed there. No host overlay, no installed dependencies, no caches: the command installs what it needs. `export-ignore` paths and submodule contents are not in an archive. The image needs `git` and `sh`; the command runs under `bash -lc` (or `sh -c` without bash) in `/work[/cwd]`. The copy is capped at 4 GiB (`SANDBOX_COPY_MAX_BYTES`; 2 GiB until 2026-12-13).
+- **Tree, `mount`.** Nothing is copied. The runner checks `candidateCommitSha` out in the job's scratch worktree and serves it read-write at `/mnt/worktree` over the sandbox's worktree mount (mountfs, the relay's `op=mount` with the runner's credential and no session, allowed only on a landing step's sandbox; never the direct path, whose claim needs a session). The command runs in `/mnt/worktree[/cwd]`. For: a tree over the copy cap, or a check that reads little of a large tree. Against: first reads wait on the link, and gVisor refuses mmap on FUSE files, so binaries, caches and build outputs belong off the mount. `.git` is the mount's read-only view.
+- **Limits.** The same 30 min idle kill and 3 h ceiling; every early end kills the command in the sandbox by its id.
+- **`CHECK_MUTATED_TREE`.** After the command, `/work`'s HEAD must still be the seed commit and `git status --porcelain --untracked-files=no` empty. With `mount`, the runner first drains every change the command made back to its checkout (a drain that cannot finish is `SANDBOX_SEED_FAILED`), then reads the same with its own git there.
+- **Teardown.** The sandbox is **deleted** (not stopped, so it never counts toward the account's kept limit) when the step's result is written, and on candidate cancel/supersede.
+- **Failure routing.** `SANDBOX_PROVISION_FAILED` / `SANDBOX_SEED_FAILED` mean the command never ran (or, for a mount, that its changes could not be brought back to be checked): the candidate fails `STEP_SANDBOX_FAILED` with an `INTEGRATION_ERROR` item for the Coordinator, never routed to a task author. The step's summary is the runner's `errorDetail.detail`, which says why.
+- **Reach.** A session (any `X-Orbit-Session-Id`) is refused `SANDBOX_LANDING_STEP_LOCKED` on exec, stop, wake, extend and delete of a step's sandbox; the claim's runner and the owner reach it without a session. The sandbox's network is open, as on the host: it is not an isolation boundary.
 
 #### 2. `AGENT_CHECK` — Runtime Agentic Verification
 ```ts
@@ -406,7 +423,7 @@ In Orbit today, task authors and coordinators can call `wiki_propose` / `wiki_no
 
 - **No push credentials inside `POLICY_GATE` or `VERIFIER`:** `POST /runner/git-credential` refuses `POLICY_GATE` and `LANDING_VERIFIER` sessions for write/push scopes. Only `land_tree` (at its synchronous `PUSH` boundary) receives push or `Push as me` credentials.
 - **Strict MCP allowlist enforced server-side & runner-side:**
-  - `POLICY_GATE`: read-only file/git tools, `wiki_search`, `wiki_read`, `policy_gate_submit_plan`, `policy_gate_record_verdict`.
+  - `POLICY_GATE`: read-only file/git tools, read-only system/resource/storage/project/task/wiki discovery (`runner_list`, `agent_list`, `sandbox_list`, `browser_status`, `settings_get`, `file_list`/`file_fetch`, `drive_list`/`drive_get`, `project_*`/`task_*` reads, `wiki_search`/`wiki_read`/`wiki_get`), `policy_gate_submit_plan`, `policy_gate_record_verdict`. Blocks all mutations, compute execution, orchestration, cross-session reads, and owner channels.
   - `LANDING_VERIFIER`: `file_upload`, `browser_*`, `sandbox_*`, `bg_*`, `verifier_report_step_result`.
 - **Mutation & secret guards:** Every `SHELL` and `LANDING_VERIFIER` run asserts `CHECK_MUTATED_TREE` (`git status --porcelain` clean and `HEAD == candidateCommitSha`). Every `land_tree` push runs `secretPushRefusalOf`.
 - **Out-of-band push detection:** On `PLATFORM` delivery projects, any direct push + `merge_receipt` bypassing `land_tree` continues opening `LANDED_WITHOUT_CONFIRMATION`. (`deliveryMode = 'AGENT_PUSH'` remains an explicit owner opt-in outside the Policy Gate.)

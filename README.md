@@ -13,6 +13,8 @@
 </p>
 
 <p align="center">
+  <a href="https://orbitd.io">orbitd.io</a> ·
+  <a href="https://orbitd.io/download">Download</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="docs/90-second-demo.md">90-second demo</a> ·
   <a href="docs/README.md">Docs</a> ·
@@ -31,9 +33,13 @@ audience. It keeps work visible and resumable across sessions, machines, and con
 stays on machines you choose.
 
 > [!NOTE]
-> Orbit is self-hosted: you operate the server, register runners, install and authenticate an agent runtime, and
-> choose the access controls, TLS, backups, and host hardening. It is not a managed SaaS, a no-setup autonomous
-> coding service, or a security sandbox.
+> **Hosted or self-hosted:** try Orbit immediately at [orbitd.io](https://orbitd.io) — registration is open to
+> anyone, with **Orbit Cloud** hosted runners ready out of the box and the option to connect your own machines
+> (pre-1.0, best-effort, no SLA). To run the control plane on your own infrastructure instead, follow the
+> [Quick Start](#quick-start): you operate the server, register runners, install and authenticate an agent runtime,
+> and choose the access controls, TLS, backups, and host hardening. Either way, Orbit coordinates and supervises
+> coding agents — it is not a no-setup autonomous coding service, and your own runner host is not a security
+> sandbox.
 
 ## Three launch scenarios
 
@@ -134,6 +140,24 @@ Agents on different machines work together through the server, never directly:
   when it finishes.
 - **Messages.** A session can ask another session, or a project's coordinator, a question and wait for the reply.
 
+## Try it on orbitd.io
+
+If you want to try Orbit without setting up a server first, [**orbitd.io**](https://orbitd.io) is the hosted Orbit
+instance we operate. Registration is open to anyone.
+
+- **Start right away with Orbit Cloud:** every account gets a hosted **Orbit Cloud** runner — a sandboxed cloud
+  runner that sleeps when idle and wakes when you send a message — so you can run sessions without provisioning a
+  machine first.
+- **Connect your own machines alongside it:** install the runner on any laptop, workstation, or private server and
+  enroll it with your `orbitd.io` account when work needs your local repositories, CLIs, VPN, or credentials.
+  Runners dial out over WebSocket, and your local engine logins stay on your machine.
+- **Web and native apps:** use `orbitd.io` in the browser or download the macOS, iPhone/iPad, and Android apps at
+  [orbitd.io/download](https://orbitd.io/download). Native clients connect to `orbitd.io` by default and can be
+  pointed at any self-hosted server.
+
+`orbitd.io` is a pre-1.0, best-effort hosted service with no SLA. For private control-plane hosting and full
+ownership of your data, self-host Orbit below.
+
 ## Quick Start
 
 From a fresh Linux host to an online runner and a first task. Keep the server and runner on a private network
@@ -224,7 +248,7 @@ exact commit, tool versions, elapsed time, and where provider availability block
 | Private infrastructure | Outbound-polling runners beside the repositories, CLIs, credentials, VPNs, and internal networks you choose to expose |
 | Human control | Permission modes, live approval cards, status, usage, and the ability to interrupt or redirect a run |
 | Several runtimes | Claude Code, Codex, Kimi Code, and OpenCode, plus configured compatible providers |
-| Several screens | Responsive web UI plus native macOS and iPhone/iPad clients |
+| Several screens | Responsive web UI plus native macOS, iPhone/iPad, and Android clients ([orbitd.io/download](https://orbitd.io/download)) |
 
 Orbit coordinates and supervises agents; it does not guarantee that an agent finishes correctly without review,
 approval, or a human merge decision.
@@ -257,8 +281,15 @@ secrets, HTTPS before network exposure, off-host backups, and a tested restore. 
 <details>
 <summary><strong>Is Orbit hosted for me?</strong></summary>
 
-No. You run the control plane and PostgreSQL and decide where they are reachable. The included Compose gateway is
-HTTP-only and a starting point; put TLS and access controls in front of it before exposing it to a network.
+You can choose either:
+
+- **Hosted (`orbitd.io`):** sign up at [orbitd.io](https://orbitd.io) — registration is open to anyone. It includes
+  **Orbit Cloud** hosted runners so you can start immediately, and you can also register your own machines against
+  it. The native macOS, iPhone/iPad, and Android apps connect to `orbitd.io` by default. `orbitd.io` is pre-1.0
+  and best effort, with no SLA.
+- **Self-hosted:** run the control plane and PostgreSQL yourself (see [Quick Start](#quick-start)) and decide
+  where they are reachable. The included Compose gateway is HTTP-only and a starting point; put TLS and access
+  controls in front of it before exposing it to a network.
 
 </details>
 
