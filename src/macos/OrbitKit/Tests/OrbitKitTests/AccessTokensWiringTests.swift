@@ -108,9 +108,9 @@ final class AccessTokensWiringTests: XCTestCase {
         XCTAssertTrue(section.contains("SettingsMacTabs("))
         XCTAssertTrue(section.contains("AccessTokensList.Tab.allCases"))
         // One cell per column under the heads, not the shared AccessTokenRow block (task 35D6ZFlV).
-        XCTAssertTrue(section.contains("private func row(_ token: AccessToken, first: Bool)"))
+        XCTAssertTrue(section.contains("private func row(_ token: AccessToken, first: Bool, width: CGFloat)"))
         XCTAssertTrue(section.contains("private static func columns(for table: CGFloat)"))
-        XCTAssertTrue(section.contains("Self.width(cols[0].1, of: tableWidth)"))
+        XCTAssertTrue(section.contains("Self.width(cols[0].1, of: width)"))
         XCTAssertTrue(section.contains("AccessTokensList.hint(token)"))
         XCTAssertTrue(section.contains("AccessTokensList.workspacesLine(token)"))
         XCTAssertTrue(section.contains("AccessTokensList.neverExpires"))

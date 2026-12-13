@@ -956,8 +956,6 @@ struct SettingsMacAccessTokensPage: View {
     @State private var pendingRevoke: AccessToken?
     /// What the last revoke came to, under the list.
     @State private var outcome: String?
-    /// The table's drawn width, so its heads and its cells take the same column shares.
-    @State private var tableWidth: CGFloat = 0
 
     /// The web's columns (`AccessTokenTable`) and the share of the table each takes, from the cells' boxes on parity run
     /// 49020469961: at 1100 the table is as wide as its content (140/178/129/109/98/111 pt in 772), and at 1600 it has
@@ -1030,47 +1028,58 @@ struct SettingsMacAccessTokensPage: View {
             // The web's button is 101 wide with 16 before it; the line beside it wraps where the web's does.
             .padding(.leading, 4)
         }
-        // The head fills the settings column, so its width is the table's, 24 pt in on each side. It cannot be
-        // influenced by the table's cells (the feedback loop a table-measured width made).
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = max(0, $0 - 2 * SettingsMacColumn.inset) }
     }
 
     /// The web's token table: a 55 pt row of column heads (14 px semibold, a short rule after each), then one cell
-    /// per column for each token, or the tab's empty line, in a 1 pt frame on 12 pt corners.
+    /// per column for each token, or the tab's empty line, in a 1 pt frame on 12 pt corners. A GeometryReader gives
+    /// every cell the same width without feeding its own size back into that width (a loop that stalled the app).
     private func table(_ shown: [AccessToken]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(Array(Self.columns(for: tableWidth).enumerated()), id: \.offset) { _, column in
-                    Text(column.0)
-                        .font(.orbitListTitle.weight(.semibold))
-                        .foregroundStyle(OrbitTokens.Palette.text1)
-                        .lineLimit(1)
-                        .padding(.leading, 16)
-                        .frame(width: Self.width(column.1, of: tableWidth), height: 54, alignment: .leading)
-                        .overlay(alignment: .trailing) {
-                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 22)
-                        }
+        let contentHeight = 54 + 1 + (shown.isEmpty ? 54 : shown.reduce(CGFloat(0)) { $0 + Self.rowHeight($1) })
+        return GeometryReader { geometry in
+            let content = max(0, geometry.size.width - 2)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    ForEach(Array(Self.columns(for: content).enumerated()), id: \.offset) { _, column in
+                        Text(column.0)
+                            .font(.orbitListTitle.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                            .padding(.leading, 16)
+                            .frame(width: Self.width(column.1, of: content), height: 54, alignment: .leading)
+                            .overlay(alignment: .trailing) {
+                                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1, height: 22)
+                            }
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-            }
-            .frame(height: 54)
-            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                .frame(height: 54)
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
 
-            if shown.isEmpty {
-                Text(tab.empty)
-                    .font(.orbitListTitle)
-                    .foregroundStyle(Color.primary.opacity(0.25))
-                    .frame(maxWidth: .infinity, minHeight: 54)
-            } else {
-                ForEach(Array(shown.enumerated()), id: \.element.id) { index, token in
-                    row(token, first: index == 0)
+                if shown.isEmpty {
+                    Text(tab.empty)
+                        .font(.orbitListTitle)
+                        .foregroundStyle(Color.primary.opacity(0.25))
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                } else {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, token in
+                        row(token, first: index == 0, width: content)
+                    }
                 }
             }
+            .padding(1)
+            .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
         }
-        .padding(1)
-        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+        .frame(height: contentHeight + 2)
+    }
+
+    /// A row's height: the tallest cell — the name (22 pt a line plus its 19 pt hint), the workspaces line(s), or the
+    /// 22/19 pt Expires and Created cells — plus the web's 16 pt above and below.
+    private static func rowHeight(_ token: AccessToken) -> CGFloat {
+        let name = 22 * (token.name.count > 22 ? 2 : 1) + 19
+        let workspaces = 22 * (AccessTokensList.workspacesLine(token).count > 24 ? 2 : 1)
+        return max(CGFloat(max(name, workspaces)), 41) + 32
     }
 
     /// One column's width: the share of the table the web's auto layout gives it (`columns`), inside its 1 pt frame.
@@ -1080,9 +1089,9 @@ struct SettingsMacAccessTokensPage: View {
 
     /// One token as the web's row: a cell per column — Name (with its hint), Access, Workspaces, Expires, Last used,
     /// Created — then Revoke for one that still works.
-    private func row(_ token: AccessToken, first: Bool) -> some View {
+    private func row(_ token: AccessToken, first: Bool, width: CGFloat) -> some View {
         let ink = token.state == .active ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3
-        let cols = Self.columns(for: tableWidth)
+        let cols = Self.columns(for: width)
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(token.name)
@@ -1097,7 +1106,7 @@ struct SettingsMacAccessTokensPage: View {
                     .frame(minHeight: 19, alignment: .leading)
             }
             .padding(.horizontal, 16)
-            .frame(width: Self.width(cols[0].1, of: tableWidth), alignment: .leading)
+            .frame(width: Self.width(cols[0].1, of: width), alignment: .leading)
 
             Text(AccessTokensList.scopeSummary(token.scopes))
                 .font(.orbitListTitle)
@@ -1106,7 +1115,7 @@ struct SettingsMacAccessTokensPage: View {
                 .frame(minHeight: 22, alignment: .leading)
                 .help(token.scopes.joined(separator: ", "))
                 .padding(.horizontal, 16)
-                .frame(width: Self.width(cols[1].1, of: tableWidth), alignment: .leading)
+                .frame(width: Self.width(cols[1].1, of: width), alignment: .leading)
 
             Text(AccessTokensList.workspacesLine(token))
                 .font(.orbitListTitle)
@@ -1114,16 +1123,16 @@ struct SettingsMacAccessTokensPage: View {
                 .lineLimit(2)
                 .frame(minHeight: 22, alignment: .leading)
                 .padding(.horizontal, 16)
-                .frame(width: Self.width(cols[2].1, of: tableWidth), alignment: .leading)
+                .frame(width: Self.width(cols[2].1, of: width), alignment: .leading)
 
             expiryCell(token, ink: ink)
-                .frame(width: Self.width(cols[3].1, of: tableWidth), alignment: .leading)
+                .frame(width: Self.width(cols[3].1, of: width), alignment: .leading)
 
             lastUsedCell(token, ink: ink)
-                .frame(width: Self.width(cols[4].1, of: tableWidth), alignment: .leading)
+                .frame(width: Self.width(cols[4].1, of: width), alignment: .leading)
 
             createdCell(token, ink: ink)
-                .frame(width: Self.width(cols[5].1, of: tableWidth), alignment: .leading)
+                .frame(width: Self.width(cols[5].1, of: width), alignment: .leading)
 
             Spacer(minLength: 8)
             if AccessTokensList.canRevoke(token) {
