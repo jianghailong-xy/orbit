@@ -1,0 +1,213 @@
+{
+  "profileDefault": {
+    "request": {
+      "method": "GET",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
+      "hasCloudRunner": true,
+      "size": null,
+      "waitingForCapacity": null,
+      "default": {
+        "cpuMillis": 2000,
+        "memoryMiB": 4096
+      },
+      "minimum": {
+        "cpuMillis": 500,
+        "memoryMiB": 2048
+      },
+      "maximum": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536
+      },
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
+    }
+  },
+  "set": {
+    "request": {
+      "method": "PUT",
+      "body": {
+        "cpu": "4",
+        "memory": "8Gi"
+      }
+    },
+    "status": 200,
+    "body": {
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
+      "hasCloudRunner": true,
+      "size": {
+        "cpuMillis": 4000,
+        "memoryMiB": 8192,
+        "sizeSetBy": "6L5xBkqJQa0WZGd2bkdEwG",
+        "sizeSetAt": "2026-12-12T12:58:45.439Z"
+      },
+      "waitingForCapacity": null,
+      "default": {
+        "cpuMillis": 2000,
+        "memoryMiB": 4096
+      },
+      "minimum": {
+        "cpuMillis": 500,
+        "memoryMiB": 2048
+      },
+      "maximum": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536
+      },
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
+    }
+  },
+  "changed": {
+    "request": {
+      "method": "PUT",
+      "body": {
+        "cpu": "2.5",
+        "memory": "12Gi"
+      }
+    },
+    "status": 200,
+    "body": {
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
+      "hasCloudRunner": true,
+      "size": {
+        "cpuMillis": 2500,
+        "memoryMiB": 12288,
+        "sizeSetBy": "6L5xBkqJQa0WZGd2bkdEwG",
+        "sizeSetAt": "2026-12-12T12:58:45.440Z"
+      },
+      "waitingForCapacity": null,
+      "default": {
+        "cpuMillis": 2000,
+        "memoryMiB": 4096
+      },
+      "minimum": {
+        "cpuMillis": 500,
+        "memoryMiB": 2048
+      },
+      "maximum": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536
+      },
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
+    }
+  },
+  "refused": {
+    "request": {
+      "method": "PUT",
+      "body": {
+        "cpu": "4",
+        "memory": "65Gi"
+      }
+    },
+    "status": 400,
+    "body": {
+      "message": "A Cloud Runner can have at most 64 GiB of memory; 65 GiB was asked for.",
+      "error": "Bad Request",
+      "statusCode": 400
+    }
+  },
+  "cleared": {
+    "request": {
+      "method": "DELETE",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "userId": "5sAkJMi6huXCFMP7y56ArZ",
+      "hasCloudRunner": true,
+      "size": null,
+      "waitingForCapacity": null,
+      "default": {
+        "cpuMillis": 2000,
+        "memoryMiB": 4096
+      },
+      "minimum": {
+        "cpuMillis": 500,
+        "memoryMiB": 2048
+      },
+      "maximum": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536
+      },
+      "userPublicId": "5sAkJMi6huXCFMP7y56ArZ"
+    }
+  },
+  "noCloudRunner": {
+    "request": {
+      "method": "GET",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "userId": "h9wBYEvoUhCB7KQ62LHKy",
+      "hasCloudRunner": false,
+      "size": null,
+      "waitingForCapacity": null,
+      "default": {
+        "cpuMillis": 2000,
+        "memoryMiB": 4096
+      },
+      "minimum": {
+        "cpuMillis": 500,
+        "memoryMiB": 2048
+      },
+      "maximum": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536
+      },
+      "userPublicId": "h9wBYEvoUhCB7KQ62LHKy"
+    }
+  },
+  "noCloudRunnerSet": {
+    "request": {
+      "method": "PUT",
+      "body": {
+        "cpu": "4",
+        "memory": "8Gi"
+      }
+    },
+    "status": 409,
+    "body": {
+      "message": "This account has no Cloud Runner yet, so it has no size to set. It gets one when it first uses Orbit Cloud.",
+      "error": "Conflict",
+      "statusCode": 409
+    }
+  },
+  "waitingForCapacity": {
+    "request": {
+      "method": "GET",
+      "body": null
+    },
+    "status": 200,
+    "body": {
+      "userId": "3SX1eTccqYLrDq5MDVfc41",
+      "hasCloudRunner": true,
+      "size": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536,
+        "sizeSetBy": "6L5xBkqJQa0WZGd2bkdEwG",
+        "sizeSetAt": "2026-12-12T12:58:45.435Z"
+      },
+      "waitingForCapacity": {
+        "code": "INSTANCE_UNSCHEDULABLE",
+        "message": "No machine in the cluster has room for this runner's size (8 cores / 64 GiB) right now, so it is queued. It starts by itself once room frees up; nothing was removed or resized to make room.",
+        "retryable": true
+      },
+      "default": {
+        "cpuMillis": 2000,
+        "memoryMiB": 4096
+      },
+      "minimum": {
+        "cpuMillis": 500,
+        "memoryMiB": 2048
+      },
+      "maximum": {
+        "cpuMillis": 8000,
+        "memoryMiB": 65536
+      },
+      "userPublicId": "3SX1eTccqYLrDq5MDVfc41"
+    }
+  }
+}

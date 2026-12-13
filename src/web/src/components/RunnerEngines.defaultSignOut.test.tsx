@@ -165,6 +165,18 @@ describe('signing Default out', () => {
     expect(item?.getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('leaves an added account’s row as it is while Default signs out', () => {
+    const pending = runner([DEFAULT, WORK], { accountRemove: { engine: 'codex', account: 'default', status: 'pending', message: null } });
+    const { page } = mount([pending]);
+    expect(accountRows(page)[1].querySelector('.re-status')?.textContent).not.toContain('Signing out…');
+  });
+
+  it('leaves a lone added account’s row as it is while Default signs out', () => {
+    const pending = runner([WORK], { accountRemove: { engine: 'codex', account: 'default', status: 'pending', message: null } });
+    const { page } = mount([pending]);
+    expect(page.textContent).not.toContain('Signing out…');
+  });
+
   it('asks again when sessions are running, and the second Sign out resends with force', async () => {
     const { page, state } = mount([runner([DEFAULT, WORK])]);
     await clickRunnerMenuItem(accountRows(page)[0], 'Sign out…');

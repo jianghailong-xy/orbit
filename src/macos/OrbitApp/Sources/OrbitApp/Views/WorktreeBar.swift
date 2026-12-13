@@ -81,6 +81,8 @@ struct WorktreeBar: View {
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #else
+    @Environment(\.openWindow) private var openWindow
     #endif
     let console: ConsoleModel
     /// The bar opens one sheet at a time — the session's diff, or the merge recovery's review — so
@@ -128,11 +130,31 @@ struct WorktreeBar: View {
             MainCheckoutBarView(console: console)
             sessionBar
         }
-        // The main checkout's review sheet, opened from this bar, the card or a result line.
+        // The main checkout's review, opened from this bar, the card or a result line: a window of its own on
+        // the Mac, a sheet on the phone.
+        #if os(macOS)
+        .onChange(of: console.mainCheckout.reviewWorkspaceID, initial: true) { _, workspaceID in
+            guard let workspaceID else { return }
+            console.mainCheckout.reviewWorkspaceID = nil
+            ReviewWindows.shared.openMainCheckout(openWindow, workspaceID: workspaceID, model: console.mainCheckout,
+                                                  console: console)
+        }
+        #else
         .sheet(item: Binding(get: { console.mainCheckout.reviewWorkspaceID.map(ReviewTarget.init) },
                              set: { if $0 == nil { console.mainCheckout.reviewWorkspaceID = nil } })) { target in
             MainCheckoutReviewSheet(model: console.mainCheckout, workspaceID: target.id, console: console)
         }
+        #endif
+    }
+
+    /// The session's diff: its own Worktree changes window on the Mac, the drill-down sheet on the phone.
+    private func openDiff(commitSha: String?, allChanges: Bool) {
+        #if os(macOS)
+        ReviewWindows.shared.openWorktree(openWindow, sessionID: console.sessionID, commitSha: commitSha,
+                                          allChanges: allChanges)
+        #else
+        sheet = .diff(commitSha: commitSha, startOnAllChanges: allChanges)
+        #endif
     }
 
     private struct ReviewTarget: Identifiable { let id: String }
@@ -279,8 +301,8 @@ struct WorktreeBar: View {
                     dirty: d.worktreeDirty == true,
                     fileCount: files.count,
                     baseLabel: WorktreeBarLogic.basedOn(mergeTarget: d.mergeTarget, baseSha: d.baseSha),
-                    onOpenCommit: { sha in sheet = .diff(commitSha: sha, startOnAllChanges: false) },
-                    onOpenAll: { sheet = .diff(commitSha: nil, startOnAllChanges: true) }
+                    onOpenCommit: { sha in openDiff(commitSha: sha, allChanges: false) },
+                    onOpenAll: { openDiff(commitSha: nil, allChanges: true) }
                 )
             }
             #else
@@ -518,7 +540,7 @@ struct WorktreeBar: View {
             .layoutPriority(1)
             .contextMenu { copyBranchButton(branch) }
         } else {
-            Button { sheet = .diff(commitSha: nil, startOnAllChanges: false) } label: {
+            Button { openDiff(commitSha: nil, allChanges: false) } label: {
                 HStack(spacing: 8) {
                     branchLabel(branch)
                     summaryStat(add: add, del: del, count: count, committed: committed, commits: commits, dirty: dirty)
@@ -674,10 +696,11 @@ private struct WorktreeCommitListPanel: View {
     let onOpenCommit: (String) -> Void
     let onOpenAll: () -> Void
     @State private var hoveringAllChanges = false
+    /// The rows' own height, measured: the list is as tall as its rows up to `listCap`, then scrolls.
+    @State private var rowsHeight: CGFloat = 0
 
     /// Leaves room for the footer (~32pt) so the whole panel matches web's 260px cap.
     private static let listCap: CGFloat = 224
-    private static let rowHeight: CGFloat = 40
 
     var body: some View {
         let showPending = WorktreeBarLogic.shouldShowPendingRow(commits: commits, worktreeDirty: dirty)
@@ -695,12 +718,13 @@ private struct WorktreeCommitListPanel: View {
         VStack(spacing: 0) {
             Divider().opacity(0.5)
             if rowCount > 0 {
-                ViewThatFits(in: .vertical) {
-                    rows.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { rows }
-                        .frame(minHeight: CGFloat(min(rowCount, 2)) * Self.rowHeight, maxHeight: Self.listCap)
+                // A fixed height, not `maxHeight`: a flexible frame takes all the height the composer band
+                // offers, which left one commit's list 224pt tall with the space empty under its row.
+                ScrollView {
+                    rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 }
                 }
-                .frame(maxHeight: Self.listCap, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(rowsHeight, Self.listCap))
             }
             Divider().opacity(0.5)
             HStack(spacing: 6) {
@@ -1341,12 +1365,8 @@ struct DiffSheet: View {
     @State private var chosenTab: WorktreeBarLogic.DiffTab?
 
     var body: some View {
-        #if os(macOS)
-        // The Mac draws the web's two-pane review drawer; the drill-down list below is the phone's.
-        WorktreeReviewSheet(console: console, initialCommitSha: initialCommitSha, startOnAllChanges: startOnAllChanges)
-        #else
+        // The Mac opens its own Worktree changes window instead (`ReviewWindows`).
         list
-        #endif
     }
 
     @ViewBuilder private var list: some View {

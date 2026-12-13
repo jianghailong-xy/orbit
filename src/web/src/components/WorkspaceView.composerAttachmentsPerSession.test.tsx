@@ -15,7 +15,7 @@ import type { Runner } from './TasksSidePanel';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), uploadAttachment: vi.fn() };
+  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), uploadAttachment: vi.fn(), sendTurn: vi.fn() };
 });
 // jsdom has no IndexedDB, and a cached transcript would seed the window instead of the stub.
 vi.mock('../lib/transcriptStore', () => ({
@@ -23,7 +23,7 @@ vi.mock('../lib/transcriptStore', () => ({
   saveTranscript: async () => {},
 }));
 
-const { api, getSessionEventPage, uploadAttachment } = await import('../api');
+const { api, getSessionEventPage, uploadAttachment, sendTurn } = await import('../api');
 const apiMock = vi.mocked(api);
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
@@ -174,6 +174,8 @@ beforeEach(() => {
   let uploaded = 0;
   vi.mocked(uploadAttachment).mockReset();
   vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: `att-${(uploaded += 1)}` }) as never);
+  vi.mocked(sendTurn).mockReset();
+  vi.mocked(sendTurn).mockResolvedValue({ turnId: 'turn-1', placement: 'accepted' } as never);
   let made = 0;
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => `blob:staged-${(made += 1)}` });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => {} });
@@ -251,5 +253,42 @@ describe('pictures staged in a session composer', { timeout: 60_000 }, () => {
     await waitForUi(() => expect(thumbnails()).toHaveLength(1));
     // Uploaded: the chip no longer shows the upload spinner.
     expect(mounted().querySelector('.composer-attach-spin')).toBeNull();
+  });
+
+  it('hold a Send pressed mid-upload and send it, picture included, once the upload lands', async () => {
+    let finish: ((value: { id: string }) => void) | null = null;
+    vi.mocked(uploadAttachment).mockImplementation(() => new Promise((resolve) => (finish = resolve)) as never);
+    await mount();
+    await paste([png('screenshot.png')]);
+    await waitForUi(() => expect(thumbnails()).toHaveLength(1));
+    const sendButton = () => mounted().querySelector<HTMLButtonElement>('button.composer-send')!;
+    // Only a picture, still uploading: Send is offered rather than greyed out.
+    expect(sendButton().disabled).toBe(false);
+
+    await act(async () => sendButton().click());
+    // Held, not dropped: nothing went out, the chip is still staged, and the button says it is busy.
+    expect(sendTurn).not.toHaveBeenCalled();
+    expect(thumbnails()).toHaveLength(1);
+    expect(sendButton().disabled).toBe(true);
+
+    await act(async () => finish!({ id: 'att-held' }));
+    await waitForUi(() => expect(sendTurn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(sendTurn).mock.calls[0][0]).toBe(SESSION_PUBLIC);
+    expect(vi.mocked(sendTurn).mock.calls[0][2]).toEqual(['att-held']);
+  });
+
+  it('drop a held Send when the reader opens another session before the upload lands', async () => {
+    let finish: ((value: { id: string }) => void) | null = null;
+    vi.mocked(uploadAttachment).mockImplementation(() => new Promise((resolve) => (finish = resolve)) as never);
+    await mount();
+    await paste([png('screenshot.png')]);
+    await waitForUi(() => expect(thumbnails()).toHaveLength(1));
+    await act(async () => mounted().querySelector<HTMLButtonElement>('button.composer-send')!.click());
+
+    await open(OTHER);
+    await act(async () => finish!({ id: 'att-late' }));
+    await open(SESSION);
+    await waitForUi(() => expect(thumbnails()).toHaveLength(1));
+    expect(sendTurn).not.toHaveBeenCalled();
   });
 });

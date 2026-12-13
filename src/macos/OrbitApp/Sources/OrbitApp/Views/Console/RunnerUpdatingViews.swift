@@ -320,10 +320,12 @@ private struct RunNowButtonStyle: ButtonStyle {
 /// web `CapacityHeldTag`): the count, a meter of its slots — turns, slots background jobs hold (striped),
 /// free, and any turn past the limit in the warning colour — with a legend where jobs hold any, then when
 /// the message is sent and how long it has waited. The legend says the counts, so the meter is hidden
-/// from VoiceOver.
-private struct CapacityHeldPopBody: View {
+/// from VoiceOver. `note`, where given, takes the last line's place (the list header's chip says how
+/// many sessions wait rather than when one message was sent).
+struct CapacityHeldPopBody: View {
     let pop: QueuedCapacity.Pop
     let waited: String?
+    var note: String? = nil
 
     private enum Kind { case turn, job, free, over }
 
@@ -348,7 +350,7 @@ private struct CapacityHeldPopBody: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            Text(pop.when + (waited.map { " \($0)." } ?? ""))
+            Text(note ?? (pop.when + (waited.map { " \($0)." } ?? "")))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -468,6 +470,63 @@ struct DiskLowCardView: View {
         } message: {
             Text(failure ?? "")
         }
+    }
+}
+
+/// A queued session its paused account holds (web `AccountPausedCard`): what happened, in the Keep Free card's
+/// warning look, with Switch to <account> for each account that can take it, Resume, or — where neither is on
+/// offer — the runner's accounts.
+struct AccountPausedCardView: View {
+    @Environment(AppModel.self) private var app
+    let console: ConsoleModel
+    @State private var resuming = false
+
+    var body: some View {
+        let choices = console.accountPausedChoices
+        let switches = choices.canSwitch ? choices.others : []
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(QueuedAccountPaused.title).font(.subheadline.weight(.semibold))
+                Text(QueuedAccountPaused.text(account: choices.account)).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(switches, id: \.id) { other in
+                    Button(QueuedAccountPaused.switchLabel(other.label)) {
+                        Task { await console.switchAccount(other.id) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(console.switchingAccountID != nil || resuming)
+                }
+                if choices.canResume {
+                    Button {
+                        resuming = true
+                        Task {
+                            await console.resumePausedAccount()
+                            resuming = false
+                        }
+                    } label: {
+                        if resuming { ProgressView().controlSize(.small) } else { Text(QueuedAccountPaused.resume) }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(console.switchingAccountID != nil || resuming)
+                }
+                if switches.isEmpty && !choices.canResume, let runnerID = console.runnerID {
+                    Button(QueuedAccountPaused.settings) { app.route(to: .runner(runnerID)) }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .controlSize(.small)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
+        .accessibilityIdentifier("account-paused-card")
     }
 }
 

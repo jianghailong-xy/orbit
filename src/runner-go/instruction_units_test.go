@@ -331,3 +331,21 @@ func TestAdmissionRuleRefusesAUnitThatBreaksIt(t *testing.T) {
 		}
 	}
 }
+
+// Antigravity's default terminal sandbox hides the Orbit CLI binary, so its CLI unit tells the model
+// to pass BypassSandbox: true; other engines do not get that sentence.
+func TestAntigravityCLIUnitCarriesBypassSandboxNote(t *testing.T) {
+	shape := SessionShape{Role: roleTopLevel, CLI: testOrbitExe}
+	agy := compose(shape, antigravityProfile).System
+	if !strings.Contains(agy, "BypassSandbox: true") {
+		t.Fatalf("antigravity system instructions missing BypassSandbox note: %q", agy)
+	}
+	for _, profile := range engineProfiles {
+		if profile.Engine == providerAntigravity {
+			continue
+		}
+		if got := compose(shape, profile).System; strings.Contains(got, "BypassSandbox: true") {
+			t.Errorf("%s system instructions unexpectedly include Antigravity BypassSandbox note", profile.Engine)
+		}
+	}
+}

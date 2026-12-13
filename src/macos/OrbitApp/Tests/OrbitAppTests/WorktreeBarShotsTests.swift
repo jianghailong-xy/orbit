@@ -149,14 +149,20 @@ final class WorktreeBarShotsTests: XCTestCase {
         return console
     }
 
-    private func capture(_ name: String, console: ConsoleModel, expanded: Bool, scheme: ColorScheme) throws -> CGFloat {
+    /// Renders at the content's own height, or, with `offered`, at that height with the bar and composer at its
+    /// foot (as the console lays them out under the transcript), and returns the bar's own height.
+    private func capture(_ name: String, console: ConsoleModel, expanded: Bool, scheme: ColorScheme,
+                         offered: CGFloat? = nil) throws -> CGFloat {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.regular)
 
         let app = AppModel()
         let width: CGFloat = 860
+        let barHeight = BarHeight()
         let content = VStack(spacing: 0) {
+            if offered != nil { Spacer(minLength: 0) }
             WorktreeBar(console: console, initialCommitsOpen: expanded)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight.value = $0 }
             ComposerView(console: console, autoFocus: false)
         }
         .padding(16)
@@ -168,7 +174,7 @@ final class WorktreeBarShotsTests: XCTestCase {
         let host = NSHostingView(rootView: content)
         host.frame = NSRect(x: 0, y: 0, width: width, height: 500)
         host.layoutSubtreeIfNeeded()
-        let fitHeight = host.fittingSize.height
+        let fitHeight = offered ?? host.fittingSize.height
         host.frame = NSRect(x: 0, y: 0, width: width, height: fitHeight)
 
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -189,8 +195,10 @@ final class WorktreeBarShotsTests: XCTestCase {
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(
             to: outputDir.appendingPathComponent("\(name).png")
         )
-        return fitHeight
+        return offered == nil ? fitHeight : barHeight.value
     }
+
+    private final class BarHeight { var value: CGFloat = 0 }
 
     func testWorktreeBarCollapsedAndExpandedFrames() throws {
         let single = try makeConsole(sessionID: "S-SINGLE")
@@ -205,6 +213,20 @@ final class WorktreeBarShotsTests: XCTestCase {
         XCTAssertGreaterThan(expandedSingleH, collapsedLightH + 50, "expanding 1 commit must grow the bar inline")
         XCTAssertGreaterThan(expandedMultiLightH, collapsedMultiH + 120, "expanding 3 commits + uncommitted must grow the bar inline")
         XCTAssertEqual(expandedMultiLightH, expandedMultiDarkH, accuracy: 2.0)
+
+        // Given more height than it needs, as under a transcript, the open list stays as tall as its rows.
+        let singleBar = try capture("worktree-single-collapsed-offered-light", console: single, expanded: false,
+                                    scheme: .light, offered: 700)
+        let singleOpenBar = try capture("worktree-single-expanded-offered-light", console: single, expanded: true,
+                                        scheme: .light, offered: 700)
+        XCTAssertLessThan(singleOpenBar, singleBar + 110, "one commit's open list must not stretch: \(singleBar) → \(singleOpenBar)")
+        XCTAssertGreaterThan(singleOpenBar, singleBar + 50, "the open list must show its row and footer")
+        let multiBar = try capture("worktree-multi-collapsed-offered-light", console: multi, expanded: false,
+                                   scheme: .light, offered: 700)
+        let multiOpenBar = try capture("worktree-multi-expanded-offered-light", console: multi, expanded: true,
+                                       scheme: .light, offered: 700)
+        XCTAssertGreaterThan(multiOpenBar, multiBar + 150, "four rows show whole: \(multiBar) → \(multiOpenBar)")
+        XCTAssertLessThan(multiOpenBar, multiBar + 270, "and the list stays under its cap: \(multiBar) → \(multiOpenBar)")
     }
 }
 #endif

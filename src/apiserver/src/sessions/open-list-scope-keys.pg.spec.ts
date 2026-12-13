@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -99,6 +100,7 @@ async function fixture(t: T): Promise<Fixture> {
   const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
   for (const [id, name] of [[a, 'A'], [b, 'B'], [c, 'C']]) {
     await db.workspace.create({ data: { id, ownerId, runnerId, name: `olsk-${name}`, enabled: true } });
+    await reconcileMachineFromWorkspace(db, id);
   }
   const base = { ownerId, runnerId };
   const a1 = await session(db, base, a);
@@ -182,18 +184,25 @@ test('1. every source in the trigger catalogue is classed, and its bump function
   const rows = await f.db.$queryRaw<Array<{ tbl: string; def: string }>>`
     SELECT tgrelid::regclass::text AS tbl, pg_get_triggerdef(oid) AS def
       FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%open_list_epoch%'`;
-  const catalogue = new Map<string, { table: string; fn: string }>();
+  // A bump function called with no argument serves `session`, except the two of migration 2277 that bump the
+  // workspace scope key themselves: workspace's own update trigger, and the machine rows of a workspace.
+  const noArgumentSource: Record<string, string> = {
+    open_list_bump_workspace_update: 'workspace',
+    open_list_bump_workspace_machine: 'workspace',
+  };
+  const catalogue: Array<{ source: string; table: string; fn: string }> = [];
   for (const { tbl, def } of rows) {
     const table = tbl.replace(/^public\./, '');
     const call = /EXECUTE FUNCTION (open_list_bump_\w+)\((?:'([^']+)')?\)/.exec(def);
     assert.ok(call, `${table}: a counter trigger that calls no bump function (${def})`);
-    catalogue.set(call[2] ?? 'session', { table, fn: call[1] });
+    catalogue.push({ source: call[2] ?? noArgumentSource[call[1]] ?? 'session', table, fn: call[1] });
   }
-  assert.deepEqual([...catalogue.keys()].sort(), Object.keys(CLASS).sort(), 'a counter source is not classed in CLASS');
-  for (const [source, { table, fn }] of catalogue) {
+  assert.deepEqual([...new Set(catalogue.map((e) => e.source))].sort(), Object.keys(CLASS).sort(), 'a counter source is not classed in CLASS');
+  for (const { source, table, fn } of catalogue) {
     // What the function does with the source, read from which branch serves it.
     const keyed = fn === 'open_list_bump_session' || fn === 'open_list_bump_via_session' || fn === 'open_list_bump_watch'
-      || (fn === 'open_list_bump_owner' && table === 'workspace');
+      || (fn === 'open_list_bump_owner' && table === 'workspace')
+      || fn in noArgumentSource;
     const peers = fn === 'open_list_bump_owner' && table === 'session_request';
     assert.equal(keyed ? 'scope' : peers ? 'peers' : 'account', CLASS[source], `${source} (${table}, ${fn}) is keyed unlike its class`);
   }

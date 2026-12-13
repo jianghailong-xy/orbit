@@ -1,0 +1,144 @@
+<!doctype html>
+<!-- Design board: on the Mac app, the prompt suggestion's "Use ⇥" capsule goes and a Tab keycap follows the grey
+     words, as the web has done since docs/mocks/prompt-suggestions-web-tab (ruling 4 there promised this Mac board).
+     Every Mac frame is a real render: OrbitAppTests' MacPromptSuggestionShotsTests draws the real ComposerView in a
+     titled NSWindow on the Mac mini orbit-ws05, with an idle session whose transcript ends in a prompt_suggestion.
+     "现在" is main 724736648f; "改后" is the same tree with commit c719a744cc (ComposerView.swift) applied.
+     The web frame is cropped from the web board's 01b-proposal.png. -->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Mac App · 建议输入：去掉 Use ⇥，Tab 键帽跟在灰字后面</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<style>
+  .m-sheet { width: 1560px; }
+  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+  .row2 + .row2 { margin-top: 22px; }
+  .fig { position: relative; }
+  .shot { display: block; width: 100%; border-radius: 10px; box-shadow: 0 0 0 1px rgba(15, 23, 42, .08), 0 1px 3px rgba(15, 23, 42, .06); }
+  .m-cap { font-size: 12.5px; line-height: 1.75; color: var(--text-2); margin: 10px 2px 0; }
+  .m-cap b { color: var(--text-1); }
+  kbd { font: inherit; font-size: 11.5px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-2); background: #fff; }
+  .mk { position: absolute; border: 1.5px dashed var(--warning-solid); border-radius: 8px; pointer-events: none; }
+  .mk > .m-n { position: absolute; top: -11px; right: -11px; margin: 0; box-shadow: 0 0 0 2px #fff; }
+  .mk-l { position: absolute; white-space: nowrap; font-size: 12px; font-weight: 700; color: #fff;
+          background: var(--warning-solid); border-radius: 5px; padding: 1px 7px; left: 50%; bottom: calc(100% + 14px); transform: translateX(-50%); }
+  .m-k.rec { background: #e8f7ee; color: #16833a; }
+  .pair-l { font-size: 12px; color: var(--text-3); margin: 0 0 6px 2px; }
+  .pair + .pair { margin-top: 12px; }
+  .web { margin-top: 18px; padding: 14px 16px; border-radius: 10px; background: #f5f6f8; display: grid;
+         grid-template-columns: 560px minmax(0, 1fr); gap: 18px; align-items: center; }
+  .web p { margin: 0; font-size: 12.5px; line-height: 1.75; color: var(--text-2); }
+  .rules { border-collapse: collapse; font-size: 12.5px; line-height: 1.65; width: 100%; }
+  .rules th, .rules td { border: 1px solid #dde0e6; padding: 8px 11px; text-align: left; vertical-align: top; }
+  .rules th { background: #f5f6f8; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+  .rules td:first-child { font-weight: 600; color: var(--text-1); }
+  .rules td.same { color: var(--text-3); }
+  .rules td.chg { color: #0958d9; font-weight: 600; }
+  .rules code, .files code, .ask code { font-size: 11.5px; }
+  .grid-bottom { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+  .files { margin: 0; padding: 12px 16px; list-style: none; background: #f5f6f8; border-radius: 8px;
+           font-size: 12.5px; line-height: 1.75; color: #3f4652; }
+  .files li + li { margin-top: 6px; }
+  .files b { color: var(--text-1); }
+  .ask { margin-top: 14px; padding: 12px 16px; border-radius: 8px; background: #fff8e6; border: 1px solid #f5d79e;
+         font-size: 12.5px; line-height: 1.8; color: #5c4210; }
+  .ask b { color: #3d2b08; }
+  .ask ol { margin: 6px 0 0; padding-left: 20px; }
+  .ask li + li { margin-top: 4px; }
+  .ask .rec { color: #16833a; font-weight: 700; }
+</style>
+</head>
+<body class="m">
+<section class="m-sheet">
+  <h1 class="m-h1 zh">Mac App · 建议输入：去掉「Use ⇥」胶囊，灰字后面紧跟一个 Tab 键帽（和 Web 一样）</h1>
+  <p class="m-sub zh">你说「参考 iOS 优化 Tab 补全提示，不需要显示专门的按钮」。iPhone 是灰字后面跟一行小字「Double-tap」，没有按钮；Web 从 <code>docs/mocks/prompt-suggestions-web-tab</code> 起就是灰字后面跟一个 <kbd>Tab</kbd> 键帽。那张图的已定第 4 条说 Mac 这次不动、再出一张 Mac 的图，就是这张。
+  下面每一张 Mac 截图都是真实渲染：OrbitAppTests 的 <code>MacPromptSuggestionShotsTests</code> 在 Mac mini（orbit-ws05）上把真的 <code>ComposerView</code> 放进 <code>NSWindow</code>，会话空闲，最后一条事件是 <code>prompt_suggestion</code>。「现在」是 main <code>724736648f</code>，「改后」是同一份代码加上提交 <code>c719a744cc</code>，不是画的。<b>只改 Mac</b>；iPhone、iPad、Android、Web 不动。</p>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">Mac</span>光标在输入框里（720 宽）</div>
+    <div class="row2">
+      <div>
+        <div class="m-stage-l zh"><span class="m-k">现在</span>① 行尾一个蓝色「Use ⇥」胶囊</div>
+        <div class="fig"><img class="shot" src="before-focused.png" alt=""><span class="mk" style="left:84.3%;top:18%;width:10.8%;height:31%"><span class="m-n">①</span><span class="mk-l zh">去掉</span></span></div>
+        <p class="m-cap zh">灰字后面空出一大段，行尾是蓝底的 Use 按钮，里面再带一个 ⇥。它是整个输入框里最显眼的东西，离那句话却最远；点它和按 Tab 效果一样。</p>
+      </div>
+      <div>
+        <div class="m-stage-l zh"><span class="m-k new">改后</span>② 灰字后面紧跟一个 Tab 键帽 <span class="m-k rec">已实现</span></div>
+        <div class="fig"><img class="shot" src="after-focused.png" alt=""><span class="mk" style="left:23%;top:20%;width:5.8%;height:28%"><span class="m-n">②</span><span class="mk-l zh">Tab 键帽</span></span></div>
+        <p class="m-cap zh">没有按钮了。键帽紧跟在建议后面，和 Mac 左栏搜索框里 <kbd>⌘K</kbd> 同一种画法（<code>AgentsView</code>：细边框、无底色、灰字），也和 Web 的键帽一致。整行<b>不接收点击</b>，点哪儿都只是把光标放进输入框。<b>按 Tab 填入、不发送</b>，和现在一样。</p>
+      </div>
+    </div>
+    <div class="web">
+      <img class="shot" src="web-reference.png" alt="">
+      <p class="zh"><b>对照：Web 现在的样子</b>（取自 <code>prompt-suggestions-web-tab/01b-proposal.png</code>）。Mac 的 ② 跟它是同一个写法：灰字、间距 8、键帽。iPhone 同一位置是小字「Double-tap」。</p>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">Mac</span>细节（每组上为现在、下为改后）</div>
+    <div class="row2">
+      <div>
+        <div class="m-stage-l zh"><span class="m-k state">状态</span>③ 光标不在输入框：只有灰字，没有键帽</div>
+        <div class="pair"><div class="pair-l zh">现在</div><img class="shot" src="before-unfocused.png" alt=""></div>
+        <div class="pair"><div class="pair-l zh">改后</div><img class="shot" src="after-unfocused.png" alt=""></div>
+        <p class="m-cap zh">光标不在框里时按 Tab 是切换焦点，<b>不会填入</b>，所以不提示 Tab（Web 同）。现在的胶囊此时还在，点它能填入；改后要先点进输入框，键帽出现，再按 Tab。</p>
+      </div>
+      <div>
+        <div class="m-stage-l zh"><span class="m-k state">状态</span>⑤ 长建议：灰字省略，键帽留在最后</div>
+        <div class="pair"><div class="pair-l zh">现在</div><img class="shot" src="before-long.png" alt=""></div>
+        <div class="pair"><div class="pair-l zh">改后</div><img class="shot" src="after-long.png" alt=""></div>
+        <p class="m-cap zh">放不下时灰字在末尾省略，键帽不会被挤掉；因为没有 64 pt 的胶囊位，灰字能多显示一截。</p>
+      </div>
+    </div>
+    <div class="row2">
+      <div>
+        <div class="m-stage-l zh"><span class="m-k state">状态</span>⑥ 深色</div>
+        <div class="pair"><div class="pair-l zh">现在</div><img class="shot" src="before-dark.png" alt=""></div>
+        <div class="pair"><div class="pair-l zh">改后</div><img class="shot" src="after-dark.png" alt=""></div>
+        <p class="m-cap zh">键帽只用主题的边框色和灰字色（<code>OrbitTokens.Palette.border</code> / <code>text3</code>），深色下自动跟着变。</p>
+      </div>
+      <div>
+        <div class="m-stage-l zh"><span class="m-k state">读屏</span>⑦ VoiceOver</div>
+        <p class="m-cap zh">现在 VoiceOver 读到的是按钮「Use suggestion: …」。改后这一行是一个元素，读「Suggested reply: Merge it into main. Press Tab to use it.」，和 Web 输入框的描述同一句。iPhone 不变（输入框自带「Use suggestion」操作）。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="grid-bottom">
+      <div>
+        <div class="m-stage-l zh"><span class="m-k">规则</span>改了什么、没改什么</div>
+        <table class="rules zh">
+          <tr><th>情况</th><th>现在</th><th>改后</th></tr>
+          <tr><td>光标在输入框里</td><td>灰字 + 行尾「Use ⇥」胶囊</td><td class="chg">灰字 + 紧跟的 <kbd>Tab</kbd> 键帽，没有胶囊（②）</td></tr>
+          <tr><td>光标不在输入框里</td><td>同上</td><td class="chg">只有灰字（③）</td></tr>
+          <tr><td>用鼠标填入</td><td>点 Use</td><td class="chg">没有了，用 Tab</td></tr>
+          <tr><td>按 Tab（/ 菜单没开）</td><td>填入，不发送</td><td class="same">不变</td></tr>
+          <tr><td>优化卡片开着、或草稿可优化时按 Tab</td><td>先给优化</td><td class="same">不变</td></tr>
+          <tr><td>点灰字那一行</td><td>光标进输入框（只有胶囊能点）</td><td class="same">不变：整行都是输入框</td></tr>
+          <tr><td>iPhone、iPad、Android、Web</td><td>Double-tap / Tab 键帽</td><td class="same">不动</td></tr>
+        </table>
+      </div>
+      <div>
+        <div class="m-stage-l zh"><span class="m-k">改动</span>只改 Mac</div>
+        <ul class="files zh">
+          <li><b><code>src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift</code></b>：<code>PromptSuggestionLine</code> 去掉 Use 按钮，Mac 分支在灰字后面画 Tab 键帽，只在 <code>boxFocused</code> 时出现；读屏改为一句描述。</li>
+          <li><b>测试</b>：<code>PromptSuggestionTests</code>（OrbitKit）改为检查 Tab 键帽、没有 Button；新增 <code>MacPromptSuggestionShotsTests</code> 出这张图的帧。</li>
+          <li><b>文档</b>：<code>docs/prompt-suggestions-design.md</code> 的 macOS 一句。</li>
+          <li><b>已验证</b>：orbit-ws05 上 <code>PromptSuggestionTests</code> 12 项全过、<code>swift build</code>（OrbitApp）通过、iOS Simulator <code>xcodebuild</code> 通过。</li>
+        </ul>
+        <div class="ask zh">
+          <b>待你定</b>
+          <ol>
+            <li>按 ② 合并（已在分支 <code>orbit/tab-ios-c57d4c</code> 上实现）<span class="rec">推荐</span>／要改样子再说。</li>
+            <li>键帽什么时候出现：<span class="rec">光标在框里才出现（③，同 Web）</span>／一直显示（像 iPhone 的 Double-tap）。</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</body>
+</html>

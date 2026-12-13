@@ -1188,6 +1188,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: deps.runtime.lifecycle.deploymentId, state: { not: 'PURGED' } },
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
+    if (caller.sessionId !== null) await this.control.refuseLandingShellStepSandbox({ id: caller.sessionId }, caller.accountId, sandbox.id);
     // The kind/op matrix (docs/windows-sandbox-design.md §7), enforced before anything is dispatched; then the
     // request's paths against the row's kind.
     const refusedKind = execKindRefusal(request.op, sandbox.kind);

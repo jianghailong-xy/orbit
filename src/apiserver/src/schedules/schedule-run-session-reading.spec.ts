@@ -6,10 +6,10 @@ import type { SessionPhaseFields } from '@orbit/shared';
 import { releasedByFailure, runSessionReading, type RunSessionReading } from './schedule-run-session-reading';
 
 const held = (phase: SessionPhaseFields['phase'], waitingOn: SessionPhaseFields['waitingOn'] = null): SessionPhaseFields => ({
-  phase, released: false, lastTurnOutcome: 'ANSWERED', waitingOn, endReason: null, workFinished: false,
+  phase, released: false, lastTurnOutcome: 'ANSWERED', waitingOn, holdReason: null, endReason: null, workFinished: false,
 });
 const released = (lastTurnOutcome: SessionPhaseFields['lastTurnOutcome'], endReason: string | null): SessionPhaseFields => ({
-  phase: 'IDLE', released: true, lastTurnOutcome, waitingOn: null, endReason, workFinished: endReason === 'task_done',
+  phase: 'IDLE', released: true, lastTurnOutcome, waitingOn: null, holdReason: null, endReason, workFinished: endReason === 'task_done',
 });
 
 test('a run reads its session from the phase fields and the wake alone', () => {

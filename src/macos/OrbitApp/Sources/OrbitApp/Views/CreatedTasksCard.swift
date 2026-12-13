@@ -20,6 +20,8 @@ import OrbitKit
 struct CreatedTasksCard: View {
     @Environment(AppModel.self) private var app
     @Environment(\.opensPagesOverConsole) private var overConsole
+    /// On a wide shell, a task row opens beside the conversation (see `opensTasksOverPage`).
+    @Environment(\.opensTasksOverPage) private var overPage
     let console: ConsoleModel
     @State private var open = false
 
@@ -228,9 +230,11 @@ struct CreatedTasksCard: View {
     }
 
     /// One task: its pill and its eye in columns of their own, its title (and the task it took
-    /// over), when it was created — or `elsewhere`. A tap opens the task (see `openPage`).
+    /// over), when it was created — or `elsewhere`. A tap opens the task where every other task link
+    /// in a conversation opens it: over the console on a phone, beside the conversation on a wide
+    /// shell, as the web's row does (`useTaskLinksOpenInPlace`), never a move to the Tasks section.
     private func taskRow(_ row: SessionTaskCard.Row) -> some View {
-        Button { openPage(.taskDetail(taskID: row.id)) { app.route(to: .task(row.id)) } } label: {
+        Button { app.openFromConversation(.task(row.id), overConsole: overConsole, overPage: overPage) } label: {
             HStack(spacing: 6) {
                 Group {
                     if let pill = row.pill { TaskStatusPill(pill: pill).fixedSize() }
@@ -275,16 +279,5 @@ struct CreatedTasksCard: View {
         guard let replaced = row.replaces else { return title }
         let suffix = SessionCreatedTasksCopy.separator + SessionCreatedTasksCopy.replaces(replaced.title)
         return title + Text(suffix).foregroundStyle(.secondary)
-    }
-
-    // MARK: - the ways out
-
-    /// Where a press on the card goes. On a phone the page opens over this console — pushed on the
-    /// console's own stack — so the back swipe comes straight back to the conversation; a move to the
-    /// section the page belongs to would leave the swipe that section's list. The three-column shells
-    /// keep that move: their sidebar is the way back, and the page belongs in the section's pane.
-    /// The console's environment says which (`opensPagesOverConsole`); the model is told only the page.
-    private func openPage(_ page: NavNode, elsewhere: () -> Void) {
-        if overConsole { app.push(page) } else { elsewhere() }
     }
 }

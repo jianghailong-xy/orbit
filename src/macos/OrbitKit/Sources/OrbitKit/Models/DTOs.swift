@@ -363,6 +363,9 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// `RunnerRowIdentity.managed`), false on every other. Nil from an older server, where
     /// `ManagedRunnerIdentity` (the managed status's runnerId) still says which runner it is.
     public var managed: Bool? = nil
+    /// The most Max Concurrent may be set to: a managed runner's memory ceiling, which the server lowers
+    /// anything above to. Nil on a runner somebody runs themselves, and from an older server.
+    public var maxConcurrentCeiling: Int? = nil
     /// Engine install/update relay and account-removal relay. Their string-valued states stay raw
     /// so a newer control plane cannot make the runner list undecodable.
     public let install: RunnerInstallState?
@@ -627,6 +630,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public internal(set) var waitingOn: SessionWaitingOn? {
         get { storage.fields.waitingOn }
         set { ensureUnique(); storage.fields.waitingOn = newValue }
+    }
+    public internal(set) var holdReason: SessionHoldReason? {
+        get { storage.fields.holdReason }
+        set { ensureUnique(); storage.fields.holdReason = newValue }
     }
     /// Server-normalized, user-facing lifecycle. Optional for compatibility with older servers;
     /// presentation falls back to `status` / `endReason` when absent.
@@ -1221,6 +1228,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         @LenientSessionField var workFinished: Bool?
         @LenientSessionField var lastTurnOutcome: SessionTurnOutcome?
         @LenientSessionField var waitingOn: SessionWaitingOn?
+        @LenientSessionField var holdReason: SessionHoldReason?
         var sessionState: SessionState? = nil
         var runState: SessionRunState? = nil
         var lifecycleState: SessionLifecycleState? = nil
@@ -1341,6 +1349,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
             lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
             waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+            holdReason = try? values.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
             sessionState = try values.decodeIfPresent(SessionState.self, forKey: .sessionState)
             runState = try values.decodeIfPresent(SessionRunState.self, forKey: .runState)
             lifecycleState = try values.decodeIfPresent(SessionLifecycleState.self, forKey: .lifecycleState)
@@ -2398,6 +2407,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     /// Server-normalized, user-facing lifecycle; absent when talking to an older control plane.
     public let sessionState: SessionState?
     /// Product-facing execution state and lifecycle location, both optional for older servers.
@@ -2521,6 +2531,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
         lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
         waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+        holdReason = try? values.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
         sessionState = try values.decodeIfPresent(SessionState.self, forKey: .sessionState)
         runState = try values.decodeIfPresent(SessionRunState.self, forKey: .runState)
         lifecycleState = try values.decodeIfPresent(SessionLifecycleState.self, forKey: .lifecycleState)
@@ -2806,6 +2817,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     /// The Background mark's inputs, beside the facts; absent while the search route does not send them.
     public let activity: String?
     public let runningBgCount: Int?
@@ -2867,6 +2879,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
         workFinished = try? c.decodeIfPresent(Bool.self, forKey: .workFinished)
         lastTurnOutcome = try? c.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
         waitingOn = try? c.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+        holdReason = try? c.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
         activity = try? c.decodeIfPresent(String.self, forKey: .activity)
         runningBgCount = try? c.decodeIfPresent(Int.self, forKey: .runningBgCount)
         snippet = try c.decodeIfPresent(String.self, forKey: .snippet)

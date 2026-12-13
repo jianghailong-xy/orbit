@@ -848,6 +848,12 @@ type IntegrationJobCommand struct {
 	// onInterrupted is told when the runner's stop has ended a job that staged a scratch worktree, before
 	// that worktree is removed (runIntegrationJobAndReport). Never on the wire.
 	onInterrupted func(phase string)
+	// stepSandbox is how a sandboxed LANDING_STEP_SHELL reaches its sandbox (landing_step_sandbox.go): the transport's
+	// in a runner, a fake in a test. Nil, a sandboxed step fails as SANDBOX_PROVISION_FAILED. Never on the wire.
+	stepSandbox landingStepSandbox
+	// sandboxPoll shortens the wait between asks for a provisioning sandbox for a test; zero is the package's. Never
+	// on the wire.
+	sandboxPoll time.Duration
 }
 
 // IntegrationCandidateSourceCommit is one source commit/ref a PREPARE_CANDIDATE job merges or rebases
@@ -865,6 +871,29 @@ type IntegrationShellStepSpec struct {
 	Command          string `json:"command"`
 	Cwd              string `json:"cwd,omitempty"`
 	ExpectedExitCode *int   `json:"expectedExitCode,omitempty"`
+	// Sandbox, when set, runs the command in a fresh sandbox for this claim instead of on this host (§6.4.1). The
+	// control plane reads its image and size from the step itself; the runner only needs to know it is one.
+	Sandbox *IntegrationShellStepSandbox `json:"sandbox,omitempty"`
+}
+
+// IntegrationShellStepSandbox is a SHELL step's sandbox as the plan asked for it (§6.4.1).
+type IntegrationShellStepSandbox struct {
+	Image string   `json:"image,omitempty"`
+	CPU   *float64 `json:"cpu,omitempty"`
+}
+
+// LandingStepSandboxRequest asks for the sandbox of the claim it names (POST /runner/integration-jobs/:id/sandbox).
+type LandingStepSandboxRequest struct {
+	ClaimGeneration string `json:"claimGeneration"`
+	LeaseOwner      string `json:"leaseOwner"`
+	Fresh           bool   `json:"fresh,omitempty"`
+}
+
+// LandingStepSandboxResponse is that claim's sandbox as it stands: asked again until RUNNING or FAILED.
+type LandingStepSandboxResponse struct {
+	SandboxID string `json:"sandboxId"`
+	State     string `json:"state"`
+	Failure   string `json:"failure"`
 }
 
 // IntegrationObserveTask is one task an OBSERVE_LANDING looks for (§10.6 O-S2): the commit its work

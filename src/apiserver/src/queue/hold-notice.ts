@@ -50,6 +50,11 @@ export const HOLD_NOTICE_ERRORS: readonly string[] = [
 /** A paused account's sentence, `Account paused until <instant>`, as a LIKE pattern. */
 export const ACCOUNT_PAUSED_ERROR_LIKE = 'Account paused until %';
 
+/** Whether `error` is a paused account's hold notice. */
+export function isAccountPausedNotice(error: string | null | undefined): boolean {
+  return error != null && ACCOUNT_PAUSED_PATTERN.test(error);
+}
+
 /** A LIKE pattern (with `%` and `_`, no escape) as the anchored regular expression it means. */
 function likeToRegExp(pattern: string): RegExp {
   const body = [...pattern]
@@ -58,7 +63,8 @@ function likeToRegExp(pattern: string): RegExp {
   return new RegExp(`^${body}$`, 'u');
 }
 
-const HOLD_NOTICE_PATTERNS = [ACCOUNT_PAUSED_ERROR_LIKE, ENGINE_INCOMPATIBLE_ERROR_LIKE].map(likeToRegExp);
+const ACCOUNT_PAUSED_PATTERN = likeToRegExp(ACCOUNT_PAUSED_ERROR_LIKE);
+const HOLD_NOTICE_PATTERNS = [ACCOUNT_PAUSED_PATTERN, likeToRegExp(ENGINE_INCOMPATIBLE_ERROR_LIKE)];
 
 /** Whether `error` is a hold notice. */
 export function isHoldNotice(error: string | null | undefined): boolean {
