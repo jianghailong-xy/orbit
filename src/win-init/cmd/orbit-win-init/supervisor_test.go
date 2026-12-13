@@ -697,6 +697,89 @@ func TestNetworkRetry(t *testing.T) {
 	})
 }
 
+// TestEvaluationReuseOnReset: a create asks the guest for the evaluation clock; a reset takes the last reading less
+// the time since instead, with the same 14-day rule; the five-minute re-check still asks the guest and ends the
+// machine at 0 days.
+func TestEvaluationReuseOnReset(t *testing.T) {
+	setup := func(t *testing.T) (h *harness, evalFile, evalLog string) {
+		dir := t.TempDir()
+		evalFile, evalLog = filepath.Join(dir, "days"), filepath.Join(dir, "evaluations")
+		if err := os.WriteFile(evalFile, []byte("60"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h = start(t, fakeConfig{EvalFile: evalFile, EvalLog: evalLog}, nil)
+		h.ready()
+		return h, evalFile, evalLog
+	}
+	reads := func(t *testing.T, log string) int {
+		t.Helper()
+		b, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(b), "evaluation\n")
+	}
+	lastProof := func(t *testing.T, h *harness) proof {
+		t.Helper()
+		lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
+		var pr proof
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &pr); err != nil {
+			t.Fatalf("proof %q: %v", lines[len(lines)-1], err)
+		}
+		return pr
+	}
+	// Short names: the subtest's name is in t.TempDir, and swtpm's socket path must fit sun_path.
+	t.Run("reuse", func(t *testing.T) {
+		h, evalFile, evalLog := setup(t)
+		if pr := lastProof(t, h); pr.EvaluationReused || pr.EvaluationReadAgeS != nil || pr.EvaluationDaysLeft != 60 || reads(t, evalLog) != 1 {
+			t.Fatalf("the create's check 6: reused %v, %v days, %d guest reads", pr.EvaluationReused, pr.EvaluationDaysLeft, reads(t, evalLog))
+		}
+		// The guest would now say 5 days, under the 14-day rule: a reset that asked it would fail.
+		if err := os.WriteFile(evalFile, []byte("5"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The reading is made two days old: the reset counts them off and says how old the reading is.
+		h.s.mu.Lock()
+		h.s.evalReadAt = h.s.evalReadAt.Add(-48 * time.Hour)
+		h.s.mu.Unlock()
+		if code, _, errs := h.ctl(nil, "reset", strings.Repeat("a", 32)); code != 0 {
+			t.Fatalf("reset: %d %s", code, errs)
+		}
+		pr := lastProof(t, h)
+		if pr.Generation != 1 || !pr.EvaluationReused || pr.EvaluationDaysLeft != 58 || reads(t, evalLog) != 1 {
+			t.Fatalf("the reset's check 6: generation %d, reused %v, %v days, %d guest reads", pr.Generation, pr.EvaluationReused, pr.EvaluationDaysLeft, reads(t, evalLog))
+		}
+		if a := pr.EvaluationReadAgeS; a == nil || *a < 48*3600 || *a > 48*3600+60 {
+			t.Fatalf("the reading's age: %v", a)
+		}
+		if err := os.WriteFile(evalFile, []byte("0"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.s.mu.Lock()
+		m := h.s.m
+		h.s.mu.Unlock()
+		if f := failureOf(h.s.reprobe(m)); f == nil || f.Reason != "IMAGE_EXPIRED" || !strings.Contains(f.Message, "has expired") || reads(t, evalLog) != 2 {
+			t.Fatalf("the re-check after the reset: %v, %d guest reads", f, reads(t, evalLog))
+		}
+	})
+	t.Run("under14", func(t *testing.T) {
+		h, evalFile, evalLog := setup(t)
+		if err := os.WriteFile(evalFile, []byte("13.5"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.s.mu.Lock()
+		m := h.s.m
+		h.s.mu.Unlock()
+		if err := h.s.reprobe(m); err != nil {
+			t.Fatalf("the re-check at 13.5 days: %v", err)
+		}
+		_, _, _ = h.ctl(nil, "reset", strings.Repeat("b", 32))
+		if f := h.ends("RESET_FAILED"); !strings.Contains(f.Message, "expires in 13 days") || reads(t, evalLog) != 2 {
+			t.Fatalf("message %q, %d guest reads", f.Message, reads(t, evalLog))
+		}
+	})
+}
+
 // TestEvaluationExpiry covers check 6 at startup (below minEvalDays) and the five-minute re-check, which runs with no
 // minimum: an evaluation with no time left must end the machine, and a few hours' margin must not.
 func TestEvaluationExpiry(t *testing.T) {

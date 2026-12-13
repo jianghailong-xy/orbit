@@ -44,6 +44,7 @@ type fakeConfig struct {
 	DelayMs      int     `json:"delayMs"`    // how long the hook and each guest check take
 	PublicLost   int     `json:"publicLost"` // the first n network checks report a public resolver lost
 	NetworkLog   string  `json:"networkLog"` // when set, each network check appends what it was asked to probe
+	EvalLog      string  `json:"evalLog"`    // when set, each evaluation check appends a line
 }
 
 func TestMain(m *testing.M) {
@@ -180,6 +181,12 @@ func fakeGuest(l net.Listener, cfg fakeConfig, silence <-chan os.Signal) {
 	}
 	a.Evaluation = func(context.Context) wire.Check {
 		delay()
+		if cfg.EvalLog != "" {
+			if f, err := os.OpenFile(cfg.EvalLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+				fmt.Fprintln(f, "evaluation")
+				f.Close()
+			}
+		}
 		days := cfg.EvalDays
 		if cfg.EvalFile != "" {
 			if b, err := os.ReadFile(cfg.EvalFile); err == nil {

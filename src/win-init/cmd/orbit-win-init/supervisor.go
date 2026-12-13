@@ -53,6 +53,8 @@ type proof struct {
 	FreeBytes          uint64  `json:"freeBytes"`
 	BakedFreeBytes     uint64  `json:"bakedFreeBytes"`
 	EvaluationDaysLeft float64 `json:"evaluationDaysLeft"`
+	EvaluationReused   bool    `json:"evaluationReused,omitempty"`   // a reset's check 6 from the last reading, not the guest
+	EvaluationReadAgeS *int64  `json:"evaluationReadAgeS,omitempty"` // and that reading's age in seconds
 	SecureBoot         string  `json:"secureBoot,omitempty"`
 	Network            string  `json:"network"`
 	PostRestore        string  `json:"postRestore"`
@@ -130,18 +132,20 @@ type supervisor struct {
 	kvm       string
 	diskLimit uint64
 
-	mu        sync.Mutex
-	state     statusView
-	m         *machine
-	access    context.Context
-	fence     context.CancelCauseFunc
-	gen       int
-	commands  map[string]int // command ID → the machine generation it ran in
-	resetAt   time.Time      // when the last reset began
-	resets    map[string]*resetResult
-	pending   chan string
-	accepted  time.Time // when the pending reset was accepted
-	shotSlots chan struct{}
+	mu         sync.Mutex
+	state      statusView
+	m          *machine
+	access     context.Context
+	fence      context.CancelCauseFunc
+	gen        int
+	commands   map[string]int // command ID → the machine generation it ran in
+	resetAt    time.Time      // when the last reset began
+	resets     map[string]*resetResult
+	pending    chan string
+	accepted   time.Time // when the pending reset was accepted
+	shotSlots  chan struct{}
+	evalRead   float64   // the evaluation clock's days left, as the guest last read them
+	evalReadAt time.Time // and when
 }
 
 func newSupervisor(ctx context.Context, p paths, img image, prof profile, set settings, r *reaper, logger *log.Logger, out io.Writer) *supervisor {
@@ -391,7 +395,7 @@ func (s *supervisor) boot(ctx context.Context, accepted time.Time, st *stepTimes
 	}
 	pr = &proof{Event: "ready", Profile: s.img.Profile, RestoreMs: restored.Sub(m.launched).Milliseconds(),
 		AgentMs: agentAt.Sub(m.launched).Milliseconds(), BakedFreeBytes: s.img.BakedFreeBytes}
-	if err := s.guestChecks(ctx, m, pr, st); err != nil {
+	if err := s.guestChecks(ctx, m, pr, st, !accepted.IsZero()); err != nil {
 		return m, nil, err
 	}
 	st.lap("checks")
@@ -409,8 +413,9 @@ func (s *supervisor) boot(ctx context.Context, accepted time.Time, st *stepTimes
 // evaluation clock and HTTPS's certificates read the guest's time. Then the rest run side by side, as the agent answers
 // calls concurrently: the hook and then the network check (which needs the renewed lease), Secure Boot, C:'s free
 // space and the evaluation clock. A breach wins over every other failure; otherwise the first failure in the order
-// Secure Boot, free space, network, evaluation is the reason.
-func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st *stepTimes) error {
+// Secure Boot, free space, network, evaluation is the reason. A reset takes the evaluation clock from the last reading
+// (evaluationReuse) instead of asking the guest.
+func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st *stepTimes, reset bool) error {
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	l := m.link
@@ -481,7 +486,15 @@ func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st 
 			free = failed("GUEST_CHECK_FAILED", fmt.Sprintf("C: has %d bytes free, not within 1 GiB of the baked %d.", r.Df.FreeBytes, s.img.BakedFreeBytes))
 		}
 	})
-	side("evaluation", func() { evaluation = s.evaluationCheck(cctx, m, pr, minEvalDays) })
+	side("evaluation", func() {
+		if reset {
+			if ok, err := s.evaluationReuse(pr, minEvalDays); ok {
+				evaluation = err
+				return
+			}
+		}
+		evaluation = s.evaluationCheck(cctx, m, pr, minEvalDays)
+	})
 	wg.Wait()
 	if network != nil && failureOf(network).Reason == "NETWORK_UNCONFINED" {
 		return network
@@ -566,7 +579,33 @@ func (s *supervisor) evaluationCheck(ctx context.Context, m *machine, pr *proof,
 	}
 	s.mu.Lock()
 	s.state.EvaluationDaysLeft = &days
+	s.evalRead, s.evalReadAt = days, time.Now()
 	s.mu.Unlock()
+	return expiry(days, min)
+}
+
+// evaluationReuse is check 6 at a reset. The reset restores the same image as the reading the guest last gave, at the
+// create or at the five-minute re-check, so its clock has that many days less the time since. The guest's PowerShell
+// query (5-8 s on .3, a reset's longest check) is not asked again: a create always asks it, and so does the re-check,
+// which still ends the machine at 0 days. With no reading yet, it reports false and the guest is asked.
+func (s *supervisor) evaluationReuse(pr *proof, min float64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.evalReadAt.IsZero() {
+		return false, nil
+	}
+	age := time.Since(s.evalReadAt)
+	days := s.evalRead - age.Hours()/24
+	pr.EvaluationDaysLeft = math.Round(days*10) / 10
+	pr.EvaluationReused = true
+	ageS := int64(age / time.Second)
+	pr.EvaluationReadAgeS = &ageS
+	s.state.EvaluationDaysLeft = &days
+	return true, expiry(days, min)
+}
+
+// expiry is check 6's rule on the days left.
+func expiry(days, min float64) error {
 	if days <= 0 {
 		return failed("IMAGE_EXPIRED", "The Windows evaluation image has expired. Publish a rebuilt image.")
 	}

@@ -366,7 +366,7 @@ Run the canaries at startup, every ten minutes, and after a breach or a pin chan
 3. **The clock.** Skew is under 2 s after `set-time`.
 4. **The disk.** `C:` free space is within 1 GiB of the baked value.
 5. **From inside the guest:** every configured probe target, `10.43.0.1:443`, cluster DNS over TCP and UDP, and `10.0.2.2` on ports 22, 53, 80, 135, 443, 445, 3389, 5985, 8080 and 49152 get no connection and no data. Public DNS and HTTPS work. When the only failure is a public probe, PID 1 asks for the public probes alone once more, within 6 s: on 2026-12-13 a single UDP query to 8.8.8.8 lost on .3's link (3 of 40 from the node itself) failed one create in seven. The blocked probes are never repeated, and a breach never gets a second call.
-6. **The evaluation clock.** `SoftwareLicensingProduct.GracePeriodRemaining` is 14 days or more. Otherwise the check fails as "The Windows evaluation image expires in N days. Publish a rebuilt image."
+6. **The evaluation clock.** `SoftwareLicensingProduct.GracePeriodRemaining` is 14 days or more. Otherwise the check fails as "The Windows evaluation image expires in N days. Publish a rebuilt image." A create always asks the guest. An in-place reset restores the same image, so it takes the last reading (from the create or the five-minute re-check) less the time since, under the same 14-day rule, and does not ask again: the guest's query took 5-8 s of a reset on .3 (owner decision, 2026-12-13). The ready line then carries `evaluationReused` and the reading's age, `evaluationReadAgeS`.
 7. **The listener rule**, again after the guest probes.
 
 Repeat checks 1, 5 and 7 every five minutes on each running machine. A reached private target, a listener or an
