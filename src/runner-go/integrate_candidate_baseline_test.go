@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -276,6 +278,28 @@ func TestLandingStepBaselineViewInASandbox(t *testing.T) {
 		t.Fatalf("baseline output = %q, want the base's drift.txt and old.txt (new.txt gone, old.txt back)", got)
 	}
 
+	// The same step with its tree served over a mount: the view is staged in the runner's checkout, read back through
+	// the mount, and the command runs there again.
+	mount := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+	res = runIntegrationJob(IntegrationJobCommand{
+		JobID: "job-sbx-red-mount", Kind: "LANDING_STEP_SHELL", WorkDir: r.work, RemoteName: "origin", RefAuthority: "REMOTE",
+		CandidateID: "cand-sbx-red", CandidateRef: ref, CandidateCommitSha: sha, CandidateTreeSha: tree,
+		BaselineSha: baseSha, PlanStepID: "step-sbx-red",
+		ShellStep: &IntegrationShellStepSpec{
+			Name:    "no BAD files",
+			Command: "grep -l BAD *.txt | sort; ! grep -q BAD *.txt",
+			Sandbox: &IntegrationShellStepSandbox{Tree: landingStepTreeMount},
+		},
+		scratchRoot: t.TempDir(), stepSandbox: mount, sandboxPoll: time.Millisecond,
+	}, silent)
+	if res.State != "CHECK_FAILED" || len(res.Checks) != 1 || strings.Join(strings.Fields(res.Checks[0].OutputTail), ",") != "drift.txt,new.txt" {
+		t.Fatalf("mount: result = %s %s %+v, want CHECK_FAILED naming drift.txt and new.txt", res.State, res.ErrorCode, res.Checks)
+	}
+	if b := res.Checks[0].Baseline; b == nil || b.Error != "" || b.ExitCode == nil || *b.ExitCode != 1 ||
+		strings.Join(strings.Fields(b.OutputTail), ",") != "drift.txt,old.txt" {
+		t.Fatalf("mount: baseline = %+v, want exit 1 naming the base's drift.txt and old.txt", b)
+	}
+
 	// A base the runner does not have is reported, not run.
 	res = runIntegrationJob(IntegrationJobCommand{
 		JobID: "job-sbx-red-2", Kind: "LANDING_STEP_SHELL", WorkDir: r.work, RemoteName: "origin", RefAuthority: "REMOTE",
@@ -288,5 +312,63 @@ func TestLandingStepBaselineViewInASandbox(t *testing.T) {
 	}, silent)
 	if b := res.Checks[0].Baseline; b == nil || b.Error == "" || b.ExitCode != nil {
 		t.Fatalf("unknown base: baseline = %+v, want an error and no run", b)
+	}
+}
+
+// staleMountSandbox is a sandbox whose mount never shows the runner's later changes: every read-back of the baseline
+// view answers what the candidate had.
+type staleMountSandbox struct {
+	*fakeStepSandbox
+	commands int
+}
+
+func (s *staleMountSandbox) run(ctx context.Context, id string, argv []string, dir string, stdout, stderr io.Writer) (int, error) {
+	if len(argv) > 2 && argv[2] == landingStepMountFreshScript {
+		_, _ = io.WriteString(stdout, "0000  drift.txt\n")
+		return 0, nil
+	}
+	s.commands++
+	return s.fakeStepSandbox.run(ctx, id, argv, dir, stdout, stderr)
+}
+
+// A mount the sandbox does not read the baseline view through is never compared: running the command there would run
+// the candidate's files again and call the red pre-existing.
+func TestLandingStepBaselineStaleMountIsNotComparable(t *testing.T) {
+	previous := landingStepMountFreshWait
+	landingStepMountFreshWait = 200 * time.Millisecond
+	t.Cleanup(func() { landingStepMountFreshWait = previous })
+
+	r := newIntegrationRepo(t)
+	r.write("drift.txt", "BAD\n")
+	r.commit("base")
+	r.push("main")
+	baseSha := r.originRev("refs/heads/main")
+	r.checkoutNew("orbit/task/stale", "main")
+	r.write("drift.txt", "BAD\nedited\n")
+	sha := r.commit("candidate")
+	tree := strings.TrimSpace(mustGit(t, r.work, "rev-parse", sha+"^{tree}"))
+	ref := "refs/heads/orbit/candidate/cand-stale"
+	mustGit(t, r.work, "push", "origin", sha+":"+ref)
+	r.checkout("main")
+
+	sb := &staleMountSandbox{fakeStepSandbox: &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}}
+	res := runIntegrationJob(IntegrationJobCommand{
+		JobID: "job-stale", Kind: "LANDING_STEP_SHELL", WorkDir: r.work, RemoteName: "origin", RefAuthority: "REMOTE",
+		CandidateID: "cand-stale", CandidateRef: ref, CandidateCommitSha: sha, CandidateTreeSha: tree,
+		BaselineSha: baseSha, PlanStepID: "step-stale",
+		ShellStep: &IntegrationShellStepSpec{
+			Name: "no BAD files", Command: "! grep -q BAD *.txt", Sandbox: &IntegrationShellStepSandbox{Tree: landingStepTreeMount},
+		},
+		scratchRoot: t.TempDir(), stepSandbox: sb, sandboxPoll: time.Millisecond,
+	}, silent)
+	if res.State != "CHECK_FAILED" || len(res.Checks) != 1 {
+		t.Fatalf("result = %s %s %+v, want CHECK_FAILED", res.State, res.ErrorCode, res.Checks)
+	}
+	b := res.Checks[0].Baseline
+	if b == nil || !strings.Contains(b.Error, "did not read the baseline view") || b.ExitCode != nil {
+		t.Fatalf("baseline = %+v, want an error and no run", b)
+	}
+	if sb.commands != 1 {
+		t.Fatalf("the step's command ran %d times, want once (the candidate's run only)", sb.commands)
 	}
 }

@@ -1,11 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -86,12 +92,134 @@ func landingStepShellOnMount(stop context.Context, cmd IntegrationJobCommand, re
 		return landingStepMutatedTree(cmd, result, head, result.TestedSha, dirty)
 	}
 	if outcome.ExitCode == nil || *outcome.ExitCode != outcome.ExpectedExitCode {
-		landingStepMountBaseline(cmd, &result)
+		if outcome.ExitCode != nil && strings.TrimSpace(cmd.BaselineSha) != "" {
+			baseline, ended, ok := landingStepMountBaselineRun(stop, cmd, scratch, sb, sandboxID, dir, mounted, result, progress)
+			if !ok {
+				return ended
+			}
+			result.Checks[0].Baseline = baseline
+		}
 		result.State, result.Phase = "CHECK_FAILED", "CHECK"
 		return result
 	}
 	result.State, result.Phase = "READY", "CHECK"
 	return result
+}
+
+// landingStepMountFreshPaths bounds how many of the paths the baseline view changed are read back through the mount.
+const landingStepMountFreshPaths = 200
+
+// landingStepMountFreshWait is how long the sandbox is given to see the baseline view through its mount. A variable
+// only so a test can shorten it.
+var landingStepMountFreshWait = 15 * time.Second
+
+// landingStepMountFreshScript prints, for each path it is given (relative to the mount, where it runs), the file's
+// sha256 or that it is absent, so the runner can tell the sandbox reads the files it staged.
+const landingStepMountFreshScript = `for p; do if [ -e "$p" ]; then sha256sum -- "$p" || exit 1; else echo "absent  $p"; fi; done`
+
+// landingStepMountBaselineRun is landingStepBaseline for a `tree: "mount"` step: the view is staged in the runner's
+// checkout as on the host, and the command runs again in the sandbox through the same mount. A sandbox that read what
+// its mount last served would run the candidate's files again and call the red pre-existing, so before it runs, the
+// sandbox must read back, for the paths the view changed, the base's content (or their absence); the view is not
+// compared otherwise. ok is false only when the job itself ended, with ended its result.
+func landingStepMountBaselineRun(stop context.Context, cmd IntegrationJobCommand, scratch string, sb landingStepSandbox, sandboxID, dir string,
+	mounted landingStepMount, result integrationResult, progress *integrationProgress) (baseline *IntegrationCheckBaseline, ended integrationResult, ok bool) {
+	baseSha := strings.ToLower(strings.TrimSpace(cmd.BaselineSha))
+	baseline = &IntegrationCheckBaseline{BaseSha: baseSha}
+	notComparable := func(detail string) (*IntegrationCheckBaseline, integrationResult, bool) {
+		baseline.Error = clip(detail, 1000)
+		return baseline, result, true
+	}
+	stopped := func() (*IntegrationCheckBaseline, integrationResult, bool) {
+		return nil, integrationStoppedResult(stop, "CHECK"), false
+	}
+	if !fullSha.MatchString(baseSha) {
+		return notComparable("baselineSha is not an exact 40-hex commit")
+	}
+	baseTree, err := git(scratch, "rev-parse", "--verify", "--quiet", baseSha+"^{tree}")
+	if err != nil {
+		return notComparable("base commit " + baseSha + " is not in this runner's repository")
+	}
+	baseTree = strings.ToLower(strings.TrimSpace(baseTree))
+	changed, err := git(scratch, "diff-tree", "-r", "--no-renames", "--name-only", result.TestedSha, baseTree)
+	if err != nil {
+		return notComparable("listing what the baseline view changes: " + gitStderr(err))
+	}
+	if _, err := git(scratch, "read-tree", "--reset", "-u", baseTree); err != nil {
+		return notComparable("could not stage the base tree under the candidate HEAD: " + gitStderr(err))
+	}
+	if detail := landingBaselineViewDrift(scratch, result.TestedSha, baseTree); detail != "" {
+		return notComparable("the baseline view does not hold the base tree: " + detail)
+	}
+	if _, err := resolveCandidateStepCwd(scratch, cmd.ShellStep.Cwd); err != nil {
+		return notComparable("in the base tree, " + err.Error())
+	}
+
+	// What the sandbox must read back: each changed path's sha256 in the view, or that it is gone.
+	var paths, want []string
+	for _, p := range strings.Split(changed, "\n") {
+		if p = strings.TrimSpace(p); p == "" || len(paths) == landingStepMountFreshPaths {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(scratch, filepath.FromSlash(p)))
+		switch {
+		case err == nil:
+			sum := sha256.Sum256(data)
+			want = append(want, hex.EncodeToString(sum[:])+"  "+p)
+		case errors.Is(err, fs.ErrNotExist):
+			want = append(want, "absent  "+p)
+		default:
+			continue // a symlink to a directory, say: not read back
+		}
+		paths = append(paths, p)
+	}
+	if len(paths) > 0 {
+		deadline := time.Now().Add(landingStepMountFreshWait)
+		for {
+			var out bytes.Buffer
+			code, err := sb.run(stop, sandboxID, append([]string{"sh", "-c", landingStepMountFreshScript, "sh"}, paths...), landingStepSandboxMountDir, &out, io.Discard)
+			if stop.Err() != nil {
+				return stopped()
+			}
+			if err == nil && code == 0 && strings.Join(strings.Fields(out.String()), " ") == strings.Join(strings.Fields(strings.Join(want, "\n")), " ") {
+				break
+			}
+			if time.Now().After(deadline) {
+				return notComparable(fmt.Sprintf("the sandbox did not read the baseline view through its mount within %s (exit %d)", landingStepMountFreshWait, code))
+			}
+			select {
+			case <-stop.Done():
+				return stopped()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	}
+
+	started := time.Now()
+	uploadBaselineHeading(progress, baseSha)
+	run, ended, ok := runLandingStepCommand(stop, cmd, sb, sandboxID, dir, result, progress)
+	if !ok {
+		if ended.ErrorCode == stepOutputStalledCode || ended.ErrorCode == stepWallTimeoutCode {
+			return notComparable("the baseline run was killed: " + ended.ErrorCode)
+		}
+		return nil, ended, false
+	}
+	if run.ExitCode == nil {
+		return notComparable("the baseline run produced no exit code")
+	}
+	if err := mounted.drain(stop); err != nil {
+		if stop.Err() != nil {
+			return stopped()
+		}
+		return notComparable("bringing the baseline run's changes back over the mount: " + err.Error())
+	}
+	if detail := landingBaselineViewDrift(scratch, result.TestedSha, baseTree); detail != "" {
+		return notComparable("the command changed the baseline view: " + detail)
+	}
+	baseline.ExitCode = run.ExitCode
+	baseline.DurationMs = time.Since(started).Milliseconds()
+	baseline.OutputTail = run.OutputTail
+	return baseline, result, true
 }
 
 // landingStepMutatedTree is a step that left a tracked file, or HEAD, other than it found them.

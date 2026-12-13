@@ -227,21 +227,6 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 	return result
 }
 
-// landingStepMountBaseline says why a failed `tree: "mount"` step has no baseline run (docs/landing-agent-first-design.md
-// §3.1). The view would be staged in the runner's checkout, and nothing here can confirm the sandbox reads the swapped
-// files rather than what its mount last served; a stale read would run the candidate's files again and call the red
-// pre-existing. The control plane reads the error as NOT_COMPARABLE, as it does a runner that sends nothing.
-func landingStepMountBaseline(cmd IntegrationJobCommand, result *integrationResult) {
-	baseSha := strings.ToLower(strings.TrimSpace(cmd.BaselineSha))
-	if baseSha == "" || len(result.Checks) == 0 || result.Checks[0].ExitCode == nil {
-		return
-	}
-	result.Checks[0].Baseline = &IntegrationCheckBaseline{
-		BaseSha: baseSha,
-		Error:   "the baseline view is not built for a step whose tree is a mount",
-	}
-}
-
 // landingStepSandboxBaselineDir is where the base commit's tree is copied before it is staged into /work.
 const landingStepSandboxBaselineDir = "/work.baseline"
 
