@@ -502,12 +502,14 @@
     {
       "page": "shell",
       "text": "Projects has no ⌘P hint; the Mac has no such shortcut.",
-      "by": "foundation 354BJR9z"
+      "by": "foundation 354BJR9z",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "shell",
       "text": "The session list search opens the ⌘K session search instead of filtering in place.",
-      "by": "console 354BJRAm"
+      "by": "console 354BJRAm",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "shell",
@@ -518,7 +520,8 @@
     {
       "page": "session",
       "text": "The title row sits about 12 pt lower than the web, under the traffic-light band.",
-      "by": "console 354BJRAm"
+      "by": "console 354BJRAm",
+      "status": "fixed 2026-12-10 (task 35BppJGi)"
     },
     {
       "page": "session",
@@ -529,12 +532,14 @@
     {
       "page": "session",
       "text": "The Create task glyph is OrbitKit’s checklist, not the web’s ticked square.",
-      "by": "console 354BJRAm"
+      "by": "console 354BJRAm",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "session",
       "text": "Create task cards now stand alone on the iPhone too (the one approved OrbitKit change, TranscriptRows.isGroupable).",
-      "by": "console 354BJRAm"
+      "by": "console 354BJRAm",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "session",
@@ -563,12 +568,14 @@
     {
       "page": "projects",
       "text": "The New project draft lacks the web’s “engine · model · Manage” line.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "projects",
       "text": "The New project draft’s composer placeholder is “Reply…”; the web says “Send this workspace a task…”.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
@@ -585,42 +592,50 @@
     {
       "page": "project",
       "text": "Delete project is faded while the project has tasks.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
       "text": "The ⋯ button is circled; the landing answer is not bold.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
       "text": "Open items has chevrons and no divider.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
       "text": "Goal has no icon and keeps a “More” link.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
       "text": "Start coordinator is the system button under the text.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
       "text": "No workspace square or pill ring on the tasks.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
       "text": "The task graph is the Mac’s own drawing; a task opened from it fills the panel.",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
       "text": "Not compared by any shot: the page below its first screen, and states the seed lacks (History, running or failed tasks, batch dialogs, labels, a started coordinator).",
-      "by": "projects/tasks 354BJRBS"
+      "by": "projects/tasks 354BJRBS",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "project",
@@ -667,17 +682,20 @@
     {
       "page": "wiki",
       "text": "Wiki category rows below Plan keep system chevrons.",
-      "by": "wiki/Drive 354BJRC2"
+      "by": "wiki/Drive 354BJRC2",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "wiki",
       "text": "The space switcher is a capsule.",
-      "by": "wiki/Drive 354BJRC2"
+      "by": "wiki/Drive 354BJRC2",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "wiki",
       "text": "Contents tree is 220 pt wide; the web’s is 180 pt.",
-      "by": "wiki/Drive 354BJRC2"
+      "by": "wiki/Drive 354BJRC2",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "wiki",
@@ -730,7 +748,8 @@
     {
       "page": "scheduled",
       "text": "No difference left was listed for Scheduled (row time is now 14 pt).",
-      "by": "scheduled/settings/machines 354BJRCc"
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "closed 2026-12-13: the row lists no difference"
     },
     {
       "page": "scheduled",
@@ -747,7 +766,8 @@
     {
       "page": "following",
       "text": "No difference left was listed for Following (progress bar fixed).",
-      "by": "scheduled/settings/machines 354BJRCc"
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "closed 2026-12-13: the row lists no difference"
     },
     {
       "page": "following",
@@ -812,12 +832,14 @@
     {
       "page": "settings",
       "text": "The Mac caps the content column at 860 pt; the web’s is wider at 1600.",
-      "by": "Settings pages 357IEEfG"
+      "by": "Settings pages 357IEEfG",
+      "status": "closed 2026-12-13: the Settings pages take the web’s 880 / 1080 pt column with 24 pt sides (83dfb85fd6, row on settings)"
     },
     {
       "page": "settings",
       "text": "The ⌘, window keeps one column.",
-      "by": "scheduled/settings/machines 354BJRCc"
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "closed 2026-12-13: Settings is one in-window page with its own sidebar, as the web’s (SettingsMacShell)"
     },
     {
       "page": "settings",
@@ -846,12 +868,14 @@
     {
       "page": "machines",
       "text": "The Resources tiles lack the web’s card borders.",
-      "by": "scheduled/settings/machines 354BJRCc"
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "machines",
       "text": "Engines rows for engines the harness machine lacks (Kimi, DeepSeek Harness, Install) were not compared.",
-      "by": "scheduled/settings/machines 354BJRCc"
+      "by": "scheduled/settings/machines 354BJRCc",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "machines",
@@ -874,17 +898,20 @@
     {
       "page": "settings-notifications",
       "text": "No “This browser” card (web push).",
-      "by": "Settings pages 357IEEfG"
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "settings-secrets",
       "text": "Dialogs are native sheets, not the web’s dialogs.",
-      "by": "Settings pages 357IEEfG"
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "settings-feishu",
       "text": "No Mac page: OrbitKit has no Feishu calls (coordinator ruled it out).",
-      "by": "Settings pages 357IEEfG"
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "settings-feishu",
@@ -895,7 +922,8 @@
     {
       "page": "settings-api-keys",
       "text": "Connect a provider and the empty “Add a provider” grid have no Mac page: OrbitKit has no create-provider call.",
-      "by": "Settings pages 357IEEfG"
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "settings-api-keys",
@@ -918,22 +946,26 @@
     {
       "page": "tokens",
       "text": "Session time: Mac 12 pt, web 12.5 (TypeSize.meta).",
-      "by": "tokens 354BJRF4"
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: TypeSize.meta is generated from the web’s .session-time: 12.5 on both (OrbitTokens.swift)"
     },
     {
       "page": "tokens",
       "text": "Session column header: Mac 17 pt, web 15 (TypeSize.header).",
-      "by": "tokens 354BJRF4"
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: TypeSize.header is generated from the web’s .session-col-title: 15 on both (OrbitTokens.swift)"
     },
     {
       "page": "tokens",
       "text": "Status pill radius: Mac 10, web 999 px (Radius.pill).",
-      "by": "tokens 354BJRF4"
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: Radius.pill is generated from the web’s .status-pill: 999 on both (OrbitTokens.swift)"
     },
     {
       "page": "tokens",
       "text": "Sidebar width: Mac 280, web 264 (Sidebar.width).",
-      "by": "tokens 354BJRF4"
+      "by": "tokens 354BJRF4",
+      "status": "closed 2026-12-13: Sidebar.width is generated from the web’s .app-nav (264), and both clients draw the sidebar at the same width (row on all, parity run 48685919122)"
     },
     {
       "page": "settings-storage",
@@ -945,24 +977,25 @@
       "page": "settings-storage",
       "text": "The Mac’s column sits on its other Settings pages’ padding: about 4 pt left of the web’s and 7 pt narrower at 1100 (the shell’s narrower sidebar).",
       "by": "files drive 358hsWIs",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "settings-storage-trash",
       "text": "The head row (“Storage / Trash”, Empty Trash…) sits 5 pt below the web’s, so its button clears the title bar band, as ruling E’s first rows do; the lines under it are on the web’s.",
       "by": "files drive 358hsWIs",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "settings-storage-trash",
       "text": "The folder, agent-session and trash glyphs are SF Symbols, not the web’s; a folder’s “N items” tag sits closer to its name.",
       "by": "files drive 358hsWIs",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "all",
       "text": "Not shot: dark mode on any page but Following’s three tabs (following-active-dark, following-attention-dark, following-history-dark, task 358Gy5Qk); the iPhone (its own check task 354BJRET).",
-      "by": "all tasks"
+      "by": "all tasks",
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "all",
@@ -1016,13 +1049,13 @@
       "page": "task-panel-run-card",
       "text": "The docked card’s head has ⤢ (open the full page) before ⋯ and ✕; the web’s has ⋮ and ✕.",
       "by": "task panel 358ZIbjt",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "task-panel-run-card",
       "text": "With the project column open the web docks the card inside that column (is-in-column); the Mac always docks it as its own 420 pt column.",
       "by": "task panel 358ZIbjt",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "task-panel-over",
@@ -1040,7 +1073,7 @@
       "page": "task-panel-over",
       "text": "The panel’s composer is the Mac’s pill (“To the run ⌄” in the field, a send arrow); the web’s is a To the run | Comment switch, a field and a Send button.",
       "by": "task panel 358ZIbjt",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "task-panel-failed",
@@ -1088,7 +1121,7 @@
       "page": "settings-workspace-instructions",
       "text": "A row with a one-line description is 68 pt on the Mac and 68–69 on the web (the web’s 22.4 + 20 pt lines fall on fractions of a point; the Mac draws whole points), and the SubAgents group’s rows are 65 pt against the web’s 64.8 (its last gap 99 against 98). Behind the Instructions drawer at 1600x1000 the page is scrolled to its end, so the rows below the edited one add up 2 pt shorter on the Mac and the edited row sits 3 pt lower than the web’s (parity run 48243849833). Within the task’s 1 pt pitch and 3 pt edited-row limits.",
       "by": "workspace rows 358D0MU6",
-      "status": "open: awaiting the owner’s ruling"
+      "status": "accepted by the owner 2026-12-11 (“Fix the ~15, accept the rest”)"
     },
     {
       "page": "settings-workspace",
