@@ -5448,6 +5448,9 @@ export interface IntegrationJobCommand {
   candidateRef?: string;
   /** PREPARE_CANDIDATE: ordered source commits/refs to merge or rebase onto upstreamRef. */
   candidateSourceCommits?: Array<{ taskId?: string; sha: string; ref?: string }>;
+  /** PREPARE_CANDIDATE: holding refs of this codebase's candidates that settled without landing and that no job
+   *  still uses, for the runner to delete (answered as `retiredCandidateRefsDeleted`). */
+  retiredCandidateRefs?: string[];
   /** LANDING_STEP_SHELL / LAND_CANDIDATE: exact candidate commit SHA and tree SHA to verify or land (J2). */
   candidateCommitSha?: string;
   candidateTreeSha?: string;
@@ -5642,6 +5645,9 @@ export interface IntegrationJobResultRequest {
   diffStat?: string | null;
   /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
   diffExcerpt?: string | null;
+  /** With PREPARE_CANDIDATE, whatever its state: the command's `retiredCandidateRefs` gone from the remote after
+   *  the job, deleted now or already absent. */
+  retiredCandidateRefsDeleted?: string[];
   checks?: IntegrationCheckResult[];
   conflicts?: string[];
   errorCode?: string | null;
