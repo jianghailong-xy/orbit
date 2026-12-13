@@ -20,6 +20,8 @@ struct RunnerEngineTableRow: View {
     /// The groups open under their heads, `runner/engine` a line each — web's `orbit:providers-open-accounts`,
     /// kept across launches the same way.
     @AppStorage("orbit.providers-open-accounts") private var openGroups = ""
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
 
     // An account's ⋯ menu (web `RunnerAccountMenu`), the engine page's presses and questions in the table:
     /// Whose sign-in card is open under its row: an account's id. One at a time, as on the engine page.
@@ -39,7 +41,8 @@ struct RunnerEngineTableRow: View {
     var body: some View {
         let windows = RunnerPageFormat.engineWindows(runner, engine: health.engine)
         let accounts = groupLines
-        let status = foldedStatus(accounts) ?? RunnerPageFormat.engineStatus(health, runner: runner)
+        let status = dshInstalling ? RunnerPageFormat.Status(text: "Installing…", tone: .muted)
+            : foldedStatus(accounts) ?? RunnerPageFormat.engineStatus(health, runner: runner)
         let expanded = !accounts.isEmpty && isOpen
         let single = accounts.isEmpty ? singleLine : nil
         VStack(alignment: .leading, spacing: 4) {
@@ -50,13 +53,15 @@ struct RunnerEngineTableRow: View {
                 // no columns for them).
                 pill(expanded ? nil : status)
                     .frame(width: 120, alignment: .leading)
-                Text(expanded ? "" : quota(windows))
+                Text(expanded ? "" : isDsh ? "—" : quota(windows))
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let open, health.installed == true {
+                if isDsh {
+                    dshAction
+                } else if let open, health.installed == true {
                     Button { open() } label: { Label("Add account", systemImage: "plus") }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -449,6 +454,77 @@ struct RunnerEngineTableRow: View {
     /// What the list row says under its status: a failed update, why Google sign-in is out, Sign In, a check with no
     /// answer. A group's head offers no Sign In: its sign-ins are its accounts', each on its own row.
     @ViewBuilder private func notes(grouped: Bool) -> some View {
+        if isDsh {
+            dshNotes
+        } else {
+            otherNotes(grouped: grouped)
+        }
+    }
+
+    // MARK: DeepSeek Harness
+
+    /// DeepSeek Harness has no sign-in and no page of its own on a Mac, as on the web (`DshRunnerStatus`):
+    /// its row says whether this machine can start it, and makes the one fix there is — installing the
+    /// pinned CLI, or reinstalling a version Orbit doesn't support. Ready, it offers + Add key instead.
+    private var isDsh: Bool { health.engine == "dsh" }
+
+    private var dshInstalling: Bool {
+        isDsh && runner.install?.engine == "dsh" && runner.install?.inFlight == true
+    }
+
+    @ViewBuilder private var dshAction: some View {
+        let state = DshRuntime.state(of: runner)
+        if dshInstalling {
+            EmptyView()
+        } else if state.installable {
+            Button { installDsh() } label: { Label("Install", systemImage: "arrow.down.circle") }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(OrbitTokens.Palette.brand)
+                .fixedSize()
+                .disabled(offline || runner.install?.inFlight == true)
+        } else if state == .ready, let base = model.baseURL {
+            // The API keys list's "+ Add key": a blue text link. The keys are the account's, so offline doesn't hold it.
+            Button { openURL(base.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
+                Label(DshRuntime.addKey, systemImage: "plus")
+            }
+            .buttonStyle(.borderless)
+            .font(.orbitListSubtitle)
+            .foregroundStyle(Color.accentColor)
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder private var dshNotes: some View {
+        let state = DshRuntime.state(of: runner)
+        if dshInstalling {
+            Text(health.installed == true ? "Reinstalling" : "Not installed yet")
+                .font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text2)
+        } else {
+            if state == .notInstalled {
+                Text(DshRuntime.notInstalledMeta).font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text2)
+            } else if let hint = state == .ready ? DshRuntime.keyOnlyHint : state.hint {
+                Text(hint).font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // The machine's own words for an install that failed, which nothing here can guess.
+            if runner.install?.engine == "dsh", runner.install?.status == "failed", health.installed != true {
+                Text(runner.install?.message.flatMap { $0.isEmpty ? nil : $0 } ?? "The installer failed.")
+                    .font(.orbitMeta).foregroundStyle(RunnerInk.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func installDsh() {
+        let id = runner.id
+        Task {
+            if let failure = await runners.installDsh(id) { show("Couldn't install DeepSeek Harness — " + failure) }
+            await runners.load()
+        }
+    }
+
+    @ViewBuilder private func otherNotes(grouped: Bool) -> some View {
         let dismissed = runner.engineUpdateDismissals?[health.engine]
         if let failed = RunnerPageFormat.updateFailedLine(health, now: now, dismissed: dismissed) {
             Text(failed).font(.orbitMeta).foregroundStyle(RunnerInk.amber)
