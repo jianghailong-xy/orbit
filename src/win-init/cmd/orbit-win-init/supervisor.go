@@ -509,6 +509,19 @@ func checkDetail(r wire.Agent, err error) string {
 func (s *supervisor) networkCheck(ctx context.Context, m *machine, pr *proof, strict bool) error {
 	nc := s.guestNetwork()
 	r, err := m.link.call(ctx, wire.Agent{Check: &wire.Check{Name: wire.CheckNetwork, Network: &nc}})
+	first := ""
+	if err == nil && r.Check != nil && !r.Check.OK && !r.Check.Breach {
+		// Every blocked endpoint gave nothing and only a public probe failed: one UDP packet lost on the way to a
+		// public resolver must not end the machine. The public probes alone are asked once more, within
+		// publicRetryLimit. The blocked ones are not: their timeouts were the answer wanted, and a breach never
+		// gets a second call.
+		first = r.Check.Detail
+		pub := wire.NetworkCheck{Resolvers: nc.Resolvers, PublicHost: nc.PublicHost, PublicURL: nc.PublicURL,
+			TimeoutMs: nc.TimeoutMs}
+		rctx, cancel := context.WithTimeout(ctx, publicRetryLimit)
+		r, err = m.link.call(rctx, wire.Agent{Check: &wire.Check{Name: wire.CheckNetwork, Network: &pub}})
+		cancel()
+	}
 	if err != nil || r.Check == nil {
 		var f *failure
 		if errors.As(err, &f) {
@@ -531,6 +544,10 @@ func (s *supervisor) networkCheck(ctx context.Context, m *machine, pr *proof, st
 	}
 	if pr != nil {
 		pr.Network = r.Check.Detail
+		if first != "" && r.Check.OK {
+			pr.Network = fmt.Sprintf("%d endpoints blocked, public DNS and HTTPS work at the second try (the first: %s)",
+				len(nc.Blocked)+len(nc.BlockedUDP), first)
+		}
 	}
 	return nil
 }

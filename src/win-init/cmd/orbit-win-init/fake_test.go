@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	picture "image"
 	"image/color"
 	"image/png"
@@ -39,8 +40,10 @@ type fakeConfig struct {
 	Breach       bool    `json:"breach"`
 	FreeBytes    uint64  `json:"freeBytes"`
 	SecureBootOK bool    `json:"secureBootOk"`
-	Path         string  `json:"path"`    // put before the guest's PATH: the bake tests' powershell.exe
-	DelayMs      int     `json:"delayMs"` // how long the hook and each guest check take
+	Path         string  `json:"path"`       // put before the guest's PATH: the bake tests' powershell.exe
+	DelayMs      int     `json:"delayMs"`    // how long the hook and each guest check take
+	PublicLost   int     `json:"publicLost"` // the first n network checks report a public resolver lost
+	NetworkLog   string  `json:"networkLog"` // when set, each network check appends what it was asked to probe
 }
 
 func TestMain(m *testing.M) {
@@ -185,10 +188,26 @@ func fakeGuest(l net.Listener, cfg fakeConfig, silence <-chan os.Signal) {
 		}
 		return wire.Check{OK: true, DaysLeft: &days}
 	}
+	var netMu sync.Mutex
+	netCalls := 0
 	a.Network = func(_ context.Context, n wire.NetworkCheck) wire.Check {
 		delay()
+		netMu.Lock()
+		netCalls++
+		call := netCalls
+		if cfg.NetworkLog != "" {
+			if f, err := os.OpenFile(cfg.NetworkLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+				fmt.Fprintf(f, "blocked=%d resolvers=%d host=%s url=%s\n", len(n.Blocked)+len(n.BlockedUDP),
+					len(n.Resolvers), n.PublicHost, n.PublicURL)
+				f.Close()
+			}
+		}
+		netMu.Unlock()
 		if cfg.Breach {
 			return wire.Check{Breach: true, Detail: n.Blocked[0] + " answered"}
+		}
+		if call <= cfg.PublicLost {
+			return wire.Check{Detail: "the public resolver 8.8.8.8 did not answer: read udp4: i/o timeout"}
 		}
 		return wire.Check{OK: true, Detail: "confined"}
 	}

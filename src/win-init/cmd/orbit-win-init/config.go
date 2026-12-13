@@ -76,6 +76,8 @@ const (
 	freeSlack      = 1 << 30  // check 4: C: free space within 1 GiB of the baked value
 	maxSkew        = 2 * time.Second
 	minEvalDays    = 14
+	// check 5's one retry of the public probes: twice their 3 s timeout, so a create still ends well inside §9's 30 s
+	publicRetryLimit = 6 * time.Second
 )
 
 func readImage(p paths) (image, profile, error) {

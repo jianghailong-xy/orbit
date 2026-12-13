@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -647,6 +648,53 @@ func TestGuestChecksRunSideBySide(t *testing.T) {
 	if st["checks"] >= 1200 {
 		t.Fatalf("the checks took %d ms: they ran one after another (%v)", st["checks"], st)
 	}
+}
+
+// TestNetworkRetry covers check 5's one retry: a public resolver lost once still gives a ready machine, with only the
+// public probes asked again; lost twice ends it as before; a breach ends it at the first call, with no second.
+func TestNetworkRetry(t *testing.T) {
+	calls := func(t *testing.T, log string) []string {
+		t.Helper()
+		b, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+	full, public := regexp.MustCompile(`^blocked=[1-9]\d* resolvers=[1-9]`), regexp.MustCompile(`^blocked=0 resolvers=[1-9]\d* host=one\.one\.one\.one url=https://one\.one\.one\.one/$`)
+	t.Run("lost once", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "network.log")
+		h := start(t, fakeConfig{PublicLost: 1, NetworkLog: log}, nil)
+		h.ready()
+		var pr proof
+		if err := json.Unmarshal([]byte(strings.TrimSpace(h.out.String())), &pr); err != nil {
+			t.Fatalf("the ready proof %q: %v", h.out.String(), err)
+		}
+		if !strings.Contains(pr.Network, "endpoints blocked, public DNS and HTTPS work at the second try (the first: the public resolver 8.8.8.8 did not answer") {
+			t.Fatalf("network %q", pr.Network)
+		}
+		if c := calls(t, log); len(c) < 2 || !full.MatchString(c[0]) || !public.MatchString(c[1]) {
+			t.Fatalf("network calls %q: want the full check, then the public probes alone", c)
+		}
+	})
+	t.Run("lost twice", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "network.log")
+		h := start(t, fakeConfig{PublicLost: 2, NetworkLog: log}, nil)
+		if f := h.ends("GUEST_CHECK_FAILED"); f.Message != "The guest's public network failed: the public resolver 8.8.8.8 did not answer: read udp4: i/o timeout" {
+			t.Fatalf("message %q", f.Message)
+		}
+		if c := calls(t, log); len(c) != 2 || !full.MatchString(c[0]) || !public.MatchString(c[1]) {
+			t.Fatalf("network calls %q", c)
+		}
+	})
+	t.Run("breach", func(t *testing.T) {
+		log := filepath.Join(t.TempDir(), "network.log")
+		h := start(t, fakeConfig{Breach: true, PublicLost: 1, NetworkLog: log}, nil)
+		h.ends("NETWORK_UNCONFINED")
+		if c := calls(t, log); len(c) != 1 || !full.MatchString(c[0]) {
+			t.Fatalf("network calls %q: a breach must get no second call", c)
+		}
+	})
 }
 
 // TestEvaluationExpiry covers check 6 at startup (below minEvalDays) and the five-minute re-check, which runs with no
