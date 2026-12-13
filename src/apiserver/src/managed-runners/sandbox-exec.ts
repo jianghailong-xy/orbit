@@ -30,7 +30,7 @@ import { admitRunner, RUNNER_OWNER_STATE } from '../runner-api/runner-auth.guard
 import type { KubeExec } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT } from './managed-sandbox-pods';
-import { SandboxControl } from './sandbox-control';
+import { isLandingShellStepSandbox, SandboxControl } from './sandbox-control';
 import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
 import {
   attachExec,
@@ -1164,6 +1164,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
     if (caller.sessionId !== null) await this.control.refuseLandingShellStepSandbox({ id: caller.sessionId }, caller.accountId, sandbox.id);
+    const landingStepMount = caller.sessionId === null && caller.via === 'runner' && isLandingShellStepSandbox(sandbox);
     const android = request.op === 'adb' || request.op === 'emu-screenshot' || request.op === 'emu-reset';
     if (android && sandbox.kind !== 'ANDROID') throw new Refusal(400, { code: 'SANDBOX_ANDROID_REQUIRED', message: 'This operation requires an Android device.' });
     if (!android && sandbox.kind === 'ANDROID') {
@@ -1191,8 +1192,10 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       } else if (request.op === 'adb') {
         attachment = await attachAdb(this.prisma, sandboxId, caller.accountId, caller.sessionId, request.id, request.resume, deps.now());
       } else if (request.op === 'mount') {
-        // A mount shows the checkout of the session that asks (plan §6.2.3): the owner's own path has none to show.
-        if (caller.sessionId === null) {
+        // A mount shows the checkout of the session that asks (plan §6.2.3): the owner's own path has none to show. The
+        // one mount without a session is a landing SHELL step's (agent-first-landing.md §6.4.1, `tree: "mount"`): the
+        // runner that claimed the step serves the candidate's checkout into the step's own sandbox.
+        if (caller.sessionId === null && !landingStepMount) {
           throw new ExecAttachRefused(403, SANDBOX_MOUNT_NEEDS_SESSION, 'Only a session mounts its worktree in a sandbox, through the runner that hosts it. Your own terminal has no session, so it cannot mount.');
         }
         await this.settleUnheldMount(sandbox);
@@ -1202,7 +1205,11 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
           deps.now(),
         );
       } else if (request.op === 'mount-attach') {
-        attachment = await retakeMount(this.prisma, { accountId: caller.accountId, sandboxId, sessionId: caller.sessionId, mountId: request.mountId }, deps.now());
+        attachment = await retakeMount(
+          this.prisma,
+          { accountId: caller.accountId, sandboxId, sessionId: caller.sessionId, mountId: request.mountId, sessionless: landingStepMount },
+          deps.now(),
+        );
       } else if (request.op === 'mount-direct') {
         // Setup and authorization only (plan §6.13.3): the peer policy is written here, before the daemon is asked.
         const lifecycle = deps.runtime.lifecycle;
@@ -1247,8 +1254,8 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     const relaying = request.op === 'mount' || request.op === 'mount-attach';
     const mountRow = relaying ? attachment!.execId : direct.grant?.execId ?? null;
     // A mount's `mounted`, and a reattach's `attached`, offer the direct path to a Cloud runner it reaches while the
-    // profile's switch is on (§6.13.7).
-    if (relaying && deps.runtime.lifecycle.sandbox.mountDirect === true) {
+    // profile's switch is on (§6.13.7). Its claim needs a session, so a landing step's mount stays on the relay.
+    if (relaying && caller.sessionId !== null && deps.runtime.lifecycle.sandbox.mountDirect === true) {
       direct = { offer: (await directPeer(this.prisma, caller.managedRunner, deps.runtime.lifecycle.runners)) !== null };
     }
     const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => {

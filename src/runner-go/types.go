@@ -880,6 +880,9 @@ type IntegrationShellStepSpec struct {
 type IntegrationShellStepSandbox struct {
 	Image string   `json:"image,omitempty"`
 	CPU   *float64 `json:"cpu,omitempty"`
+	// Tree is how the candidate's tree reaches the sandbox: "" or "copy" copies it into /work, "mount" serves this
+	// runner's checkout of it at /mnt/worktree (landing_step_sandbox_mount.go).
+	Tree string `json:"tree,omitempty"`
 }
 
 // LandingStepSandboxRequest asks for the sandbox of the claim it names (POST /runner/integration-jobs/:id/sandbox).
