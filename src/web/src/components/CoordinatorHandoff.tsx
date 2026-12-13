@@ -130,7 +130,7 @@ function confirmBody(projectTitle: string, running: boolean): ReactNode {
   return <>{before}<b>{projectTitle}</b>{after}</>;
 }
 
-function SuccessorPicker({ engines, successor, stored, onChange, disabled }: {
+export function SuccessorPicker({ engines, successor, stored, onChange, disabled }: {
   engines: readonly EngineChoice[];
   successor: CoordinatorHandoffSuccessor | undefined;
   stored?: CoordinatorHandoffSuccessor | null;

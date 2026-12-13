@@ -9964,7 +9964,8 @@ export function WorkspaceView({
   };
   // Start a fresh coordinator from an ended coordinator's waiting strip (`POST /projects/:id/coordinator/replace`).
   const replaceCoordinatorMutation = useMutation({
-    mutationFn: (projectId: string) => replaceProjectCoordinator(projectId),
+    mutationFn: ({ projectId, successor }: { projectId: string; successor?: CoordinatorHandoffSuccessor }) =>
+      replaceProjectCoordinator(projectId, undefined, successor),
     onSuccess: (res) => {
       refreshSessionLists();
       qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] });
@@ -9986,8 +9987,9 @@ export function WorkspaceView({
       handoffRow?.released === true
       && !handoffRow.endReason
       && handoffRow.lastTurnOutcome === 'FAILED'
-      && !handoffRow.retryAt
     ) {
+      // Even with a retry armed: one waiting out a quota may be a day away, and replacing the
+      // coordinator on another model is the way out the strip offers.
       return 'failed';
     }
     return null;
@@ -10000,7 +10002,6 @@ export function WorkspaceView({
     handoffRow?.released,
     handoffRow?.endReason,
     handoffRow?.lastTurnOutcome,
-    handoffRow?.retryAt,
     coordinatedProject?.pausedAt,
     coordinatedProject?.pausedReason,
   ]);
@@ -14103,10 +14104,11 @@ export function WorkspaceView({
             resumingCoordinator={retryInFlight || send.isPending}
             onStartNewCoordinator={
               coordinatedProjectId
-                ? () => replaceCoordinatorMutation.mutate(coordinatedProjectId)
+                ? (successor) => replaceCoordinatorMutation.mutate({ projectId: coordinatedProjectId, successor })
                 : undefined
             }
             startingCoordinator={replaceCoordinatorMutation.isPending}
+            engines={handoffEngines}
           />
         )}
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,
