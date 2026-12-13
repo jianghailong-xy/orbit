@@ -25,6 +25,7 @@ struct OrbitApp: App {
         // and avoiding 15pt opaque legacy tracks down every pane.
         UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
         MacOverlayScrollbars.install()
+        OrbitTextScale.installPlusWithoutShift()
     }
 
     var body: some Scene {
@@ -36,6 +37,7 @@ struct OrbitApp: App {
                 // Honor the saved Theme preference (System/Light/Dark) app-wide. Without this the
                 // dynamic color tokens follow the system appearance only, so the picker did nothing.
                 .preferredColorScheme(model.preferredColorScheme)
+                .environment(\.orbitTextScale, OrbitTextScale.shared.factor)
                 .frame(minWidth: 820, minHeight: 520)
                 .hidesTitlebarSeparator()   // seamless, ChatGPT-style floating top (no hard rule)
                 .onOpenURL { url in
@@ -118,6 +120,20 @@ struct OrbitApp: App {
                     (NSApp.keyWindow ?? NSApp.mainWindow)?.toggleFullScreen(nil)
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
+            }
+            // ⌘+ / ⌘− / ⌘0 → the app's text size (OrbitTextScale), every font at once, as a browser's
+            // zoom does on the web. In the View menu, where Mail and Safari keep theirs.
+            CommandGroup(before: .toolbar) {
+                Button("Bigger") { OrbitTextScale.shared.enlarge() }
+                    .keyboardShortcut("+", modifiers: .command)
+                    .disabled(!OrbitTextScale.shared.canEnlarge)
+                Button("Smaller") { OrbitTextScale.shared.shrink() }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .disabled(!OrbitTextScale.shared.canShrink)
+                Button("Actual Size") { OrbitTextScale.shared.reset() }
+                    .keyboardShortcut("0", modifiers: .command)
+                    .disabled(OrbitTextScale.shared.isActual)
+                Divider()
             }
             // ⌘1…⌘9 → jump to the Nth agent in sidebar order. Registered as menu commands so the
             // shortcuts fire from any view (not just the sidebar) and are discoverable in the menu

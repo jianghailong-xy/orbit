@@ -1,5 +1,5 @@
 {
-  "metadataVerifiedOn": "2026-12-11",
+  "metadataVerifiedOn": "2026-12-12",
   "supportedPlatforms": [
     "linux/amd64",
     "linux/arm64"
@@ -8,7 +8,7 @@
   "goImage": "golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5",
   "nodeImage": "node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1",
   "debianSnapshot": "20260928T000000Z",
-  "codexPackage": "@openai/codex@0.176.0",
+  "codexPackage": "@openai/codex@0.177.1",
   "claudeCodePackage": "@anthropic-ai/claude-code@2.1.341",
   "openCodePackage": "@opencode/cli-linux-x64-baseline@2.5.1 (amd64), @opencode/cli-linux-arm64@2.5.1 (arm64)",
   "kimiCode": {
@@ -19,10 +19,10 @@
     }
   },
   "antigravityCli": {
-    "version": "1.5.28",
+    "version": "1.5.29",
     "sha512": {
-      "linux/amd64": "011437903a2f6ecd91e7ad84730a8601429ae143efdbd3ffe1878147674bd5d083a692d6af5324dd85bb81806d7e78deacf0b97b2cb24e5a75711699597ebc11",
-      "linux/arm64": "1e38c0ebd06af60180a5966bbae154679b96dd1532cb90e2ca812ca4b8f0ade8cee7d2fc81a8038424beadd3f557bfdc9b7f69db9ba9fe62806b169326f98d16"
+      "linux/amd64": "c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26",
+      "linux/arm64": "040fbdca9f8baac95744e03d5861229745861d694ef59c5c52d24b9fc430e31f99f3a355debac8692dde8a9f260e2a85842c9611d0df4dc52cf92149b3ec1b3b"
     }
   },
   "cursorCli": {
@@ -57,7 +57,7 @@
     "go": "https://hub.docker.com/v2/repositories/library/golang/tags/1.27.1-trixie",
     "node": "https://hub.docker.com/v2/repositories/library/node/tags/26.10.0-trixie-slim",
     "dockerfileFrontend": "https://hub.docker.com/v2/repositories/docker/dockerfile/tags/1.7.1",
-    "codex": "https://registry.npmjs.org/@openai/codex/0.176.0",
+    "codex": "https://registry.npmjs.org/@openai/codex/0.177.1",
     "claudeCode": "https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.341",
     "codexLayout": "https://github.com/openai/codex/blob/rust-v0.176.0/scripts/codex_package/README.md",
     "debian": "https://snapshot.debian.org/archive/debian/20260928T000000Z/dists/trixie/Release",

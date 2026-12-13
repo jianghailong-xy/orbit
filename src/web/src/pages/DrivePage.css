@@ -184,6 +184,10 @@ span.files-title-parent {
   font-size: 9px;
   cursor: pointer;
 }
+/* A folder with no subfolders keeps the chevron's room, so its icon lines up with its siblings'. */
+.files-tree-toggle[hidden] {
+  visibility: hidden;
+}
 .files-tree-name {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -38,15 +38,19 @@ const (
 	// hintBuffer is how many hints may wait for the relay at once, across every runner. More than that is a burst
 	// the relay is not keeping up with; NATS drops the rest and they are counted as slow.
 	hintBuffer = 4096
+	// natsDrainTimeout bounds how long shutdown waits for NATS to flush buffered publishes before closing.
+	natsDrainTimeout = 2 * time.Second
 )
 
 // hintRelay is the NATS connection and the subscriptions held on it.
 type hintRelay struct {
-	g    *gateway
-	nc   *nats.Conn
-	msgs chan *nats.Msg
-	done chan struct{}
-	log  *slog.Logger
+	g          *gateway
+	nc         *nats.Conn
+	msgs       chan *nats.Msg
+	done       chan struct{}
+	closed     chan struct{}
+	closedOnce sync.Once
+	log        *slog.Logger
 
 	mu sync.Mutex
 	// held is, per runner, how many open connections hold its subscription; subs is the subscription itself.
@@ -60,12 +64,13 @@ type hintRelay struct {
 // dialing, and the subscriptions made meanwhile take effect once it connects.
 func startHintRelay(g *gateway, url string) (*hintRelay, error) {
 	h := &hintRelay{
-		g:    g,
-		msgs: make(chan *nats.Msg, hintBuffer),
-		done: make(chan struct{}),
-		log:  g.log.With("component", "hints"),
-		held: map[string]int{},
-		subs: map[string]*nats.Subscription{},
+		g:      g,
+		msgs:   make(chan *nats.Msg, hintBuffer),
+		done:   make(chan struct{}),
+		closed: make(chan struct{}),
+		log:    g.log.With("component", "hints"),
+		held:   map[string]int{},
+		subs:   map[string]*nats.Subscription{},
 	}
 	m := g.metrics
 	var auth []nats.Option
@@ -85,6 +90,10 @@ func startHintRelay(g *gateway, url string) (*hintRelay, error) {
 	}
 	nc, err := nats.Connect(url, append(auth,
 		nats.Name("orbit-link-gateway "+nodeName()),
+		// Never deliver this node's own publishes back to itself: its publish and subscribe subjects are disjoint
+		// except for lfx.*, where self-delivery would mask ErrNoResponders on a single-node deployment and stall
+		// cache-miss heartbeats for the full factPeerWait.
+		nats.NoEcho(),
 		// The answers to its asks of the other nodes for a process's facts (facts.go) come back here.
 		nats.CustomInboxPrefix(factPeerInboxPrefix),
 		nats.RetryOnFailedConnect(true),
@@ -92,6 +101,7 @@ func startHintRelay(g *gateway, url string) (*hintRelay, error) {
 		nats.ReconnectWait(2*time.Second),
 		nats.PingInterval(20*time.Second),
 		nats.MaxPingsOutstanding(3),
+		nats.DrainTimeout(natsDrainTimeout),
 		nats.ConnectHandler(func(c *nats.Conn) {
 			m.natsConnected.set(1)
 			h.log.Info("NATS connected", "server", c.ConnectedUrlRedacted())
@@ -105,7 +115,10 @@ func startHintRelay(g *gateway, url string) (*hintRelay, error) {
 			m.natsConnected.set(0)
 			h.log.Warn("NATS disconnected; hints wait for runners' heartbeats until it is back", "err", err)
 		}),
-		nats.ClosedHandler(func(*nats.Conn) { m.natsConnected.set(0) }),
+		nats.ClosedHandler(func(*nats.Conn) {
+			m.natsConnected.set(0)
+			h.closedOnce.Do(func() { close(h.closed) })
+		}),
 		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) {
 			if errors.Is(err, nats.ErrSlowConsumer) {
 				m.hintsSlow.inc()
@@ -254,8 +267,16 @@ func (h *hintRelay) malformed(runnerID string, data []byte, err error) {
 	h.log.Warn("a message on a runner's hint subject is not a hint", "runner", runnerID, "bytes", len(data), "message", string(shown), "err", err)
 }
 
-// close ends the NATS connection, once every runner connection has closed.
+// close drains and ends the NATS connection, once every runner connection has closed.
 func (h *hintRelay) close() {
+	if h.nc.IsConnected() {
+		if err := h.nc.Drain(); err == nil {
+			select {
+			case <-h.closed:
+			case <-time.After(natsDrainTimeout):
+			}
+		}
+	}
 	h.nc.Close()
 	close(h.done)
 }

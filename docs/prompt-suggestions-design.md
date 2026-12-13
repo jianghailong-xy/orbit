@@ -283,7 +283,7 @@ transcript reducer 里加三行，按 seq 顺序回放，结果天然正确：
 - **Tab**：输入框为空、`/ # @` 菜单没开时，Tab 填入建议。菜单开着时 Tab 仍是选菜单项，这是现有逻辑
   （`WorkspaceView.tsx:10592`），不变；没有建议时 Tab 也不变。Claude Code CLI 本身就是 Tab 接受建议。
 - **macOS / iPad**：和 iPhone 是同一个 SwiftUI `ComposerView`。iPad 同 iPhone（拍两下）；macOS 不变：`TextField`
-  另接 `.onKeyPress(keys: [.tab])`，行尾是 `Use ⇥` 胶囊。
+  另接 `.onKeyPress(keys: [.tab])`；不画按钮，建议后跟一个 `Tab` 键帽（光标在框内时才显示），同 web（2026-12-12 起）。
 - **Android**：`SessionComposer.kt` 的 `OutlinedTextField` 用 placeholder 写灰字（单行截断，后跟提示小字，
   一直在），没有 trailingIcon。输入框没聚焦时，上面盖一层只收点按的透明层
   （`SuggestionTaps`，Compose 自己的 `detectTapGestures`）：拍两下填入，单点（或长按）等双击超时才交还为聚焦、

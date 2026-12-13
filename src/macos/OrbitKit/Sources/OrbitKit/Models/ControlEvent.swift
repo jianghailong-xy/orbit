@@ -128,6 +128,7 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     /// The Background mark's inputs, beside the facts. `activity` is doubly optional for `retryAt`'s reason:
     /// `nil` is a server that never sends the key (keep the row's), `.some(nil)` is this server saying the
     /// session is doing nothing beyond its status. `runningBgCount` is never null: nil keeps the row's.
@@ -235,6 +236,7 @@ public struct ControlSessionSummary: Codable, Equatable, Sendable {
         workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
         lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
         waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+        holdReason = try? values.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
         activity = values.contains(.activity)
             ? .some(try? values.decodeIfPresent(String.self, forKey: .activity))
             : nil
@@ -328,6 +330,7 @@ public struct ControlSessionEnded: Codable, Equatable, Sendable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     public let sessionState: SessionState?
     public let runState: SessionRunState?
     public let lifecycleState: SessionLifecycleState?
@@ -355,6 +358,7 @@ public struct ControlSessionEnded: Codable, Equatable, Sendable {
         workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
         lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
         waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+        holdReason = try? values.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
         sessionState = try values.decodeIfPresent(SessionState.self, forKey: .sessionState)
         runState = try values.decodeIfPresent(SessionRunState.self, forKey: .runState)
         lifecycleState = try values.decodeIfPresent(SessionLifecycleState.self, forKey: .lifecycleState)

@@ -3,7 +3,7 @@ import { SidePanel } from '../components/ui/SidePanel';
 import { PANEL_BREAKPOINT, useRowWidth, useSideFit } from '../lib/panelLayout';
 import { PanelResizer } from '../components/ui/PanelResizer';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   DownloadOutlined,
@@ -48,6 +48,7 @@ import {
   createDriveFolder,
   driveEntryQuery,
   driveFolderQuery,
+  driveItemCount,
   driveSearchQuery,
   useSettled,
   driveShareLinksQuery,
@@ -172,7 +173,9 @@ function TreeFolder({
     if (mark) onShown([folder.id]);
   }, [mark, folder.id, onShown]);
   const isOpen = open.has(folder.id);
-  const listing = useQuery({ ...driveFolderQuery(folder.root ? null : folder.id), enabled: isOpen });
+  // The children are read once the row is shown, as the Mac app reads them, so a folder with no subfolders has no chevron.
+  const listing = useQuery(driveFolderQuery(folder.root ? null : folder.id));
+  const leaf = !folder.root && listing.data !== undefined && !listing.data.entries.some((entry) => entry.kind === 'FOLDER');
   const [over, setOver] = useState(false);
   const [dragging, setDragging] = useState(false);
   return (
@@ -216,6 +219,7 @@ function TreeFolder({
         <button
           type="button"
           className="files-tree-toggle"
+          hidden={leaf}
           aria-label={isOpen ? `Close ${folder.name}` : `Open ${folder.name}`}
           onClick={(event) => {
             event.stopPropagation();
@@ -549,6 +553,14 @@ function DriveBrowser() {
   };
 
   const entries = listing.data?.entries ?? [];
+  // Each subfolder's listing, read after its folder, for the Size column's "9 items" (the Mac app's folder counts).
+  const folderCounts = useQueries({
+    queries: entries.filter((entry) => entry.kind === 'FOLDER').map((entry) => driveFolderQuery(entry.id)),
+    combine: (results) => results.map((result) => result.data),
+  });
+  const countOf = new Map(
+    folderCounts.flatMap((read) => (read ? [[read.folder.id, read.entries.length] as const] : [])),
+  );
   // A file linked from the chat (?file=) is opened by the address: its mark clears like any opened row.
   useEffect(() => {
     if (selectedId) changes.opened(selectedId);
@@ -1269,7 +1281,9 @@ function DriveBrowser() {
                       <td className="files-col-writer">
                         <DriveWriterName writer={entry.lastWriter} glyph />
                       </td>
-                      <td className="files-col-size">{entry.kind === 'FILE' ? formatSize(entry.sizeBytes) : '—'}</td>
+                      <td className="files-col-size">{entry.kind === 'FILE'
+                          ? formatSize(entry.sizeBytes)
+                          : countOf.has(entry.id) ? driveItemCount(countOf.get(entry.id)!) : '—'}</td>
                       <td className="files-col-when">{formatWhen(entry.lastWriter.at)}</td>
                       <td className="files-col-more" onClick={(event) => event.stopPropagation()}>
                         <span className="files-row-actions">

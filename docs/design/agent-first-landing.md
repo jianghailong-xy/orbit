@@ -406,7 +406,7 @@ In Orbit today, task authors and coordinators can call `wiki_propose` / `wiki_no
 
 - **No push credentials inside `POLICY_GATE` or `VERIFIER`:** `POST /runner/git-credential` refuses `POLICY_GATE` and `LANDING_VERIFIER` sessions for write/push scopes. Only `land_tree` (at its synchronous `PUSH` boundary) receives push or `Push as me` credentials.
 - **Strict MCP allowlist enforced server-side & runner-side:**
-  - `POLICY_GATE`: read-only file/git tools, `wiki_search`, `wiki_read`, `policy_gate_submit_plan`, `policy_gate_record_verdict`.
+  - `POLICY_GATE`: read-only file/git tools, read-only system/resource/storage/project/task/wiki discovery (`runner_list`, `agent_list`, `sandbox_list`, `browser_status`, `settings_get`, `file_list`/`file_fetch`, `drive_list`/`drive_get`, `project_*`/`task_*` reads, `wiki_search`/`wiki_read`/`wiki_get`), `policy_gate_submit_plan`, `policy_gate_record_verdict`. Blocks all mutations, compute execution, orchestration, cross-session reads, and owner channels.
   - `LANDING_VERIFIER`: `file_upload`, `browser_*`, `sandbox_*`, `bg_*`, `verifier_report_step_result`.
 - **Mutation & secret guards:** Every `SHELL` and `LANDING_VERIFIER` run asserts `CHECK_MUTATED_TREE` (`git status --porcelain` clean and `HEAD == candidateCommitSha`). Every `land_tree` push runs `secretPushRefusalOf`.
 - **Out-of-band push detection:** On `PLATFORM` delivery projects, any direct push + `merge_receipt` bypassing `land_tree` continues opening `LANDED_WITHOUT_CONFIRMATION`. (`deliveryMode = 'AGENT_PUSH'` remains an explicit owner opt-in outside the Policy Gate.)

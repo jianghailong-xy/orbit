@@ -442,6 +442,28 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(sent).toHaveLength(3);
   });
 
+  it('stops Max Concurrent at the ceiling the server sends (Orbit Cloud’s memory), + and typing alike', async () => {
+    const { sent } = await mount(machine('real wikova', { maxConcurrent: 3, activeSessions: 0, maxConcurrentCeiling: 4 }));
+    await click($('.machine-max-edit'));
+    const increase = $<HTMLButtonElement>('[aria-label="Increase Max Concurrent"]');
+    await click(increase);
+    expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('4');
+    expect(increase.disabled).toBe(true);
+    await click(increase);
+    expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('4');
+    await typeNumber($<HTMLInputElement>('.rd-max-concurrent input'), '9', 'blur');
+    expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('4');
+    await click(button('Save'));
+    expect(sent).toEqual([{ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { maxConcurrent: 4 } }]);
+  });
+
+  it('opens a stored Max Concurrent above the ceiling at the ceiling', async () => {
+    await mount(machine('real wikova', { maxConcurrent: 6, activeSessions: 0, maxConcurrentCeiling: 4 }));
+    await click($('.machine-max-edit'));
+    expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('4');
+    expect($<HTMLButtonElement>('[aria-label="Increase Max Concurrent"]').disabled).toBe(true);
+  });
+
   it('fills Max Concurrent’s bar amber once every slot is taken', async () => {
     await mount(machine('real wikova', { activeSessions: 12 }));
     expect(text($('.machine-meter-value', capacityRow('Max Concurrent')))).toBe('12 of 12 running');

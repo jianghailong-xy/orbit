@@ -71,6 +71,7 @@ public struct GuestSessionSummary: Codable, Equatable, Sendable, Identifiable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     @LenientSessionField public private(set) var endReason: String?
     @LenientSessionField public private(set) var activity: String?
     @LenientSessionField public private(set) var pendingApprovals: Int?
@@ -97,8 +98,8 @@ public struct GuestSessionSummary: Codable, Equatable, Sendable, Identifiable {
         GuestSessionState(runState: nil, runStatus: status, sessionState: sessionState,
                           lifecycleState: lifecycleState, waitingOnOwner: false,
                           phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
-                          waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
-                          activity: activity, pendingApprovals: pendingApprovals, runningBgCount: runningBgCount)
+                          waitingOn: waitingOn, holdReason: holdReason, endReason: endReason,
+                          workFinished: workFinished, activity: activity, pendingApprovals: pendingApprovals, runningBgCount: runningBgCount)
     }
 }
 
@@ -119,6 +120,7 @@ public struct GuestSessionState: Equatable, Sendable {
     public let released: Bool?
     public let lastTurnOutcome: SessionTurnOutcome?
     public let waitingOn: SessionWaitingOn?
+    public let holdReason: SessionHoldReason?
     public let endReason: String?
     public let workFinished: Bool?
     public let activity: String?
@@ -131,7 +133,8 @@ public struct GuestSessionState: Equatable, Sendable {
     public init(runState: SessionRunState?, runStatus: String?, sessionState: String?,
                 lifecycleState: String?, waitingOnOwner: Bool, phase: SessionPhase? = nil,
                 released: Bool? = nil, lastTurnOutcome: SessionTurnOutcome? = nil,
-                waitingOn: SessionWaitingOn? = nil, endReason: String? = nil, workFinished: Bool? = nil,
+                waitingOn: SessionWaitingOn? = nil, holdReason: SessionHoldReason? = nil,
+                endReason: String? = nil, workFinished: Bool? = nil,
                 activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil,
                 permissionMode: String? = nil) {
         self.runState = runState
@@ -143,6 +146,7 @@ public struct GuestSessionState: Equatable, Sendable {
         self.released = released
         self.lastTurnOutcome = lastTurnOutcome
         self.waitingOn = waitingOn
+        self.holdReason = holdReason
         self.endReason = endReason
         self.workFinished = workFinished
         self.activity = activity
@@ -155,7 +159,7 @@ public struct GuestSessionState: Equatable, Sendable {
 private enum GuestHeadKeys: String, CodingKey {
     case title, ownerName, status, runStatus, sessionState, runState, lifecycleState, filingState,
          waitingOnOwner, events, hasMore, after, phase, released, lastTurnOutcome, waitingOn,
-         endReason, workFinished, activity, pendingApprovals, runningBgCount, permissionMode
+         holdReason, endReason, workFinished, activity, pendingApprovals, runningBgCount, permissionMode
 }
 
 private extension KeyedDecodingContainer where K == GuestHeadKeys {
@@ -173,6 +177,7 @@ private extension KeyedDecodingContainer where K == GuestHeadKeys {
             released: try? decodeIfPresent(Bool.self, forKey: .released),
             lastTurnOutcome: try? decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome),
             waitingOn: try? decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn),
+            holdReason: try? decodeIfPresent(SessionHoldReason.self, forKey: .holdReason),
             endReason: try? decodeIfPresent(String.self, forKey: .endReason),
             workFinished: try? decodeIfPresent(Bool.self, forKey: .workFinished),
             activity: try? decodeIfPresent(String.self, forKey: .activity),

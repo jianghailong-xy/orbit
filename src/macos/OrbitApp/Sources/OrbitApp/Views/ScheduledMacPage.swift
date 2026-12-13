@@ -30,10 +30,6 @@ struct ScheduledMacPage: View {
             }
         }
         .navigationTitle(SC.Page.title)
-        // The chat's button at the toolbar's end (board scheduled-chat 01 ①, 4): a third column beside the panel.
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { ScheduledChatButton() }
-        }
     }
 
     private func content(_ scheduled: ScheduledModel) -> some View {
@@ -54,6 +50,7 @@ struct ScheduledMacPage: View {
                 }
                 if empty {
                     // Empty (board ⑤): the lead, the line, and three examples a click puts on the line.
+                    HStack { Spacer(); chatButton }.padding(.top, 6)
                     Text(SC.Empty.lead)
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .padding(.top, 10).padding(.bottom, 14)
@@ -174,8 +171,20 @@ struct ScheduledMacPage: View {
             .fixedSize()
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
+            chatButton
         }
         .padding(.top, 6)
+    }
+
+    /// The chat's button at the tools' end, as the web's `.sched-tools` holds it (board scheduled-chat 01 ①): in the
+    /// page, not the window toolbar, whose band covered the panel's top in full screen.
+    private var chatButton: some View {
+        ScheduledChatButton()
+            .buttonStyle(.plain)
+            .font(.orbitLabel)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+            .contentShape(Rectangle())
     }
 
     /// "Today  Fri, Nov 14"; Paused grey (web board ① 2–3).

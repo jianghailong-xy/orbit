@@ -172,6 +172,15 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.statusLine(neverSeen, now: now), "Offline")
     }
 
+    func testMaxConcurrentStopsAtTheCeilingTheServerSends() throws {
+        // Orbit Cloud's memory ceiling (GET /runners maxConcurrentCeiling): the sheet's + stops there.
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentRange(ceiling: 4), 1...4)
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentRange(ceiling: nil), 1...64, "a runner somebody runs themselves")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentRange(ceiling: 0), 1...64, "a nonsense ceiling is ignored")
+        let runner = try JSONDecoder().decode(Runner.self, from: Data(#"{"id":"r","name":"Orbit Cloud","managed":true,"maxConcurrent":4,"maxConcurrentCeiling":4}"#.utf8))
+        XCTAssertEqual(runner.maxConcurrentCeiling, 4)
+    }
+
     func testMaxConcurrentSheetCopyAndWarning() {
         XCTAssertEqual(RunnerPageFormat.maxConcurrentUnit(count: 1), "session at once")
         XCTAssertEqual(RunnerPageFormat.maxConcurrentUnit(count: 4), "sessions at once")

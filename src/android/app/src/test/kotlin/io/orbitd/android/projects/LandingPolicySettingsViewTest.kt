@@ -290,8 +290,18 @@ class LandingPolicySettingsViewTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("owner-request:req-lp:kind").assertTextEquals(LandingPolicyCopy.changeTag)
-        compose.onNodeWithTag("owner-request:req-lp:previous").assertExists()
-        compose.onNodeWithTag("owner-request:req-lp:proposed").assertExists()
+        // The change first: a summary and the marked clause; the exact texts one switch away.
+        compose.onNodeWithTag("owner-request:req-lp:summary").assertTextEquals("1 insertion")
+        compose.onNodeWithTag("owner-request:req-lp:changes")
+            .assertTextEquals("• Run unit tests.\n• Run headless browser visual check.")
+        compose.onNodeWithTag("owner-request:req-lp:previous").assertDoesNotExist()
+        compose.onNodeWithTag("owner-request:req-lp:view:previous").performClick()
+        compose.onNodeWithTag("owner-request:req-lp:previous").assertTextEquals("• Run unit tests.")
+        compose.onNodeWithTag("owner-request:req-lp:view:proposed").performClick()
+        compose.onNodeWithTag("owner-request:req-lp:proposed")
+            .assertTextEquals("• Run unit tests.\n• Run headless browser visual check.")
+        compose.onNodeWithTag("owner-request:req-lp:why")
+            .assertTextEquals("${LandingPolicyCopy.changeReasonLead}: “UI regressions slipped past unit tests.”")
         compose.onNodeWithTag("owner-request:req-lp:authority").assertTextEquals(LandingPolicyCopy.askMe)
         compose.onNodeWithTag("owner-request:req-lp:primary").performClick()
         compose.waitUntil(timeoutMillis = 3_000) { appliedIds.isNotEmpty() && onAppliedCalled }
