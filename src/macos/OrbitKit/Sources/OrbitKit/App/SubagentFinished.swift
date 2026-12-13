@@ -67,7 +67,7 @@ public enum SubagentFinishedText {
     /// Whether a note carries a SubAgent's end this client reads — `parse(note) != nil`,
     /// answered once per distinct note, for the sticky bar's every step (as `BackgroundWakeText.carriesWake`).
     public static func carriesWake(_ note: String?) -> Bool {
-        guard let note, note.contains("<orbit-subagent-finished>") else { return false }
+        guard let note, note.containsLiteral("<orbit-subagent-finished>") else { return false }
         let key = note as NSString
         if let known = readings.object(forKey: key) { return known.boolValue }
         let found = parse(note) != nil
@@ -83,7 +83,7 @@ public enum SubagentFinishedText {
 
     /// The SubAgent block in a control plane note, or nil for a note carrying none it can read.
     public static func parse(_ note: String?) -> SubagentFinished? {
-        guard let note, note.contains("<orbit-subagent-finished>"), let block else { return nil }
+        guard let note, note.containsLiteral("<orbit-subagent-finished>"), let block else { return nil }
         var runs: [SubagentFinishedRun] = []
         var blocks: [String] = []
         var rest = ""
