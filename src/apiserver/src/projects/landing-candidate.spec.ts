@@ -10,6 +10,7 @@ import {
   isActiveCandidateSerialKeyConflict,
   isLandingJ1Conflict,
   isPolicySessionEnded,
+  shellStepResultSummary,
 } from './landing-candidate';
 
 test('computeStepQuiet uses fallbackAt when RUNNING step has outputMovedAt === null', () => {
@@ -277,4 +278,21 @@ test('owner approve lands a NEEDS_OWNER candidate; other modes and other red ste
     () => assertLandTreePreconditions({ ...automatic, mode: { kind: 'AUTOMATIC' } }),
     (e: any) => e.response?.code === 'CANDIDATE_STEPS_NOT_PASSED',
   );
+});
+
+test('shellStepResultSummary: the output tail, else the runner\'s reason a sandboxed step never ran', () => {
+  assert.equal(shellStepResultSummary('  ok\n', { detail: 'ignored' }), 'ok');
+  assert.equal(
+    shellStepResultSummary(undefined, {
+      planStepId: 'p',
+      stepName: 'Drill',
+      detail: 'copying the candidate tree into the sandbox: over the 4 GiB a seed copies',
+    }),
+    'copying the candidate tree into the sandbox: over the 4 GiB a seed copies',
+  );
+  assert.equal(shellStepResultSummary('   ', { detail: ' why ' }), 'why');
+  assert.equal(shellStepResultSummary(undefined, 'SANDBOX_SEED_FAILED'), null);
+  assert.equal(shellStepResultSummary(undefined, [{ detail: 'x' }]), null);
+  assert.equal(shellStepResultSummary(undefined, null), null);
+  assert.equal(shellStepResultSummary('x'.repeat(600), null)!.length, 500);
 });

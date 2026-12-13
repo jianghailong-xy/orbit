@@ -270,14 +270,14 @@ final class ProjectsWiringTests: XCTestCase {
     /// The iPad's sidebar is this same drawer, seated in the split's first column (the owner's pick,
     /// 2026-10-01, docs/mocks/ipad-sidebar-reuse-drawer): one rail on both, so the counts, the open
     /// projects and the New session / Settings bar come with it, and the Manage group and account row
-    /// it replaced are gone — Settings holds Runners, Admin and Sign out. macOS keeps its source list.
+    /// it replaced are gone — Settings holds Runners and Sign out. macOS keeps its source list.
     /// In the column the drawer closes nothing, its title and search ride the column's bar beside the
     /// system's sidebar toggle, and a work row only switches section, as the source list did: the list
     /// column is on screen anyway, and the detail keeps the page it had.
     /// The Mac's rail is the drawer's (the owner's picks on docs/mocks/macos-sidebar, 01, 2026-11-12), drawn as the
     /// web's (docs/mocks/macos-web-alignment, Shared foundation): the work first with its amber counts, then the
     /// Workspaces group one line each with the drawer's row and a ⌘ hint, then every open project. No New session in
-    /// the rail, and no Following, Settings or Admin rows: the footer's account menu (and ⌘,) reach them — with no
+    /// the rail, and no Following or Settings rows: the footer's account menu (and ⌘,) reach them — with no
     /// gear beside it (owner ruling 3, 2026-12-01).
     func testTheMacSidebarIsTheDrawersRail() throws {
         let main = code(try appSource("Views/MainView.swift"))
@@ -292,7 +292,7 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(sidebar.contains("shortcut: shortcutIndex[agent.id]"))
         // The rail itself: everything before the workspace row's right-click menu.
         let rail = try slice(sidebar, from: "struct SectionSidebar: View {", to: "private func workspaceMenu(")
-        for gone in ["newSessionInCurrentAgent", ".following", ".admin", "AppSection.visible"] {
+        for gone in ["newSessionInCurrentAgent", ".following", "AppSection.visible"] {
             XCTAssertFalse(rail.contains(gone), "the rail has no \(gone)")
         }
         // A project row opens the project's sessions page in the session column, as the iPad's does.
@@ -322,7 +322,6 @@ final class ProjectsWiringTests: XCTestCase {
                                    "ModelRouting.title", "model.openSettings(page: .routing)",
                                    "AccountMenuLogic.helpCenterTitle", "model.helpCenterWebURL",
                                    "OrbitMenuAction(AppSection.settings.title", "model.openSettings(page: .general)",
-                                   "if isAdmin {", "OrbitMenuAction(AppSection.admin.title", "model.selectedSection = .admin",
                                    "SettingsCopy.signOut", "role: .destructive"],
                           "the web-aligned account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),

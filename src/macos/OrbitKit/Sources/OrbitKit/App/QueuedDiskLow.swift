@@ -8,6 +8,9 @@ public enum QueuedDiskLow {
     public static let reason = "disk_below_floor"
     public static let title = "Low disk space"
     public static let wait = "This runner has less free disk space than its Keep Free setting. This session starts once space is freed."
+    /// Under the title in the bubble a tap on a workspace folder's amber badge opens on iOS, where no
+    /// hover shows the web's tooltip: the same reason, said of the workspace rather than one session.
+    public static let workspaceWait = "This runner has less free disk space than its Keep Free setting. A session waits until space is freed."
     /// The warning card's press (web `DISK_LOW_START_ANYWAY`): start this session below the floor regardless,
     /// `POST /sessions/:id/start-anyway`.
     public static let startAnyway = "Start anyway"

@@ -82,6 +82,8 @@ data class DirectorySession(
     /** The session facts (contracts/session-state.contract.json), as words so a new one decodes; null from an older server. */
     val phase: String? = null, val released: Boolean? = null, val lastTurnOutcome: String? = null, val waitingOn: String? = null,
     val workFinished: Boolean? = null,
+    /** Why a HOLD is held (`ACCOUNT_PAUSED`); null for the generic On hold and from an older server. */
+    val holdReason: String? = null,
     val agent: WorkspaceRef? = null, val agentId: String? = null, val workspaceId: String? = null,
     val folderId: String? = null, val pinnedAt: String? = null,
     val createdAt: String? = null, val lastTurnAt: String? = null,
@@ -206,7 +208,8 @@ data class SearchHit(val id: String, val title: String, val status: String = "UN
     val agent: WorkspaceRef? = null, val snippet: String? = null, val matchField: String = "message",
     /** The session facts and the Background mark's inputs, as [DirectorySession] reads them; all null from an older server. */
     val phase: String? = null, val released: Boolean? = null, val lastTurnOutcome: String? = null, val waitingOn: String? = null,
-    val endReason: String? = null, val workFinished: Boolean? = null, val activity: String? = null, val runningBgCount: Int? = null)
+    val endReason: String? = null, val workFinished: Boolean? = null, val activity: String? = null, val runningBgCount: Int? = null,
+    val holdReason: String? = null)
 @Serializable
 data class SearchResults(val q: String = "", val contentSearched: Boolean = false,
     val hits: List<SearchHit> = emptyList(), val total: Int? = null)

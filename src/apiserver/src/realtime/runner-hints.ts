@@ -7,6 +7,13 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { readRunnerLink, runnerLinkSettings } from '../runner-api/runner-link-token';
 import { normalizeToolOutputEvent } from '../runner-api/tool-output';
 import { relayPeers, type RelayPeers } from '../runners/relay-peers';
+import {
+  countNatsHintDropped,
+  countNatsHintPublished,
+  countNatsReconnect,
+  enableRunnerHintsMetrics,
+  setNatsConnected,
+} from './runner-hints-metrics';
 
 /**
  * Hints for the runner link (docs/runner-link-design.md §5.5, §6.3). Each of the three wake signals is also
@@ -244,11 +251,15 @@ export interface StreamBus extends Pick<HintBus, 'up' | 'subscribe' | 'request'>
 /** How long a session's runner is remembered. A moved session is forgotten at once on the replica that moved it
  *  (forgetSession); elsewhere its inbox hints go to the runner it left for at most this long, one heartbeat. */
 const SESSION_RUNNER_TTL_MS = 30_000;
+/** How long periodic watcher refreshes keep a cached runner assignment before re-reading Postgres; forgetSession still
+ *  evicts a moved session immediately on this replica, while avoiding a DB lookup every second refresh cycle. */
+const WATCHERS_RUNNER_TTL_MS = 120_000;
 const SESSION_RUNNER_MAX = 10_000;
 /** How often dropped hints are reported. */
 const DROP_REPORT_MS = 60_000;
-/** How often this instance's non-zero watcher counts are published again; the gateway lets one lapse after 60 s. */
-export const WATCHERS_REFRESH_MS = 20_000;
+/** How often this instance's non-zero watcher counts are published again; the gateway lets one lapse after 60 s, so
+ *  25 s still gives two refreshes per TTL while trimming redundant unchanged traffic. */
+export const WATCHERS_REFRESH_MS = 25_000;
 /** How long a read of a job's newest lines waits for its runner's answer. The gateway gives up sooner (bgTailTimeout in
  *  src/link-gateway/bgtail.go) and says so, so this only bounds a gateway that never answers. */
 export const BACKGROUND_JOB_TAIL_TIMEOUT_MS = 4_000;
@@ -320,6 +331,7 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     if (!this.url) return;
     this.bus = this.openBus(this.url, this.log);
+    enableRunnerHintsMetrics(this.bus.up);
     this.peers?.connect(this.bus, this.instanceId, (runnerId) => this.commands(runnerId));
     this.dropReport = setInterval(() => this.reportDrops(), DROP_REPORT_MS);
     this.dropReport.unref?.();
@@ -498,12 +510,12 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
 
   /** Publish every count that is not zero again, so the gateway keeps it (WATCHERS_REFRESH_MS). */
   refreshWatchers(): void {
-    for (const [sessionId, count] of this.watching) this.announceWatchers(sessionId, count);
+    for (const [sessionId, count] of this.watching) this.announceWatchers(sessionId, count, WATCHERS_RUNNER_TTL_MS);
   }
 
-  private announceWatchers(sessionId: string, watchers: number): void {
+  private announceWatchers(sessionId: string, watchers: number, runnerTtlMs = SESSION_RUNNER_TTL_MS): void {
     if (!this.ready()) return;
-    void this.runnerOf(sessionId).then(
+    void this.runnerOf(sessionId, runnerTtlMs).then(
       (runnerId) => {
         if (runnerId) this.publish(runnerId, { watchers: { sessionId, watchers } }, { [INSTANCE_HEADER]: this.instanceId });
       },
@@ -528,6 +540,7 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
     try {
       bus.publish(runnerHintSubject(runnerId), runnerHintMessage(hint), headers);
       this.published += 1;
+      countNatsHintPublished();
     } catch {
       this.drop();
     }
@@ -536,13 +549,14 @@ export class RunnerHints implements OnModuleInit, OnModuleDestroy {
   private drop(): void {
     this.dropped += 1;
     this.droppedSinceReport += 1;
+    countNatsHintDropped();
   }
 
-  /** The runner a session is assigned to, remembered for SESSION_RUNNER_TTL_MS. */
-  private async runnerOf(sessionId: string): Promise<string | null> {
+  /** The runner a session is assigned to, remembered for ttlMs (default SESSION_RUNNER_TTL_MS). */
+  private async runnerOf(sessionId: string, ttlMs = SESSION_RUNNER_TTL_MS): Promise<string | null> {
     const at = this.now();
     const hit = this.sessionRunners.get(sessionId);
-    if (hit && at - hit.at < SESSION_RUNNER_TTL_MS) {
+    if (hit && at - hit.at < ttlMs) {
       this.sessionRunners.delete(sessionId); // re-insert to mark most-recently-used
       this.sessionRunners.set(sessionId, hit);
       return hit.runnerId;
@@ -566,6 +580,8 @@ function redactUrl(url: string): string {
 
 /** How long to wait before dialing again after a connection could not be made. */
 const REDIAL_MS = 5_000;
+/** How long shutdown waits for NATS to drain buffered publishes before closing immediately (inside graceful-stop's 2 s hook budget). */
+const NATS_DRAIN_TIMEOUT_MS = 1_000;
 
 /** One subscription NatsHintBus keeps, and makes again on every new connection. */
 interface SubEntry {
@@ -586,6 +602,7 @@ class NatsHintBus implements HintBus {
   private redial?: ReturnType<typeof setTimeout>;
   private stopped = false;
   private failing = false;
+  private hadConnected = false;
   private readonly subs = new Map<number, SubEntry>();
   private nextSub = 0;
 
@@ -635,12 +652,32 @@ class NatsHintBus implements HintBus {
   }
 
   async close(): Promise<void> {
+    const wasUp = this.up;
     this.stopped = true;
     this.up = false;
+    setNatsConnected(false);
     if (this.redial) clearTimeout(this.redial);
     const nc = this.nc;
     this.nc = undefined;
-    await nc?.close().catch(() => undefined);
+    if (!nc) return;
+    if (wasUp) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          nc.drain(),
+          new Promise<void>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('drain timeout')), NATS_DRAIN_TIMEOUT_MS);
+            timer.unref?.();
+          }),
+        ]);
+        return;
+      } catch {
+        // Fall through to an immediate close when draining fails or exceeds its timeout.
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    await nc.close().catch(() => undefined);
   }
 
   private attach(nc: NatsConnection, entry: SubEntry): void {
@@ -683,6 +720,9 @@ class NatsHintBus implements HintBus {
     this.nc = nc;
     this.up = true;
     this.failing = false;
+    setNatsConnected(true);
+    if (this.hadConnected) countNatsReconnect();
+    this.hadConnected = true;
     for (const entry of this.subs.values()) this.attach(nc, entry);
     this.log.log(`connected to NATS at ${nc.getServer()}`);
     void this.follow(nc);
@@ -690,6 +730,7 @@ class NatsHintBus implements HintBus {
       if (this.nc !== nc) return;
       this.nc = undefined;
       this.up = false;
+      setNatsConnected(false);
       for (const entry of this.subs.values()) entry.sub = undefined;
       if (this.stopped) return;
       this.log.warn(`the NATS connection closed${error ? ` (${error.message})` : ''}; dialing again`);
@@ -703,9 +744,12 @@ class NatsHintBus implements HintBus {
       if (this.nc !== nc) return;
       if (status.type === 'disconnect') {
         this.up = false;
+        setNatsConnected(false);
         this.log.warn(`disconnected from NATS at ${status.server}; reconnecting, and runner link hints are dropped meanwhile`);
       } else if (status.type === 'reconnect') {
         this.up = true;
+        setNatsConnected(true);
+        countNatsReconnect();
         this.log.log(`reconnected to NATS at ${status.server}`);
       }
     }

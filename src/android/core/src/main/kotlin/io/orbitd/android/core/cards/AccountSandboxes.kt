@@ -191,12 +191,11 @@ object AccountSandboxes {
 
     data class ActiveRow(val row: AccountSandbox, val coreHours: Double)
 
-    /** Running and pending rows: running or on their way (a queued one is included only if it already has a share
-     *  this month, as a queued wake does), metered first, then largest share. */
+    /** Running and pending rows: running or on their way, queued ones included, metered first, then largest share. */
     fun activeRows(rows: List<AccountSandbox>, currentMonth: SandboxMonthUsage?): List<ActiveRow> {
         val shareOf = currentMonth?.sandboxes?.associate { it.sandboxId to it.coreHours }.orEmpty()
         return rows
-            .filter { groupRank(it.state) == 0 && (it.state != "QUEUED" || shareOf.containsKey(it.id)) }
+            .filter { groupRank(it.state) == 0 }
             .map { ActiveRow(it, shareOf[it.id] ?: 0.0) }
             .sortedWith(compareByDescending<ActiveRow> { if (it.row.state in meteredStates) 1 else 0 }.thenByDescending { it.coreHours })
     }
