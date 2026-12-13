@@ -1506,8 +1506,13 @@ final class AppModel {
     /// schedule opens beside the chat; in a sheet the chat folds and the schedule's own sheet opens with ‹ Chat.
     func openScheduleFromChat(_ id: String) {
         let chat = scheduledChat
+        #if os(macOS)
+        // One right-hand column (design D2, owner 2026-12-13): the schedule takes the chat's place, as over the page.
+        let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet : .overlay
+        #else
         let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet
             : chat?.scheduledOverlay == true ? .overlay : .column
+        #endif
         runScheduledChatSteps(ScheduledChatLogic.nameTapped(id, presentation: presentation))
     }
 

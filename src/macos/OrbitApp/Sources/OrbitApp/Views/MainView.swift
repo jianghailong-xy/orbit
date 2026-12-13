@@ -1803,7 +1803,8 @@ struct MacPagePanel: View {
         let panelRadius: CGFloat = OrbitTokens.Radius.panel
         // Scheduled's right-hand column is a docked right sidebar of its own beside the list's panel, as the web draws
         // it (`.app-shell .sched-page > .sched-inspector`), at the width the reader dragged it; the list takes the rest.
-        let scheduleColumn = detail && section == .scheduled
+        // The page has one right-hand column (owner 2026-12-13, design D2): while the chat is open it holds it.
+        let scheduleColumn = detail && section == .scheduled && model.scheduledChat?.presented != true
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 if !pageOnly {
@@ -2005,6 +2006,10 @@ struct MacPagePanel: View {
                         .accessibilityIdentifier("drive-chat-panel")
                 }
             }
+        }
+        // A row picked while the chat holds the one right-hand column closes the chat, and the row's column comes back.
+        .onChange(of: model.scheduled?.rowPicks) { _, _ in
+            if section == .scheduled, let chat = model.scheduledChat, chat.presented { chat.closeByOwner() }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             section == .scheduled ? proxy.size.width : -1
