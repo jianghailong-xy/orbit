@@ -423,7 +423,7 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 
 	// §6.4.1: a step the plan put in a sandbox runs there, on the commit's bare tree, and never on this host.
 	if cmd.ShellStep.Sandbox != nil {
-		return landingStepShellInSandbox(stop, cmd, repoRoot, result, report, progress)
+		return landingStepShellInSandbox(stop, cmd, repoRoot, scratch, result, report, progress)
 	}
 
 	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, candidateCommitSha); err != nil {

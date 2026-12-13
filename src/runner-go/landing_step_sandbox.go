@@ -56,6 +56,9 @@ type landingStepSandbox interface {
 	// run runs argv in dir and answers its exit status. Ended by ctx, it kills the command in the sandbox and answers
 	// ctx's error.
 	run(ctx context.Context, sandboxID string, argv []string, dir string, stdout, stderr io.Writer) (int, error)
+	// mount serves root, read-write, at landingStepSandboxMountDir in the sandbox (tree "mount"), and answers once
+	// the sandbox sees it.
+	mount(ctx context.Context, sandboxID, root string) (landingStepMount, error)
 }
 
 // transportLandingStepSandbox is the runner's: the control plane's door, and the sandbox's exec socket reached with
@@ -120,7 +123,7 @@ func (s transportLandingStepSandbox) run(ctx context.Context, sandboxID string, 
 }
 
 // landingStepShellInSandbox runs a sandboxed step after the FETCH that verified its commit and tree (result).
-func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, repoRoot string, result integrationResult, report integrationReporter, progress *integrationProgress) integrationResult {
+func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, result integrationResult, report integrationReporter, progress *integrationProgress) integrationResult {
 	step := cmd.ShellStep
 	infra := func(code, detail string) integrationResult {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "CHECK", code
@@ -158,6 +161,10 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		return infra(sandboxProvisionFailedCode, failure)
 	}
 
+	if step.Sandbox.Tree == landingStepTreeMount {
+		return landingStepShellOnMount(stop, cmd, repoRoot, scratch, sandboxID, workDir, result, progress, infra)
+	}
+
 	// ── seed: the commit's bare tree, committed in /work so its state after the command can be compared ──────────
 	seedErr := sb.copyIn(stop, sandboxID, landingStepSandboxWorkDir, func(w io.Writer) error {
 		archive := exec.CommandContext(stop, "git", "-C", repoRoot, "archive", "--format=tar", result.TestedSha)
@@ -188,6 +195,43 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		return infra(sandboxSeedFailedCode, fmt.Sprintf("recording the seeded tree in the sandbox (exit %d): %s", code, clip(detail, 1000)))
 	}
 
+	outcome, ended, ok := runLandingStepCommand(stop, cmd, sb, sandboxID, workDir, result, progress)
+	if !ok {
+		return ended
+	}
+	result.Checks = []IntegrationCheckResult{outcome}
+
+	// CHECK_MUTATED_TREE, in the sandbox: the seed's commit still checked out, and no tracked file changed.
+	var after, afterErr bytes.Buffer
+	code, err = sb.run(stop, sandboxID, []string{"sh", "-c", landingStepMutationScript}, landingStepSandboxWorkDir, &after, &afterErr)
+	if stop.Err() != nil {
+		return integrationStoppedResult(stop, "CHECK")
+	}
+	lines := strings.SplitN(after.String(), "\n", 2)
+	head := strings.TrimSpace(lines[0])
+	dirty := ""
+	if len(lines) > 1 {
+		dirty = strings.TrimSpace(lines[1])
+	}
+	if err != nil || code != 0 {
+		return infra(sandboxSeedFailedCode, fmt.Sprintf("reading the tree's state after the step (exit %d): %s", code, clip(strings.TrimSpace(afterErr.String()), 1000)))
+	}
+	if head != seedHead || dirty != "" {
+		return landingStepMutatedTree(cmd, result, head, seedHead, dirty)
+	}
+
+	if outcome.ExitCode == nil || *outcome.ExitCode != outcome.ExpectedExitCode {
+		result.State, result.Phase = "CHECK_FAILED", "CHECK"
+		return result
+	}
+	result.State, result.Phase = "READY", "CHECK"
+	return result
+}
+
+// runLandingStepCommand runs the step's command in the sandbox under the same limits as on the host. ok is false when
+// the step ended there (stopped, or past a limit), with ended its result.
+func runLandingStepCommand(stop context.Context, cmd IntegrationJobCommand, sb landingStepSandbox, sandboxID, workDir string, result integrationResult, progress *integrationProgress) (outcome IntegrationCheckResult, ended integrationResult, ok bool) {
+	step := cmd.ShellStep
 	// ── the command, under the same limits as on the host ────────────────────────────────────────────────────
 	expectedExit := 0
 	if step.ExpectedExitCode != nil {
@@ -234,7 +278,7 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 	if progress != nil {
 		progress.endStep()
 	}
-	outcome := IntegrationCheckResult{
+	outcome = IntegrationCheckResult{
 		Name:             wireCheckName,
 		Command:          step.Command,
 		ExpectedExitCode: expectedExit,
@@ -242,10 +286,10 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		OutputTail:       output.text(progress.redactor()),
 	}
 	if stopErr != nil {
-		return integrationStepEnded(stopErr, "CHECK")
+		return outcome, integrationStepEnded(stopErr, "CHECK"), false
 	}
 	if limited, ok := landingStepLimitResult(cmd, result, &outcome, output, limitCause, idleLimit, hardCeiling, progress); ok {
-		return limited
+		return outcome, limited, false
 	}
 	if runErr != nil {
 		outcome.OutputTail = tailOf(outcome.OutputTail+"\n"+runErr.Error(), integrationOutputTail)
@@ -253,40 +297,7 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		outcome.ExitCode = &exitCode
 	}
 	addFailureLines(&outcome, output, 1, progress)
-	result.Checks = []IntegrationCheckResult{outcome}
-
-	// CHECK_MUTATED_TREE, in the sandbox: the seed's commit still checked out, and no tracked file changed.
-	var after, afterErr bytes.Buffer
-	code, err = sb.run(stop, sandboxID, []string{"sh", "-c", landingStepMutationScript}, landingStepSandboxWorkDir, &after, &afterErr)
-	if stop.Err() != nil {
-		return integrationStoppedResult(stop, "CHECK")
-	}
-	lines := strings.SplitN(after.String(), "\n", 2)
-	head := strings.TrimSpace(lines[0])
-	dirty := ""
-	if len(lines) > 1 {
-		dirty = strings.TrimSpace(lines[1])
-	}
-	if err != nil || code != 0 {
-		return infra(sandboxSeedFailedCode, fmt.Sprintf("reading the tree's state after the step (exit %d): %s", code, clip(strings.TrimSpace(afterErr.String()), 1000)))
-	}
-	if head != seedHead || dirty != "" {
-		result.State, result.Phase, result.ErrorCode = "ERROR", "CHECK", checkMutatedTreeCode
-		result.ErrorDetail = map[string]any{
-			"planStepId": cmd.PlanStepID,
-			"head":       head,
-			"expected":   seedHead,
-			"dirty":      clip(dirty, 2000),
-		}
-		return result
-	}
-
-	if outcome.ExitCode == nil || *outcome.ExitCode != expectedExit {
-		result.State, result.Phase = "CHECK_FAILED", "CHECK"
-		return result
-	}
-	result.State, result.Phase = "READY", "CHECK"
-	return result
+	return outcome, result, true
 }
 
 // awaitLandingStepSandbox asks for the claim's sandbox until it is RUNNING. It answers the sandbox, or why there is

@@ -186,10 +186,10 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>     into the sandbox: <path> lands in <dir> (made if missing)
   orbit sandbox cp <id>:<path> <dir>     out of the sandbox: <path> lands in <dir> (made if missing)
 
-A sandbox path is absolute, or drive-absolute in a Windows sandbox (<id>:C:/work/out.txt). At most 2 GiB either way. A copy out refuses to replace what is already in <dir>.
+A sandbox path is absolute, or drive-absolute in a Windows sandbox (<id>:C:/work/out.txt). At most 4 GiB either way. A copy out refuses to replace what is already in <dir>.
 
 The sandbox is untrusted, so a copy out keeps only regular files, directories and links that stay inside <dir>.
-It refuses absolute paths, "..", devices and links pointing out, and stops at 2 GiB or 1,000,000 entries while it
+It refuses absolute paths, "..", devices and links pointing out, and stops at 4 GiB or 1,000,000 entries while it
 reads. On Windows it also refuses drive letters, "\", reserved names (CON, NUL...) and names that differ only in
 case; on macOS, names that differ only in case. A refused copy writes nothing.
 `,

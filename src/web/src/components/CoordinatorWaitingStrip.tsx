@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { ExclamationCircleFilled, PauseCircleFilled } from '@ant-design/icons';
-import type { ProjectOpenItemRow } from '@orbit/shared';
+import type { CoordinatorHandoffSuccessor, ProjectOpenItemRow } from '@orbit/shared';
+import type { EngineChoice } from '../lib/sessionProviderChoices';
 import { AppLink } from './AppLink';
+import { type FailedSuccessorModel, SuccessorPicker } from './CoordinatorHandoff';
 import type { PendingDecisionRow } from './DecisionRail';
 import { routeId } from '../lib/idCodec';
 import { elapsedLabel } from '../lib/projectAttention';
@@ -128,17 +130,26 @@ export function CoordinatorWaitingStrip({
   resumingCoordinator = false,
   onStartNewCoordinator,
   startingCoordinator = false,
+  engines,
+  failedModel,
 }: {
   mode: CoordinatorWaitingMode;
   entries: readonly CoordinatorWaitingEntry[];
   now?: number;
   onResumeCoordinator?: () => void;
   resumingCoordinator?: boolean;
-  onStartNewCoordinator?: () => void;
+  onStartNewCoordinator?: (successor?: CoordinatorHandoffSuccessor) => void;
   startingCoordinator?: boolean;
+  /** The engines the replace confirm offers for the new coordinator; without them it keeps the last one's. */
+  engines?: readonly EngineChoice[];
+  /** The model this coordinator failed on (quota, sign-in): the confirm then waits for another pick. */
+  failedModel?: FailedSuccessorModel | null;
 }) {
   const [expanded, setExpanded] = useState(true);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
+  // A failed coordinator is often failing on its model (a quota, a signed-out provider): the
+  // replacement's model is picked here, or it would start on the same one.
+  const [successor, setSuccessor] = useState<CoordinatorHandoffSuccessor>();
 
   const hasEntries = entries.length > 0;
   const hasEvidence = entries.some((entry) => entry.isEvidence);
@@ -217,14 +228,18 @@ export function CoordinatorWaitingStrip({
           {confirmingReplace && mode === 'failed' && onStartNewCoordinator ? (
             <div className="coord-wait-confirm">
               <div className="coord-wait-confirm-text">{COORDINATOR_WAITING_COPY.replaceConfirmText}</div>
+              {engines && engines.length > 0 && (
+                <SuccessorPicker engines={engines} successor={successor} failed={failedModel} onChange={setSuccessor} disabled={busy} />
+              )}
               <div className="coord-wait-foot">
                 <button
                   type="button"
                   className="coord-wait-btn is-primary"
-                  disabled={busy}
+                  // Its own model can't run, so there is nothing to start until another one is picked.
+                  disabled={busy || (!!failedModel && !!engines?.length && !successor)}
                   onClick={() => {
                     setConfirmingReplace(false);
-                    onStartNewCoordinator();
+                    onStartNewCoordinator(successor);
                   }}
                 >
                   {startingCoordinator
@@ -235,7 +250,10 @@ export function CoordinatorWaitingStrip({
                   type="button"
                   className="coord-wait-btn is-ghost"
                   disabled={busy}
-                  onClick={() => setConfirmingReplace(false)}
+                  onClick={() => {
+                    setConfirmingReplace(false);
+                    setSuccessor(undefined);
+                  }}
                 >
                   {COORDINATOR_WAITING_COPY.cancel}
                 </button>
