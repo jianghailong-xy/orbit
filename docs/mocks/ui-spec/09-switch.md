@@ -12,15 +12,17 @@ Group: Wave 2 · inputs. Mockup: `09-switch.png` (desktop = web and macOS, touch
 |---|---|---|
 | Size | 44 × 22 (small 28 × 16) | iOS 51 × 31 · Android 52 × 32 |
 | On | brand fill | brand fill |
-| Off | text at 25% | same |
 | Thumb | white, 18 | white, system |
+| Off track | control border (≥ 3:1) | system off colour |
+| Saving | 14 spinner, 8 before the switch | same |
 | Placement | after the label, right edge | row trailing edge |
+| Motion | thumb slides 200 ms; at once with reduced motion | system |
 
 ## Rules
 
 - **Applies at once.** If the change needs a Save button, use a Checkbox instead.
 - **The label names the setting** in its on state ("Run tasks when ready"), not the action ("Enable…").
-- **Saving**: the thumb shows a spinner; if it fails, the switch flips back and a toast says why.
+- **Saving**: the switch moves at once and holds still while a small spinner shows beside it (native switches on iOS and Android can't draw inside their thumb, so no client does). If it fails, the switch flips back and a toast says why.
 - **Disabled says why** in the row's second line.
 
 ## One implementation per client

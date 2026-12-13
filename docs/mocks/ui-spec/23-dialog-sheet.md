@@ -18,8 +18,9 @@ Group: Wave 4 · overlays. Mockup: `23-dialog-sheet.png` (desktop = web and macO
 
 ## Rules
 
-- **One task, one level.** A dialog never opens another dialog; push inside it instead.
+- **One nested level at most**: a confirm on top of a dialog ("Discard changes?"). A dialog never opens a second dialog; push inside it instead.
 - **Unsaved changes**: closing asks "Discard changes?"
+- **Keyboard**: focus moves to the first field when it opens, Tab stays inside, Esc is Cancel, and focus returns to the control that opened it.
 - **Primary action on the right** on desktop; top right on touch (iOS), with the same words on Android.
 - A long or multi-step task is a page or a Drawer, not a dialog.
 

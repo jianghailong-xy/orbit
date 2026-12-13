@@ -11,11 +11,12 @@ Group: Wave 1 · actions and status. Mockup: `01-button.png` (desktop = web and 
 |  | Desktop | Touch |
 |---|---|---|
 | Height s / m / l | 24 / 32 / 40 | 30 / 36 / 50 |
-| Padding (side) | 8 / 15 / 16 | 12 / 16 / 20 |
+| Padding (side) | 7 / 15 / 15 | 12 / 16 / 20 |
 | Radius s / m / l | 6 / 10 / 12 | 8 / 10 / 14 |
-| Label | 13 (s) · 14 / 16 · 500 | 15 / 17 · 500 |
+| Label | 14 / 14 / 16 · 400 (the web today) | 15 / 15 / 17 · 500 (proposed) |
+| Hit target | the button | 44 pt iOS · 48 dp Android |
 | Icon ↔ label | 8 | 6 |
-| Focus ring | 3 px brand-focus, 1 px out | system (keyboard only) |
+| Focus | 2-px focus line 1 px out + brand-focus halo | system (keyboard only) |
 | Loading | spinner replaces icon; 65% | same; label may change |
 
 ## Rules

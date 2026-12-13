@@ -14,7 +14,7 @@ Group: Wave 2 · inputs. Mockup: `12-segmented.png` (desktop = web and macOS, to
 | Segment | 28 high, 11 side, radius 8 | 30 high, 14 side |
 | Small | 20 high, 7 side, radius 4 | — |
 | Selected | raised surface, text-1, soft shadow | same |
-| Motion | slides 200 ms | same |
+| Motion | slides 200 ms; changes at once with reduced motion | same |
 
 ## Rules
 

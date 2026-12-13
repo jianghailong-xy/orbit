@@ -14,14 +14,19 @@ Group: Wave 4 · overlays. Mockup: `22-confirm-dialog.png` (desktop = web and ma
 | Radius / padding | 18 / 20 × 24 | system |
 | Title | question, 16 · 600 | system title |
 | Body | consequence, 14 · text-2 | system |
-| Buttons | right; Cancel then confirm | system order; confirm marked destructive |
+| Action roles | cancel · confirm · destructive confirm · acknowledge | same roles |
+| Button order | web and Mac: right-aligned, Cancel then confirm | iOS and Android: each system's own order from the roles |
+| Focus | opens on Cancel for destructive, on confirm otherwise; returns to the opener on close | system |
 
 ## Rules
 
 - **Title is the question** with the object's name. Body says what happens and whether it can be undone.
 - **The confirm button repeats the verb** ("Delete project"), never "OK".
 - **Reversible? Don't ask.** Do it and offer Undo in a Toast.
-- **Escape / Cancel / tapping outside** never confirms.
+- **Escape / Cancel / tapping outside** never confirms. While it is submitting, nothing closes it.
+- **Shared roles, native order.** Each client passes the same roles (cancel, confirm, destructive, acknowledge); the platform decides where each button goes.
+- **Failure stays in the dialog** with one sentence and Try again; it never closes silently.
+- **A notice** (nothing to confirm) has one acknowledge button.
 - Popconfirm (small anchored confirm) on web becomes this dialog, so every client asks the same way.
 
 ## One implementation per client

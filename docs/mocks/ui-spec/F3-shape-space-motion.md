@@ -14,9 +14,9 @@ Spacing · 4-pt steps
 
 Radius
 
-xs · 4badges (small), codesm · 6small controlsfield · 8text fields, selectsmd · 10buttons, segmented, cards (desktop), toastslg · 12large controls, panelscard (touch) · 14touch cards, sheetspop · 18menus, dialogs, popoverspill · ∞chips, switches, avatars
+xs · 4badges (small), codesm · 6small buttons and fieldsmd · 10buttons, fields, selects, segmented, cards (desktop)lg · 12large controls, popovers, toastscard (touch) · 14touch cardssheet (touch) · 16system sheet corners (about 16)pop · 18menus, select lists, dialogspill · ∞chips, switches, avatars
 
-Today: web Button 10, but Input/Select 6; Apple uses 10 different literals; Android 8. The sheet gives fields 8 on desktop and 10 on touch, so a field and its button line up.
+Today the web already matches: buttons, fields and selects are 10 (small 6, large 12), menus 18, popovers 12. Apple uses 10 different literals and Android 8 everywhere; both move to these steps.
 
 Elevation · three levels, no others
 
@@ -38,11 +38,13 @@ medium (default) · 32 · 36 ·
 
 large · 40 · 50 ·
 
-minimum hit target · the control itself · 44 pt iOS · 48 dp Android ·
+minimum hit target · the control itself · 44 pt iOS · 48 dp Android, never overlapping a neighbour's ·
 
-list row · 52 · 60 (44 minimum) ·
+list row · 52 · 60 (44 pt / 48 dp minimum) ·
 
-menu item · 36 · 44 ·
+menu item · 38 · 44 pt / 48 dp ·
+
+text field · 32 · 44 pt / 48 dp ·
 
 On touch, a control drawn smaller than the hit target keeps its look. Its tappable area grows invisibly (dashed outline on later sheets).
 
@@ -56,7 +58,23 @@ base · 200 ms ease-out · switch, checkbox, segmented slide, fold ·
 
 slow · 300 ms cubic(.2,.8,.2,1) · dialogs, drawers, sheets, toasts ·
 
-reduced motion · cross-fade only · all clients honour the system setting ·
+reduced motion · see right · all clients honour the system setting ·
+
+Reduced motion · what each moving thing does instead
+
+ThingNormallyWith reduced motion
+
+spinner · turns · keeps turning (it is the only sign of work) ·
+
+progress bar · fills; indeterminate slides · fills; indeterminate pulses opacity ·
+
+skeleton · shimmer 1.4 s · still grey, no shimmer ·
+
+segmented, switch, checkbox · slide 200 ms · change at once ·
+
+toast · slides in · fades in ·
+
+dialog, sheet, drawer · scale or slide 300 ms · fade 150 ms ·
 
 Icons · glyph sets stay native, meaning is shared
 

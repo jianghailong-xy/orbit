@@ -14,13 +14,13 @@ Group: Wave 3 · containers and feedback. Mockup: `15-list-row.png` (desktop = w
 | Padding | 8 × 14, radius 6, no dividers | 8 × 14, inset dividers |
 | Leading | 28 square, radius 8 | 28–32 |
 | Title / second | 14 · 500 / 13 · text-3 | 17 · 500 / 15 |
-| Meta | 12 · text-4 | 15 |
+| Meta | 12 · text-3 | 15 |
 | Selected | brand tint, brand title | same |
 
 ## Rules
 
 - **Whole row is the target.** One tap or click opens it; secondary actions sit in ⋯ or appear on hover.
-- **Two lines at most**, each truncated, never wrapped.
+- **Two lines at standard text sizes**, each truncated. At the largest text sizes (iOS accessibility sizes, Android font scale ≥ 1.5) the title may wrap to two lines and the row grows; it never clips.
 - **Status shows once**: a dot or a badge, not both.
 - **Touch-only gestures** (swipe, long-press) are shortcuts: every action is also in ⋯.
 

@@ -24,6 +24,7 @@ Group: Wave 1 · actions and status. Mockup: `04-progress.png` (desktop = web an
 - **A busy button keeps its width** and swaps its icon for the spinner; never a spinner beside a button.
 - **Error ends progress**: the bar turns destructive and words say what failed and offer Retry.
 - The web's four-dot spinner becomes the ring, so all clients spin alike.
+- **Reduced motion**: the spinner keeps turning (it is the only sign of work); an indeterminate bar pulses instead of sliding.
 
 ## One implementation per client
 

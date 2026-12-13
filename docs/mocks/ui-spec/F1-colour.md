@@ -18,24 +18,26 @@ Group: Foundations. Mockup: `F1-colour.png` (desktop = web and macOS, touch = iO
 | hover-strong | pressed row, tinted button hover | #e3e6eb | #424246 |
 | muted | tracks, chips, neutral badges | #f1f1f4 | #38383c |
 | elevated | menus, dialogs, sheets | #ffffff | #343437 |
-| border | control frames | #dee0e3 | #424246 |
+| border | button frames, card edges | #dee0e3 | #424246 |
 | border-subtle | dividers, card edges | #eceef1 | #343437 |
 | scrim | behind modals | rgba(0,0,0,.45) | rgba(0,0,0,.6) |
-| focus ring | 3px, 1px offset; dark decided 12-13 | #adceff | rgba(91,140,255,.55) |
+| focus halo | outer ring, approved 12-13 | #adceff | rgba(91,140,255,.55) |
+| focus line | 2px inner line, ≥ 3:1 (new) | #2e64e4 | #6d99ff |
+| control border | fields, checkboxes, switch off · ≥ 3:1 (new) | #8b8f95 | #7d7d7f |
 | text-1 | titles, body, values | #1f2329 | #c9ced5 |
 | text-2 | secondary body, descriptions | #646a73 | #a7adb6 |
-| text-3 | meta, captions, icons | #8f959e | #9a9fa8 |
-| text-4 | placeholders, chevrons | #a8acb3 | #858a93 |
-| brand | links, selected text, icons | #3370ff | #5b8cff |
-| brand fill | primary button, switch on, checkbox | #3370ff | #2e62dc |
-| brand fill hover / pressed | desktop hover, all pressed | #5c92ff | #2850ad |
+| text-3 | meta, captions, placeholders · ≥ 4.5 | #6d7178 | #9a9fa8 |
+| text-4 | icons and chevrons only · ≥ 3 | #8b8f95 | #858a93 |
+| brand | links, selected text, icons | #2e64e4 | #6d99ff |
+| brand fill | primary button, switch on, checkbox | #2e64e4 | #2e62dc |
+| brand fill hover / pressed | darker, never lighter · pressed #2049B0 / #22479C | #2757cf | #2858c6 |
 | brand tint | selected row, info badge | #eaf1ff | rgba(91,140,255,.16) |
 | success | text / solid | #1a7f37 | #4ac26b |
 | success tint | badge, banner | #e8f6ec | rgba(46,161,33,.18) |
-| warning | text / solid #FA8C16 | #c2710c | #e0a23b |
+| warning | text · solid #FA8C16 for icons | #a5600a | #e0a23b |
 | warning tint | badge, banner | #fff4e6 | rgba(250,140,22,.15) |
-| error | error text and messages | #cf3b35 | #f0837b |
-| destructive fill | destructive buttons and menu items | #f54a45 | #cf726c |
+| error / destructive text | messages, red words, Delete items | #c73933 | #f0837b |
+| destructive fill | behind white text only | #d5403c | #af605b |
 | error tint | badge, banner, invalid ring | #fdeceb | rgba(245,74,69,.16) |
 | purple (fixing) | waiting on review, repairs | #5b4bd6 | #a99bf5 |
 
@@ -45,7 +47,11 @@ Rules
 
 **Roles, never raw colours.** A view names a role (`text-2`, `brand tint`); a hex literal outside the generated file fails the colour check.
 
-**Brand is one hue.** Use `brand` for text and icons, and `brand fill` behind white text. In dark mode they differ: #5B8CFF for text, #2E62DC behind white text, so white keeps its contrast.
+**Readable by construction.** Text ≥ 4.5:1 and icons, control borders and the focus line ≥ 3:1 on every surface they sit on, in light, desktop dark and phone black. `contrast.mjs` checks every pair and fails the build below that.
+
+**Brand has three jobs.** #3370FF is the identity (logo, decoration). `brand` is for words and icons; `brand fill` is behind white text. Hover and pressed get darker, never lighter.
+
+**Red has two roles.** `error` for red words; `destructive fill` only behind white text.
 
 **Status colour always comes with words or an icon.** Colour alone never carries the state.
 
@@ -53,13 +59,13 @@ Rules
 
 What changes per client
 
-**Web**: nothing. It is the source.
+**Web** (the source) changes too: text-3, brand text and fill, hover and pressed, destructive fill, a control border and the focus line, in `index.css` and `foundation.css` (dark focus today is #1D305B). Before and after on board F1c.
 
-**macOS**: nothing. Already generated.
+**macOS**: regenerated. `MacWebButtonStyle` puts white on dark `brand` #5B8CFF (3.2:1) and lightens on hover; it moves to `brand fill`, darker on hover.
 
 **iOS**: the accent asset and every `.tint(.blue)` or `Color.accentColor` read `OrbitTokens.Palette`, which compiles for the iPhone too.
 
-**Android**: `OrbitTheme.kt` builds its `ColorScheme` from the generated `OrbitTokens.kt`; 151 colour literals go through the check.
+**Android**: `OrbitTheme.kt` builds its `ColorScheme` from the generated `OrbitTokens.kt`; 151 colour literals go through the check. Its menus (#252527, `OrbitMenu.kt`) and `surfaceVariant` (#292B2F) move to the phone-black values.
 
 Decided and open
 

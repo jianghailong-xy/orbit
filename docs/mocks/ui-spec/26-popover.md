@@ -11,7 +11,7 @@ Group: Wave 4 · overlays. Mockup: `26-popover.png` (desktop = web and macOS, to
 |  | Desktop | Touch |
 |---|---|---|
 | Width | 280–360 | sheet, medium detent |
-| Radius / padding | 14 / 14 × 16 | system |
+| Radius / padding | 12 / 12 (the web today) | system |
 | Arrow | 11, toward the anchor | — |
 | Opens | on click (not hover) | on tap |
 

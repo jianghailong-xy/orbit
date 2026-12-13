@@ -10,10 +10,10 @@ Group: Wave 4 · overlays. Mockup: `25-menu.png` (desktop = web and macOS, touch
 
 |  | Desktop | Touch |
 |---|---|---|
-| Surface | elevated, radius 18, padding 6, level 2 | system |
-| Item | 36 high, 14, radius 10 | 44 high, 17 |
+| Surface | elevated, radius 18, padding 8, level 2 | system |
+| Item | 38 high, 15, radius 10 | 44 pt / 48 dp high, 17 |
 | Icon | 16, text-3, leading | platform side |
-| Shortcut | 12 · text-4, trailing | — |
+| Shortcut | 12 · text-3, trailing | — |
 | Destructive | destructive colour, last, after a divider | system destructive role |
 
 ## Rules

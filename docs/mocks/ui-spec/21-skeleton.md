@@ -11,7 +11,8 @@ Group: Wave 3 · containers and feedback. Mockup: `21-skeleton.png` (desktop = w
 |  | Desktop | Touch |
 |---|---|---|
 | Bar | 12 high, radius 4, last line 61% | 14 high |
-| Shimmer | 1.4 s left → right | same; still with reduced motion |
+| Shimmer | 1.4 s left → right | same |
+| Reduced motion | no shimmer: plain skel colour | same |
 | Colour | skel → skel-hi | same |
 
 ## Rules

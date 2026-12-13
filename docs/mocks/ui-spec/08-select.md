@@ -11,10 +11,11 @@ Group: Wave 2 · inputs. Mockup: `08-select.png` (desktop = web and macOS, touch
 |  | Desktop | Touch |
 |---|---|---|
 | Trigger | Text field metrics + chevron | grouped row, value in text-3 |
-| List | radius 18, padding 6, shadow level 2 | system menu, or pushed page |
-| Option | 36 high, 14, radius 10 | 44 high, 17 |
+| List | radius 18, padding 8, shadow level 2 | system menu, or pushed page |
+| Option | 38 high, 15, radius 10, padding 7 × 12 | 44 pt / 48 dp high, 17 |
 | Selected | brand tint + check | check in brand |
-| Group header | 11 · 500 · upper · text-3 | 13 · upper |
+| Group header | 13 · text-3, padding 5 × 12 | 13 · grouped-list header |
+| Free entry | Combobox: typed text + suggestions | text field + suggestion list |
 
 ## Rules
 
@@ -22,6 +23,7 @@ Group: Wave 2 · inputs. Mockup: `08-select.png` (desktop = web and macOS, touch
 - **More than ~7 options** get a search field at the top (desktop) or a pushed page (touch).
 - **Disabled options say why** ("No key") instead of disappearing.
 - **Several values** show as removable tags; more than three collapse to "+N".
+- **Free entry** (a model name, a guest's email) is a Combobox: suggestions filter as you type, and the first row offers exactly what was typed. Enter takes it.
 
 ## One implementation per client
 

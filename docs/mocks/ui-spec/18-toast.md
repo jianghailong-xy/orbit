@@ -15,6 +15,7 @@ Group: Wave 3 · containers and feedback. Mockup: `18-toast.png` (desktop = web 
 | Duration | 4 s; 8 s with an action; errors stay until closed | same |
 | Action | one word in brand | same |
 | Position | top centre | bottom |
+| Motion | slides in 300 ms; fades with reduced motion | same |
 
 ## Rules
 

@@ -10,11 +10,12 @@ Group: Wave 2 · inputs. Mockup: `06-text-field.png` (desktop = web and macOS, t
 
 |  | Desktop | Touch |
 |---|---|---|
-| Height s / m / l | 24 / 32 / 40 | — / 44 / 50 |
-| Radius | 8 (small 6) | 10 |
+| Height s / m / l | 24 / 32 / 40 | — / 44 / 50 (48 dp minimum on Android) |
+| Radius s / m / l | 6 / 10 / 12 | 10 |
 | Padding | 11 (small 7) | 12 |
-| Text / placeholder | 14 · text-1 / text-4 | 17 |
-| Focus | brand border + 3-px brand-tint ring | brand border |
+| Text / placeholder | 14 · text-1 / text-3 | 17 |
+| Label | above, 14 · 500 (Field, sheet 13) | above, 15; or the grouped row |
+| Focus | 2-px focus line + brand-focus halo | focus line |
 | Invalid | destructive border; message below | same |
 | Clear button | 16 circle, only when filled | same (iOS native clear) |
 
@@ -30,7 +31,7 @@ Group: Wave 2 · inputs. Mockup: `06-text-field.png` (desktop = web and macOS, t
 
 |  |  |
 |---|---|
-| Web | `Input`, `PasswordInput`, `NumberInput` (exist); radius 6 → 8 |
+| Web | `Input`, `PasswordInput`, `NumberInput` (exist; metrics unchanged, colours from F1) |
 | macOS + iOS | `OrbitTextField(kind: .plain/.search/.secure/.number)` |
 | Android | `OrbitTextField(kind)` over `BasicTextField` |
 | Replaces | web raw `<input>` (42) · Apple `TextField` (111), `SecureField` (11) with ad hoc frames · Android `OutlinedTextField` (95), `BasicTextField` (8) |
