@@ -602,6 +602,52 @@ func TestFailureReasons(t *testing.T) {
 	}
 }
 
+// TestEvaluationExpiry covers check 6 at startup (below minEvalDays) and the five-minute re-check, which runs with no
+// minimum: an evaluation with no time left must end the machine, and a few hours' margin must not.
+func TestEvaluationExpiry(t *testing.T) {
+	t.Run("startup below minEvalDays", func(t *testing.T) {
+		h := start(t, fakeConfig{EvalDays: 13.5}, nil)
+		if f := h.ends("IMAGE_EXPIRED"); !strings.Contains(f.Message, "expires in 13 days") {
+			t.Fatalf("message %q", f.Message)
+		}
+	})
+	for _, c := range []struct {
+		name, days string
+		expired    bool
+	}{
+		{"periodic re-check at 0 days", "0", true},
+		{"periodic re-check at 0.5 days", "0.5", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			evalFile := filepath.Join(t.TempDir(), "days")
+			if err := os.WriteFile(evalFile, []byte("90"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h := start(t, fakeConfig{EvalFile: evalFile}, nil)
+			h.ready()
+			if err := os.WriteFile(evalFile, []byte(c.days), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.s.mu.Lock()
+			m := h.s.m
+			h.s.mu.Unlock()
+			err := h.s.reprobe(m)
+			if !c.expired {
+				if err != nil {
+					t.Fatalf("the re-check failed at %s days: %v", c.days, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("the re-check at %s days did not fail", c.days)
+			}
+			if f := failureOf(err); f.Reason != "IMAGE_EXPIRED" || !strings.Contains(f.Message, "has expired") {
+				t.Fatalf("re-check at %s days: %v", c.days, err)
+			}
+		})
+	}
+}
+
 func TestSecureBootProfile(t *testing.T) {
 	h := start(t, fakeConfig{Profile: "win11-dev", SecureBootOK: true}, nil)
 	h.ready()
