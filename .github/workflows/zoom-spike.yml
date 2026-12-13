@@ -1,0 +1,20 @@
+name: zoom-spike
+on: push
+jobs:
+  spike:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swiftc -O -o spike/zoom spike/main.swift
+      - name: Run modes
+        run: |
+          mkdir -p out
+          system_profiler SPDisplaysDataType | grep -iE "resolution|retina" > out/display.txt || true
+          ./spike/zoom -mode none -scale 1 -fonts 1 -out "$PWD/out" || true
+          ./spike/zoom -mode none -scale 1 -fonts 1.5 -out "$PWD/out" || true
+          for m in bounds scroll effect; do ./spike/zoom -mode $m -scale 1.5 -fonts 1 -out "$PWD/out" || true; done
+          ls -la out; cat out/*.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: zoom-spike, path: out }
