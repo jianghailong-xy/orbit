@@ -935,10 +935,10 @@ test('the worktree mount on the exec relay: who, one per sandbox, takeover, the 
     const row = await rowOf(m, (r) => r.attached_count === 1, 'its attachment');
     assert.deepEqual([row.state, row.session_id, row.mount_mode], ['RUNNING', null, 'READ_WRITE']);
 
-    // Its reattach, through another apiserver; a session's and the owner's are refused.
-    refusal(await openExec(A, box.spelled, attachQ(m), as(s1)), 403, 'SANDBOX_LANDING_STEP_LOCKED');
-    refusal(await openExec(A, box.spelled, [...attachQ(m), byLogin]), 403, 'SANDBOX_MOUNT_NOT_YOURS');
-    const again = opened(await openExec(A, box.spelled, attachQ(m), as()));
+    // Its reattach (B, the apiserver the earlier cases leave running); a session's and the owner's are refused.
+    refusal(await openExec(B, box.spelled, attachQ(m), as(s1)), 403, 'SANDBOX_LANDING_STEP_LOCKED');
+    refusal(await openExec(B, box.spelled, [...attachQ(m), byLogin]), 403, 'SANDBOX_MOUNT_NOT_YOURS');
+    const again = opened(await openExec(B, box.spelled, attachQ(m), as()));
     await again.waitFor(() => again.controls.length > 0, 'the reattach');
     assert.equal(again.controls[0].type, 'mounted');
     assert.equal(await c.closed, 1000, 'the relay it replaced closes');
