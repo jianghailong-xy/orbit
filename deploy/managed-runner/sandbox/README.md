@@ -58,8 +58,8 @@ the runner manager's.
   apiserver restart:
   - `__QUOTA_CPU__`, `__QUOTA_MEMORY__` (both `requests.memory` and `limits.memory`), `__QUOTA_EPHEMERAL_STORAGE__`,
     `__QUOTA_STORAGE__` (the volumes of all kept sandboxes, running and stopped) and `__QUOTA_PODS__`: what all
-    sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02); the other values
-    are the .3 operator's (Q8);
+    sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02) and ephemeral
+    storage to `40Gi` (2026-12-13, for Windows sandboxes, which take 16 GiB each); the other values are the .3 operator's (Q8);
   - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
     least 5 GiB: half a core at 10 GiB per core), or a smaller bound the operator chooses.
 

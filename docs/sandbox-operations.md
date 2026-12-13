@@ -429,8 +429,8 @@ PVC. They are enabled independently of Linux gVisor sandboxes through the profil
    `yes`, while `list nodes` and `get secrets` print `no`.
 4. **ResourceQuota headroom.** Each Android Pod has a fixed size of `2000m` CPU request (`4000m` limit), `8192 MiB`
    memory (request = limit), `2048 MiB` ephemeral storage (request = limit), `1` KVM device, and `0` PVCs. Verify
-   `$S describe resourcequota sandbox-budget` fits the target concurrency (on `.3`, `4` CPU / `32Gi` memory / `8Gi`
-   ephemeral / `8` Pods fits two concurrent Android devices).
+   `$S describe resourcequota sandbox-budget` fits the target concurrency (on `.3`, `4` CPU / `32Gi` memory / `40Gi`
+   ephemeral / `8` Pods fits two concurrent Android devices; the ephemeral total was `8Gi` until Windows, 2026-12-13).
 
 ### Publishing images, provisioning ADB Secrets, and pre-pulling
 
@@ -565,6 +565,203 @@ Inside an Android Pod, `emu-init` reports structured watchdog/boot failure reaso
    running Android Pods immediately without waiting for TTLs or user stops:
    `$S delete pod -l orbit.dev/sandbox-kind=android` (keep `sandbox-egress` and the admission webhooks in place).
    To remove the KVM device plugin afterwards, delete DaemonSet `kube-system/orbit-kvm-device-plugin`.
+
+## Windows sandboxes
+
+Windows sandboxes run one curated profile, `win11-dev` (Windows 11 Enterprise Evaluation, with swtpm TPM 2.0 and
+OVMF Secure Boot), as a QEMU/KVM machine in a hardened runc Pod on the KVM node. They share the namespace, the
+`sandbox-egress` NetworkPolicy, the `sandbox-budget` ResourceQuota, both admission webhooks and the KVM device plugin
+with Android. Like Android, they are ephemeral: an `emptyDir` instead of a Ceph PVC, no wake, and a stop discards
+the machine. The profile's `sandbox.windows` section turns them on independently of Linux and Android. The design is
+[windows-sandbox-design.md](windows-sandbox-design.md), and the image is built as its
+[README](../deploy/managed-runner/windows-sandbox-image/README.md) says.
+
+**Licensing.** The image runs a Microsoft evaluation edition. Windows serves only the owner's own account until the
+owner settles production licensing ([design §9](windows-sandbox-design.md#9-operator-prerequisites-licensing-and-rollout-checks)).
+
+### Prerequisites for Windows on the KVM node
+
+1. **KVM, the device plugin and node-read RBAC,** as for Android ([above](#prerequisites-on-the-kvm-node)). Windows
+   and Android share the plugin's slots (`count: 2` on `.3`), so two KVM sandboxes of either kind run at once.
+2. **The passt security profiles.** Every Windows Pod names the seccomp profile
+   `/var/lib/kubelet/seccomp/profiles/orbit-win-passt.json` and the AppArmor profile `orbit-win-passt`. Without them
+   the Pod stays in `CreateContainerError`. Install them with
+   `deploy/managed-runner/windows-sandbox-image/node/node-profiles.sh install`, and again after any passt,
+   containerd or kernel upgrade.
+   Check: `ls /var/lib/kubelet/seccomp/profiles/orbit-win-passt.json` and
+   `grep -c orbit-win-passt /sys/kernel/security/apparmor/profiles` (at least 1).
+3. **Ephemeral-storage quota.** A Windows Pod requests 16 GiB of ephemeral storage, so the quota's 8Gi refuses every
+   one. `.3` runs `requests.ephemeral-storage` and `limits.ephemeral-storage` at **40Gi** (owner, 2026-12-13). CPU,
+   memory and Pods stay as they are. Keep the annotation in step with the values:
+
+   ```bash
+   $S get resourcequota sandbox-budget -o json > sandbox-budget-before.json   # the backup
+   $S patch resourcequota sandbox-budget --type merge -p '{"spec":{"hard":{
+     "requests.ephemeral-storage":"40Gi","limits.ephemeral-storage":"40Gi"}}}'
+   $S get resourcequota sandbox-budget -o jsonpath='{.status.hard}'           # read back
+   ```
+
+   Each Windows Pod holds 2 CPU (limit 4), 8 GiB of memory and 16 GiB of ephemeral storage, with request equal to
+   limit for memory and storage. On `.3` one Windows machine takes half the 4 CPU of requests, and two KVM Pods of any
+   kind take all of it.
+4. **Disk on `/`.** One image revision takes about 29 GiB of containerd's store on `/` (compressed blobs plus the
+   unpacked snapshot). Keep `/` under kubelet's image-GC high mark (85% on `.3`) with room for one more revision
+   during a rollover. Kubelet GC removes any image no Pod is using, a pinned Windows image included. A create after
+   that pulls about 14 GB first (about 7 minutes on `.3`), which does not fit the 5-minute `STARTING` deadline.
+
+### Images, pre-pull and the registry's prune
+
+1. Publish the image on the KVM node itself, as the [image README](../deploy/managed-runner/windows-sandbox-image/README.md#publishing)
+   says. It prints the `sandbox.windows.profiles` entry with the image pinned by digest.
+2. Pre-pull that digest on the node before any profile names it:
+   `k3s crictl pull 10.66.0.3:30500/orbit-windows-win11-dev@sha256:<digest>`.
+3. **Keep the pin among the 3 newest tags.** The registry's hourly prune
+   (`deploy/registry/prune.yaml`) keeps the 3 newest tags of each repository and what production (`10.66.0.4`)
+   pulled. Production never pulls a sandbox image: the k3s node does, by digest, so nothing else protects the pin.
+   A fourth newer push to `orbit-windows-win11-dev` deletes the pinned manifest while the profile still names it.
+   The next create on a node without the image then fails. So move the profile's pin to a new image before the third
+   newer tag is pushed, and check after each push:
+
+   ```bash
+   R=http://10.66.0.3:30500/v2/orbit-windows-win11-dev
+   curl -s -o /dev/null -w '%{http_code}\n' -I \
+     -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+     "$R/manifests/sha256:<the profile's digest>"    # 200; a 404 means the pin is gone
+   curl -s "$R/tags/list"                             # at most 3 tags
+   ```
+
+### Profile configuration (`sandbox.windows`)
+
+Back up `data/managed-runners/profile.json` first (`cp -p profile.json profile.json.bak-<UTC time>-before-windows`).
+Then add `sandbox.windows` inside it (while `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`):
+
+```json
+"windows": {
+  "enabled": true,
+  "kvmGid": 105,
+  "kvmResourceName": "devices.kubevirt.io/kvm",
+  "nodeSelector": {
+    "kubernetes.io/hostname": "workstation",
+    "kubernetes.io/os": "linux",
+    "kubernetes.io/arch": "amd64"
+  },
+  "profiles": {
+    "win11-dev": {
+      "image": "10.66.0.3:30500/orbit-windows-win11-dev@sha256:<digest>",
+      "cpuMillis": 2000,
+      "cpuLimitMillis": 4000,
+      "memoryMiB": 8192,
+      "ephemeralMiB": 16384,
+      "guestCpus": 4,
+      "guestMemoryMiB": 6144,
+      "tpm": true,
+      "secureBoot": true
+    }
+  },
+  "canary": {
+    "intervalSeconds": 600,
+    "deadlineSeconds": 180,
+    "bootTimeoutSeconds": 60
+  }
+}
+```
+
+The sizes are fixed: the parser refuses any other value, and a create may choose only the profile. `win11-dev` is the
+only profile and the default; any other name a caller gives is `400 WINDOWS_PROFILE_UNKNOWN`. Check the file with
+`parseManagedRunnerProfile` ([before switching on](#before-switching-on)); its result's `sandbox.windows` must not
+carry an `error`. Then recreate the apiserver (`docker compose up -d apiserver`). An invalid `sandbox.windows` turns
+off Windows alone (`WINDOWS_PROFILE_INVALID`). Linux and Android carry on.
+
+### Readiness and a live check
+
+At startup and every `canary.intervalSeconds`, the apiserver reads KVM on the node and runs one canary Pod,
+`sandbox-windows-canary-<uuid>`. The canary restores the image and proves, from the outer Pod and from inside the
+guest, that every private target, cluster DNS and `10.0.2.2` gets no connection and that public DNS and HTTPS work.
+It also proves that the Pod has no listener, that Secure Boot and the TPM are present, the clock is set, `C:` has
+its baked free space, and the evaluation has 14 days or more left. Running machines repeat the network and listener
+checks every five minutes. A breach kills the machine (`NETWORK_UNCONFINED`) and refuses Windows creates until a
+later canary passes.
+
+```bash
+docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'
+```
+
+Expect `win11-dev Windows canary is ready` beside the three Linux checks and the Android canaries. A canary that
+finds no room in the quota waits for the next sweep, as Android's does.
+
+One machine end to end, from a runner on a release with Windows support (Linux, macOS or Windows):
+
+```bash
+orbit sandbox create --kind windows --seed checkout --purpose "Check Windows sandboxes"
+orbit sandbox exec <id> -- pwsh -NoProfile -Command 'cd C:\work; go version'
+orbit sandbox cp <id>:C:/work/go.mod .
+orbit sandbox screenshot <id> --out screen.png
+orbit sandbox reset <id>                  # back to the clean image in the same Pod; the TTL is kept
+orbit sandbox stop <id>                   # PURGED, with nothing left behind
+```
+
+An agent runs the same with `bg_run {sandbox: <id>}`. On Windows the command runs in PowerShell 7 in `C:\work`.
+
+### Windows failure codes and watchdog reasons
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `WINDOWS_SANDBOX_DISABLED` (403) | `sandbox.windows` is absent or `enabled: false` | Add the section, or set `enabled: true`, and recreate the apiserver |
+| `WINDOWS_PROFILE_INVALID` (503) | `sandbox.windows` failed parsing | Run `parseManagedRunnerProfile`, fix the named field, recreate the apiserver |
+| `WINDOWS_PROFILE_UNKNOWN` (400) | The caller named a profile other than `win11-dev` | Nothing for the operator |
+| `WINDOWS_PROFILE_FIXED` (400) | The caller passed an image or a size | Nothing for the operator |
+| `WINDOWS_KVM_UNAVAILABLE` (503) | The node could not be read, is not Ready, or has no allocatable KVM | Check the device plugin, `/dev/kvm` and the node-read RBAC |
+| `WINDOWS_READINESS_UNPROVEN` (503) | No canary has passed since startup, the last failed, a breach came later, or the evaluation ends within 14 days | Read the canary's reason in the apiserver's log. Check the pre-pull, the security profiles, the policy, the webhooks and the quota. For an expiring evaluation, roll out a rebuilt image |
+| `WINDOWS_RESET_IN_PROGRESS` (409) | Another reset of the machine is running | Wait for it |
+| `SANDBOX_WINDOWS_ACTION_UNSUPPORTED` (400) | `wake`, a worktree mount or `adb` on a Windows sandbox | Nothing for the operator |
+| `SANDBOX_RUNNING_LIMIT` (409) | The account already holds two compute reservations of any kind | Stop one first |
+
+PID 1 (`orbit-win-init`) records one of these reasons when a machine ends: `BOOT_TIMEOUT`, `RESTORE_FAILED`,
+`AGENT_OFFLINE`, `AGENT_PROTOCOL`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`, `GUEST_CHECK_FAILED`,
+`DISK_FULL`, `IMAGE_EXPIRED` and `NETWORK_UNCONFINED` ([design §6](windows-sandbox-design.md#6-the-supervisor)).
+Before the machine was first ready the row fails with the reason; afterwards it is `LOST` with the reason as its
+detail. `RESTORE_FAILED` on every create after a node change (QEMU, kernel or CPU) means the image has to be baked
+again on the node.
+
+### The monthly rebuild and the evaluation clock
+
+The evaluation runs 90 days from the image's install, not from each restore. The canary refuses Windows creates once
+fewer than 14 days are left, so a missed rebuild ends in `WINDOWS_READINESS_UNPROVEN`, never in an expired guest. A
+machine whose evaluation runs out while it runs ends with `IMAGE_EXPIRED`. Rebuild every month, after Patch Tuesday:
+
+1. Check the room on `/` (prerequisite 4) and that no Windows sandbox or Android device needs the KVM slot the bake
+   takes. Bake and publish a new commit, as the image README says. Recheck its restore-time task list.
+2. Pre-pull the new digest on the node.
+3. Back up the profile, point `sandbox.windows.profiles["win11-dev"].image` at the new digest, check it with the
+   parser and recreate the apiserver. The next canary proves the new image. Running machines keep the image they
+   started with.
+4. Keep the previous image as the rollback until the new one has run for a while, then retire it (below).
+
+To see how long the running image has left, read `evaluationDaysLeft` in a machine's `ctl status`, or the canary's
+ready line in the apiserver's log.
+
+### Disk pruning on the node
+
+Keep at most two revisions of `win11-dev` on the node: the one the profile pins and its rollback. Retire an older
+one only when no Pod uses it (`$S get pods -l orbit.dev/sandbox-kind=windows -o jsonpath='{..image}'`):
+
+1. On the node: `k3s crictl rmi 10.66.0.3:30500/orbit-windows-win11-dev@sha256:<old digest>`.
+2. Its tag in the registry, by the manifest's digest, then the registry's garbage collection, as
+   `deploy/registry/prune.yaml` describes. Never delete the digest the profile names.
+3. A bake's working directory, `/var/lib/orbit-windows-bake/<commit>` (about 20 GiB), once no rewrap of it is
+   planned.
+
+On `.3`, deleting anything needs the owner's approval of the exact list first.
+
+### Turning off Windows sandboxes
+
+1. Set `sandbox.windows.enabled` to `false` in the profile (or restore the backup made before it was added). Check it
+   with `parseManagedRunnerProfile` and recreate the apiserver. Linux and Android sandboxes carry on.
+2. New Windows creates answer `403 WINDOWS_SANDBOX_DISABLED`, the Windows queue is cancelled and the canary stops.
+   Running machines are stopped and purged.
+3. To end any Windows Pod at once: `$S delete pod -l orbit.dev/sandbox-kind=windows`. Keep `sandbox-egress`, the
+   webhooks and the quota in place.
+4. Then retire the image pins and free their disk (above). The migrations and the kind-aware sweeps stay.
 
 ## Not verified here
 
