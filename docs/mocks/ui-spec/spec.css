@@ -47,6 +47,10 @@
   color-scheme: dark;
 }
 
+/* Touch dark (owner 12-13, board F1b): phones keep iOS's pure-black surfaces; text, brand and status stay .t-dark's. */
+.t-black { --bg: #000000; --sunken: #000000; --raised: #1c1c1e; --subtle: #1c1c1e; --hover: #2c2c2e; --hover-strong: #3a3a3c;
+  --muted: #2c2c2e; --border: #38383a; --border-subtle: #2c2c2e; --elev: #2c2c2e; --seg-track: #1c1c1e; --seg-sel: #3a3a3c; }
+
 /* Density. Desktop = the web's shipped values; touch = iOS-led, the same values on Android. */
 .d-desk {
   --h-sm: 24px; --h-md: 32px; --h-lg: 40px;

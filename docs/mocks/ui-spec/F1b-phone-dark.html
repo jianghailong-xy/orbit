@@ -1,8 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>F1b Phone dark mode</title><link rel="stylesheet" href="spec.css">
 <style>
-/* Option A: the phones' pure-black page, iOS system surfaces. Only surfaces differ from .t-dark. */
-.t-black { --bg: #000000; --sunken: #000000; --raised: #1c1c1e; --subtle: #1c1c1e; --hover: #2c2c2e; --hover-strong: #3a3a3c;
-  --muted: #2c2c2e; --border: #38383a; --border-subtle: #2c2c2e; --elev: #2c2c2e; --seg-track: #1c1c1e; --seg-sel: #3a3a3c; }
 .pd-row { display: grid; grid-template-columns: 1100px 1fr; gap: 24px; margin-top: 24px; }
 .pd-phones { display: flex; gap: 22px; padding: 22px; border-radius: 16px; background: #0c0c0e; }
 .pd-phone { position: relative; width: 334px; height: 680px; border-radius: 40px; overflow: hidden; border: 1px solid #3a3a3e; background: var(--bg); color: var(--t1); font-family: Inter; }
@@ -26,7 +23,7 @@
 <body><div class="board">
 <div class="sb-head"><div><div class="sb-num">Orbit UI spec · F1b · Foundations · question for you</div><h1 class="sb-title">Phone dark mode: keep black, or use Orbit dark?</h1>
 <p class="sb-sub">The same three phone screens drawn both ways: a list page, a settings page with grouped rows, and a sheet over a page. Only the surfaces differ; text, brand and status colours are the same in A and B. iOS and Android draw the same values.</p></div>
-<div class="sb-pending"><b>Your call.</b> The focus ring is settled (brand at 55%, your OK 12-13). This is the other question from sheet F1. Desktop (web, Mac) stays #202023 either way.</div></div>
+<div class="sb-pending"><b>Decided 12-13: A, keep black.</b> Phones (iOS and Android) keep the pure-black dark palette; desktop (web, Mac) keeps #202023. Every touch-dark panel on the component sheets uses A.</div></div>
 
 <template id="screens">
   <div class="pd-phone">
@@ -80,7 +77,7 @@
 <li><b>One dark palette</b> for every client; nothing extra in the token file.</li>
 <li><b>Both phones change:</b> every dark screen gets slightly lighter, and iOS stops matching the system apps around it.</li>
 <li>Grey-on-grey: cards stand out less from the page than in A.</li></ul>
-<h3 style="margin-top:16px">Recommendation: A</h3><ul><li>You've ruled that iOS sets the touch look, and A is what iOS does; both phones already ship it. Desktop keeps #202023.</li></ul></div></div>
+<h3 style="margin-top:16px">Your ruling, 12-13: A</h3><ul><li>You've ruled that iOS sets the touch look, and A is what iOS does; both phones already ship it. Desktop keeps #202023.</li></ul></div></div>
 </div>
 <script>
 const P = { 'T1': 'M4 6h16M4 12h16M4 18h10', 'T2': 'M3 6.5h6l2 2h10V19H3z', 'T3': 'M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z', 'T4': 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3', 'R': 'M9 6l6 6-6 6', 'X': 'M4 5h16v14H4zM8 10l2 2 4-4', 'OK': 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12.5l3 3 5-6' };

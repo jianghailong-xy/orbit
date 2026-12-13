@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>07 Text area</title><link rel="stylesheet" href="spec.css"></head>
 <body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 07 · Wave 2 · inputs</div><h1 class="sb-title">Text area</h1><p class="sb-sub">Several lines of text that grow with their content up to a limit. The session composer is a composite view and is not covered here.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 07 · Wave 2 · inputs</div><h1 class="sb-title">Text area</h1><p class="sb-sub">Several lines of text that grow with their content up to a limit. The session composer is a composite view and is not covered here.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
 <div class="sb-grid">
 <div class="sb-stage ">
   <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
@@ -18,7 +18,7 @@
 </div>
 <div class="sb-stage dark">
   <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
-  <div class="sb-canvas t-dark d-touch "><div class="phone grouped"><div class="o-ghead">Description</div><div class="o-group" style="padding:12px 16px;min-height:120px;font:400 17px/1.4 Inter">The login page sends people back to /home after sign-in instead of the page they came from.<i class="caret" style="display:inline-block;width:2px;height:20px;background:var(--brand);vertical-align:-4px"></i></div><div class="o-gfoot">96 / 2,000</div></div></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="phone grouped"><div class="o-ghead">Description</div><div class="o-group" style="padding:12px 16px;min-height:120px;font:400 17px/1.4 Inter">The login page sends people back to /home after sign-in instead of the page they came from.<i class="caret" style="display:inline-block;width:2px;height:20px;background:var(--brand);vertical-align:-4px"></i></div><div class="o-gfoot">96 / 2,000</div></div></div>
 </div></div>
 <div class="sb-foot">
   <div class="sb-box"><h3>Measurements</h3><table><tr><th></th><th>Desktop</th><th>Touch</th></tr><tr><td>Min / max lines</td><td>3 / 10</td><td>3 / 8</td></tr><tr><td>Padding</td><td>8 × 11</td><td>12 × 16</td></tr><tr><td>Counter</td><td>12 · text-4, from 80% of limit</td><td>13, below the group</td></tr><tr><td>States</td><td>as Text field</td><td>as Text field</td></tr></table></div>

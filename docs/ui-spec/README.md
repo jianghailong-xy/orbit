@@ -159,6 +159,13 @@ previous client's migration finishes; it cannot start before its board is approv
 
 ## 6. Decisions for the owner
 
+Decided 2026-12-13:
+
+- **Dark focus ring**: brand at 55% (today's #1D305B is almost invisible).
+- **Phone dark mode**: phones keep pure black (page #000, cards #1C1C1E, sheets #2C2C2E); desktop dark stays #202023. Board `docs/mocks/ui-spec/F1b-phone-dark.png`. The token generator therefore writes touch-only dark surfaces.
+
+Still open:
+
 1. **Brand blue on phones**: move iOS (`#2E6BFF`) and Android (`#0066BE`, dark `#8AC6FF`) to the web's
    `#3370FF` / `#5B8CFF`? (Recommended: yes, and check contrast on the specimen.)
 2. **Reference per density**: web is the reference on desktop (already ruled for the Mac). For touch, is

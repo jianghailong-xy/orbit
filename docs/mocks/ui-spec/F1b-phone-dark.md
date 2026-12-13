@@ -1,6 +1,6 @@
 # F1b · Phone dark mode: keep black, or use Orbit dark?
 
-Open question for the owner. Mockup: `F1b-phone-dark.png`, the same three phone screens (a list page, grouped settings, a sheet over a page) drawn both ways. Only the surfaces differ; text, brand and status colours are the same. Desktop (web, Mac) stays #202023 either way.
+**Decided 2026-12-13: A, keep black.** Every touch-dark panel on the component sheets uses it. Mockup: `F1b-phone-dark.png`, the same three phone screens (a list page, grouped settings, a sheet over a page) drawn both ways. Only the surfaces differ; text, brand and status colours are the same. Desktop (web, Mac) stays #202023 either way.
 
 | Surface | A · Keep black (both phones today) | B · Orbit dark (as web and Mac) |
 |---|---|---|
@@ -15,6 +15,6 @@ Open question for the owner. Mockup: `F1b-phone-dark.png`, the same three phone 
 
 **B:** one dark palette for every client. Both phones get slightly lighter and iOS stops matching the system apps; cards stand out less from the page.
 
-**Recommendation: A.** iOS sets the touch look, and A is what iOS does; both phones already ship it.
+**Ruling: A** (recommended). iOS sets the touch look, and A is what iOS does; both phones already ship it.
 
 Decided on 12-13: the dark focus ring is brand at 55%.

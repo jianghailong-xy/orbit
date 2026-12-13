@@ -49,7 +49,7 @@ Rules
 
 **Status colour always comes with words or an icon.** Colour alone never carries the state.
 
-**Proposed: no pure black.** Android's black dark page would move to #202023 like the other clients (see the question on the right).
+**Dark surfaces by density.** Desktop dark is #202023; touch dark is pure black (#000 page, #1C1C1E cards). Everything else in dark is shared.
 
 What changes per client
 
@@ -65,4 +65,4 @@ Decided and open
 
 **Decided 12-13:** the dark focus ring is brand at 55% (today's #1D305B is almost invisible on #202023).
 
-**Open:** phone dark mode, keep pure black or use Orbit dark. Both are drawn on board F1b (`F1b-phone-dark.png`). The values above are the desktop dark palette either way.
+**Decided 12-13:** phones keep pure black (board F1b, option A): page and grouped page #000, cards and rows #1C1C1E, sheets and menus #2C2C2E. The dark values above are desktop's; text, brand and status are shared.

@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>22 Confirm dialog</title><link rel="stylesheet" href="spec.css"></head>
 <body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 22 · Wave 4 · overlays</div><h1 class="sb-title">Confirm dialog</h1><p class="sb-sub">Asks before doing something that can't be undone. Each platform draws it with its own system alert; the words, order and destructive role are shared.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 22 · Wave 4 · overlays</div><h1 class="sb-title">Confirm dialog</h1><p class="sb-sub">Asks before doing something that can't be undone. Each platform draws it with its own system alert; the words, order and destructive role are shared.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
 <div class="sb-grid">
 <div class="sb-stage ">
   <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
@@ -21,7 +21,7 @@
 </div>
 <div class="sb-stage dark">
   <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
-  <div class="sb-canvas t-dark d-touch "><div class="row" style="gap:28px;align-items:flex-start"><div><p class="cap">iOS · system alert</p><div class="o-scrim" style="padding:24px 40px"><div class="o-ialert"><div class="ib"><div class="it">Delete project "Drive video"?</div><div class="id">Its 14 tasks and their branches are deleted. This can't be undone.</div></div><div class="ia"><span>Cancel</span><span class="red strong">Delete</span></div></div></div></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="row" style="gap:28px;align-items:flex-start"><div><p class="cap">iOS · system alert</p><div class="o-scrim" style="padding:24px 40px"><div class="o-ialert"><div class="ib"><div class="it">Delete project "Drive video"?</div><div class="id">Its 14 tasks and their branches are deleted. This can't be undone.</div></div><div class="ia"><span>Cancel</span><span class="red strong">Delete</span></div></div></div></div>
 <div><p class="cap">Android · Material dialog, same words</p><div class="o-scrim" style="padding:24px 30px"><div class="o-adialog"><div class="it">Delete project "Drive video"?</div><div class="id">Its 14 tasks and their branches are deleted. This can't be undone.</div><div class="ia"><span>Cancel</span><span class="red">Delete</span></div></div></div></div></div></div>
 </div></div>
 <div class="sb-foot">

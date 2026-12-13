@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>F1 Colour roles</title><link rel="stylesheet" href="spec.css"></head>
 <body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · F1 · Foundations</div><h1 class="sb-title">Colour roles</h1><p class="sb-sub">Every colour a client draws comes from one of these roles. Each swatch is light | dark. The source is web index.css + components/ui/foundation.css; a generator writes Swift (Mac and iPhone) and Kotlin from it.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · F1 · Foundations</div><h1 class="sb-title">Colour roles</h1><p class="sb-sub">Every colour a client draws comes from one of these roles. Each swatch is light | dark. The source is web index.css + components/ui/foundation.css; a generator writes Swift (Mac and iPhone) and Kotlin from it.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
 
 <div class="sb-box" style="margin-top:24px"><h3>Brand today → unified</h3>
 <div class="row" style="gap:28px">
@@ -26,13 +26,13 @@
   <li><b>Roles, never raw colours.</b> A view names a role (<code>text-2</code>, <code>brand tint</code>); a hex literal outside the generated file fails the colour check.</li>
   <li><b>Brand is one hue.</b> Use <code>brand</code> for text and icons, and <code>brand fill</code> behind white text. In dark mode they differ: #5B8CFF for text, #2E62DC behind white text, so white keeps its contrast.</li>
   <li><b>Status colour always comes with words or an icon.</b> Colour alone never carries the state.</li>
-  <li><b>Proposed: no pure black.</b> Android's black dark page would move to #202023 like the other clients (see the question on the right).</li></ul></div>
+  <li><b>Dark surfaces by density.</b> Desktop dark is #202023; touch dark is pure black (#000 page, #1C1C1E cards). Everything else in dark is shared.</li></ul></div>
   <div class="sb-box"><h3>What changes per client</h3><ul>
   <li><b>Web</b>: nothing. It is the source.</li><li><b>macOS</b>: nothing. Already generated.</li>
   <li><b>iOS</b>: the accent asset and every <code>.tint(.blue)</code> or <code>Color.accentColor</code> read <code>OrbitTokens.Palette</code>, which compiles for the iPhone too.</li>
   <li><b>Android</b>: <code>OrbitTheme.kt</code> builds its <code>ColorScheme</code> from the generated <code>OrbitTokens.kt</code>; 151 colour literals go through the check.</li></ul></div>
   <div class="sb-box"><h3>Decided and open</h3><ul>
   <li><b>Decided 12-13:</b> the dark focus ring is brand at 55% (today's #1D305B is almost invisible on #202023).</li>
-  <li><b>Open:</b> phone dark mode, keep pure black or use Orbit dark. Both are drawn on board F1b (<code>F1b-phone-dark.png</code>). The values above are the desktop dark palette either way.</li></ul></div>
+  <li><b>Decided 12-13:</b> phones keep pure black (board F1b, option A): page and grouped page #000, cards and rows #1C1C1E, sheets and menus #2C2C2E. The dark values above are desktop's; text, brand and status are shared.</li></ul></div>
 </div>
 </div></body></html>

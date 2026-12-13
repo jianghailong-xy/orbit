@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>17 Empty state</title><link rel="stylesheet" href="spec.css"></head>
 <body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 17 · Wave 3 · containers and feedback</div><h1 class="sb-title">Empty state</h1><p class="sb-sub">What a list or page shows when it has nothing in it: what would be here, and the one thing to do about it.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 17 · Wave 3 · containers and feedback</div><h1 class="sb-title">Empty state</h1><p class="sb-sub">What a list or page shows when it has nothing in it: what would be here, and the one thing to do about it.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
 <div class="sb-grid">
 <div class="sb-stage ">
   <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
@@ -20,7 +20,7 @@
 </div>
 <div class="sb-stage dark">
   <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
-  <div class="sb-canvas t-dark d-touch "><div class="phone" style="min-height:360px;display:grid;place-items:center"><div class="o-empty"><span class="art"><svg class="ic" viewBox="0 0 24 24" ><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1.5 2.5h5L16 13h5"/></svg></span><div class="et">No projects yet</div><div class="ed">A project groups tasks toward one goal.</div><span class="o-btn primary"><span>New project</span></span></div></div></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="phone" style="min-height:360px;display:grid;place-items:center"><div class="o-empty"><span class="art"><svg class="ic" viewBox="0 0 24 24" ><path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1.5 2.5h5L16 13h5"/></svg></span><div class="et">No projects yet</div><div class="ed">A project groups tasks toward one goal.</div><span class="o-btn primary"><span>New project</span></span></div></div></div>
 </div></div>
 <div class="sb-foot">
   <div class="sb-box"><h3>Measurements</h3><table><tr><th></th><th>Desktop</th><th>Touch</th></tr><tr><td>Art</td><td>64 tile, radius 18, icon 28</td><td>same</td></tr><tr><td>Title</td><td>16 · 600</td><td>17 · 600</td></tr><tr><td>Line</td><td>13 · text-3, max 300 wide</td><td>15</td></tr><tr><td>Action</td><td>one Button, 16 below</td><td>same</td></tr><tr><td>Small (inline)</td><td>32 tile + one line</td><td>same</td></tr></table></div>

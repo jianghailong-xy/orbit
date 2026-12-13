@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>04 Spinner and progress</title><link rel="stylesheet" href="spec.css"></head>
 <body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 04 · Wave 1 · actions and status</div><h1 class="sb-title">Spinner and progress</h1><p class="sb-sub">Spinner: something is happening and we can't say how much is left. Progress bar: we can. Only one spinner per region at a time.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 04 · Wave 1 · actions and status</div><h1 class="sb-title">Spinner and progress</h1><p class="sb-sub">Spinner: something is happening and we can't say how much is left. Progress bar: we can. Only one spinner per region at a time.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
 <div class="sb-grid">
 <div class="sb-stage ">
   <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
@@ -23,7 +23,7 @@
 </div>
 <div class="sb-stage dark">
   <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
-  <div class="sb-canvas t-dark d-touch "><div class="row" style="align-items:flex-start;gap:20px"><div class="phone"><p class="cap">Inline · block · page</p><div class="row" style="gap:20px"><span class="o-spin s14 ink"></span><span class="o-spin s20"></span><span class="o-spin s32"></span></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="row" style="align-items:flex-start;gap:20px"><div class="phone"><p class="cap">Inline · block · page</p><div class="row" style="gap:20px"><span class="o-spin s14 ink"></span><span class="o-spin s20"></span><span class="o-spin s32"></span></div>
 <p class="cap gap">Pull-to-refresh and list footer stay native</p><div class="row" style="justify-content:center;padding:10px"><span class="o-spin s20 ink"></span></div>
 <p class="cap gap">Progress bar</p><div class="col" style="gap:10px"><div class="o-bar" style="width:100%"><i style="width:40%"></i></div><div class="o-bar ok" style="width:100%"><i style="width:100%"></i></div></div></div>
 <div class="phone"><p class="cap">Page loading · centred, words after 1 s</p><div class="col" style="align-items:center;padding:40px 0"><span class="o-spin s32"></span><span class="note" style="font-size:15px">Loading your workspace…</span></div></div></div></div>

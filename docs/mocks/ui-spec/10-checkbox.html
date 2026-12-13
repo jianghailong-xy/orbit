@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>10 Checkbox</title><link rel="stylesheet" href="spec.css"></head>
 <body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 10 · Wave 2 · inputs</div><h1 class="sb-title">Checkbox</h1><p class="sb-sub">Choose any number of independent items, or agree to one thing, applied when a form is submitted. On touch, row selection uses a check in a circle instead (see List row, sheet 15).</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 10 · Wave 2 · inputs</div><h1 class="sb-title">Checkbox</h1><p class="sb-sub">Choose any number of independent items, or agree to one thing, applied when a form is submitted. On touch, row selection uses a check in a circle instead (see List row, sheet 15).</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
 <div class="sb-grid">
 <div class="sb-stage ">
   <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
@@ -21,7 +21,7 @@
 </div>
 <div class="sb-stage dark">
   <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
-  <div class="sb-canvas t-dark d-touch "><div class="phone"><p class="cap">Form checkboxes</p><div class="col" style="gap:16px"><span class="o-check"><span class="o-box on"><svg class="ic chk" viewBox="0 0 24 24" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Include tasks</span><span class="o-check"><span class="o-box"></span><span>Also delete the branch<span class="desc">The branch orbit/fix-login is removed from the remote.</span></span></span><span class="o-check"><span class="o-box mixed"></span>Select all (2 of 5)</span></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="phone"><p class="cap">Form checkboxes</p><div class="col" style="gap:16px"><span class="o-check"><span class="o-box on"><svg class="ic chk" viewBox="0 0 24 24" ><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Include tasks</span><span class="o-check"><span class="o-box"></span><span>Also delete the branch<span class="desc">The branch orbit/fix-login is removed from the remote.</span></span></span><span class="o-check"><span class="o-box mixed"></span>Select all (2 of 5)</span></div>
 <p class="note" style="margin-top:16px">iOS has no native checkbox; this drawn box is used on iOS and Android alike, so both match.</p></div></div>
 </div></div>
 <div class="sb-foot">

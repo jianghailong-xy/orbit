@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>19 Tooltip</title><link rel="stylesheet" href="spec.css"></head>
 <body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 19 · Wave 3 · containers and feedback</div><h1 class="sb-title">Tooltip</h1><p class="sb-sub">Names an icon button, shows its shortcut, or shows the full text of something cut off. Desktop only.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.</div></div>
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 19 · Wave 3 · containers and feedback</div><h1 class="sb-title">Tooltip</h1><p class="sb-sub">Names an icon button, shows its shortcut, or shows the full text of something cut off. Desktop only.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
 <div class="sb-grid">
 <div class="sb-stage ">
   <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
@@ -18,7 +18,7 @@ runner ws01 is offline</span><span class="o-badge tone-error">Failed</span></div
 </div>
 <div class="sb-stage dark">
   <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
-  <div class="sb-canvas t-dark d-touch "><div class="phone"><p class="note" style="font-size:14px;line-height:1.5;color:var(--t2)">There are no tooltips on touch.<br>• Icon buttons are named for VoiceOver/TalkBack.<br>• Text that is cut off opens in full when tapped.<br>• Explanations go in a row's second line or a footer, not in a hover.</p></div></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="phone"><p class="note" style="font-size:14px;line-height:1.5;color:var(--t2)">There are no tooltips on touch.<br>• Icon buttons are named for VoiceOver/TalkBack.<br>• Text that is cut off opens in full when tapped.<br>• Explanations go in a row's second line or a footer, not in a hover.</p></div></div>
 </div></div>
 <div class="sb-foot">
   <div class="sb-box"><h3>Measurements</h3><table><tr><th></th><th>Desktop</th><th>Touch</th></tr><tr><td>Surface</td><td>tooltip bg (85% black; #46464A dark)</td><td>—</td></tr><tr><td>Text</td><td>12.5 · white, max 250 wide</td><td>—</td></tr><tr><td>Radius / padding</td><td>10 / 6 × 10</td><td>—</td></tr><tr><td>Delay</td><td>500 ms in, 0 out; 0 when moving between</td><td>—</td></tr><tr><td>Shortcut</td><td>key chip after the name</td><td>—</td></tr></table></div>

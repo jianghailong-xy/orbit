@@ -28,12 +28,12 @@ const P = {
 };
 const I = (n, extra = '') => `<svg class="ic${n === 'check' ? ' chk' : ''}" viewBox="0 0 24 24" ${extra}><path d="${P[n]}"/></svg>`;
 
-const PENDING = `<b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android.`;
+const PENDING = `<b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).`;
 
 const stage = (theme, density, label, sub, inner, cls = '') => `
 <div class="sb-stage ${theme === 'dark' ? 'dark' : ''}">
   <div class="sb-stage-head">${label}<span>${sub}</span></div>
-  <div class="sb-canvas t-${theme} ${density} ${cls}">${inner}</div>
+  <div class="sb-canvas t-${theme}${theme === 'dark' && density === 'd-touch' ? ' t-black' : ''} ${density} ${cls}">${inner}</div>
 </div>`;
 const pair = (density, label, sub, fn, cls) => `<div class="sb-grid">${stage('light', density, `${label} · light`, sub, fn('light'), cls)}${stage('dark', density, `${label} · dark`, sub, fn('dark'), cls)}</div>`;
 
@@ -96,14 +96,14 @@ ${sw('error', 'error text and messages', '#cf3b35', '#f0837b')}${sw('destructive
   <li><b>Roles, never raw colours.</b> A view names a role (<code>text-2</code>, <code>brand tint</code>); a hex literal outside the generated file fails the colour check.</li>
   <li><b>Brand is one hue.</b> Use <code>brand</code> for text and icons, and <code>brand fill</code> behind white text. In dark mode they differ: #5B8CFF for text, #2E62DC behind white text, so white keeps its contrast.</li>
   <li><b>Status colour always comes with words or an icon.</b> Colour alone never carries the state.</li>
-  <li><b>Proposed: no pure black.</b> Android's black dark page would move to #202023 like the other clients (see the question on the right).</li></ul></div>
+  <li><b>Dark surfaces by density.</b> Desktop dark is #202023; touch dark is pure black (#000 page, #1C1C1E cards). Everything else in dark is shared.</li></ul></div>
   <div class="sb-box"><h3>What changes per client</h3><ul>
   <li><b>Web</b>: nothing. It is the source.</li><li><b>macOS</b>: nothing. Already generated.</li>
   <li><b>iOS</b>: the accent asset and every <code>.tint(.blue)</code> or <code>Color.accentColor</code> read <code>OrbitTokens.Palette</code>, which compiles for the iPhone too.</li>
   <li><b>Android</b>: <code>OrbitTheme.kt</code> builds its <code>ColorScheme</code> from the generated <code>OrbitTokens.kt</code>; 151 colour literals go through the check.</li></ul></div>
   <div class="sb-box"><h3>Decided and open</h3><ul>
   <li><b>Decided 12-13:</b> the dark focus ring is brand at 55% (today's #1D305B is almost invisible on #202023).</li>
-  <li><b>Open:</b> phone dark mode, keep pure black or use Orbit dark. Both are drawn on board F1b (<code>F1b-phone-dark.png</code>). The values above are the desktop dark palette either way.</li></ul></div>
+  <li><b>Decided 12-13:</b> phones keep pure black (board F1b, option A): page and grouped page #000, cards and rows #1C1C1E, sheets and menus #2C2C2E. The dark values above are desktop's; text, brand and status are shared.</li></ul></div>
 </div>`,
 });
 
