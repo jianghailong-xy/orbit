@@ -26076,6 +26076,12 @@ button.chat-jump-start:hover {
   gap: 6px;
   margin: -4px 0 0 26px;
 }
+/* The Cloud Runner size dialog reuses the Drive quota dialog's lines; its two amounts sit in one row, each with its unit. */
+.admin-runner-size-fields {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .admin-drive-quota-warning {
   align-self: stretch;
   padding: 8px 12px;

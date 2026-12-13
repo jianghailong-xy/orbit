@@ -585,6 +585,7 @@ import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
+import { useSearchText } from '../lib/useSearchText';
 import { infraMentions, OS_LABEL, runnerTitle, type MentionPick as AtPick } from '../lib/atMentions';
 import { machineOs } from '../lib/machineOs';
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
@@ -14974,16 +14975,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   // Typed queries wait out a pause, as the ⌘K palette does: every keystroke was its own server search
   // (each up to a few hundred ms once it reaches conversation text), and each one blanked the list to
   // skeletons. A bare `@` asks at once. The previous rows stay up while the next search is in flight.
-  const mentionQuery = mentionToken?.trim() ?? '';
-  const [mentionSearchFor, setMentionSearchFor] = useState(mentionQuery);
-  useEffect(() => {
-    if (!mentionQuery) {
-      setMentionSearchFor('');
-      return;
-    }
-    const t = setTimeout(() => setMentionSearchFor(mentionQuery), 200);
-    return () => clearTimeout(t);
-  }, [mentionQuery]);
+  const mentionSearchFor = useSearchText(mentionToken?.trim() ?? '');
   const mentionSearchQ = useQuery({
     ...sessionSearchQuery(mentionSearchFor),
     enabled: mentionToken !== null && !composerDisabled,
@@ -15049,17 +15041,23 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     // Only once the user reaches for the menu: most drafts never contain a reference.
     enabled: refToken !== null && !composerDisabled,
   });
+  // Projects filter locally on every keystroke; the task search waits out a pause (as `@` does) and
+  // keeps the tasks it found while the next search is in flight, so they don't drop out per letter.
+  const refTaskSearchFor = useSearchText(refToken ?? '');
   const refTasksQ = useQuery({
-    queryKey: ['tasks', 'ref-picker', refToken],
+    queryKey: ['tasks', 'ref-picker', refTaskSearchFor],
     meta: { entities: ['task'] },
     queryFn: () =>
       api<{ items: Array<{ id: string; title: string }> }>(
-        `/tasks/page?limit=8&counts=none&q=${encodeURIComponent(refToken ?? '')}`,
+        `/tasks/page?limit=8&counts=none&q=${encodeURIComponent(refTaskSearchFor)}`,
       ).then((p) => p.items),
     // A blank `#` lists projects only; the search is what makes tasks reachable at 115k rows.
-    enabled: !!refToken?.trim() && !composerDisabled,
+    enabled: !!refToken?.trim() && !!refTaskSearchFor.trim() && !composerDisabled,
     staleTime: 10_000,
+    placeholderData: keepPreviousData,
   });
+  // A task search still waiting out the pause or in flight: the menu shows skeletons, not "Nothing matches".
+  const refTasksPending = !!refToken?.trim() && (refTaskSearchFor !== refToken || refTasksQ.isFetching);
   const refMatches = useMemo(() => {
     if (refToken === null) return [];
     const q = refToken.trim().toLowerCase();
@@ -15357,7 +15355,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           query={refToken ?? ''}
           rows={refRows}
           activeIndex={refIdx}
-          loading={refProjectsQ.isLoading}
+          loading={refProjectsQ.isLoading || refTasksPending}
           left={menuLeft}
           hint="Paste a project or task link to reference it"
           onPick={(i) => pickRef(refMatches[i])}

@@ -213,6 +213,13 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(macRow.contains("OrbitTokens.ListRow.folderHeight"),
                       "folder rows match web's 44pt height")
 
+        // iOS too (board docs/mocks/ios-folder-row-trailing): a 10pt dot on the icon, no spinner, no count.
+        let phoneRow = try slice(rowStruct, from: "#else", to: "private var waitsOnYou")
+        XCTAssertTrue(phoneRow.contains("if status == .running {"), "iOS folder running cue is a dot on the folder icon")
+        XCTAssertTrue(phoneRow.contains(".frame(width: 10, height: 10)"), "iOS folder running dot is 10pt")
+        XCTAssertFalse(phoneRow.contains("SpinnerGlyph"), "iOS folder rows draw no trailing spinner")
+        XCTAssertFalse(phoneRow.contains("Text(\"\\(sessionCount)\")"), "iOS folder rows omit the session count")
+
         let highlight = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains("if showsDivider && !hovering"),
                       "folder row hairline hides on hover and on the last folder row")

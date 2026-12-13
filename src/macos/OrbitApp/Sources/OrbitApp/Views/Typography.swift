@@ -101,8 +101,8 @@ extension Font {
     static var orbitProse: Font { .system(size: OrbitTextScale.points(14)) }
     /// Softened `**bold**` inside transcript prose (600 semibold instead of heavy 700 bold, matching web's calmer weight).
     static var orbitProseStrong: Font { .system(size: OrbitTextScale.points(14), weight: .semibold) }
-    /// Softened `**bold**` inside bilingual English originals (500 medium so secondary lines stay quiet under Chinese prose).
-    static var orbitBilingualStrong: Font { .system(size: OrbitTextScale.points(12.5), weight: .medium) }
+    /// `**bold**` inside bilingual English originals: semibold, as prose maps web's `<strong>`.
+    static var orbitBilingualStrong: Font { .system(size: OrbitTextScale.points(12.5), weight: .semibold) }
     /// Secondary long-form in transcript (`.chat-think-body .md`, `.chat-think-stream`, `.chat-tool-prompt`): 13.
     static var orbitProseAside: Font { .system(size: OrbitTextScale.points(13)) }
     static var orbitTableCell: Font { .system(size: OrbitTextScale.points(13)) }
@@ -280,7 +280,7 @@ extension NSFont {
     static var orbitLabel: NSFont { .systemFont(ofSize: OrbitTextScale.points(12)) }
     static var orbitLabelStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(12), weight: .semibold) }
     static var orbitBilingual: NSFont { .systemFont(ofSize: OrbitTextScale.points(12.5)) }
-    static var orbitBilingualStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(12.5), weight: .medium) }
+    static var orbitBilingualStrong: NSFont { .systemFont(ofSize: OrbitTextScale.points(12.5), weight: .semibold) }
     static var orbitInlineCode: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), weight: .regular) }
     static var orbitInlineCodeMedium: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(OrbitTokens.TypeSize.inlineCode), weight: .medium) }
     static var orbitCodeBlock: NSFont { .monospacedSystemFont(ofSize: OrbitTextScale.points(12.5), weight: .regular) }

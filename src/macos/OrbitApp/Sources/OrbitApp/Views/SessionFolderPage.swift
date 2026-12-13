@@ -18,7 +18,7 @@ import OrbitKit
 // press on the row) offers Rename… and Delete Folder….
 
 /// A folder's row at the top of a workspace's session list (§3.3): the folder glyph, its name, and
-/// the one state it reports for the sessions inside it plus how many there are.
+/// the one state it reports for the sessions inside it. How many there are is read, not drawn.
 struct SessionFolderRowView: View {
     @Environment(\.folderRowHovered) private var folderRowHovered
     private let name: String
@@ -124,10 +124,18 @@ struct SessionFolderRowView: View {
                         .offset(x: 5, y: -3)
                 }
             }
-            // A full runner holds a session here and nothing runs: the grey clock in the icon's corner
-            // (board docs/mocks/queue-on-folder-and-workspace ③).
+            // A session runs here: the blue dot in the icon's corner, as on the web and the Mac (board
+            // docs/mocks/ios-folder-row-trailing, 10pt on the 30pt glyph). Else a full runner holds a
+            // session here and nothing runs: the grey clock in the same corner (board
+            // docs/mocks/queue-on-folder-and-workspace ③).
             .overlay(alignment: .bottomTrailing) {
-                if waiting > 0 {
+                if status == .running {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 10, height: 10)
+                        .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
+                        .offset(x: 3, y: 3)
+                } else if waiting > 0 {
                     Image(systemName: "clock")
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -147,25 +155,11 @@ struct SessionFolderRowView: View {
             }
             .layoutPriority(2)
             Spacer(minLength: 6)
-            // The same three marks, in the same order and the same words, as the drawer's Workspace
-            // row (`WorkspaceNavigationRow`): the folder stands in for the sessions it hides, so it
-            // has to say what they would have said.
-            switch status {
-            case .needsYou(let count):
+            // A folder shows that it is doing something, not how much is in it (owner 2026-11-30, as on
+            // the web and the Mac): the trailing slot holds only who waits on you; running is the dot
+            // on the icon, and the total is in what VoiceOver reads.
+            if case .needsYou(let count) = status {
                 NeedsYouCountCapsule(count: count)
-            case .running:
-                SpinnerGlyph(color: .secondary)
-                    .accessibilityLabel("Session running")
-            case .idle:
-                EmptyView()
-            }
-            // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the
-            // total's place, and the total moves into what VoiceOver reads.
-            if !waitsOnYou {
-                Text("\(sessionCount)")
-                    .font(.orbitMeta)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
             }
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold))

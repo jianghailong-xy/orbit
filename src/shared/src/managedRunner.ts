@@ -243,7 +243,25 @@ export interface ManagedRunnerStatus {
   update?: ManagedRunnerUpdate;
   /** A newer release held by the account’s Beta updates preference. */
   betaHeld?: { latest: string };
+  /** Its size was changed while it runs: it is recreated at the new one once its work is done. Absent when it runs at
+   *  its size, when it is not running (an asleep runner simply wakes at its size), and from an older server. */
+  resize?: ManagedRunnerResize;
   actions: ManagedRunnerActions;
+}
+
+/**
+ * A running Cloud Runner whose size was changed (an administrator set, changed or cleared it). It is never stopped
+ * with a turn running: it keeps its old size until its work is done, then drains and comes back at the new one.
+ */
+export interface ManagedRunnerResize {
+  /** The size it comes back at: CPU in millicores, memory in MiB. */
+  size: { cpuMillis: number; memoryMiB: number };
+  /** `waiting`: still running at its old size until its work is done. `restarting`: idle, and being recreated. */
+  phase: 'waiting' | 'restarting';
+  /** While `waiting`: the sessions with a turn running on it now. 0 otherwise. */
+  runningSessions: number;
+  /** One English sentence for the owner: "Restarting at 4 cores / 8 GiB after 2 running sessions finish." */
+  message: string;
 }
 
 /** One build of the managed runner image: the source commit it was built from, and when, if known. */

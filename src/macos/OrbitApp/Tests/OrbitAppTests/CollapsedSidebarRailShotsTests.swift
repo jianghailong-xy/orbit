@@ -29,16 +29,26 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
         let root = view
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .environment(\.colorScheme, scheme)
-        let renderer = ImageRenderer(content: root)
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage)
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+        // `ImageRenderer` cannot draw AppKit-backed controls (every rail `Button` came out as SwiftUI's yellow
+        // placeholder), so draw a hosting view's own display into a 2x bitmap instead.
+        let host = NSHostingView(rootView: root)
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = size
+        host.cacheDisplay(in: host.bounds, to: rep)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         try png.write(to: evidenceDir.appendingPathComponent("\(name).png"))
         XCTAssertGreaterThan(png.count, 1_000, "\(name) looks empty")
     }
 
-    private var sampleRailAndPanel: some View {
+    /// The collapsed shell as the board's Ⓐ draws it: windowed, an 80pt rail under the traffic lights with Show Sidebar
+    /// as its first item; fullscreen, the web's 56pt rail with the button in the top band.
+    private func sampleRailAndPanel(fullScreen: Bool) -> some View {
         let sections: [SidebarSectionRow] = [
             SidebarSectionRow(.projects, waiting: 0),
             SidebarSectionRow(.tasks, waiting: 0),
@@ -59,10 +69,17 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
         return ZStack(alignment: .topLeading) {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    Color.clear
-                        .frame(height: OrbitTokens.Sidebar.brandHeight)
+                    ZStack(alignment: .top) {
+                        if fullScreen {
+                            CollapsedRailToggleItem {}
+                                .padding(.top, MacChromeLayout.horizonCenterY - OrbitTokens.Sidebar.railItemSize / 2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: OrbitTokens.Sidebar.brandHeight)
 
                     VStack(spacing: 4) {
+                        if !fullScreen { CollapsedRailToggleItem {} }
                         ForEach(sections) { row in
                             CollapsedRailSectionItem(row: row, selected: false) {}
                         }
@@ -90,17 +107,17 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                         .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight)
                         .padding(OrbitTokens.Space.sidebarInset)
                 }
-                .frame(width: OrbitTokens.Sidebar.collapsedWidth)
+                .frame(width: MacChromeLayout.railWidth(fullScreen: fullScreen))
                 .background(OrbitTokens.Palette.canvas)
 
-                // White page panel beside the 56pt rail, below the 52pt traffic-lights + toggle band
+                // White page panel beside the rail, 8pt from the window top with Row 1 on the 30pt horizon
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Circle().fill(OrbitTokens.Palette.successSolid).frame(width: 8, height: 8)
                         Text("orbit-ws01").font(.orbitHeader).foregroundStyle(OrbitTokens.Palette.text1)
                     }
                     .padding(.horizontal, OrbitTokens.Space.paneGutter)
-                    .padding(.top, 14)
+                    .frame(height: MacChromeLayout.panelHeaderHeight)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -112,32 +129,30 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                                 .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
                         )
                 )
-                .padding(.top, OrbitTokens.Sidebar.brandHeight)
+                .padding(.top, OrbitTokens.Space.panelGap)
                 .padding(.bottom, OrbitTokens.Space.panelGap)
                 .padding(.trailing, OrbitTokens.Space.panelGap)
                 .background(OrbitTokens.Palette.canvas)
             }
 
-            // Simulated traffic lights + reopen button in the 52pt canvas band above the panel
-            HStack(spacing: 8) {
-                Circle().fill(Color(red: 1, green: 0.37, blue: 0.34)).frame(width: 12, height: 12)
-                Circle().fill(Color(red: 1, green: 0.74, blue: 0.18)).frame(width: 12, height: 12)
-                Circle().fill(Color(red: 0.15, green: 0.79, blue: 0.25)).frame(width: 12, height: 12)
-                Spacer().frame(width: 6)
-                Image(systemName: "sidebar.leading")
-                    .font(.orbitSidebarIcon)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .frame(width: 28, height: 28)
+            // Simulated traffic lights (x = 20/40/60, center_y = 30) on the rail's canvas when windowed
+            if !fullScreen {
+                HStack(spacing: 8) {
+                    Circle().fill(Color(red: 1, green: 0.37, blue: 0.34)).frame(width: 12, height: 12)
+                    Circle().fill(Color(red: 1, green: 0.74, blue: 0.18)).frame(width: 12, height: 12)
+                    Circle().fill(Color(red: 0.15, green: 0.79, blue: 0.25)).frame(width: 12, height: 12)
+                }
+                .padding(.leading, 14)
+                .padding(.top, MacChromeLayout.horizonCenterY - 6)
             }
-            .padding(.leading, 18)
-            .frame(height: OrbitTokens.Sidebar.brandHeight)
         }
     }
 
     func testCollapsedRailLightAndDarkShots() throws {
         let size = CGSize(width: 480, height: 720)
-        try write("collapsed-rail-light", sampleRailAndPanel, size: size, scheme: .light)
-        try write("collapsed-rail-dark", sampleRailAndPanel, size: size, scheme: .dark)
+        try write("collapsed-rail-light", sampleRailAndPanel(fullScreen: false), size: size, scheme: .light)
+        try write("collapsed-rail-dark", sampleRailAndPanel(fullScreen: false), size: size, scheme: .dark)
+        try write("collapsed-rail-fullscreen-light", sampleRailAndPanel(fullScreen: true), size: size, scheme: .light)
     }
 
     /// Regression test: hosting the real `CollapsedSidebarRail` inside an `HStack` beside a
@@ -173,5 +188,13 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                        "CollapsedSidebarRail must stay fixed at 56pt instead of expanding to half the window")
         XCTAssertEqual(panelWidth.value, 1044, accuracy: 0.5,
                        "The page panel beside the collapsed rail must get the remaining width")
+    }
+
+    /// Windowed, the rail is 80pt so the traffic lights (x 14…66) sit on canvas 14pt clear of the panel;
+    /// fullscreen has no lights and keeps the web's 56pt (board macos-collapsed-rail Ⓐ).
+    func testCollapsedRailWidthClearsTrafficLights() {
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), 80)
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), OrbitTokens.Sidebar.collapsedWidth)
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false) - 66, 14)
     }
 }

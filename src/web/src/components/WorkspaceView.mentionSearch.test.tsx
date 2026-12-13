@@ -11,6 +11,7 @@ import type { Runner } from './TasksSidePanel';
  * keystroke and blank the list to skeletons on each, which read as lag: typing `@iOS` asked for
  * `i`, `iO` and `iOS`, and showed three grey bars in between. A typed query now waits out a pause
  * (as the ⌘K palette does) and the rows already drawn stay up while the next answer is on its way.
+ * The `#` picker's task search had the same per-letter requests and gets the same pause.
  */
 
 vi.mock('../api', async (importOriginal) => {
@@ -58,11 +59,12 @@ class FakeEventSource {
   close() {}
 }
 
-describe('the composer @ picker', { timeout: 60_000 }, () => {
+describe('the composer @ and # pickers', { timeout: 60_000 }, () => {
   let container: HTMLDivElement | null = null;
   let root: Root | null = null;
   let client: QueryClient | null = null;
   let searches: string[] = [];
+  let taskSearches: string[] = [];
 
   const mounted = (): HTMLDivElement => {
     if (!container) throw new Error('WorkspaceView is not mounted');
@@ -103,6 +105,7 @@ describe('the composer @ picker', { timeout: 60_000 }, () => {
 
   beforeEach(() => {
     searches = [];
+    taskSearches = [];
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     vi.stubGlobal('EventSource', FakeEventSource);
@@ -132,7 +135,11 @@ describe('the composer @ picker', { timeout: 60_000 }, () => {
       if (path.startsWith('/tasks/evidence-decisions/pending')) {
         return reply({ decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] });
       }
-      if (path.startsWith('/tasks/page')) return reply({ items: [], nextCursor: null });
+      if (path.startsWith('/tasks/page')) {
+        const q = new URL(path, 'http://x').searchParams.get('q') ?? '';
+        taskSearches.push(q);
+        return reply({ items: [{ id: `task-${q}`, title: `Task for ${q}` }], nextCursor: null });
+      }
       if (path.startsWith('/tasks')) return reply({ items: [], total: 0, counts: {} });
       return reply([]);
     });
@@ -195,5 +202,31 @@ describe('the composer @ picker', { timeout: 60_000 }, () => {
       await vi.waitFor(() => expect(menu()?.textContent).toContain('Hit for iOS'), { timeout: 5_000, interval: 10 });
     });
     expect(searches).toEqual(['', 'iOS']);
+  });
+
+  it('searches tasks once for a quickly typed # query and keeps the tasks found meanwhile', async () => {
+    await mount();
+    await act(async () => {
+      await vi.waitFor(() => expect(mounted().querySelector('.composer-box textarea')).not.toBeNull(), {
+        timeout: 20_000,
+        interval: 20,
+      });
+    });
+    await typeText('#lo');
+    await act(async () => {
+      await vi.waitFor(() => expect(menu()?.textContent).toContain('Task for lo'), { timeout: 5_000, interval: 10 });
+    });
+    expect(taskSearches).toEqual(['lo']);
+
+    await typeText('#log');
+    await typeText('#logi');
+    await typeText('#login');
+    expect(menu()?.textContent).toContain('Task for lo');
+    expect(taskSearches).toEqual(['lo']);
+
+    await act(async () => {
+      await vi.waitFor(() => expect(menu()?.textContent).toContain('Task for login'), { timeout: 5_000, interval: 10 });
+    });
+    expect(taskSearches).toEqual(['lo', 'login']);
   });
 });

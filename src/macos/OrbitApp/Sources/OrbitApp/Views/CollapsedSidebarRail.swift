@@ -3,12 +3,16 @@ import SwiftUI
 import OrbitKit
 
 /// macOS's collapsed sidebar icon rail, mirroring the web's `.app-nav.collapsed .tp-rail`:
-/// the fixed top navigation icons (Projects, Tasks, Scheduled, Wiki, Drive) with amber needs-you
+/// the Show Sidebar button (the web's `.tp-collapse-btn`), the fixed top navigation icons (Projects, Tasks, Scheduled, Wiki, Drive) with amber needs-you
 /// badges, a short divider, scrollable circular workspace monogram avatars with activity/attention
 /// marks, and the account avatar pinned to the foot. Shown on the leading edge of the detail pane
-/// whenever the `NavigationSplitView` sidebar is collapsed outside Settings.
+/// whenever the sidebar is collapsed outside Settings (board docs/mocks/macos-collapsed-rail Ⓐ).
 struct CollapsedSidebarRail: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macWindowFullScreen) private var isFullScreen
+    /// 80pt while the traffic lights show, the web's 56pt in fullscreen (`MacChromeLayout.railWidth`).
+    var width: CGFloat = OrbitTokens.Sidebar.collapsedWidth
+    var onToggleSidebar: () -> Void = {}
     /// The workspace whose settings its avatar's right-click menu opened.
     @State private var editingWorkspace: Agent?
 
@@ -47,12 +51,23 @@ struct CollapsedSidebarRail: View {
         let activeAgentID = CollapsedRailLogic.selectedAgentID(for: selection)
 
         VStack(spacing: 0) {
-            // Clear the window's top titlebar band (where the traffic lights sit on the rail's canvas),
-            // aligning the top of the rail with the expanded sidebar's `SidebarBrandRow`.
-            Color.clear
-                .frame(height: OrbitTokens.Sidebar.brandHeight)
+            // The top 52pt band: the traffic lights sit there on the rail's canvas when windowed, so Show Sidebar is
+            // the rail's first item below it; in fullscreen the band is empty and holds the button on the
+            // center_y = 30pt horizon, where the web's collapsed brand row has it.
+            ZStack(alignment: .top) {
+                if isFullScreen {
+                    CollapsedRailToggleItem(action: onToggleSidebar)
+                        .padding(.top, MacChromeLayout.horizonCenterY - OrbitTokens.Sidebar.railItemSize / 2)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: OrbitTokens.Sidebar.brandHeight)
             ScrollView(.vertical) {
                 VStack(spacing: 4) {
+                    if !isFullScreen {
+                        CollapsedRailToggleItem(action: onToggleSidebar)
+                    }
+
                     ForEach(sections) { row in
                         let selected = activeSection == row.section
                         CollapsedRailSectionItem(row: row, selected: selected) {
@@ -105,7 +120,7 @@ struct CollapsedSidebarRail: View {
             Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
             AccountFooter(collapsed: true)
         }
-        .frame(width: OrbitTokens.Sidebar.collapsedWidth)
+        .frame(width: width)
         .frame(maxHeight: .infinity)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .top)
@@ -142,6 +157,31 @@ struct CollapsedSidebarRail: View {
         if let runnerID = agent.runnerId {
             Button("Show Machine") { model.route(to: .runner(runnerID)) }
         }
+    }
+}
+
+/// The rail's Show Sidebar button (the web's `.tp-collapse-btn` in the collapsed brand row), sized as a rail item.
+struct CollapsedRailToggleItem: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "sidebar.leading")
+                .font(.orbitSidebarIcon)
+                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                .frame(width: OrbitTokens.Sidebar.railItemSize, height: OrbitTokens.Sidebar.railItemSize)
+                .background(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.railItem, style: .continuous)
+                        .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .orbitTooltip("Show Sidebar (⌥⌘S)", side: .trailing)
+        .accessibilityIdentifier("rail-show-sidebar")
+        .accessibilityLabel("Show Sidebar")
     }
 }
 

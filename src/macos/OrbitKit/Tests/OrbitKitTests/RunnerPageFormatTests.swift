@@ -540,6 +540,16 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "claude", now: at).count, 1)
     }
 
+    /// An open group's account rows each carry the window that stops that account first: Default's
+    /// 5 hours (84%), rd's week (41%).
+    func testAnOpenGroupsAccountRowCarriesItsBindingWindow() throws {
+        let hpc = try runner(Self.hpcJSON)
+        let at = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-06T22:18:26Z"))
+        XCTAssertEqual(RunnerPageFormat.accountWindow(hpc, engine: "claude", account: "default", now: at)?.percent, 84)
+        XCTAssertEqual(RunnerPageFormat.accountWindow(hpc, engine: "claude", account: "1e84046c", now: at)?.percent, 41)
+        XCTAssertNil(RunnerPageFormat.accountWindow(hpc, engine: "codex", account: "1e84046c", now: at))
+    }
+
     func testAFailedUpdateIsTheRowsOnlyOnceItIsAProblem() throws {
         let mini = try macMini()
         XCTAssertEqual(RunnerPageFormat.updateFailedLine(try engine(mini, "claude"), now: now, timeZone: utc),
