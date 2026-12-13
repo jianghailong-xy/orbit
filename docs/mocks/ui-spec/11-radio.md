@@ -4,7 +4,7 @@ Choose exactly one from 2–5 options when each needs a sentence of explanation.
 
 Group: Wave 2 · inputs. Mockup: `11-radio.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Measurements
 

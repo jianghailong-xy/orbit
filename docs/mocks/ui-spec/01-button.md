@@ -4,7 +4,7 @@ A labelled action. Four kinds by emphasis, plus a destructive flag that works on
 
 Group: Wave 1 · actions and status. Mockup: `01-button.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Measurements
 
@@ -32,7 +32,7 @@ Group: Wave 1 · actions and status. Mockup: `01-button.png` (desktop = web and 
 
 |  |  |
 |---|---|
-| Web | `components/ui/Button`: rename variants, drop `dashed` |
+| Web | `components/ui/Button`: one set of names (primary / secondary / text / link + `destructive`; small / medium / large); `dashed` dropped; `default` / `middle` stay as counted aliases |
 | macOS + iOS | `OrbitButtonStyle(.primary, size:)` grows from `MacWebButtonStyle`; density by platform |
 | Android | `OrbitButton(kind, size, destructive)` over Material `Button` |
 | Replaces | Web `*-btn` classes · Apple `.bordered`, `.borderedProminent`, `.borderless`, `.link`, 12 private styles · Android `TextButton`, `Button`, `OutlinedButton`, `FilledTonalButton` |

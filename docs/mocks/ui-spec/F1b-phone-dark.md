@@ -15,6 +15,6 @@
 
 **B:** one dark palette for every client. Both phones get slightly lighter and iOS stops matching the system apps; cards stand out less from the page.
 
-**Ruling: A** (recommended). A is what iOS does, and both phones already ship it for pages and cards; two Android surfaces move. Whether iOS sets the touch look in general is still open (README §6).
+**Ruling: A** (recommended). A is what iOS does, and both phones already ship it for pages and cards; two Android surfaces move. iOS sets the touch look in general (decided 12-13).
 
 Decided on 12-13: the dark focus ring is brand at 55%.
