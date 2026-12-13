@@ -1234,7 +1234,7 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   'POST /projects/:id/landings/:candidateId/decline':
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:708); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /projects/:id/landings/:candidateId/clear-injection':
-    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts#lockCandidateForLandingInTx); another account\'s project or candidate answers 404 with nothing written; landing-candidate-routing.pg.spec.ts exercises the X-Orbit-Session-Id refusal and the door\'s condition',
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:137); another account\'s project or candidate answers 404 with nothing written; landing-candidate-routing.pg.spec.ts exercises the X-Orbit-Session-Id refusal and the door\'s condition',
   'POST /projects/:id/landings/:candidateId/cancel':
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:1134); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /owner-requests/:id/decline':
