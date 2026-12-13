@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { COORDINATOR_UNAVAILABLE_CODE, ProjectsService } from './projects.service';
 
@@ -169,6 +169,11 @@ function store(
     },
   };
 
+  /** The engine, provider and model each created session was asked for (absent: the anchor's). */
+  const picks: Array<{ engine?: string; provider?: string; model?: string }> = [];
+  /** A start `assertStartResolves` refuses, standing in for a pick with no credential. */
+  const refusesStart = { engine: null as string | null };
+
   /** Every session this call ended, in order. */
   const completed: string[] = [];
   /** What each of those completions was asked, in the same order. */
@@ -185,12 +190,20 @@ function store(
       if (row && row.completedAt == null) row.completedAt = new Date('2026-09-07T10:00:00.000Z');
       return { ok: true };
     },
+    assertStartResolves: async (_owner: string, target: { engine?: string | null }) => {
+      if (target.engine && target.engine === refusesStart.engine) throw new BadRequestException('provider is not configured');
+    },
     create: async (
       _owner: string,
-      dto: { workspaceId: string; title: string },
+      dto: { workspaceId: string; title: string; engine?: string; provider?: string; model?: string },
       opts?: { titleManagedByProject?: boolean },
     ) => {
       created.push({ workspaceId: dto.workspaceId, title: dto.title });
+      picks.push({
+        ...(dto.engine ? { engine: dto.engine } : {}),
+        ...(dto.provider ? { provider: dto.provider } : {}),
+        ...(dto.model ? { model: dto.model } : {}),
+      });
       sessions.push(
         sessionRow({
           id: OPENED,
@@ -205,7 +218,7 @@ function store(
 
   const acceptance = { criteriaSummary: async () => ({ total: 0, passed: 0, lastRunAt: null, criteria: [] }) };
   const service = new ProjectsService(prisma as never, acceptance as never, sessionsService as never);
-  return { service, project, sessions, writes, created, completed, completeOpts, watches };
+  return { service, project, sessions, writes, created, completed, completeOpts, watches, picks, refusesStart };
 }
 
 async function thrown(work: () => Promise<unknown>): Promise<unknown> {
@@ -242,6 +255,42 @@ test('a COMPLETED coordinator is replaced, in the workspace it already ran in', 
   assert.equal(previous.completedAt, COMPLETED_AT);
   // What it does lose is the project's name — one project, one managed title.
   assert.equal(previous.titleManagedByProject, false);
+});
+
+// ── What the replacement runs on ────────────────────────────────────────────────────────────
+
+test('a replace that names a model opens the new coordinator on it, not on the last one\'s', async () => {
+  // The last coordinator's model may be why it is being replaced: a quota that resets in a day.
+  const { service, project, completed, picks } = store(sessionRow());
+
+  await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, {
+    engine: 'claude', provider: 'claude', model: 'claude-opus-5-5',
+  });
+
+  assert.deepEqual(picks, [{ engine: 'claude', provider: 'claude', model: 'claude-opus-5-5' }]);
+  assert.deepEqual(completed, [STANDING]);
+  assert.equal(project.coordinatorSessionId, OPENED);
+});
+
+test('a replace without a pick leaves the model to the previous coordinator\'s anchor', async () => {
+  const { service, picks } = store(sessionRow());
+
+  await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, null);
+
+  assert.deepEqual(picks, [{}]);
+});
+
+test('a pick that cannot start refuses before the open coordinator is completed', async () => {
+  const { service, project, completed, created, refusesStart } = store(sessionRow());
+  refusesStart.engine = 'codex';
+
+  const refusal = await thrown(() =>
+    service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, { engine: 'codex', provider: 'codex' }));
+
+  assert.ok(refusal instanceof BadRequestException);
+  assert.deepEqual(completed, []);
+  assert.deepEqual(created, []);
+  assert.equal(project.coordinatorSessionId, STANDING);
 });
 
 test('a row completed under the legacy mirror alone is just as finished', async () => {

@@ -32,6 +32,7 @@ export const CANDIDATE_TERMINAL_STATES: ReadonlySet<ProjectLandingCandidateTermi
 export const CANDIDATE_FAILURE_CODES = [
   'GATE_SESSION_FAILED',
   'STEP_OUTPUT_STALLED',
+  'STEP_SANDBOX_FAILED',
   'TARGET_MOVED_EXHAUSTED',
   'BASELINE_FAILED',
   'CHECK_FAILED',
@@ -179,6 +180,19 @@ export function candidatePrepareSerialKey(candidateId: string): string {
 /** Dedicated per-step serial key for `LANDING_STEP_SHELL` jobs so parallel steps in one stage run concurrently. */
 export function candidateStepSerialKey(candidateId: string, stepId: string): string {
   return `candidate:${candidateId}:step:${stepId}`;
+}
+
+/**
+ * A finished LANDING_STEP_SHELL job's step summary: the tail of its command's output, or, for a step whose command
+ * never ran (its sandbox could not be provisioned or seeded, §6.4.1), the runner's own reason from
+ * `errorDetail.detail`, such as "copying the candidate tree into the sandbox: ...".
+ */
+export function shellStepResultSummary(outputTail: unknown, errorDetail: unknown): string | null {
+  if (typeof outputTail === 'string' && outputTail.trim()) return outputTail.trim().slice(-500);
+  const detail = errorDetail && typeof errorDetail === 'object' && !Array.isArray(errorDetail)
+    ? (errorDetail as { detail?: unknown }).detail
+    : undefined;
+  return typeof detail === 'string' && detail.trim() ? detail.trim().slice(0, 500) : null;
 }
 
 /** Maps a terminal candidate state to `project_landing.settled_as` (`project_landing_settled_as_check`, 0436). */

@@ -9,15 +9,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.OwnerRequest
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.landing.LandingPolicyChangeFacts
 import io.orbitd.android.core.landing.LandingPolicyCopy
+import io.orbitd.android.core.landing.LandingPolicyDiff
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 
@@ -98,24 +105,8 @@ fun LandingPolicyChangeCard(
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
         )
         val whyText = facts?.reason?.takeIf { it.isNotBlank() } ?: request.why
-        if (whyText.isNotBlank()) {
-            Text(whyText, Modifier.testTag("$tag:why"), style = MaterialTheme.typography.bodyMedium)
-        }
         if (facts != null) {
-            if (facts.previousPolicyText.isNotBlank()) {
-                PolicyDiffBlock(
-                    label = LandingPolicyCopy.changeCurrentLabel,
-                    body = facts.previousPolicyText,
-                    highlight = false,
-                    tag = "$tag:previous",
-                )
-            }
-            PolicyDiffBlock(
-                label = LandingPolicyCopy.changeProposedLabel,
-                body = facts.proposedPolicyText,
-                highlight = true,
-                tag = "$tag:proposed",
-            )
+            PolicyTextChange(facts.previousPolicyText, facts.proposedPolicyText, tag)
             facts.proposedAuthority?.let { auth ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -154,6 +145,15 @@ fun LandingPolicyChangeCard(
                     }
                 }
             }
+        }
+        // The change comes first; the coordinator's reason for it follows (docs/mocks/landing-policy-diff).
+        if (whyText.isNotBlank()) {
+            Text(
+                "${LandingPolicyCopy.changeReasonLead}: “$whyText”",
+                Modifier.testTag("$tag:why"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = secondary,
+            )
         }
         failure?.let {
             Text(
@@ -217,24 +217,102 @@ fun LandingPolicyChangeCard(
     }
 }
 
+private enum class PolicyView { CHANGES, PROPOSED, PREVIOUS }
+
+/**
+ * The proposed policy text against the one it replaces (docs/mocks/landing-policy-diff): a summary line
+ * and only the clauses that change, marked, with the exact proposed and previous texts one switch away.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PolicyDiffBlock(label: String, body: String, highlight: Boolean, tag: String) {
+private fun PolicyTextChange(previous: String, proposed: String, tag: String) {
+    val diff = remember(previous, proposed) { LandingPolicyDiff.of(previous, proposed) }
+    var view by remember(previous, proposed) { mutableStateOf(PolicyView.CHANGES) }
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    if (diff !is LandingPolicyDiff.Changed) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (diff == LandingPolicyDiff.First) LandingPolicyCopy.changeProposedLabel else LandingPolicyCopy.changeTextUnchanged,
+                Modifier.testTag("$tag:summary"),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+            if (diff == LandingPolicyDiff.First) {
+                Text(LandingPolicyCopy.changeNoPreviousPolicy, style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
+            PolicyBox(AnnotatedString(proposed), highlight = true, tag = "$tag:proposed")
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            diff.summary,
+            Modifier.testTag("$tag:summary"),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        )
+        val views = listOf(
+            PolicyView.CHANGES to LandingPolicyCopy.changeViewChanges,
+            PolicyView.PROPOSED to LandingPolicyCopy.changeViewProposed,
+            PolicyView.PREVIOUS to LandingPolicyCopy.changeViewPrevious,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            views.forEachIndexed { i, (each, label) ->
+                SegmentedButton(
+                    selected = view == each,
+                    onClick = { view = each },
+                    shape = SegmentedButtonDefaults.itemShape(i, views.size),
+                    modifier = Modifier.testTag("$tag:view:${each.name.lowercase()}"),
+                    icon = {},
+                ) { Text(label, maxLines = 1) }
+            }
+        }
+        when (view) {
+            PolicyView.CHANGES -> PolicyBox(marked(diff.clauses), highlight = true, tag = "$tag:changes")
+            PolicyView.PROPOSED -> PolicyBox(AnnotatedString(proposed), highlight = true, tag = "$tag:proposed")
+            PolicyView.PREVIOUS -> PolicyBox(AnnotatedString(previous), highlight = false, tag = "$tag:previous")
+        }
+    }
+}
+
+/** The changed clauses, one paragraph each, with insertions in green and removals struck through in red. */
+@Composable
+private fun marked(clauses: List<LandingPolicyDiff.Clause>): AnnotatedString {
+    val colors = LocalOrbitColors.current
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    return buildAnnotatedString {
+        clauses.forEachIndexed { index, clause ->
+            if (index > 0) append("\n\n")
+            clause.runs.forEach { run ->
+                when (run.op) {
+                    LandingPolicyDiff.Op.KEPT -> append(run.text)
+                    LandingPolicyDiff.Op.INSERTED -> withStyle(
+                        SpanStyle(background = colors.success.copy(alpha = 0.2f), textDecoration = TextDecoration.Underline),
+                    ) { append(run.text) }
+                    LandingPolicyDiff.Op.REMOVED -> withStyle(
+                        SpanStyle(
+                            color = secondary,
+                            background = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                            textDecoration = TextDecoration.LineThrough,
+                        ),
+                    ) { append(run.text) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PolicyBox(body: AnnotatedString, highlight: Boolean, tag: String) {
     val accent = MaterialTheme.colorScheme.primary
     val bg = if (highlight) accent.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
     val border = if (highlight) accent.copy(alpha = 0.30f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
-    Column(
+    Text(
+        body,
         Modifier.fillMaxWidth()
             .background(bg, RoundedCornerShape(10.dp))
             .border(1.dp, border, RoundedCornerShape(10.dp))
             .padding(10.dp)
             .testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            label.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = if (highlight) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(body, style = MaterialTheme.typography.bodySmall)
-    }
+        style = MaterialTheme.typography.bodySmall,
+        color = if (highlight) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

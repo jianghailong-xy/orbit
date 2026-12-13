@@ -334,6 +334,24 @@ public enum LandingPlanStepStatus: String, Codable, Equatable, Sendable {
     public var isRed: Bool { self == .failed || self == .inconclusive }
 }
 
+/// Where a sandboxed SHELL step runs (`ShellStepSandboxSpec`, agent-first-landing.md §6.4.1): no image means the
+/// default image, no cpu the default size.
+public struct LandingStepSandbox: Codable, Equatable, Sendable {
+    public let image: String?
+    public let cpu: Double?
+
+    public init(image: String? = nil, cpu: Double? = nil) {
+        self.image = image
+        self.cpu = cpu
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        image = try? c.decodeIfPresent(String.self, forKey: .image)
+        cpu = try? c.decodeIfPresent(Double.self, forKey: .cpu)
+    }
+}
+
 /// Step spec inside `ProjectLandingPlanStep` (unifies `ShellInspectionStep` and `AgentInspectionStep`).
 public struct LandingPlanStepSpec: Codable, Equatable, Sendable {
     public let kind: String?
@@ -345,6 +363,8 @@ public struct LandingPlanStepSpec: Codable, Equatable, Sendable {
     public let cwd: String?
     public let expectedExitCode: Int?
     public let fromHardGuardrail: Bool?
+    /// Present when the step runs in its own Orbit sandbox rather than on the runner host.
+    public let sandbox: LandingStepSandbox?
     // AGENT_CHECK fields
     public let mode: String?
     public let instructions: String?
@@ -353,8 +373,8 @@ public struct LandingPlanStepSpec: Codable, Equatable, Sendable {
 
     public init(kind: String? = nil, id: String? = nil, name: String? = nil, why: String? = nil,
                 command: String? = nil, cwd: String? = nil, expectedExitCode: Int? = nil,
-                fromHardGuardrail: Bool? = nil, mode: String? = nil, instructions: String? = nil,
-                focusPaths: [String]? = nil, expectedEvidence: String? = nil) {
+                fromHardGuardrail: Bool? = nil, sandbox: LandingStepSandbox? = nil, mode: String? = nil,
+                instructions: String? = nil, focusPaths: [String]? = nil, expectedEvidence: String? = nil) {
         self.kind = kind
         self.id = id
         self.name = name
@@ -363,6 +383,7 @@ public struct LandingPlanStepSpec: Codable, Equatable, Sendable {
         self.cwd = cwd
         self.expectedExitCode = expectedExitCode
         self.fromHardGuardrail = fromHardGuardrail
+        self.sandbox = sandbox
         self.mode = mode
         self.instructions = instructions
         self.focusPaths = focusPaths
@@ -379,6 +400,7 @@ public struct LandingPlanStepSpec: Codable, Equatable, Sendable {
         cwd = try? c.decodeIfPresent(String.self, forKey: .cwd)
         expectedExitCode = try? c.decodeIfPresent(Int.self, forKey: .expectedExitCode)
         fromHardGuardrail = try? c.decodeIfPresent(Bool.self, forKey: .fromHardGuardrail)
+        sandbox = try? c.decodeIfPresent(LandingStepSandbox.self, forKey: .sandbox)
         mode = try? c.decodeIfPresent(String.self, forKey: .mode)
         instructions = try? c.decodeIfPresent(String.self, forKey: .instructions)
         focusPaths = try? c.decodeIfPresent([String].self, forKey: .focusPaths)

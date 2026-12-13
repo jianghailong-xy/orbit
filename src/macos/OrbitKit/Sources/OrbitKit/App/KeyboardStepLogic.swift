@@ -124,4 +124,17 @@ public enum KeyboardStepLogic {
         guard orderedIDs.indices.contains(next) else { return nil }
         return orderedIDs[next]
     }
+
+    /// The session to open once `leavingID` leaves the list (completed or moved to Trash): the row
+    /// below it, else the one above — web's `WorkspaceView.leaveIfOpen`. Nil when it isn't listed
+    /// or was the only row, which leaves the caller to fall back to the new session page.
+    public static func sessionAfterLeaving(_ leavingID: String, orderedIDs: [String]) -> String? {
+        let key = PublicID.storageKey(leavingID)
+        guard let index = orderedIDs.firstIndex(where: { $0 == leavingID || PublicID.storageKey($0) == key }) else {
+            return nil
+        }
+        if orderedIDs.indices.contains(index + 1) { return orderedIDs[index + 1] }
+        if index > 0 { return orderedIDs[index - 1] }
+        return nil
+    }
 }

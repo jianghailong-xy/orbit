@@ -151,15 +151,17 @@ final class WorktreeCommitsTests: XCTestCase {
                       "switching sessions collapses the inline commit list")
         XCTAssertTrue(bar.contains("console.worktree.refreshBranchForCommitList()"),
                       "expanding the inline commit list refreshes a live branch")
-        XCTAssertTrue(bar.contains("onOpenCommit: { sha in sheet = .diff(commitSha: sha, startOnAllChanges: false) }"),
-                      "clicking a commit row opens the review sheet on that commit")
-        XCTAssertTrue(bar.contains("onOpenAll: { sheet = .diff(commitSha: nil, startOnAllChanges: true) }"),
-                      "clicking All changes or Uncommitted changes opens the review sheet on All changes")
+        XCTAssertTrue(bar.contains("onOpenCommit: { sha in openDiff(commitSha: sha, allChanges: false) }"),
+                      "clicking a commit row opens the Worktree changes window on that commit")
+        XCTAssertTrue(bar.contains("onOpenAll: { openDiff(commitSha: nil, allChanges: true) }"),
+                      "clicking All changes or Uncommitted changes opens the Worktree changes window on All changes")
+        XCTAssertTrue(bar.contains("ReviewWindows.shared.openWorktree(openWindow, sessionID: console.sessionID"),
+                      "the Mac opens the diff in a window of its own, not a sheet")
 
-        let review = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeReviewSheet.swift")
-        XCTAssertTrue(review.contains("var initialCommitSha: String? = nil"),
-                      "WorktreeReviewSheet accepts a specific commit to open on")
-        XCTAssertTrue(review.contains("else if let sha = initialCommitSha, let picked = commits.first(where: { $0.sha == sha })"),
-                      "WorktreeReviewSheet selects the requested commit when opened from the inline list")
+        let review = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeReviewWindow.swift")
+        XCTAssertTrue(review.contains("else if let sha = start?.commitSha, let picked = commits.first(where: { $0.sha == sha })"),
+                      "the window selects the commit picked in the inline list")
+        XCTAssertTrue(review.contains(".onChange(of: start?.nonce)"),
+                      "asking again for an open window selects what was picked this time")
     }
 }

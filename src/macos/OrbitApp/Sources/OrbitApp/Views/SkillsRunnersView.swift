@@ -1086,6 +1086,7 @@ struct RunnerDetailContent: View {
     private var maxConcurrentSheet: some View {
         MaxConcurrentSheet(
             initialLimit: runner.maxConcurrent ?? 1,
+            range: RunnerPageFormat.maxConcurrentRange(ceiling: runner.maxConcurrentCeiling),
             activeRunning: RunnerPageFormat.slots(runner, now: Date())?.active
         ) { value in
             saveMaxConcurrent(value)
@@ -1395,9 +1396,10 @@ struct RunnerDetailContent: View {
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
-            RunnerEngineTableRow(health: health, runner: runner, offline: offline, now: now,
+            RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
                                  open: RunnerEngineRow.opensPage(health, runner: runner)
-                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil)
+                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
+                                 show: { show($0) })
             if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
                 Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
                     .buttonStyle(RunnerCapsuleButtonStyle())
@@ -1608,6 +1610,7 @@ struct RunnerDetailContent: View {
 /// sheet with the adjustable numeral as the centerpiece between circular −/+ buttons. Changes save
 /// automatically after a short settle (and flush on dismiss so a fast swipe never drops a press).
 private struct MaxConcurrentSheet: View {
+    let range: ClosedRange<Int>
     let activeRunning: Int?
     let onCommit: (Int) -> Void
 
@@ -1624,9 +1627,9 @@ private struct MaxConcurrentSheet: View {
     }
     #endif
 
-    init(initialLimit: Int, activeRunning: Int?, onCommit: @escaping (Int) -> Void) {
-        let range = RunnerPageFormat.maxConcurrentRange
+    init(initialLimit: Int, range: ClosedRange<Int>, activeRunning: Int?, onCommit: @escaping (Int) -> Void) {
         let clamped = min(range.upperBound, max(range.lowerBound, initialLimit))
+        self.range = range
         self.activeRunning = activeRunning
         self.onCommit = onCommit
         _draft = State(initialValue: clamped)
@@ -1657,7 +1660,6 @@ private struct MaxConcurrentSheet: View {
     }
 
     private var sheetBody: some View {
-        let range = RunnerPageFormat.maxConcurrentRange
         let note = RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)
         return VStack(spacing: 0) {
             ZStack {
@@ -1752,7 +1754,6 @@ private struct MaxConcurrentSheet: View {
     }
 
     private func step(_ delta: Int) {
-        let range = RunnerPageFormat.maxConcurrentRange
         let next = min(range.upperBound, max(range.lowerBound, draft + delta))
         guard next != draft else { return }
         draft = next

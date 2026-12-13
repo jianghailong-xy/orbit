@@ -18,6 +18,7 @@ import { ProjectOpenItemService } from './project-open-item.service';
 import { PROJECT_OPEN_ITEM_DELIVERY } from './project-open-item';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { LandingWorkReadyProducer } from './landing-work-ready.producer';
+import { LandingCandidateCoordinatorProducer } from './landing-candidate-coordinator.producer';
 import { ProjectSettledUnmergedProducer } from './project-settled-unmerged.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
@@ -96,6 +97,7 @@ import { WakeDispositionService } from './wake-disposition.service';
     ProjectSettledUnmergedProducer,
     ProjectMergedProducer,
     LandingWorkReadyProducer,
+    LandingCandidateCoordinatorProducer,
     TaskExceptionInputProducer,
     CriterionReadyProducer,
     CriterionUnlandedProducer,
@@ -121,6 +123,7 @@ import { WakeDispositionService } from './wake-disposition.service';
     ProjectSettledUnmergedProducer,
     ProjectMergedProducer,
     LandingWorkReadyProducer,
+    LandingCandidateCoordinatorProducer,
     TaskExceptionInputProducer,
     CriterionReadyProducer,
     CriterionUnlandedProducer,

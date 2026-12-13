@@ -211,6 +211,34 @@ final class SessionFolderGroupingTests: XCTestCase {
         XCTAssertEqual(status([session("outside", state: .running)]), .idle)
     }
 
+    /// The waiting clock (board queue-on-folder-and-workspace, web `SessionFolderRow.waiting`): only a
+    /// session a full runner holds sets it — not plain Queued, not a full run or batch — and a running
+    /// session inside, or a runner known offline, takes it off. What waits on you keeps its number.
+    func testAFolderRowWaitsOnlyForAFullRunnerWithNothingRunning() {
+        let notes = [folder("f1", "Notes")]
+        func queued(_ id: String, _ reason: String?, folder: String? = "f1") -> Session {
+            var s = session(id, folder: folder, state: .queued)
+            s.queuedReason = reason
+            return s
+        }
+        func row(_ list: [Session], offline: Bool = false) -> SessionFolderRow? {
+            listing(list, folders: notes, runnerOffline: offline).folders.first
+        }
+        let held = queued("held", "runner_at_capacity")
+        XCTAssertEqual(row([held])?.waiting, 1)
+        XCTAssertEqual(row([held])?.status, .idle)
+        XCTAssertEqual(row([held, queued("held-2", "runner_at_capacity")])?.waiting, 2)
+        XCTAssertEqual(row([queued("plain", nil)])?.waiting, 0)
+        XCTAssertEqual(row([queued("run", "tree_at_capacity"), queued("batch", "batch_at_capacity")])?.waiting, 0)
+        XCTAssertEqual(row([held, session("running", folder: "f1", state: .running)])?.waiting, 0)
+        XCTAssertEqual(row([held], offline: true)?.waiting, 0)
+        let asks = row([held, session("asks", folder: "f1", approvals: 1)])
+        XCTAssertEqual(asks?.waiting, 1)
+        XCTAssertEqual(asks?.status, .needsYou(1))
+        // Only the sessions in the folder count.
+        XCTAssertEqual(row([queued("outside", "runner_at_capacity", folder: nil)])?.waiting, 0)
+    }
+
     /// A project that is only ready to start is not counted as waiting on you — not by the
     /// Workspace row, and so not by a folder row either.
     func testAFolderRowCountsWhatTheWorkspaceRowCounts() {

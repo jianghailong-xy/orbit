@@ -258,9 +258,11 @@ struct ConsoleView: View {
                     // `macHeader` as a top safe-area inset keeps the transcript's scroll content and
                     // scrollbar inset cleanly below the 44pt header while layering the frosted header
                     // above scrolled rows instead of letting unclipped rows bleed behind the title.
-                    .contentMargins(.top, Self.headerFade, for: .scrollContent)
+                    // The fade's room is part of the inset (the backdrop's overhang covers it):
+                    // `.contentMargins` doesn't reach the Mac's table-backed List, which left the
+                    // first message starting under the fade.
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        macHeader
+                        macHeader.padding(.bottom, Self.headerFade)
                     }
                 if findState.isOpen {
                     SessionFindOverlay(state: findState, console: console, compact: false)
@@ -540,6 +542,11 @@ struct ConsoleView: View {
             // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`), under the conversation.
             if let session = appModel.session(id: console.sessionID), QueuedDiskLow.holds(session) {
                 DiskLowCardView(sessionID: session.id)
+                    .padding(.bottom, .composerBandGap)
+            }
+            // Its paused account holds it: what happened and the ways out (web `AccountPausedCard`), under the conversation.
+            if let session = appModel.session(id: console.sessionID), QueuedAccountPaused.holds(session) {
+                AccountPausedCardView(console: console)
                     .padding(.bottom, .composerBandGap)
             }
             // The reader's messages nothing has read yet: the conversation's next lines, so the
@@ -1064,7 +1071,8 @@ struct ConsoleView: View {
         .sheet(isPresented: $showShare) {
             if let baseURL = appModel.baseURL {
                 ShareSheet(kind: .session, rootID: sessionID, baseURL: baseURL, tokenStore: appModel.tokenStore,
-                           guests: appModel.session(id: sessionID).map { .of($0, agents: appModel.agents) })
+                           guests: appModel.session(id: sessionID).map { .of($0, agents: appModel.agents) },
+                           onAccessChange: { Task { await appModel.reloadSessionLists() } })
             }
         }
     }

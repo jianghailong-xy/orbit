@@ -359,11 +359,11 @@ final class SandboxesSettingsTests: XCTestCase {
     }
 
     func testMacOSSandboxesWiringAndConventions() throws {
-        let admin = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsAdminView.swift")
-        XCTAssertTrue(admin.contains("case general, notifications, appearance, storage, sandboxes,"))
-        XCTAssertTrue(admin.contains("case .sandboxes: return SettingsHome.title(.sandboxes)"))
-        XCTAssertTrue(admin.contains("case .sandboxes: return SettingsHome.systemImage(.sandboxes)"))
-        XCTAssertTrue(admin.contains("case .sandboxes: return AccountSandboxes.pageDescription"))
+        let pages = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacPage.swift")
+        XCTAssertTrue(pages.contains("case general, notifications, appearance, storage, sandboxes,"))
+        XCTAssertTrue(pages.contains("case .sandboxes: return SettingsHome.title(.sandboxes)"))
+        XCTAssertTrue(pages.contains("case .sandboxes: return SettingsHome.systemImage(.sandboxes)"))
+        XCTAssertTrue(pages.contains("case .sandboxes: return AccountSandboxes.pageDescription"))
 
         let shell = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
         XCTAssertTrue(shell.contains(".storage, .sandboxes, .profile"))
