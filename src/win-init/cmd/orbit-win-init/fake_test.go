@@ -38,6 +38,7 @@ type fakeConfig struct {
 	FreeBytes    uint64  `json:"freeBytes"`
 	SecureBootOK bool    `json:"secureBootOk"`
 	Path         string  `json:"path"` // put before the guest's PATH: the bake tests' powershell.exe
+	DelayMs      int     `json:"delayMs"` // how long the hook and each guest check take
 }
 
 func TestMain(m *testing.M) {
@@ -166,15 +167,19 @@ func fakeGuest(l net.Listener, cfg fakeConfig, silence <-chan os.Signal) {
 	a := agent.New(cfg.Profile, "test", filepath.Join(cfg.Root, "exec"))
 	a.Root = cfg.Root
 	a.SetTime = func(time.Time) error { return nil }
-	a.PostRestore = func(context.Context) string { return "renewed" }
+	delay := func() { time.Sleep(time.Duration(cfg.DelayMs) * time.Millisecond) }
+	a.PostRestore = func(context.Context) string { delay(); return "renewed" }
 	a.SecureBoot = func(context.Context) wire.Check {
+		delay()
 		return wire.Check{OK: cfg.SecureBootOK, Detail: "Secure Boot and TPM 2.0"}
 	}
 	a.Evaluation = func(context.Context) wire.Check {
+		delay()
 		days := cfg.EvalDays
 		return wire.Check{OK: true, DaysLeft: &days}
 	}
 	a.Network = func(_ context.Context, n wire.NetworkCheck) wire.Check {
+		delay()
 		if cfg.Breach {
 			return wire.Check{Breach: true, Detail: n.Blocked[0] + " answered"}
 		}

@@ -109,15 +109,17 @@ func listenControl(p paths) (*net.UnixListener, error) {
 
 // run is §6 steps 1–9, then the watchdog.
 func (s *supervisor) run(ctx context.Context, canary bool) error {
+	st := newStepTimes(processStart)
 	if err := s.outerProof(ctx); err != nil {
 		return s.failWith(err)
 	}
+	st.lap("outerProof")
 	kvm, err := os.OpenFile(s.kvm, os.O_RDWR, 0)
 	if err != nil {
 		return s.failWith(failed("KVM_UNAVAILABLE", "Cannot open the assigned KVM device."))
 	}
 	kvm.Close()
-	m, pr, err := s.boot(ctx, time.Time{})
+	m, pr, err := s.boot(ctx, time.Time{}, st)
 	if err == nil {
 		if err = s.markReady(m, pr); err != nil {
 			m.stop()

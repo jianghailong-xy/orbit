@@ -213,6 +213,8 @@ type machine struct {
 	link     *agentLink
 	launched time.Time
 	shots    int
+	// When swtpm and passt opened their sockets and when PID 1 had connected to QEMU's: the proof's steps.
+	swtpmUp, passtUp, connected time.Time
 }
 
 // waitSocket waits for a child's socket to appear, then makes it 0600.
@@ -252,6 +254,7 @@ func startMachine(ctx context.Context, r *reaper, spec machineSpec, session stri
 		if err := waitSocket(p.swtpm(), m.swtpm, 10*time.Second); err != nil {
 			return nil, err
 		}
+		m.swtpmUp = time.Now()
 	}
 	if m.passt, err = r.start("passt", passtArgs(p), p.log("passt")); err != nil {
 		return nil, err
@@ -259,7 +262,8 @@ func startMachine(ctx context.Context, r *reaper, spec machineSpec, session stri
 	if err := waitSocket(p.passt(), m.passt, 10*time.Second); err != nil {
 		return nil, err
 	}
-	m.launched = time.Now()
+	m.passtUp = time.Now()
+	m.launched = m.passtUp
 	if m.qemu, err = r.start("qemu", qemuArgs(spec), p.log("qemu")); err != nil {
 		return nil, err
 	}
@@ -278,6 +282,7 @@ func startMachine(ctx context.Context, r *reaper, spec machineSpec, session stri
 		return nil, failed("QEMU_EXIT", "QEMU's agent channel did not accept PID 1: "+err.Error())
 	}
 	m.link = newAgentLink(conn, session)
+	m.connected = time.Now()
 	ok = true
 	return m, nil
 }

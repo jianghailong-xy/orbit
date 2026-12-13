@@ -386,7 +386,9 @@ screenshot bytes out of status and logs.
 6. Start swtpm (`win11-dev` only), then passt, then QEMU with `-incoming defer`.
 7. Set the `mapped-ram` capability and run `migrate-incoming file:/opt/orbit/base/clean.state`.
 8. Wait for the agent's hello, send `set-time`, and run the post-restore hook (`ipconfig /renew`, DNS cache flush).
-9. Run §5's checks.
+9. Run §5's checks. After `set-time`, the hook then the guest network check, Secure Boot, `C:` free space and the
+   evaluation clock run side by side. A breach is the reason whatever else failed. The ready line's `stepsMs` times
+   each step, from PID 1's start, or from a reset's acceptance.
 
 ```text
 qemu-system-x86_64 -machine pc-q35-10.0,accel=kvm -cpu <named model>,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_synic,hv_stimer,hv_vpindex,hv_runtime,hv_frequencies

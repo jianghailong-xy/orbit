@@ -257,6 +257,8 @@ func TestBootRelaysAndReset(t *testing.T) {
 		pr.Network != "confined" || pr.PostRestore != "renewed" || pr.SkewAfterMs > 2000 || pr.SkewAfterMs < -2000 {
 		t.Fatalf("proof %+v", pr)
 	}
+	hasSteps(t, pr, "outerProof", "scratch", "swtpm", "passt", "qemuStart", "restore", "agentHello", "clock",
+		"postRestore", "network", "postRestoreAndNetwork", "secureBoot", "df", "evaluation", "checks", "listeners")
 	for _, sock := range []string{h.p.control(), h.p.qmp(), h.p.agent(), h.p.passt()} {
 		if fi, err := os.Stat(sock); err != nil || fi.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v %v, want a 0600 socket", sock, fi.Mode(), err)
@@ -507,6 +509,12 @@ func TestBootRelaysAndReset(t *testing.T) {
 		if n := strings.Count(h.out.String(), `"event":"ready"`); n != 2 {
 			t.Fatalf("%d ready proofs, want 2", n)
 		}
+		lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
+		var again proof
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &again); err != nil || again.Generation != 1 {
+			t.Fatalf("the reset's proof %q: %v", lines[len(lines)-1], err)
+		}
+		hasSteps(t, again, "fence", "stopOld", "scratch", "restore", "agentHello", "clock", "checks", "listeners")
 		// The old machine's commands are gone, and say so.
 		code, out2, _ := h.ctl(nil, "attach", "--frames", longID, fmt.Sprint(firstEnd))
 		recs = records(t, out2)
@@ -586,6 +594,9 @@ func TestFailureReasons(t *testing.T) {
 		{"expiring evaluation", "IMAGE_EXPIRED", "expires in 5 days", fakeConfig{EvalDays: 5.5}, nil},
 		{"free space", "GUEST_CHECK_FAILED", "C:", fakeConfig{FreeBytes: bakedFree - 2<<30}, nil},
 		{"secure boot", "GUEST_CHECK_FAILED", "Secure Boot", fakeConfig{Profile: "win11-dev"}, nil},
+		// The checks run side by side, and a breach is the reason whatever else failed with it.
+		{"breach beside secure boot", "NETWORK_UNCONFINED", "10.66.0.3:6443", fakeConfig{Profile: "win11-dev", Breach: true}, nil},
+		{"expiring beside free space", "GUEST_CHECK_FAILED", "C:", fakeConfig{EvalDays: 5.5, FreeBytes: bakedFree - 2<<30}, nil},
 		{"restore", "RESTORE_FAILED", "does not match", fakeConfig{RestoreFails: true}, nil},
 		{"no agent", "BOOT_TIMEOUT", "did not answer", fakeConfig{NoAgent: true}, func(s *supervisor) { s.set.bootLimit = time.Second }},
 		{"outer listener", "NETWORK_UNCONFINED", "listening", fakeConfig{}, func(s *supervisor) {
@@ -599,6 +610,40 @@ func TestFailureReasons(t *testing.T) {
 				t.Fatalf("message %q, want %q in it", f.Message, c.message)
 			}
 		})
+	}
+}
+
+// hasSteps checks that the proof times each of names and that the steps fit in its total.
+func hasSteps(t *testing.T, pr proof, names ...string) {
+	t.Helper()
+	if _, err := time.Parse(time.RFC3339Nano, pr.StartedAt); err != nil {
+		t.Fatalf("startedAt %q: %v", pr.StartedAt, err)
+	}
+	for _, n := range names {
+		if v, ok := pr.StepsMs[n]; !ok || v < 0 {
+			t.Fatalf("step %s missing or negative in %v", n, pr.StepsMs)
+		}
+	}
+	if pr.SinceStartMs < pr.ReadyMs {
+		t.Fatalf("sinceStartMs %d is less than readyMs %d", pr.SinceStartMs, pr.ReadyMs)
+	}
+}
+
+// TestGuestChecksRunSideBySide: with each guest check taking 300 ms, the hook and the network check still run in
+// order (600 ms), and the rest beside them, so the checks take about 600 ms, not the 1.5 s of one after another.
+func TestGuestChecksRunSideBySide(t *testing.T) {
+	h := start(t, fakeConfig{DelayMs: 300}, nil)
+	h.ready()
+	var pr proof
+	if err := json.Unmarshal([]byte(strings.TrimSpace(h.out.String())), &pr); err != nil {
+		t.Fatalf("the ready proof %q: %v", h.out.String(), err)
+	}
+	st := pr.StepsMs
+	if st["postRestoreAndNetwork"] < 600 || st["network"] < 300 || st["evaluation"] < 300 || st["secureBoot"] < 300 {
+		t.Fatalf("steps %v", st)
+	}
+	if st["checks"] >= 1200 {
+		t.Fatalf("the checks took %d ms: they ran one after another (%v)", st["checks"], st)
 	}
 }
 
