@@ -1131,6 +1131,30 @@
       "text": "A token's row is still AccessTokenRow under the column heads, not one cell per column; no seeded page has a token, so no picture compares them.",
       "by": "re-align after main cd1520b 35CnKCqO",
       "status": "fixed 2026-12-13 (task 35D6ZFlV, parity run 49050765650): a token is one cell per column. On the seeded “Release script” token at 1600 the header text starts at 438/606/818/972/1104/1219 and the row's cells at 438/606/818 against the web's 438/606/819/973/1105/1221, so the cells and heads are within 2 pt; the table card is x 420–1451 on both. At 1100 the cells are within 2 pt of the web's (Name 320 against 322, Access 458 against 462, Workspaces 633 against 640, Expires 759 against 769), and the row is the web's 73 pt tall."
+    },
+    {
+      "page": "settings-profile",
+      "text": "The web's Sign-in methods card (Password · Set / Change, Google) was the Mac's Security card (Change password): OrbitKit exposed the server's sign-in methods, not the account's.",
+      "by": "re-align after main cd1520b 35CnKCqO",
+      "status": "fixed 2026-12-13 (task 35D6ZFmO, parity run 49079459886): OrbitKit's User decodes GET /users/me's signInMethods (additive), and the Mac draws the web's card from it. Border lines 388/465 on both; title ink 360–374 on both; Password and its detail 411–445 against 410–445; the Set badge 416–437 on both, x 926–960 against 925–959 at 1100 (1210–1244 on both at 1600); Change starts 969 against 968."
+    },
+    {
+      "page": "settings-profile",
+      "text": "The Mac's Google row has no Connect Google or Disconnect (OrbitKit has no link or unlink call), and its Change password sheet has no “Also revoke all my access tokens” box (ChangePasswordRequest carries no revokeAccessTokens). Neither shows on the seeded pages.",
+      "by": "ruling fixes 4/4 35D6ZFmO",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
+      "page": "drive",
+      "text": "Main 34b5ae39aa keeps the chevron's slot on the web's leaf tree rows (Designs, Reports 24 pt right); the Mac's tree sat 9 pt (1100) and 17 pt (1600) left of the web's.",
+      "by": "ruling fixes 4/4 35D6ZFmO",
+      "status": "fixed 2026-12-13 (task 35D6ZFmO, parity run 49079459886): the tree takes the web's 16/24 inset, 196/220 width and row spacing; names within 1 pt at both sizes on drive and drive-full (365 against 366, 373 against 374), the tree's edge 476/500 on both."
+    },
+    {
+      "page": "drive",
+      "text": "The list's words start 16 pt left of the web's at both sizes (Name 496 against 512 at 1100, 520 against 536 at 1600): the Files-style table's own inset. The same on Drive: nearly full.",
+      "by": "ruling fixes 4/4 35D6ZFmO",
+      "status": "open: awaiting the owner’s ruling"
     }
   ]
 }
