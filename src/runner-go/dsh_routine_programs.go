@@ -1698,8 +1698,10 @@ func dshGlobStaysInRoots(pattern, cwd string, roots []string) bool {
 	if slices.Contains(rest, "..") {
 		return false
 	}
+	// Every match lies under the fixed prefix, so a prefix a link takes out of the roots asks before anything is
+	// expanded: a link to / must not have the classifier walk the whole disk.
 	dir, ok := dshPhysicalPath(strings.Join(parts[:first], string(filepath.Separator)) + string(filepath.Separator))
-	if !ok {
+	if !ok || !dshPathResolvesWithinRoots(dir, roots) {
 		return false
 	}
 	for i, part := range rest {
