@@ -132,7 +132,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         for relative in ["Views/AgentsView.swift", "Views/SessionFolderPage.swift"] {
             let source = code(try appSource(relative))
             XCTAssertTrue(source.contains("@State private var listingMemo = SessionListingMemo<SessionListGrouping>()"), relative)
-            XCTAssertTrue(source.contains("let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)"), relative)
+            XCTAssertTrue(source.contains("let grouping = listingMemo.value(for: listInputs, showing: listShowing, compute: Self.grouping)"), relative)
             XCTAssertTrue(source.contains("let projectRows = grouping.projectRows"), relative)
             let grouping = try slice(source, from: "private static func grouping(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionListGrouping {",
                                      to: "\n    }")
