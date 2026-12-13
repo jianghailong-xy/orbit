@@ -134,6 +134,64 @@ Step 'BitLocker' {
     "C: is fully decrypted, protection $($b.ProtectionStatus)."
 }
 
+Step 'restore-time tasks off' {
+    # A restore's set-time moves the clock forward by the image's age, and these tasks, overdue or triggered by the
+    # jump, then fired at every restore and starved the guest while PID 1's checks ran (design §9; .3's s9 diagnostics
+    # of 2026-12-13). Nothing the sandbox offers needs them. Kept on purpose: licensing (SoftwareProtectionPlatform),
+    # OrbitAgent, Defender, Secure-Boot-Update, the certificate tasks and Windows Update's own (UpdateOrchestrator's
+    # end at once, its service being off). The README lists them; recheck the list at each monthly rebuild.
+    $exact = @(
+        '\Microsoft\Windows\Flighting\OneSettings\RefreshCache'
+        '\Microsoft\Windows\Flighting\FeatureConfig\BootstrapUsageDataReporting'
+        '\Microsoft\Windows\Flighting\FeatureConfig\ReconcileFeatures'
+        '\Microsoft\Windows\InstallService\ScanForUpdates'
+        '\Microsoft\Windows\InstallService\RestoreDevice'
+        '\Microsoft\Windows\LanguageComponentsInstaller\Installation'
+        '\Microsoft\Windows\LanguageComponentsInstaller\ReconcileLanguageResources'
+        '\Microsoft\Windows\International\Synchronize Language Settings'
+        '\Microsoft\Windows\Customer Experience Improvement Program\Consolidator'
+        '\Microsoft\Windows\Application Experience\PcaPatchDbTask'
+        '\Microsoft\Windows\Device Information\Device'
+        '\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload'
+        '\Microsoft\Windows\UsageAndQualityInsights\UsageAndQualityInsights-MaintenanceTask'
+        '\Microsoft\Windows\ConsentUX\UnifiedConsent\UnifiedConsentSyncTask'
+        '\Microsoft\Windows\WindowsAI\Settings\InitialConfiguration'
+        '\Microsoft\Windows\Sustainability\PowerGridForecastTask'
+        '\Microsoft\Windows\Windows Error Reporting\QueueReporting'
+        '\Microsoft\Windows\DeviceDirectoryClient\RegisterDeviceAccountChange'
+        '\Microsoft\Windows\DeviceDirectoryClient\RegisterUserDevice'
+        '\Microsoft\Windows\PushToInstall\LoginCheck'
+        '\Microsoft\Windows\PushToInstall\Registration'
+        '\Microsoft\Windows\Work Folders\Work Folders Logon Synchronization'
+        '\Microsoft\Windows\AppListBackup\BackupNonMaintenance'
+    )
+    $all = Get-ScheduledTask
+    $tasks = @($all | Where-Object { ($_.TaskPath + $_.TaskName) -in $exact })
+    # Edge's updater, OneDrive's per-user tasks (named after the user's SID) and SoftLanding's per-user folder.
+    $tasks += @($all | Where-Object {
+        ($_.TaskPath -eq '\' -and ($_.TaskName -like 'MicrosoftEdgeUpdateTaskMachine*' -or $_.TaskName -like 'OneDrive *')) -or
+        $_.TaskPath -like '\SoftLanding\*' })
+    $found = $tasks | ForEach-Object { $_.TaskPath + $_.TaskName }
+    $exact | Where-Object { $_ -notin $found } | ForEach-Object { "not on this build: $_" }
+    $denied = @()
+    foreach ($t in $tasks) {
+        try { Disable-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null } catch { $denied += $t.TaskPath + $t.TaskName }
+    }
+    if ($denied) {
+        # Tasks an administrator may not change are changed by SYSTEM, in a one-off task removed afterwards.
+        $cmd = ($denied | ForEach-Object { "schtasks.exe /Change /TN `"$_`" /Disable" }) -join ' & '
+        $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c $cmd"
+        Register-ScheduledTask -TaskName 'OrbitTasksOff' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+        Start-ScheduledTask -TaskName 'OrbitTasksOff'
+        $until = (Get-Date).AddMinutes(2)
+        while ((Get-ScheduledTask -TaskName 'OrbitTasksOff').State -eq 'Running' -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+        Unregister-ScheduledTask -TaskName 'OrbitTasksOff' -Confirm:$false
+    }
+    $left = @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $found -and $_.State -ne 'Disabled' })
+    if ($left) { throw "Still enabled: $(($left | ForEach-Object { $_.TaskPath + $_.TaskName }) -join ', ')." }
+    "$($found.Count) tasks disabled ($($denied.Count) through SYSTEM)."
+}
+
 Step 'record' {
     $vs = & $vsQuery
     $msvc = Get-ChildItem (Join-Path $vs.installationPath 'VC\Tools\MSVC') | Sort-Object { [version]$_.Name } | Select-Object -Last 1

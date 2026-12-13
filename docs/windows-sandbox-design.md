@@ -620,7 +620,14 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
    outside any Pod, so that restores read from memory. Qualify four consecutive fresh creates at **< 30 s from
    Pod creation to agent ready and §5's checks**, and a reset at < 20 s, at the shipping limits. W4 recorded the native pull time and the
    containerd-store restore in §1. Its fresh creates (24.4–31.6 s for the published image, 24.4–35.1 s on night 1) and its resets (21.3 s and 23.7 s)
-   do not meet these targets yet.
+   do not meet these targets yet. W8's were slower again (creates 32.1–38.6 s, resets 35.1–37.7 s): the restored guest's
+   clock jumps by the image's age at `set-time`, and Windows then ran the scheduled tasks that fell due, starving PID
+   1's checks (12.7 s → 24.5 s median). The cost comes once per restore and plateaus after a day of age; a 30-day jump
+   adds little. The image therefore disables those tasks at provisioning (the list and what stays on are in the image
+   [README](../deploy/managed-runner/windows-sandbox-image/README.md#restore-time-tasks); recheck it at each monthly
+   rebuild), PID 1 runs the checks after `set-time` side by side, and qualification includes a create and a reset with
+   the clock moved 30 days ahead (`ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS`, a lab-only setting that admission never lets
+   into a production Pod).
 6. **Deploy and lab.** Apply the schema, then deploy kind-aware readers, workers, relay, admission and clients before
    enabling Windows. In the lab and in a `.3` scratch namespace (W8), verify:
    - only the allowed shapes pass;
