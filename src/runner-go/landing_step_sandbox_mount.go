@@ -86,6 +86,7 @@ func landingStepShellOnMount(stop context.Context, cmd IntegrationJobCommand, re
 		return landingStepMutatedTree(cmd, result, head, result.TestedSha, dirty)
 	}
 	if outcome.ExitCode == nil || *outcome.ExitCode != outcome.ExpectedExitCode {
+		landingStepSandboxBaseline(cmd, &result)
 		result.State, result.Phase = "CHECK_FAILED", "CHECK"
 		return result
 	}

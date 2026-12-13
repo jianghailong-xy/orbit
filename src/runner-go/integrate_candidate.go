@@ -536,11 +536,139 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 	}
 
 	if outcome.ExitCode == nil || *outcome.ExitCode != expectedExit {
+		// §3.1: a command that ran and exited wrong is run again in the baseline view, so the control plane can tell
+		// a red already on the base from one this candidate brought. One that never produced an exit code is not.
+		if outcome.ExitCode != nil && strings.TrimSpace(cmd.BaselineSha) != "" {
+			baseline, stopErr := landingStepBaseline(stop, cmd, scratch, expectedExit, idleLimit, hardCeiling, progress)
+			if stopErr != nil {
+				return integrationStepEnded(stopErr, "CHECK")
+			}
+			result.Checks[0].Baseline = baseline
+		}
 		result.State, result.Phase = "CHECK_FAILED", "CHECK"
 		return result
 	}
 	result.State, result.Phase = "READY", "CHECK"
 	return result
+}
+
+// landingStepBaseline runs the failed step's command again in the baseline view
+// (docs/landing-agent-first-design.md §3.1): in the same scratch worktree, HEAD stays the candidate commit while the
+// index and the files become the base commit's tree. A plain checkout of the base would not ask the same question:
+// a command scoped to "the files the candidate changed" reads them from `git diff <base> HEAD`, which is empty there,
+// so it would pass vacuously and every red would look new. Here that diff still names the candidate's files, and
+// their content is the base's.
+//
+// It answers why there is nothing to compare (Error) rather than failing the job: the step failed either way, and
+// a baseline that could not be built only means the control plane cannot call it pre-existing. stopErr is set
+// when the job itself was stopped while the baseline ran.
+func landingStepBaseline(stop context.Context, cmd IntegrationJobCommand, scratch string, expectedExit int, idleLimit, hardCeiling time.Duration, progress *integrationProgress) (baseline *IntegrationCheckBaseline, stopErr error) {
+	baseSha := strings.ToLower(strings.TrimSpace(cmd.BaselineSha))
+	baseline = &IntegrationCheckBaseline{BaseSha: baseSha}
+	notComparable := func(detail string) (*IntegrationCheckBaseline, error) {
+		baseline.Error = clip(detail, 1000)
+		return baseline, nil
+	}
+	if !fullSha.MatchString(baseSha) {
+		return notComparable("baselineSha is not an exact 40-hex commit")
+	}
+	baseTree, err := git(scratch, "rev-parse", "--verify", "--quiet", baseSha+"^{tree}")
+	if err != nil {
+		return notComparable("base commit " + baseSha + " is not in this runner's repository")
+	}
+	baseTree = strings.ToLower(strings.TrimSpace(baseTree))
+	if _, err := git(scratch, "read-tree", "--reset", "-u", baseTree); err != nil {
+		return notComparable("could not stage the base tree under the candidate HEAD: " + gitStderr(err))
+	}
+	if detail := landingBaselineViewDrift(scratch, cmd.CandidateCommitSha, baseTree); detail != "" {
+		return notComparable("the baseline view does not hold the base tree: " + detail)
+	}
+	execDir, err := resolveCandidateStepCwd(scratch, cmd.ShellStep.Cwd)
+	if err != nil {
+		return notComparable("in the base tree, " + err.Error())
+	}
+
+	started := time.Now()
+	const wireCheckName = "LANDING_CHECK"
+	currentCheck := &IntegrationJobCurrentCheck{
+		Name:          wireCheckName,
+		Index:         1,
+		Count:         1,
+		BudgetSeconds: int(hardCeiling / time.Second),
+		StartedAt:     started.UTC().Format(time.RFC3339Nano),
+	}
+	output, runErr, stopErr, limitCause := runIntegrationCommandWithIdleLimit(
+		stop, execDir, cmd.ShellStep.Command, idleLimit, hardCeiling,
+		func(out *integrationOutput) {
+			if progress != nil {
+				// The baseline's output goes to the step's log under a heading of its own, after the candidate's.
+				heading := newIntegrationOutput()
+				progress.uploadOutput(heading, IntegrationJobOutputCheck{Name: wireCheckName, Index: 1})
+				_, _ = heading.Write([]byte("\n" + landingBaselineHeading + " " + shortSha(baseSha) + "\n"))
+				heading.closeSink()
+				progress.beginStep("CHECK", "", currentCheck, out)
+				progress.uploadOutput(out, IntegrationJobOutputCheck{Name: wireCheckName, Index: 1})
+			}
+		},
+	)
+	if progress != nil {
+		progress.endStep()
+	}
+	if stopErr != nil {
+		return nil, stopErr
+	}
+	switch {
+	case errors.Is(limitCause, errStepOutputStalled):
+		return notComparable(fmt.Sprintf("the baseline run produced no output for %s and was killed", idleLimit))
+	case errors.Is(limitCause, errStepHardCeiling):
+		return notComparable(fmt.Sprintf("the baseline run exceeded the %s ceiling and was killed", hardCeiling))
+	}
+	var exitErr *exec.ExitError
+	run := IntegrationCheckResult{Name: wireCheckName, ExpectedExitCode: expectedExit, OutputTail: output.text(progress.redactor())}
+	switch {
+	case runErr == nil:
+		zero := 0
+		run.ExitCode = &zero
+	case errors.As(runErr, &exitErr) && exitErr.ExitCode() >= 0:
+		code := exitErr.ExitCode()
+		run.ExitCode = &code
+	default:
+		return notComparable("the baseline run produced no exit code: " + runErr.Error())
+	}
+	// The same failure section the candidate's tail ends with, so the two tails are read alike.
+	addFailureLines(&run, output, 1, progress)
+	if detail := landingBaselineViewDrift(scratch, cmd.CandidateCommitSha, baseTree); detail != "" {
+		return notComparable("the command changed the baseline view: " + detail)
+	}
+	baseline.ExitCode = run.ExitCode
+	baseline.DurationMs = time.Since(started).Milliseconds()
+	baseline.OutputTail = run.OutputTail
+	return baseline, nil
+}
+
+// landingBaselineHeading opens the baseline run's part of a step's log.
+const landingBaselineHeading = "Baseline view: the same command with the base tree's files under the candidate HEAD, base"
+
+// landingBaselineViewDrift is how the scratch worktree differs from the baseline view, or "" when it is the view:
+// HEAD the candidate commit, the index the base tree, and no tracked file changed against the index.
+func landingBaselineViewDrift(scratch, candidateCommitSha, baseTree string) string {
+	head, _ := git(scratch, "rev-parse", "HEAD")
+	if !strings.EqualFold(strings.TrimSpace(head), strings.TrimSpace(candidateCommitSha)) {
+		return "HEAD is " + strings.TrimSpace(head) + ", not the candidate commit"
+	}
+	index, err := git(scratch, "write-tree")
+	if err != nil {
+		return "could not read the index: " + gitStderr(err)
+	}
+	if strings.ToLower(strings.TrimSpace(index)) != baseTree {
+		return "the index holds tree " + strings.TrimSpace(index) + ", not the base tree " + baseTree
+	}
+	// A file touched but not changed is not a change: refresh the index's stat data before asking.
+	_, _ = git(scratch, "update-index", "-q", "--refresh")
+	if changed, _ := git(scratch, "diff-files", "--name-only"); strings.TrimSpace(changed) != "" {
+		return "tracked files differ from the base tree: " + clip(strings.TrimSpace(changed), 500)
+	}
+	return ""
 }
 
 // landingStepLimitResult is a step the idle-output kill or the wall-clock ceiling ended (§7.3), wherever it ran: on the

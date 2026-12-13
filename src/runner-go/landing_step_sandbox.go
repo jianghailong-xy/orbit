@@ -221,11 +221,27 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 	}
 
 	if outcome.ExitCode == nil || *outcome.ExitCode != outcome.ExpectedExitCode {
+		landingStepSandboxBaseline(cmd, &result)
 		result.State, result.Phase = "CHECK_FAILED", "CHECK"
 		return result
 	}
 	result.State, result.Phase = "READY", "CHECK"
 	return result
+}
+
+// landingStepSandboxBaseline says why a failed sandboxed step has no baseline run (docs/landing-agent-first-design.md
+// §3.1): the sandbox holds the candidate's bare tree under a commit of its own, with no candidate HEAD to keep, so the
+// baseline view cannot be built there yet. The control plane reads it as NOT_COMPARABLE, as it does a runner that
+// sends nothing. Hard guardrails always run on the host, where the view is built.
+func landingStepSandboxBaseline(cmd IntegrationJobCommand, result *integrationResult) {
+	baseSha := strings.ToLower(strings.TrimSpace(cmd.BaselineSha))
+	if baseSha == "" || len(result.Checks) == 0 || result.Checks[0].ExitCode == nil {
+		return
+	}
+	result.Checks[0].Baseline = &IntegrationCheckBaseline{
+		BaseSha: baseSha,
+		Error:   "the baseline view is not built for a step that runs in a sandbox",
+	}
 }
 
 // runLandingStepCommand runs the step's command in the sandbox under the same limits as on the host. ok is false when
