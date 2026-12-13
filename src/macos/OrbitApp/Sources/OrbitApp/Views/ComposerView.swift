@@ -793,11 +793,7 @@ struct ComposerView: View {
                     // The guess sits on the empty field's first line, where the placeholder would.
                     .overlay(alignment: .topLeading) {
                         if let suggestion = offeredSuggestion {
-                            #if os(iOS)
                             PromptSuggestionLine(text: suggestion)
-                            #else
-                            PromptSuggestionLine(text: suggestion, tabTakesIt: boxFocused)
-                            #endif
                         }
                     }
                     // Settings › Translation (6A): "Chinese → English" on the box's right while the
@@ -2801,16 +2797,12 @@ struct ComposerView: View {
 
 /// The engine's guess at the next message, drawn on the empty field's first line where the
 /// placeholder would be (docs/prompt-suggestions-design.md §4.1). Neither platform draws a button:
-/// the words are followed by how to take them, as on the web. On a Mac that is a Tab key, shown
-/// while the caret is in the box (anywhere else Tab moves focus). A touch screen has no Tab: a
+/// the words are followed by how to take them. On a Mac that is a Tab key, shown whether or not the
+/// caret is in the box, as iOS always shows its hint. A touch screen has no Tab: a
 /// double-tap on the line takes it (`GrowingTextEditor`), and the words are followed by
 /// "Double-tap". Either way a tap anywhere on the line lands in the field, to type something else.
 private struct PromptSuggestionLine: View {
     let text: String
-    #if !os(iOS)
-    /// The box has the caret, so Tab takes the guess.
-    let tabTakesIt: Bool
-    #endif
 
     var body: some View {
         // The words give way before the hint does, and the hint is smaller, so the line keeps the
@@ -2823,16 +2815,14 @@ private struct PromptSuggestionLine: View {
                 .foregroundStyle(Self.placeholderColor)
                 .fixedSize()
             #else
-            if tabTakesIt {
-                // The key the sidebar's Search row draws for ⌘K (`AgentsView`), as the web does.
-                Text("Tab")
-                    .font(.orbitMeta)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.horizontal, 5)
-                    .frame(height: 18)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
-                    .fixedSize()
-            }
+            // The key the sidebar's Search row draws for ⌘K (`AgentsView`), as the web does.
+            Text("Tab")
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.horizontal, 5)
+                .frame(height: 18)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                .fixedSize()
             #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
