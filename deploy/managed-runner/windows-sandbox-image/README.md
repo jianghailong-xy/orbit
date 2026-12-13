@@ -15,7 +15,7 @@ and passt packages, the firmware, the virtio-win and installation ISOs, the bake
 | File | What it is |
 | --- | --- |
 | `image.lock` | Every input, pinned by URL and SHA-256: the machine type and CPU model, the build images, the ISOs, the toolchain's installers, each Debian package and the OVMF files. |
-| `Dockerfile` | `build` (orbit-win-init and orbit-win-agent.exe), `runtime` (the pinned packages), `baker` (runtime, xorriso and both binaries), `device` (runtime, the bake and PID 1). |
+| `Dockerfile` | `build` (orbit-win-init and orbit-win-agent.exe), `runtime` (the pinned packages), `baker` (runtime, xorriso and both binaries), `device` (runtime, the bake and PID 1), `rewrap` (a published device image with a new PID 1). |
 | `install-debs.sh` | Installs the pinned packages from the dated snapshot, failing unless apt fetches exactly the pinned files. |
 | `autounattend-<profile>.xml` | Windows Setup's answers. Each bake replaces `__PASSWORD__` with a new random password, which nothing keeps. |
 | `orbit-setup.ps1` | The first logon: virtio guest tools, the agent as a logon task, permanent autologon, a quiet desktop, Windows Update off, Defender exclusions. |
@@ -49,6 +49,8 @@ Running it again is safe. An image already in the registry is kept, and a bake r
 **Rewrapping a bake.** A change to `orbit-win-init` alone needs no new bake.
 `ORBIT_WINDOWS_BAKE_REVISION=<earlier commit>` puts that commit's bake, still on the node, under this commit's PID 1.
 The guest, its agent and the checkpoint stay as they were. The publisher refuses if `image.lock` changed in between.
+Once the bake's directory is gone, `ORBIT_WINDOWS_REWRAP=<registry>/orbit-windows-<profile>@sha256:…` does the same from
+that published image (the `rewrap` target): its layers are reused, so the node pulls only the new PID 1's layers, a few MB.
 
 ## The bake
 

@@ -1,5 +1,7 @@
 # Build with deploy/two-stage/publish-windows-sandbox-images.sh. The build context is a git archive of one commit; the
-# device target also takes the named context "orbit-windows-base", the profile's bake (bake.sh).
+# device target also takes the named context "orbit-windows-base", the profile's bake (bake.sh). The rewrap target takes
+# PUBLISHED, an earlier device image by digest, and puts this commit's PID 1 over it.
+ARG PUBLISHED=scratch
 FROM golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5 AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOARCH=amd64
 ARG REVISION=unknown
@@ -26,6 +28,19 @@ RUN install-debs baker-deb
 COPY --from=build /out/orbit-win-init /out/orbit-win-agent.exe /.orbit/
 USER 10001:10001
 WORKDIR /scratch
+
+# An earlier device image with this commit's PID 1: its checkpoint layers are reused as they are, so the node pulls
+# only the small layers above them.
+FROM ${PUBLISHED} AS rewrap
+USER 0:0
+COPY --from=build /out/orbit-win-init /.orbit/orbit-win-init
+RUN cd /opt/orbit && sha256sum /.orbit/orbit-win-init /usr/bin/qemu-system-x86_64 /usr/bin/qemu-img /usr/bin/passt \
+    /usr/bin/swtpm /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE_4M.secboot.fd base/disk.qcow2 \
+    base/clean.state base/vars.fd base/vm.json base/toolchain.json > build.sha256
+USER 10001:10001
+WORKDIR /scratch
+ENTRYPOINT ["/.orbit/orbit-win-init"]
+CMD ["serve"]
 
 # The checkpoint first, then PID 1: a new orbit-win-init rebuilds only the small layers above the 20 GB one.
 FROM runtime AS device
