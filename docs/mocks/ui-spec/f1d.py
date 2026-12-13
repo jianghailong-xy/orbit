@@ -24,7 +24,7 @@ code = '<div style="margin:10px 0 12px;padding:10px 12px;border-radius:8px;backg
 def desk():
     head = f'''<div class="row" style="justify-content:space-between;margin-bottom:14px"><span style="font:600 20px/28px Inter;color:var(--t1)">Tasks</span>
 <span class="row" style="gap:8px"><span class="o-btn secondary sm">Import</span><span class="o-btn primary sm">{I("plus")}<span>New task</span></span></span></div>
-<div class="row" style="margin-bottom:10px"><span class="o-seg sm"><span class="on">All</span><span>Needs you <span class="o-count" style="background:var(--warning-solid);color:#1f2329">1</span></span><span>Running</span><span>Done</span></span></div>'''
+<div class="row" style="margin-bottom:10px"><span class="o-seg sm"><span class="on">All</span><span>Needs you <span class="o-count" style="background:var(--warning);color:var(--bg)">1</span></span><span>Running</span><span>Done</span></span></div>'''
     lst = '<div class="o-list" style="width:100%">' + ''.join(row(*r) for r in ROWS) + '</div>'
     card = f'''<div class="o-card" style="border-left:3px solid var(--warning-solid)"><div class="o-card-b" style="color:var(--t2)">
 <div class="row" style="gap:8px;margin-bottom:6px">{badge('warning', 'Needs you')}<span style="font:400 12px Inter;color:var(--t3)">Migrate ingestion schema · 9:40</span></div>
@@ -50,33 +50,37 @@ def phones():
     return f'<div class="row" style="align-items:flex-start;gap:20px;flex-wrap:nowrap">{p1}{p2}</div>'
 def stage(label, sub, cls, inner, dark):
     return f'<div class="sb-stage {"dark" if dark else ""}"><div class="sb-stage-head">{label}<span>{sub}</span></div><div class="sb-canvas {cls}">{inner}</div></div>'
-html = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>F1d Ink first, colour for state</title><link rel="stylesheet" href="spec.css">
-<style>.f1d-k {{ display:grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }} .f1d-k div {{ font: 400 13px/1.5 Inter; color: #4b5260; }} .f1d-k b {{ display:block; color:#1f2329; margin-bottom:4px; }}
-.f1d-k i {{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; }}</style></head><body><div class="board">
-<div class="sb-head"><div><div class="sb-num">Orbit UI spec · F1d · Foundations · question for you</div><h1 class="sb-title">Option B: ink first, colour only for state</h1>
-<p class="sb-sub">The same screens in today's blue (A) and in B. In B, buttons, selection, switches and links are ink; colour appears only when it means something: amber = needs you, red = risk or failure, green = done, blue = an agent is working right now. The logo, and the keyboard focus line, stay blue.</p></div>
-<div class="sb-pending"><b>Your call.</b> B keeps every role name, size and rule in F1–F3; only these colour values change. All 180 contrast pairs pass for A and B (contrast.mjs).</div></div>
-<div class="sb-box" style="margin-top:22px"><div class="f1d-k">
-<div><b><i style="background:#f5a524"></i>Amber · needs you</b>The one thing that should pull your eye: an approval, a question, a budget stop.</div>
-<div><b><i style="background:#2e64e4"></i>Blue · working now</b>Spinners and "Running" only, so a glance shows what is live. Also the logo and the focus line.</div>
-<div><b><i style="background:#c73933"></i>Red · risk or failure</b>Destructive actions and failed work.</div>
-<div><b><i style="background:#1f2329"></i>Ink · everything else</b>Primary buttons, selection, switches, links (underlined). Quiet by default.</div></div></div>
-<div class="sb-grid" style="margin-top:22px">{stage('A · today\'s blue · light', 'web · macOS', 't-light d-desk', desk(), False)}{stage('B · ink · light', 'web · macOS', 't-light ink d-desk', desk(), False)}</div>
-<div class="sb-grid">{stage('A · today\'s blue · dark', 'web · macOS', 't-dark d-desk', desk(), True)}{stage('B · ink · dark', 'web · macOS', 't-dark ink d-desk', desk(), True)}</div>
-<div class="sb-grid">{stage('B · ink · light', 'iOS · Android', 't-light ink d-touch', phones(), False)}{stage('B · ink · dark', 'iOS · Android (phone black)', 't-dark t-black ink d-touch', phones(), True)}</div>
-<div class="sb-foot">
-<div class="sb-box"><h3>What B changes</h3><ul>
-<li><b>Primary buttons, switches, checkboxes</b>: ink (#1F2329 light, #E6E8EB dark with dark words).</li>
-<li><b>Selected rows, options, chips</b>: a neutral tint instead of blue.</li>
-<li><b>Links</b>: ink with an underline, so they stay findable without colour.</li>
-<li><b>"Running" badges and spinners</b>: keep blue, and are now the only blue on a page.</li></ul></div>
-<div class="sb-box"><h3>What stays</h3><ul>
-<li>Amber, red and green, unchanged.</li><li>The blue focus line: an ink line around an ink button would be hard to see.</li>
-<li>The logo and app icon (#3370FF gradient).</li><li>Every size, radius and rule on the component sheets.</li></ul></div>
-<div class="sb-box"><h3>Trade-offs</h3><ul>
-<li><b>For</b>: a list is quiet until something needs you; Orbit stops looking like Feishu; calm, operations-tool feel.</li>
-<li><b>Against</b>: less instantly "branded"; an ink primary next to a red destructive needs the words to carry the meaning (they already do: verbs, never OK).</li>
-<li>iOS shows ink instead of the system accent in its own controls (switches, nav-bar buttons).</li></ul></div>
-</div></div></body></html>'''
-open('F1d-ink-state-colour.html', 'w').write(html)
-print('ok')
+def main():
+    html = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>F1d Ink first, colour for state</title><link rel="stylesheet" href="spec.css">
+    <style>.f1d-k {{ display:grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }} .f1d-k div {{ font: 400 13px/1.5 Inter; color: #4b5260; }} .f1d-k b {{ display:block; color:#1f2329; margin-bottom:4px; }}
+    .f1d-k i {{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:-1px; }}</style></head><body><div class="board">
+    <div class="sb-head"><div><div class="sb-num">Orbit UI spec · F1d · Foundations · question for you</div><h1 class="sb-title">Option B: ink first, colour only for state</h1>
+    <p class="sb-sub">The same screens in today's blue (A) and in B. In B, buttons, selection, switches and links are ink; colour appears only when it means something: amber = needs you, red = risk or failure, green = done, blue = an agent is working right now. The logo, and the keyboard focus line, stay blue.</p></div>
+    <div class="sb-pending"><b>Your call.</b> B keeps every role name, size and rule in F1–F3; only these colour values change. All 180 contrast pairs pass for A and B (contrast.mjs).</div></div>
+    <div class="sb-box" style="margin-top:22px"><div class="f1d-k">
+    <div><b><i style="background:#f5a524"></i>Amber · needs you</b>The one thing that should pull your eye: an approval, a question, a budget stop.</div>
+    <div><b><i style="background:#2e64e4"></i>Blue · working now</b>Spinners and "Running" only, so a glance shows what is live. Also the logo and the focus line.</div>
+    <div><b><i style="background:#c73933"></i>Red · risk or failure</b>Destructive actions and failed work.</div>
+    <div><b><i style="background:#1f2329"></i>Ink · everything else</b>Primary buttons, selection, switches, links (underlined). Quiet by default.</div></div></div>
+    <div class="sb-grid" style="margin-top:22px">{stage('A · today\'s blue · light', 'web · macOS', 't-light d-desk', desk(), False)}{stage('B · ink · light', 'web · macOS', 't-light ink d-desk', desk(), False)}</div>
+    <div class="sb-grid">{stage('A · today\'s blue · dark', 'web · macOS', 't-dark d-desk', desk(), True)}{stage('B · ink · dark', 'web · macOS', 't-dark ink d-desk', desk(), True)}</div>
+    <div class="sb-grid">{stage('B · ink · light', 'iOS · Android', 't-light ink d-touch', phones(), False)}{stage('B · ink · dark', 'iOS · Android (phone black)', 't-dark t-black ink d-touch', phones(), True)}</div>
+    <div class="sb-foot">
+    <div class="sb-box"><h3>What B changes</h3><ul>
+    <li><b>Primary buttons, switches, checkboxes</b>: ink (#1F2329 light, #E6E8EB dark with dark words).</li>
+    <li><b>Selected rows, options, chips</b>: a neutral tint instead of blue.</li>
+    <li><b>Links</b>: ink with an underline, so they stay findable without colour.</li>
+    <li><b>"Running" badges and spinners</b>: keep blue, and are now the only blue on a page.</li></ul></div>
+    <div class="sb-box"><h3>What stays</h3><ul>
+    <li>Amber, red and green, unchanged.</li><li>The blue focus line: an ink line around an ink button would be hard to see.</li>
+    <li>The logo and app icon (#3370FF gradient).</li><li>Every size, radius and rule on the component sheets.</li></ul></div>
+    <div class="sb-box"><h3>Trade-offs</h3><ul>
+    <li><b>For</b>: a list is quiet until something needs you; Orbit stops looking like Feishu; calm, operations-tool feel.</li>
+    <li><b>Against</b>: less instantly "branded"; an ink primary next to a red destructive needs the words to carry the meaning (they already do: verbs, never OK).</li>
+    <li>iOS shows ink instead of the system accent in its own controls (switches, nav-bar buttons).</li></ul></div>
+    </div></div></body></html>'''
+    open('F1d-ink-state-colour.html', 'w').write(html)
+    print('ok')
+
+if __name__ == '__main__':
+    main()

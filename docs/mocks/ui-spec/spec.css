@@ -59,13 +59,43 @@
    identity (logo), the focus line and "an agent is working" (--live); amber, red and green keep their meaning. */
 .t-light.ink { --brand: #1f2329; --brand-hover: #000000; --brand-active: #000000; --brand-on-tint: #1f2329;
   --brand-tint: #eceef1; --brand-border: #c9cdd3; --fill: #1f2329; --fill-hover: #3a3f47; --fill-active: #000000;
-  --info-bg: #f5f6f7; --info-border: #dee0e3; }
+  --info-bg: #f5f6f7; --info-border: #dee0e3; --focus-inner: #1f2329; --focus: rgba(31, 35, 41, .16); }
 .t-dark.ink { --brand: #e6e8eb; --brand-hover: #ffffff; --brand-active: #ffffff; --brand-on-tint: #f0f1f3;
   --brand-tint: rgba(255, 255, 255, .08); --brand-border: rgba(255, 255, 255, .22); --fill: #e6e8eb; --fill-hover: #ffffff;
-  --fill-active: #c9ced5; --on-fill: #16171a; --info-bg: #252528; --info-border: #424246; }
+  --fill-active: #c9ced5; --on-fill: #16171a; --info-bg: #252528; --info-border: #424246;
+  --focus-inner: #e6e8eb; --focus: rgba(230, 232, 235, .22); }
 .ink .o-btn.link, .ink .lk { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ctl-border); }
 .ink .o-box.on, .ink .o-box.on .ic { color: var(--on-fill); }
 .ink .o-switch.on::after { background: var(--on-fill); }
+
+/* Status colours for B, board F1e. S1 (.st-h): one matched set, every hue at the same OKLCH lightness and chroma
+   (text L .53 C .12 light, L .80 C .10 dark; tints L .965 / .30), so no state shouts louder than another.
+   S2 (.st-ink): no status hues; state is carried by the icon, the words and the weight. Red stays only on the
+   destructive fill, the one action that can't be undone. */
+.t-light.ink.st-h { --warning: #975d00; --warning-solid: #975d00; --warning-bg: #fff1de; --warning-border: #f2d1ad;
+  --error: #a64c44; --error-bg: #ffece9; --error-border: #fdc9c2; --success: #2c7f44; --success-solid: #2c7f44;
+  --success-bg: #e6fae9; --success-border: #bce3c3; --live: #3d6bb0; --live-tint: #e7f5ff; --purple: #775aa6;
+  --purple-bg: #f6efff; --purple-border: #ddcffa; --danger: #aa4941; --danger-hover: #993a33; --danger-active: #892a25;
+  --danger-bg: #ffece9; --danger-bg-active: #fde0dc; }
+.t-dark.ink.st-h { --warning: #e7b375; --warning-solid: #e7b375; --warning-bg: #3b2a17; --warning-border: #65461e;
+  --error: #f8a59b; --error-bg: #402623; --error-border: #6e3d38; --success: #8ed09c; --success-solid: #8ed09c;
+  --success-bg: #1f3423; --success-border: #2f5838; --live: #96c0fe; --live-tint: #212e42; --purple: #c7aff5;
+  --purple-bg: #31293f; --purple-border: #53446e; --danger: #a7463e; --danger-hover: #963730; --danger-active: #862723;
+  --danger-bg: #402623; --danger-bg-active: #4d2c28; }
+.t-light.ink.st-ink { --warning: #1f2329; --warning-solid: #1f2329; --warning-bg: #f1f1f4; --warning-border: #c9cdd3;
+  --error: #1f2329; --error-bg: #f1f1f4; --error-border: #8b8f95; --success: #646a73; --success-solid: #646a73;
+  --success-bg: #f1f1f4; --success-border: #dee0e3; --live: #1f2329; --live-tint: #e3e6eb; --purple: #646a73;
+  --purple-bg: #f1f1f4; --purple-border: #dee0e3; --danger: #aa4941; --danger-hover: #993a33; --danger-active: #892a25;
+  --danger-bg: #f1f1f4; --danger-bg-active: #e3e6eb; }
+.t-dark.ink.st-ink { --warning: #e6e8eb; --warning-solid: #e6e8eb; --warning-bg: #38383c; --warning-border: #5b5b60;
+  --error: #e6e8eb; --error-bg: #38383c; --error-border: #7d7d7f; --success: #aeb4bd; --success-solid: #aeb4bd;
+  --success-bg: #38383c; --success-border: #424246; --live: #e6e8eb; --live-tint: #424246; --purple: #aeb4bd;
+  --purple-bg: #38383c; --purple-border: #424246; --danger: #a7463e; --danger-hover: #963730; --danger-active: #862723;
+  --danger-bg: #38383c; --danger-bg-active: #424246; }
+/* S2 shapes: needs-you is a solid ink badge, failed an outlined one, done quiet text. */
+.st-ink .o-badge.tone-warning { background: var(--warning); color: var(--bg); }
+.st-ink .o-badge.tone-error { background: transparent; border-color: var(--error); }
+.st-ink .o-alert.warning { border-color: var(--warning); }
 
 /* Density. Desktop = the web's shipped values; touch = iOS-led, the same values on Android. */
 .d-desk {

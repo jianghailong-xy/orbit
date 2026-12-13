@@ -19,6 +19,12 @@ const dark = block('.t-dark');
 const THEMES = { light, 'desktop dark': dark, 'phone black': { ...dark, ...block('.t-black') } };
 // Option B (board F1d): the ink palette over the same themes.
 if (css.includes('.t-light.ink')) Object.assign(THEMES, { 'ink light': { ...light, ...block('.t-light.ink') }, 'ink dark': { ...dark, ...block('.t-dark.ink') }, 'ink phone': { ...dark, ...block('.t-black'), ...block('.t-dark.ink') } });
+// Board F1e: B's two status options, each over the ink palette.
+for (const [k, sel] of [['matched', 'st-h'], ['ink status', 'st-ink']]) {
+  if (!css.includes(`.t-light.ink.${sel}`)) continue;
+  const l = block(`.t-light.ink.${sel}`), d = block(`.t-dark.ink.${sel}`);
+  Object.assign(THEMES, { [`B ${k} light`]: { ...THEMES['ink light'], ...l }, [`B ${k} dark`]: { ...THEMES['ink dark'], ...d }, [`B ${k} phone`]: { ...THEMES['ink phone'], ...d } });
+}
 
 const parse = (v) => {
   let m = v.match(/^#([0-9a-f]{6})$/i);
@@ -53,6 +59,7 @@ const PAIRS = [
   ['Success text', 'success', [...OPAQUE, ...on('success-bg')], 4.5], ['Warning text', 'warning', [...OPAQUE, ...on('warning-bg')], 4.5],
   ['Purple text', 'purple', [...OPAQUE, ...on('purple-bg')], 4.5], ['Neutral badge text', 't2', ['muted'], 4.5],
   ['Status icons on their tints', 'warning', on('warning-bg'), 3], ['', 'success', on('success-bg'), 3], ['', 'error', on('error-bg'), 3], ['', 'brand', ['info-bg'], 3],
+  ['Needs-you badge and count (page colour on amber)', 'bg', ['warning'], 4.5],
   ['Solid badge text', 'solid-fg', ['t3', 'brand', 'success', 'warning', 'error', 'purple'], 4.5],
   ['Avatar initials', '#ffffff', ['av-0', 'av-1', 'av-2', 'av-3', 'av-4', 'av-5', 'av-6', 'av-7'], 4.5],
   ['Avatar overflow count', 't2', ['muted'], 4.5],

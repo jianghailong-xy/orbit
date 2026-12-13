@@ -216,9 +216,19 @@ Decided 2026-12-13:
 - **Dark focus ring**: brand at 55% (today's #1D305B is almost invisible).
 - **Phone dark mode**: phones keep pure black (page #000, cards #1C1C1E, sheets #2C2C2E); desktop dark stays #202023. Board `docs/mocks/ui-spec/F1b-phone-dark.png`. The token generator therefore writes touch-only dark surfaces.
 
+- **Colour direction: B, ink first** (board `docs/mocks/ui-spec/F1d-ink-state-colour.png`). Primary buttons,
+  switches, checkboxes, selection and links are ink; keyboard focus is ink too (2-px line, 1-px gap, soft grey halo).
+  Blue remains only for the logo (and "an agent is working" if status keeps hues). This replaces question 1 below
+  (one brand blue on controls) and reshapes F1c: the web's controls turn ink rather than a darker blue.
+  Tokens: `.t-light.ink` / `.t-dark.ink` in `spec.css`; `contrast.mjs` checks them.
+
 Still open:
 
-1. **Brand blue on phones**: one brand on every client: identity `#3370FF` for the logo and decoration, and the
+0. **Status colours under B** (board `F1e-status-colour.png`): S1, one matched set (amber needs you, blue working,
+   green done, red failed, purple fixing, all at the same lightness and strength), or S2, ink only (icon, words and
+   fill vs outline carry the state; only the delete button stays red)? (Recommended: S1.)
+
+1. ~~**Brand blue on phones**~~ (superseded by B): one brand on every client: identity `#3370FF` for the logo and decoration, and the
    readable roles from F1 (`#2E64E4` light, `#6D99FF` / fill `#2E62DC` dark) for words and filled controls.
    iOS (`#2E6BFF`) and Android (`#0066BE`, dark `#8AC6FF`) move to them. (Recommended: yes. Condition: the
    generator's palette tests pass on both phones before it ships.)
