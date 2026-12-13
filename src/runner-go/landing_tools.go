@@ -257,13 +257,18 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"sandbox": map[string]interface{}{
 				"type": "object",
 				"description": "SHELL only: run the command in a fresh Linux Orbit Sandbox instead of on the runner host, " +
-					"holding only the candidate commit's bare tree at /work (nothing installed; the command installs what it needs). " +
-					"{} for the default image and size. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
+					"holding only the candidate commit's tree (nothing installed; the command installs what it needs). " +
+					"{} for the default image and size, the tree copied to /work. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
 				"properties": map[string]interface{}{
 					"image": str("Optional Linux image reference; omitted, the server's default sandbox image."),
 					"cpu": map[string]interface{}{
 						"type": "number", "minimum": 0.5, "maximum": 4,
 						"description": "Optional CPU cores, in steps of 0.5; memory and disk follow.",
+					},
+					"tree": map[string]interface{}{
+						"type": "string", "enum": []string{"copy", "mount"},
+						"description": "How the tree reaches the sandbox. copy (default): copied to /work before the command starts, at most 4 GiB, the image needs git; reads at local disk speed. " +
+							"mount: the runner's checkout served read-write at /mnt/worktree over a FUSE mount, where the command runs; nothing copied first, first reads slower, no mmap, so keep binaries, caches and build outputs in $TMPDIR or $HOME.",
 					},
 				},
 				"additionalProperties": false,
