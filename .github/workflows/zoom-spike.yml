@@ -12,7 +12,7 @@ jobs:
         run: |
           mkdir -p out
           system_profiler SPDisplaysDataType | grep -iE "resolution|retina" > out/display.txt || true
-          run1() { echo "== $*"; perl -e 'alarm 60; exec @ARGV' ./spike/zoom "$@" -out "$PWD/out" > "out/run-$2-$6.log" 2>&1; echo "exit $?"; tail -5 "out/run-$2-$6.log"; }
+          run1() { echo "== $*"; perl -e 'alarm 60; exec @ARGV' ./spike/zoom "$@" -out "$PWD/out" > "out/run-$2-$6.log" 2>&1 || true; echo "done"; tail -5 "out/run-$2-$6.log"; }
           run1 -mode none -scale 1 -fonts 1
           run1 -mode none -scale 1 -fonts 1.5
           for m in bounds scroll effect; do run1 -mode $m -scale 1.5 -fonts 1; done

@@ -102,7 +102,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-            window.sendEvent(e)
+            NSApp.postEvent(e, atStart: false)
         }
     }
 
