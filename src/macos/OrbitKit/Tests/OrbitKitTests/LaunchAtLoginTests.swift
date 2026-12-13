@@ -61,7 +61,12 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(app.contains(".environment(launchAtLogin)"))
 
         let general = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacCorePages.swift")
-        XCTAssertTrue(general.contains("LaunchAtLoginMacSection()"))
+        // Launch at login is per-Mac, so it sits on Updates, not on account-wide General.
+        let generalBody = try XCTUnwrap(general.range(of: "private var savingPreferences").map { general[$0.lowerBound...] })
+        let generalPage = generalBody[..<XCTUnwrap(generalBody.range(of: ".settingsAnchorScroll()")).lowerBound]
+        XCTAssertFalse(generalPage.contains("LaunchAtLoginMacSection()"))
+        let updates = try XCTUnwrap(general.range(of: "struct SettingsMacUpdatesPage").map { general[$0.lowerBound...] })
+        XCTAssertTrue(updates.contains("LaunchAtLoginMacSection()"))
         XCTAssertTrue(general.contains("private struct LaunchAtLoginMacSection: View"))
         XCTAssertTrue(general.contains("SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle)"))
         XCTAssertTrue(general.contains("SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)"))
@@ -69,7 +74,8 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(general.contains(".onChange(of: scenePhase)"))
 
         let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
-        XCTAssertTrue(shell.contains("case .general: SettingsMacGeneralPage()"))
+        XCTAssertTrue(shell.contains("case .updates: SettingsMacUpdatesPage()"))
+        XCTAssertTrue(shell.contains("$0 == .updates && (matches(LaunchAtLoginCopy.sectionTitle)"))
         XCTAssertTrue(shell.contains("LaunchAtLoginCopy.sectionTitle"))
         XCTAssertTrue(shell.contains("LaunchAtLoginCopy.toggleTitle"))
 

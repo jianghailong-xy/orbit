@@ -54,12 +54,11 @@ struct SettingsMacGeneralPage: View {
     /// enough for the release build's type-checker, which timed out on the whole chain.
     private var savingPreferences: some View {
         // The web's three sections in its order, then what only the Mac has: the Model routing row closes
-        // Orchestration, and Launch at login is a Startup card of its own at the end.
+        // Orchestration. Launch at login is per-Mac, not account-wide, so it lives on Updates.
         SettingsMacPageBody {
             newSessionsSection
             translationSection
             orchestrationSection
-            LaunchAtLoginMacSection()
         }
         .settingsAnchorScroll()
         .onAppear(perform: loadPreferences)
@@ -1358,6 +1357,7 @@ struct SettingsMacUpdatesPage: View {
 
     var body: some View {
         SettingsMacPageBody {
+            LaunchAtLoginMacSection()
             SettingsMacSection(title: "Release channel") {
                 SettingsMacCard {
                     SettingsMacRow(title: "Receive beta updates",

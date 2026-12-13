@@ -71,7 +71,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "Clone your repositories into workspaces, and land work back to them."
         case .machines: return "Where your agents run, and whose model quota they spend."
         case .thisMac: return "Manage the background Orbit runner on this Mac, its network proxy, and local logs."
-        case .updates: return "How this app keeps itself up to date."
+        case .updates: return "How this app starts and keeps itself up to date."
         }
     }
 }
