@@ -216,7 +216,7 @@ private fun GuestHeldMessage(turn: GuestOwnTurn, model: GuestConversation) {
     val state = turn.translation ?: return
     Box(Modifier.testTag("guest-held")) {
         UserTurnColumn {
-            UserTurnAttachments(turn.attachments.map { SentFile("orbit-attachment:${it.id}", null, it.mime) }, {})
+            UserTurnAttachments(turn.attachments.map { SentFile("orbit-attachment:${it.id}", null, it.mime) }, {}, hasFollowingText = turn.content.isNotBlank())
             if (turn.content.isNotBlank()) UserWordsBubble(turn.content, null, {})
             UserTranslationFoot(state, flipped = false, onFlip = {}, retry = { model.retryHeld(turn.turnId) },
                 sendAsWritten = { model.sendHeldAsWritten(turn.turnId) }, cancel = { model.cancelHeld(turn.turnId) }, stacked = true)

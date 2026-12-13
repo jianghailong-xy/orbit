@@ -157,10 +157,11 @@ struct FoldedBandBar: View {
                 case .merging:
                     Text(FoldedBand.merging).font(.orbitLabel).foregroundStyle(.secondary)
                 case .changes(let added, let deleted):
-                    // The branch bar's own count (`WorktreeBar.statView`).
+                    // The branch bar's own count (`WorktreeBar.statView`). Not fixed: the pill's last
+                    // give, cut at its tail only when even the pill's narrow margins can't hold the row.
                     (Text("+\(added)").foregroundStyle(.green) + Text(" −\(deleted)").foregroundStyle(.red))
                         .font(.orbitMono)
-                        .fixedSize()
+                        .truncationMode(.tail)
                 }
             }
         }

@@ -478,13 +478,24 @@ struct ConsoleView: View {
     /// its capsule is (`BandGlassFramesKey`), for the band's glass to shrink to.
     @available(iOS 26.0, *)
     private func foldedPill(_ console: ConsoleModel, drawsGlass: Bool) -> some View {
+        // The pill hugs what it says, 72 points clear of each edge while that fits and 16 when it
+        // does not; past that a long draft or the line count is what gives way. Never a margin the
+        // pill can't keep: one with five marks and a six-figure line count came out wider than the
+        // screen, the band widened with it, and the whole conversation stood off the right edge
+        // while the band was folded (the owner's screenshot, 2026-12-13).
+        ViewThatFits(in: .horizontal) {
+            pill(console, drawsGlass: drawsGlass).padding(.horizontal, 72)
+            pill(console, drawsGlass: drawsGlass).padding(.horizontal, 16)
+        }
+        // Its foot is off the screen's edge, not the safe area's: the band stands on the
+        // safe area, so the pill reaches down into it by the difference.
+        .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
+    }
+
+    @available(iOS 26.0, *)
+    private func pill(_ console: ConsoleModel, drawsGlass: Bool) -> some View {
         FoldedBandBar(console: console, drawsGlass: drawsGlass, open: { bandOpened = true })
             .anchorPreference(key: BandGlassFramesKey.self, value: .bounds) { BandGlassFrames(pill: $0) }
-            // The pill hugs what it says; this only caps it, and a long draft is what gives way.
-            .padding(.horizontal, 72)
-            // Its foot is off the screen's edge, not the safe area's: the band stands on the
-            // safe area, so the pill reaches down into it by the difference.
-            .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
     }
 
     /// The band's one glass: the composer card's while the band is open, the pill's while it is folded.

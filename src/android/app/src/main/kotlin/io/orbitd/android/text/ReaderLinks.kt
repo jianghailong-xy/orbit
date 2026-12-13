@@ -15,6 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -322,9 +324,9 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
 
 /** Inline transcript image, matching iOS (`MarkdownImageView` in prose: fitted up to 300 × 460 dp without upscaling,
  * rounded with a subtle border, no caption or "Open image" — a tap opens [ImageViewer]; [inBubble]: a sent image
- * fitted to 300 × 360 dp, iOS `ChatAttachmentImage`; [square]: a 96 dp cropped square, iOS `ChatAttachmentThumb`). */
+ * fitted to 300 × 360 dp, iOS `ChatAttachmentImage`; [square]: a cropped square of [squareSizeDp], iOS `ChatAttachmentThumb`). */
 @Composable
-fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, square: Boolean = false) {
+fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, square: Boolean = false, squareSizeDp: Int = 96) {
     val resources = LocalReaderResources.current
     var retry by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableStateOf(false) }
@@ -347,12 +349,12 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
     }
     // Fixed placeholder bounds prevent a late decode from displacing the reader's anchor: a sent image holds its cap's
     // height while it loads, and a prose image holds iOS `MarkdownImageView.placeholder`'s 200 × 140 dp tile.
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(if (inBubble) 10.dp else 8.dp)
     val bitmap = loaded
     val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     val gone = expired
     val bounds = when {
-        square -> Modifier.size(96.dp)
+        square -> Modifier.size(squareSizeDp.dp)
         bitmap != null && inBubble -> Modifier.widthIn(max = 300.dp).heightIn(max = 360.dp)
         bitmap != null -> {
             val k = minOf(300f / bitmap.width, 460f / bitmap.height, 1f)
@@ -362,19 +364,32 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
         inBubble -> Modifier.size(200.dp, 360.dp)
         else -> Modifier.size(200.dp, 140.dp).clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
     }
+    val borderAlpha = if (inBubble) 0.12f else 0.08f
     Box(bounds, contentAlignment = androidx.compose.ui.Alignment.Center) {
         when {
             bitmap != null && imageBitmap != null -> Image(
                 imageBitmap,
                 alt.ifBlank { "Image" },
                 (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height))
+                    .then(
+                        if (inBubble) Modifier.shadow(
+                            2.dp,
+                            shape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = 0.14f),
+                            spotColor = Color.Black.copy(alpha = 0.14f),
+                        ) else Modifier
+                    )
                     .clip(shape)
-                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = borderAlpha), shape)
                     .clickable { zoom = true }
                     .then(if (inBubble) Modifier.testTag("user-turn-image") else Modifier),
                 contentScale = if (square) ContentScale.Crop else ContentScale.Fit,
             )
-            gone != null -> ExpiredAttachmentFace(gone.at, Modifier.size(120.dp, 90.dp).testTag("attachment-expired"))
+            gone != null -> ExpiredAttachmentFace(
+                gone.at,
+                (if (square) Modifier.size(squareSizeDp.dp) else Modifier.size(120.dp, 90.dp)).testTag("attachment-expired"),
+            )
             failed -> TextButton(onClick = { retry++ }) { Text("Image unavailable · Retry") }
             else -> CircularProgressIndicator()
         }
