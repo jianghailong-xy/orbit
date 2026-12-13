@@ -380,7 +380,9 @@ func dshRoutineEnvOverride(word string) bool {
 		"GIT_COMMITTER_DATE", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_FLUSH", "GIT_MERGE_AUTOEDIT",
 		"GIT_MERGE_VERBOSITY", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
 		"GIT_ADVICE", "GIT_PROGRESS_DELAY", "GIT_REFLOG_ACTION", "GIT_NO_REPLACE_OBJECTS", "GIT_CEILING_DIRECTORIES",
-		"GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_DEFAULT_HASH", "GIT_ATTR_NOSYSTEM":
+		"GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_DEFAULT_HASH", "GIT_ATTR_NOSYSTEM",
+		// Paths of git's own files, which the line's path checks keep in the workspace; none holds a setting.
+		"GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE":
 		return false
 	case "PATH", "CDPATH", "HOME", "XDG_CONFIG_HOME", "PROMPT_COMMAND",
 		"SHELLOPTS", "BASHOPTS", "PS4", "IFS", "SHELL", "BROWSER", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTFLAGS",
@@ -398,8 +400,8 @@ func dshRoutineEnvOverride(word string) bool {
 	if strings.HasPrefix(upper, "GIT_TRACE") {
 		return !slices.Contains([]string{"", "0", "1", "2", "true", "false"}, strings.ToLower(value)) // a path is a file it writes
 	}
-	// Any other GIT_ variable can pick the repository, its config or a program git starts (GIT_DIR, GIT_EXEC_PATH,
-	// GIT_PROXY_COMMAND, GIT_INDEX_FILE).
+	// Any other GIT_ variable can pick the repository, its config, hooks or a program git starts (GIT_DIR,
+	// GIT_COMMON_DIR, GIT_TEMPLATE_DIR, GIT_EXEC_PATH, GIT_PROXY_COMMAND).
 	for _, prefix := range []string{"BASH_", "GIT_", "NPM_CONFIG_", "YARN_", "PIP_", "UV_", "CARGO_"} {
 		if strings.HasPrefix(upper, prefix) {
 			return true
@@ -1031,7 +1033,7 @@ func (st *dshScanState) packageRunRoutine(tokens []dshShellToken, args []int, cw
 		w := tokens[args[i]].value
 		switch {
 		case w == "--":
-			if i+1 < len(args) && installs && !dshInstalledPackage(tokens[args[i+1]].value, cwds) {
+			if i+1 < len(args) && installs && !dshInstalledPackage(tokens[args[i+1]].value, cwds, roots) {
 				return false
 			}
 			return st.forwardedRoutine(tokens, args[i+1:], cwds, roots)
@@ -1044,7 +1046,7 @@ func (st *dshScanState) packageRunRoutine(tokens []dshShellToken, args []int, cw
 		case strings.HasPrefix(w, "-"):
 			return false // -y, --yes, -p, --package, -c, --call and options not read here
 		default:
-			if !dshLocalPackageName(w) || installs && !dshInstalledPackage(w, cwds) {
+			if !dshLocalPackageName(w) || installs && !dshInstalledPackage(w, cwds, roots) {
 				return false
 			}
 			return st.forwardedRoutine(tokens, args[i:], cwds, roots)
@@ -1055,13 +1057,16 @@ func (st *dshScanState) packageRunRoutine(tokens []dshShellToken, args []int, cw
 
 // dshInstalledPackage is whether npx finds name installed from each directory the command may run in: a
 // node_modules/.bin program or a node_modules package by that name, there or in a directory above it, as a project's
-// own and a workspace root's are. A directory that is not on disk cannot be looked in (a test's, a checkout since
-// removed), and the name's reading stands there.
-func dshInstalledPackage(name string, cwds []string) bool {
-	for _, cwd := range cwds {
-		if _, err := os.Stat(cwd); err != nil {
-			continue
+// own and a workspace root's are; a directory the line has yet to make is looked at from its nearest parent on disk.
+// A workspace that is not on disk cannot be looked in (a test's, a checkout since removed), and the name's reading
+// stands there.
+func dshInstalledPackage(name string, cwds, roots []string) bool {
+	if len(roots) > 0 {
+		if _, err := os.Stat(roots[0]); err != nil {
+			return true
 		}
+	}
+	for _, cwd := range cwds {
 		found := false
 		for dir := cwd; !found; {
 			for _, path := range []string{filepath.Join(dir, "node_modules", ".bin", name),

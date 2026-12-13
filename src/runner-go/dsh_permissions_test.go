@@ -520,7 +520,10 @@ var workspaceConfinementCases = map[string]bool{
 	"mkdir e && git -C e init && printf x >> e/.git/config":               false,
 	"git init --bare foo && git --git-dir=foo status":                     false,
 	"GIT_DIR=/srv/work/foo git status":                                    false,
-	"GIT_INDEX_FILE=x git add .":                                          false,
+	"GIT_COMMON_DIR=/srv/work/foo git status":                             false,
+	"GIT_TEMPLATE_DIR=t git init x":                                       false,
+	"GIT_INDEX_FILE=/etc/x git add .":                                     false, // a path that leaves the workspace
+	"GIT_INDEX_FILE=.probe-index git read-tree HEAD":                      true,
 	"GIT_EDITOR='sh -c id' git commit --amend":                            false,
 	"GIT_TRACE=/srv/work/t git status":                                    false,
 	"git rev-parse --git-dir":                                             true,
@@ -639,7 +642,9 @@ func TestAutoClassifierFollowsWorkspaceLinks(t *testing.T) {
 		"cd sub && npx vitest run":    true,  // installed in a directory above
 		"npx cowsay hi":               false, // not installed: npx fetches it from the registry and runs it
 		"npm exec cowsay":             false,
-		"npx --no cowsay hi":          true, // --no never fetches
+		"mkdir -p fresh && cd fresh && npx cowsay hi":  false, // looked for from the nearest parent on disk
+		"mkdir -p fresh && cd fresh && npx vitest run": true,
+		"npx --no cowsay hi":                           true, // --no never fetches
 	} {
 		ask := dshPermissionAsk{Name: "bash", Input: map[string]interface{}{"command": command, "sandbox_permissions": "danger-full-access"}}
 		if got := dshAutoRoutineEscalation(ask, work); got != want {
