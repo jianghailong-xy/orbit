@@ -1,0 +1,38 @@
+# 01 · Button
+
+A labelled action. Four kinds by emphasis, plus a destructive flag that works on any kind. At most one primary button per surface.
+
+Group: Wave 1 · actions and status. Mockup: `01-button.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
+
+> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+
+## Measurements
+
+|  | Desktop | Touch |
+|---|---|---|
+| Height s / m / l | 24 / 32 / 40 | 30 / 36 / 50 |
+| Padding (side) | 8 / 15 / 16 | 12 / 16 / 20 |
+| Radius s / m / l | 6 / 10 / 12 | 8 / 10 / 14 |
+| Label | 13 (s) · 14 / 16 · 500 | 15 / 17 · 500 |
+| Icon ↔ label | 8 | 6 |
+| Focus ring | 3 px brand-focus, 1 px out | system (keyboard only) |
+| Loading | spinner replaces icon; 65% | same; label may change |
+
+## Rules
+
+- **One primary per surface** (a page, card, dialog or sheet). Use secondary for the rest; text for low-weight actions in toolbars and rows.
+- **Destructive is a flag, not a kind.** In a dialog the destructive action is primary + destructive. In a row it is text + destructive.
+- **Order:** desktop footer right-aligned, Cancel then confirm. Touch stacks full-width, primary on top.
+- **Labels are verbs** ("Delete project"), never "OK" or "Yes".
+- **Loading** keeps the width, blocks a second press, and announces busy.
+- **Don't** use link for actions that change data; link is for navigation.
+
+## One implementation per client
+
+|  |  |
+|---|---|
+| Web | `components/ui/Button`: rename variants, drop `dashed` |
+| macOS + iOS | `OrbitButtonStyle(.primary, size:)` grows from `MacWebButtonStyle`; density by platform |
+| Android | `OrbitButton(kind, size, destructive)` over Material `Button` |
+| Replaces | Web `*-btn` classes · Apple `.bordered`, `.borderedProminent`, `.borderless`, `.link`, 12 private styles · Android `TextButton`, `Button`, `OutlinedButton`, `FilledTonalButton` |
+| Stays native | press feedback (Android ripple, iOS highlight), haptics, keyboard and VoiceOver/TalkBack |
