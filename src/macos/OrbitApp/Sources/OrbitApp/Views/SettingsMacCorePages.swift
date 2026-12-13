@@ -37,6 +37,22 @@ struct SettingsMacGeneralPage: View {
     @State private var loaded = false
 
     var body: some View {
+        savingPreferences
+            .onChange(of: translationLanguage) { saveTranslationLanguage() }
+            .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
+            .onChange(of: bilingual) { saveBilingual() }
+            // Another client changed it: follow the account.
+            .onChange(of: model.user?.preferences?.translationBilingual) {
+                bilingual = model.user?.preferences?.translationBilingual == true
+            }
+            .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
+                cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+            }
+    }
+
+    /// The page and the first half of its saves. Split from `body` so that each chain is short
+    /// enough for the release build's type-checker, which timed out on the whole chain.
+    private var savingPreferences: some View {
         SettingsMacPageBody {
             LaunchAtLoginMacSection()
             newSessionsSection
@@ -51,16 +67,6 @@ struct SettingsMacGeneralPage: View {
         .onChange(of: recaps) { saveRecaps() }
         .onChange(of: translation) { saveTranslation() }
         .onChange(of: promptOptimizer) { savePromptOptimizer() }
-        .onChange(of: translationLanguage) { saveTranslationLanguage() }
-        .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
-        .onChange(of: bilingual) { saveBilingual() }
-        // Another client changed it: follow the account.
-        .onChange(of: model.user?.preferences?.translationBilingual) {
-            bilingual = model.user?.preferences?.translationBilingual == true
-        }
-        .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
-            cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
-        }
     }
 
     /// The controls, read once from the account's preferences when General first appears.
