@@ -361,7 +361,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-candidate.service.ts#onShellStepCompleted',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_plan_step lookup by integration_job_id, UPDATE of that step row (rank 60), and on FAILED an UPDATE of downstream PENDING steps to SKIPPED_UPSTREAM_FAIL (rank 60). No session row is locked.',
+    locks: 'project_landing_plan_step lookup by integration_job_id, UPDATE of that step row (rank 60) with its baseline comparison when its command exited wrong (SAME on a non-guardrail step settles it PREEXISTING), and on FAILED an UPDATE of downstream PENDING steps to SKIPPED_UPSTREAM_FAIL (rank 60). No session row is locked.',
     identity: 'Step status guard (only RUNNING or PENDING steps settle; re-runs after commit see settled status and no-op).',
     isolation: '',
     attempts: 4,

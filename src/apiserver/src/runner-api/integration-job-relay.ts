@@ -2,6 +2,7 @@ import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machin
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
+  IntegrationCheckBaselineRun,
   IntegrationCheckResult,
   IntegrationCheckSpec,
   IntegrationJobCommand,
@@ -729,6 +730,7 @@ async function readCandidateCommandFields(
       projectId: true,
       candidateRef: true,
       sourceCommits: true,
+      baseSha: true,
       candidateCommitSha: true,
       candidateTreeSha: true,
     },
@@ -746,6 +748,8 @@ async function readCandidateCommandFields(
     if (candidate.candidateTreeSha) out.candidateTreeSha = candidate.candidateTreeSha;
   }
   if (row.kind === 'LANDING_STEP_SHELL') {
+    // §3.1: a step whose command fails is run again on the base's tree under the candidate HEAD.
+    if (candidate.baseSha) out.baselineSha = candidate.baseSha;
     const step = await prisma.projectLandingPlanStep.findFirst({
       where: { integrationJobId: row.id },
       select: { id: true, name: true, spec: true },
@@ -4933,5 +4937,19 @@ function clipChecks(checks: IntegrationCheckResult[]): IntegrationCheckResult[] 
   return checks.slice(0, 8).map((check) => ({
     ...check,
     outputTail: typeof check.outputTail === 'string' ? clipCheckTail(check.outputTail) : '',
+    ...(check.baseline && typeof check.baseline === 'object'
+      ? { baseline: clipBaselineRun(check.baseline) }
+      : {}),
   }));
+}
+
+/** A baseline run (§3.1) is held to what its check is: the tail clipped and redacted, the error clipped. */
+function clipBaselineRun(run: IntegrationCheckBaselineRun): IntegrationCheckBaselineRun {
+  return {
+    baseSha: typeof run.baseSha === 'string' ? run.baseSha.slice(0, 64) : '',
+    ...(typeof run.exitCode === 'number' && Number.isInteger(run.exitCode) ? { exitCode: run.exitCode } : {}),
+    ...(typeof run.durationMs === 'number' && Number.isFinite(run.durationMs) ? { durationMs: run.durationMs } : {}),
+    ...(typeof run.outputTail === 'string' ? { outputTail: clipCheckTail(run.outputTail) } : {}),
+    ...(typeof run.error === 'string' ? { error: redactCheckOutput(run.error).slice(0, 1_000) } : {}),
+  };
 }

@@ -1335,4 +1335,151 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
       await prisma.runner.update({ where: { id: runner.id }, data: { status: RunnerStatus.ONLINE } });
     }
   });
+
+  // ── (10) §3.1 baseline view: a red already on the base is PREEXISTING; a hard guardrail's stays FAILED ──
+  await t.test('(10) baseline view: SAME makes a failed step PREEXISTING and later stages still run; a hard guardrail failing the same way stays FAILED with baselineFailure; an old runner is NOT_COMPARABLE', async () => {
+    const BASE = SHA('a');
+    const GOFMT_TAIL = 'src/runner-go/operation_catalog.go\n';
+    const GUARD_TAIL = '--- FAIL: TestFlaky (0.31s)\nFAIL\torbit/runner\t1.2s\n';
+
+    async function plannedCandidate(commitCh: string, treeCh: string) {
+      const c = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
+      const prep = await candidates.onPrepareCompleted({
+        ownerId,
+        candidateId: c.candidateId,
+        outcome: 'READY',
+        baseSha: BASE,
+        candidateCommitSha: SHA(commitCh),
+        candidateTreeSha: SHA(treeCh),
+      });
+      const planned = await policyGate.submitPlan({
+        ownerId,
+        projectId,
+        candidateId: c.candidateId,
+        actingSessionId: prep.policySessionId!,
+        rawPlan: {
+          riskLevel: 'MEDIUM',
+          rationale: 'gofmt and the guardrail first, then the suite.',
+          staticDiffFindings: [],
+          wikiSourcesUsed: [],
+          stages: [
+            {
+              stageIndex: 0,
+              steps: [
+                { kind: 'SHELL', id: 'guard', name: 'Fast gate floor', command: 'npm run fast-gate', why: 'hard guardrail' },
+                { kind: 'SHELL', id: 'gofmt', name: 'gofmt clean on modified Go files', command: 'gofmt -l .', why: 'format' },
+              ],
+            },
+            {
+              stageIndex: 1,
+              steps: [{ kind: 'SHELL', id: 'suite', name: 'Go runner tests', command: 'go test ./...', why: 'suite' }],
+            },
+          ],
+          explicitlySkipped: [],
+        },
+      });
+      assert.equal(planned.candidateState, 'VERIFYING');
+      const steps = await prisma.projectLandingPlanStep.findMany({ where: { candidateId: c.candidateId } });
+      const byName = (name: string) => steps.find((step) => step.name === name)!;
+      return { c, guard: byName('Fast gate floor'), gofmt: byName('gofmt clean on modified Go files'), suite: byName('Go runner tests') };
+    }
+
+    /** Claim the step's job through the relay and report its result, as a runner does. One dispatch can hand out
+     *  every queued step of a stage, so what it handed out is kept for the steps reported after it. */
+    const claims = new Map<string, Awaited<ReturnType<typeof relay.dispatch>>[number]>();
+    async function report(jobId: string, check: { exitCode: number; outputTail: string; baseline?: unknown }) {
+      // Earlier subtests leave queued steps of their own, which the relay may hand out first.
+      for (let attempt = 0; attempt < 50 && !claims.has(jobId); attempt++) {
+        const claimed = await relay.dispatch({
+          runnerId: runner.id,
+          leaseOwner: 'lease-p1c-10',
+          draining: false,
+          capabilities: ['integration-job/v1', 'integration-progress/v2'],
+        });
+        if (claimed.length === 0) break;
+        for (const claim of claimed) claims.set(claim.jobId, claim);
+      }
+      const cmd = claims.get(jobId);
+      if (!cmd) {
+        const row = await prisma.projectIntegrationJob.findUnique({ where: { id: jobId } });
+        const session = row?.sessionId ? await prisma.session.findUnique({ where: { id: row.sessionId }, select: { id: true, workspaceId: true, deletedAt: true } }) : null;
+        const sameKey = row ? await prisma.projectIntegrationJob.findMany({ where: { serialKey: row.serialKey }, select: { id: true, state: true } }) : [];
+        const pause = await prisma.$queryRawUnsafe('SELECT * FROM "dispatch_pause"');
+        assert.fail(`job ${jobId} should be handed out: ${JSON.stringify({ row, session, sameKey, pause, claimed: [...claims.keys()] })}`);
+      }
+      assert.equal(cmd.baselineSha, BASE, 'a LANDING_STEP_SHELL claim names the candidate\'s base for the baseline view');
+      const res = await relay.applyResult(jobId, runner.id, {
+        claimGeneration: cmd.claimGeneration,
+        leaseOwner: 'lease-p1c-10',
+        state: check.exitCode === 0 ? 'READY' : 'CHECK_FAILED',
+        phase: 'CHECK',
+        checks: [{
+          name: 'LANDING_CHECK',
+          command: cmd.shellStep!.command,
+          expectedExitCode: 0,
+          exitCode: check.exitCode,
+          timedOut: false,
+          durationMs: 100,
+          outputTail: check.outputTail,
+          ...(check.baseline ? { baseline: check.baseline } : {}),
+        } as never],
+      }, ownerId);
+      assert.equal(res.answer.accepted, true);
+      await candidates.onIntegrationJobSettled(res.after!.candidateJobResult!);
+    }
+
+    // A: gofmt fails exactly as it does on the base -> PREEXISTING, nothing skipped, Stage 1 launches.
+    const a = await plannedCandidate('1', '2');
+    await report(a.gofmt.integrationJobId!, {
+      exitCode: 1,
+      outputTail: GOFMT_TAIL,
+      baseline: { baseSha: BASE, exitCode: 1, durationMs: 90, outputTail: GOFMT_TAIL },
+    });
+    const gofmtA = await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: a.gofmt.id } });
+    assert.equal(gofmtA.status, 'PREEXISTING');
+    assert.equal(gofmtA.baselineOutcome, 'SAME');
+    assert.equal(gofmtA.baselineExitCode, 1);
+    assert.equal(gofmtA.baselineSummary, 'src/runner-go/operation_catalog.go');
+    assert.deepEqual(gofmtA.failureFingerprint, { exitCode: 1, problemLines: ['src/runner-go/operation_catalog.go'] });
+    assert.match(gofmtA.summary ?? '', /^Baseline SAME: fails the same way on the base \(aaaaaaa\)/);
+    assert.equal((await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: a.suite.id } })).status, 'PENDING',
+      'a PREEXISTING step skips nothing');
+    await report(a.guard.integrationJobId!, { exitCode: 0, outputTail: '42 passed' });
+    const suiteA = await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: a.suite.id } });
+    assert.equal(suiteA.status, 'RUNNING', 'Stage 1 runs after a stage whose only red is PREEXISTING');
+    assert.equal((await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: a.c.candidateId } })).state, 'VERIFYING');
+    await candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId: a.c.candidateId, actingSessionId: undefined, reason: 'cleanup after subtest 10a' });
+
+    // B: the hard guardrail fails the same way on the base -> stays FAILED, Stage 1 skipped, Turn 2 told baselineFailure.
+    const b = await plannedCandidate('3', '4');
+    await report(b.gofmt.integrationJobId!, { exitCode: 0, outputTail: '' });
+    const turnsBefore = double.turnsCreated.length + double.createdSessions.length;
+    await report(b.guard.integrationJobId!, {
+      exitCode: 1,
+      outputTail: GUARD_TAIL,
+      baseline: { baseSha: BASE, exitCode: 1, durationMs: 1300, outputTail: GUARD_TAIL.replace('0.31s', '0.29s') },
+    });
+    const guardB = await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: b.guard.id } });
+    assert.equal(guardB.fromHardGuardrail, true);
+    assert.equal(guardB.status, 'FAILED', 'choice 2A: a hard guardrail is never PREEXISTING');
+    assert.equal(guardB.baselineOutcome, 'SAME');
+    assert.match(guardB.summary ?? '', /hard guardrail fails the same way on the base.*baselineFailure/);
+    assert.equal((await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: b.suite.id } })).status, 'SKIPPED_UPSTREAM_FAIL');
+    assert.equal((await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: b.c.candidateId } })).state, 'JUDGING');
+    const judging = [...double.turnsCreated.map((turn) => turn.content), ...double.createdSessions.map((session) => session.prompt)]
+      .filter((text) => text.includes(`Candidate: ${b.c.candidateId}`));
+    assert.ok(double.turnsCreated.length + double.createdSessions.length > turnsBefore, 'Turn 2 was started');
+    assert.ok(judging.some((text) => text.includes('- baseline: SAME on base aaaaaaa') && text.includes('baselineFailure')),
+      'the judging receipt carries baselineFailure');
+    await candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId: b.c.candidateId, actingSessionId: undefined, reason: 'cleanup after subtest 10b' });
+
+    // C: a runner from before the baseline view reports no baseline -> FAILED, NOT_COMPARABLE, later stages skipped.
+    const c = await plannedCandidate('5', '6');
+    await report(c.gofmt.integrationJobId!, { exitCode: 1, outputTail: GOFMT_TAIL });
+    const gofmtC = await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: c.gofmt.id } });
+    assert.equal(gofmtC.status, 'FAILED');
+    assert.equal(gofmtC.baselineOutcome, 'NOT_COMPARABLE');
+    assert.equal((await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: c.suite.id } })).status, 'SKIPPED_UPSTREAM_FAIL');
+    await candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId: c.c.candidateId, actingSessionId: undefined, reason: 'cleanup after subtest 10c' });
+  });
 });

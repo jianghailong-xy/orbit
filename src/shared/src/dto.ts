@@ -5347,6 +5347,21 @@ export interface IntegrationCheckResult extends Omit<IntegrationCheckSpec, 'time
   durationMs: number;
   /** The last 16 KB of combined output — what a person reads to know why it is red. */
   outputTail: string;
+  /** LANDING_STEP_SHELL whose command exited wrong: the same command run again in the baseline view. */
+  baseline?: IntegrationCheckBaselineRun;
+}
+
+/**
+ * A failed landing step's command run again with the base commit's files under the candidate HEAD
+ * (docs/landing-agent-first-design.md §3.1). `error` says why no run could be compared, and then nothing else is set.
+ * A runner from before the baseline view sends none, which the server reads as NOT_COMPARABLE.
+ */
+export interface IntegrationCheckBaselineRun {
+  baseSha: string;
+  exitCode?: number;
+  durationMs?: number;
+  outputTail?: string;
+  error?: string;
 }
 
 /** A required check GitHub ran on a landing's pull request, as a GITHUB_CHECK result records it (§4.5). */
@@ -5464,6 +5479,8 @@ export interface IntegrationJobCommand {
      */
     sandbox?: ShellStepSandboxSpec;
   };
+  /** LANDING_STEP_SHELL: the candidate's base commit, whose tree a failed step is run again on (§3.1 baseline view). */
+  baselineSha?: string;
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
 }

@@ -43,6 +43,13 @@ import {
   type CandidateFailureCode,
 } from './landing-candidate';
 import {
+  baselineSentence,
+  baselineSummaryOf,
+  compareWithBaseline,
+  FAILURE_FINGERPRINT_MAX_LINES,
+  settledShellStepStatus,
+} from './landing-baseline';
+import {
   LandingCandidateCoordinatorProducer,
   declineReasonForWake,
   declineReasonKindForWake,
@@ -1156,6 +1163,12 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     exitCode?: number | null;
     errorCode?: string | null;
     summary?: string | null;
+    /** The command's exit code the step expects (the check's `expectedExitCode`); 0 when absent. */
+    expectedExitCode?: number;
+    /** The check's whole reported tail, which the baseline comparison reads (`summary` is only its end). */
+    outputTail?: string | null;
+    /** The runner's `checks[0].baseline` (§3.1); absent from a runner that predates the baseline view. */
+    baseline?: unknown;
   }): Promise<{
     stepId: string | null;
     candidateId: string | null;
@@ -1164,7 +1177,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const step = await tx.projectLandingPlanStep.findFirst({
         where: { integrationJobId: input.integrationJobId, ownerId: input.ownerId },
-        select: { id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true },
+        select: {
+          id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true, fromHardGuardrail: true,
+        },
       });
       if (!step) return null;
       if (step.status !== 'RUNNING' && step.status !== 'PENDING') {
@@ -1185,19 +1200,35 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       const mutated = input.errorCode === 'CHECK_MUTATED_TREE';
       // §6.4.1: the step's sandbox could not be provisioned or seeded, so its command never ran.
       const sandboxFailed = input.errorCode === 'SANDBOX_PROVISION_FAILED' || input.errorCode === 'SANDBOX_SEED_FAILED';
-      const nextStatus =
+      const ranStatus =
         input.jobState === 'READY' || input.jobState === 'LANDED'
           ? 'PASSED'
           : input.jobState === 'CANCELLED'
             ? 'CANCELLED'
             : 'FAILED';
-      const summary = mutated
+      // §3.1: a command that exited wrong is compared with its run in the baseline view, before anything is skipped.
+      // A timeout, a stall, a lost sandbox or a mutated tree keeps today's handling and is never compared.
+      const comparison = ranStatus === 'FAILED' && input.jobState === 'CHECK_FAILED' && !input.errorCode
+        && typeof input.exitCode === 'number'
+        ? compareWithBaseline({
+            expectedExitCode: input.expectedExitCode ?? 0,
+            candidate: { exitCode: input.exitCode, outputTail: input.outputTail ?? '' },
+            baseline: input.baseline,
+          })
+        : null;
+      // Choice 2A: a hard guardrail is never PREEXISTING. Failing the same way on the base, it stays FAILED, and
+      // its receipt says baselineFailure so the gate sends it to the coordinator, who fixes the base first.
+      const nextStatus = settledShellStepStatus(ranStatus, comparison, step.fromHardGuardrail);
+      const ranSummary = mutated
         ? `CHECK_MUTATED_TREE: ${input.summary ?? 'shell step modified tracked files'}`
         : stalled
           ? `STEP_OUTPUT_STALLED: ${input.summary ?? 'shell step produced no output past idle ceiling'}`
           : sandboxFailed
             ? `${input.errorCode}: ${input.summary ?? 'the step\'s sandbox could not run it'}`
             : (input.summary ?? (nextStatus === 'PASSED' ? 'Shell step passed.' : `Shell step ended ${input.jobState}.`));
+      const summary = comparison
+        ? `${baselineSentence(comparison, step.fromHardGuardrail)}\n${ranSummary}`
+        : ranSummary;
 
       await tx.projectLandingPlanStep.update({
         where: { id: step.id },
@@ -1206,6 +1237,17 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           exitCode: input.exitCode ?? (nextStatus === 'PASSED' ? 0 : null),
           summary,
           finishedAt: now,
+          ...(comparison
+            ? {
+                baselineOutcome: comparison.outcome,
+                baselineExitCode: comparison.baseExitCode,
+                baselineSummary: baselineSummaryOf(comparison.sharedLines),
+                failureFingerprint: {
+                  exitCode: input.exitCode ?? null,
+                  problemLines: comparison.problemLines.slice(0, FAILURE_FINGERPRINT_MAX_LINES),
+                },
+              }
+            : {}),
         },
         select: { id: true },
       });
@@ -2363,7 +2405,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (event.kind === 'LANDING_STEP_SHELL') {
-      const checks = Array.isArray(event.checks) ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown }>) : [];
+      const checks = Array.isArray(event.checks)
+        ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown; expectedExitCode?: unknown; baseline?: unknown }>)
+        : [];
       const firstCheck = checks[0];
       const exitCode = typeof firstCheck?.exitCode === 'number' ? firstCheck.exitCode : null;
       const summary = shellStepResultSummary(firstCheck?.outputTail, event.errorDetail);
@@ -2374,6 +2418,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         exitCode,
         errorCode: event.errorCode ?? null,
         summary,
+        ...(typeof firstCheck?.expectedExitCode === 'number' ? { expectedExitCode: firstCheck.expectedExitCode } : {}),
+        outputTail: typeof firstCheck?.outputTail === 'string' ? firstCheck.outputTail : null,
+        baseline: firstCheck?.baseline,
       });
       return;
     }

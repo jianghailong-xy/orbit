@@ -1092,7 +1092,7 @@ export class PolicyGateService {
       }),
     ]);
 
-    const receipts = await this.buildStepJudgingReceipts(steps);
+    const receipts = await this.buildStepJudgingReceipts(steps, candidate.baseSha);
     const prompt = renderPolicyGateJudgingPrompt({
       projectId: candidate.projectId,
       candidateId: candidate.id,
@@ -2505,7 +2505,10 @@ export class PolicyGateService {
       exitCode: number | null;
       summary: string | null;
       evidenceFileIds: Prisma.JsonValue;
+      baselineOutcome?: string | null;
+      baselineExitCode?: number | null;
     }>,
+    baseSha?: string | null,
   ): Promise<StepJudgingReceipt[]> {
     const jobIds = steps.map((s) => s.integrationJobId).filter((id): id is string => Boolean(id));
     const jobs = jobIds.length > 0
@@ -2560,6 +2563,16 @@ export class PolicyGateService {
         summary: s.summary,
         evidenceFileIds,
         reusedStepId: s.reusedStepId,
+        ...(s.baselineOutcome
+          ? {
+              baseline: {
+                outcome: s.baselineOutcome,
+                baseSha7: baseSha ? baseSha.slice(0, 7) : null,
+                exitCode: s.baselineExitCode ?? null,
+                baselineFailure: s.baselineOutcome === 'SAME' && s.fromHardGuardrail && s.status === 'FAILED',
+              },
+            }
+          : {}),
       };
     });
   }
