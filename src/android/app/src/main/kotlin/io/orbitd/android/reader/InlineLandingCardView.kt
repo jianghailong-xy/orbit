@@ -462,11 +462,13 @@ internal fun InlineLandingCandidateCard(
                         enabled = !acting && onDecline != null,
                         modifier = Modifier.testTag("$tag:decline"),
                     ) { Text(LandingCandidateCopy.notNow) }
-                    Button(
-                        onClick = { runAction(onApprove) },
-                        enabled = !acting && onApprove != null && !candidate.candidateTreeSha.isNullOrBlank(),
-                        modifier = Modifier.testTag("$tag:approve"),
-                    ) { Text(LandingCandidateCopy.mergeInto(candidate.targetBranch)) }
+                    if (candidate.ownerMayMerge) {
+                        Button(
+                            onClick = { runAction(onApprove) },
+                            enabled = !acting && onApprove != null && !candidate.candidateTreeSha.isNullOrBlank(),
+                            modifier = Modifier.testTag("$tag:approve"),
+                        ) { Text(LandingCandidateCopy.mergeInto(candidate.targetBranch)) }
+                    }
                 }
             } else if (!candidate.isTerminal) {
                 Row(
