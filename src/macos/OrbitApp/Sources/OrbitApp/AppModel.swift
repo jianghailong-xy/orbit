@@ -3482,7 +3482,7 @@ final class AppModel {
 
     /// Refresh whichever session lists are on screen (Open always; the agent list if
     /// one has been opened) so a row action reflects immediately instead of waiting for the poll.
-    private func reloadSessionLists() async {
+    func reloadSessionLists() async {
         await loadSessions()
         await agents?.reloadCurrentSessions()
         sessionDetails.reconcile(with: agents?.agentSessions ?? [])
