@@ -22,7 +22,7 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.177.3, Claude Code 2.1.346 (which also runs
+package snapshot and every engine Orbit runs: Codex 0.177.4, Claude Code 2.1.346 (which also runs
 Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.5.1, Kimi Code 2.10.0, Antigravity CLI 1.5.30,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
