@@ -51,8 +51,8 @@
   <p class="lede">A coordinator on <b>Antigravity CLI · Gemini 4 Neon</b> hit its quota (“Resets in 30h54m”). Pressing <b>Start a new coordinator</b>
     opened the replacement on the <b>same</b> model, because the replace door could not name one, and it failed 8 seconds later.
     Commit <code>a8dca80eaa</code> lets the replace door take a model and puts the handoff’s “New coordinator runs on” picker in the strip.
-    This board shows the real page before and after that commit, and a proposal for two problems the screenshots exposed.</p>
-  <p class="meta">All frames are the real web build (light, 1420-px window, conversation column), fixture data, clock frozen. Row ③ is the same build with the page edited in the browser to draw the proposal.
+    This board shows the real page before and after that commit, and the fix for two problems the screenshots exposed (decided 12-13: A).</p>
+  <p class="meta">All frames are the real web build (light, 1420-px window, conversation column), fixture data, clock frozen. Row ③ is the build with the decided fix.
     Capture: <code>src/web/ui-migration/coordinator-replace-model.capture.mjs</code>.</p>
 </section>
 
@@ -69,17 +69,17 @@
 </section>
 
 <section class="b-part" id="part-4">
-  <h2>③ Proposed <span>drawn on the real page</span></h2>
+  <h2>③ Decided: A <span>built, the commit after a8dca80eaa</span></h2>
   <p class="b-sub">When the last turn failed because of its model (quota used up, signed out), nothing is preselected: “this one” is listed greyed with its reason, and <b>Complete and start new</b> waits for a pick. The field keeps a field’s width.</p>
   <div class="b-frames" data-row="proposal"></div>
 </section>
 
 <section class="b-part" id="part-5">
-  <h2>Open · Your call</h2>
-  <p class="b-sub">What the picker starts on when the coordinator failed because of its model.</p>
+  <h2>Decided 12-13: A</h2>
+  <p class="b-sub">What the picker starts on when the coordinator failed because of its model. The owner chose A: no default; grey out the failed model.</p>
   <div class="b-cols">
     <div class="b-card rec">
-      <span class="b-tag rec">A · Recommended</span>
+      <span class="b-tag rec">A · Chosen</span>
       <h3>No default; the failed model is greyed with its reason</h3>
       <p>As in row ③. The press can’t reproduce the failure, and the list says why “this one” is out (the same “Engine · Reason” shape as <i>Kimi Code · Not signed in</i>).</p>
       <ul>
@@ -97,12 +97,12 @@
       </ul>
     </div>
   </div>
-  <h2 style="margin-top:34px">Landing, cheapest first</h2>
+  <h2 style="margin-top:34px">What is built, and what is not</h2>
   <ol class="b-steps">
-    <li><b>Field width</b> (⑨): cap the strip’s select at 420 px. One CSS rule.</li>
-    <li><b>A or B</b> (⑦ ⑧): the web already knows the failure is a quota (the “Usage limit reached” card reads it); the strip uses the same reading to drop the default and grey “this one”. Web only.</li>
-    <li><b>Project page.</b> Its “Start a new coordinator” buttons (project card menu, progress row) still send no model, and that page has no engine list. Either they send you to the coordinator’s strip, or the page loads the runner’s engines and gets the same picker. A separate change.</li>
-    <li><b>macOS, iOS, Android</b> show the same strip; the server change already serves them once they send a model.</li>
+    <li><b>Built · Field width</b> (⑨): the strip’s select is capped at 420 px.</li>
+    <li><b>Built · A</b> (⑦ ⑧): the strip reads the failed turn’s error the way the “Usage limit reached” card does (quota used up, or signed out), drops the default, greys “this one” and keeps the button disabled until a pick. Web only.</li>
+    <li><b>Not built · Project page.</b> Its “Start a new coordinator” buttons (project card menu, progress row) still send no model, and that page has no engine list. Either they send you to the coordinator’s strip, or the page loads the runner’s engines and gets the same picker. A separate change.</li>
+    <li><b>Not built · macOS, iOS, Android</b> show the same strip; the server change already serves them once they send a model.</li>
   </ol>
 </section>
 

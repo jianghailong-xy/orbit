@@ -1,9 +1,10 @@
 // Real-build shots for board docs/mocks/coordinator-replace-model: a coordinator whose model ran out of quota,
 // and what "Start a new coordinator" offers before and after the replacement's model can be picked.
 //
-// Not a test: run by hand against two built dists, with the UI-migration fixtures answering every API call:
-//   (cd src/web && npx vite build --outDir <after>)   # and the same from a tree of the commit before
-//   node src/web/ui-migration/coordinator-replace-model.capture.mjs <before> <after> <outDir>
+// Not a test: run by hand against three built dists, with the UI-migration fixtures answering every API call:
+// <before> from a tree of the commit before a8dca80eaa, <branch> from a8dca80eaa, <after> from this tree:
+//   (cd src/web && npx vite build --outDir <after>)
+//   node src/web/ui-migration/coordinator-replace-model.capture.mjs <before> <branch> <after> <outDir>
 // It needs src/shared/dist (`npx tsc -p src/shared/tsconfig.json`), which the fixtures import.
 import { chromium } from '@playwright/test';
 import { createServer } from 'node:http';
@@ -12,8 +13,8 @@ import { extname, join, resolve } from 'node:path';
 import { uuidToBase62 } from '@orbit/shared';
 import { FIXED_NOW, FIXTURE_IDS, installFixedDate, installFixtures } from './fixtures.mjs';
 
-const [beforeDist, afterDist] = [resolve(process.argv[2]), resolve(process.argv[3])];
-const out = resolve(process.argv[4] ?? 'coordinator-replace-model-shots');
+const [beforeDist, branchDist, afterDist] = process.argv.slice(2, 5).map((dist) => resolve(dist));
+const out = resolve(process.argv[5] ?? 'coordinator-replace-model-shots');
 mkdirSync(out, { recursive: true });
 
 const NOW = Date.parse(FIXED_NOW);
@@ -63,17 +64,15 @@ const RETRY_AT = iso(NOW + (30 * 60 + 54) * 60_000);
 const SCENES = [
   { name: '1-today-retry-armed', dist: beforeDist, session: coordinator({ retryAt: RETRY_AT }) },
   { name: '2-today-confirm', dist: beforeDist, session: coordinator({ retryAt: null }), open: 'confirm' },
-  { name: '3-after-retry-armed', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }) },
-  { name: '4-after-confirm', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'confirm' },
-  { name: '5-after-picker-open', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picker' },
-  { name: '6-after-picked', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picked' },
-  // The proposal, drawn on the real page (DOM edited after the press): no default when the last turn failed
-  // on its model, "Same as this one" names what it is and why it can't run, and the select keeps a field width.
-  { name: '7-proposal-confirm', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'confirm', propose: true },
-  { name: '8-proposal-picker-open', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picker', propose: true },
-  { name: '9-proposal-picked', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picked', propose: true },
+  { name: '3-after-retry-armed', dist: branchDist, session: coordinator({ retryAt: RETRY_AT }) },
+  { name: '4-after-confirm', dist: branchDist, session: coordinator({ retryAt: RETRY_AT }), open: 'confirm' },
+  { name: '5-after-picker-open', dist: branchDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picker' },
+  { name: '6-after-picked', dist: branchDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picked' },
+  // Decided A: no default after a failure on its model, that model greyed with its reason, a field's width.
+  { name: '7-proposal-confirm', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'confirm' },
+  { name: '8-proposal-picker-open', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picker' },
+  { name: '9-proposal-picked', dist: afterDist, session: coordinator({ retryAt: RETRY_AT }), open: 'picked' },
 ];
-const SAME = 'Antigravity CLI (this one) · Quota used up';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
 async function serve(dist) {
@@ -88,7 +87,7 @@ async function serve(dist) {
   return { server, baseURL: `http://127.0.0.1:${server.address().port}` };
 }
 const servers = new Map();
-for (const dist of [beforeDist, afterDist]) servers.set(dist, await serve(dist));
+for (const dist of [beforeDist, branchDist, afterDist]) servers.set(dist, await serve(dist));
 
 async function open(browser, s) {
   const page = await browser.newPage({ viewport: { width: 1420, height: s.open === 'picker' ? 900 : 760 }, deviceScaleFactor: 2, baseURL: servers.get(s.dist).baseURL, locale: 'en-US', timezoneId: 'UTC' });
@@ -121,36 +120,11 @@ async function open(browser, s) {
 
 async function act(page, s) {
   if (!s.open) return;
-  if (s.propose) await page.addStyleTag({ content: '.coord-wait-strip .handoff-successor { grid-template-columns: minmax(0, 420px); }' });
   await page.locator('.coord-wait-strip button', { hasText: 'Start a new coordinator' }).click();
   await page.locator('.coord-wait-confirm').waitFor();
-  if (s.propose && s.open === 'confirm') {
-    await page.evaluate(() => {
-      const trigger = document.querySelector('.coord-wait-strip .handoff-successor [role="combobox"]');
-      const label = [...trigger.querySelectorAll('*')].find((el) => el.children.length === 0 && el.textContent.trim() === 'Same as this one');
-      if (label) { label.textContent = 'Pick a model…'; label.style.color = '#9aa0a8'; }
-      const primary = document.querySelector('.coord-wait-confirm .coord-wait-btn.is-primary');
-      primary.disabled = true;
-      primary.style.opacity = '0.4';
-    });
-  }
   if (s.open === 'picker' || s.open === 'picked') {
     await page.locator('.coord-wait-strip .handoff-successor [role="combobox"]').click();
     await page.locator('[role="listbox"] [role="option"]').first().waitFor();
-    if (s.propose && s.open === 'picker') {
-      await page.evaluate((same) => {
-        const first = document.querySelector('[role="listbox"] [role="option"]');
-        first.textContent = same;
-        first.style.color = '#a3a8b0';
-        first.style.background = 'transparent';
-        const trigger = document.querySelector('.coord-wait-strip .handoff-successor [role="combobox"]');
-        const label = [...trigger.querySelectorAll('*')].find((el) => el.children.length === 0 && el.textContent.trim() === 'Same as this one');
-        if (label) { label.textContent = 'Pick a model…'; label.style.color = '#9aa0a8'; }
-        const primary = document.querySelector('.coord-wait-confirm .coord-wait-btn.is-primary');
-        primary.disabled = true;
-        primary.style.opacity = '0.4';
-      }, SAME);
-    }
   }
   if (s.open === 'picked') {
     await page.locator('[role="listbox"] [role="option"]', { hasText: /^Claude Code/ }).first().click();

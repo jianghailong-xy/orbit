@@ -291,7 +291,7 @@
     },
     "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Claude CodeComplete and start newCancel",
     "options": [
-      "Same as this one",
+      "Antigravity CLI (this one) · Quota used up",
       "Claude Code",
       "Codex",
       "Kimi Code · Not signed in",
