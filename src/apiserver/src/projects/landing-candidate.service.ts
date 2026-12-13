@@ -41,7 +41,11 @@ import {
   refuseLandingCandidateActingSession,
   type CandidateFailureCode,
 } from './landing-candidate';
-import { LandingCandidateCoordinatorProducer } from './landing-candidate-coordinator.producer';
+import {
+  LandingCandidateCoordinatorProducer,
+  declineReasonForWake,
+  declineReasonKindForWake,
+} from './landing-candidate-coordinator.producer';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
 import {
   needsOwnerItemDedupeKey,
@@ -1503,9 +1507,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       if (!candidate) throw new NotFoundException('landing candidate not found');
       assertValidCandidateTransition(candidate.state, 'DECLINED');
 
+      // The reason and its kind are kept on the candidate (2293), normalised exactly as the wake
+      // carries them, so a client reading the DECLINED row later shows the same words and meaning.
       await tx.projectLandingCandidate.update({
         where: { id: candidate.id },
-        data: { state: 'DECLINED', settledAt: new Date() },
+        data: {
+          state: 'DECLINED',
+          settledAt: new Date(),
+          declineReason: declineReasonForWake(input.reason),
+          declineReasonKind: declineReasonKindForWake(input.reasonKind),
+        },
         select: { id: true },
       });
       return candidate;

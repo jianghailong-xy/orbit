@@ -262,8 +262,8 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"properties": map[string]interface{}{
 					"image": str("Optional Linux image reference; omitted, the server's default sandbox image."),
 					"cpu": map[string]interface{}{
-						"type": "number", "minimum": 0.5, "maximum": 4, "multipleOf": 0.5,
-						"description": "Optional CPU cores; memory and disk follow.",
+						"type": "number", "minimum": 0.5, "maximum": 4,
+						"description": "Optional CPU cores, in steps of 0.5; memory and disk follow.",
 					},
 				},
 				"additionalProperties": false,

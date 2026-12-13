@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type JSX } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
@@ -7,29 +7,45 @@ import {
   LoadingOutlined,
 } from '@ant-design/icons';
 import type {
+  LandingDeclineReasonKind,
   ProjectLandingCandidateDto,
   ProjectLandingPlanStepDto,
+  ProjectOpenItemRow,
 } from '@orbit/shared';
-import { fetchAttachmentObjectUrl } from '../api';
+import { api, fetchAttachmentObjectUrl } from '../api';
 import { encodeId } from '../lib/idCodec';
 import {
   INLINE_LANDING_COPY as COPY,
+  OWNER_REVIEW_LANDING_COPY as REVIEW,
   approveLandingCandidate,
+  boundLandingQuestion,
   cancelLandingCandidate,
   candidateBranchName,
   candidateDurationLabel,
   candidateStagePills,
   declineLandingCandidate,
+  formatDurationSeconds,
   isCandidateTerminal,
+  ownerReviewMode,
+  ownerReviewStagePills,
+  projectLandingsQuery,
   quietLivenessLabel,
+  resolveLineageCandidate,
   shellStepSandboxBadge,
   shortSha,
   stepDurationLabel,
+  stepNeedsDecision,
+  stepWaitsUpstream,
 } from '../lib/landingPolicy';
+import { streamPoll } from '../lib/listBudget';
+import { projectOpenItemsQuery } from '../lib/queries';
 import { AppLink } from './AppLink';
 import { Alert } from './ui/Alert';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { ImagePreview } from './ui/ImagePreview';
+import { Textarea } from './ui/Textarea';
 import './LandingPolicy.css';
 
 export interface EvidenceThumbnailItem {
@@ -138,9 +154,13 @@ function StepStatusGlyph({ status }: { status: ProjectLandingPlanStepDto['status
     case 'REUSED':
       return <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label="Passed" />;
     case 'FAILED':
+      return <CloseCircleFilled className="candidate-step-glyph is-failed" aria-label="Failed" />;
+    // A rule that needs a person's judgment is not a failure: amber ◆, never the red ✗ (board frame C).
     case 'INCONCLUSIVE':
     case 'NEEDS_OWNER':
-      return <CloseCircleFilled className="candidate-step-glyph is-failed" aria-label="Failed" />;
+      return (
+        <span className="candidate-step-glyph is-decision" role="img" aria-label={REVIEW.NEEDS_A_DECISION}>◆</span>
+      );
     case 'RUNNING':
       return <LoadingOutlined className="candidate-step-glyph is-running" spin aria-label="Running" />;
     default:
@@ -189,9 +209,9 @@ function candidateEvidenceItems(candidate: ProjectLandingCandidateDto): Evidence
 }
 
 function stepSummaryLine(step: ProjectLandingPlanStepDto): { text: string; mono: boolean; error: boolean } | null {
-  const failed = step.status === 'FAILED' || step.status === 'INCONCLUSIVE';
+  const failed = step.status === 'FAILED';
   if (step.kind === 'SHELL') {
-    if (failed && step.summary) return { text: step.summary, mono: false, error: true };
+    if ((failed || stepNeedsDecision(step)) && step.summary) return { text: step.summary, mono: false, error: failed };
     const command = step.spec.kind === 'SHELL' ? step.spec.command : '';
     return command ? { text: command, mono: true, error: false } : null;
   }
@@ -205,9 +225,243 @@ function stepSummaryLine(step: ProjectLandingPlanStepDto): { text: string; mono:
   return instructions ? { text: instructions, mono: false, error: false } : null;
 }
 
+/** The coordinator's avatar mark, as the board draws it beside its rows. */
+function CoordinatorMark(): JSX.Element {
+  return <span className="candidate-coordinator-mark" aria-hidden="true">C</span>;
+}
+
+/** The first sentence of the reviewer's plan, for the folded reviewer row. */
+function firstSentence(text: string | null | undefined): string | null {
+  const trimmed = text?.trim();
+  if (!trimmed) return null;
+  const match = /^(.+?[.!?])(\s|$)/.exec(trimmed);
+  return (match ? match[1]! : trimmed).replace(/[.!?]$/, '');
+}
+
+/** What the coordinator did with a decline (board frame G), from the server's own fields. */
+function DeclinedCoordinatorLine({
+  candidate,
+  newLandingSessionId,
+  onOpenSession,
+}: {
+  candidate: ProjectLandingCandidateDto;
+  newLandingSessionId: string | null;
+  onOpenSession?: (sessionId: string) => void;
+}): JSX.Element {
+  let body: JSX.Element;
+  let action: JSX.Element | null = null;
+  if (candidate.declineReasonKind === 'DO_NOT_LAND') {
+    body = <><strong>{REVIEW.COORDINATOR_STOPPED}</strong>{` ${REVIEW.COORDINATOR_STOPPED_TAIL}`}</>;
+  } else if (candidate.replacedByCandidateId) {
+    body = <><strong>{REVIEW.COORDINATOR_REVISING}</strong>{` ${REVIEW.COORDINATOR_REVISING_TAIL}`}</>;
+    const replacement = candidate.replacedByCandidateId;
+    action = newLandingSessionId ? (
+      <SessionLinkAction sessionId={newLandingSessionId} label={`${REVIEW.NEW_LANDING} ›`} onOpenSession={onOpenSession} />
+    ) : (
+      // Until its landing session is read, the new landing is found where it is drawn: below in this chat.
+      <button
+        type="button"
+        className="candidate-link-btn"
+        onClick={() => document.querySelector(`[data-candidate-id="${CSS.escape(replacement)}"]`)?.scrollIntoView({ block: 'center' })}
+      >
+        {`${REVIEW.NEW_LANDING} ›`}
+      </button>
+    );
+  } else {
+    body = <><strong>{REVIEW.COORDINATOR_NOTIFIED}</strong>{` ${REVIEW.COORDINATOR_NOTIFIED_TAIL}`}</>;
+  }
+  return (
+    <div className="candidate-coordinator-row is-slim" data-declined-next="true">
+      <CoordinatorMark />
+      <div className="candidate-coordinator-text">{body}</div>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * "Decline…" (board frame F, owner pick Q3): why the owner says no, as the reason kind the server
+ * acts on — Needs changes (the default) lets the coordinator revise, Don't land stops it — plus an
+ * optional note, sent together as the decline's `reason`.
+ */
+export function DeclineLandingDialog({
+  open,
+  branch,
+  busy,
+  onClose,
+  onDecline,
+}: {
+  open: boolean;
+  branch: string;
+  busy: boolean;
+  onClose: () => void;
+  onDecline: (body: { reasonKind: LandingDeclineReasonKind; reason: string }) => void;
+}): JSX.Element {
+  const [kind, setKind] = useState<LandingDeclineReasonKind>('NEEDS_CHANGES');
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    if (open) {
+      setKind('NEEDS_CHANGES');
+      setNote('');
+    }
+  }, [open]);
+  const options: Array<{ kind: LandingDeclineReasonKind; label: string; hint: string }> = [
+    { kind: 'NEEDS_CHANGES', label: REVIEW.DECLINE_NEEDS_CHANGES, hint: REVIEW.DECLINE_NEEDS_CHANGES_HINT },
+    { kind: 'DO_NOT_LAND', label: REVIEW.DECLINE_DO_NOT_LAND, hint: REVIEW.DECLINE_DO_NOT_LAND_HINT },
+  ];
+  const submit = () => {
+    const label = kind === 'DO_NOT_LAND' ? REVIEW.DECLINE_DO_NOT_LAND : REVIEW.DECLINE_NEEDS_CHANGES;
+    const trimmed = note.trim();
+    onDecline({ reasonKind: kind, reason: trimmed ? `${label}: ${trimmed}` : label });
+  };
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={REVIEW.DECLINE_TITLE}
+      description={REVIEW.DECLINE_LEAD(branch)}
+      width={460}
+      busy={busy}
+      className="candidate-decline-dialog"
+      footer={(
+        <>
+          <Button size="small" onClick={onClose} disabled={busy}>{COPY.CANCEL}</Button>
+          <Button size="small" variant="primary" danger loading={busy} onClick={submit} data-decline-submit="true">
+            {REVIEW.DECLINE}
+          </Button>
+        </>
+      )}
+    >
+      <div className="candidate-decline-options" role="radiogroup" aria-label={REVIEW.DECLINE_TITLE}>
+        {options.map((option) => (
+          <label
+            key={option.kind}
+            className={`candidate-decline-option${kind === option.kind ? ' is-chosen' : ''}`}
+            data-decline-kind={option.kind}
+          >
+            <input
+              type="radio"
+              name="candidate-decline-kind"
+              checked={kind === option.kind}
+              onChange={() => setKind(option.kind)}
+            />
+            <span>
+              <strong>{option.label}</strong>
+              <span className="candidate-decline-hint">{option.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <Textarea
+        className="candidate-decline-note"
+        value={note}
+        maxLength={1000}
+        autoSize={{ minRows: 2, maxRows: 6 }}
+        placeholder={REVIEW.DECLINE_NOTE}
+        onChange={(event) => setNote(event.target.value)}
+      />
+    </Dialog>
+  );
+}
+
+/**
+ * The coordinator's question bound to this candidate, drawn inside the card (board frame D, owner pick
+ * Q1): the recommended answer first, and the tree the server bound it to. The answer goes by option
+ * index, as on every question card; the server applies the binding (`landingApproval`).
+ */
+function BoundQuestionBlock({
+  projectId,
+  row,
+  onAnswered,
+}: {
+  projectId: string;
+  row: ProjectOpenItemRow;
+  onAnswered: () => void;
+}): JSX.Element | null {
+  const question = row.question;
+  const [chosen, setChosen] = useState<number | null>(question?.recommendedOption ?? null);
+  const answer = useMutation({
+    mutationFn: (option: number) =>
+      api(`/projects/${encodeURIComponent(projectId)}/open-items/${encodeURIComponent(row.itemId)}/answer`, {
+        method: 'POST',
+        body: { option },
+      }),
+    onSuccess: onAnswered,
+  });
+  if (!question) return null;
+  const order = question.options.map((_, index) => index);
+  const recommended = question.recommendedOption;
+  if (recommended != null && recommended >= 0 && recommended < order.length) {
+    order.splice(order.indexOf(recommended), 1);
+    order.unshift(recommended);
+  }
+  const treeSha7 = shortSha(row.landingApproval?.candidateTreeSha ?? null);
+  return (
+    <div className="candidate-question" data-bound-question={row.itemId}>
+      <div className="candidate-question-from">
+        <CoordinatorMark />
+        <span>{REVIEW.COORDINATOR_ASKS}</span>
+      </div>
+      <div className="candidate-question-text">{question.question}</div>
+      <div className="candidate-question-options" role="radiogroup" aria-label={question.question}>
+        {order.map((index) => {
+          const option = question.options[index]!;
+          return (
+            <label
+              key={index}
+              className={`candidate-question-option${chosen === index ? ' is-chosen' : ''}`}
+              data-option-index={index}
+            >
+              <input
+                type="radio"
+                name={`candidate-question-${row.itemId}`}
+                checked={chosen === index}
+                onChange={() => setChosen(index)}
+              />
+              <span>
+                <strong>{option.label}</strong>
+                {index === recommended ? <span className="candidate-question-recommended">{REVIEW.RECOMMENDED}</span> : null}
+                {option.description ? <span className="candidate-question-why">{option.description}</span> : null}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {answer.isError ? (
+        <Alert type="error" title="That answer was not recorded" description={(answer.error as Error).message} />
+      ) : null}
+      <div className="candidate-question-foot">
+        <span className="candidate-question-tree">{treeSha7 ? REVIEW.APPLIES_TO_TREE(treeSha7) : null}</span>
+        <Button
+          variant="primary"
+          size="small"
+          disabled={chosen === null || answer.isPending || answer.isSuccess}
+          loading={answer.isPending}
+          onClick={() => {
+            if (chosen !== null) answer.mutate(chosen);
+          }}
+        >
+          {REVIEW.ANSWER}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The part of the project document the coordinator row reads (`GET /projects/:id`). */
+interface CandidateProjectView {
+  name?: string | null;
+  coordinatorSessionId?: string | null;
+}
+
 /**
  * Shared Agent-First Landing Candidate card rendered in both Coordinator Chat (`variant="inline"`, §11.3)
  * and the Landings Window (`variant="window"`, §11.4).
+ *
+ * A NEEDS_OWNER candidate is drawn by who holds it (board `docs/mocks/landing-card-needs-owner`):
+ * the coordinator (C), the coordinator's question to the owner (D), the owner for untrusted content
+ * (E) or for any other reason (E's doors, no banner). A declined one is one line that says who
+ * declined, why, and what the coordinator did next (G).
  */
 export function CandidateReceiptCard({
   candidate: initial,
@@ -236,6 +490,11 @@ export function CandidateReceiptCard({
     defaultExpanded !== undefined ? defaultExpanded : !(variant === 'inline' && candidate.state === 'LANDED'),
   );
   const [actionError, setActionError] = useState<string | null>(null);
+  const [decideMyself, setDecideMyself] = useState(false);
+  const [declineOpen, setDeclineOpen] = useState(false);
+  const [shellFoldOpen, setShellFoldOpen] = useState(false);
+  const [reviewerFoldOpen, setReviewerFoldOpen] = useState(false);
+  const [declinedChecksOpen, setDeclinedChecksOpen] = useState(false);
 
   const prevStateRef = useRef(candidate.state);
   useEffect(() => {
@@ -244,6 +503,35 @@ export function CandidateReceiptCard({
     }
     prevStateRef.current = candidate.state;
   }, [candidate.state, variant]);
+
+  const isAwaiting = candidate.state === 'AWAITING_OWNER';
+  const isDeclined = candidate.state === 'DECLINED';
+  const coordinatorHeld = isAwaiting && candidate.reviewHolder === 'COORDINATOR';
+
+  // The coordinator's question bound to this candidate (frame D) is one of the owner's open items.
+  const openItems = useQuery({
+    ...projectOpenItemsQuery(projectId),
+    enabled: coordinatorHeld && Boolean(projectId),
+    refetchInterval: coordinatorHeld ? streamPoll(20_000) : false,
+  });
+  const boundQuestion = coordinatorHeld ? boundLandingQuestion(openItems.data?.needsYou, candidate.id) : null;
+  const mode = ownerReviewMode(candidate, boundQuestion);
+
+  // Frame C names the coordinator and opens its conversation.
+  const project = useQuery({
+    queryKey: ['project', projectId],
+    meta: { entities: ['project', 'task'] },
+    queryFn: () => api<CandidateProjectView>(`/projects/${encodeURIComponent(projectId)}`),
+    enabled: mode === 'coordinator' && Boolean(projectId),
+  });
+
+  // Frame G's "New landing ›" opens the resubmission's own landing.
+  const replacementId = isDeclined ? (candidate.replacedByCandidateId ?? null) : null;
+  const replacement = useQuery({
+    ...projectLandingsQuery(projectId, replacementId),
+    enabled: Boolean(replacementId && projectId),
+  });
+  const newLandingSessionId = replacementId ? (resolveLineageCandidate(replacement.data)?.landingSessionId ?? null) : null;
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['project-landings', projectId] });
@@ -271,13 +559,18 @@ export function CandidateReceiptCard({
   });
 
   const decline = useMutation({
-    mutationFn: () => declineLandingCandidate(projectId, candidate.id, { reason: COPY.NOT_NOW }),
+    mutationFn: (body: { reasonKind: LandingDeclineReasonKind; reason: string }) =>
+      declineLandingCandidate(projectId, candidate.id, body),
     onSuccess: (updated) => {
       setActionError(null);
+      setDeclineOpen(false);
       setLocalCandidate(updated);
       invalidate();
     },
-    onError: (err: Error) => setActionError(err.message),
+    onError: (err: Error) => {
+      setDeclineOpen(false);
+      setActionError(err.message);
+    },
   });
 
   const cancel = useMutation({
@@ -303,13 +596,14 @@ export function CandidateReceiptCard({
   const reusedSteps = steps.filter((s) => s.status === 'REUSED');
   const terminal = isCandidateTerminal(candidate.state);
   const isLanded = candidate.state === 'LANDED';
-  const isAwaiting = candidate.state === 'AWAITING_OWNER';
   const isFailed = candidate.state === 'FAILED' || candidate.state === 'CONFLICT' || candidate.state === 'DECLINED';
   const isRunning = !terminal && !isAwaiting;
   const hasAgentFailure = steps.some((s) => s.kind === 'AGENT_CHECK' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
   const hasShellFailure = steps.some((s) => s.kind === 'SHELL' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
   const hasVerifiedWiki = Boolean(candidate.plan?.wikiSourcesUsed.some((w) => w.verified));
   const isHighRisk = candidate.plan?.riskLevel === 'HIGH';
+  // The board's folds (owner pick Q4) apply to the cards it drew: a NEEDS_OWNER review and a decline.
+  const folded = mode !== null || isDeclined;
 
   // ── Auto-collapsed compact settled receipt in Coordinator Chat (§11.3) ───────────────────────
   if (variant === 'inline' && isLanded && !expanded) {
@@ -356,106 +650,134 @@ export function CandidateReceiptCard({
     );
   }
 
-  // ── Full card (live in-flight, AWAITING_OWNER, failed, window receipt, or expanded inline) ───
-  const stateClass = isLanded ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
-  const headingTitle = isLanded
-    ? COPY.LANDED_INTO(branch, taskCount)
-    : isAwaiting
-      ? (variant === 'inline' ? COPY.READY_TO_MERGE(branch, taskCount) : COPY.READY_FOR_APPROVAL(branch))
-      : isFailed
-        ? (candidate.state === 'CONFLICT'
-          ? COPY.LANDING_BLOCKED_CONFLICT
-          : candidate.failureCode === 'STEP_SANDBOX_FAILED'
-            ? COPY.LANDING_BLOCKED_SANDBOX
-            : hasAgentFailure
-            ? COPY.LANDING_BLOCKED_AGENT
-            : hasShellFailure
-              ? COPY.LANDING_BLOCKED_SHELL
-              : COPY.LANDING_BLOCKED)
-        : COPY.LANDING_INTO(branch, taskCount, true);
-
-  const pillText = isLanded
-    ? COPY.GATE_PASSED
-    : isAwaiting
-      ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
-      : isFailed
-        ? (candidate.failureCode ?? candidate.state)
-        : `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
-
-  const pillClass = isLanded
-    ? 'is-landed'
-    : isAwaiting
-      ? (variant === 'window' && isHighRisk ? 'is-high-risk' : 'is-awaiting')
-      : isFailed
-        ? 'is-failed'
-        : 'is-running';
-
-  const stages = candidateStagePills(candidate);
-
-  return (
-    <section
-      className={`candidate-receipt-card ${stateClass}`.trim()}
-      data-candidate-id={candidate.id}
-      data-candidate-state={candidate.state}
-      data-owner-item-id={isAwaiting ? candidate.id : undefined}
-      data-collapsed="false"
-    >
-      <div className="candidate-receipt-head">
-        <div>
-          <div className="candidate-receipt-title">
-            {isLanded ? (
-              <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
-            ) : isFailed ? (
-              <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
-            ) : isRunning ? (
-              <LoadingOutlined className="candidate-step-glyph is-running" spin aria-hidden="true" />
-            ) : (
-              <span aria-hidden="true">◆</span>
-            )}
-            <span>{headingTitle}</span>
-          </div>
-          <div className="candidate-receipt-meta">
-            {[
-              isLanded && landedSha7 ? `commit ${landedSha7}` : treeSha7 ? `candidate tree ${treeSha7}` : null,
-              !isLanded && baseSha7 ? `base ${baseSha7}` : null,
-              isFailed ? COPY.NOTHING_PUSHED(branch) : null,
-              isLanded && duration ? `${duration} total` : null,
-              isAwaiting ? `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}` : null,
-            ].filter(Boolean).join(' · ')}
-          </div>
-        </div>
-        <span className={`candidate-status-pill ${pillClass}`}>{pillText}</span>
-      </div>
-
-      {variant === 'inline' ? (
-        <div className="candidate-stage-strip" data-stage-strip="true">
-          {stages.map((stage, index) => (
-            <Fragment key={stage.key}>
-              <span className={`candidate-stage-pill is-${stage.state}`} data-stage={stage.key}>
-                {stage.state === 'done'
-                  ? '✓ '
-                  : stage.state === 'failed'
-                    ? '✗ '
-                    : stage.state === 'awaiting'
-                      ? '◆ '
-                      : stage.state === 'pending'
-                        ? '○ '
-                        : ''}
-                {stage.label}
+  // ── Shared pieces ─────────────────────────────────────────────────────────────────────────────
+  const stepRow = (step: ProjectLandingPlanStepDto): JSX.Element => {
+    const waits = folded && stepWaitsUpstream(step);
+    const sub = waits ? { text: REVIEW.WAITS_FOR_CHECK_ABOVE, mono: false, error: false } : stepSummaryLine(step);
+    const stepDur = waits ? null : stepDurationLabel(step, now);
+    const stepFailed = step.status === 'FAILED';
+    const needsDecision = stepNeedsDecision(step);
+    const sandbox = shellStepSandboxBadge(step);
+    return (
+      <div
+        key={step.id}
+        className={`candidate-step-row${stepFailed ? ' is-failed' : ''}${needsDecision ? ' is-needs-decision' : ''}`}
+        data-step-kind={step.kind}
+        data-step-status={step.status}
+      >
+        {waits ? (
+          <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.WAITS_FOR_CHECK_ABOVE}>○</span>
+        ) : (
+          <StepStatusGlyph status={step.status} />
+        )}
+        <span className={`candidate-step-kind ${step.kind === 'SHELL' ? 'is-shell' : 'is-agent'}`}>
+          {step.kind === 'SHELL' ? COPY.SHELL_BADGE : COPY.AGENT_BADGE}
+        </span>
+        <div className="candidate-step-main">
+          <div className="candidate-step-name">
+            <span>{step.name}</span>
+            {needsDecision ? <span className="candidate-decision-chip">{REVIEW.NEEDS_A_DECISION}</span> : null}
+            {sandbox ? (
+              <span className="candidate-sandbox-badge" title={sandbox.title} data-step-sandbox="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M8 1.75 13.5 4.75v6.5L8 14.25 2.5 11.25v-6.5z" />
+                  <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
+                </svg>
+                <span>{COPY.SANDBOX_BADGE}</span>
+                {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
               </span>
-              {index < stages.length - 1 ? <span className="candidate-stage-arrow" aria-hidden="true">→</span> : null}
-            </Fragment>
-          ))}
+            ) : null}
+            {step.status === 'REUSED' ? (
+              <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
+            ) : null}
+            {step.quiet ? (
+              <span className="candidate-quiet-badge" data-quiet="true">
+                {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds)}`}
+              </span>
+            ) : null}
+          </div>
+          {sub ? (
+            <div className={`candidate-step-sub${sub.mono ? ' is-mono' : ''}${sub.error ? ' is-error' : ''}`}>
+              {sub.text}
+            </div>
+          ) : null}
+        </div>
+        <div className="candidate-step-right">
+          {stepDur ? <span>{stepDur}</span> : null}
+          {step.kind === 'AGENT_CHECK' && step.verifierSessionId ? (
+            <SessionLinkAction
+              sessionId={step.verifierSessionId}
+              label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
+              onOpenSession={onOpenSession}
+            />
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
+  // Q4: every passed shell check folds into one row; "Show" lists them again.
+  const shellSteps = steps.filter((s) => s.kind === 'SHELL');
+  const foldShell = folded && shellSteps.length >= 2
+    && shellSteps.every((s) => s.status === 'PASSED' || s.status === 'REUSED');
+  const shellSeconds = shellSteps.reduce((sum, s) => {
+    const start = s.startedAt ? Date.parse(s.startedAt) : NaN;
+    const end = s.finishedAt ? Date.parse(s.finishedAt) : NaN;
+    return Number.isFinite(start) && Number.isFinite(end) ? sum + (end - start) / 1000 : sum;
+  }, 0);
+
+  const stepsList = steps.length > 0 || candidate.pullRequest ? (
+    <div className="candidate-steps-list" data-candidate-steps="true">
+      {foldShell ? (
+        <>
+          <div className="candidate-step-row is-folded" data-step-kind="SHELL" data-shell-fold="true">
+            <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label="Passed" />
+            <span className="candidate-step-kind is-shell">{COPY.SHELL_BADGE}</span>
+            <div className="candidate-step-main">
+              <div className="candidate-step-name"><span>{REVIEW.SHELL_CHECKS_PASSED(shellSteps.length)}</span></div>
+              <div className="candidate-step-sub">{shellSteps.map((s) => s.name).join(', ')}</div>
+            </div>
+            <div className="candidate-step-right">
+              {shellSeconds > 0 ? <span>{formatDurationSeconds(shellSeconds)}</span> : null}
+              <button type="button" className="candidate-link-btn" onClick={() => setShellFoldOpen((v) => !v)}>
+                {shellFoldOpen ? `${REVIEW.HIDE} ⌃` : `${REVIEW.SHOW} ⌄`}
+              </button>
+            </div>
+          </div>
+          {shellFoldOpen ? shellSteps.map(stepRow) : null}
+          {steps.filter((s) => s.kind !== 'SHELL').map(stepRow)}
+        </>
+      ) : (
+        steps.map(stepRow)
+      )}
+      {candidate.pullRequest ? (
+        <div className="candidate-step-row" data-step-kind="GITHUB">
+          <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
+          <span className="candidate-step-kind is-github">{COPY.GITHUB_BADGE}</span>
+          <div className="candidate-step-main">
+            <div className="candidate-step-name">
+              {`PR #${candidate.pullRequest.number} required checks`}
+            </div>
+          </div>
+          <div className="candidate-step-right">
+            {candidate.pullRequest.url ? (
+              <a
+                className="candidate-link-btn"
+                href={candidate.pullRequest.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {`${COPY.PR} ›`}
+              </a>
+            ) : null}
+          </div>
         </div>
       ) : null}
+    </div>
+  ) : null;
 
-      {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
-        <div className="candidate-catchup-banner" data-smart-catchup="true">
-          <strong>{`⚡ ${COPY.SMART_CATCH_UP}: `}</strong>
-          {`${branch} advanced during verification (catch-up ${Math.max(1, candidate.catchUpAttempt)} of 3). Rebased onto ${baseSha7 ?? 'new tip'}${treeSha7 ? ` on ${treeSha7}` : ''}${reusedSteps.length > 0 ? ` and reused ${reusedSteps.length} unchanged ${reusedSteps.length === 1 ? 'step' : 'steps'}` : ''} instead of restarting the full plan.`}
-        </div>
-      ) : null}
-
+  const policyBoxes = (
+    <>
       {candidate.plan ? (
         <div className="candidate-policy-box" data-policy-turn="1">
           <div className="candidate-policy-box-head">
@@ -510,91 +832,327 @@ export function CandidateReceiptCard({
           </p>
         </div>
       ) : null}
+    </>
+  );
 
-      {steps.length > 0 || candidate.pullRequest ? (
-        <div className="candidate-steps-list" data-candidate-steps="true">
-          {steps.map((step) => {
-            const sub = stepSummaryLine(step);
-            const stepDur = stepDurationLabel(step, now);
-            const stepFailed = step.status === 'FAILED' || step.status === 'INCONCLUSIVE';
-            const sandbox = shellStepSandboxBadge(step);
-            return (
-              <div
-                key={step.id}
-                className={`candidate-step-row${stepFailed ? ' is-failed' : ''}`}
-                data-step-kind={step.kind}
-                data-step-status={step.status}
-              >
-                <StepStatusGlyph status={step.status} />
-                <span className={`candidate-step-kind ${step.kind === 'SHELL' ? 'is-shell' : 'is-agent'}`}>
-                  {step.kind === 'SHELL' ? COPY.SHELL_BADGE : COPY.AGENT_BADGE}
-                </span>
-                <div className="candidate-step-main">
-                  <div className="candidate-step-name">
-                    <span>{step.name}</span>
-                    {sandbox ? (
-                      <span className="candidate-sandbox-badge" title={sandbox.title} data-step-sandbox="true">
-                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M8 1.75 13.5 4.75v6.5L8 14.25 2.5 11.25v-6.5z" />
-                          <path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5" />
-                        </svg>
-                        <span>{COPY.SANDBOX_BADGE}</span>
-                        {sandbox.detail ? <span className="candidate-sandbox-image">{`· ${sandbox.detail}`}</span> : null}
-                      </span>
-                    ) : null}
-                    {step.status === 'REUSED' ? (
-                      <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
-                    ) : null}
-                    {step.quiet ? (
-                      <span className="candidate-quiet-badge" data-quiet="true">
-                        {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds)}`}
-                      </span>
-                    ) : null}
-                  </div>
-                  {sub ? (
-                    <div className={`candidate-step-sub${sub.mono ? ' is-mono' : ''}${sub.error ? ' is-error' : ''}`}>
-                      {sub.text}
-                    </div>
-                  ) : null}
-                </div>
-                <div className="candidate-step-right">
-                  {stepDur ? <span>{stepDur}</span> : null}
-                  {step.kind === 'AGENT_CHECK' && step.verifierSessionId ? (
-                    <SessionLinkAction
-                      sessionId={step.verifierSessionId}
-                      label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
-                      onOpenSession={onOpenSession}
-                    />
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
-          {candidate.pullRequest ? (
-            <div className="candidate-step-row" data-step-kind="GITHUB">
-              <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
-              <span className="candidate-step-kind is-github">{COPY.GITHUB_BADGE}</span>
-              <div className="candidate-step-main">
-                <div className="candidate-step-name">
-                  {`PR #${candidate.pullRequest.number} required checks`}
-                </div>
-              </div>
-              <div className="candidate-step-right">
-                {candidate.pullRequest.url ? (
-                  <a
-                    className="candidate-link-btn"
-                    href={candidate.pullRequest.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {`${COPY.PR} ›`}
-                  </a>
-                ) : null}
-              </div>
+  // Q4: the reviewer's plan and sign-off fold into one row with a one-line summary.
+  const reviewerSummary = [
+    firstSentence(candidate.plan?.rationale),
+    candidate.gateVerdict ? `verdict ${candidate.gateVerdict}` : null,
+  ].filter(Boolean).join(' · ');
+  const hasReviewer = Boolean(candidate.plan || candidate.gateVerdict || candidate.gateSummary);
+  const reviewerFold = hasReviewer ? (
+    <>
+      <div className="candidate-reviewer-fold" data-reviewer-fold="true">
+        <span className="candidate-reviewer-fold-title">{`✦ ${REVIEW.REVIEWER_PLAN_AND_SIGN_OFF}`}</span>
+        <span className="candidate-reviewer-fold-summary">{reviewerSummary}</span>
+        <button type="button" className="candidate-link-btn" onClick={() => setReviewerFoldOpen((v) => !v)}>
+          {reviewerFoldOpen ? `${REVIEW.HIDE} ⌃` : `${REVIEW.SHOW} ⌄`}
+        </button>
+      </div>
+      {reviewerFoldOpen ? policyBoxes : null}
+    </>
+  ) : null;
+
+  const stageStrip = (pills: ReturnType<typeof candidateStagePills>) => (
+    <div className="candidate-stage-strip" data-stage-strip="true">
+      {pills.map((stage, index) => (
+        <Fragment key={stage.key}>
+          <span className={`candidate-stage-pill is-${stage.state}`} data-stage={stage.key}>
+            {stage.state === 'done'
+              ? '✓ '
+              : stage.state === 'failed'
+                ? '✗ '
+                : stage.state === 'awaiting' || stage.state === 'decision' || stage.state === 'decision-urgent'
+                  ? '◆ '
+                  : stage.state === 'pending'
+                    ? '○ '
+                    : ''}
+            {stage.label}
+          </span>
+          {index < pills.length - 1 ? <span className="candidate-stage-arrow" aria-hidden="true">→</span> : null}
+        </Fragment>
+      ))}
+    </div>
+  );
+
+  const errorAlert = actionError ? <Alert type="error" title="Action could not be completed" description={actionError} /> : null;
+
+  const declineDialog = (
+    <DeclineLandingDialog
+      open={declineOpen}
+      branch={branch}
+      busy={decline.isPending}
+      onClose={() => setDeclineOpen(false)}
+      onDecline={(body) => decline.mutate(body)}
+    />
+  );
+
+  const ownerButtons = (
+    <span className="candidate-actions">
+      <Button
+        size="small"
+        disabled={approve.isPending || decline.isPending}
+        onClick={() => setDeclineOpen(true)}
+      >
+        {REVIEW.DECLINE_ELLIPSIS}
+      </Button>
+      <Button
+        variant="primary"
+        size="small"
+        disabled={!candidate.candidateTreeSha || approve.isPending || decline.isPending}
+        loading={approve.isPending}
+        onClick={() => approve.mutate()}
+      >
+        {COPY.MERGE_INTO(branch)}
+      </Button>
+    </span>
+  );
+
+  const metaLine = [
+    treeSha7 ? `candidate tree ${treeSha7}` : null,
+    baseSha7 ? `base ${baseSha7}` : null,
+    `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`,
+  ].filter(Boolean).join(' · ');
+
+  // ── G · Declined: one line that says who, when, why and what happens next ────────────────────
+  if (isDeclined) {
+    const at = candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now)) : null;
+    return (
+      <section
+        className="candidate-receipt-card is-declined"
+        data-candidate-id={candidate.id}
+        data-candidate-state={candidate.state}
+        data-collapsed={declinedChecksOpen ? 'false' : 'true'}
+      >
+        <div className="candidate-receipt-head">
+          <div className="candidate-receipt-title">
+            <span className="candidate-declined-mark" aria-hidden="true">✕</span>
+            <span>{at ? `${REVIEW.YOU_DECLINED} · ${at}` : REVIEW.YOU_DECLINED}</span>
+          </div>
+          <span className="candidate-status-pill is-declined">{REVIEW.DECLINED}</span>
+        </div>
+        {candidate.declineReason ? (
+          <div className="candidate-declined-reason">{`“${candidate.declineReason}”`}</div>
+        ) : null}
+        <DeclinedCoordinatorLine
+          candidate={candidate}
+          newLandingSessionId={newLandingSessionId}
+          onOpenSession={onOpenSession}
+        />
+        {declinedChecksOpen ? (
+          <>
+            {stepsList}
+            {reviewerFold}
+          </>
+        ) : null}
+        <div className="candidate-receipt-foot">
+          <span className="candidate-declined-tree">
+            {treeSha7 ? REVIEW.TREE_NOTHING_PUSHED(treeSha7, branch) : COPY.NOTHING_PUSHED(branch)}
+          </span>
+          <button type="button" className="candidate-link-btn" onClick={() => setDeclinedChecksOpen((v) => !v)}>
+            {declinedChecksOpen ? `${REVIEW.HIDE_CHECKS} ⌃` : `${REVIEW.SHOW_CHECKS} ⌄`}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  // ── C / D / E / owner review of a NEEDS_OWNER verdict ─────────────────────────────────────────
+  if (mode !== null) {
+    const decisionStep = steps.find(stepNeedsDecision);
+    const why = candidate.gateSummary?.trim() || decisionStep?.summary?.trim() || null;
+    const urgent = mode === 'untrusted';
+    const coordinatorSessionId = project.data?.coordinatorSessionId ?? null;
+    const projectName = project.data?.name?.trim() || null;
+    const title = mode === 'coordinator'
+      ? REVIEW.COORDINATOR_SORTING
+      : mode === 'question'
+        ? REVIEW.ONE_QUESTION_BEFORE_LANDING(branch)
+        : REVIEW.REVIEW_YOURSELF;
+    return (
+      <section
+        className={`candidate-receipt-card ${urgent ? 'is-review-urgent' : 'is-review'}`}
+        data-candidate-id={candidate.id}
+        data-candidate-state={candidate.state}
+        data-review-mode={mode}
+        data-owner-item-id={mode === 'coordinator' ? undefined : candidate.id}
+        data-collapsed="false"
+      >
+        <div className="candidate-receipt-head">
+          <div>
+            <div className="candidate-receipt-title">
+              {mode === 'coordinator' ? (
+                <span className="candidate-handling-glyph" aria-hidden="true">◐</span>
+              ) : (
+                <span className={`candidate-title-diamond${urgent ? ' is-urgent' : ''}`} aria-hidden="true">◆</span>
+              )}
+              <span>{title}</span>
             </div>
-          ) : null}
+            <div className="candidate-receipt-meta">{metaLine}</div>
+          </div>
+          <span className={`candidate-status-pill ${urgent ? 'is-review-urgent' : 'is-review'}`}>
+            {mode === 'coordinator' ? REVIEW.COORDINATOR_HANDLING : REVIEW.NEEDS_YOU}
+          </span>
+        </div>
+
+        {variant === 'inline' ? stageStrip(ownerReviewStagePills(candidate, mode)) : null}
+
+        {mode === 'untrusted' ? (
+          <div className="candidate-problem is-urgent" data-untrusted-banner="true">
+            <strong>{REVIEW.UNTRUSTED_LEAD}</strong>
+            {candidate.gateSummary ? ` ${candidate.gateSummary}` : ''}
+            {` ${REVIEW.UNTRUSTED_TAIL}`}
+          </div>
+        ) : (mode === 'coordinator' || mode === 'owner-review') && why ? (
+          <div className="candidate-problem" data-why-it-stopped="true">
+            <strong>{REVIEW.WHY_IT_STOPPED}</strong>
+            {` ${why}`}
+          </div>
+        ) : null}
+
+        {mode === 'coordinator' ? (
+          <div className="candidate-coordinator-row" data-coordinator-row="true">
+            <CoordinatorMark />
+            <div className="candidate-coordinator-text">
+              <div>
+                <strong>{REVIEW.COORDINATOR}</strong>
+                {projectName ? ` · ${projectName}` : ''}
+              </div>
+              <div className="candidate-coordinator-sub">{REVIEW.COORDINATOR_WORKING}</div>
+            </div>
+            {coordinatorSessionId ? (
+              <SessionLinkAction
+                sessionId={coordinatorSessionId}
+                label={`${REVIEW.OPEN_CONVERSATION} ›`}
+                onOpenSession={onOpenSession}
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        {mode === 'question' && boundQuestion ? (
+          <BoundQuestionBlock projectId={projectId} row={boundQuestion} onAnswered={invalidate} />
+        ) : null}
+
+        {stepsList}
+        {reviewerFold}
+        {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
+        {errorAlert}
+
+        <div className="candidate-receipt-foot">
+          {mode === 'coordinator' ? (
+            decideMyself ? (
+              <>
+                <span className="candidate-tree-seal">{treeSha7 ? `✓ ${COPY.VERIFIED_TREE(treeSha7)}` : null}</span>
+                {ownerButtons}
+              </>
+            ) : (
+              <>
+                <span className="candidate-foot-quiet">{REVIEW.NOTHING_TO_DO_YET}</span>
+                <button
+                  type="button"
+                  className="candidate-link-btn is-quiet"
+                  data-decide-myself="true"
+                  onClick={() => setDecideMyself(true)}
+                >
+                  {`${REVIEW.DECIDE_MYSELF} ›`}
+                </button>
+              </>
+            )
+          ) : (
+            <>
+              <span className="candidate-tree-seal">{treeSha7 ? `✓ ${COPY.VERIFIED_TREE(treeSha7)}` : null}</span>
+              {mode === 'question' ? null : ownerButtons}
+            </>
+          )}
+        </div>
+        {declineDialog}
+      </section>
+    );
+  }
+
+  // ── Full card (live in-flight, AWAITING_OWNER, failed, window receipt, or expanded inline) ───
+  const stateClass = isLanded ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
+  const headingTitle = isLanded
+    ? COPY.LANDED_INTO(branch, taskCount)
+    : isAwaiting
+      ? (variant === 'inline' ? COPY.READY_TO_MERGE(branch, taskCount) : COPY.READY_FOR_APPROVAL(branch))
+      : isFailed
+        ? (candidate.state === 'CONFLICT'
+          ? COPY.LANDING_BLOCKED_CONFLICT
+          : candidate.failureCode === 'STEP_SANDBOX_FAILED'
+            ? COPY.LANDING_BLOCKED_SANDBOX
+            : hasAgentFailure
+            ? COPY.LANDING_BLOCKED_AGENT
+            : hasShellFailure
+              ? COPY.LANDING_BLOCKED_SHELL
+              : COPY.LANDING_BLOCKED)
+        : COPY.LANDING_INTO(branch, taskCount, true);
+
+  const pillText = isLanded
+    ? COPY.GATE_PASSED
+    : isAwaiting
+      ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
+      : isFailed
+        ? (candidate.failureCode ?? candidate.state)
+        : `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
+
+  const pillClass = isLanded
+    ? 'is-landed'
+    : isAwaiting
+      ? (variant === 'window' && isHighRisk ? 'is-high-risk' : 'is-awaiting')
+      : isFailed
+        ? 'is-failed'
+        : 'is-running';
+
+  return (
+    <section
+      className={`candidate-receipt-card ${stateClass}`.trim()}
+      data-candidate-id={candidate.id}
+      data-candidate-state={candidate.state}
+      data-owner-item-id={isAwaiting ? candidate.id : undefined}
+      data-collapsed="false"
+    >
+      <div className="candidate-receipt-head">
+        <div>
+          <div className="candidate-receipt-title">
+            {isLanded ? (
+              <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
+            ) : isFailed ? (
+              <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
+            ) : isRunning ? (
+              <LoadingOutlined className="candidate-step-glyph is-running" spin aria-hidden="true" />
+            ) : (
+              <span aria-hidden="true">◆</span>
+            )}
+            <span>{headingTitle}</span>
+          </div>
+          <div className="candidate-receipt-meta">
+            {[
+              isLanded && landedSha7 ? `commit ${landedSha7}` : treeSha7 ? `candidate tree ${treeSha7}` : null,
+              !isLanded && baseSha7 ? `base ${baseSha7}` : null,
+              isFailed ? COPY.NOTHING_PUSHED(branch) : null,
+              isLanded && duration ? `${duration} total` : null,
+              isAwaiting ? `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}` : null,
+            ].filter(Boolean).join(' · ')}
+          </div>
+        </div>
+        <span className={`candidate-status-pill ${pillClass}`}>{pillText}</span>
+      </div>
+
+      {variant === 'inline' ? stageStrip(candidateStagePills(candidate)) : null}
+
+      {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
+        <div className="candidate-catchup-banner" data-smart-catchup="true">
+          <strong>{`⚡ ${COPY.SMART_CATCH_UP}: `}</strong>
+          {`${branch} advanced during verification (catch-up ${Math.max(1, candidate.catchUpAttempt)} of 3). Rebased onto ${baseSha7 ?? 'new tip'}${treeSha7 ? ` on ${treeSha7}` : ''}${reusedSteps.length > 0 ? ` and reused ${reusedSteps.length} unchanged ${reusedSteps.length === 1 ? 'step' : 'steps'}` : ''} instead of restarting the full plan.`}
         </div>
       ) : null}
+
+      {policyBoxes}
+
+      {stepsList}
 
       {candidate.plan && candidate.plan.explicitlySkipped.length > 0 ? (
         <div className="candidate-skipped-box" data-explicitly-skipped="true">
@@ -612,7 +1170,7 @@ export function CandidateReceiptCard({
 
       {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
 
-      {actionError ? <Alert type="error" title="Action could not be completed" description={actionError} /> : null}
+      {errorAlert}
 
       <div className="candidate-receipt-foot">
         {isLanded ? (
@@ -637,25 +1195,7 @@ export function CandidateReceiptCard({
                   : `✓ ${COPY.VERIFIED_TREE(treeSha7)}`)
                 : COPY.AWAITING_APPROVAL}
             </span>
-            <span className="candidate-actions">
-              <Button
-                size="small"
-                disabled={approve.isPending || decline.isPending}
-                loading={decline.isPending}
-                onClick={() => decline.mutate()}
-              >
-                {COPY.NOT_NOW}
-              </Button>
-              <Button
-                variant="primary"
-                size="small"
-                disabled={!candidate.candidateTreeSha || approve.isPending || decline.isPending}
-                loading={approve.isPending}
-                onClick={() => approve.mutate()}
-              >
-                {COPY.MERGE_INTO(branch)}
-              </Button>
-            </span>
+            {ownerButtons}
           </>
         ) : isRunning ? (
           <>
@@ -685,6 +1225,7 @@ export function CandidateReceiptCard({
           </>
         )}
       </div>
+      {isAwaiting ? declineDialog : null}
     </section>
   );
 }

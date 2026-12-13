@@ -22,6 +22,7 @@
  *
  * Not destructive: every row belongs to users this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -97,6 +98,7 @@ test('Run now starts one queued turn over its runner\'s limit, with no ceiling, 
     });
     const workspaceId = randomUUID();
     await db.workspace.create({ data: { id: workspaceId, ownerId: alice.id, runnerId: id, name: `${name}-${RUN}`, enabled: true, ...workspace } });
+    await reconcileMachineFromWorkspace(db, workspaceId);
     return { id, workspaceId, token, name: `${name}-${RUN}` };
   }
   async function session(r: Machine, title: string, status: RunStatus, extra: Partial<Prisma.SessionUncheckedCreateInput> = {}) {

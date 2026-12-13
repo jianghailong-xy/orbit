@@ -374,6 +374,8 @@ export interface OpenItemRow {
   } | null;
   promotionId: string | null;
   landingCandidateId?: string | null;
+  /** A COORDINATOR_QUESTION bound to one landing candidate (`payload.landingApproval`); absent otherwise. */
+  landingApproval?: LandingApprovalBinding;
   fuseEpisodeId: string | null;
   /** Where this item is on its way to the coordinator, or that it is not owed to one. */
   delivery: {
@@ -4287,6 +4289,9 @@ export class ProjectOpenItemService {
       const question = row.kind === 'COORDINATOR_QUESTION'
         ? (row.payload as unknown as CoordinatorQuestion)
         : null;
+      // A question bound to a landing candidate names it on the row, so a client can draw the
+      // question inside that candidate's card without parsing the approve option's words.
+      const landingApproval = question ? landingApprovalBindingOf(row.payload) : null;
       const startRequest: ProjectStartRequest | null = row.kind === START_REQUEST_KIND
         ? { ...(row.payload as unknown as ProjectStartRequest), defaultProjectBranchName }
         : null;
@@ -4338,6 +4343,7 @@ export class ProjectOpenItemService {
         // And only that kind's card counts its heading and words its Abandon from a claim.
         lease: row.kind === LANDING_LEASE_EXPIRED_KIND ? leaseFactsOf(row.payload) : null,
         promotionId: row.promotionId,
+        ...(landingApproval ? { landingCandidateId: landingApproval.candidateId, landingApproval } : {}),
         fuseEpisodeId: row.fuseEpisodeId,
         delivery: row.assignee !== 'COORDINATOR'
           ? { state: 'NOT_REQUIRED', sessionId: null, at: null }
