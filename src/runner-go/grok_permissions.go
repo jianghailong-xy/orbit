@@ -372,7 +372,7 @@ func (b *grokPermissionBridge) permission(id interface{}, params map[string]inte
 		if b.now(id, ask.ToolUseID, allowID, grokSelected(allowID)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, grokModeName(policy.Mode)+" allows an edit in the session's uploads directory")
 		}
-	case policy.Answer == grokAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, false):
+	case policy.Answer == grokAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, false, b.uploads):
 		if b.now(id, ask.ToolUseID, allowID, grokSelected(allowID)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "Auto allows a routine command in the workspace")
 		}
