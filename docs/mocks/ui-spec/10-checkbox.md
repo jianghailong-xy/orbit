@@ -4,7 +4,7 @@ Choose any number of independent items, or agree to one thing, applied when a fo
 
 Group: Wave 2 · inputs. Mockup: `10-checkbox.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
@@ -13,7 +13,7 @@ Group: Wave 2 · inputs. Mockup: `10-checkbox.png` (desktop = web and macOS, tou
 | Box | 16, radius 4 | 22, radius 5 |
 | Hit target | box + label | whole row, ≥ 44 |
 | Label gap | 8 | 8 |
-| Check | white on brand fill | same |
+| Check | page colour on ink fill | same |
 | Description | 12 · text-3 | 13 |
 
 ## Rules

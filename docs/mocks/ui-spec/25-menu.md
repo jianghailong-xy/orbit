@@ -4,17 +4,17 @@ A list of actions on one object, opened from ⋯, a button, or right-click / lon
 
 Group: Wave 4 · overlays. Mockup: `25-menu.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
 |  | Desktop | Touch |
 |---|---|---|
-| Surface | elevated, radius 18, padding 6, level 2 | system |
-| Item | 36 high, 14, radius 10 | 44 high, 17 |
+| Surface | elevated, radius 18, padding 8, level 2 | system |
+| Item | 38 high, 15, radius 10 | 44 pt / 48 dp high, 17 |
 | Icon | 16, text-3, leading | platform side |
-| Shortcut | 12 · text-4, trailing | — |
-| Destructive | destructive colour, last, after a divider | system destructive role |
+| Shortcut | 12 · text-3, trailing | — |
+| Destructive | last, after a divider, with its icon | system destructive role |
 
 ## Rules
 

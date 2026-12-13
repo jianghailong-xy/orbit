@@ -66,7 +66,7 @@
 <div class="pd-row"><div><p class="pd-cap" style="color:#5c6370">A · Keep black (both phones today)</p><div class="pd-phones t-dark t-black" id="a"></div></div>
 <div class="sb-box" style="align-self:start;margin-top:26px"><h3>A · Keep black</h3><ul>
 <li><b>Page #000</b>, cards and rows #1C1C1E, sheets and menus #2C2C2E: iOS's own dark system colours.</li>
-<li><b>Nothing changes</b> on either phone; Android already copies iOS here (<code>OrbitTheme.kt</code>: "Pure black behind the pages, as iOS's .systemBackground").</li>
+<li><b>Pages and cards stay as they are</b>: Android already copies iOS here (<code>OrbitTheme.kt</code>: "Pure black behind the pages, as iOS's .systemBackground"). <b>Two Android surfaces move</b>: menus (#252527 in <code>OrbitMenu.kt</code>) and <code>surfaceVariant</code> (#292B2F) go to #2C2C2E and #1C1C1E.</li>
 <li><b>Looks native on iPhone</b>, and saves power on OLED screens.</li>
 <li><b>Cost:</b> touch gets its own dark surface values, so the token file has a touch column for six surfaces. Phone and Mac side by side look different in dark mode.</li>
 <li>Rows and cards separate more strongly from the page (black against #1C1C1E).</li></ul></div></div>
@@ -77,7 +77,7 @@
 <li><b>One dark palette</b> for every client; nothing extra in the token file.</li>
 <li><b>Both phones change:</b> every dark screen gets slightly lighter, and iOS stops matching the system apps around it.</li>
 <li>Grey-on-grey: cards stand out less from the page than in A.</li></ul>
-<h3 style="margin-top:16px">Your ruling, 12-13: A</h3><ul><li>You've ruled that iOS sets the touch look, and A is what iOS does; both phones already ship it. Desktop keeps #202023.</li></ul></div></div>
+<h3 style="margin-top:16px">Your ruling, 12-13: A</h3><ul><li>A is what iOS does, and both phones already ship it for pages and cards; two Android surfaces move (above). Desktop keeps #202023. Whether iOS sets the touch look in general is still open (README §6).</li></ul></div></div>
 </div>
 <script>
 const P = { 'T1': 'M4 6h16M4 12h16M4 18h10', 'T2': 'M3 6.5h6l2 2h10V19H3z', 'T3': 'M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z', 'T4': 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3', 'R': 'M9 6l6 6-6 6', 'X': 'M4 5h16v14H4zM8 10l2 2 4-4', 'OK': 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12.5l3 3 5-6' };
