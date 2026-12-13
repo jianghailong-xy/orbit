@@ -3978,7 +3978,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // answers_challenge_op_chk) to admit `retire` and `supersede`; catalog-only, idempotent DROP IF
       // EXISTS + ADD CONSTRAINT, no row written, and no preserved relation, trigger, function, or DONE
       // fence is named.
-      '2280_wiki_reversible_lifecycle_checks'],
+      '2280_wiki_reversible_lifecycle_checks',
+      // 2282 adds a managed runner's own size, nullable, with a CHECK that holds all four columns together. All existing rows
+      // retain their values.
+      '2282_managed_runner_size',
+      // 2287 restates `project_coordinator_wake_event_chk` with `LANDING_CANDIDATE_DECLINED` added and every other
+      // spelling kept, and adds three nullable, CHECK-constrained columns to `project_landing_candidate`
+      // (needs_owner_reason, owner_review_holder, owner_review_escalate_at). No row is written, and no task, preserved
+      // relation, trigger, function, or DONE fence is named.
+      '2287_landing_candidate_coordinator_first',
+      // 2293 adds two nullable columns to `project_landing_candidate` (decline_reason, and decline_reason_kind with
+      // its CHECK). No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2293_landing_candidate_decline_reason'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

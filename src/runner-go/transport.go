@@ -131,6 +131,7 @@ func init() {
 		integrationProgressV2Capability,
 		promotionAutomaticLandCapabilityV1,
 		integrationPullRequestCapabilityV1,
+		landingStepSandboxCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
 		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,

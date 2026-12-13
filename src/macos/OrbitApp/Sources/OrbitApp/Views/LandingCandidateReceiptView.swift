@@ -252,7 +252,8 @@ struct LandingCandidateReceiptView: View {
     private var compactHeader: some View {
         let count = max(candidate.sourceTaskIds.count, candidate.sourceCommits.count)
         let title = InlineLandingCompact.compactTitle(
-            branch: branch, taskCount: count, state: candidate.state, agentCheckFailed: agentCheckFailed)
+            branch: branch, taskCount: count, state: candidate.state, agentCheckFailed: agentCheckFailed,
+            failureCode: candidate.failureCode)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center, spacing: 7) {
                 headerGlyph
@@ -465,6 +466,7 @@ struct LandingCandidateReceiptView: View {
                         .padding(.vertical, 1.5)
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
+                    LandingSandboxBadge(step: step, detailed: false)
                     if step.fromHardGuardrail {
                         Text(InlineLandingCopy.hardGuardrailBadge)
                             .font(.orbitMicro.weight(.semibold))
@@ -675,7 +677,7 @@ struct LandingCandidateReceiptView: View {
         case .awaitingOwner:
             return InlineLandingCopy.readyForApprovalTitle(branch)
         case .conflict, .failed:
-            return InlineLandingCopy.blockedTitle(agentCheckFailed: agentCheckFailed)
+            return InlineLandingCopy.blockedTitle(agentCheckFailed: agentCheckFailed, failureCode: candidate.failureCode)
         default:
             return InlineLandingCopy.landingIntoTitle(branch, taskCount: count)
         }
@@ -850,6 +852,7 @@ struct LandingCandidateReceiptView: View {
                     Text(step.name)
                         .font(.orbitSubtext.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
+                    LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
                         Text(InlineLandingCopy.hardGuardrailBadge)
                             .font(.orbitMicro.weight(.semibold))
@@ -1408,6 +1411,7 @@ private struct LandingCandidateAuditSheet: View {
                         .padding(.horizontal, 5).padding(.vertical, 1.5)
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
+                    LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
                         Text(InlineLandingCopy.hardGuardrailBadge)
                             .font(.orbitMicro.weight(.semibold))
@@ -1422,6 +1426,14 @@ private struct LandingCandidateAuditSheet: View {
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
                             .background(Color.orange.opacity(0.14), in: Capsule())
                     }
+                }
+                if step.kind == .shell, let image = step.spec?.sandbox?.image {
+                    // A phone has no hover, so the full reference gets its own line here.
+                    Text(image)
+                        .font(.orbitMono)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty {
                     Text(detail)
@@ -1517,5 +1529,42 @@ private struct LandingCandidateAuditSheet: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+}
+
+/// The teal Sandbox badge on a SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1).
+/// `detailed` adds a custom image's last segment and a set cpu; the hover text carries the full reference.
+private struct LandingSandboxBadge: View {
+    let step: ProjectLandingPlanStep
+    let detailed: Bool
+
+    // The web badge's teal (`.candidate-sandbox-badge`). Kept here rather than in OrbitTokens, which is macOS-only,
+    // because this view is also compiled into the iPhone app.
+    private static let ink = Color(light: Color(red: 14 / 255, green: 116 / 255, blue: 144 / 255),
+                                   dark: Color(red: 103 / 255, green: 232 / 255, blue: 249 / 255))
+    private static let fill = Color(light: Color(red: 8 / 255, green: 145 / 255, blue: 178 / 255, opacity: 0.13),
+                                    dark: Color(red: 34 / 255, green: 211 / 255, blue: 238 / 255, opacity: 0.18))
+
+    var body: some View {
+        if step.kind == .shell, let sandbox = step.spec?.sandbox {
+            HStack(spacing: 3) {
+                Image(systemName: "shippingbox")
+                    .font(.system(size: 9, weight: .semibold))
+                Text(InlineLandingCopy.badgeSandbox)
+                if detailed, let detail = InlineLandingCopy.sandboxDetail(sandbox) {
+                    Text("· \(detail)")
+                        .font(.orbitMicroLabel.monospaced())
+                        .truncationMode(.tail)
+                }
+            }
+            .font(.orbitMicroLabel.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(Self.ink)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(Self.fill, in: Capsule())
+            .help(InlineLandingCopy.sandboxHelp(sandbox))
+            .accessibilityElement(children: .combine)
+        }
     }
 }

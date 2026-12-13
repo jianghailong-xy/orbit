@@ -259,9 +259,43 @@ export function describeWakeFact(fact: WakeFact): string {
         + 'covers them yet.'
       );
     }
+    case 'LANDING_CANDIDATE_DECLINED':
+      return (
+        `The account owner declined landing candidate ${uuidToBase62(String(detail.candidateId))} `
+        + `(${landingTaskCount(detail.taskCount)}, targeting ${landingBranch(detail.upstreamRef)}). `
+        + 'It is DECLINED, which is final: it will never land, and nothing else will bring its work back.'
+      );
     default:
       return `${fact.event} happened; its subject is ${fact.subjectType} ${fact.subjectId}.`;
   }
+}
+
+/** A landing candidate's target branch, short. */
+function landingBranch(upstreamRef: unknown): string {
+  return String(upstreamRef ?? 'main').replace(/^refs\/heads\//, '');
+}
+
+/** How many tasks a landing candidate carries, in words. */
+function landingTaskCount(taskCount: unknown): string {
+  const count = Number(taskCount ?? 0);
+  return count === 1 ? '1 task' : `${count} tasks`;
+}
+
+/** A block of text someone else wrote, quoted line by line so it reads as a report, not an instruction. */
+function quoted(text: string): string {
+  return text.split('\n').map((line) => `> ${line}`).join('\n');
+}
+
+/** The Policy Gate's verdict and summary on a landing candidate, as a `LANDING_CANDIDATE_*` fact carries them. */
+function landingGateBlock(detail: Record<string, unknown>): string {
+  const verdict = typeof detail.gateVerdict === 'string' ? detail.gateVerdict : 'none recorded';
+  const summary = typeof detail.gateSummary === 'string' && detail.gateSummary.trim() !== ''
+    ? detail.gateSummary
+    : null;
+  return (
+    `Policy Gate verdict: ${verdict}\n`
+    + (summary ? `Policy Gate summary:\n\n${quoted(summary)}\n\n` : 'Policy Gate summary: none recorded.\n\n')
+  );
 }
 
 /** The commits a `PROJECT_SETTLED_UNMERGED` fact names, in the order its `detail` carries them. */
@@ -874,6 +908,48 @@ export function buildCoordinatorDeliveryMessage(
       + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
       + 'you are reading it only after that turn ended, so go by the state you have just read from the '
       + 'database yourself.'
+    );
+  }
+  if (fact.event === 'LANDING_CANDIDATE_DECLINED') {
+    const detail = (fact.detail ?? {}) as Record<string, unknown>;
+    const reason = typeof detail.declineReason === 'string' && detail.declineReason.trim() !== ''
+      ? detail.declineReason
+      : null;
+    const doNotLand = detail.declineReasonKind === 'DO_NOT_LAND';
+    const context = (
+      'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
+      + `state: project_landing_get (projectId: ${projectId}) reads its landing candidates and policy, `
+      + `project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
+      + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
+      + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
+      + 'you are reading it only after that turn ended, so go by the state you have just read from the '
+      + 'database yourself.'
+    );
+    return (
+      `From Orbit · the account owner declined a landing candidate of project “${projectTitle}”\n\n`
+      + `${describeWakeFact(fact)}\n\n`
+      + landingGateBlock(detail)
+      + (reason
+        ? 'The account owner’s reason, verbatim:\n\n'
+          + `${quoted(reason)}\n\n`
+        : 'The account owner gave no reason.\n\n')
+      + (doNotLand
+        ? 'The account owner marked this decline “Do not land this work”. Respect that no: do not submit this '
+          + 'work again, in this form or reworded, and do not ask them to reconsider. Stop, record their decision '
+          + 'with project_ruling_record, quoting their reason, and leave the work where it is until the owner '
+          + 'says otherwise.\n\n'
+        : 'The account owner did not mark this decline “Do not land this work”, so the work may land once what '
+          + 'stopped it is fixed. Choose one of these:\n'
+          + '1. Revise the work and submit a new candidate with landing_submit_candidate, when the reason, or the '
+          + 'gate summary, names something to change. The same staged tasks and commits may be submitted again; '
+          + 'a declined candidate does not hold them.\n'
+          + '2. Propose a landing policy change with landing_policy_propose_change, when the blocker is the '
+          + 'policy itself, for example a policy whose rules contradict each other so no candidate can pass.\n'
+          + '3. Ask the account owner with ask_owner, with a recommended default, when the reason is unclear or '
+          + 'there is no reason and you cannot tell what to change.\n\n'
+          + 'No other message is coming about this candidate: the staged work it carried does not wake you '
+          + 'again by itself.\n\n')
+      + context
     );
   }
   if (fact.event === 'PROJECT_SETTLED_UNMERGED') {

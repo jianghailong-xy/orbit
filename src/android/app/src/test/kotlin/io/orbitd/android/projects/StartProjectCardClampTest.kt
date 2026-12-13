@@ -88,7 +88,8 @@ class StartProjectCardClampTest {
         compose.onNodeWithTag("$tag-criteria").performScrollTo().assertTextEquals(StartProjectCopy.readAll(3)).performClick()
         compose.waitForIdle()
         assertFalse(layout("$tag-criterion:2").didOverflowHeight)
-        compose.onNodeWithTag("$tag-criteria").assertTextEquals(StartProjectCopy.showLess).performClick()
+        // Open, the criteria push the toggle further down the card (How it runs is above them now): scroll to it again.
+        compose.onNodeWithTag("$tag-criteria").performScrollTo().assertTextEquals(StartProjectCopy.showLess).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("$tag-criteria").assertTextEquals(StartProjectCopy.readAll(3))
     }

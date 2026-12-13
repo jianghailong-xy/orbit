@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>Mac Drive: click a video and it plays, MKV included</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+h2.sec{font-size:26px;font-weight:700;margin:10px 0 18px;padding-top:18px;border-top:2px solid #d6d6dc}
+.lede{font-size:17px;color:#55555c;max-width:2200px;line-height:1.6;margin-bottom:30px}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:40px;align-items:flex-start;margin-bottom:40px;flex-wrap:wrap}
+.fh{font-size:19px;font-weight:650;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.cap{font-size:15px;line-height:1.6;color:#3a3a40;margin-top:12px}
+.shot{position:relative;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12)}
+.shot img{display:block}
+.opt{width:740px;background:#fff;border-radius:12px;box-shadow:0 0 0 1px #d6d6dc;padding:20px 22px}
+.opt.rec{box-shadow:0 0 0 3px #1a7f37}
+.opt h3{font-size:19px;margin-bottom:8px;display:flex;gap:10px;align-items:center}
+.tag{font-size:13px;font-weight:700;color:#fff;background:#1a7f37;border-radius:5px;padding:2px 8px}
+.opt ul{margin:8px 0 0 20px;font-size:15px;line-height:1.6;color:#3a3a40}
+.pro{color:#1a7f37}.con{color:#b42318}
+/* Mac window */
+.mac{position:relative;border-radius:12px;overflow:hidden;background:#f3f3f3;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);font-size:13px;color:#1f2329;display:flex}
+.mside{width:180px;padding:14px 10px;color:#3a3a40;flex:none}
+.mside .it{padding:6px 8px;border-radius:6px}
+.mside .it.on{background:#e4ecfb;color:#3370ff}
+.card{flex:1;min-width:0;margin:6px 6px 6px 0;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #e6e6ea;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.mhead{display:flex;align-items:center;gap:8px;padding:14px 16px 10px;font-size:19px;font-weight:600}
+.mhead .p{color:#8f959e}
+.tr{display:grid;grid-template-columns:1fr 80px 90px;padding:0 16px;height:38px;align-items:center;border-bottom:1px solid #f0f1f3}
+.tr span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:10px}
+.tr .r{text-align:right;color:#8f959e}
+.tr.sel{background:#eaf1ff}
+/* viewer */
+.viewer{position:absolute;inset:0;background:rgba(17,17,20,.94);color:#fff;display:flex;flex-direction:column;align-items:center}
+.vtop{align-self:stretch;display:flex;justify-content:flex-end;padding:12px 14px}
+.xbtn{width:34px;height:34px;border-radius:17px;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:16px}
+.stage{width:78%;aspect-ratio:16/9;background:#000;border-radius:6px;position:relative;margin-top:6px;overflow:hidden}
+.frame{position:absolute;inset:0;background:linear-gradient(160deg,#3b2a4d,#7a3b2e 55%,#1b1b2b)}
+.sub{position:absolute;bottom:52px;left:0;right:0;text-align:center;font-size:17px;text-shadow:0 1px 3px #000}
+.ctl{position:absolute;left:14px;right:14px;bottom:12px;height:30px;border-radius:8px;background:rgba(40,40,46,.85);display:flex;align-items:center;gap:12px;padding:0 12px;font-size:12px}
+.bar{flex:1;height:4px;border-radius:2px;background:#666;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:31%;background:#fff;border-radius:2px}
+.nav{position:absolute;top:46%;width:34px;height:34px;border-radius:17px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;font-size:18px}
+.vmeta{margin-top:14px;text-align:center;font-size:13px;line-height:1.6}
+.vmeta b{font-size:13.5px}
+.vmeta u{text-decoration:underline}
+.pill{margin-top:10px;display:flex;gap:22px;background:rgba(255,255,255,.12);border-radius:18px;padding:7px 20px;font-size:15px}
+.insp{width:250px;flex:none;margin:6px 6px 6px 0;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #e6e6ea;padding:12px;font-size:12px;color:#3a3a40;line-height:1.5}
+.mini{aspect-ratio:16/9;border-radius:6px;position:relative;overflow:hidden;margin-bottom:10px}
+.wait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:14px;color:#ddd}
+.spin{width:28px;height:28px;border-radius:14px;border:3px solid #666;border-top-color:#fff}
+table.t{border-collapse:collapse;font-size:15px;line-height:1.5;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #d6d6dc}
+table.t th,table.t td{padding:9px 14px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:top}
+table.t th{background:#f0f0f4;font-size:14px;color:#55555c}
+</style></head><body><div class="board">
+
+<h1>Mac 的 Drive：点一个视频就播放，MKV 也能播</h1>
+<p class="lede">2026-12-12。你在网页（Chrome）点 MKV 剧集会直接全窗口播放；在 Mac 上点同一个文件，右侧详情里只出现 “This Mac can't play this video” 卡片。原因：Mac 的播放器 AVPlayer（Safari 也一样）根本不读 MKV 容器，网页能播只是因为 Chrome 自己会读。服务器上没有 ffmpeg（镜像是 <code>node:26-slim</code>），今天没有任何一端能把 MKV 转给 Mac。12-03 的板子 drive-video-player 02 Q1 当时选了 “卡片 + Open in… + Download”，这张板子重新决定：<b>① MKV 怎么在 Mac 上播；② 点视频之后在哪里播。</b> 界面文字全是英文。</p>
+
+<h2 class="sec">⓪ 今天</h2>
+<div class="row">
+  <div>
+    <div class="shot" style="width:300px"><img src="00-today-mac-card.png" style="width:300px"></div>
+  </div>
+  <div style="width:1700px">
+    <table class="t" style="width:1700px">
+      <tr><th style="width:180px"></th><th>网页（Chrome）</th><th>Mac 今天</th></tr>
+      <tr><td>点一个视频文件</td><td>打开全窗口查看器，立刻播放；‹ › 切换同文件夹的文件，底部药丸里有 Download、链接、ⓘ 详情；Esc 关闭，行保持高亮。</td><td>只选中这一行，右侧 280 宽的详情面板里放一个小播放器（MP4 能播，有全屏按钮）。</td></tr>
+      <tr><td>.mkv</td><td>Chrome 能读 H.264 / HEVC / FLAC 的 MKV，直接播。（Safari 打不开，显示 “This browser can't play this video” + Download。）</td><td>永远是左边这张卡：“Open in…”（IINA、VLC 等，用同一个播放链接串流）和 Download (848 MB)。你的 11 集 MKV 全是这样。</td></tr>
+      <tr><td>.webm</td><td>能播</td><td>同样是卡片</td></tr>
+    </table>
+    <p class="cap">你的 MKV 是 H.264 视频 + AAC 音频 + 两条中文字幕。这几样 Mac 的播放器全都会播，<b>只是外面那层 MKV 盒子它不认</b>。所以不需要重新编码，只要把同样的内容换装进 MP4 盒子（remux，几乎不耗 CPU）。</p>
+  </div>
+</div>
+
+<h2 class="sec">Q1 · MKV 怎么在 Mac 上播</h2>
+<div class="row">
+  <div class="opt rec">
+    <h3>A · 服务器换装成 MP4，Mac 原生播放 <span class="tag">推荐</span></h3>
+    <ul>
+      <li>Mac（还有 iPhone、Safari）要播 MKV 时，服务器用 ffmpeg 把它<b>换装</b>成 MP4：<code>-c copy</code>，不重新编码，画质一点不变。字幕转成 MP4 字幕轨，播放器的字幕菜单里能选。</li>
+      <li>848 MB 的一集第一次播放大约等 10 秒左右（只是拷贝数据），之后再播立刻开始，拖进度条正常。</li>
+      <li>换装出来的 MP4 放在服务器的缓存里，<b>不出现在你的 Drive 里</b>，不占你的空间额度；缓存满了自动删最久没看的。</li>
+      <li>音频是 AAC/AC3 以外的（比如 DTS）只把音频转成 AAC；视频是 VP9/AV1 这类 Mac 解不了的，才退回今天的卡片。</li>
+      <li class="pro">一次做完，Mac、iPhone、Safari、分享链接页都能播；播放器仍是 Mac 自己的（画中画、全屏、键盘快捷键都在）。</li>
+      <li class="con">服务器镜像要加 ffmpeg（约 +70 MB），要动 apiserver 和部署。</li>
+    </ul>
+  </div>
+  <div class="opt">
+    <h3>B · Mac 应用里内置 VLC/mpv 播放器</h3>
+    <ul>
+      <li>把 VLCKit 或 libmpv 打进 Mac 应用，什么格式都在本机解。</li>
+      <li class="pro">不动服务器；离线也能播。</li>
+      <li class="con">应用大 60–100 MB；LGPL 许可和公证要处理；控件不是 Mac 原生的；只解决 Mac，iPhone 和 Safari 还是不能播。</li>
+    </ul>
+  </div>
+  <div class="opt">
+    <h3>C · 保留卡片，只把 “用别的应用播” 变成一键</h3>
+    <ul>
+      <li>点视频直接用你装的 IINA / VLC 串流播放；都没装就提示去装 IINA。</li>
+      <li class="pro">几个小时就能做完。</li>
+      <li class="con">离开 Orbit 去别的窗口；没装播放器的人还是播不了；iPhone 不变。</li>
+    </ul>
+  </div>
+</div>
+
+<h2 class="sec">Q2 · 点视频之后，在哪里播</h2>
+<div class="row">
+  <div>
+    <div class="fh">A · 跟网页一样：全窗口查看器，点了就播 <span class="tag" style="font-size:13px;color:#fff;background:#1a7f37;border-radius:5px;padding:2px 8px">推荐</span></div>
+    <div class="mac" style="width:1180px;height:640px">
+      <div class="mside"><div class="it">Projects</div><div class="it">Tasks</div><div class="it">Wiki</div><div class="it on">Drive</div></div>
+      <div class="card">
+        <div class="mhead"><span class="p">Drive / Video / 鬼灭之刃 游郭篇 /</span>&nbsp;MKV</div>
+        <div class="tr"><span>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E05…mkv</span><span class="r">835 MB</span><span class="r">Dec 4</span></div>
+        <div class="tr sel"><span>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E06…mkv</span><span class="r">848 MB</span><span class="r">Dec 4</span></div>
+        <div class="viewer">
+          <div class="vtop"><div class="xbtn">✕</div></div>
+          <div class="stage"><div class="frame"></div><div class="sub">我会守护你的</div>
+            <div class="ctl">▶︎ <span>07:21</span><div class="bar"><i></i></div><span>23:40</span> 字幕 ▾ &nbsp;⧉ &nbsp;⤢</div></div>
+          <div class="nav" style="left:16px">‹</div><div class="nav" style="right:16px">›</div>
+          <div class="vmeta">6 / 11<br><b>[鬼灭之刃 游郭篇].Kimetsu.no.Yaiba.Yuukaku-hen.2021.S03E06.1080p…mkv</b><br>848 MB · <u>Agent in 查找 App Store 上传截图</u> · Dec 4</div>
+          <div class="pill"><span>⤓</span><span>🔗</span><span>ⓘ</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="cap" style="width:1180px">单击（或选中后按 <b>Space</b>）打开查看器盖住 Drive 面板，立刻播放；左侧边栏和右侧聊天不被盖住（和网页一样只盖 Drive）。‹ › 和键盘 ← → 切到上一集 / 下一集；底部药丸：Download、Share link、ⓘ 详情（在查看器右侧展开）。播放器是 Mac 原生的：字幕菜单、画中画、全屏。<b>Esc</b> 或 ✕ 关闭，行保持选中，不再弹出右侧详情面板（详情在 ⓘ 里）。第一次播 MKV 时画面位置先显示转圈和 “Preparing this video…”。</div>
+  </div>
+  <div>
+    <div class="fh">B · 留在右侧详情面板里播（今天 MP4 的样子）</div>
+    <div class="mac" style="width:900px;height:400px">
+      <div class="card">
+        <div class="mhead"><span class="p">… /</span>&nbsp;MKV</div>
+        <div class="tr"><span>…S03E05…mkv</span><span class="r">835 MB</span><span class="r">Dec 4</span></div>
+        <div class="tr sel"><span>…S03E06…mkv</span><span class="r">848 MB</span><span class="r">Dec 4</span></div>
+        <div class="tr"><span>…S03E07…mkv</span><span class="r">856 MB</span><span class="r">Dec 4</span></div>
+      </div>
+      <div class="insp">
+        <div class="mini"><div class="frame"></div><div class="ctl" style="left:6px;right:6px;bottom:6px;height:22px;font-size:10px">▶︎<div class="bar"><i></i></div>⤢</div></div>
+        <b>…S03E06.1080p…mkv</b><br>MKV · 848 MB<br><br>Last written&nbsp; Dec 4<br>By&nbsp; <span style="color:#3370ff">Agent in 查找 App Store 上传截图</span><br>Path&nbsp; /Drive/Video/…<br><br><span style="border:1px solid #ccc;border-radius:5px;padding:2px 8px">Download</span> <span style="background:#3370ff;color:#fff;border-radius:5px;padding:2px 8px">Share Link…</span>
+      </div>
+    </div>
+    <div class="cap" style="width:900px">只是把卡片换成能播的小播放器，其余不变：250 宽的画面，看剧要再点 ⤢ 全屏。改动最小，但和网页 “点了就是大画面” 不一样，也和你 12-02 定的 “文档全窗口打开、不弹侧边详情” 不一致。</div>
+    <div class="fh" style="margin-top:26px">第一次播 MKV（Q1 选 A 时）</div>
+    <div class="mac" style="width:900px;height:260px;background:#111"><div class="wait"><div class="spin"></div>Preparing this video…<span style="font-size:12px;color:#999">MKV is turned into a format this Mac plays. This takes a few seconds the first time.</span></div></div>
+  </div>
+</div>
+
+<h2 class="sec">推荐：Q1 A + Q2 A</h2>
+<p class="lede" style="margin-bottom:0">先做 Q2 A（查看器，MP4/MOV 马上能在大画面播；MKV 暂时在查看器里显示今天的卡片），再做 Q1 A（服务器换装 + 部署），做完 MKV 在同一个查看器里直接播。图片和文档的 Mac 查看器以后再按同一个样子跟上，这张板子不动它们。</p>
+</div></body></html>

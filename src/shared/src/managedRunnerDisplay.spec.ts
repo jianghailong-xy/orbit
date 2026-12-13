@@ -208,3 +208,21 @@ describe('managed-runner-states.fixture.json', () => {
     expect(managedRunnerNextTry(byName('preparing: provisioning, retrying a transient error'), now)).toBeNull();
   });
 });
+describe('a resize in the display', () => {
+  const available = fixture.states.find(({ display }: { display: { kind: string } | null }) => display?.kind === 'available')!.status;
+  it('says what a resize waits for while ready, and that it restarts while it drains', () => {
+    const waiting = { ...available, resize: {
+      size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'waiting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 2,
+      message: 'Restarting at 4 cores / 8 GiB after 2 background jobs finish.',
+    } };
+    expect(managedRunnerDisplay(waiting)?.detail).toBe('Restarting at 4 cores / 8 GiB after 2 background jobs finish.');
+    expect(managedRunnerDisplay(waiting)?.kind).toBe('available');
+    const restarting = { ...waiting, managementState: 'DRAINING', desiredState: 'SLEEPING', resize: {
+      ...waiting.resize, phase: 'restarting', backgroundJobs: 0, message: 'Restarting at 4 cores / 8 GiB.',
+    } };
+    expect(managedRunnerDisplay(restarting)?.detail).toBe('Restarting at 4 cores / 8 GiB.');
+    // No resize: the state's own sentence.
+    expect(managedRunnerDisplay(available)?.detail).toBe(MANAGED_RUNNER_COPY.detail.available);
+  });
+});
+

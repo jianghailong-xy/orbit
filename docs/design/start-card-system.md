@@ -58,7 +58,7 @@ The document inside the review always has these zones in this order (top to bott
 | Zone | Name | Content |
 | --- | --- | --- |
 | A | Header | Project name; who asked and when: `startAskedLine(ago)` (`START_COORDINATOR_ASKED` + age). |
-| B | Decision | A section head `COORDINATOR` (like the other zone heads, on every client) above the coordinator's own words (quote box, with `More`); `startDoneWhenHead(N)` (every criterion is listed, each clamped to 2 lines; the `Read all N in full` link appears only while a clamp hides text, so a folded list never invites signing unread); `How it runs` (the settings, section 5). |
+| B | Decision | A section head `COORDINATOR` (like the other zone heads, on every client) above the coordinator's own words (quote box, with `More`); `How it runs` (the settings, section 5); `startDoneWhenHead(N)` (every criterion is listed, each clamped to 2 lines; the `Read all N in full` link appears only while a clamp hides text, so a folded list never invites signing unread). |
 | C | Plan | `Plan · N tasks`, the graph or the list (section 4), and `View tasks ›`. |
 
 The **footer is pinned** to the bottom of the surface and never scrolls with the content. It holds, top to bottom: the stale reason (only when stale), the buttons, and one note line `Starts <first tasks> now · confirms these N criteria · seal <id>`.

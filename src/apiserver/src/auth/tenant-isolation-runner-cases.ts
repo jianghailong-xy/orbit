@@ -303,6 +303,12 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     as: RUNNER,
     request: (of) => ({ params: { jobId: of.runner.integrationJobId }, body: { claimGeneration: '1', leaseOwner: of.runner.leaseOwner } }),
   },
+  // A sandboxed SHELL step's sandbox (agent-first-landing.md §6.4.1), fenced on the claim as progress is: A's own
+  // claim's job is no sandboxed step, so A is answered NOT_A_SANDBOX_STEP and never a sandbox.
+  'POST /runner/integration-jobs/:jobId/sandbox': {
+    as: RUNNER,
+    request: (of) => ({ params: { jobId: of.runner.integrationJobId }, body: { claimGeneration: '1', leaseOwner: of.runner.leaseOwner } }),
+  },
   // With the claim's own lease owner and generation: a machine that learned them is still not A's.
   'POST /runner/integration-jobs/:jobId/result': {
     as: RUNNER,
@@ -865,10 +871,6 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'Checks the calling owner and a card for this machine (runner-api/runner-agents.controller.ts:208); the transaction finds the child only among the active machines of that workspace (workspaces/workspace-machines.service.ts:47).',
   'DELETE /runner/workspaces/:id/machines/:machineId':
     'Checks the calling owner and a card for this machine (runner-api/runner-agents.controller.ts:224); the transaction finds the child only among the active machines of that workspace (workspaces/workspace-machines.service.ts:47).',
-  // A read: its one query is the whole route, and it writes nothing. Standing a case up needs a run ended over a day
-  // ago with its sync ref recorded; subagent-remote.pg.spec.ts sends the route on such a run.
-  'GET /runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId':
-    "finds the run only by (runId, sessionId, workspaceId, runner.ownerId) (runner-api/runner-subagents.controller.ts:262), so another account's ids answer { eligible: false }, exactly as ids that name nothing do, and nothing is written",
   // Agent-First Landing Phase 1 (§6, §10.3): internal POLICY_GATE and LANDING_VERIFIER submission doors.
   // Each verifies the calling X-Orbit-Session-Id is a live POLICY_GATE / LANDING_VERIFIER session of the
   // runner's owner and locks the candidate/step strictly under (id, project_id, owner_id), so another
@@ -949,6 +951,10 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + '(runner-api/runner-subagents.controller.ts:213), and the run is matched by (id, that session) only, '
     + 'on the read and on the write (runner-api/subagent-rating.ts:52, runner-api/subagent-rating.ts:60); subagent-rating.pg.spec.ts sends '
     + 'another session of the same runner and another account\'s runner, and finds the rating unchanged',
+  'GET /runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId':
+    'a read only: the run is found by (id, the session, the workspace, the runner\'s owner) together '
+    + '(runner-api/runner-subagents.controller.ts:260), so another account\'s workspace, session or run answers '
+    + '{ eligible: false }, as for ids that name nothing, and nothing is written',
   'POST /runner/subagent-runs/:runId/claim':
     'the run is read by id and refused 404 unless it is a remote run of the runner\'s own account, 403 '
     + 'SUBAGENT_RUN_NOT_TARGET unless this runner is its target_runner_id (runner-api/subagent-remote.ts:403); '
@@ -2117,6 +2123,9 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/projects/:id/owner-questions body clientQuestionId':
     'the coordinator\'s own key for one question, a dedupe key within the project the path names '
     + '(project-open-item.service.ts:686)',
+  'POST /runner/projects/:id/owner-questions body landingCandidateId':
+    'read by (id, the project the path names, the runner\'s owner) before the question is written; another account\'s '
+    + 'candidate answers 404 and nothing is written (project-open-item.service.ts:1963)',
   // ── the runner drive door: the writer's own keys ─────────────────────────────────────────────
   ...underEveryDoorPrefix({
     'POST /runner/drive/create body handleId':

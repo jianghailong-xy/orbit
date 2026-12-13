@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>19 Tooltip</title><link rel="stylesheet" href="spec.css"></head>
+<body><div class="board">
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · 19 · Wave 3 · containers and feedback</div><h1 class="sb-title">Tooltip</h1><p class="sb-sub">Names an icon button, shows its shortcut, or shows the full text of something cut off. Desktop only.</p></div><div class="sb-pending"><b>Draft, waiting on your rulings.</b> It assumes the recommendations in docs/ui-spec/README.md §6: brand <code>#3370FF</code> on every client, iOS sets the touch look, and one set of names (primary / secondary / text / link + destructive; small / medium / large). Desktop = web and Mac at the web's shipped values; touch = iOS and Android. <b>Decided 12-13:</b> dark focus ring brand at 55%; phones keep pure-black dark surfaces (F1b).</div></div>
+<div class="sb-grid">
+<div class="sb-stage ">
+  <div class="sb-stage-head">Desktop · light<span>web · macOS</span></div>
+  <div class="sb-canvas t-light d-desk "><div class="row" style="gap:36px;align-items:flex-end;padding-top:10px"><div class="col" style="align-items:center;gap:8px"><span class="o-tip">Share link</span><span class="o-btn icon-only text is-hover"><svg class="ic" viewBox="0 0 24 24" ><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7"/></svg></span></div><div class="col" style="align-items:center;gap:8px"><span class="o-tip">New session<span class="k">⌘N</span></span><span class="o-btn icon-only text is-hover"><svg class="ic" viewBox="0 0 24 24" ><path d="M12 5v14M5 12h14"/></svg></span></div><div class="col" style="align-items:center;gap:8px"><span class="o-tip">orbit/orbit-ui-button-android-ios-macos-web-a3b8ab</span><span class="o-badge tone-neutral"><svg class="ic" viewBox="0 0 24 24" ><path d="M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6M18 9c0 5-12 3-12 6"/></svg>orbit/orbit-ui-but…</span></div><div class="col" style="align-items:center;gap:8px"><span class="o-tip">Last tried 14:02
+runner ws01 is offline</span><span class="o-badge tone-error">Failed</span></div></div></div>
+</div>
+<div class="sb-stage dark">
+  <div class="sb-stage-head">Desktop · dark<span>web · macOS</span></div>
+  <div class="sb-canvas t-dark d-desk "><div class="row" style="gap:36px;align-items:flex-end;padding-top:10px"><div class="col" style="align-items:center;gap:8px"><span class="o-tip">Share link</span><span class="o-btn icon-only text is-hover"><svg class="ic" viewBox="0 0 24 24" ><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7"/></svg></span></div><div class="col" style="align-items:center;gap:8px"><span class="o-tip">New session<span class="k">⌘N</span></span><span class="o-btn icon-only text is-hover"><svg class="ic" viewBox="0 0 24 24" ><path d="M12 5v14M5 12h14"/></svg></span></div><div class="col" style="align-items:center;gap:8px"><span class="o-tip">orbit/orbit-ui-button-android-ios-macos-web-a3b8ab</span><span class="o-badge tone-neutral"><svg class="ic" viewBox="0 0 24 24" ><path d="M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6M18 9c0 5-12 3-12 6"/></svg>orbit/orbit-ui-but…</span></div><div class="col" style="align-items:center;gap:8px"><span class="o-tip">Last tried 14:02
+runner ws01 is offline</span><span class="o-badge tone-error">Failed</span></div></div></div>
+</div></div><div class="sb-grid">
+<div class="sb-stage ">
+  <div class="sb-stage-head">Touch · light<span>iOS · Android</span></div>
+  <div class="sb-canvas t-light d-touch "><div class="phone"><p class="note" style="font-size:14px;line-height:1.5;color:var(--t2)">There are no tooltips on touch.<br>• Icon buttons are named for VoiceOver/TalkBack.<br>• Text that is cut off opens in full when tapped.<br>• Explanations go in a row's second line or a footer, not in a hover.</p></div></div>
+</div>
+<div class="sb-stage dark">
+  <div class="sb-stage-head">Touch · dark<span>iOS · Android</span></div>
+  <div class="sb-canvas t-dark t-black d-touch "><div class="phone"><p class="note" style="font-size:14px;line-height:1.5;color:var(--t2)">There are no tooltips on touch.<br>• Icon buttons are named for VoiceOver/TalkBack.<br>• Text that is cut off opens in full when tapped.<br>• Explanations go in a row's second line or a footer, not in a hover.</p></div></div>
+</div></div>
+<div class="sb-foot">
+  <div class="sb-box"><h3>Measurements</h3><table><tr><th></th><th>Desktop</th><th>Touch</th></tr><tr><td>Surface</td><td>tooltip bg (85% black; #46464A dark)</td><td>—</td></tr><tr><td>Text</td><td>12.5 · white, max 250 wide</td><td>—</td></tr><tr><td>Radius / padding</td><td>10 / 6 × 10</td><td>—</td></tr><tr><td>Delay</td><td>500 ms in, 0 out; 0 when moving between</td><td>—</td></tr><tr><td>Shortcut</td><td>key chip after the name</td><td>—</td></tr></table></div>
+  <div class="sb-box"><h3>Rules</h3><ul><li><b>Never the only place</b> for information a person needs to act.</li><li><b>Nothing clickable inside</b>; that is a Popover.</li><li><b>Mac uses the same words</b> as the web (from <code>.help()</code>); the Mac draws it natively.</li></ul></div>
+  <div class="sb-box"><h3>One implementation per client</h3><table><tr><th></th><th></th></tr><tr><td>Web</td><td><code>Tooltip</code> (exists)</td></tr><tr><td>macOS + iOS</td><td><code>.help()</code> on Mac (native drawing; wording spec only)</td></tr><tr><td>Android</td><td>—</td></tr><tr><td>Replaces</td><td>—</td></tr><tr><td>Stays native</td><td>Mac tooltip drawing</td></tr></table></div>
+</div>
+</div></body></html>

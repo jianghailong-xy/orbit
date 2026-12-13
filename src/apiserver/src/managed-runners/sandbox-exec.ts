@@ -1163,6 +1163,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: deps.runtime.lifecycle.deploymentId, state: { not: 'PURGED' } },
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
+    if (caller.sessionId !== null) await this.control.refuseLandingShellStepSandbox({ id: caller.sessionId }, caller.accountId, sandbox.id);
     const android = request.op === 'adb' || request.op === 'emu-screenshot' || request.op === 'emu-reset';
     if (android && sandbox.kind !== 'ANDROID') throw new Refusal(400, { code: 'SANDBOX_ANDROID_REQUIRED', message: 'This operation requires an Android device.' });
     if (!android && sandbox.kind === 'ANDROID') {

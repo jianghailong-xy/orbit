@@ -109,6 +109,7 @@ public extension Session {
         row.workFinished = summary.workFinished
         row.lastTurnOutcome = summary.lastTurnOutcome
         row.waitingOn = summary.waitingOn
+        row.holdReason = summary.holdReason
         if let endReason = summary.endReason { row.endReason = endReason }
         return row
     }
@@ -311,11 +312,15 @@ public extension Session {
         merged.coordinatorHandoff = coordinatorHandoff ?? self.coordinatorHandoff
         merged.coordinatorHandoffReceived = coordinatorHandoffReceived ?? self.coordinatorHandoffReceived
         merged.enginePhase = enginePhase ?? self.enginePhase
+        // The list's alone, and no event carries them: kept until the list is read again.
+        merged.shared = shared
+        merged.hasGuests = hasGuests
         merged.phase = phase
         merged.released = released
         merged.workFinished = workFinished
         merged.lastTurnOutcome = lastTurnOutcome
         merged.waitingOn = waitingOn
+        merged.holdReason = holdReason
         if merged.effectiveRunState == .queued {
             merged.queuedReason = queuedReason
             merged.queuedActive = queuedActive

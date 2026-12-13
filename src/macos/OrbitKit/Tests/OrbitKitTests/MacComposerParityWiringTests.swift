@@ -83,7 +83,8 @@ final class MacComposerParityWiringTests: XCTestCase {
         XCTAssertTrue(composer.contains("MacMenuIconTrigger(systemImage: \"plus\", isOpen: isOpen, size: 32, cornerRadius: 16,"),
                       "macOS + button uses a circular 32pt trigger like web's border-radius: 50%")
         XCTAssertTrue(composer.contains("private let addGlyphFont: Font = .orbitComposerPlus"))
-        XCTAssertTrue(typography.contains("static let orbitComposerPlus: Font = .system(size: 16, weight: .light)"))
+        // Scaled with the app text size (⌘+ / ⌘−), 16pt at the default scale.
+        XCTAssertTrue(typography.contains("static var orbitComposerPlus: Font { .system(size: OrbitTextScale.points(16), weight: .light) }"))
 
         let modeMenu = try slice(composer, from: "private struct MacComposerModeMenuView: View {", to: "struct ComposerView: View {")
         XCTAssertTrue(modeMenu.contains(".padding(.horizontal, 13)"))

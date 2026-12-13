@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { BadRequestException } from '@nestjs/common';
+import type { ProjectLandingPolicyDto } from '@orbit/shared';
+import { attributeCandidateFailure } from './landing-fix-handoff';
+import {
+  POLICY_GATE_ATTEMPT_BUDGET,
+  customSandboxImagesInPlan,
+  enforceHardGuardrailsInPlan,
+  renderPolicyGatePlanningPrompt,
+  sameShellStepPlacement,
+  validateShellStepSandbox,
+  validateSubmittedInspectionPlan,
+  type PolicyGateContextBundle,
+} from './policy-gate';
+
+/** A sandboxed `SHELL` step (docs/design/agent-first-landing.md §6.4.1): the plan contract and its pure rules. */
+
+function plan(steps: unknown[]): unknown {
+  return {
+    riskLevel: 'LOW',
+    rationale: 'Small change.',
+    staticDiffFindings: [],
+    wikiSourcesUsed: [],
+    stages: [{ stageIndex: 0, steps }],
+    explicitlySkipped: [],
+  };
+}
+
+const shell = (extra: Record<string, unknown> = {}) => ({
+  kind: 'SHELL',
+  id: 'unit',
+  name: 'Unit suite',
+  command: 'npm test',
+  why: 'The diff touches code.',
+  ...extra,
+});
+
+const refusal = (fn: () => unknown, pattern: RegExp) =>
+  assert.throws(fn, (err: unknown) => {
+    assert.ok(err instanceof BadRequestException);
+    assert.match(JSON.stringify(err.getResponse()), pattern);
+    return true;
+  });
+
+describe('SHELL step sandbox: the plan contract', () => {
+  test('a step without sandbox runs on the host, as before', () => {
+    const parsed = validateSubmittedInspectionPlan(plan([shell()]));
+    const step = parsed.stages[0].steps[0];
+    assert.equal(step.kind, 'SHELL');
+    assert.equal('sandbox' in step, false);
+  });
+
+  test('{} is the default image and size; image and cpu are kept', () => {
+    const parsed = validateSubmittedInspectionPlan(plan([
+      shell({ id: 'a', sandbox: {} }),
+      shell({ id: 'b', sandbox: { image: 'ghcr.io/acme/android-sdk:36', cpu: 2.5 } }),
+    ]));
+    const [a, b] = parsed.stages[0].steps;
+    assert.deepEqual(a.kind === 'SHELL' && a.sandbox, {});
+    assert.deepEqual(b.kind === 'SHELL' && b.sandbox, { image: 'ghcr.io/acme/android-sdk:36', cpu: 2.5 });
+  });
+
+  test('anything else in sandbox is refused, so no field looks honoured that is not', () => {
+    refusal(() => validateShellStepSandbox({ treeMode: 'mount' }, 'sandbox'), /accepts only image and cpu/);
+    refusal(() => validateShellStepSandbox('yes', 'sandbox'), /must be an object/);
+    refusal(() => validateShellStepSandbox([], 'sandbox'), /must be an object/);
+  });
+
+  test('cpu is 0.5 to 4 in steps of 0.5', () => {
+    for (const cpu of [0, 0.25, 0.7, 4.5, 64, Number.NaN, '2']) {
+      refusal(() => validateShellStepSandbox({ cpu }, 'sandbox'), /cpu must be 0.5 to 4/);
+    }
+    for (const cpu of [0.5, 1, 3.5, 4]) assert.deepEqual(validateShellStepSandbox({ cpu }, 'sandbox'), { cpu });
+  });
+
+  test('an image must parse as a reference', () => {
+    refusal(() => validateShellStepSandbox({ image: 'Not An Image!' }, 'sandbox'), /sandbox\.image/);
+    assert.deepEqual(validateShellStepSandbox({ image: '  ' }, 'sandbox'), {});
+  });
+});
+
+describe('SHELL step sandbox: where a step runs is part of what it proves', () => {
+  test('placement: host only matches host; sandboxes match on image and size', () => {
+    assert.equal(sameShellStepPlacement(undefined, null), true);
+    assert.equal(sameShellStepPlacement(undefined, {}), false);
+    assert.equal(sameShellStepPlacement({}, undefined), false);
+    assert.equal(sameShellStepPlacement({}, {}), true);
+    assert.equal(sameShellStepPlacement({ image: 'a:1' }, { image: 'a:1' }), true);
+    assert.equal(sameShellStepPlacement({ image: 'a:1' }, { image: 'a:2' }), false);
+    assert.equal(sameShellStepPlacement({ cpu: 1 }, {}), false);
+  });
+
+  const policy: Pick<ProjectLandingPolicyDto, 'hardGuardrails' | 'legacyMergeCheckGuardrail'> = {
+    hardGuardrails: [{ kind: 'SHELL', name: 'Unit suite', command: 'npm test' }],
+    legacyMergeCheckGuardrail: null,
+  };
+
+  test('a hard guardrail is satisfied only on the host', () => {
+    const onHost = validateSubmittedInspectionPlan(plan([shell()]));
+    assert.deepEqual([...enforceHardGuardrailsInPlan(onHost, policy)], ['unit']);
+    const inSandbox = validateSubmittedInspectionPlan(plan([shell({ sandbox: {} })]));
+    assert.throws(() => enforceHardGuardrailsInPlan(inSandbox, policy), (err: unknown) => {
+      assert.ok(err instanceof BadRequestException);
+      assert.equal((err.getResponse() as { code?: string }).code, 'HARD_GUARDRAIL_MISSING');
+      return true;
+    });
+  });
+
+  test('a custom image is listed for the owner; the default image is not', () => {
+    const parsed = validateSubmittedInspectionPlan(plan([
+      shell({ id: 'a', sandbox: {} }),
+      shell({ id: 'b', name: 'Gradle', sandbox: { image: 'ghcr.io/acme/android-sdk:36' } }),
+    ]));
+    assert.deepEqual(customSandboxImagesInPlan(parsed), [{ stepName: 'Gradle', image: 'ghcr.io/acme/android-sdk:36' }]);
+  });
+
+  test('a sandbox that never ran the command goes to the Coordinator, never the author', () => {
+    const routed = attributeCandidateFailure({
+      failureCode: 'STEP_SANDBOX_FAILED',
+      sourceTaskIds: ['0190a0a0-0000-7000-8000-000000000001'],
+      stepReceipts: [],
+    });
+    assert.deepEqual(routed, { attributedTaskId: null, failureMode: 'ERROR' });
+  });
+});
+
+describe('SHELL step sandbox: the planning prompt', () => {
+  const bundle = (shellSandbox: PolicyGateContextBundle['shellSandbox']): Omit<PolicyGateContextBundle, 'prompt'> => ({
+    candidateId: 'cand-1',
+    projectId: 'project-1',
+    projectTitle: 'Landing',
+    upstreamRef: 'refs/heads/main',
+    policy: {
+      id: 'policy-1',
+      projectId: 'project-1',
+      upstreamRef: 'refs/heads/main',
+      pendingUpstreamRef: null,
+      authority: 'AUTOMATIC',
+      policyText: '',
+      hardGuardrails: [],
+      legacyMergeCheckGuardrail: null,
+      policyRevision: 1,
+      confirmedAt: null,
+      confirmedByUserId: null,
+      updatedAt: null,
+    } as ProjectLandingPolicyDto,
+    effectiveGuardrails: [],
+    diff: { baseSha: 'a'.repeat(40), candidateCommitSha: 'b'.repeat(40), candidateTreeSha: 'c'.repeat(40), changedPaths: [] },
+    tasks: [],
+    trustedWikiEntries: [],
+    unverifiedAgentNotes: [],
+    priorReceipts: [],
+    catchUp: null,
+    shellSandbox,
+    attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
+  });
+
+  test('available: the bare tree, open network and owner review are said', () => {
+    const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true }));
+    assert.match(prompt, /## Where SHELL Steps Run/);
+    assert.match(prompt, /bare tree at \/work/);
+    assert.match(prompt, /not an isolation boundary/);
+    assert.match(prompt, /custom `image` puts the plan before the owner/);
+  });
+
+  test('unavailable: the reason, and not to use it', () => {
+    const prompt = renderPolicyGatePlanningPrompt(bundle({ available: false, reason: 'SANDBOXES_TURNED_OFF: off' }));
+    assert.match(prompt, /Sandboxes are unavailable for this account \(SANDBOXES_TURNED_OFF: off\)/);
+    assert.doesNotMatch(prompt, /bare tree/);
+  });
+
+  test('not read: nothing is said', () => {
+    assert.doesNotMatch(renderPolicyGatePlanningPrompt(bundle(null)), /Where SHELL Steps Run/);
+  });
+});

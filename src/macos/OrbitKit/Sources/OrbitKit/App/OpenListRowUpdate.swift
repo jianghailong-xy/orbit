@@ -98,19 +98,24 @@ public struct OpenListDerived: Equatable, Sendable {
         public var runningWorkspaceIDs: Set<String>
         /// `WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)`.
         public var diskHeldWorkspaceIDs: Set<String>
+        /// `WorkspaceActivityLogic.capacityHeldByWorkspace(list)`.
+        public var capacityHeldByWorkspace: [String: Int]
         /// `ProjectAttention.coordinatorPulses(list)`.
         public var coordinatorPulses: [String: ProjectCoordinatorPulse]
 
         public init(runningWorkspaceIDs: Set<String>, diskHeldWorkspaceIDs: Set<String> = [],
+                    capacityHeldByWorkspace: [String: Int] = [:],
                     coordinatorPulses: [String: ProjectCoordinatorPulse]) {
             self.runningWorkspaceIDs = runningWorkspaceIDs
             self.diskHeldWorkspaceIDs = diskHeldWorkspaceIDs
+            self.capacityHeldByWorkspace = capacityHeldByWorkspace
             self.coordinatorPulses = coordinatorPulses
         }
 
         public init(_ list: [Session]) {
             self.init(runningWorkspaceIDs: WorkspaceActivityLogic.runningWorkspaceIDs(list),
                       diskHeldWorkspaceIDs: WorkspaceActivityLogic.diskHeldWorkspaceIDs(list),
+                      capacityHeldByWorkspace: WorkspaceActivityLogic.capacityHeldByWorkspace(list),
                       coordinatorPulses: ProjectAttention.coordinatorPulses(list))
         }
     }
@@ -178,6 +183,9 @@ public struct OpenListDerived: Equatable, Sendable {
         }
         if oldAgent != newAgent || QueuedDiskLow.holds(old) != QueuedDiskLow.holds(new) {
             marks.diskHeldWorkspaceIDs = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
+        }
+        if oldAgent != newAgent || QueuedCapacity.heldByFullRunner(old) != QueuedCapacity.heldByFullRunner(new) {
+            marks.capacityHeldByWorkspace = WorkspaceActivityLogic.capacityHeldByWorkspace(list)
         }
         // Only a project's coordinator conversation carries a pulse; the rest of the list is none.
         if old.projectId != nil || new.projectId != nil {

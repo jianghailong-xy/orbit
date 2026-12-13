@@ -3585,6 +3585,32 @@ final class ConsoleModel {
         }
     }
 
+    /// What the Account paused card offers (`QueuedAccountPaused`): the paused account's name where it is one of the
+    /// runner's, the engine's other accounts that can take the session now — switchable only where the runner carries
+    /// the conversation across — and whether Resume can lift the pause here (a runner account, not a pool's member).
+    var accountPausedChoices: (account: String?, others: [(id: String, label: String)], canSwitch: Bool, canResume: Bool) {
+        guard let engine = accountEngine else { return (nil, [], false, false) }
+        let accounts = engineAccounts(engine)
+        let current = account(for: engine)
+        let entry = accounts.first { $0.id == current }
+        let others = QueuedAccountPaused.others(accounts, current: current)
+            .map { (id: $0.id, label: CodexAccounts.label($0.id, accounts: accounts)) }
+        return (entry.map { CodexAccounts.label($0.id, accounts: accounts) }, others, canSwitchPlanUsageAccount,
+                (entry.map { AccountPause.isPaused($0.pausedUntil) } ?? false) && LoginEngine(rawValue: engine) != nil)
+    }
+
+    /// Lift the pause on the account this session runs on (`POST /runners/:id/accounts/:engine/:account/pause` with no
+    /// duration), from the Account paused card. The session starts on the next claim.
+    func resumePausedAccount() async {
+        guard let runnerID, let engine = accountEngine, let login = LoginEngine(rawValue: engine) else { return }
+        do {
+            try await api.pauseRunnerAccount(runnerID, engine: login, account: account(for: engine), durationMinutes: nil)
+            _ = await refreshServerStatus()
+        } catch {
+            statusMessage = "Couldn't resume the account — \(APIClient.failureReason(error))."
+        }
+    }
+
     /// Adopt a provider catalogue with the pools folded in, each resolved like a key: a shared pool
     /// as the Codex CLI's model space, an account pool as the Claude CLI's. `shared` is nil from a
     /// caller whose snapshot carries no shared pools (the parent's), which keeps the last good ones.

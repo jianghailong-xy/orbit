@@ -1,8 +1,10 @@
 import {
+  SESSION_HOLD_REASONS,
   SESSION_PHASES,
   SESSION_TURN_OUTCOMES,
   SESSION_WAITING_ON,
   type SessionActivity,
+  type SessionHoldReason,
   type SessionPhase,
   type SessionTurnOutcome,
   type SessionWaitingOn,
@@ -91,12 +93,15 @@ export interface SessionStateSource {
   sessionKind?: string | null;
   lastTurnOutcome?: string | null;
   waitingOn?: string | null;
+  /** Why a HOLD is held (SESSION_HOLD_REASONS), decided by the server; see sessionHoldReasonOf. */
+  holdReason?: string | null;
   /** The server's answer to "did this release finish the work" (releaseFinishedTheWork); absent from an older control plane. */
   workFinished?: boolean | null;
 }
 
 const SESSION_PHASE_SET: ReadonlySet<string> = new Set(SESSION_PHASES);
 const SESSION_WAITING_ON_SET: ReadonlySet<string> = new Set(SESSION_WAITING_ON);
+const SESSION_HOLD_REASON_SET: ReadonlySet<string> = new Set(SESSION_HOLD_REASONS);
 const SESSION_TURN_OUTCOME_SET: ReadonlySet<string> = new Set(SESSION_TURN_OUTCOMES);
 const knownValue = <T extends string>(value: unknown, allowed: ReadonlySet<string>): T | null =>
   typeof value === 'string' && allowed.has(value) ? (value as T) : null;
@@ -111,6 +116,11 @@ export const sessionPhaseOf = (session: SessionStateSource): SessionPhase | null
  *  control plane (tell the two apart with sessionPhaseOf). */
 export const sessionWaitingOnOf = (session: SessionStateSource): SessionWaitingOn | null =>
   knownValue<SessionWaitingOn>(session.waitingOn, SESSION_WAITING_ON_SET);
+
+/** Why a held session is held (`holdReason`: ACCOUNT_PAUSED), or null: not held, a hold with no reason of its own
+ *  (the generic On hold), or an older control plane. Read only beside `waitingOn` HOLD. */
+export const sessionHoldReasonOf = (session: SessionStateSource): SessionHoldReason | null =>
+  sessionWaitingOnOf(session) === 'HOLD' ? knownValue<SessionHoldReason>(session.holdReason, SESSION_HOLD_REASON_SET) : null;
 
 /**
  * Whether phase PENDING is an armed retry waiting to re-send the session rather than a queued turn (the owner,
