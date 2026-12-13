@@ -9047,6 +9047,10 @@ button.toast--pill:focus-visible {
   gap: 14px;
   min-width: 280px;
   max-width: 320px;
+  /* Many accounts make it taller than the room above the composer: it scrolls there rather than
+     run off the screen. The room less the popover's padding (24px) and its title (30px). */
+  max-height: calc(var(--available-height, 100vh) - 54px);
+  overflow-y: auto;
 }
 /* With a reset credit the body changes with every state of it. One width keeps the popover from
    jumping as the status line comes and goes; the cap keeps it on a narrow phone screen. */
