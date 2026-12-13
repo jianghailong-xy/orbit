@@ -83,7 +83,7 @@ private struct DriveListColumn: View {
             HStack(spacing: 0) {
                 // The tree gives way as the web's does (≤ 1500 narrower, ≤ 960 gone): a narrow pane keeps the list.
                 if treeWidth > 0 {
-                    DriveTreeColumn(model: model, drag: rowDrag)
+                    DriveTreeColumn(model: model, drag: rowDrag, wideWindow: (app.driveChat?.windowWidth ?? 0) > 1500)
                         .frame(width: treeWidth)
                     Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
                 }
@@ -829,12 +829,16 @@ private struct DriveListColumn: View {
 private struct DriveTreeColumn: View {
     let model: DriveModel
     let drag: DriveDragState
+    /// Wider than the web's `@media (max-width: 1500px)`, where its tree's left padding grows from 16 to 24.
+    let wideWindow: Bool
 
     var body: some View {
         ScrollView {
-            // Its first row level with the web's (`.files-tree`), right under the head.
+            // Its first row level with the web's (`.files-tree`), right under the head, with the web's padding.
             DriveTreeNode(model: model, id: nil, name: DriveLogic.title, depth: 0, startsOpen: true, drag: drag)
-                .padding([.horizontal, .bottom], 8)
+                .padding(.leading, wideWindow ? 24 : 16)
+                .padding(.trailing, 6)
+                .padding(.bottom, 10)
         }
         .accessibilityIdentifier("drive-tree")
     }
@@ -858,7 +862,9 @@ private struct DriveTreeNode: View {
     var body: some View {
         // The web's 34pt rows, touching.
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            // The web's row: 6 + 14 a level, then the chevron's 16 (kept on a folder with no subfolders), 8, the
+            // icon's 16, 8 and the name.
+            HStack(spacing: 8) {
                 Button { open = !isOpen } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .font(.orbitChevronFine)
@@ -874,6 +880,7 @@ private struct DriveTreeNode: View {
                         Image(systemName: "folder")
                             .font(.orbitSidebarIcon)
                             .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                            .frame(width: 16)
                         Text(name)
                             .font(.orbitListTitle)
                             .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
@@ -886,7 +893,7 @@ private struct DriveTreeNode: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.leading, CGFloat(depth) * 14 + 2)
+            .padding(.leading, CGFloat(depth) * 14 + 6)
             .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             // The root is the drive itself and never moves; every other folder can be dragged onto another.
