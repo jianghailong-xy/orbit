@@ -654,14 +654,18 @@ func cursorAutoAllows(command, workspace string, sandboxInForce bool, extraRoots
 		// and os.system("git push") meet the same markers as a shell invocation.
 		text := strings.Join(strings.Fields(strings.NewReplacer("'", " ", "\"", " ", "(", ";", ")", " ",
 			"[", ";", "]", " ", ",", " ").Replace(command)), " ")
+		// The markers read the line with its quotes and backslashes taken out too, as the shell reads the
+		// words: g''it push, git pu\sh and d\ocker run name git push and docker run.
+		bare := strings.NewReplacer("'", "", "\"", "", `\`, "").Replace(command)
 		tempRoots := append(dshWritableRoots(workspace)[1:], nonEmptyStrings(extraRoots...)...)
 		if codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(command, "git-worktree-list"), tempRoots, true) ||
 			codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(text, "git-worktree-list"), tempRoots, true) ||
-			cursorSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) {
+			cursorSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) ||
+			cursorSandboxHighImpact.MatchString(bare) || dshContainerCommand.MatchString(bare) {
 			return false
 		}
 		for _, pattern := range dshToolGatePatterns {
-			if pattern.MatchString(command) || pattern.MatchString(text) {
+			if pattern.MatchString(command) || pattern.MatchString(text) || pattern.MatchString(bare) {
 				return false
 			}
 		}

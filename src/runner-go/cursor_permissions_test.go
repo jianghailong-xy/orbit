@@ -2372,6 +2372,10 @@ func TestCursorAutoSandboxReads(t *testing.T) {
 		"worktree-remove":     "git worktree list; git worktree remove ../other",
 		"worktree-add":        "git worktree add ../other",
 		"git-reset-hard":      "git reset --hard HEAD~1",
+		"quoted-git-push":     "g''it push origin main",
+		"escaped-git-push":    `git pu\sh origin main`,
+		"escaped-docker":      `d\ocker run --privileged alpine true`,
+		"escaped-npm-install": `npm in\stall left-pad`,
 	} {
 		if cursorAutoAllows(command, workspace, true) {
 			t.Errorf("%s allowed with the sandbox in force: %s", name, command)
