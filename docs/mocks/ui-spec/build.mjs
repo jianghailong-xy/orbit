@@ -2,6 +2,7 @@
 // Writes one spec sheet per foundation and component (NN-slug.html) plus index.html, all drawn with spec.css.
 //   node docs/mocks/ui-spec/build.mjs && node docs/mocks/ui-spec/render.mjs
 import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -65,6 +66,14 @@ const S = [];
 
 // ======================= FOUNDATIONS =======================
 const COLOURS = [];
+// The contrast check's own results, so the sheet shows what contrast.mjs measured from spec.css.
+const CONTRAST = JSON.parse(execFileSync(process.execPath, [join(here, 'contrast.mjs'), '--json'], { encoding: 'utf8' }));
+const contrastBox = () => {
+  const themes = [...new Set(CONTRAST.map((r) => r.theme))];
+  const whats = [...new Set(CONTRAST.map((r) => r.what))];
+  const cell = (w, t) => { const r = CONTRAST.find((x) => x.what === w && x.theme === t); return `<span style="color:${r.ok ? '#1a7f37' : '#c73933'};font-weight:600">${r.worst.toFixed(2)}</span> <span style="color:#8a909b">on ${r.on}</span>`; };
+  return `<div class="sb-box" style="margin-top:20px"><h3>Contrast check · worst pair per role (contrast.mjs, ${CONTRAST.filter((r) => r.ok).length} of ${CONTRAST.length} pass)</h3>${table(['Role', 'Minimum', ...themes], whats.map((w) => [w, `${CONTRAST.find((x) => x.what === w).min}:1`, ...themes.map((t) => cell(w, t))]))}</div>`;
+};
 const sw = (name, note, light, dark) => (COLOURS.push([name, note, light, dark]), `<div class="sw"><div class="pair"><i style="background:${light};color:${/^#(f|e|d)/i.test(light) || light.includes('rgba') ? '#1f2329' : '#fff'}">${light}</i><i style="background:linear-gradient(${dark},${dark}),#202023;color:${/^#(1|2|3|4)/.test(dark) || dark.includes('rgba') ? '#e6e8eb' : '#16171a'}">${dark}</i></div><div class="nm">${name}<span>${note}</span></div></div>`);
 S.push({
   slug: 'F1-colour', num: 'F1', group: 'Foundations', title: 'Colour roles',
@@ -74,33 +83,38 @@ S.push({
 <div class="row" style="gap:28px">
 ${[['Web', '#3370ff', '#5b8cff', 'source'], ['macOS', '#3370ff', '#5b8cff', 'generated'], ['iOS', '#2e6bff', 'system', 'asset accent'], ['Android', '#0066be', '#8ac6ff', 'OrbitTheme.kt']].map(([c, l, d, w]) => `<div><div class="note" style="color:#4b5260;font-weight:600">${c}</div><div class="row" style="gap:6px;margin-top:6px"><span style="width:44px;height:28px;border-radius:6px;background:${l}"></span><span style="width:44px;height:28px;border-radius:6px;background:${d === 'system' ? 'repeating-linear-gradient(45deg,#ccc 0 4px,#eee 4px 8px)' : d}"></span></div><div class="note" style="margin-top:4px">${l} / ${d} · ${w}</div></div>`).join('')}
 <div style="font:600 28px Inter;color:#8a909b">→</div>
-<div><div class="note" style="color:#4b5260;font-weight:600">All four clients</div><div class="row" style="gap:6px;margin-top:6px"><span style="width:44px;height:28px;border-radius:6px;background:#3370ff"></span><span style="width:44px;height:28px;border-radius:6px;background:#5b8cff"></span><span style="width:44px;height:28px;border-radius:6px;background:#2e62dc"></span></div><div class="note" style="margin-top:4px">brand #3370FF / #5B8CFF (text, icons) · dark control fill #2E62DC</div></div>
+<div><div class="note" style="color:#4b5260;font-weight:600">All four clients</div><div class="row" style="gap:6px;margin-top:6px"><span style="width:44px;height:28px;border-radius:6px;background:#3370ff"></span><span style="width:44px;height:28px;border-radius:6px;background:#2e64e4"></span><span style="width:44px;height:28px;border-radius:6px;background:#6d99ff"></span><span style="width:44px;height:28px;border-radius:6px;background:#2e62dc"></span></div><div class="note" style="margin-top:4px">identity #3370FF (logo, decoration) · readable brand #2E64E4 / #6D99FF · dark fill #2E62DC</div></div>
 </div></div>`,
   extra: `
 <div class="sb-box" style="margin-top:20px"><h3>Surfaces and lines</h3><div class="sw-grid">
 ${sw('bg', 'page canvas', '#ffffff', '#202023')}${sw('raised', 'cards, rows, popovers', '#ffffff', '#2b2b2e')}${sw('sunken', 'grouped page behind cards (touch)', '#f7f8fa', '#17171a')}${sw('subtle', 'quiet panels, read-only fields', '#fafbfc', '#252528')}
 ${sw('hover', 'row hover', '#f5f6f7', '#343437')}${sw('hover-strong', 'pressed row, tinted button hover', '#e3e6eb', '#424246')}${sw('muted', 'tracks, chips, neutral badges', '#f1f1f4', '#38383c')}${sw('elevated', 'menus, dialogs, sheets', '#ffffff', '#343437')}
-${sw('border', 'control frames', '#dee0e3', '#424246')}${sw('border-subtle', 'dividers, card edges', '#eceef1', '#343437')}${sw('scrim', 'behind modals', 'rgba(0,0,0,.45)', 'rgba(0,0,0,.6)')}${sw('focus ring', '3px, 1px offset; dark decided 12-13', '#adceff', 'rgba(91,140,255,.55)')}
+${sw('border', 'button frames, card edges', '#dee0e3', '#424246')}${sw('border-subtle', 'dividers, card edges', '#eceef1', '#343437')}${sw('scrim', 'behind modals', 'rgba(0,0,0,.45)', 'rgba(0,0,0,.6)')}${sw('focus halo', 'outer ring, approved 12-13', '#adceff', 'rgba(91,140,255,.55)')}
+${sw('focus line', '2px inner line, ≥ 3:1 (new)', '#2e64e4', '#6d99ff')}${sw('control border', 'fields, checkboxes, switch off · ≥ 3:1 (new)', '#8b8f95', '#7d7d7f')}
 </div></div>
 <div class="sb-box" style="margin-top:20px"><h3>Text</h3><div class="sw-grid">
-${sw('text-1', 'titles, body, values', '#1f2329', '#c9ced5')}${sw('text-2', 'secondary body, descriptions', '#646a73', '#a7adb6')}${sw('text-3', 'meta, captions, icons', '#8f959e', '#9a9fa8')}${sw('text-4', 'placeholders, chevrons', '#a8acb3', '#858a93')}
+${sw('text-1', 'titles, body, values', '#1f2329', '#c9ced5')}${sw('text-2', 'secondary body, descriptions', '#646a73', '#a7adb6')}${sw('text-3', 'meta, captions, placeholders · ≥ 4.5', '#6d7178', '#9a9fa8')}${sw('text-4', 'icons and chevrons only · ≥ 3', '#8b8f95', '#858a93')}
 </div></div>
 <div class="sb-box" style="margin-top:20px"><h3>Brand and status (text colour · fill · tint background)</h3><div class="sw-grid">
-${sw('brand', 'links, selected text, icons', '#3370ff', '#5b8cff')}${sw('brand fill', 'primary button, switch on, checkbox', '#3370ff', '#2e62dc')}${sw('brand fill hover / pressed', 'desktop hover, all pressed', '#5c92ff', '#2850ad')}${sw('brand tint', 'selected row, info badge', '#eaf1ff', 'rgba(91,140,255,.16)')}
-${sw('success', 'text / solid', '#1a7f37', '#4ac26b')}${sw('success tint', 'badge, banner', '#e8f6ec', 'rgba(46,161,33,.18)')}${sw('warning', 'text / solid #FA8C16', '#c2710c', '#e0a23b')}${sw('warning tint', 'badge, banner', '#fff4e6', 'rgba(250,140,22,.15)')}
-${sw('error', 'error text and messages', '#cf3b35', '#f0837b')}${sw('destructive fill', 'destructive buttons and menu items', '#f54a45', '#cf726c')}${sw('error tint', 'badge, banner, invalid ring', '#fdeceb', 'rgba(245,74,69,.16)')}${sw('purple (fixing)', 'waiting on review, repairs', '#5b4bd6', '#a99bf5')}
-</div></div>`,
+${sw('brand', 'links, selected text, icons', '#2e64e4', '#6d99ff')}${sw('brand fill', 'primary button, switch on, checkbox', '#2e64e4', '#2e62dc')}${sw('brand fill hover / pressed', 'darker, never lighter · pressed #2049B0 / #22479C', '#2757cf', '#2858c6')}${sw('brand tint', 'selected row, info badge', '#eaf1ff', 'rgba(91,140,255,.16)')}
+${sw('success', 'text / solid', '#1a7f37', '#4ac26b')}${sw('success tint', 'badge, banner', '#e8f6ec', 'rgba(46,161,33,.18)')}${sw('warning', 'text · solid #FA8C16 for icons', '#a5600a', '#e0a23b')}${sw('warning tint', 'badge, banner', '#fff4e6', 'rgba(250,140,22,.15)')}
+${sw('error / destructive text', 'messages, red words, Delete items', '#c73933', '#f0837b')}${sw('destructive fill', 'behind white text only', '#d5403c', '#af605b')}${sw('error tint', 'badge, banner, invalid ring', '#fdeceb', 'rgba(245,74,69,.16)')}${sw('purple (fixing)', 'waiting on review, repairs', '#5b4bd6', '#a99bf5')}
+</div></div>
+${contrastBox()}`,
   foot: `
 <div class="sb-foot">
   <div class="sb-box"><h3>Rules</h3><ul>
   <li><b>Roles, never raw colours.</b> A view names a role (<code>text-2</code>, <code>brand tint</code>); a hex literal outside the generated file fails the colour check.</li>
-  <li><b>Brand is one hue.</b> Use <code>brand</code> for text and icons, and <code>brand fill</code> behind white text. In dark mode they differ: #5B8CFF for text, #2E62DC behind white text, so white keeps its contrast.</li>
+  <li><b>Readable by construction.</b> Text ≥ 4.5:1 and icons, control borders and the focus line ≥ 3:1 on every surface they sit on, in light, desktop dark and phone black. <code>contrast.mjs</code> checks every pair and fails the build below that.</li>
+  <li><b>Brand has three jobs.</b> #3370FF is the identity (logo, decoration). <code>brand</code> is for words and icons; <code>brand fill</code> is behind white text. Hover and pressed get darker, never lighter.</li>
+  <li><b>Red has two roles.</b> <code>error</code> for red words; <code>destructive fill</code> only behind white text.</li>
   <li><b>Status colour always comes with words or an icon.</b> Colour alone never carries the state.</li>
   <li><b>Dark surfaces by density.</b> Desktop dark is #202023; touch dark is pure black (#000 page, #1C1C1E cards). Everything else in dark is shared.</li></ul></div>
   <div class="sb-box"><h3>What changes per client</h3><ul>
-  <li><b>Web</b>: nothing. It is the source.</li><li><b>macOS</b>: nothing. Already generated.</li>
+  <li><b>Web</b> (the source) changes too: text-3, brand text and fill, hover and pressed, destructive fill, a control border and the focus line, in <code>index.css</code> and <code>foundation.css</code> (dark focus today is #1D305B). Before and after on board F1c.</li>
+  <li><b>macOS</b>: regenerated. <code>MacWebButtonStyle</code> puts white on dark <code>brand</code> #5B8CFF (3.2:1) and lightens on hover; it moves to <code>brand fill</code>, darker on hover.</li>
   <li><b>iOS</b>: the accent asset and every <code>.tint(.blue)</code> or <code>Color.accentColor</code> read <code>OrbitTokens.Palette</code>, which compiles for the iPhone too.</li>
-  <li><b>Android</b>: <code>OrbitTheme.kt</code> builds its <code>ColorScheme</code> from the generated <code>OrbitTokens.kt</code>; 151 colour literals go through the check.</li></ul></div>
+  <li><b>Android</b>: <code>OrbitTheme.kt</code> builds its <code>ColorScheme</code> from the generated <code>OrbitTokens.kt</code>; 151 colour literals go through the check. Its menus (#252527, <code>OrbitMenu.kt</code>) and <code>surfaceVariant</code> (#292B2F) move to the phone-black values.</li></ul></div>
   <div class="sb-box"><h3>Decided and open</h3><ul>
   <li><b>Decided 12-13:</b> the dark focus ring is brand at 55% (today's #1D305B is almost invisible on #202023).</li>
   <li><b>Decided 12-13:</b> phones keep pure black (board F1b, option A): page and grouped page #000, cards and rows #1C1C1E, sheets and menus #2C2C2E. The dark values above are desktop's; text, brand and status are shared.</li></ul></div>
