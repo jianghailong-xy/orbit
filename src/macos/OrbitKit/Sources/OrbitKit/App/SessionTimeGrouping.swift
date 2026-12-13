@@ -110,11 +110,12 @@ public enum SessionTimeGrouping {
         let month: Date
 
         init(now: Date, calendar: Calendar) {
-            today = calendar.startOfDay(for: now)
+            let start = calendar.startOfDay(for: now)
             func cut(_ days: Int) -> Date {
-                guard let d = calendar.date(byAdding: .day, value: -days, to: today) else { return today }
+                guard let d = calendar.date(byAdding: .day, value: -days, to: start) else { return start }
                 return calendar.startOfDay(for: d)
             }
+            today = start
             yesterday = cut(1)
             week = cut(7)
             month = cut(30)
