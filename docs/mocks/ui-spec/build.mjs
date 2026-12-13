@@ -80,7 +80,7 @@ ${[['Web', '#3370ff', '#5b8cff', 'source'], ['macOS', '#3370ff', '#5b8cff', 'gen
 <div class="sb-box" style="margin-top:20px"><h3>Surfaces and lines</h3><div class="sw-grid">
 ${sw('bg', 'page canvas', '#ffffff', '#202023')}${sw('raised', 'cards, rows, popovers', '#ffffff', '#2b2b2e')}${sw('sunken', 'grouped page behind cards (touch)', '#f7f8fa', '#17171a')}${sw('subtle', 'quiet panels, read-only fields', '#fafbfc', '#252528')}
 ${sw('hover', 'row hover', '#f5f6f7', '#343437')}${sw('hover-strong', 'pressed row, tinted button hover', '#e3e6eb', '#424246')}${sw('muted', 'tracks, chips, neutral badges', '#f1f1f4', '#38383c')}${sw('elevated', 'menus, dialogs, sheets', '#ffffff', '#343437')}
-${sw('border', 'control frames', '#dee0e3', '#424246')}${sw('border-subtle', 'dividers, card edges', '#eceef1', '#343437')}${sw('scrim', 'behind modals', 'rgba(0,0,0,.45)', 'rgba(0,0,0,.6)')}${sw('focus ring', '3px, 1px offset; dark is new', '#adceff', 'rgba(91,140,255,.55)')}
+${sw('border', 'control frames', '#dee0e3', '#424246')}${sw('border-subtle', 'dividers, card edges', '#eceef1', '#343437')}${sw('scrim', 'behind modals', 'rgba(0,0,0,.45)', 'rgba(0,0,0,.6)')}${sw('focus ring', '3px, 1px offset; dark decided 12-13', '#adceff', 'rgba(91,140,255,.55)')}
 </div></div>
 <div class="sb-box" style="margin-top:20px"><h3>Text</h3><div class="sw-grid">
 ${sw('text-1', 'titles, body, values', '#1f2329', '#c9ced5')}${sw('text-2', 'secondary body, descriptions', '#646a73', '#a7adb6')}${sw('text-3', 'meta, captions, icons', '#8f959e', '#9a9fa8')}${sw('text-4', 'placeholders, chevrons', '#a8acb3', '#858a93')}
@@ -101,9 +101,9 @@ ${sw('error', 'error text and messages', '#cf3b35', '#f0837b')}${sw('destructive
   <li><b>Web</b>: nothing. It is the source.</li><li><b>macOS</b>: nothing. Already generated.</li>
   <li><b>iOS</b>: the accent asset and every <code>.tint(.blue)</code> or <code>Color.accentColor</code> read <code>OrbitTokens.Palette</code>, which compiles for the iPhone too.</li>
   <li><b>Android</b>: <code>OrbitTheme.kt</code> builds its <code>ColorScheme</code> from the generated <code>OrbitTokens.kt</code>; 151 colour literals go through the check.</li></ul></div>
-  <div class="sb-box"><h3>Questions for you on this sheet</h3><ul>
-  <li>The dark focus ring today is #1D305B, almost invisible on #202023. This sheet draws brand at 55%.</li>
-  <li>Android dark mode today has a pure-black page (#000) to match iOS <code>.systemBackground</code>. This sheet moves it to #202023. Should iOS move too, or should both phones keep black?</li></ul></div>
+  <div class="sb-box"><h3>Decided and open</h3><ul>
+  <li><b>Decided 12-13:</b> the dark focus ring is brand at 55% (today's #1D305B is almost invisible on #202023).</li>
+  <li><b>Open:</b> phone dark mode, keep pure black or use Orbit dark. Both are drawn on board F1b (<code>F1b-phone-dark.png</code>). The values above are the desktop dark palette either way.</li></ul></div>
 </div>`,
 });
 

@@ -21,7 +21,7 @@ Group: Foundations. Mockup: `F1-colour.png` (desktop = web and macOS, touch = iO
 | border | control frames | #dee0e3 | #424246 |
 | border-subtle | dividers, card edges | #eceef1 | #343437 |
 | scrim | behind modals | rgba(0,0,0,.45) | rgba(0,0,0,.6) |
-| focus ring | 3px, 1px offset; dark is new | #adceff | rgba(91,140,255,.55) |
+| focus ring | 3px, 1px offset; dark decided 12-13 | #adceff | rgba(91,140,255,.55) |
 | text-1 | titles, body, values | #1f2329 | #c9ced5 |
 | text-2 | secondary body, descriptions | #646a73 | #a7adb6 |
 | text-3 | meta, captions, icons | #8f959e | #9a9fa8 |
@@ -61,8 +61,8 @@ What changes per client
 
 **Android**: `OrbitTheme.kt` builds its `ColorScheme` from the generated `OrbitTokens.kt`; 151 colour literals go through the check.
 
-Questions for you on this sheet
+Decided and open
 
-The dark focus ring today is #1D305B, almost invisible on #202023. This sheet draws brand at 55%.
+**Decided 12-13:** the dark focus ring is brand at 55% (today's #1D305B is almost invisible on #202023).
 
-Android dark mode today has a pure-black page (#000) to match iOS `.systemBackground`. This sheet moves it to #202023. Should iOS move too, or should both phones keep black?
+**Open:** phone dark mode, keep pure black or use Orbit dark. Both are drawn on board F1b (`F1b-phone-dark.png`). The values above are the desktop dark palette either way.
