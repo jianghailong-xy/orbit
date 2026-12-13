@@ -1,0 +1,95 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Recurring tasks · 01 · model</title>
+<link rel="stylesheet" href="board.css">
+<!-- Design board for docs/recurring-tasks-design.md (proposal, 2026-12-13). Demo data. Render: node render.mjs -->
+<body><div class="board">
+<div class="b-kicker">Recurring tasks · 01 of 03 · the model · for design review</div>
+<h1 class="b-title">A schedule's runs become task runs</h1>
+<p class="b-lede">Today a run of a schedule is a <code>ScheduleRun</code> with its own copy of the task pipeline. In the proposal, the work is a
+<b>Task</b>, each firing is one of its <b>runs</b>, and the <b>Schedule</b> keeps only cadence, limits and discovery. Red marks what exists twice today.</p>
+
+<div class="b-row" style="grid-template-columns: 1fr 1fr">
+  <div class="b-box">
+    <h3><span class="tag today">Today</span> Two pipelines that do the same job</h3>
+    <p class="cap">A schedule run and a task run are stored, started, settled and landed by separate code.</p>
+    <div class="lane">
+      <div>
+        <div class="ent light"><div class="eh">Schedule <span>the work + the clock</span></div><div class="eb">
+          title, prompt, intent<br>workspaceId, agentId<br>rule, timezone, start/end, maxRuns<br>envelope, state, note<br>findings, revisions, requests</div></div>
+        <div class="arrow">1 : n</div>
+        <div class="ent light"><div class="eh">ScheduleRun <span>10 states</span></div><div class="eb">
+          plannedAt, trigger, attempt<br><span class="dup">state, notBeforeAt</span><br><span class="dup">idleSeenAt, capacityHeldAt</span><br><span class="dup">landingStatus, landedSha</span><br>summary, key, links</div></div>
+        <div class="arrow">1 : 1</div>
+        <div class="ent light"><div class="eh">Session <span>run_source SCHEDULE</span></div><div class="eb"><span class="dup">hidden by ~15 filters</span><br>scheduleRunId</div></div>
+      </div>
+      <div>
+        <div class="ent light"><div class="eh">Task <span>the work</span></div><div class="eb">
+          title, description<br>workspaceId, assignee<br>completionCriterion<br>runAt?, startWhen? <span class="mv">(one-shot)</span><br>status OPEN … DONE</div></div>
+        <div class="arrow">1 : n</div>
+        <div class="ent light"><div class="eh">Session · TaskAttempt</div><div class="eb">
+          taskId<br>settle, retry, capacity<br>landing, merge receipt</div></div>
+        <div class="arrow">1 : n</div>
+        <div class="ent light"><div class="eh">TaskCompletionEvidence</div><div class="eb">sourceSessionId<br>→ verdict → DONE</div></div>
+      </div>
+    </div>
+    <div class="dupbar"><span>run states + retries</span><span>settle / NO_REPORT</span><span>runner-full hold</span><span>landing</span><span>session filters</span><span>Waiting on you items</span><span>access gating</span></div>
+    <p class="b-note" style="margin-top:10px">About <b>80 source files</b> read <code>ScheduleRun</code>: apiserver 32 · macOS/iOS 20 · Android 12 · web 11 · shared 3. Fixes land twice: 7bb5f124d2 (today) held a schedule run where a task run never was.</p>
+  </div>
+
+  <div class="b-box">
+    <h3><span class="tag new">Proposed</span> One task, many runs; the schedule is the clock</h3>
+    <p class="cap">The schedule never runs anything itself: at a slot it writes a run and hands it to the task pipeline.</p>
+    <div class="lane">
+      <div>
+        <div class="ent"><div class="eh">Schedule <span>cadence · limits · discovery</span></div><div class="eb">
+          rule, timezone, start/end, maxRuns<br>nextDueAt<br>envelope: access, runs/week,<br>&nbsp;&nbsp;commands<br>state, heldReason, failures<br>intent, note, readBack<br>findings, revisions, requests<br>
+          <span class="mv">title, prompt, workspace → Task</span></div></div>
+        <div class="arrow">fires ▸ writes a run</div>
+        <div class="ent ghost"><div class="eh">ScheduleRun <span>removed</span></div><div class="eb">becomes TaskRun (same ids)<br>Session.scheduleRunId → taskRunId</div></div>
+      </div>
+      <div>
+        <div class="ent"><div class="eh">Task <span>scheduleId? 1 : 1</span></div><div class="eb">
+          title, prompt, workspace, agent<br>completionCriterion<br>status <span class="mv">OPEN while scheduled</span></div></div>
+        <div class="arrow">1 : n</div>
+        <div class="ent"><div class="eh">TaskRun <span class="add" style="color:#9be0ae">new</span></div><div class="eb">
+          trigger SCHEDULED | CATCH_UP<br>&nbsp;&nbsp;| MANUAL | CONDITION | START<br>plannedAt, state, attempt<br>outcome NO_CHANGE | CHANGED<br>&nbsp;&nbsp;| FAILED, key, summary<br>accessLevel <span class="mv">(frozen)</span><br>sessionId</div></div>
+        <div class="arrow">0 : 1, only a run that leaves code</div>
+        <div class="ent"><div class="eh">TaskCompletionEvidence</div><div class="eb"><span class="add">sourceRunId</span> → check → landing</div></div>
+      </div>
+    </div>
+    <ul class="b-notes">
+      <li><span class="mk">1</span><span><b>One clock per task.</b> Task-list auto-dispatch, <code>runAt</code> and <code>startWhen</code> never start a recurring task; only its schedule, Run now or its condition do.</span></li>
+      <li><span class="mk">2</span><span><b>Status stays readable by shipped clients.</b> No new <code>TaskStatus</code>: OPEN while the schedule lives, DONE when it ends, CANCELLED when deleted. A run's outcome never moves it.</span></li>
+      <li><span class="mk">3</span><span><b>Discovery stays with the schedule.</b> Findings ("tell me once per key") are about the clock's history, not the work.</span></li>
+    </ul>
+  </div>
+</div>
+
+<div class="b-h">One run, end to end <small>the same path whether a slot fired it or someone pressed Run now</small></div>
+<div class="b-box">
+  <div class="seq">
+    <div class="st"><span class="who">Schedule</span><b>Slot is due</b><span>10:00 Asia/Shanghai. Envelope checked (runs/week, access).</span></div>
+    <div class="st"><span class="who">Schedule</span><b>Writes a TaskRun</b><span><code>unique(taskId, plannedAt)</code>; a missed slot is a MISSED run, so gaps stay visible.</span></div>
+    <div class="st"><span class="who">Task pipeline</span><b>Start checks</b><span>Owner, workspace, agent, repository for LAND. Fails → HELD + Waiting on you.</span></div>
+    <div class="st"><span class="who">Task pipeline</span><b>Session runs</b><span>Same dispatch, capacity hold, settle and retries as every task run.</span></div>
+    <div class="st"><span class="who">Run session</span><b>Reports</b><span><code>NO_CHANGE</code>, <code>CHANGED</code> + key, or <code>FAILED</code>; a note for the next run.</span></div>
+    <div class="st"><span class="who">Task pipeline</span><b>Settles the run</b><span>Next slot computed; the task stays OPEN.</span></div>
+  </div>
+  <div class="fork">
+    <div class="a"><b>No code left</b> (check-only, or nothing changed): the report settles the run. No evidence, no verifier, nobody asked. Passed shows a green tick; a new finding notifies once.</div>
+    <div class="b"><b>A branch left</b> (<code>OPEN_PR</code> / <code>LAND</code>, CHANGED): evidence tied to the run, the task's check, then landing or a PR. Only this kind of run can ever reach a person for review.</div>
+  </div>
+</div>
+
+<div class="b-h">Where each field goes</div>
+<div class="b-box" style="padding:8px 10px">
+<table class="t">
+  <tr><th>Field today</th><th>Goes to</th><th>Why</th></tr>
+  <tr><td><code>Schedule.title, prompt, workspaceId, agentId</code></td><td>Task</td><td>They describe the work, which is the task.</td></tr>
+  <tr><td><code>Schedule.rule, timezone, startAt, endAt, maxRuns, nextDueAt</code></td><td>Schedule</td><td>Cadence.</td></tr>
+  <tr><td><code>Schedule.envelope*, accessLevel, state, heldReason, consecutiveFailures</code></td><td>Schedule</td><td>Limits: written only by the owner's press (§4 of the schedule design).</td></tr>
+  <tr><td><code>Schedule.intent, note, readBack</code>, findings, revisions, change requests</td><td>Schedule</td><td>Discovery and the history of the clock.</td></tr>
+  <tr><td><code>ScheduleRun.*</code> (state, attempt, notBeforeAt, outcome, summary, key, links, failureReason)</td><td>TaskRun</td><td>A run of the task; same ids, so links and notifications keep working.</td></tr>
+  <tr><td><code>ScheduleRun.idleSeenAt, capacityHeldAt, landingStatus, landedSha</code></td><td><span class="tag gone">dropped</span></td><td>The task pipeline already tracks settle, capacity and landing for its runs.</td></tr>
+</table>
+</div>
+</div></body></html>

@@ -1,0 +1,119 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Recurring tasks · 02 · screens</title>
+<link rel="stylesheet" href="board.css">
+<!-- iOS is the reference. Shows D1 = A, D3 = A, D4 = A (the recommendations). Demo data. -->
+<body><div class="board" style="width:1840px">
+<div class="b-kicker">Recurring tasks · 02 of 03 · what a person sees · iOS (reference), with the recommendations</div>
+<h1 class="b-title">One row in Tasks; its runs on the task's page</h1>
+<p class="b-lede">The same daily check followed through four screens. Nothing new is drawn: the task row, task page, run conversation and Scheduled timeline exist today; the proposal adds a cadence line and a Runs section, and points the timeline at task runs.</p>
+
+<div class="b-row" style="grid-template-columns: repeat(4, 1fr); gap: 20px">
+
+<!-- 1 Tasks list -->
+<div class="ph-wrap">
+  <div class="ph-cap"><span class="mk">1</span> Tasks <small>one row, never one per run</small></div>
+  <div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="nav"><span class="bk">‹ Back</span><span class="tt"></span><span class="ac">+</span></div>
+    <div class="big">Tasks</div>
+    <div class="seg"><span class="on">All</span><span>Needs you</span><span>Running</span><span>Recurring</span></div>
+    <div class="gh">Needs you</div>
+    <div class="grp">
+      <div class="r"><div class="m"><div class="ti">Bump the Codex pin</div><div class="su">From a run of “Check Codex releases” · PR #812</div></div><span class="pill p-warn">Review</span></div>
+    </div>
+    <div class="gh">Open</div>
+    <div class="grp" style="position:relative">
+      <div class="r"><div class="m"><div class="ti">Fix login redirect</div><div class="su">Running for 4m · orbit-web</div></div><span class="pill p-live">Running</span></div>
+      <div class="r" id="rec"><div class="m"><div class="ti">Check Codex releases</div>
+        <div class="su"><span class="cad"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3"/></svg>Daily 10:00 · next tomorrow</span></div>
+        <div class="su"><span class="dot d-ok"></span> Today 10:00 · Passed · no new release</div></div><span class="ch">›</span></div>
+      <div class="r"><div class="m"><div class="ti">Watch staging health</div>
+        <div class="su"><span class="cad"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3"/></svg>Every 30 min, 09:00–18:00, Mon–Fri</span></div>
+        <div class="su"><span class="dot d-err"></span> 9:30 · Failed · runner offline</div></div><span class="ch">›</span></div>
+      <div class="r"><div class="m"><div class="ti">Flaky upload test</div><div class="su">Done at 14:02</div></div><span class="pill p-ok">Done</span></div>
+      <div class="ring" style="left:-6px; top:50px; width:353px; height:84px"><span class="mk">1</span></div>
+    </div>
+    <div class="tl"></div></div>
+</div>
+
+<!-- 2 Task page -->
+<div class="ph-wrap">
+  <div class="ph-cap"><span class="mk">2</span> The recurring task <small>its runs, newest first</small></div>
+  <div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="nav"><span class="bk">‹ Tasks</span><span class="tt"></span><span class="ac">⋯</span></div>
+    <div class="hero" style="position:relative">
+      <div class="k">Recurring · orbit-develop · Check only</div>
+      <div class="n">Check Codex releases</div>
+      <div class="cad" style="font-size:13.5px"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3"/></svg>Daily at 10:00 Beijing time · next tomorrow 10:00</div>
+      <div class="su" style="color:var(--t2);font-size:13px;margin-top:6px">Up to 7 runs a week · 23 runs so far</div>
+      <div class="ring" style="inset:-6px"><span class="mk">2</span></div>
+    </div>
+    <div class="acts"><span class="btn pri">Run now</span><span class="btn">Pause</span><span class="btn">Change…</span></div>
+    <div class="gh">Runs</div>
+    <div class="grp" style="position:relative">
+      <div class="r"><span class="circ ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div class="m"><div class="ti" style="font-weight:500">Today 10:00</div><div class="su">Passed · no new release</div></div><span class="ch">›</span></div>
+      <div class="r"><span class="circ ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div class="m"><div class="ti" style="font-weight:500">Yesterday 10:00</div><div class="su">Changed · codex 0.49.0 · filed “Bump the Codex pin”</div></div><span class="ch">›</span></div>
+      <div class="r"><span class="circ err"></span><div class="m"><div class="ti" style="font-weight:500">Thu 10:00</div><div class="su" style="color:var(--err)">Failed · no report</div></div><span class="ch">›</span></div>
+      <div class="r"><span class="circ"></span><div class="m"><div class="ti" style="font-weight:500;color:var(--t2)">3 slots missed, Mon–Wed</div><div class="su">Runner offline</div></div><span class="ch">›</span></div>
+      <div class="r"><span class="circ ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div class="m"><div class="ti" style="font-weight:500">Sun 10:00</div><div class="su">Passed</div></div><span class="ch">›</span></div>
+      <div class="ring" style="inset:-6px"><span class="mk">3</span></div>
+    </div>
+    <div class="gh">About</div>
+    <div class="grp"><div class="r"><div class="m"><div class="su" style="white-space:normal">What was asked: “Every day at 10 Beijing time, check Codex stable against our pin; stay quiet if nothing changed.”</div></div></div>
+      <div class="r"><div class="m"><div class="su" style="white-space:normal">Note for the next run: release feed moved to /releases.atom</div></div></div></div>
+    <div class="tl"></div></div>
+</div>
+
+<!-- 3 Run -->
+<div class="ph-wrap">
+  <div class="ph-cap"><span class="mk">4</span> One run <small>a task run conversation</small></div>
+  <div class="ph white"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="nav"><span class="bk">‹ Runs</span><span class="tt">Yesterday 10:00</span><span class="ac">⋯</span></div>
+    <div class="strip" style="position:relative"><span class="cad"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 013-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 01-3 3H3"/></svg></span><span style="flex:1"><b>Check Codex releases</b> · run 22 of the task</span><span style="color:var(--t2)">›</span>
+      <div class="ring" style="left:4px; top:2px; width:365px; height:36px"><span class="mk">4</span></div></div>
+    <div class="ans" style="color:var(--t2);font-size:13px">Scheduled run · Daily 10:00 · Check only</div>
+    <div class="ans">Fetched the release feed. Stable is <b>0.49.0</b>; the apiserver pins <b>0.48.1</b>.</div>
+    <div class="ans">Read the release notes: new <code>--sandbox</code> default, one breaking flag rename.</div>
+    <div class="card" style="position:relative"><div class="h"><span class="dot d-ok"></span> Changed · codex@0.49.0</div>
+      <div style="color:#4b5260">New stable release. Filed a task to bump the pin and rename the flag.</div>
+      <div style="margin-top:6px;text-decoration:underline">Bump the Codex pin ›</div>
+      <div class="ring" style="inset:-6px"><span class="mk">5</span></div></div>
+    <div class="ans" style="color:var(--t2);font-size:13px">No evidence asked: this run left no code. The pin bump is its own task, with its own check and landing.</div>
+    <div class="tl"></div></div>
+</div>
+
+<!-- 4 Scheduled timeline -->
+<div class="ph-wrap">
+  <div class="ph-cap"><span class="mk">6</span> Scheduled <small>stays; a timeline of task runs</small></div>
+  <div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="nav"><span class="bk">‹ Back</span><span class="tt"></span><span class="ac">All workspaces</span></div>
+    <div class="big">Scheduled</div>
+    <div class="gh">Today</div>
+    <div class="grp" style="position:relative">
+      <div class="r"><span class="circ ok"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div class="m"><div class="ti">Check Codex releases</div><div class="su">Passed · Daily · orbit-develop</div></div><span class="v">10:00</span></div>
+      <div class="r"><span class="circ live"></span><div class="m"><div class="ti">Watch staging health</div><div class="su">Running · Every 30 min · orbit-prod</div></div><span class="v">10:30</span></div>
+      <div class="r"><span class="circ"></span><div class="m"><div class="ti">Weekly dependency audit</div><div class="su">Weekly Fri · orbit-develop · Opens PRs</div></div><span class="v">17:00</span></div>
+      <div class="ring" style="inset:-6px"><span class="mk">6</span></div>
+    </div>
+    <div class="gh">Tomorrow</div>
+    <div class="grp">
+      <div class="r"><span class="circ"></span><div class="m"><div class="ti">Check Codex releases</div><div class="su">Daily · orbit-develop</div></div><span class="v">10:00</span></div>
+      <div class="r"><span class="circ"></span><div class="m"><div class="ti">Watch staging health</div><div class="su">Every 30 min · orbit-prod</div></div><span class="v">09:00</span></div>
+    </div>
+    <div class="gh">Paused</div>
+    <div class="grp"><div class="r"><span class="circ"></span><div class="m"><div class="ti">Nightly backup restore test</div><div class="su">Paused · Daily 03:00</div></div><span class="v"></span></div></div>
+    <div class="tl"></div></div>
+</div>
+</div>
+
+<div class="b-row" style="grid-template-columns: 1fr 1fr; margin-top: 22px">
+  <ul class="b-notes b-box" style="margin:0">
+    <li><span class="mk">1</span><span><b>One row per recurring task.</b> The cadence line replaces “Running for …”; the second line is the last run, in its colour. The <b>Recurring</b> segment filters to them. A 30-minute watch that ran 95 times this week is still one row.</span></li>
+    <li><span class="mk">2</span><span><b>The task page is the schedule's inspector.</b> The read-back, next run and use come from the schedule; Run now, Pause and Change… are the controls already shipped there.</span></li>
+    <li><span class="mk">3</span><span><b>Runs</b>, newest first, with today's collapsing rule for missed slots. A run opens its conversation. Revisions (who changed what, Undo) sit under ⋯ › History, as in the inspector today.</span></li>
+  </ul>
+  <ul class="b-notes b-box" style="margin:0">
+    <li><span class="mk">4</span><span><b>A run is a task run conversation</b>, with the task strip every task run has. It is still left out of the workspace's session list (owner, 2026-11-14).</span></li>
+    <li><span class="mk">5</span><span><b>A report-only run settles from its report card.</b> No evidence and no verifier for “nothing changed”. A run that opens a PR or lands shows the task's usual evidence card instead.</span></li>
+    <li><span class="mk">6</span><span><b>Scheduled stays</b> (D4 = A) as the time view: the same rows, now opening the task's run. Today's drawer count (held or failing) is unchanged.</span></li>
+  </ul>
+</div>
+</div></body></html>

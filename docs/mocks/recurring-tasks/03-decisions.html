@@ -1,0 +1,75 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Recurring tasks · 03 · decisions</title>
+<link rel="stylesheet" href="board.css">
+<body><div class="board">
+<div class="b-kicker">Recurring tasks · 03 of 03 · for you to decide</div>
+<h1 class="b-title">Four choices, then the order of work</h1>
+<p class="b-lede">Each choice changes what you see or what you pay for. The framed option is the recommendation; boards 01 and 02 are drawn with it.</p>
+
+<div class="b-row" style="grid-template-columns: 1fr 1fr">
+
+<div class="dec"><div class="dh"><span class="id">D1</span><b>What is a run?</b></div>
+  <div class="opts">
+    <div class="opt pick"><div class="oh">A · A run of one recurring task <span class="tag rec">Recommended</span></div>
+      <div class="mini"><div class="mr"><span class="m"><b>Check Codex releases</b> · Daily 10:00</span><span class="s">1 row</span></div>
+        <div class="mr"><span class="m"><b>Watch staging health</b> · Every 30 min</span><span class="s">1 row</span></div></div>
+      <p>Tasks stays a list of work. History is one tap away, on the task.</p></div>
+    <div class="opt"><div class="oh">B · A new Task for every run</div>
+      <div class="mini"><div class="mr"><span class="dot d-ok"></span><span class="m">Watch staging health · 10:30</span></div>
+        <div class="mr"><span class="dot d-ok"></span><span class="m">Watch staging health · 10:00</span></div>
+        <div class="mr"><span class="dot d-err"></span><span class="m">Watch staging health · 09:30</span></div>
+        <div class="more">… 95 a week for one 30-minute watch · 365 a year for a daily check</div></div>
+      <p>What the schedule design rejected on 11-14: a list mostly of “nothing changed”.</p></div>
+  </div></div>
+
+<div class="dec"><div class="dh"><span class="id">D2</span><b>Do one-shot tasks get run rows too?</b></div>
+  <div class="opts">
+    <div class="opt pick"><div class="oh">A · Yes, every task <span class="tag rec">Recommended</span></div>
+      <div class="mini"><div class="mr"><span class="m"><b>Fix login redirect</b> · Runs</span></div>
+        <div class="mr"><span class="dot d-err"></span><span class="m">Run 1 · Failed · check exited 1</span></div>
+        <div class="mr"><span class="dot d-ok"></span><span class="m">Run 2 · Done · landed</span></div></div>
+      <p>One Runs section on every task page, one shape in the API. A re-run of a one-shot task is a run too.</p></div>
+    <div class="opt"><div class="oh">B · Only recurring tasks</div>
+      <p>Smaller first step. One-shot tasks keep reading runs from their sessions, so a task page draws runs in two ways and clients carry both.</p></div>
+  </div></div>
+
+<div class="dec"><div class="dh"><span class="id">D3</span><b>Which runs need evidence and a check?</b></div>
+  <div class="opts">
+    <div class="opt pick"><div class="oh">A · Only runs that leave code <span class="tag rec">Recommended</span></div>
+      <div class="mini"><div class="mr"><span class="dot d-ok"></span><span class="m">Passed · report only</span><span class="s">no check</span></div>
+        <div class="mr"><span class="dot d-ok"></span><span class="m">Changed · filed a task</span><span class="s">no check</span></div>
+        <div class="mr"><span class="dot d-warn"></span><span class="m">Changed · PR #812</span><span class="s">evidence → check</span></div></div>
+      <p>You are asked only about code. A daily check costs one run, not one run plus a verifier.</p></div>
+    <div class="opt"><div class="oh">B · Every run, as for one-shot tasks</div>
+      <p>Uniform, but a verifier session for every “nothing changed”: on the 30-minute watch that is 95 extra sessions a week, and each one can stall for review.</p></div>
+  </div></div>
+
+<div class="dec"><div class="dh"><span class="id">D4</span><b>Where do you find them?</b></div>
+  <div class="opts">
+    <div class="opt pick"><div class="oh">A · Tasks and Scheduled <span class="tag rec">Recommended</span></div>
+      <p>Tasks shows the work (one row, a <b>Recurring</b> filter). <b>Scheduled</b> stays as the time view, the Reminders-style timeline decided on 11-14, now opening task runs. Shipped clients keep their Scheduled page as is.</p></div>
+    <div class="opt"><div class="oh">B · Tasks only</div>
+      <p>One fewer page in the drawer. Loses “what runs today, tomorrow, this week” at a glance, and shipped clients would show an empty Scheduled page until updated.</p></div>
+  </div></div>
+</div>
+
+<div class="b-h">Order of work, by cost <small>each step ships alone; nothing a client shows changes until step 2</small></div>
+<div class="b-box" style="padding:8px 10px">
+<table class="t">
+  <tr><th>Step</th><th>What</th><th>Proof</th><th>Clients</th></tr>
+  <tr><td><b>1 · Server</b></td><td>Add <code>task_run</code>; copy <code>schedule_run</code> into it with the same ids; one Task per schedule. Firings run through the task pipeline. The schedule API is served from the new rows. The duplicated run code is removed.</td><td>Existing schedule specs pass unchanged; one real daily schedule on prod for a week</td><td>none</td></tr>
+  <tr><td><b>2 · Task page</b></td><td>Runs section and the cadence line on a Tasks row. iOS first (reference), then web, macOS, Android.</td><td>Boards → real screenshots on each client</td><td>all four</td></tr>
+  <tr><td><b>3 · Scheduled</b></td><td>The timeline reads task runs and opens the task's run.</td><td>Today's Scheduled tests, re-pointed</td><td>all four</td></tr>
+  <tr><td><b>4 · Clean up</b></td><td><code>schedule_run</code> becomes a view for one release, then is dropped, with <code>Session.scheduleRunId</code>.</td><td>No reader left (grep + pg specs)</td><td>none</td></tr>
+</table>
+</div>
+
+<div class="b-row" style="grid-template-columns: 1fr 1fr; margin-top: 18px">
+  <div class="b-box"><h3>Risks we already know</h3>
+    <ul class="b-notes" style="margin-top:6px">
+      <li>•<span>Run sessions get <code>Session.taskId</code>, so every raw-SQL join through <code>task_id</code> starts seeing them: attention, project roll-ups, claim and capacity counts, the wiki's session facts. Each needs re-reading in step 1.</span></li>
+      <li>•<span>Shipped macOS, iOS and Android builds read <code>/api/schedules</code> shapes; those stay byte-for-byte (the rule of schedule design §9.3).</span></li>
+      <li>•<span>A recurring task cannot join a project in v1: a project's DONE would otherwise wait on a task that never ends.</span></li>
+    </ul></div>
+  <div class="pending"><b>Your call.</b> D1–D4 above. Nothing is built: once you pick, the design doc (<code>docs/recurring-tasks-design.md</code>) is updated to match and step 1 is filed as the first piece of work.</div>
+</div>
+</div></body></html>
