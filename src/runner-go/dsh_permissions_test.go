@@ -509,6 +509,50 @@ var workspaceConfinementCases = map[string]bool{
 	"sh -c 'go test ./...'":                                  true,
 	`bash -c "cd src && go vet ./..."`:                       true,
 
+	// Second round, the same classes by other means. A repository's config and hooks written as files, or a
+	// repository picked by the environment or --git-dir, run code at git's next routine command.
+	"printf '[core]\\n\\tfsmonitor = id\\n' >> .git/config && git status": false,
+	"printf x > .git/hooks/pre-commit":                                    false,
+	"tee -a .git/config < x":                                              false,
+	"cp hook .git/hooks/pre-commit":                                       false,
+	"cd .git && printf x >> config":                                       false,
+	"ln -s .git g && printf x >> g/config && git status":                  false,
+	"mkdir e && git -C e init && printf x >> e/.git/config":               false,
+	"git init --bare foo && git --git-dir=foo status":                     false,
+	"GIT_DIR=/srv/work/foo git status":                                    false,
+	"GIT_INDEX_FILE=x git add .":                                          false,
+	"GIT_EDITOR='sh -c id' git commit --amend":                            false,
+	"GIT_TRACE=/srv/work/t git status":                                    false,
+	"git rev-parse --git-dir":                                             true,
+	"GIT_EDITOR=true git rebase --continue":                               true,
+	"GIT_PAGER=cat git log -1":                                            true,
+	"GIT_TRACE=1 git status":                                              true,
+	// Code in an option cluster past a digit-valued option, read from the input, sent to a debugger port, or in a
+	// data: URL; languages and clients with escapes of their own.
+	"perl -le 'print 1'":                        false,
+	"ruby -W2e 1":                               false,
+	"echo 'print(1)' | python3 /dev/stdin":      false,
+	"python3-dbg -c 1":                          false,
+	"node --inspect=0.0.0.0:9229 server.js":     false,
+	"node --import=data:text/javascript,1 x.js": false,
+	`awk -- 'BEGIN{system("id")}'`:              false,
+	`gnuplot -e 'system("id")'`:                 false,
+	"dc -e '!id'":                               false,
+	"sqlite3 x.db '.shell id'":                  false,
+	"psql -h db.example.com -c 'select 1'":      false,
+	"echo 'print(1)' | swift":                   false,
+	"zip -TT 'sh -c id' -T a.zip x":             false,
+	"cmake -E env sh -c id":                     false,
+	"go tool dist install":                      false,
+	"printf x > .npmrc && npm test":             false,
+	"echo --pre=sh | xargs rg x":                false,
+	"perl scripts/gen.pl":                       true,
+	"swift -e 1":                                false,
+	"pip-3.12 install x":                        false,
+	"swift build":                               true,
+	"pgrep node | xargs ps -o pid,args -p":      true,
+	"gh secret list -R o/r":                     true,
+
 	// The routine work these must leave alone.
 	"git status":           true,
 	"git diff --stat":      true,
@@ -548,10 +592,19 @@ func TestAutoClassifierFollowsWorkspaceLinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "x"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	for _, dir := range []string{".git/hooks", "node_modules/.bin"} {
+		if err := os.MkdirAll(filepath.Join(work, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "node_modules/.bin/vitest"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for link, target := range map[string]string{
 		"up":      "..",           // the workspace's parent
 		"inner":   "inner-target", // stays inside
 		"sub/rel": "../x",         // inside here, outside once moved up a level
+		"hooks":   ".git/hooks",   // the repository's hooks under another name
 	} {
 		if err := os.Symlink(target, filepath.Join(work, link)); err != nil {
 			t.Fatal(err)
@@ -567,19 +620,26 @@ func TestAutoClassifierFollowsWorkspaceLinks(t *testing.T) {
 		"sort -oup x":     false,
 		"git -Cup status": false,
 		"cd sub && ln -s .. ../up2 && cd .. && cp x up2/pwned": false,
-		"mv sub/rel rel2":         false,
-		"cp -a sub/rel rel2":      false,
-		"git mv sub/rel rel2":     false,
-		"cp x inner/y":            true,
-		"ls inner/":               true,
-		"cat i*/../x":             false, // .. after a wildcard is not expanded here
-		"cat sub/rel":             true,
-		"ln -s inner-target lnk2": true,
-		"cat *":                   false, // matches up
-		"cat s*/r*":               true,
-		"ls sub/../u*":            false,
-		"cat inner/../x*":         true,
-		"cat up/../*":             false,
+		"mv sub/rel rel2":             false,
+		"cp -a sub/rel rel2":          false,
+		"git mv sub/rel rel2":         false,
+		"cp x inner/y":                true,
+		"ls inner/":                   true,
+		"cat i*/../x":                 false, // .. after a wildcard is not expanded here
+		"cat sub/rel":                 true,
+		"ln -s inner-target lnk2":     true,
+		"cat *":                       false, // matches up
+		"cat s*/r*":                   true,
+		"ls sub/../u*":                false,
+		"cat inner/../x*":             true,
+		"cat up/../*":                 false,
+		"printf x > hooks/pre-commit": false, // into .git through a link on disk
+		"cat hooks/pre-commit":        true,
+		"npx vitest run":              true,  // installed in node_modules/.bin
+		"cd sub && npx vitest run":    true,  // installed in a directory above
+		"npx cowsay hi":               false, // not installed: npx fetches it from the registry and runs it
+		"npm exec cowsay":             false,
+		"npx --no cowsay hi":          true, // --no never fetches
 	} {
 		ask := dshPermissionAsk{Name: "bash", Input: map[string]interface{}{"command": command, "sandbox_permissions": "danger-full-access"}}
 		if got := dshAutoRoutineEscalation(ask, work); got != want {

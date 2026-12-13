@@ -25,15 +25,46 @@ import (
 // nested `sh -c` scripts: the files it writes and the files it runs, so that a script written and run in the same line
 // asks — nothing reviews a script's contents.
 type dshScanState struct {
-	command  string
-	written  []string
-	executed []string
+	command    string
+	written    []string
+	writtenRaw []string // as written, for following the links on disk
+	executed   []string
 }
 
 func dshPathKey(path string) string { return strings.ToLower(filepath.Clean(path)) }
 
-func (st *dshScanState) wrote(path string) { st.written = append(st.written, dshPathKey(path)) }
-func (st *dshScanState) ran(path string)   { st.executed = append(st.executed, dshPathKey(path)) }
+func (st *dshScanState) wrote(path string) {
+	st.written = append(st.written, dshPathKey(path))
+	st.writtenRaw = append(st.writtenRaw, path)
+}
+func (st *dshScanState) ran(path string) { st.executed = append(st.executed, dshPathKey(path)) }
+
+// wroteIntoGitDir reports a write into a repository's own directory, through a link on disk or not: its config, hooks
+// and attributes start programs at git's next routine command (core.fsmonitor at git status, a pre-commit hook at git
+// commit), as `git config` writing them would.
+func (st *dshScanState) wroteIntoGitDir() bool {
+	for i, path := range st.written {
+		if dshNamesGitDir(path) {
+			return true
+		}
+		raw := st.writtenRaw[i]
+		if runtime.GOOS == "windows" || strings.HasPrefix(raw, "/dev/") {
+			continue // links are not followed on Windows here, and a device is no file of a repository's
+		}
+		if physical, ok := dshPhysicalPath(raw); !ok || dshNamesGitDir(physical) {
+			return true
+		}
+	}
+	return false
+}
+
+// dshNamesGitDir is a path with a .git component, read as Windows and macOS read one: in any case, and on Windows
+// with trailing dots and spaces dropped.
+func dshNamesGitDir(path string) bool {
+	return slices.ContainsFunc(strings.Split(filepath.ToSlash(path), "/"), func(part string) bool {
+		return strings.TrimRight(strings.ToLower(part), ". ") == ".git"
+	})
+}
 
 // wroteAndRan reports a file the line runs after writing it, or one it runs from a directory it wrote into.
 func (st *dshScanState) wroteAndRan() bool {
@@ -91,10 +122,11 @@ func dshProgramIdentity(word string) string {
 }
 
 // dshAsksPrograms are programs that are never routine, whatever they are told: they reach another system (remote
-// shells and copies, raw network senders, downloads, mail, tunnels, name lookups, clouds), run containers or
+// shells and copies, raw network senders, downloads, mail, tunnels, name lookups, clouds, databases), run containers or
 // machines, change privileges, services, schedules, power, permissions or disks, start a command they are handed in
 // a way these rules do not read (watch, parallel, strace, tmux, …), run code in a language these rules do not parse
-// (fish, PowerShell, osascript, R, …), or are shell builtins that run text as code or change what a later word runs.
+// (fish, PowerShell, osascript, R, Lisp, dc, gnuplot, sqlite3's .shell, …), or are shell builtins that run text as
+// code or change what a later word runs.
 var dshAsksPrograms = dshWordSet(
 	"ssh", "scp", "sftp", "mosh", "rsh", "rlogin", "rexec", "rcp", "ssh-keyscan", "ssh-copy-id", "telnet", "ftp", "tftp",
 	"lftp", "nc", "ncat", "netcat", "nc.openbsd", "nc.traditional", "socat", "websocat", "wscat", "nmap", "masscan",
@@ -125,13 +157,17 @@ var dshAsksPrograms = dshWordSet(
 	"cmd", "wsl", "wscript", "cscript", "mshta", "rundll32", "regsvr32",
 	"fish", "csh", "tcsh", "nu", "elvish", "xonsh", "pwsh", "powershell", "osascript", "tclsh", "wish", "r", "rscript",
 	"julia", "erl", "escript", "elixir", "iex", "irb", "jshell", "groovy", "scala", "vi", "vim", "nvim", "view", "ex",
-	"ed", "emacs", "emacsclient", "open", "xdg-open", "printenv",
+	"ed", "emacs", "emacsclient", "open", "xdg-open", "printenv", "guile", "racket", "sbcl", "clisp", "ecl", "ghci",
+	"runghc", "runhaskell", "kotlin", "kotlinc", "jrunscript", "clojure", "clj", "octave", "gnuplot", "dc",
+	"psql", "mysql", "mariadb", "redis-cli", "mongo", "mongosh", "sqlcmd", "clickhouse-client", "cqlsh", "pgcli", "mycli",
+	"usql", "sqlite3", "httpie",
 	"source", ".", "eval", "alias", "trap", "enable", "hash", "fc", "let", "coproc", "function", "repeat", "foreach",
 )
 
-// dshStdinArgPrograms are what xargs and find -exec may start: programs that only read what they are named, since
-// the names come from the input, where these rules cannot see them.
-var dshStdinArgPrograms = dshWordSet("cat", "grep", "egrep", "fgrep", "rg", "wc", "head", "tail", "ls", "file", "stat",
+// dshStdinArgPrograms are what xargs and find -exec may start: programs that only read what they are named, whatever
+// options the input adds, since the names come from the input, where these rules cannot see them (rg is not one: an
+// input of --pre=sh runs every file it searches).
+var dshStdinArgPrograms = dshWordSet("cat", "grep", "egrep", "fgrep", "wc", "head", "tail", "ls", "file", "stat", "ps",
 	"basename", "dirname", "echo", "printf", "du", "md5sum", "sha1sum", "sha224sum", "sha256sum", "sha384sum",
 	"sha512sum", "shasum", "b2sum", "cksum", "realpath", "readlink", "true", "false")
 
@@ -337,8 +373,16 @@ func dshRoutineEnvOverride(word string) bool {
 	}
 	upper := strings.ToUpper(name)
 	switch upper {
-	case "PATH", "CDPATH", "HOME", "XDG_CONFIG_HOME", "PAGER", "GIT_PAGER", "MANPAGER", "EDITOR", "VISUAL", "GIT_EDITOR",
-		"GIT_SEQUENCE_EDITOR", "GIT_PROXY_COMMAND", "GIT_TEMPLATE_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "PROMPT_COMMAND",
+	case "PAGER", "GIT_PAGER", "MANPAGER", "EDITOR", "VISUAL", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR":
+		// The value is a command line; one that does nothing (GIT_EDITOR=true for a rebase that goes on) stays routine.
+		return !slices.Contains([]string{"", "true", ":", "cat", "less", "more"}, value)
+	case "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+		"GIT_COMMITTER_DATE", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_FLUSH", "GIT_MERGE_AUTOEDIT",
+		"GIT_MERGE_VERBOSITY", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
+		"GIT_ADVICE", "GIT_PROGRESS_DELAY", "GIT_REFLOG_ACTION", "GIT_NO_REPLACE_OBJECTS", "GIT_CEILING_DIRECTORIES",
+		"GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_DEFAULT_HASH", "GIT_ATTR_NOSYSTEM":
+		return false
+	case "PATH", "CDPATH", "HOME", "XDG_CONFIG_HOME", "PROMPT_COMMAND",
 		"SHELLOPTS", "BASHOPTS", "PS4", "IFS", "SHELL", "BROWSER", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTFLAGS",
 		"RUSTDOCFLAGS", "CC", "CXX", "CPP", "LD", "AR", "AS", "FC", "MAKE", "MAKEFLAGS", "MFLAGS", "CGO_CFLAGS",
 		"CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_FFLAGS", "CGO_LDFLAGS", "GOROOT", "GOENV", "GOTOOLCHAIN", "GOPROXY", "GOSUMDB",
@@ -351,7 +395,12 @@ func dshRoutineEnvOverride(word string) bool {
 	case "CARGO_TARGET_DIR", "CARGO_INCREMENTAL", "CARGO_TERM_COLOR", "CARGO_TERM_VERBOSE", "CARGO_BUILD_JOBS":
 		return false
 	}
-	for _, prefix := range []string{"BASH_", "GIT_CONFIG", "NPM_CONFIG_", "YARN_", "PIP_", "UV_", "CARGO_"} {
+	if strings.HasPrefix(upper, "GIT_TRACE") {
+		return !slices.Contains([]string{"", "0", "1", "2", "true", "false"}, strings.ToLower(value)) // a path is a file it writes
+	}
+	// Any other GIT_ variable can pick the repository, its config or a program git starts (GIT_DIR, GIT_EXEC_PATH,
+	// GIT_PROXY_COMMAND, GIT_INDEX_FILE).
+	for _, prefix := range []string{"BASH_", "GIT_", "NPM_CONFIG_", "YARN_", "PIP_", "UV_", "CARGO_"} {
 		if strings.HasPrefix(upper, prefix) {
 			return true
 		}
@@ -441,6 +490,23 @@ func (st *dshScanState) routineProgram(tokens []dshShellToken, words []int, cwds
 		})
 	case "find":
 		return dshFindRoutine(values)
+	case "swift":
+		// swift build, test, run and package, or a script file, stay routine; with no script, -, repl or an option
+		// swift reads its code from the input or a flag this does not read.
+		return len(values) > 0 && (slices.Contains([]string{"build", "test", "run", "package", "--version", "-version",
+			"--help", "-help", "-h"}, values[0]) || !strings.HasPrefix(values[0], "-") && values[0] != "repl")
+	case "zip":
+		// -TT names the command that tests the archive.
+		return !slices.ContainsFunc(values, func(v string) bool {
+			return strings.HasPrefix(v, "-TT") || strings.HasPrefix(v, "--unzip-command")
+		})
+	case "cmake":
+		// cmake -E env, chdir and time start the command after them.
+		for i, v := range values {
+			if v == "-E" && i+1 < len(values) && slices.Contains([]string{"env", "chdir", "time"}, values[i+1]) {
+				return false
+			}
+		}
 	case "awk", "gawk", "mawk", "nawk", "goawk", "original-awk":
 		return dshAwkRoutine(values)
 	case "sed", "gsed":
@@ -546,6 +612,9 @@ func (st *dshScanState) gitRoutine(args, cwds []string) bool {
 	i := 0
 	for ; i < len(args); i++ {
 		w := args[i]
+		if w == "--git-dir" || strings.HasPrefix(w, "--git-dir=") {
+			return false // a repository directory of the caller's choosing, whose config this line may have written
+		}
 		if _, needsNext, matched := codexGitPathOption(w); matched {
 			if needsNext {
 				i++
@@ -670,7 +739,11 @@ func (st *dshScanState) gitSubcommandRoutine(sub string, args, cwds []string) bo
 	case "archive":
 		return !slices.ContainsFunc(args, func(v string) bool { return strings.HasPrefix(v, "--remote") || strings.HasPrefix(v, "--exec") })
 	case "init":
-		return !slices.ContainsFunc(args, func(v string) bool { return strings.HasPrefix(v, "--template") })
+		// A template copies hooks in; a bare or separate repository directory has no .git in its path to keep writes
+		// to its config apart from the rest.
+		return !slices.ContainsFunc(args, func(v string) bool {
+			return strings.HasPrefix(v, "--template") || v == "--bare" || strings.HasPrefix(v, "--separate-git-dir")
+		})
 	case "grep":
 		return !slices.ContainsFunc(args, func(v string) bool {
 			return v == "-O" || strings.HasPrefix(v, "--open-files-in-pager") || strings.HasPrefix(v, "-O")
@@ -751,6 +824,10 @@ type dshPackageManager struct {
 	// manifest is the file whose scripts a routine subcommand runs, for a script written in the same line.
 	manifest string
 }
+
+// dshNodeConfigFiles sit beside package.json and configure the shell its scripts run in, the code node preloads and
+// hooks that run at install: one the line wrote is code nothing reviewed, as the manifest is.
+var dshNodeConfigFiles = []string{".npmrc", ".yarnrc", ".yarnrc.yml", ".pnpmfile.cjs", ".pnpmfile.mjs", "bunfig.toml"}
 
 // dshNodeDeniedOptions name the shell scripts run in, code to preload, another configuration, or another registry,
 // which can be an address the request itself carries data to.
@@ -855,6 +932,21 @@ var dshPackageManagers = map[string]dshPackageManager{
 		"coverage", "types", "help", "--version", "-V", "-h", "--help"), manifest: "deno.json"},
 }
 
+// ranManifest notes the manifest whose scripts the command runs, and the config files beside a package.json.
+func (st *dshScanState) ranManifest(pm dshPackageManager, cwds []string) {
+	if pm.manifest == "" {
+		return
+	}
+	for _, cwd := range cwds {
+		st.ran(filepath.Join(cwd, pm.manifest))
+		if pm.manifest == "package.json" {
+			for _, name := range dshNodeConfigFiles {
+				st.ran(filepath.Join(cwd, name))
+			}
+		}
+	}
+}
+
 // packageManagerRoutine judges a package manager's command line by its subcommand (dshPackageManager).
 func (st *dshScanState) packageManagerRoutine(pm dshPackageManager, tokens []dshShellToken, args []int, cwds, roots []string) bool {
 	values := make([]string, len(args))
@@ -917,11 +1009,7 @@ func (st *dshScanState) packageManagerRoutine(pm dshPackageManager, tokens []dsh
 	case routine:
 	case pm.scripts:
 		// pnpm build, yarn vitest, bun x.ts: a script of the project's, a program it installed, or a file, by that name.
-		if pm.manifest != "" {
-			for _, cwd := range cwds {
-				st.ran(filepath.Join(cwd, pm.manifest))
-			}
-		}
+		st.ranManifest(pm, cwds)
 		for _, path := range dshPathsFrom(values[i], cwds) {
 			st.ran(path)
 		}
@@ -929,34 +1017,67 @@ func (st *dshScanState) packageManagerRoutine(pm dshPackageManager, tokens []dsh
 	default:
 		return false
 	}
-	if pm.manifest != "" {
-		for _, cwd := range cwds {
-			st.ran(filepath.Join(cwd, pm.manifest))
-		}
-	}
+	st.ranManifest(pm, cwds)
 	return true
 }
 
 // packageRunRoutine: npx, bunx, npm exec start a package's program — one installed in the workspace, or one they would
-// fetch first. One they are told to fetch (a version, a URL, a path, --package, --yes) or a shell line (-c, --call)
-// asks; otherwise the program and its arguments are judged as a command of their own.
+// fetch first, unasked when there is no terminal to ask on. One they are told to fetch (a version, a URL, a path,
+// --package, --yes), one not installed where they look (dshInstalledPackage), or a shell line (-c, --call) asks;
+// otherwise the program and its arguments are judged as a command of their own.
 func (st *dshScanState) packageRunRoutine(tokens []dshShellToken, args []int, cwds, roots []string) bool {
+	installs := true
 	for i := 0; i < len(args); i++ {
 		w := tokens[args[i]].value
 		switch {
 		case w == "--":
+			if i+1 < len(args) && installs && !dshInstalledPackage(tokens[args[i+1]].value, cwds) {
+				return false
+			}
 			return st.forwardedRoutine(tokens, args[i+1:], cwds, roots)
-		case w == "--no" || w == "--no-install" || w == "-q" || w == "--quiet" || w == "--silent":
+		case w == "--no" || w == "--no-install":
+			installs = false
+		case w == "-q" || w == "--quiet" || w == "--silent":
 		case w == "--prefix" || w == "-w" || w == "--workspace":
 			i++
 		case strings.HasPrefix(w, "--prefix=") || strings.HasPrefix(w, "--workspace="):
 		case strings.HasPrefix(w, "-"):
 			return false // -y, --yes, -p, --package, -c, --call and options not read here
 		default:
-			if !dshLocalPackageName(w) {
+			if !dshLocalPackageName(w) || installs && !dshInstalledPackage(w, cwds) {
 				return false
 			}
 			return st.forwardedRoutine(tokens, args[i:], cwds, roots)
+		}
+	}
+	return true
+}
+
+// dshInstalledPackage is whether npx finds name installed from each directory the command may run in: a
+// node_modules/.bin program or a node_modules package by that name, there or in a directory above it, as a project's
+// own and a workspace root's are. A directory that is not on disk cannot be looked in (a test's, a checkout since
+// removed), and the name's reading stands there.
+func dshInstalledPackage(name string, cwds []string) bool {
+	for _, cwd := range cwds {
+		if _, err := os.Stat(cwd); err != nil {
+			continue
+		}
+		found := false
+		for dir := cwd; !found; {
+			for _, path := range []string{filepath.Join(dir, "node_modules", ".bin", name),
+				filepath.Join(dir, "node_modules", ".bin", name+".cmd"), filepath.Join(dir, "node_modules", name, "package.json")} {
+				if _, err := os.Stat(path); err == nil {
+					found = true
+				}
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+		if !found {
+			return false
 		}
 	}
 	return true
@@ -975,7 +1096,7 @@ func dshLocalPackageName(spec string) bool {
 	return name != "" && !strings.ContainsAny(name, `@:/\`) && !strings.HasPrefix(name, ".")
 }
 
-var dshPipProgram = regexp.MustCompile(`^pip[0-9.]*$`)
+var dshPipProgram = regexp.MustCompile(`^pip-?[0-9.]*$`) // pip3.12, pip-3.12
 
 // dshPipRoutine lets pip read what is installed; installing, downloading, building wheels, uninstalling and changing
 // its configuration ask.
@@ -1005,7 +1126,7 @@ func dshPipRoutine(args []string) bool {
 
 // dshCompilers compile, and some at once run, the source files they are named.
 var dshCompilers = dshWordSet("gcc", "cc", "c++", "g++", "clang", "clang++", "tcc", "rustc", "zig", "javac", "java",
-	"kotlinc", "kotlin", "swiftc", "swift", "ghc", "runghc", "runhaskell", "crystal", "nim", "dart", "gfortran", "gccgo")
+	"swiftc", "swift", "ghc", "crystal", "nim", "dart", "gfortran", "gccgo")
 
 // goRoutine lets go build, test, vet, run the workspace's packages and read its modules. go install and go get
 // fetch and install programs; go run of a pkg@version runs code fetched from elsewhere; go env -w changes every
@@ -1038,6 +1159,8 @@ func (st *dshScanState) goRoutine(args, cwds []string) bool {
 			return false
 		case sub == "clean" && (v == "-cache" || v == "-modcache" || v == "-fuzzcache" || v == "--cache" || v == "--modcache"):
 			return false
+		case sub == "tool" && v == "dist":
+			return false // builds and installs a toolchain into GOROOT
 		}
 	}
 	return true
@@ -1052,6 +1175,7 @@ type dshInterpreterSpec struct {
 	code      string   // short options, alone or in a cluster, that carry code, load it, or read it from the input
 	takes     string   // short options that take a value: the rest of the cluster, or the next word when they end it
 	attached  string   // short options whose optional value can only be the rest of the cluster
+	digits    string   // short options whose value is only the digits after them; the cluster goes on past those
 	flags     string   // short options that take nothing
 	codeLong  []string // long options that carry code
 	takesLong []string // long options that take the next word unless written name=value
@@ -1064,27 +1188,28 @@ var dshInterpreterFamilies = []struct {
 	pattern *regexp.Regexp
 	spec    dshInterpreterSpec
 }{
-	{regexp.MustCompile(`^(?:python|pythonw|pypy|ipython|jython|micropython)[0-9.]*[a-z]?$|^py$`),
+	{regexp.MustCompile(`^(?:python|pypy|ipython|jython|micropython|graalpy)|^py$`), // python3.12, python3-dbg, pypy3
 		dshInterpreterSpec{code: "ci", takes: "WXQ", flags: "bBdEhIOPqRsSuvVx0123456789.",
 			takesLong: []string{"--check-hash-based-pycs"}, flagLong: []string{"--help-env", "--help-xoptions", "--help-all"},
 			noScript: []string{"-V", "--version", "-h", "--help", "--help-env", "--help-xoptions", "--help-all"}, module: true}},
 	{regexp.MustCompile(`^(?:node|nodejs)[0-9.]*$|^(?:tsx|ts-node|ts-node-esm|esno|vite-node)$`),
-		dshInterpreterSpec{code: "epi", takes: "rC", flags: "vhc", codeLong: []string{"--eval", "--print", "--interactive"},
+		dshInterpreterSpec{code: "epi", takes: "rC", flags: "vhc", codeLong: []string{"--eval", "--print", "--interactive",
+			"--inspect", "--inspect-brk", "--inspect-wait", "--inspect-port", "--inspect-publish-uid", "--debug-port"},
 			takesLong: []string{"--require", "--import", "--loader", "--experimental-loader", "--conditions", "--input-type",
-				"--title", "--inspect-port", "--icu-data-dir", "--openssl-config", "--redirect-warnings", "--report-dir",
+				"--title", "--icu-data-dir", "--openssl-config", "--redirect-warnings", "--report-dir",
 				"--report-filename", "--diagnostic-dir", "--env-file", "--test-name-pattern", "--test-skip-pattern",
 				"--test-reporter", "--test-reporter-destination", "--test-concurrency", "--test-timeout", "--test-shard",
 				"--max-old-space-size", "--stack-size", "--watch-path"},
 			flagLong: []string{"--experimental-", "--no-", "--trace-", "--harmony", "--enable-", "--expose-", "--allow-",
-				"--inspect", "--inspect-brk", "--test", "--test-only", "--watch", "--watch-preserve-output", "--check",
+				"--test", "--test-only", "--watch", "--watch-preserve-output", "--check",
 				"--preserve-symlinks", "--preserve-symlinks-main", "--pending-deprecation", "--throw-deprecation",
 				"--abort-on-uncaught-exception", "--frozen-intrinsics", "--prof", "--cpu-prof", "--heap-prof", "--report-",
 				"--use-", "--unhandled-rejections", "--force-", "--disable-", "--zero-fill-buffers", "--version", "--help"},
 			noScript: []string{"-v", "--version", "-h", "--help", "--test"}}},
-	{regexp.MustCompile(`^perl[0-9.]*$`), dshInterpreterSpec{code: "eEMmdS", takes: "I", attached: "lF0ixCD",
+	{regexp.MustCompile(`^perl[0-9.]*$`), dshInterpreterSpec{code: "eEMmdS", takes: "I", attached: "FixCD", digits: "l0",
 		flags: "napsTtUuvVwWXch", noScript: []string{"-v", "-V", "-h", "--version", "--help"}}},
 	{regexp.MustCompile(`^(?:ruby|jruby|truffleruby)[0-9.]*$`), dshInterpreterSpec{code: "eS", takes: "IrCE",
-		attached: "xFKTW0", flags: "acdhlnpsvwyU", flagLong: []string{"--verbose", "--yydebug", "--jit", "--jit-", "--yjit",
+		attached: "xF", digits: "0WTK", flags: "acdhlnpsvwyU", flagLong: []string{"--verbose", "--yydebug", "--jit", "--jit-", "--yjit",
 			"--yjit-", "--disable-", "--enable-", "--disable=", "--enable=", "--copyright", "--backtrace-limit="},
 		noScript: []string{"--version", "-h", "--help", "--copyright"}}},
 	{regexp.MustCompile(`^php[0-9.]*(?:-cli)?$`), dshInterpreterSpec{code: "rRBEaSdzFf", takes: "ct", flags: "nehHilmqsvw",
@@ -1126,15 +1251,18 @@ func (st *dshScanState) interpreterRoutine(spec dshInterpreterSpec, tokens []dsh
 			}
 			return noScript
 		case strings.HasPrefix(w, "--"):
-			name, _, attached := strings.Cut(w, "=")
+			name, value, attached := strings.Cut(w, "=")
 			switch {
-			case slices.Contains(spec.codeLong, name):
+			case slices.Contains(spec.codeLong, name) || attached && dshFetchedCode(value):
 				return false
 			case slices.Contains(spec.noScript, w):
 				noScript = true
 			case attached || known(spec.flagLong, name):
 			case slices.Contains(spec.takesLong, name):
 				i++
+				if i < len(args) && dshFetchedCode(tokens[args[i]].value) {
+					return false // node --import data:…, --loader https://…
+				}
 			default:
 				ambiguous = true
 			}
@@ -1161,12 +1289,31 @@ func (st *dshScanState) interpreterRoutine(spec dshInterpreterSpec, tokens []dsh
 					}
 					return dshPythonModules[module]
 				case strings.IndexByte(spec.takes, c) >= 0:
+					value := w[j+1:]
 					if j == len(w)-1 {
 						i++
+						if i < len(args) {
+							value = tokens[args[i]].value
+						}
+					}
+					if dshFetchedCode(value) {
+						return false
 					}
 					break cluster
 				case strings.IndexByte(spec.attached, c) >= 0:
 					break cluster
+				case strings.IndexByte(spec.digits, c) >= 0:
+					// perl -l0 and -0777 (-0x1F), ruby -W2: the digits are the value, and the letters after them are
+					// options again, so -le is -l -e.
+					k := j + 1
+					if c == '0' && k < len(w) && (w[k] == 'x' || w[k] == 'X') {
+						for k++; k < len(w) && strings.IndexByte("0123456789abcdefABCDEF", w[k]) >= 0; k++ {
+						}
+					} else {
+						for ; k < len(w) && w[k] >= '0' && w[k] <= '9'; k++ {
+						}
+					}
+					j = k - 1
 				case strings.IndexByte(spec.flags, c) < 0:
 					ambiguous = true
 					break cluster
@@ -1181,9 +1328,16 @@ func (st *dshScanState) interpreterRoutine(spec dshInterpreterSpec, tokens []dsh
 	return noScript // with no script the code comes from the input, or a terminal
 }
 
-// interpreterScript notes the script an interpreter runs; one it would fetch from elsewhere asks.
+// dshFetchedCode is a value an interpreter loads code from that is no file of the workspace's: a URL, or a data:
+// URL that is the code itself.
+func dshFetchedCode(value string) bool {
+	return strings.Contains(value, "://") || strings.HasPrefix(strings.ToLower(value), "data:")
+}
+
+// interpreterScript notes the script an interpreter runs. One it would fetch from elsewhere asks, as does one read
+// from the input or a terminal (/dev/stdin, /dev/fd/0, /proc/self/fd/0), which is code the line itself hands over.
 func (st *dshScanState) interpreterScript(path string, cwds []string) bool {
-	if strings.Contains(path, "://") {
+	if dshFetchedCode(path) || strings.HasPrefix(path, "/dev/") || strings.HasPrefix(path, "/proc/") {
 		return false
 	}
 	for _, p := range dshPathsFrom(path, cwds) {
@@ -1252,6 +1406,9 @@ func dshAwkRoutine(args []string) bool {
 		switch {
 		case w == "--":
 			if i+1 < len(args) && program == "" {
+				if dshAwkProgramRuns(args[i+1]) {
+					return false
+				}
 				program = args[i+1]
 			}
 			i = len(args)
@@ -1383,8 +1540,8 @@ func (st *dshScanState) linkRoutine(args []string, cwds, roots []string) bool {
 		return false
 	}
 	for _, l := range links {
-		if strings.ContainsAny(l.target+l.name, "$`*?[~") {
-			return false
+		if strings.ContainsAny(l.target+l.name, "$`*?[~") || dshNamesGitDir(l.target) {
+			return false // a link into a repository's own directory is a way to write its config and hooks
 		}
 		for _, cwd := range cwds {
 			name := l.name
@@ -1593,8 +1750,12 @@ func dshGitHubRoutine(args []string) bool {
 		"run":      {"view", "list", "watch"},
 		"release":  {"view", "list"},
 		"workflow": {"view", "list"},
-		"repo":     {"view"},
+		"repo":     {"view", "list"},
 		"auth":     {"status"},
+		"secret":   {"list"},
+		"variable": {"list"},
+		"label":    {"list"},
+		"cache":    {"list"},
 		"search":   nil,
 		"status":   nil,
 		"api":      nil,

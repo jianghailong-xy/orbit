@@ -468,7 +468,8 @@ func dshCommandStaysInWorkspace(command, cwd, workspace string, extraRoots ...st
 		return false
 	}
 	st := &dshScanState{command: command}
-	return dshCommandStaysInWorkspaceFromCwds(text, []string{filepath.Clean(cwd)}, roots, true, st) && !st.wroteAndRan()
+	return dshCommandStaysInWorkspaceFromCwds(text, []string{filepath.Clean(cwd)}, roots, true, st) && !st.wroteAndRan() &&
+		!st.wroteIntoGitDir()
 }
 
 const dshMaxTrackedCwds = 8
