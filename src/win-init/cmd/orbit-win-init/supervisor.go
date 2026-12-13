@@ -535,7 +535,9 @@ func (s *supervisor) networkCheck(ctx context.Context, m *machine, pr *proof, st
 	return nil
 }
 
-// evaluationCheck is check 6: the evaluation clock has at least min days.
+// evaluationCheck is check 6: the evaluation clock has at least min days, and has not run out. Windows reports the
+// grace period as minutes that stop at zero, so an expired evaluation reads as 0 days, never below it: the re-check
+// (min 0) must fail on 0 itself.
 func (s *supervisor) evaluationCheck(ctx context.Context, m *machine, pr *proof, min float64) error {
 	r, err := m.link.call(ctx, wire.Agent{Check: &wire.Check{Name: wire.CheckEvaluation}})
 	if err != nil || r.Check == nil || !r.Check.OK || r.Check.DaysLeft == nil {
@@ -548,8 +550,11 @@ func (s *supervisor) evaluationCheck(ctx context.Context, m *machine, pr *proof,
 	s.mu.Lock()
 	s.state.EvaluationDaysLeft = &days
 	s.mu.Unlock()
+	if days <= 0 {
+		return failed("IMAGE_EXPIRED", "The Windows evaluation image has expired. Publish a rebuilt image.")
+	}
 	if days < min {
-		return failed("IMAGE_EXPIRED", fmt.Sprintf("The Windows evaluation image expires in %d days. Publish a rebuilt image.", int(math.Max(0, math.Floor(days)))))
+		return failed("IMAGE_EXPIRED", fmt.Sprintf("The Windows evaluation image expires in %d days. Publish a rebuilt image.", int(math.Floor(days))))
 	}
 	return nil
 }
