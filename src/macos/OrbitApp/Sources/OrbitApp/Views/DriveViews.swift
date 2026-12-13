@@ -1342,7 +1342,7 @@ private struct DrivePreviewBox: View {
                 // The video plays in the full-window viewer; here, the button that opens it.
                 Button { model.view(entry) } label: {
                     Image(systemName: "play.circle.fill")
-                        .font(.system(size: 44))
+                        .font(.orbitViewerPlayGlyph)
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(maxWidth: .infinity)
                         .frame(height: 140)
@@ -1572,7 +1572,7 @@ struct DriveFileViewer: View {
                     Spacer()
                     Button { model.viewing = nil } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.orbitViewerCloseGlyph)
                             .frame(width: 34, height: 34)
                             .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
                             .contentShape(Circle())
@@ -1648,7 +1648,7 @@ struct DriveFileViewer: View {
         let possible = files.indices.contains(target)
         return Button { if possible { model.view(files[target]) } } label: {
             Image(systemName: by < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.orbitViewerStepGlyph)
                 .frame(width: 36, height: 36)
                 .background(.white.opacity(0.14), in: Circle())
                 .contentShape(Circle())
@@ -1675,7 +1675,7 @@ struct DriveFileViewer: View {
     private func pillButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 15))
+                .font(.orbitViewerPillGlyph)
                 .frame(width: 36, height: 30)
                 .contentShape(Rectangle())
         }
