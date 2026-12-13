@@ -65,7 +65,7 @@ final class AccountSignInMethodsTests: XCTestCase {
         XCTAssertTrue(mac.contains("SettingsMacSection(title: \"Sign-in methods\")"))
         XCTAssertFalse(mac.contains("SettingsMacSection(title: \"Security\")"))
         XCTAssertTrue(mac.contains("model.user?.signInMethods ?? AccountSignInMethods(password: true, google: nil)"))
-        XCTAssertTrue(mac.contains("Button(\"Change\") { changingPassword = true }"))
+        XCTAssertTrue(mac.contains("Button { changingPassword = true } label: { Text(\"Change\")"))
         for words in ["Sign-in methods", "You can sign in with your email and password.",
                       "No password is set: you sign in with Google. An administrator can set one for you.",
                       "Not connected", "Google sign-in is turned off on this server.",

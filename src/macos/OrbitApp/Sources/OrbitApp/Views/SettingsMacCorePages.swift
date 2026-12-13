@@ -602,7 +602,9 @@ struct SettingsMacProfilePage: View {
                             SettingsMacMachineBadge(text: signIn.password ? "Set" : "Not set",
                                                     tone: signIn.password ? .success : .neutral)
                             if signIn.password {
-                                Button("Change") { changingPassword = true }
+                                // The web's button is 82 pt here: its words sit 16 in (15 padding, 1 border), 2 more
+                                // than MacWebButtonStyle's 14, which would leave the button 78 and the badge 4 right.
+                                Button { changingPassword = true } label: { Text("Change").padding(.horizontal, 2) }
                                     .buttonStyle(MacWebButtonStyle())
                             }
                         }

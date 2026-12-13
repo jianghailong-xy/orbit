@@ -68,6 +68,8 @@ private struct DriveListColumn: View {
     @State private var listWidth: CGFloat = 0
     /// The whole pane's width (tree and list), for the tree's.
     @State private var paneWidth: CGFloat = 0
+    /// The pane's right edge in the window: the window's width while no chat column stands beside it.
+    @State private var paneMaxX: CGFloat = 0
     /// The row under the pointer: its Download and ⋯ show (board ①②).
     @State private var hoveredRow: String?
     /// The rows whose Download is under way: their button turns to a spinner.
@@ -83,7 +85,7 @@ private struct DriveListColumn: View {
             HStack(spacing: 0) {
                 // The tree gives way as the web's does (≤ 1500 narrower, ≤ 960 gone): a narrow pane keeps the list.
                 if treeWidth > 0 {
-                    DriveTreeColumn(model: model, drag: rowDrag)
+                    DriveTreeColumn(model: model, leading: webNarrowTree ? 16 : 24, drag: rowDrag)
                         .frame(width: treeWidth)
                     Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
                 }
@@ -97,6 +99,7 @@ private struct DriveListColumn: View {
         // The pane's width as offered, not as its content would make it: what the tree's width follows.
         .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { paneWidth = $0 }
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { paneMaxX = $0 }
         // While the Drive chat holds the third column, a file's details overlay the list's right side (board
         // drive-chat 02 ③): 280 wide, with a shadow, closed by ✕ or Esc with the selection kept; never for a
         // multiple selection, and at 1760 or wider they stand beside the chat instead (`DriveChatColumn`).
@@ -196,7 +199,16 @@ private struct DriveListColumn: View {
     }
 
     private var treeWidth: CGFloat {
-        paneWidth > 0 ? CGFloat(DriveLogic.treeWidth(paneWidth: Double(paneWidth))) : 220
+        let width = paneWidth > 0 ? CGFloat(DriveLogic.treeWidth(paneWidth: Double(paneWidth))) : 220
+        return width == 220 && webNarrowTree ? 196 : width
+    }
+
+    /// The web's tree in a window up to 1500 wide (DrivePage.css `@media (max-width: 1500px)`): 196 wide with 16 at
+    /// its left, where a wider window's is 220 with 24. The window's width is the Drive chat column's right edge
+    /// (`WikiChatModel.windowWidth`), or this pane's while no such column is laid out.
+    private var webNarrowTree: Bool {
+        let window = max(app.driveChat?.windowWidth ?? 0, paneMaxX)
+        return window > 0 && window <= 1500
     }
 
     private var showsWriter: Bool {
@@ -828,13 +840,17 @@ private struct DriveListColumn: View {
 /// changes something.
 private struct DriveTreeColumn: View {
     let model: DriveModel
+    /// `.files-tree`'s left padding: 16 in a window up to 1500 wide, else 24.
+    let leading: CGFloat
     let drag: DriveDragState
 
     var body: some View {
         ScrollView {
-            // Its first row level with the web's (`.files-tree`), right under the head.
+            // Its first row level with the web's (`.files-tree`), right under the head; 6 at its right, as the web's.
             DriveTreeNode(model: model, id: nil, name: DriveLogic.title, depth: 0, startsOpen: true, drag: drag)
-                .padding([.horizontal, .bottom], 8)
+                .padding(.leading, leading)
+                .padding(.trailing, 6)
+                .padding(.bottom, 8)
         }
         .accessibilityIdentifier("drive-tree")
     }
@@ -856,9 +872,10 @@ private struct DriveTreeNode: View {
     private var lit: Bool { model.folderID == id }
 
     var body: some View {
-        // The web's 34pt rows, touching.
+        // The web's 34pt rows, touching: 6 + 14 a level, the chevron's 16 (kept, unseen, on a folder without subfolders,
+        // as the web's `.files-tree-toggle[hidden]` keeps it), 8, the 16 pt icon, 8, the name.
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button { open = !isOpen } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .font(.orbitChevronFine)
@@ -874,6 +891,7 @@ private struct DriveTreeNode: View {
                         Image(systemName: "folder")
                             .font(.orbitSidebarIcon)
                             .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                            .frame(width: 16)
                         Text(name)
                             .font(.orbitListTitle)
                             .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
@@ -886,7 +904,7 @@ private struct DriveTreeNode: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.leading, CGFloat(depth) * 14 + 2)
+            .padding(.leading, CGFloat(depth) * 14 + 6)
             .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             // The root is the drive itself and never moves; every other folder can be dragged onto another.
