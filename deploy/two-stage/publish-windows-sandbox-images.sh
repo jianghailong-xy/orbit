@@ -141,7 +141,8 @@ for profile in "$@"; do
       --label "dev.orbit.windows.image-lock=sha256:$lock_sha" \
       -f "$src/Dockerfile" -t "$image" "$context/$commit"
     docker push "$image" >&2
-    docker image rm "$image" "$rewrap" >/dev/null
+    # BuildKit pulled the published image for FROM without tagging it, so only this image is docker's to remove.
+    docker image rm "$image" >/dev/null
   elif ! in_registry "$image"; then
     prepare_baker
     "$context/$bake_commit/$recipe/bake.sh" "$profile" "$baker_pin" "$bake_commit" >&2
