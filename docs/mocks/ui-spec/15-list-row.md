@@ -4,7 +4,7 @@ One item in a list: leading icon or avatar, title, optional second line, trailin
 
 Group: Wave 3 · containers and feedback. Mockup: `15-list-row.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Measurements
 

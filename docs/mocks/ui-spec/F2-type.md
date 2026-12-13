@@ -4,7 +4,7 @@ Eight named steps, each with a desktop size and a touch size. Clients draw them 
 
 Group: Foundations. Mockup: `F2-type.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Steps
 

@@ -226,19 +226,13 @@ Decided 2026-12-13:
   The only red left is the destructive fill (Delete buttons); blue is only the logo. Focus is ink (2-px line, 1-px
   gap, soft halo), replacing the "brand at 55%" ring. Every component sheet is drawn this way (`.ink.st-ink`).
 
+- **iOS sets the touch look** (Android and mobile web follow it), with the platform exceptions the sheets name:
+  Android keeps Material radio circles, its ripple, its dialog button order and 48 dp targets.
+- **One set of names everywhere**: `primary / secondary / text / link` plus a separate `destructive` flag; sizes
+  `small / medium / large`; `dashed` is dropped (its two uses become secondary with a plus icon). The web keeps
+  `default` / `middle` as aliases, counted by the ratchet, until no call site uses them.
+- **The web's colour change** (board F1c) follows from B + S2; the old question about brand blue on phones is gone.
+
 Still open:
 
-1. ~~**Brand blue on phones**~~ (superseded by B): one brand on every client: identity `#3370FF` for the logo and decoration, and the
-   readable roles from F1 (`#2E64E4` light, `#6D99FF` / fill `#2E62DC` dark) for words and filled controls.
-   iOS (`#2E6BFF`) and Android (`#0066BE`, dark `#8AC6FF`) move to them. (Recommended: yes. Condition: the
-   generator's palette tests pass on both phones before it ships.)
-2. **Reference per density**: web is the reference on desktop (already ruled for the Mac). For touch, is iOS
-   the reference that Android and mobile web follow? (Recommended: yes, with the platform exceptions the sheets
-   already make: Android keeps Material radio circles, its ripple, its dialog button order and 48 dp targets.)
-3. **Variant names**: one vocabulary everywhere: `primary / secondary / text / link` plus a separate
-   `destructive` flag, and sizes `small / medium / large`. Drop `dashed`? (Recommended: yes to both. Condition:
-   the web keeps `default` / `middle` as counted aliases until no call site uses them.)
-4. **Readable palette on the web** (board F1c): the web's meta text, brand, primary hover, destructive fill,
-   field borders and switch-off colour change so every pair passes `contrast.mjs`. (Recommended: yes; it is the
-   one change here the web sees before any component work.)
-5. **Scope**: the four waves above, with the "not unified" list as written?
+1. **Scope**: the four waves above, with the "not unified" list as written?

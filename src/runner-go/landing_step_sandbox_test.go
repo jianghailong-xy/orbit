@@ -24,6 +24,45 @@ type fakeStepSandbox struct {
 	asks      int
 	freshAsks int
 	killed    int
+	copies    int
+	mountErr  error
+	mounts    int
+	drains    int
+	ends      int
+}
+
+// mount links the sandbox's /mnt/worktree to root: the command reads and writes the runner's checkout itself, as
+// mountfs serves it.
+func (f *fakeStepSandbox) mount(_ context.Context, _ string, root string) (landingStepMount, error) {
+	f.mu.Lock()
+	f.mounts++
+	f.mu.Unlock()
+	if f.mountErr != nil {
+		return nil, f.mountErr
+	}
+	target := f.path(landingStepSandboxMountDir)
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.Symlink(root, target); err != nil {
+		return nil, err
+	}
+	return fakeStepMount{f}, nil
+}
+
+type fakeStepMount struct{ f *fakeStepSandbox }
+
+func (m fakeStepMount) drain(context.Context) error {
+	m.f.mu.Lock()
+	defer m.f.mu.Unlock()
+	m.f.drains++
+	return nil
+}
+
+func (m fakeStepMount) end() {
+	m.f.mu.Lock()
+	defer m.f.mu.Unlock()
+	m.f.ends++
 }
 
 func (f *fakeStepSandbox) provision(_ context.Context, fresh bool) (*LandingStepSandboxResponse, error) {
@@ -46,6 +85,9 @@ func (f *fakeStepSandbox) path(dir string) string {
 }
 
 func (f *fakeStepSandbox) copyIn(_ context.Context, _ string, dir string, write func(io.Writer) error) error {
+	f.mu.Lock()
+	f.copies++
+	f.mu.Unlock()
 	pr, pw := io.Pipe()
 	go func() { pw.CloseWithError(write(pw)) }()
 	tr := tar.NewReader(pr)
@@ -229,6 +271,57 @@ func TestLandingStepShellRunsInItsSandbox(t *testing.T) {
 		res := runIntegrationJob(job("cwd", IntegrationShellStepSpec{Command: "true", Cwd: "nope"}, sb), silent)
 		if res.State != "ERROR" || res.ErrorCode != "CHECK_TREE_UNPREPARED" || sb.asks != 0 {
 			t.Fatalf("result = %s %s, asks %d; want CHECK_TREE_UNPREPARED before any sandbox", res.State, res.ErrorCode, sb.asks)
+		}
+	})
+
+	mountJob := func(name string, step IntegrationShellStepSpec, sb landingStepSandbox) IntegrationJobCommand {
+		cmd := job(name, step, sb)
+		cmd.ShellStep.Sandbox.Tree = landingStepTreeMount
+		return cmd
+	}
+
+	t.Run("mount: the runner's checkout at /mnt/worktree, nothing copied", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		res := runIntegrationJob(mountJob("mount-pass", IntegrationShellStepSpec{
+			Command: `test "$(pwd -P)" != "" && test -f ../ignored.txt && cat hello.txt && mkdir -p ../dist && echo x > ../dist/out`,
+			Cwd:     "pkg",
+		}, sb), silent)
+		if res.State != "READY" || res.Phase != "CHECK" {
+			t.Fatalf("result = %s/%s %s %v, want READY/CHECK", res.State, res.Phase, res.ErrorCode, res.ErrorDetail)
+		}
+		if !strings.Contains(res.Checks[0].OutputTail, "world") {
+			t.Fatalf("checks = %+v, want the file's text", res.Checks)
+		}
+		if sb.copies != 0 || sb.mounts != 1 || sb.drains != 1 || sb.ends != 1 {
+			t.Fatalf("copies %d mounts %d drains %d ends %d, want 0/1/1/1", sb.copies, sb.mounts, sb.drains, sb.ends)
+		}
+	})
+
+	t.Run("mount: a changed tracked file is CHECK_MUTATED_TREE, read on the runner", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		res := runIntegrationJob(mountJob("mount-mutate", IntegrationShellStepSpec{Command: "echo changed > pkg/hello.txt"}, sb), silent)
+		if res.State != "ERROR" || res.ErrorCode != checkMutatedTreeCode || !strings.Contains(res.ErrorDetail["dirty"].(string), "pkg/hello.txt") {
+			t.Fatalf("result = %s %s %v, want ERROR CHECK_MUTATED_TREE naming pkg/hello.txt", res.State, res.ErrorCode, res.ErrorDetail)
+		}
+		if res.ErrorDetail["expected"] != candSha {
+			t.Fatalf("expected = %v, want the candidate commit %s", res.ErrorDetail["expected"], candSha)
+		}
+	})
+
+	t.Run("mount: a non-zero exit is the check failing", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}}
+		res := runIntegrationJob(mountJob("mount-fail", IntegrationShellStepSpec{Command: "exit 4"}, sb), silent)
+		if res.State != "CHECK_FAILED" || res.Checks[0].ExitCode == nil || *res.Checks[0].ExitCode != 4 {
+			t.Fatalf("result = %s %s %+v, want CHECK_FAILED with exit 4", res.State, res.ErrorCode, res.Checks)
+		}
+	})
+
+	t.Run("mount: a mount that cannot be served is SANDBOX_SEED_FAILED, saying why", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}, mountErr: errors.New("relay refused")}
+		res := runIntegrationJob(mountJob("mount-refused", IntegrationShellStepSpec{Command: "true"}, sb), silent)
+		if res.State != "ERROR" || res.ErrorCode != sandboxSeedFailedCode || len(res.Checks) != 0 ||
+			!strings.Contains(res.ErrorDetail["detail"].(string), "relay refused") {
+			t.Fatalf("result = %s %s %v, want ERROR SANDBOX_SEED_FAILED naming the refusal", res.State, res.ErrorCode, res.ErrorDetail)
 		}
 	})
 

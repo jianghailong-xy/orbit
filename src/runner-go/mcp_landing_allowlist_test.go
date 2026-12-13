@@ -628,6 +628,36 @@ func TestMCPPolicyGateSubmitPlanStepSchemaMatchesServerValidator(t *testing.T) {
 		t.Errorf("kind enum = %q", kinds)
 	}
 
+	// sandbox's own fields are validateShellStepSandbox's (§6.4.1): the schema is closed, so one it leaves out is
+	// refused here before the server ever sees it, as `tree` was in 0.2.2-beta.12.
+	sandbox := props["sandbox"].(map[string]interface{})
+	sbProps := sandbox["properties"].(map[string]interface{})
+	sbDeclared := make([]string, 0, len(sbProps))
+	for name := range sbProps {
+		sbDeclared = append(sbDeclared, name)
+	}
+	sort.Strings(sbDeclared)
+	sbStart := strings.Index(text, "export function validateShellStepSandbox(")
+	sbEnd := strings.Index(text, "export function sameShellStepPlacement(")
+	if sbStart < 0 || sbEnd < sbStart {
+		t.Fatal("validateShellStepSandbox not found in policy-gate.ts")
+	}
+	sbRead := map[string]bool{}
+	for _, m := range regexp.MustCompile(`obj\.([A-Za-z]+)`).FindAllStringSubmatch(text[sbStart:sbEnd], -1) {
+		sbRead[m[1]] = true
+	}
+	sbReadNames := make([]string, 0, len(sbRead))
+	for name := range sbRead {
+		sbReadNames = append(sbReadNames, name)
+	}
+	sort.Strings(sbReadNames)
+	if strings.Join(sbDeclared, ",") != strings.Join(sbReadNames, ",") {
+		t.Errorf("sandbox schema declares %v, validateShellStepSandbox reads %v", sbDeclared, sbReadNames)
+	}
+	if trees := strings.Join(sbProps["tree"].(map[string]interface{})["enum"].([]string), ","); trees != "copy,mount" {
+		t.Errorf("sandbox.tree enum = %q, want copy,mount (SHELL_STEP_SANDBOX_TREES)", trees)
+	}
+
 	enums, err := os.ReadFile(filepath.Join("..", "shared", "src", "enums.ts"))
 	if err != nil {
 		t.Fatal(err)

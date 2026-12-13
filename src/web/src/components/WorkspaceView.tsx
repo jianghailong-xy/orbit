@@ -7,6 +7,8 @@ import {
   ownerRequestRowWord,
   managedSetupState,
   firstSessionProvider,
+  isAuthErrorText,
+  isUsageLimitErrorText,
   TRASH_RETENTION_DAYS,
   type CoordinatorHandoffSuccessor,
   type LinkPreview,
@@ -9964,7 +9966,8 @@ export function WorkspaceView({
   };
   // Start a fresh coordinator from an ended coordinator's waiting strip (`POST /projects/:id/coordinator/replace`).
   const replaceCoordinatorMutation = useMutation({
-    mutationFn: (projectId: string) => replaceProjectCoordinator(projectId),
+    mutationFn: ({ projectId, successor }: { projectId: string; successor?: CoordinatorHandoffSuccessor }) =>
+      replaceProjectCoordinator(projectId, undefined, successor),
     onSuccess: (res) => {
       refreshSessionLists();
       qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] });
@@ -9986,8 +9989,9 @@ export function WorkspaceView({
       handoffRow?.released === true
       && !handoffRow.endReason
       && handoffRow.lastTurnOutcome === 'FAILED'
-      && !handoffRow.retryAt
     ) {
+      // Even with a retry armed: one waiting out a quota may be a day away, and replacing the
+      // coordinator on another model is the way out the strip offers.
       return 'failed';
     }
     return null;
@@ -10000,10 +10004,21 @@ export function WorkspaceView({
     handoffRow?.released,
     handoffRow?.endReason,
     handoffRow?.lastTurnOutcome,
-    handoffRow?.retryAt,
     coordinatedProject?.pausedAt,
     coordinatedProject?.pausedReason,
   ]);
+  // The model a failed coordinator ran out on or lost its sign-in for: the replace confirm then preselects
+  // nothing and greys that model (board coordinator-replace-model, decided A).
+  const coordinatorFailedModel = useMemo(() => {
+    if (coordinatorWaitingMode !== 'failed' || !handoffRow?.engine) return null;
+    const error: string | null = handoffRow.error ?? null;
+    const reason = isUsageLimitErrorText(error)
+      ? COORDINATOR_HANDOFF_COPY.successorQuotaUsedUp
+      : isAuthErrorText(error)
+        ? COORDINATOR_HANDOFF_COPY.successorSignedOut
+        : null;
+    return reason ? { engine: handoffRow.engine as string, provider: (handoffRow.provider as string | null) ?? null, reason } : null;
+  }, [coordinatorWaitingMode, handoffRow?.engine, handoffRow?.provider, handoffRow?.error]);
   const coordinatorWaitingEntries = useMemo(
     () => coordinatorWaitingMode
       ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator)
@@ -14103,10 +14118,12 @@ export function WorkspaceView({
             resumingCoordinator={retryInFlight || send.isPending}
             onStartNewCoordinator={
               coordinatedProjectId
-                ? () => replaceCoordinatorMutation.mutate(coordinatedProjectId)
+                ? (successor) => replaceCoordinatorMutation.mutate({ projectId: coordinatedProjectId, successor })
                 : undefined
             }
             startingCoordinator={replaceCoordinatorMutation.isPending}
+            engines={handoffEngines}
+            failedModel={coordinatorFailedModel}
           />
         )}
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,

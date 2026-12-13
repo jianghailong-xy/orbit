@@ -4,7 +4,7 @@ Shows one object's details, or a longer edit, beside the page it came from. On t
 
 Group: Wave 4 · overlays. Mockup: `24-drawer.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Measurements
 
