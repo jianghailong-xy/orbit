@@ -101,72 +101,72 @@ enum OrbitTokens {
 
     enum Space {
         /// `.app-shell` `--panel-gap`: the canvas between the window's edge and the panel.
-        static let panelGap: CGFloat = 8
+        static var panelGap: CGFloat { OrbitTextScale.points(8) }
         /// `.workspace-split` `--pane-gutter`.
-        static let paneGutter: CGFloat = 20
+        static var paneGutter: CGFloat { OrbitTextScale.points(20) }
         /// `.session-row` `padding`: A list row's vertical padding.
-        static let listRowV: CGFloat = 6
+        static var listRowV: CGFloat { OrbitTextScale.points(6) }
         /// `.session-row` `padding` (value 2 of the shorthand): A list row's side padding.
-        static let listRowH: CGFloat = 8
+        static var listRowH: CGFloat { OrbitTextScale.points(8) }
         /// `.app-view--doc` `padding` (value 2 of the shorthand): A page's side padding (Projects, a project, Tasks).
-        static let pageSide: CGFloat = 32
+        static var pageSide: CGFloat { OrbitTextScale.points(32) }
         /// `.tp-section` `padding` (value 2 of the shorthand): a sidebar block's side inset.
-        static let sidebarInset: CGFloat = 8
+        static var sidebarInset: CGFloat { OrbitTextScale.points(8) }
         /// `.tp-item` `padding` (value 2 of the shorthand): a sidebar row's inner side padding.
-        static let sidebarRowPadding: CGFloat = 8
+        static var sidebarRowPadding: CGFloat { OrbitTextScale.points(8) }
         /// `.tp-item` `gap`: the gap between a row's icon and label.
-        static let sidebarRowGap: CGFloat = 10
+        static var sidebarRowGap: CGFloat { OrbitTextScale.points(10) }
         /// `.tp-divider` `margin`: margins of the line under the fixed rows.
-        static let sidebarDividerV: CGFloat = 8
+        static var sidebarDividerV: CGFloat { OrbitTextScale.points(8) }
         /// `.tp-divider` `margin` (value 2 of the shorthand).
-        static let sidebarDividerH: CGFloat = 16
+        static var sidebarDividerH: CGFloat { OrbitTextScale.points(16) }
     }
 
     // MARK: Radius (points) — the web's px
 
     enum Radius {
         /// `.app-shell` `--panel-radius`.
-        static let panel: CGFloat = 12
+        static var panel: CGFloat { OrbitTextScale.points(12) }
         /// `.composer-box` `border-radius`: The composer's box.
-        static let composer: CGFloat = 24
+        static var composer: CGFloat { OrbitTextScale.points(24) }
         /// `.md code` `border-radius`: An inline code chip.
-        static let inlineCode: CGFloat = 4
+        static var inlineCode: CGFloat { OrbitTextScale.points(4) }
         /// `.tp-item` `border-radius`: a sidebar row's selection.
-        static let row: CGFloat = 6
+        static var row: CGFloat { OrbitTextScale.points(6) }
         /// `.tp-rail-item` `border-radius`: a collapsed rail icon button.
-        static let railItem: CGFloat = 8
+        static var railItem: CGFloat { OrbitTextScale.points(8) }
     }
 
     // MARK: ListRow (points) — the web's px
 
     enum ListRow {
         /// `.session-row` `min-height`: A session row: title and preview.
-        static let sessionHeight: CGFloat = 64
+        static var sessionHeight: CGFloat { OrbitTextScale.points(64) }
         /// `.session-folder-row` `height`: A session folder row.
-        static let folderHeight: CGFloat = 44
+        static var folderHeight: CGFloat { OrbitTextScale.points(44) }
         /// `.task-row` `height`: A task row (one line in the web's table).
-        static let taskHeight: CGFloat = 44
+        static var taskHeight: CGFloat { OrbitTextScale.points(44) }
     }
 
     // MARK: Sidebar (points) — the web's px
 
     enum Sidebar {
         /// `.tp-item` `height`.
-        static let rowHeight: CGFloat = 36
+        static var rowHeight: CGFloat { OrbitTextScale.points(36) }
         /// `.tp-group-head` `height`.
-        static let groupHeadHeight: CGFloat = 32
+        static var groupHeadHeight: CGFloat { OrbitTextScale.points(32) }
         /// `.tp-brand` `height`.
-        static let brandHeight: CGFloat = 52
+        static var brandHeight: CGFloat { OrbitTextScale.points(52) }
         /// `.tp-user-trigger` `height`.
-        static let accountHeight: CGFloat = 44
+        static var accountHeight: CGFloat { OrbitTextScale.points(44) }
         /// `.app-nav.collapsed` `width`: the collapsed icon rail's width.
-        static let collapsedWidth: CGFloat = 56
+        static var collapsedWidth: CGFloat { OrbitTextScale.points(56) }
         /// `.tp-rail-item` `width`: a collapsed rail icon button.
-        static let railItemSize: CGFloat = 40
+        static var railItemSize: CGFloat { OrbitTextScale.points(40) }
         /// `.tp-rail-avatar` `width`: a collapsed rail workspace monogram circle.
-        static let railAvatarSize: CGFloat = 28
+        static var railAvatarSize: CGFloat { OrbitTextScale.points(28) }
         /// `.tp-rail-divider` `width`: the line between nav icons and workspaces.
-        static let railDividerWidth: CGFloat = 24
+        static var railDividerWidth: CGFloat { OrbitTextScale.points(24) }
     }
 
     // END GENERATED
@@ -210,39 +210,41 @@ extension OrbitTokens.Space {
     /// A list's inset from the panel's edge: no single web rule sets it.
     /// macOS `List(.plain)` places `SwiftUI.ListTableCellView` inside `NSTableView`'s
     /// `intercellSpacing.width` (17pt → 8pt leading, 9pt trailing) even with `.listRowInsets(EdgeInsets())`.
-    static let listInset: CGFloat = 8
+    static var listInset: CGFloat { OrbitTextScale.points(8) }
     /// Trailing half of macOS `List(.plain)`'s 17pt `intercellSpacing.width` (8pt leading + 9pt trailing).
-    static let listTrailingInset: CGFloat = 9
+    static var listTrailingInset: CGFloat { OrbitTextScale.points(9) }
     /// Leading padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
     /// headers outside the table (`macListHeader`, `macColumnHeader`): `20 - 8 = 12pt`.
-    static let listRowPaneLeading: CGFloat = paneGutter - listInset
+    static var listRowPaneLeading: CGFloat { paneGutter - listInset }
     /// Trailing padding inside a `List(.plain)` row so its outer edge lands flush with `paneGutter` (20pt)
     /// headers outside the table: `20 - 9 = 11pt`.
-    static let listRowPaneTrailing: CGFloat = paneGutter - listTrailingInset
+    static var listRowPaneTrailing: CGFloat { paneGutter - listTrailingInset }
 }
 
 extension OrbitTokens.Radius {
     /// A card, a button and a segmented track: the web's components set these in their own library rules.
-    static let card: CGFloat = 10
+    static var card: CGFloat { OrbitTextScale.points(10) }
     /// A field, a banner and a segment inside its track: likewise no single web rule.
-    static let field: CGFloat = 8
+    static var field: CGFloat { OrbitTextScale.points(8) }
     /// A status pill. The web's `.status-pill` is fully round (999px); the Mac draws 10.
-    static let pill: CGFloat = 10
+    static var pill: CGFloat { OrbitTextScale.points(10) }
 }
 
 extension OrbitTokens.ListRow {
     /// A project row: title, goal, progress. Its height comes from its contents on the web.
-    static let projectHeight: CGFloat = 67
+    static var projectHeight: CGFloat { OrbitTextScale.points(67) }
 }
 
 extension OrbitTokens.Sidebar {
+    // These three are at actual size: the window stores a dragged width at actual size and scales it where it
+    // draws (`MainView`), so a drag survives a change of text size.
     /// The rail's width as the web draws it at 1100. The web's `.app-nav` is 264; the Mac draws 280.
     static let width: CGFloat = 280
     /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
     static let minWidth: CGFloat = 220
     static let maxWidth: CGFloat = 360
     /// The avatar in `.tp-user-trigger`: no web rule sets the avatar's size.
-    static let avatar: CGFloat = 32
+    static var avatar: CGFloat { OrbitTextScale.points(32) }
 }
 
 extension OrbitTokens {
@@ -287,31 +289,31 @@ extension OrbitTokens {
         static let warningFg = Color(light: OrbitTokens.hex(0xC2710C), dark: OrbitTokens.hex(0xE0A23B))
 
         // MARK: Geometry (points = web px)
-        static let cornerRadius: CGFloat = 18
-        static let cardPadding: CGFloat = 8
-        static let itemCornerRadius: CGFloat = 10
-        static let itemMinHeight: CGFloat = 38
-        static let itemCompactMinHeight: CGFloat = 30
-        static let itemPaddingV: CGFloat = 7
-        static let itemPaddingH: CGFloat = 12
-        static let itemGap: CGFloat = 12
-        static let iconSlotWidth: CGFloat = 18
-        static let checkSlotWidth: CGFloat = 14
+        static var cornerRadius: CGFloat { OrbitTextScale.points(18) }
+        static var cardPadding: CGFloat { OrbitTextScale.points(8) }
+        static var itemCornerRadius: CGFloat { OrbitTextScale.points(10) }
+        static var itemMinHeight: CGFloat { OrbitTextScale.points(38) }
+        static var itemCompactMinHeight: CGFloat { OrbitTextScale.points(30) }
+        static var itemPaddingV: CGFloat { OrbitTextScale.points(7) }
+        static var itemPaddingH: CGFloat { OrbitTextScale.points(12) }
+        static var itemGap: CGFloat { OrbitTextScale.points(12) }
+        static var iconSlotWidth: CGFloat { OrbitTextScale.points(18) }
+        static var checkSlotWidth: CGFloat { OrbitTextScale.points(14) }
         /// `.scope-menu-check`: fixed trailing check slot for quiet choice rows.
-        static let scopeCheckSlotWidth: CGFloat = 12
-        static let separatorMarginV: CGFloat = 6
-        static let separatorMarginH: CGFloat = 12
-        static let groupLabelPaddingV: CGFloat = 5
-        static let groupLabelPaddingH: CGFloat = 12
-        static let statusDotSize: CGFloat = 7
-        static let statusDotGap: CGFloat = 5
-        static let trailingGap: CGFloat = 16
-        static let chevronGap: CGFloat = 8
-        static let anchorGap: CGFloat = 4
-        static let submenuOverlap: CGFloat = 4
-        static let shadowInset: CGFloat = 24
-        static let defaultMinWidth: CGFloat = 180
-        static let sessionHeaderMinWidth: CGFloat = 240
+        static var scopeCheckSlotWidth: CGFloat { OrbitTextScale.points(12) }
+        static var separatorMarginV: CGFloat { OrbitTextScale.points(6) }
+        static var separatorMarginH: CGFloat { OrbitTextScale.points(12) }
+        static var groupLabelPaddingV: CGFloat { OrbitTextScale.points(5) }
+        static var groupLabelPaddingH: CGFloat { OrbitTextScale.points(12) }
+        static var statusDotSize: CGFloat { OrbitTextScale.points(7) }
+        static var statusDotGap: CGFloat { OrbitTextScale.points(5) }
+        static var trailingGap: CGFloat { OrbitTextScale.points(16) }
+        static var chevronGap: CGFloat { OrbitTextScale.points(8) }
+        static var anchorGap: CGFloat { OrbitTextScale.points(4) }
+        static var submenuOverlap: CGFloat { OrbitTextScale.points(4) }
+        static var shadowInset: CGFloat { OrbitTextScale.points(24) }
+        static var defaultMinWidth: CGFloat { OrbitTextScale.points(180) }
+        static var sessionHeaderMinWidth: CGFloat { OrbitTextScale.points(240) }
     }
 }
 #endif

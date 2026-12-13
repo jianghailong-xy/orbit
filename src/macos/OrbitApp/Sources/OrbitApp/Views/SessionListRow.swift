@@ -286,7 +286,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            .frame(width: 68)
+            .frame(width: OrbitTextScale.points(68))
             .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             .padding(.vertical, 1)
             .allowsHitTesting(false)
@@ -298,7 +298,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                     Image(systemName: "ellipsis")
                         .font(.orbitSidebarIcon)
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                        .frame(width: 32, height: 32)
+                        .frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))
                         .background(
                             RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                                 .fill(buttonFill)
@@ -306,7 +306,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("More actions")
-                .padding(.trailing, 8)
+                .padding(.trailing, OrbitTextScale.points(8))
             } else {
                 Menu {
                     LazyContextMenu(build: menu)
@@ -314,7 +314,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                     Image(systemName: "ellipsis")
                         .font(.orbitSidebarIcon)
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                        .frame(width: 32, height: 32)
+                        .frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))
                         .background(
                             RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                                 .fill(buttonFill)
@@ -323,7 +323,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                 }
                 .macPlainMenu()
                 .accessibilityLabel("More actions")
-                .padding(.trailing, 8)
+                .padding(.trailing, OrbitTextScale.points(8))
             }
         }
     }

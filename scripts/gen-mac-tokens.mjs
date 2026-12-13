@@ -177,7 +177,12 @@ const render = () => {
       const desc = (s[5] ?? '').replace(/^`[^`]*`:?\s*/, '').replace(/\.$/, '');
       const src = `\`${s[2]}\` \`${s[3]}\`${s[4] ? ` (value ${s[4] + 1} of the shorthand)` : ''}`;
       L.push(`        /// ${src}${desc ? `: ${desc}.` : '.'}`);
-      add(`${e}.${s[1]}`, `        static let ${s[1]}: ${t[`${e}.${s[1]}`]}`);
+      // Layout follows the Mac's text size (OrbitTextScale, View ▸ Bigger/Smaller); type sizes do not here,
+      // because the font tokens built on them already scale.
+      const v = t[`${e}.${s[1]}`];
+      add(`${e}.${s[1]}`, e === 'TypeSize'
+        ? `        static let ${s[1]}: ${v}`
+        : `        static var ${s[1]}: CGFloat { OrbitTextScale.points(${v.replace(/^CGFloat = /, '')}) }`);
     }
     L.push('    }');
   }
@@ -201,7 +206,7 @@ for (const { key, line } of entries) {
   const [enumName, name] = key.split('.');
   const start = region.indexOf(`enum ${enumName} {`);
   const body = region.slice(start, region.indexOf('\n    }', start));
-  const m = body.match(new RegExp(`^ +static let ${name}\\b.*$`, 'm'));
+  const m = body.match(new RegExp(`^ +static (?:let|var) ${name}\\b.*$`, 'm'));
   if (!m) stale.push(`${key}: missing from the Swift file`);
   else if (m[0] !== line) stale.push(`${key}: Swift has \`${m[0].trim()}\`, index.css gives \`${line.trim()}\``);
 }
