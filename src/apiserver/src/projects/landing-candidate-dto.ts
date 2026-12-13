@@ -1,4 +1,5 @@
 import type {
+  BaselineOutcome,
   GateVerdict,
   LandingDeclineReasonKind,
   LandingPlanRiskLevel,
@@ -6,6 +7,7 @@ import type {
   LandingPlanStepStatus,
   ProjectLandingCandidateDto,
   ProjectLandingCandidateState,
+  ProjectLandingPlanAmendmentDto,
   ProjectLandingPlanDto,
   ProjectLandingPlanStepDto,
 } from '@orbit/shared';
@@ -14,7 +16,14 @@ import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
-import { computeCandidateQuiet, computeStepQuiet, isPolicySessionEnded } from './landing-candidate';
+import {
+  computeCandidateQuiet,
+  computeStepQuiet,
+  isPolicySessionEnded,
+  isTerminalCandidateState,
+  ownerActionsFor,
+  verificationOf,
+} from './landing-candidate';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
 export interface LandingCandidateHydrationRow {
@@ -43,6 +52,9 @@ export interface LandingCandidateHydrationRow {
   needsOwnerReason?: string | null;
   declineReason?: string | null;
   declineReasonKind?: string | null;
+  ownerBrief?: string | null;
+  planAmendCount?: number;
+  ownerApprovalQueuedAt?: Date | null;
   pullRequestId: string | null;
   landedSha: string | null;
   createdAt: Date;
@@ -57,6 +69,7 @@ export interface HydrateLandingCandidateDtosOptions {
 
 type HydrationPrisma = Pick<
   PrismaService,
+  | 'projectLandingPolicy'
   | 'projectLandingPlan'
   | 'projectLandingPlanStep'
   | 'projectLanding'
@@ -169,8 +182,11 @@ export async function hydrateLandingCandidateDtos(
   ];
 
   const declinedIds = candidates.filter((c) => c.state === 'DECLINED').map((c) => c.id);
+  const awaitingOwnerProjectIds = [
+    ...new Set(candidates.filter((c) => c.state === 'AWAITING_OWNER').map((c) => c.projectId)),
+  ];
 
-  const [plans, steps, landings, prs, policySessions, activeJobs, replacements] = await Promise.all([
+  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies] = await Promise.all([
     prisma.projectLandingPlan.findMany({
       where: { candidateId: { in: candidateIds }, ownerId },
     }),
@@ -221,6 +237,12 @@ export async function hydrateLandingCandidateDtos(
         })
       : Promise.resolve([]),
     declinedIds.length > 0 ? replacementsOf(prisma, ownerId, declinedIds) : Promise.resolve(new Map<string, string>()),
+    awaitingOwnerProjectIds.length > 0
+      ? prisma.projectLandingPolicy.findMany({
+          where: { projectId: { in: awaitingOwnerProjectIds }, ownerId },
+          select: { projectId: true, confirmedAt: true, policyRevision: true, authority: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
@@ -241,6 +263,7 @@ export async function hydrateLandingCandidateDtos(
     prById.set(pr.id, pullRequestViewOf(pr));
   }
   const policySessionById = new Map(policySessions.map((s) => [s.id, s]));
+  const policyByProject = new Map(policies.map((p) => [p.projectId, p]));
   const jobsByLandingId = new Map<string, typeof activeJobs>();
   for (const job of activeJobs) {
     if (!job.landingId) continue;
@@ -270,6 +293,10 @@ export async function hydrateLandingCandidateDtos(
             ? (planRow.explicitlySkipped as unknown as ProjectLandingPlanDto['explicitlySkipped'])
             : [],
           requiresOwnerNote: planRow.requiresOwnerNote,
+          revision: planRow.revision,
+          amendments: Array.isArray(planRow.amendments)
+            ? (planRow.amendments as unknown as ProjectLandingPlanAmendmentDto[])
+            : [],
           createdAt: planRow.createdAt.toISOString(),
           steps: planStepsRows.map((s): ProjectLandingPlanStepDto => {
             const { quiet, quietSeconds } = computeStepQuiet(
@@ -304,6 +331,16 @@ export async function hydrateLandingCandidateDtos(
               quietSeconds,
               startedAt: s.startedAt?.toISOString() ?? null,
               finishedAt: s.finishedAt?.toISOString() ?? null,
+              baseline: s.baselineOutcome
+                ? {
+                    outcome: s.baselineOutcome as BaselineOutcome,
+                    baseSha7: (c.baseSha ?? '').slice(0, 7),
+                    exitCode: s.baselineExitCode,
+                    summary: s.baselineSummary,
+                  }
+                : null,
+              planRevision: s.planRevision,
+              amendedByStepId: s.amendedByStepId,
             };
           }),
         }
@@ -339,6 +376,26 @@ export async function hydrateLandingCandidateDtos(
       },
       now,
     );
+
+    // The merge door's own check (docs/landing-agent-first-design.md §2.3): ownerActions.merge is exactly what approveCandidate would accept.
+    const ownerActions = ownerActionsFor(
+      {
+        id: c.id,
+        state: c.state,
+        policyRevision: c.policyRevision,
+        candidateCommitSha: c.candidateCommitSha,
+        candidateTreeSha: c.candidateTreeSha,
+        gateVerdict: c.gateVerdict,
+        needsOwnerReason: c.needsOwnerReason ?? null,
+      },
+      policyByProject.get(c.projectId) ?? null,
+      planRow ? { candidateTreeSha: planRow.candidateTreeSha, requiresOwnerNote: planRow.requiresOwnerNote } : null,
+      planStepsRows,
+    );
+    // No plan yet means no check has run: in progress until the candidate settles without one.
+    const verification = planRow
+      ? verificationOf(planStepsRows)
+      : isTerminalCandidateState(c.state) ? 'INCOMPLETE' : 'IN_PROGRESS';
 
     return {
       id: c.id,
@@ -378,6 +435,11 @@ export async function hydrateLandingCandidateDtos(
       createdAt: c.createdAt.toISOString(),
       settledAt: c.settledAt?.toISOString() ?? null,
       plan: planDto,
+      verification,
+      ownerActions,
+      ownerBrief: c.ownerBrief ?? null,
+      planAmendCount: c.planAmendCount ?? 0,
+      approvalQueued: c.state === 'AWAITING_OWNER' && (c.ownerApprovalQueuedAt ?? null) !== null,
     };
   });
 }

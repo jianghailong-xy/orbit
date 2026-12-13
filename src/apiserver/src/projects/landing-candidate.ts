@@ -43,6 +43,12 @@ export const CANDIDATE_FAILURE_CODES = [
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',
   'PULL_REQUEST_HEAD_CHANGED',
+  /**
+   * The gate signed NEEDS_OWNER (for any reason but PROMPT_INJECTION) while some check had not
+   * finished, or the owner cleared a flagged injection on such a candidate: agents fix it, the owner
+   * never sees it (docs/landing-agent-first-design.md R2). No CHECK constraint names failure codes.
+   */
+  'VERIFICATION_INCOMPLETE',
 ] as const;
 export type CandidateFailureCode = (typeof CANDIDATE_FAILURE_CODES)[number];
 
@@ -417,30 +423,50 @@ export interface LandTreeGatePreconditions {
 }
 
 /**
- * Atomically enforces every `land_tree` authority & physics invariant (J2, M7, §7.1, §9.3) before
- * a candidate enters `LANDING` or is handed out to a runner:
+ * Why a candidate may not land, as the merge door would refuse it: the HTTP class of the refusal and
+ * the exact body `assertLandTreePreconditions` throws.
+ */
+export interface LandTreeRefusal {
+  httpStatus: 400 | 409;
+  body: { code: string; message: string; [field: string]: unknown };
+}
+
+/**
+ * Step statuses that never count against a candidate, in any mode. PREEXISTING failed the same way on
+ * main in the baseline view (docs/landing-agent-first-design.md §3.1).
+ */
+const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED', 'PREEXISTING']);
+
+/**
+ * Every `land_tree` authority & physics invariant (J2, M7, §7.1, §9.3), checked before a candidate
+ * enters `LANDING` or is handed out to a runner, returned instead of thrown so that the owner's
+ * actions (`ownerActionsFor`) are computed by the very function that guards the merge door
+ * (docs/landing-agent-first-design.md §2.3):
  *   1. `policy.confirmedAt !== null`
  *   2. `candidate.policyRevision === policy.policyRevision`
- *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every plan step is `PASSED` or `REUSED`
+ *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every current plan step is `PASSED`,
+ *      `REUSED` or `PREEXISTING` (`AMENDED` steps were replaced by the reviewer and are never counted)
  *   4. `gateVerdict === 'PASS'`
  *   An owner `/approve` also accepts `NEEDS_OWNER` steps and a `NEEDS_OWNER` verdict: the Policy Gate
  *   handed exactly that call to the owner (agent-first-landing.md, approval view), so refusing it here
  *   left the candidate with no way to land.
  *   5. (`authority === 'AUTOMATIC'` with no `requiresOwnerNote`) OR owner `/approve` with matching
  *      `{ candidateTreeSha, policyRevision }` CAS.
+ * Returns null when the candidate may land in `mode`.
  */
-export function assertLandTreePreconditions(input: LandTreeGatePreconditions): void {
+export function landTreePreconditionFailure(input: LandTreeGatePreconditions): LandTreeRefusal | null {
   const { candidate, policy, plan, steps, mode } = input;
   const verdict = input.effectiveGateVerdict !== undefined ? input.effectiveGateVerdict : candidate.gateVerdict;
+  const conflict = (body: LandTreeRefusal['body']): LandTreeRefusal => ({ httpStatus: 409, body });
 
   if (!policy || policy.confirmedAt === null) {
-    throw new ConflictException({
+    return conflict({
       code: 'LANDING_POLICY_UNCONFIRMED',
       message: 'Cannot land candidate: project landing policy has not been confirmed by the owner.',
     });
   }
   if (candidate.policyRevision !== policy.policyRevision) {
-    throw new ConflictException({
+    return conflict({
       code: 'LANDING_POLICY_REVISION_MISMATCH',
       message: `Cannot land candidate: candidate policyRevision ${candidate.policyRevision} does not match current policyRevision ${policy.policyRevision}.`,
       candidatePolicyRevision: candidate.policyRevision,
@@ -448,13 +474,13 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
     });
   }
   if (!candidate.candidateCommitSha || !candidate.candidateTreeSha || !SHA40_RE.test(candidate.candidateTreeSha)) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_NOT_PREPARED',
       message: 'Cannot land candidate without a prepared candidateCommitSha and candidateTreeSha.',
     });
   }
   if (!plan || plan.candidateTreeSha !== candidate.candidateTreeSha) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_TREE_MISMATCH',
       message: 'Cannot land candidate: verified InspectionPlan candidateTreeSha does not match candidate.candidateTreeSha (J2).',
       candidateTreeSha: candidate.candidateTreeSha,
@@ -462,18 +488,17 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
     });
   }
   const ownerDecides = mode.kind === 'OWNER_APPROVE';
-  const unpassed = steps.filter((step) =>
-    step.status !== 'PASSED'
-    && step.status !== 'REUSED'
+  const unpassed = currentPlanSteps(steps).filter((step) =>
+    !LANDABLE_STEP_STATUSES.has(step.status)
     && !(ownerDecides && step.status === 'NEEDS_OWNER'));
   if (unpassed.length > 0) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_STEPS_NOT_PASSED',
       message: `Cannot land candidate: ${unpassed.length} verification step(s) are not PASSED or REUSED (${unpassed.map((s) => `${s.name}:${s.status}`).join(', ')}).`,
     });
   }
   if (verdict !== 'PASS' && !(ownerDecides && verdict === 'NEEDS_OWNER')) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_GATE_VERDICT_REQUIRED',
       message: `Cannot land candidate: Policy Agent gateVerdict must be PASS (got ${verdict ?? 'null'}).`,
       gateVerdict: verdict,
@@ -482,12 +507,12 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
 
   if (mode.kind === 'AUTOMATIC') {
     if (policy.authority !== 'AUTOMATIC' || plan.requiresOwnerNote !== null) {
-      throw new ConflictException({
+      return conflict({
         code: 'LANDING_OWNER_APPROVAL_REQUIRED',
         message: 'Cannot land automatically: policy requires owner approval or the plan flagged requiresOwnerReview.',
       });
     }
-    return;
+    return null;
   }
 
   if (mode.kind === 'INHERITED_OWNER_APPROVAL') {
@@ -497,33 +522,156 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
       childPlan: { riskLevel: mode.childRiskLevel, requiresOwnerNote: plan.requiresOwnerNote },
       approvedAncestors: mode.approvedAncestors,
     })) {
-      throw new ConflictException({
+      return conflict({
         code: 'LANDING_OWNER_APPROVAL_REQUIRED',
         message: 'Cannot inherit owner approval on Smart Catch-Up child: riskLevel increased, requiresOwnerReview is set, or policyRevision changed (M7).',
       });
     }
-    return;
+    return null;
   }
 
   const normalizedTreeSha = mode.candidateTreeSha.trim().toLowerCase();
   if (!SHA40_RE.test(normalizedTreeSha) || !Number.isInteger(mode.policyRevision) || mode.policyRevision < 1) {
-    throw new BadRequestException({
-      code: 'CANDIDATE_APPROVAL_CAS_INVALID',
-      message: 'approve requires a 40-char hex candidateTreeSha and positive integer policyRevision.',
-    });
+    return {
+      httpStatus: 400,
+      body: {
+        code: 'CANDIDATE_APPROVAL_CAS_INVALID',
+        message: 'approve requires a 40-char hex candidateTreeSha and positive integer policyRevision.',
+      },
+    };
   }
   if (
     normalizedTreeSha !== candidate.candidateTreeSha.toLowerCase()
     || mode.policyRevision !== candidate.policyRevision
     || mode.policyRevision !== policy.policyRevision
   ) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_APPROVAL_CAS_MISMATCH',
       message: 'Approval CAS mismatch: candidateTreeSha or policyRevision does not match the standing candidate/policy.',
       expectedCandidateTreeSha: candidate.candidateTreeSha,
       expectedPolicyRevision: policy.policyRevision,
     });
   }
+  return null;
+}
+
+/** Throws the refusal `landTreePreconditionFailure` returns (400 or 409, with the same body); no-op when it may land. */
+export function assertLandTreePreconditions(input: LandTreeGatePreconditions): void {
+  const refusal = landTreePreconditionFailure(input);
+  if (refusal === null) return;
+  throw refusal.httpStatus === 400 ? new BadRequestException(refusal.body) : new ConflictException(refusal.body);
+}
+
+/** The plan's current steps: every step but the `AMENDED` ones a reviewer amendment replaced (§2.1). */
+export function currentPlanSteps<T extends { status: string }>(steps: readonly T[]): T[] {
+  return steps.filter((step) => step.status !== 'AMENDED');
+}
+
+/** One plan step as `verificationOf` reads it: its status and, for INCONCLUSIVE, whether it has finished. */
+export interface StepState {
+  status: string;
+  /** Null while a step is still being worked on (an INCONCLUSIVE agent check its verifier retries). */
+  finishedAt: Date | string | null;
+}
+
+export type CandidateVerification = 'IN_PROGRESS' | 'COMPLETE' | 'INCOMPLETE';
+
+/**
+ * Whether a candidate's checks are done (docs/landing-agent-first-design.md §2.1), over its current
+ * steps (`AMENDED` ignored):
+ *   - `IN_PROGRESS` while a step is `PENDING` or `RUNNING`, or `INCONCLUSIVE` and not finished;
+ *   - otherwise `COMPLETE` when every step is `PASSED`, `REUSED`, `PREEXISTING` or `NEEDS_OWNER`;
+ *   - otherwise `INCOMPLETE` (a `FAILED`, finished `INCONCLUSIVE`, `SKIPPED_UPSTREAM_FAIL` or `CANCELLED` step).
+ */
+export function verificationOf(steps: readonly StepState[]): CandidateVerification {
+  const current = currentPlanSteps(steps);
+  if (current.some((step) =>
+    step.status === 'PENDING'
+    || step.status === 'RUNNING'
+    || (step.status === 'INCONCLUSIVE' && step.finishedAt === null))) {
+    return 'IN_PROGRESS';
+  }
+  return current.every((step) => LANDABLE_STEP_STATUSES.has(step.status) || step.status === 'NEEDS_OWNER')
+    ? 'COMPLETE'
+    : 'INCOMPLETE';
+}
+
+/** What `ownerActionsFor` and `mayReachOwner` read about the candidate itself. */
+export interface CandidateFacts {
+  id: string;
+  state: string;
+  policyRevision: number;
+  candidateCommitSha: string | null;
+  candidateTreeSha: string | null;
+  gateVerdict: string | null;
+  needsOwnerReason: string | null;
+}
+
+/** The buttons an owner-held candidate may draw; each one is a door that accepts it. */
+export interface OwnerActions {
+  /** `assertLandTreePreconditions(OWNER_APPROVE)` passes for the CAS the client sends. */
+  merge: boolean;
+  decline: boolean;
+  /** "It's safe · let agents continue": a PROMPT_INJECTION verdict whose checks did not all finish (R3). */
+  clearInjection: boolean;
+}
+
+type LandTreePolicy = LandTreeGatePreconditions['policy'];
+type LandTreePlan = LandTreeGatePreconditions['plan'];
+type LandTreeStep = LandTreeGatePreconditions['steps'][number] & StepState;
+
+/** The merge door's own check, for the CAS a client sends back: the candidate's tree and policy revision. */
+function ownerMayMerge(
+  c: CandidateFacts,
+  policy: LandTreePolicy,
+  plan: LandTreePlan,
+  steps: readonly LandTreeStep[],
+): boolean {
+  return landTreePreconditionFailure({
+    candidate: c,
+    policy,
+    plan,
+    steps,
+    mode: { kind: 'OWNER_APPROVE', candidateTreeSha: c.candidateTreeSha ?? '', policyRevision: c.policyRevision },
+  }) === null;
+}
+
+function isInjectionVerdict(c: CandidateFacts): boolean {
+  return c.gateVerdict === 'NEEDS_OWNER' && c.needsOwnerReason === 'PROMPT_INJECTION';
+}
+
+/**
+ * The owner's actions on an `AWAITING_OWNER` candidate, null in every other state
+ * (docs/landing-agent-first-design.md §2.3-2.4). `merge` is the merge door's own check
+ * (`landTreePreconditionFailure` in `OWNER_APPROVE` mode, for the CAS the client sends), so a drawn
+ * Merge is never refused by it.
+ */
+export function ownerActionsFor(
+  c: CandidateFacts,
+  policy: LandTreePolicy,
+  plan: LandTreePlan,
+  steps: readonly LandTreeStep[],
+): OwnerActions | null {
+  if (c.state !== 'AWAITING_OWNER') return null;
+  return {
+    merge: ownerMayMerge(c, policy, plan, steps),
+    decline: true,
+    clearInjection: isInjectionVerdict(c) && verificationOf(steps) === 'INCOMPLETE',
+  };
+}
+
+/**
+ * Whether a candidate may be put in front of the owner (R1, R3): the owner could merge it, or the gate
+ * flagged a prompt injection. Unlike `ownerActionsFor` it does not require `AWAITING_OWNER`, since it
+ * decides whether the candidate goes there; pass the verdict being recorded in `c.gateVerdict`.
+ */
+export function mayReachOwner(
+  c: CandidateFacts,
+  policy: LandTreePolicy,
+  plan: LandTreePlan,
+  steps: readonly LandTreeStep[],
+): boolean {
+  return ownerMayMerge(c, policy, plan, steps) || isInjectionVerdict(c);
 }
 
 interface UniqueConstraintInspection {

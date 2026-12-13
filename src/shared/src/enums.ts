@@ -591,5 +591,17 @@ export const LANDING_PLAN_STEP_STATUSES = [
   'REUSED',
   'SKIPPED_UPSTREAM_FAIL',
   'CANCELLED',
+  /** Failed, and failed the same way in the baseline view (base content, candidate HEAD): not caused by the candidate. */
+  'PREEXISTING',
+  /** Replaced by the reviewer's plan amendment: kept as history, never counted. */
+  'AMENDED',
 ] as const;
 export type LandingPlanStepStatus = (typeof LANDING_PLAN_STEP_STATUSES)[number];
+
+/**
+ * How a failing SHELL step's baseline run compared with the candidate's run
+ * (docs/landing-agent-first-design.md §3.1): `SAME` makes the step PREEXISTING; every other outcome
+ * leaves it FAILED. `NOT_COMPARABLE` is also what a missing baseline (an older runner) reads as.
+ */
+export const BASELINE_OUTCOMES = ['SAME', 'BASE_PASSED', 'DIFFERENT', 'NOT_COMPARABLE'] as const;
+export type BaselineOutcome = (typeof BASELINE_OUTCOMES)[number];

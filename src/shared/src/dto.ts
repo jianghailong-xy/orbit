@@ -6133,6 +6133,30 @@ export interface ProjectLandingPlanStepDto {
   quietSeconds?: number | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /**
+   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2294:
+   * `SAME` made it PREEXISTING. Null until a failing run reports a comparison, and from an older server.
+   */
+  baseline?: {
+    outcome: 'RUNNING' | import('./enums').BaselineOutcome;
+    /** The candidate's base commit, shortened to 7 characters. */
+    baseSha7: string;
+    exitCode: number | null;
+    /** The problem lines both runs share. */
+    summary: string | null;
+  } | null;
+  /** The plan revision this step was created under (2294); 1 for every step of an unamended plan. */
+  planRevision?: number;
+  /** On an AMENDED step: the step that replaced it, or null when the amendment dropped it. */
+  amendedByStepId?: string | null;
+}
+
+/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2294). */
+export interface ProjectLandingPlanAmendmentDto {
+  round: number;
+  reason: string;
+  replaced: Array<{ stepId: string; byStepId: string | null; why: string }>;
+  at: string;
 }
 
 /** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
@@ -6147,8 +6171,25 @@ export interface ProjectLandingPlanDto {
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
   requiresOwnerNote: string | null;
+  /** Raised by one with each reviewer amendment (2294); 1 for an unamended plan. */
+  revision?: number;
+  amendments?: ProjectLandingPlanAmendmentDto[];
   createdAt: string;
   steps: ProjectLandingPlanStepDto[];
+}
+
+/** Whether a landing candidate's checks are done: `COMPLETE` when every current step passed, was reused, already fails on main, or asks the owner. */
+export type LandingCandidateVerification = 'IN_PROGRESS' | 'COMPLETE' | 'INCOMPLETE';
+
+/**
+ * What the owner may do with an `AWAITING_OWNER` landing candidate. The server computes it with the
+ * same check that guards its approve door, so a client draws exactly the buttons it allows.
+ */
+export interface LandingCandidateOwnerActions {
+  merge: boolean;
+  decline: boolean;
+  /** "It's safe · let agents continue": a flagged prompt injection whose checks did not all finish. */
+  clearInjection: boolean;
 }
 
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
@@ -6212,6 +6253,24 @@ export interface ProjectLandingCandidateDto {
   createdAt: string;
   settledAt: string | null;
   plan?: ProjectLandingPlanDto | null;
+  /**
+   * Whether the plan's current checks are done (AMENDED steps are not counted). `IN_PROGRESS` while a
+   * check is pending or running, and before the candidate has a plan; `INCOMPLETE` when one failed or
+   * never ran. Missing from an older server.
+   */
+  verification?: LandingCandidateVerification;
+  /**
+   * The owner's actions on an `AWAITING_OWNER` candidate, null in every other state. A client draws
+   * Merge only when `merge` is true. Missing from an older server, where it reads as
+   * `{ merge: true, decline: true, clearInjection: false }`.
+   */
+  ownerActions?: LandingCandidateOwnerActions | null;
+  /** What changes for the owner once this lands, written by the reviewer for them (2294); null when none. */
+  ownerBrief?: string | null;
+  /** Reviewer plan amendments used on this candidate (2294). */
+  planAmendCount?: number;
+  /** True while an owner approval waits for the serial line to free (2294). */
+  approvalQueued?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */
