@@ -511,14 +511,14 @@ struct SettingsMacProfilePage: View {
     /// What the last photo or name write went wrong with.
     @State private var accountMessage: String?
 
-    @State private var curPw = ""
-    @State private var newPw = ""
-    @State private var pwMessage: String?
+    @State private var changingPassword = false
+    /// `GET /auth/methods` has answered, so whether Google sign-in is on is known.
+    @State private var loadedSignInMethods = false
 
     var body: some View {
         SettingsMacPageBody {
             basicInformationSection
-            securitySection
+            signInMethodsSection
         }
         // The photo is cut to its middle square and scaled down here, then sent at once,
         // as the web Profile page's photo does.
@@ -581,44 +581,93 @@ struct SettingsMacProfilePage: View {
         }
     }
 
+    /// The web's `SignInMethodsCard`, drawn as a Settings section (`.settings-page .orbit-card`): a Password row (Set
+    /// and Change, which opens Change password) and, where Google has something to say, a Google row. A server that
+    /// predates Google sign-in says nothing: the account has a password and nothing else.
     @ViewBuilder
-    private var securitySection: some View {
-        SettingsMacSection(title: "Security") {
+    private var signInMethodsSection: some View {
+        let signIn = model.user?.signInMethods ?? AccountSignInMethods(password: true, google: nil)
+        let googleOn = model.signInMethods.google
+        SettingsMacSection(title: "Sign-in methods") {
             SettingsMacCard {
-                SettingsMacRow(title: "Current password", first: true) {
-                    SecureField("Current password", text: $curPw)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 240)
-                }
-
-                SettingsMacRow(title: "New password", description: "At least 6 characters") {
-                    SecureField("New password (min 6)", text: $newPw)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 240)
-                }
-
-                HStack(spacing: 12) {
-                    if let pwMessage {
-                        Text(pwMessage)
-                            .font(.orbitNote)
-                            .foregroundStyle(OrbitTokens.Palette.text2)
-                    }
-                    Spacer(minLength: 0)
-                    Button("Change password") {
-                        Task {
-                            let err = await model.changePassword(current: curPw, new: newPw)
-                            pwMessage = err ?? "Password changed."
-                            if err == nil { curPw = ""; newPw = "" }
+                VStack(alignment: .leading, spacing: 0) {
+                    signInMethodRow(
+                        "Password",
+                        detail: Text(signIn.password
+                            ? "You can sign in with your email and password."
+                            : "No password is set: you sign in with Google. An administrator can set one for you."),
+                        note: nil
+                    ) {
+                        HStack(spacing: 8) {
+                            SettingsMacMachineBadge(text: signIn.password ? "Set" : "Not set",
+                                                    tone: signIn.password ? .success : .neutral)
+                            if signIn.password {
+                                // The web's button is 82 pt here: its words sit 16 in (15 padding, 1 border), 2 more
+                                // than MacWebButtonStyle's 14, which would leave the button 78 and the badge 4 right.
+                                Button { changingPassword = true } label: { Text("Change").padding(.horizontal, 2) }
+                                    .buttonStyle(MacWebButtonStyle())
+                            }
                         }
                     }
-                    .buttonStyle(MacWebButtonStyle(kind: .primary))
-                    .disabled(curPw.isEmpty || newPw.count < 6)
+                    // `.signin-method + .signin-method`: 16 over a 1 px line, 16 under it.
+                    if googleOn || signIn.google != nil || !signIn.password {
+                        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                            .padding(.vertical, 16)
+                        signInMethodRow("Google", detail: googleDetail(signIn),
+                                        note: googleNote(signIn, googleOn: googleOn)) { EmptyView() }
+                    }
                 }
-                .padding(.vertical, 12)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                // The web card's 16 px padding; the 1 px border is the card's own.
+                .padding(.vertical, 16)
+            }
+        }
+        // Whether this server has Google sign-in on (`GET /auth/methods`), as the web's card asks.
+        .task { await model.loadSignInMethods(); loadedSignInMethods = true }
+        .sheet(isPresented: $changingPassword) {
+            SettingsMacChangePasswordSheet { changingPassword = false }
+        }
+    }
+
+    private func googleDetail(_ signIn: AccountSignInMethods) -> Text {
+        guard let google = signIn.google else { return Text("Not connected") }
+        return Text("Connected as \(Text(google.email).bold())")
+    }
+
+    /// The web's note under the Google row: none until the server has said whether Google sign-in is on.
+    private func googleNote(_ signIn: AccountSignInMethods, googleOn: Bool) -> String? {
+        guard loadedSignInMethods else { return nil }
+        if !googleOn { return "Google sign-in is turned off on this server." }
+        if signIn.google != nil && !signIn.password {
+            return "Google is the only way you sign in. Ask an administrator to set a password before disconnecting it."
+        }
+        return nil
+    }
+
+    /// `.signin-method`: the method's name (14 medium) over its detail (14, text 2), each on the web's 22 pt line, an
+    /// optional 12 pt note under them, and its actions at the far end, centred on the text.
+    private func signInMethodRow<Actions: View>(_ name: String, detail: Text, note: String?,
+                                                @ViewBuilder actions: () -> Actions) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name)
+                    .font(.orbitListTitle.weight(.medium))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: 22)
+                detail
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(minHeight: 22)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let note {
+                    Text(note)
+                        .font(.system(size: 12))
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .padding(.top, 4)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            Spacer(minLength: 0)
+            actions()
         }
     }
 
@@ -638,6 +687,73 @@ struct SettingsMacProfilePage: View {
         Task {
             accountMessage = await model.saveName(name)
             if accountMessage == nil { name = ProfileEdit.name(name) }
+        }
+    }
+}
+
+/// Profile › Sign-in methods › Password › Change (web `ChangePasswordDialog`): the current password, the new one
+/// twice, Cancel and Change password. A refusal is said inside the sheet, which stays open with what was typed.
+private struct SettingsMacChangePasswordSheet: View {
+    let close: () -> Void
+
+    @Environment(AppModel.self) private var model
+    @State private var current = ""
+    @State private var fresh = ""
+    @State private var confirm = ""
+    @State private var failure: String?
+    @State private var pending = false
+
+    private var mismatch: Bool { !confirm.isEmpty && confirm != fresh }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Change password")
+                .font(.orbitCardTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            if let failure {
+                Text(failure)
+                    .font(.orbitNote)
+                    .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            field("Current password") { SecureField("", text: $current) }
+            field("New password", extra: "At least 6 characters") { SecureField("", text: $fresh) }
+            field("Confirm new password", extra: mismatch ? "The two passwords don't match" : nil) {
+                SecureField("", text: $confirm)
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel", action: close)
+                    .buttonStyle(MacWebButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(pending)
+                Button("Change password", action: submit)
+                    .buttonStyle(MacWebButtonStyle(kind: .primary))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(pending || current.isEmpty || fresh.count < 6 || confirm != fresh)
+            }
+        }
+        .padding(24)
+        .frame(width: 400)
+    }
+
+    private func field<Input: View>(_ label: String, extra: String? = nil,
+                                    @ViewBuilder input: () -> Input) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            input().textFieldStyle(.roundedBorder).labelsHidden()
+            if let extra {
+                Text(extra).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+            }
+        }
+    }
+
+    private func submit() {
+        pending = true
+        Task {
+            failure = await model.changePassword(current: current, new: fresh)
+            pending = false
+            if failure == nil { close() }
         }
     }
 }

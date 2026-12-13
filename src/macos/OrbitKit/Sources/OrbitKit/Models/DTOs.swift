@@ -30,6 +30,26 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     /// Settings last changed from a conversation, by preference key (`GET /users/me`, design §5.3). Nil from an older
     /// server and in login's user payload.
     public var changedBy: [String: SettingChangedBy]? = nil
+    /// How this account signs in (`GET /users/me`'s `signInMethods`, docs/google-sign-in-design.md §6): what the
+    /// web's Profile › Sign-in methods card reads. Nil from a server that predates Google sign-in (read as a
+    /// password and nothing else) and in login's user payload.
+    public var signInMethods: AccountSignInMethods? = nil
+}
+
+/// The ways one account signs in (`GET /users/me` → `signInMethods`): whether it has a password, and the Google
+/// account linked to it by the email Google last gave. Not the server's offer, which is `SignInMethods`.
+public struct AccountSignInMethods: Codable, Equatable, Sendable {
+    public struct Google: Codable, Equatable, Sendable {
+        public let email: String
+        public init(email: String) { self.email = email }
+    }
+    public let password: Bool
+    public let google: Google?
+
+    public init(password: Bool, google: Google?) {
+        self.password = password
+        self.google = google
+    }
 }
 
 public struct LoginRequest: Codable, Sendable {
