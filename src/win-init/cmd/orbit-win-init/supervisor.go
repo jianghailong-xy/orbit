@@ -62,6 +62,7 @@ type proof struct {
 	StartedAt    string           `json:"startedAt"`
 	SinceStartMs int64            `json:"sinceStartMs"`
 	StepsMs      map[string]int64 `json:"stepsMs"`
+	ClockOffsetS int64            `json:"clockOffsetS,omitempty"` // a lab's ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS
 }
 
 // processStart is when PID 1 started, the start of a new Pod's steps.
@@ -413,19 +414,24 @@ func (s *supervisor) guestChecks(ctx context.Context, m *machine, pr *proof, st 
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	l := m.link
+	off := s.set.clockOffset
 	before, err := l.skew(cctx)
 	if err != nil {
 		return failureOf(err)
 	}
-	pr.SkewBeforeMs = ms(before)
-	if _, err := l.call(cctx, wire.Agent{SetTime: &wire.SetTime{UTC: time.Now().UTC().Format(time.RFC3339Nano)}}); err != nil {
+	pr.SkewBeforeMs = ms(before - off)
+	if _, err := l.call(cctx, wire.Agent{SetTime: &wire.SetTime{UTC: time.Now().Add(off).UTC().Format(time.RFC3339Nano)}}); err != nil {
 		return failed("GUEST_CHECK_FAILED", "Setting the guest clock failed: "+err.Error())
 	}
 	after, err := l.skew(cctx)
 	if err != nil {
 		return failureOf(err)
 	}
+	after -= off
 	pr.SkewAfterMs = ms(after)
+	if off != 0 {
+		pr.ClockOffsetS = int64(off / time.Second)
+	}
 	if after.Abs() >= maxSkew {
 		return failed("GUEST_CHECK_FAILED", fmt.Sprintf("The guest clock is %.1f s off after set-time.", after.Seconds()))
 	}

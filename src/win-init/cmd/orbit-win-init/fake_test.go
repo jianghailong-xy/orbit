@@ -37,7 +37,7 @@ type fakeConfig struct {
 	Breach       bool    `json:"breach"`
 	FreeBytes    uint64  `json:"freeBytes"`
 	SecureBootOK bool    `json:"secureBootOk"`
-	Path         string  `json:"path"` // put before the guest's PATH: the bake tests' powershell.exe
+	Path         string  `json:"path"`    // put before the guest's PATH: the bake tests' powershell.exe
 	DelayMs      int     `json:"delayMs"` // how long the hook and each guest check take
 }
 

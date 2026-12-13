@@ -603,6 +603,8 @@ func TestFailureReasons(t *testing.T) {
 			s.census = func() ([]string, error) { return []string{"tcp 0.0.0.0:5900"}, nil }
 		}},
 		{"kvm", "KVM_UNAVAILABLE", "KVM", fakeConfig{}, func(s *supervisor) { s.kvm = "/nonexistent/kvm" }},
+		// A lab's clock offset is what set-time and the skew check aim at: a guest left on the Pod's clock fails it.
+		{"clock offset", "GUEST_CHECK_FAILED", "off after set-time", fakeConfig{}, func(s *supervisor) { s.set.clockOffset = time.Hour }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := start(t, c.cfg, c.tweak)
@@ -758,6 +760,17 @@ func TestSettingsAndImage(t *testing.T) {
 		env["ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS"] = bad
 		if _, err := readSettings(get); err == nil {
 			t.Errorf("boot timeout %q was taken", bad)
+		}
+	}
+	delete(env, "ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS")
+	env["ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS"] = "2592000"
+	if s, err := readSettings(get); err != nil || s.clockOffset != 30*24*time.Hour {
+		t.Fatalf("%+v %v", s, err)
+	}
+	for _, bad := range []string{"-1", "3456001", "1.5", "x"} {
+		env["ORBIT_WINDOWS_CLOCK_OFFSET_SECONDS"] = bad
+		if _, err := readSettings(get); err == nil {
+			t.Errorf("clock offset %q was taken", bad)
 		}
 	}
 	dir := t.TempDir()
