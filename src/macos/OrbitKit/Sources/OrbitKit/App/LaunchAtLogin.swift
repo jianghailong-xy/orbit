@@ -9,7 +9,8 @@ public enum LaunchAtLoginStatus: Equatable, Sendable {
     case notRegistered
     /// Registered, but macOS requires the user to allow Orbitd in System Settings › Login Items.
     case requiresApproval
-    /// macOS could not locate the app bundle for the login item.
+    /// `SMAppService` reports no login item for this app. An installed app that has never been
+    /// registered also reports this, so it stays toggleable and `register()` decides.
     case notFound
     /// Running outside a bundled `.app` (for example, `swift run` in development).
     case unavailable
@@ -28,9 +29,9 @@ public enum LaunchAtLoginStatus: Equatable, Sendable {
     /// Whether the Settings toggle is interactive.
     public var canToggle: Bool {
         switch self {
-        case .enabled, .notRegistered, .requiresApproval:
+        case .enabled, .notRegistered, .requiresApproval, .notFound:
             return true
-        case .notFound, .unavailable:
+        case .unavailable:
             return false
         }
     }

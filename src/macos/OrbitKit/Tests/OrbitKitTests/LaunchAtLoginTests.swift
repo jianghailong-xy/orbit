@@ -34,11 +34,14 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(LaunchAtLoginStatus.requiresApproval.canToggle)
         XCTAssertTrue(LaunchAtLoginStatus.requiresApproval.showsApprovalNotice)
 
-        for disabled in [LaunchAtLoginStatus.notFound, .unavailable] {
-            XCTAssertFalse(disabled.isOn)
-            XCTAssertFalse(disabled.canToggle)
-            XCTAssertFalse(disabled.showsApprovalNotice)
-        }
+        // An installed app that was never registered reports notFound; it must stay toggleable.
+        XCTAssertFalse(LaunchAtLoginStatus.notFound.isOn)
+        XCTAssertTrue(LaunchAtLoginStatus.notFound.canToggle)
+        XCTAssertFalse(LaunchAtLoginStatus.notFound.showsApprovalNotice)
+
+        XCTAssertFalse(LaunchAtLoginStatus.unavailable.isOn)
+        XCTAssertFalse(LaunchAtLoginStatus.unavailable.canToggle)
+        XCTAssertFalse(LaunchAtLoginStatus.unavailable.showsApprovalNotice)
     }
 
     func testFailedMessageFormatsReason() {
