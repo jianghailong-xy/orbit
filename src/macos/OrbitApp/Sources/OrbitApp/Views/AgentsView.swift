@@ -896,7 +896,8 @@ struct AgentPanes: View {
         .sheet(item: $sharingSession) { s in
             if let baseURL = app.baseURL {
                 ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,
-                           guests: .of(s, agents: app.agents))
+                           guests: .of(s, agents: app.agents),
+                           onAccessChange: { Task { await app.reloadSessionLists() } })
             }
         }
         #endif
@@ -2898,6 +2899,7 @@ struct AgentSessionRow: View {
                         Spacer(minLength: 4)
                         SessionRowIconsView(icons: rowIcons)
                         createdTasksBadge
+                        SessionAccessIconsView(session: session)
                         rowTime
                         SessionCoordinatorBadge(session: session)
                     }
@@ -2942,6 +2944,7 @@ struct AgentSessionRow: View {
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
                 createdTasksBadge
+                SessionAccessIconsView(session: session)
                 rowTime
             }
             HStack(spacing: 7) {
@@ -2973,6 +2976,7 @@ struct AgentSessionRow: View {
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
                 createdTasksBadge
+                SessionAccessIconsView(session: session)
                 rowTime
             }
             HStack(spacing: 7) {

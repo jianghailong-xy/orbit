@@ -1071,7 +1071,8 @@ struct ConsoleView: View {
         .sheet(isPresented: $showShare) {
             if let baseURL = appModel.baseURL {
                 ShareSheet(kind: .session, rootID: sessionID, baseURL: baseURL, tokenStore: appModel.tokenStore,
-                           guests: appModel.session(id: sessionID).map { .of($0, agents: appModel.agents) })
+                           guests: appModel.session(id: sessionID).map { .of($0, agents: appModel.agents) },
+                           onAccessChange: { Task { await appModel.reloadSessionLists() } })
             }
         }
     }
