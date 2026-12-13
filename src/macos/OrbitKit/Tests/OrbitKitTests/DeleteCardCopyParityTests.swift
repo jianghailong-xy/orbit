@@ -61,7 +61,9 @@ final class DeleteCardCopyParityTests: XCTestCase {
             "title: deleting.heading",
             "Text(deleting.name)",
             "Text(deleting.status)",
-            "if deleting.isRunner { deletedWithIt(deleting.workspaces) }",
+            // A runner lists the workspaces deleted with it, unless the server's impact sentence
+            // (GitHub workspaces only detach) already says no workspace goes with it.
+            "if deleting.isRunner && (deleting.workspaceImpact == nil || !deleting.workspaces.isEmpty) {\n                    deletedWithIt(deleting.workspaces)",
             "Text(deleting.note)",
             "Text(Approvals.deleteNoWorkspaces)",
             "Text(Approvals.deleteGoesWith)",

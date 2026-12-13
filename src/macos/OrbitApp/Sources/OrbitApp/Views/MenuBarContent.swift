@@ -278,7 +278,7 @@ struct MenuBarContent: View {
     private func summonOrbit() {
         dismiss()
         NSApp.activate(ignoringOtherApps: true)
-        if let main = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+        if let main = NSApp.windows.first(where: OrbitApp.isMainWindow) {
             main.deminiaturize(nil)
             main.makeKeyAndOrderFront(nil)
         }
@@ -467,7 +467,7 @@ private struct RunnerTraySection: View {
         dismiss()
         model.openSettings(page: .thisMac)
         NSApp.activate(ignoringOtherApps: true)
-        if let main = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+        if let main = NSApp.windows.first(where: OrbitApp.isMainWindow) {
             main.deminiaturize(nil)
             main.makeKeyAndOrderFront(nil)
         } else {

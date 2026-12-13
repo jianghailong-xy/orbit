@@ -40,8 +40,8 @@ class MachinesAndModelsCopyParityTest {
         val settings = read("${kit}SettingsHome.swift")
         listOf("\"1 needs you\"", " need you\"").forEach { assertTrue("$it is not in SettingsHome.swift", settings.contains(it)) }
         // Settings' Machines group is headed "Machines", as on iOS, over the machines themselves; Providers' one row says its name.
-        assertTrue("iOS heads Machines", settings.contains("case .machines:  return MachinesAndModels.machines"))
-        assertTrue("iOS heads Providers", settings.contains("case .providers: return nil"))
+        assertTrue("iOS heads Machines", Regex("case \\.machines: +return MachinesAndModels\\.machines").containsMatchIn(settings))
+        assertTrue("iOS heads Providers", Regex("case \\.providers: +return nil").containsMatchIn(settings))
         assertTrue(read("${views}SkillsRunnersView.swift").contains("failedTitle: \"Machines couldn't be loaded\""))
     }
 

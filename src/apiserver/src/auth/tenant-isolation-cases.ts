@@ -1790,6 +1790,14 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
       body: { workspaceId: mine.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN, attachmentIds: [of.attachmentId] },
     }),
   },
+  // A chat's first message placed on another account's machine (b18565e61a): handed to session creation, which
+  // finds no such machine attached to the caller's workspace, as for POST /sessions body assignedRunnerId.
+  'POST /wiki/spaces/:id/chats body assignedRunnerId': {
+    request: (of, mine) => ({
+      params: { id: mine.wikiSpaceId },
+      body: { workspaceId: mine.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN, assignedRunnerId: of.runnerId },
+    }),
+  },
   // Where a space's chats run, set to another account's workspace: not one this space's chats may run in.
   'PATCH /wiki/spaces/:id body chat.workspaceId': {
     request: (of, mine) => ({ params: { id: mine.wikiSpaceId }, body: { chat: { workspaceId: of.workspaceId } } }),

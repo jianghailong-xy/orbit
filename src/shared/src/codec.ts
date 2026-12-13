@@ -185,6 +185,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'landingCandidateId',
   'sourceTaskIds',
   'catchUpFromId',
+  // The candidate that resubmitted a DECLINED candidate's work (read-derived, never a column).
+  'replacedByCandidateId',
   'policySessionId',
   'verifierSessionId',
   'reusedStepId',

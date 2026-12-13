@@ -21,6 +21,7 @@
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
@@ -146,8 +147,8 @@ test('the daemon routes refuse HTTPS, and serve the link and the callers that na
     await sql.end().catch(() => undefined);
   });
 
-  assert.equal(ROUTES.length, 62, `RunnerApiController has ${ROUTES.length} routes; runner-link-required.spec.ts holds the census`);
-  assert.equal(DAEMON_ROUTES.length, 55);
+  assert.equal(ROUTES.length, 63, `RunnerApiController has ${ROUTES.length} routes; runner-link-required.spec.ts holds the census`);
+  assert.equal(DAEMON_ROUTES.length, 56);
   assert.equal(DAEMON_ROUTES.filter((r) => r.named).length, 8);
 
   // ── accounts, the machine, its checkout and a session on it ──────────────────────────────────────────────────────
@@ -178,6 +179,7 @@ test('the daemon routes refuse HTTPS, and serve the link and the callers that na
       workDir: mkdtempSync(path.join(tmpdir(), 'runner-link-required-')),
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   // RUNNING, not PENDING: a claim must find nothing to take.
   const sessionId = randomUUID();
   await prisma.session.create({
