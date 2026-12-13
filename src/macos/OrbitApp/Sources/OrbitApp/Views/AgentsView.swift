@@ -794,6 +794,9 @@ struct AgentPanes: View {
             }
         }
         .onChange(of: selectedSessionID) { _, _ in if !picked.isEmpty { picked = [] } }
+        // The rows in on-screen order, for opening the next one after the open session is
+        // completed or trashed (`AppModel.leaveIfOpen`), as web does.
+        .onChange(of: leaveOrder, initial: true) { _, order in app.listedSessionOrder = order }
         .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
             Button("Delete Permanently", role: .destructive) {
                 let ids = pickedSessionIDs
@@ -896,7 +899,8 @@ struct AgentPanes: View {
         .sheet(item: $sharingSession) { s in
             if let baseURL = app.baseURL {
                 ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,
-                           guests: .of(s, agents: app.agents))
+                           guests: .of(s, agents: app.agents),
+                           onAccessChange: { Task { await app.reloadSessionLists() } })
             }
         }
         #endif
@@ -1344,6 +1348,22 @@ struct AgentPanes: View {
         }
         proxy.scrollTo(targetID)
         return true
+    }
+
+    /// The sessions of the visible list in on-screen order, a project's row standing as its coordinator
+    /// (web's `orderedSessions`). Empty in the compact shape, whose list is not beside the console.
+    private var leaveOrder: [String] {
+        guard rowNavigation == .selection else { return [] }
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        let rowIDs = KeyboardStepLogic.visibleSessionIDs(
+            sections: grouping.timeSections,
+            pinnedCollapsed: pinnedCollapsed,
+            needsYouCollapsed: needsYouCollapsed
+        )
+        return rowIDs.compactMap { id in
+            if let project = grouping.projectRows[id] { return project.coordinator?.id }
+            return id
+        }
     }
 
     /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
@@ -2898,6 +2918,7 @@ struct AgentSessionRow: View {
                         Spacer(minLength: 4)
                         SessionRowIconsView(icons: rowIcons)
                         createdTasksBadge
+                        SessionAccessIconsView(session: session)
                         rowTime
                         SessionCoordinatorBadge(session: session)
                     }
@@ -2942,6 +2963,7 @@ struct AgentSessionRow: View {
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
                 createdTasksBadge
+                SessionAccessIconsView(session: session)
                 rowTime
             }
             HStack(spacing: 7) {
@@ -2973,6 +2995,7 @@ struct AgentSessionRow: View {
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
                 createdTasksBadge
+                SessionAccessIconsView(session: session)
                 rowTime
             }
             HStack(spacing: 7) {

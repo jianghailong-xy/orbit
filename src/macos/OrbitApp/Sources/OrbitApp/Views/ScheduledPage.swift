@@ -334,6 +334,7 @@ enum ScheduleTimelineRows {
         scheduled.changeDraft = nil
         scheduled.inspectedID = id
         scheduled.inspectedRunID = run
+        scheduled.notePick()
     }
 
     /// When a schedule was paused: its newest revision that paused it.

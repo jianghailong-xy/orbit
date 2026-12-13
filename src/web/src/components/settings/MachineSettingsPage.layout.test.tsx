@@ -269,6 +269,12 @@ async function typeNumber(input: HTMLInputElement, value: string, finish: 'blur'
   await settle();
 }
 
+/** Past the 350 ms Max Concurrent's dialog waits after the last change before it saves. */
+async function waitPastSave() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  await settle();
+}
+
 /** Opens Keep Free and reads what it offers. */
 async function keepFreeOptions() {
   await click($('[role="combobox"][aria-label="Keep Free"]'));
@@ -403,43 +409,50 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(value.getAttribute('aria-label')).toBe('Edit Max Concurrent');
     expect(document.querySelector('.rd-max-concurrent')).toBeNull();
 
-    // The dialog: − 12 + sessions at once, and what runs now; Save waits for a change.
+    // The dialog, as the iOS sheet: (−) 12 (+), `sessions at once · 4 running`, the hint card, and no Save.
     await click(value);
-    expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('12');
-    expect(text($('.machine-max-concurrent-unit'))).toBe('sessions at once');
-    expect(text($('.machine-max-concurrent-now'))).toBe('4 running');
+    const field = () => $<HTMLInputElement>('.rd-max-concurrent input');
+    expect(field().value).toBe('12');
+    expect(text($('.machine-max-concurrent-caption'))).toBe('sessions at once · 4 running');
     expect(text($('.machine-max-concurrent-hint'))).toBe('Applies to the next session it picks up — no restart.');
-    expect(button('Save').disabled).toBe(true);
+    expect($$('button').some((b) => text(b) === 'Save' || text(b) === 'Cancel')).toBe(false);
+    // It saves itself once the presses stop: one PATCH for + then −, which land where they began, so none.
     await click($('[aria-label="Increase Max Concurrent"]'));
-    expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('13');
-    expect(button('Save').disabled).toBe(false);
+    expect(field().value).toBe('13');
     await click($('[aria-label="Decrease Max Concurrent"]'));
-    expect(button('Save').disabled).toBe(true);
-    // Below what runs now, it says the running ones carry on.
-    await typeNumber($<HTMLInputElement>('.rd-max-concurrent input'), '2', 'blur');
+    await waitPastSave();
+    expect(sent).toEqual([]);
+    await click($('[aria-label="Increase Max Concurrent"]'));
+    await click($('[aria-label="Increase Max Concurrent"]'));
+    expect(sent).toEqual([]);
+    await waitPastSave();
+    expect(sent).toEqual([{ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { maxConcurrent: 14 } }]);
+    // Below what runs now, the number and the card turn amber and say the running ones carry on.
+    await typeNumber(field(), '2', 'blur');
+    expect($('.rd-max-concurrent').className).toContain('warn');
     expect($('.machine-max-concurrent-hint').className).toContain('warn');
     expect(text($('.machine-max-concurrent-hint'))).toBe('The 4 running now carry on; new ones wait until fewer than 2 are running.');
-    // Cancel sends nothing.
-    await typeNumber($<HTMLInputElement>('.rd-max-concurrent input'), '5', 'blur');
-    await click(button('Cancel'));
-    expect(sent).toEqual([]);
-    // Save sends what was typed.
+    // One is said in the singular.
+    await typeNumber(field(), '1', 'blur');
+    expect(text($('.machine-max-concurrent-caption'))).toBe('session at once · 4 running');
+    // Closing saves what has not been saved yet, at once.
+    await click($('.machine-max-dialog .orbit-overlay-close'));
+    expect(sent.at(-1)).toEqual({ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { maxConcurrent: 1 } });
+    // There is no ceiling: a big machine keeps what is typed, and Enter saves and closes.
     await click($('.machine-max-edit'));
-    expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('12');
-    await typeNumber($<HTMLInputElement>('.rd-max-concurrent input'), '8', 'blur');
-    await click(button('Save'));
-    expect(sent).toEqual([{ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { maxConcurrent: 8 } }]);
-    // There is no ceiling: a big machine keeps what is typed, and Enter saves too.
-    await click($('.machine-max-edit'));
-    await typeNumber($<HTMLInputElement>('.rd-max-concurrent input'), '99', 'enter');
+    await typeNumber(field(), '99', 'enter');
     expect(sent.at(-1)).toEqual({ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { maxConcurrent: 99 } });
+    expect(document.querySelector('.rd-max-concurrent')).toBeNull();
+    const saves = sent.length;
+    await waitPastSave();
+    expect(sent).toHaveLength(saves);
 
     expect(text($('.rd-keep-free'))).toBe('Off');
     const offered = await keepFreeOptions();
     expect(offered.map(text)).toEqual(['Off', '10 GB', '20 GB', '50 GB']);
     await press(offered[2]);
     expect(sent.at(-1)).toEqual({ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { minFreeDiskMb: 20480 } });
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(saves + 1);
   });
 
   it('stops Max Concurrent at the ceiling the server sends (Orbit Cloud’s memory), + and typing alike', async () => {
@@ -453,7 +466,7 @@ describe('a runner’s page, laid out as web.png', () => {
     expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('4');
     await typeNumber($<HTMLInputElement>('.rd-max-concurrent input'), '9', 'blur');
     expect($<HTMLInputElement>('.rd-max-concurrent input').value).toBe('4');
-    await click(button('Save'));
+    await waitPastSave();
     expect(sent).toEqual([{ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { maxConcurrent: 4 } }]);
   });
 

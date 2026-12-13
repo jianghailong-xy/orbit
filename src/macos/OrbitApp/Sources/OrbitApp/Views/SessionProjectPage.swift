@@ -762,7 +762,8 @@ struct SessionProjectPage: View {
             if let baseURL = app.baseURL {
                 ShareSheet(kind: .session, rootID: session.id, baseURL: baseURL, tokenStore: app.tokenStore,
                            guests: .of(session, agents: app.agents,
-                                       accountDefault: app.user?.preferences?.defaultPermissionMode))
+                                       accountDefault: app.user?.preferences?.defaultPermissionMode),
+                           onAccessChange: { Task { await app.reloadSessionLists() } })
             }
         }
         .sheet(item: $movingSession) { session in

@@ -520,7 +520,8 @@ struct SessionFolderPage: View {
         .sheet(item: $sharingSession) { s in
             if let baseURL = app.baseURL {
                 ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,
-                           guests: .of(s, agents: app.agents))
+                           guests: .of(s, agents: app.agents),
+                           onAccessChange: { Task { await app.reloadSessionLists() } })
             }
         }
         .sheet(item: $movingSession) { s in

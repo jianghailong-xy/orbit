@@ -44,9 +44,24 @@ export interface ManagedRunnerStatusInput {
   /** The size the mapping's backend builds a runner at when it has none of its own (`standardSize`). Absent: unknown,
    *  and no resize is said. */
   standardSize?: ManagedRunnerSizeAmounts;
-  /** The sessions with a turn running on the runner now, counted only while a resize waits for them. Absent: 0. */
-  runningSessions?: number;
+  /** What holds a pending resize's drain (managed-runner-sleep.ts `managedRunnerResizeHold`), read only while a resize
+   *  waits for it. Absent: nothing counted, and not known to be idle. */
+  resizeHold?: ManagedRunnerResizeHold;
 }
+
+/** What a resize waits for before its drain may begin, as ManagedRunnerManager.rollWhenIdle reads it. */
+export interface ManagedRunnerResizeHold {
+  /** Turns running on it: its own report or the records, whichever is more. */
+  runningSessions: number;
+  /** Turns queued for it in the records. */
+  queuedSessions: number;
+  /** Background jobs on it: its own report or the records, whichever is more. */
+  backgroundJobs: number;
+  /** Nothing holds it: a fresh report of idle, not draining, and nothing in the records. */
+  idle: boolean;
+}
+
+const NO_HOLD: ManagedRunnerResizeHold = { runningSessions: 0, queuedSessions: 0, backgroundJobs: 0, idle: false };
 
 export function managedRunnerUnavailableReason(): ManagedRunnerReason {
   return {
@@ -151,22 +166,45 @@ function managedRunnerUpdate(mapping: ManagedRunner, version: string | null | un
 /**
  * `resize`: the mapping's running instance was built at another size than the one it has now (managed-runner-size.ts
  * `pendingResize`), and the manager recreates it at the new one once it is idle (ManagedRunnerManager.resizeWhenIdle).
- * READY and wanted running, it is `waiting` for its work — the sessions with a turn running on it, when there are any;
- * DRAINING as a roll, it is `restarting`. Nothing otherwise: an asleep runner, or one on its way up, is built at its
- * size when it starts.
+ * READY and wanted running, it is `waiting` for what holds its drain (`hold`): the sentence names the running and
+ * queued sessions and the background jobs, says it is restarting now once nothing holds it, and otherwise (only work
+ * it does not count, such as an operation, or no fresh report) that it restarts once its work is done. DRAINING as a
+ * roll, it is `restarting`. Nothing otherwise: an asleep runner, or one on its way up, is built at its size when it
+ * starts.
  */
-export function managedRunnerResize(mapping: ManagedRunner, standard: ManagedRunnerSizeAmounts, runningSessions: number): ManagedRunnerResize | undefined {
+export function managedRunnerResize(
+  mapping: Pick<ManagedRunner, 'managementState' | 'desiredState' | 'imageRollTo' | 'reservation' | 'sizeCpuMillis' | 'sizeMemoryMiB'>,
+  standard: ManagedRunnerSizeAmounts,
+  hold: ManagedRunnerResizeHold = NO_HOLD,
+): ManagedRunnerResize | undefined {
   const waiting = mapping.managementState === 'READY' && mapping.desiredState === 'RUNNING';
   const restarting = mapping.managementState === 'DRAINING' && mapping.imageRollTo !== null;
   if (!waiting && !restarting) return undefined;
   const size = pendingResize(standard, mapping);
   if (!size) return undefined;
   const at = `Restarting at ${sizeText(size)}`;
-  if (restarting) return { size, phase: 'restarting', runningSessions: 0, message: `${at}.` };
-  const message = runningSessions === 0 ? `${at} once its work is done.`
-    : runningSessions === 1 ? `${at} after 1 running session finishes.`
-    : `${at} after ${runningSessions} running sessions finish.`;
-  return { size, phase: 'waiting', runningSessions, message };
+  if (restarting) return { size, phase: 'restarting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 0, message: `${at}.` };
+  const { runningSessions, queuedSessions, backgroundJobs } = hold;
+  const parts = [
+    counted(runningSessions, 'running session'),
+    counted(queuedSessions, 'queued session'),
+    counted(backgroundJobs, 'background job'),
+  ].filter((part): part is string => part !== null);
+  const total = runningSessions + queuedSessions + backgroundJobs;
+  const message = parts.length > 0 ? `${at} after ${listed(parts)} ${total === 1 ? 'finishes' : 'finish'}.`
+    : hold.idle ? `${at} now.`
+    : `${at} once its work is done.`;
+  return { size, phase: 'waiting', runningSessions, queuedSessions, backgroundJobs, message };
+}
+
+/** "1 background job", "2 background jobs"; null for none. */
+function counted(n: number, noun: string): string | null {
+  return n === 0 ? null : `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(parts: string[]): string {
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 }
 
 /**
@@ -210,7 +248,7 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
   const beat = runnerLastBeatAt(runner);
   const fresh = !!beat && now.getTime() - beat.getTime() <= input.heartbeatFreshMs;
   const update = disabled ? undefined : managedRunnerUpdate(mapping, runner?.version, input.stopsInstances);
-  const resize = disabled || !input.standardSize ? undefined : managedRunnerResize(mapping, input.standardSize, input.runningSessions ?? 0);
+  const resize = disabled || !input.standardSize ? undefined : managedRunnerResize(mapping, input.standardSize, input.resizeHold);
   return {
     contractVersion: MANAGED_RUNNER_CONTRACT_VERSION,
     enabled,

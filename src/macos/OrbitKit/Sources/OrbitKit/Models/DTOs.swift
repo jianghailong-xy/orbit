@@ -987,6 +987,18 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// from an older server, which doesn't send the key. The list groups by it
     /// (`SessionFolderGrouping`).
     public var folderId: String? { storage.fields.folderId }
+    /// A public link opens this session right now (`GET /sessions`' `shared`, docs/share-links-design.md §8):
+    /// the row's globe. Absent from an older server, which draws none.
+    public var shared: Bool? {
+        get { storage.fields.shared }
+        set { ensureUnique(); storage.fields.shared = newValue }
+    }
+    /// People the owner invited can reply here (`hasGuests`, docs/session-guests-design.md §3): the row's
+    /// two-person icon. Absent from an older server, which draws none.
+    public var hasGuests: Bool? {
+        get { storage.fields.hasGuests }
+        set { ensureUnique(); storage.fields.hasGuests = newValue }
+    }
     /// What drives this session (contract §2.9 LS6): `LANDING` is platform work with no engine,
     /// drawn as its own page rather than as a conversation. Absent from an older server, and nil
     /// on every row that predates the column.
@@ -1327,6 +1339,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var agent: SessionAgentRef? = nil
         var tags: [SessionTag]? = nil
         var folderId: String? = nil
+        var shared: Bool? = nil
+        var hasGuests: Bool? = nil
         var sessionKind: String? = nil
         var landing: SessionLandingView? = nil
 
@@ -1459,6 +1473,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             agent = try values.decodeIfPresent(SessionAgentRef.self, forKey: .agent)
             tags = try values.decodeIfPresent([SessionTag].self, forKey: .tags)
             folderId = try values.decodeIfPresent(String.self, forKey: .folderId)
+            shared = try? values.decodeIfPresent(Bool.self, forKey: .shared)
+            hasGuests = try? values.decodeIfPresent(Bool.self, forKey: .hasGuests)
             // The landing's two fields are optional in both directions: an older server leaves them
             // out, and a shape this build cannot read is that same absence rather than a failed read.
             sessionKind = try? values.decodeIfPresent(String.self, forKey: .sessionKind)

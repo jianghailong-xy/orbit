@@ -63,7 +63,8 @@ export type ManagedRunnerDisplayKind =
 export interface ManagedRunnerDisplay {
   kind: ManagedRunnerDisplayKind;
   title: string;
-  /** The server's reason sentence when it gave one, else the state's own sentence. */
+  /** The server's reason sentence when it gave one; else, while a resize waits or restarts it (`resize`), the server's
+   *  sentence of what it restarts at and what it waits for; else the state's own sentence. */
   detail: string;
   /** Offer Retry — POST /managed-runner/retry with the read revision: FAILED, and the server allows it. */
   retry: boolean;
@@ -382,7 +383,7 @@ export function managedRunnerDisplay(status: ManagedRunnerStatus | null | undefi
   return {
     kind,
     title: MANAGED_RUNNER_COPY.title[kind],
-    detail: (kind !== 'available' && reason?.message) || MANAGED_RUNNER_COPY.detail[kind],
+    detail: (kind !== 'available' && reason?.message) || resizeDetail(kind, status) || MANAGED_RUNNER_COPY.detail[kind],
     retry: status.managementState === 'FAILED' && status.actions.canRetry,
     ensure: status.managementState === 'NOT_PROVISIONED' && status.actions.canEnsure,
     signIn: reason?.code === MODEL_UNAVAILABLE && !!status.runnerId,
@@ -390,6 +391,13 @@ export function managedRunnerDisplay(status: ManagedRunnerStatus | null | undefi
     startsNewSession: acceptsWork && !!firstSessionProvider(status),
     moving: !frozen && MOVING.has(kind),
   };
+}
+
+/** A resize's sentence while it waits (READY: `available`) or restarts (its drain: `stopping`), which is not a sleep. */
+function resizeDetail(kind: ManagedRunnerDisplayKind, status: ManagedRunnerStatus): string | null {
+  const resize = status.resize;
+  if (!resize) return null;
+  return (kind === 'available' && resize.phase === 'waiting') || (kind === 'stopping' && resize.phase === 'restarting') ? resize.message : null;
 }
 
 /**

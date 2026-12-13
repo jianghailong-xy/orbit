@@ -417,13 +417,15 @@ struct ComposerView: View {
     @State private var showModeMenu = false
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
-    /// iOS `@` reference popup state: dismissed token, measured card height, composer global top Y
-    /// (for dynamic clearance under the navigation bar), and active IME composition flag.
+    /// iOS: the composer's global top Y, for the `@` card's clearance under the navigation bar.
+    @State private var composerMinY: CGFloat = 0
+    #endif
+    /// `@` reference popup state: dismissed token, measured card height, active IME composition
+    /// (iOS reports it; the Mac field doesn't), and the row the Mac's keyboard acts on.
     @State private var mentionDismissed: String?
     @State private var mentionCardHeight: CGFloat = 0
-    @State private var composerMinY: CGFloat = 0
     @State private var mentionComposingIME = false
-    #endif
+    @State private var mentionIndex = 0
 
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
@@ -793,11 +795,7 @@ struct ComposerView: View {
                     // The guess sits on the empty field's first line, where the placeholder would.
                     .overlay(alignment: .topLeading) {
                         if let suggestion = offeredSuggestion {
-                            #if os(iOS)
                             PromptSuggestionLine(text: suggestion)
-                            #else
-                            PromptSuggestionLine(text: suggestion, tabTakesIt: boxFocused)
-                            #endif
                         }
                     }
                     // Settings › Translation (6A): "Chinese → English" on the box's right while the
@@ -889,7 +887,6 @@ struct ComposerView: View {
                 if showSlash {
                     slashMenu.offset(y: -(slashCardHeight + 6))
                 }
-                #if os(iOS)
                 if showMention, let token = mentionToken {
                     let rows = mentionRows
                     ComposerRefMenuView(
@@ -898,21 +895,20 @@ struct ComposerView: View {
                         rows: rows,
                         sessionsLoading: mentionSessionsLoading,
                         maxListHeight: mentionMaxListHeight,
-                        onPick: { row in
-                            console.pickMention(row)
-                            mentionDismissed = nil
-                            requestFocus()
-                        },
+                        onPick: { row in pickMention(row) },
                         onDismiss: {
                             mentionDismissed = token
                         },
                         onHeightChange: { height in
                             mentionCardHeight = height
+                        },
+                        highlightedID: highlightedMentionID,
+                        onHover: { row in
+                            if let i = rows.firstIndex(of: row) { mentionIndex = i }
                         }
                     )
                     .offset(y: -(mentionCardHeight + 8))
                 }
-                #endif
             }
             #if os(iOS)
             .background {
@@ -922,6 +918,7 @@ struct ComposerView: View {
                     }
                 }
             }
+            #endif
             .task(id: mentionSearchTaskID) {
                 guard let q = mentionSearchTaskID else { return }
                 if !q.isEmpty {
@@ -936,7 +933,8 @@ struct ComposerView: View {
                     console.resetMentionSearchCache()
                 }
             }
-            #endif
+            // A new query starts its list from the top row, as the web's does.
+            .onChange(of: mentionToken) { _, _ in mentionIndex = 0 }
             // Raise the card (and with it the floating `/` card) above the notices stacked over it,
             // so nothing in this stack paints across the menu.
             .zIndex(1)
@@ -1015,6 +1013,7 @@ struct ComposerView: View {
         .onChange(of: console.sessionID, initial: true) { _, _ in
             console.resetComposerHistoryNavigation()
             pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
+            mentionDismissed = nil
         }
         #else
         .onChange(of: console.sessionID) { _, _ in
@@ -1062,11 +1061,11 @@ struct ComposerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .focused($inputFocused)
             .onSubmit { onReturn() }
-            .onKeyPress(.upArrow) { moveSlash(-1) }
-            .onKeyPress(.downArrow) { moveSlash(1) }
+            .onKeyPress(.upArrow) { showMention ? moveMention(-1) : moveSlash(-1) }
+            .onKeyPress(.downArrow) { showMention ? moveMention(1) : moveSlash(1) }
             .onMacComposerHistoryArrow(
                 isFocused: { inputFocused },
-                isSuppressed: { showSlash },
+                isSuppressed: { showSlash || showMention },
                 onStep: { direction, caret in
                     console.stepComposerHistory(direction, caret: caret)
                 }
@@ -1075,6 +1074,7 @@ struct ComposerView: View {
             // it always has. The box is empty whenever one is offered, so no `/` menu is open.
             .onKeyPress(keys: [.tab]) { press in
                 guard press.modifiers.isEmpty else { return .ignored }
+                if pickHighlightedMention() { return .handled }
                 // Tab is the optimizer's key in the box, as on the web: Use on its card, and on a draft
                 // it can take, Optimize. While a press is out, and on a spent draft, Tab moves focus.
                 if console.promptOptimizer.suggestion != nil, !showSlash {
@@ -1098,6 +1098,10 @@ struct ComposerView: View {
                 }
                 if showSlash {
                     slashDismissed = console.slashToken
+                    return .handled
+                }
+                if showMention {
+                    mentionDismissed = mentionToken
                     return .handled
                 }
                 // No slash menu open: blur the field and hand ↑/↓ back to the session list, so the
@@ -2617,7 +2621,6 @@ struct ComposerView: View {
         min(slashHeight, Self.slashMenuMaxHeight) + Self.slashMenuPadding * 2
     }
 
-    #if os(iOS)
     // MARK: `@` reference menu
 
     private var mentionToken: String? {
@@ -2648,7 +2651,7 @@ struct ComposerView: View {
     }
 
     private var showMention: Bool {
-        guard console.composerEditing,
+        guard boxFocused,
               let token = mentionToken,
               token != mentionDismissed else { return false }
         let rows = mentionRows
@@ -2665,12 +2668,57 @@ struct ComposerView: View {
     /// Dynamic max height for the scrollable list inside `ComposerRefMenuView` so it stays clear of
     /// the top navigation bar even when the keyboard is open and the draft grows to multiple lines.
     private var mentionMaxListHeight: CGFloat {
+        #if os(iOS)
         guard composerMinY > 0 else { return 260 }
         // Reserve room for status bar + navigation bar (~116pt), popup header (~36pt) and 8pt gap.
         let available = composerMinY - 116 - 52
         return min(260, max(120, available))
+        #else
+        return 260
+        #endif
     }
-    #endif
+
+    /// The row Return and Tab pick on the Mac. iOS has no hardware-key path through its editor, so
+    /// it draws no highlight.
+    private var highlightedMentionID: String? {
+        #if os(macOS)
+        let rows = mentionRows
+        return rows.isEmpty ? nil : rows[min(mentionIndex, rows.count - 1)].id
+        #else
+        return nil
+        #endif
+    }
+
+    private func pickMention(_ row: ComposerRefMenuRow) {
+        console.pickMention(row)
+        #if os(macOS)
+        // The Mac field reports no caret, so the `@` token is always read at the end of the text;
+        // a caret left behind by the pick would pin later reads to the old length.
+        console.composerCaretUTF16 = nil
+        console.composerPendingCaretUTF16 = nil
+        #endif
+        mentionDismissed = nil
+        mentionIndex = 0
+        requestFocus()
+    }
+
+    /// ↑/↓ while the `@` menu shows rows: move the highlight, wrapping, as the web's menu does.
+    private func moveMention(_ delta: Int) -> KeyPress.Result {
+        guard showMention else { return .ignored }
+        let count = mentionRows.count
+        guard count > 0 else { return .ignored }
+        mentionIndex = (min(mentionIndex, count - 1) + delta + count) % count
+        return .handled
+    }
+
+    /// Return or Tab while the `@` menu shows rows: pick the highlighted one.
+    private func pickHighlightedMention() -> Bool {
+        guard showMention else { return false }
+        let rows = mentionRows
+        guard !rows.isEmpty else { return false }
+        pickMention(rows[min(mentionIndex, rows.count - 1)])
+        return true
+    }
 
     private var slashMenu: some View {
         let matches = console.slashMatches
@@ -2729,6 +2777,7 @@ struct ComposerView: View {
     // MARK: keyboard + pickers
 
     private func onReturn() {
+        if pickHighlightedMention() { return }
         if showSlash {
             let matches = console.slashMatches
             guard !matches.isEmpty else { return }
@@ -2801,16 +2850,12 @@ struct ComposerView: View {
 
 /// The engine's guess at the next message, drawn on the empty field's first line where the
 /// placeholder would be (docs/prompt-suggestions-design.md §4.1). Neither platform draws a button:
-/// the words are followed by how to take them, as on the web. On a Mac that is a Tab key, shown
-/// while the caret is in the box (anywhere else Tab moves focus). A touch screen has no Tab: a
+/// the words are followed by how to take them. On a Mac that is a Tab key, shown whether or not the
+/// caret is in the box, as iOS always shows its hint. A touch screen has no Tab: a
 /// double-tap on the line takes it (`GrowingTextEditor`), and the words are followed by
 /// "Double-tap". Either way a tap anywhere on the line lands in the field, to type something else.
 private struct PromptSuggestionLine: View {
     let text: String
-    #if !os(iOS)
-    /// The box has the caret, so Tab takes the guess.
-    let tabTakesIt: Bool
-    #endif
 
     var body: some View {
         // The words give way before the hint does, and the hint is smaller, so the line keeps the
@@ -2823,16 +2868,14 @@ private struct PromptSuggestionLine: View {
                 .foregroundStyle(Self.placeholderColor)
                 .fixedSize()
             #else
-            if tabTakesIt {
-                // The key the sidebar's Search row draws for ⌘K (`AgentsView`), as the web does.
-                Text("Tab")
-                    .font(.orbitMeta)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.horizontal, 5)
-                    .frame(height: 18)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
-                    .fixedSize()
-            }
+            // The key the sidebar's Search row draws for ⌘K (`AgentsView`), as the web does.
+            Text("Tab")
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.horizontal, 5)
+                .frame(height: 18)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                .fixedSize()
             #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)

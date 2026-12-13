@@ -338,25 +338,38 @@ test('update: a busy runner\'s Update Now waits for idle where the backend canno
   assert.equal(status({ ...asked, updateCompletedAt: new Date(NOW.getTime() + 1) }, false)?.waitsForIdle, undefined);
 });
 
-test('resize: a running runner built at another size says it restarts after its running sessions; asleep or at its size, nothing', () => {
+test('resize: a running runner built at another size says what its drain waits for; asleep or at its size, nothing', () => {
   const standard = { cpuMillis: 2000, memoryMiB: 4096 };
   const compute = (size?: { cpuMillis: number; memoryMiB: number }) => ({
     version: 1, pool: 'p', storage: null,
     compute: { cpuMillis: 1000, memoryBytes: 2 ** 31, ephemeralBytes: 0, pods: 1, attachments: 1, activeUsers: 1, reservedAt: NOW.toISOString(), generation: 1, ...(size ? { size } : {}) },
   });
   const sized = { sizeCpuMillis: 4000, sizeMemoryMiB: 8192, sizeSetBy: 'a', sizeSetAt: NOW };
-  const status = (change: Partial<ManagedRunner>, runningSessions = 0) => managedRunnerStatus({
-    enabled: true, available: true, mapping: mapping(change), runner: beat(1_000), now: NOW, heartbeatFreshMs: FRESH, standardSize: standard, runningSessions,
+  const hold = (runningSessions = 0, backgroundJobs = 0, queuedSessions = 0, idle = false) => ({ runningSessions, queuedSessions, backgroundJobs, idle });
+  const status = (change: Partial<ManagedRunner>, resizeHold = hold()) => managedRunnerStatus({
+    enabled: true, available: true, mapping: mapping(change), runner: beat(1_000), now: NOW, heartbeatFreshMs: FRESH, standardSize: standard, resizeHold,
   });
 
   // Built at the profile's size (a share from before sizes records none), now sized: waiting, then restarting.
-  assert.deepEqual(status({ ...sized, reservation: compute() }, 2).resize, {
-    size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'waiting', runningSessions: 2, message: 'Restarting at 4 cores / 8 GiB after 2 running sessions finish.',
+  assert.deepEqual(status({ ...sized, reservation: compute() }, hold(2)).resize, {
+    size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'waiting', runningSessions: 2, queuedSessions: 0, backgroundJobs: 0,
+    message: 'Restarting at 4 cores / 8 GiB after 2 running sessions finish.',
   });
-  assert.equal(status({ ...sized, reservation: compute() }, 1).resize?.message, 'Restarting at 4 cores / 8 GiB after 1 running session finishes.');
-  assert.equal(status({ ...sized, reservation: compute() }, 0).resize?.message, 'Restarting at 4 cores / 8 GiB once its work is done.');
+  assert.equal(status({ ...sized, reservation: compute() }, hold(1)).resize?.message, 'Restarting at 4 cores / 8 GiB after 1 running session finishes.');
+  // What holds the drain is named, background jobs and queued sessions too.
+  assert.equal(status({ ...sized, reservation: compute() }, hold(0, 2)).resize?.message, 'Restarting at 4 cores / 8 GiB after 2 background jobs finish.');
+  assert.equal(status({ ...sized, reservation: compute() }, hold(0, 1)).resize?.message, 'Restarting at 4 cores / 8 GiB after 1 background job finishes.');
+  assert.equal(status({ ...sized, reservation: compute() }, hold(1, 1)).resize?.message, 'Restarting at 4 cores / 8 GiB after 1 running session and 1 background job finish.');
+  assert.equal(status({ ...sized, reservation: compute() }, hold(0, 0, 1)).resize?.message, 'Restarting at 4 cores / 8 GiB after 1 queued session finishes.');
+  assert.equal(
+    status({ ...sized, reservation: compute() }, hold(2, 3, 1)).resize?.message,
+    'Restarting at 4 cores / 8 GiB after 2 running sessions, 1 queued session and 3 background jobs finish.',
+  );
+  // Nothing counted: idle, it is starting now; held by what is not counted (or no fresh report), once its work is done.
+  assert.equal(status({ ...sized, reservation: compute() }, hold(0, 0, 0, true)).resize?.message, 'Restarting at 4 cores / 8 GiB now.');
+  assert.equal(status({ ...sized, reservation: compute() }).resize?.message, 'Restarting at 4 cores / 8 GiB once its work is done.');
   assert.deepEqual(status({ ...sized, reservation: compute(), managementState: 'DRAINING', desiredState: 'SLEEPING', imageRollTo: 'img' }).resize, {
-    size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'restarting', runningSessions: 0, message: 'Restarting at 4 cores / 8 GiB.',
+    size: { cpuMillis: 4000, memoryMiB: 8192 }, phase: 'restarting', runningSessions: 0, queuedSessions: 0, backgroundJobs: 0, message: 'Restarting at 4 cores / 8 GiB.',
   });
   // A drain to sleep is not a resize's restart.
   assert.equal(status({ ...sized, reservation: compute(), managementState: 'DRAINING', desiredState: 'SLEEPING' }).resize, undefined);
