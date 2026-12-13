@@ -27,17 +27,23 @@ struct WikiContentsColumn: View {
             #if os(macOS)
             VStack(spacing: 0) {
                 if wiki.currentSpace != nil {
+                    // The 44pt band centred on the 21pt space switcher, whose frame starts 5 under the web's page top
+                    // (38 down the window, owner ruling E, 2026-12-03); the 7 under it puts the rows on the web's lines (run 48490407608).
                     columnHead(wiki)
                         .frame(height: MacChromeLayout.panelHeaderHeight)
+                        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 21))
                         .padding(.leading, MacChromeLayout.headerLeading(
                             collapsed: macSidebarCollapsed,
                             fullScreen: macWindowFullScreen,
                             natural: 16
                         ))
                         .padding(.trailing, 16)
+                        .padding(.top, MacChromeLayout.webPageTop + 5)
+                        .padding(.bottom, 7)
                 }
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    // The web's `.wk-toc-item` rows are 32pt and touch: no gap between them.
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,

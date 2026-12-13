@@ -41,7 +41,7 @@ struct MainView: View {
     /// Whether `MacPagePanel` currently has room to dock the task right sidebar beside the conversation.
     @State private var macTaskSidebarRoomy = false
     /// The sidebar's width as dragged on the Mac, starting at the web's 280pt rail.
-    @State private var macSidebarWidth: CGFloat = OrbitTokens.Sidebar.width
+    @State private var macSidebarWidth: CGFloat = MacChromeLayout.webSidebarWidth
     /// Whether the main window is currently in native macOS fullscreen (traffic lights hidden).
     @State private var macWindowFullScreen = false
     /// True during a sidebar collapse/expand animation so `MacPagePanel` defers intermediate
@@ -202,6 +202,8 @@ struct MainView: View {
             .onChange(of: model.selectedAgentID) { _, _ in
                 if macSidebarPeek { setMacSidebarPeek(false) }
             }
+            // A workspace's Environment variables and Instructions drawers, over the whole window as the web's.
+            .overlay { WorkspaceDrawerHost() }
             .onChange(of: model.settingsPageAsked, initial: true) { _, page in
                 guard let page else { return }
                 settingsNav.page = page
@@ -252,8 +254,11 @@ struct MainView: View {
         .environment(\.opensTasksOverPage, true)
         // A task opened over a page belongs to that page: choosing another page from the sidebar
         // takes it down with it (owner decision 2026-11-12). The shell's own write, so the model's
-        // section setter stays a plain section switch.
-        .onChange(of: model.selectedSection) { _, _ in model.closeTaskOverPage() }
+        // section setter stays a plain section switch. A task opened together with its own section (a task's
+        // address on the Mac, over its project's page) was opened on the section now showing, so it stays.
+        .onChange(of: model.selectedSection) { _, now in
+            if model.taskOverPageSection != now { model.closeTaskOverPage() }
+        }
         #if os(iOS)
         .onGeometryChange(for: Bool.self) { $0.size.width < $0.size.height } action: { now in
             portrait = now
@@ -605,7 +610,7 @@ struct SectionSidebar: View {
                     // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
                     // head's trailing edge, a menu of machines or the one machine's page.
                     SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
-                                 expanded: $workspacesExpanded) {
+                                 expanded: $workspacesExpanded, first: true) {
                         workspaceRows(shortcutIndex: shortcutIndex)
                     } trailing: { hovering in
                         NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }
@@ -903,6 +908,25 @@ enum MacChromeLayout {
     static let sidebarTopBarHeight: CGFloat = 52
     /// Height of the unified header band inside `MacPagePanel` (y_card = 0..44pt -> y_window = 8..52pt).
     static let panelHeaderHeight: CGFloat = 44
+    /// Where the web's page starts inside the framed card: the panel's 1pt edge and the page's 24pt top padding
+    /// (`.page`, the session column), 33pt down the window. The web draws its page heads there, under the traffic
+    /// lights' horizon rather than on it, so a page whose web head is a padded page starts its head at this inset
+    /// (project "macOS client matches the web", task 35BppJGi).
+    static let webPageTop: CGFloat = 25
+
+    /// How far the 44pt band reaches above and below a head row of `rowHeight` it is centred on. A head padded by
+    /// minus this keeps the band's height and centre but takes only the row's height in its stack, so the head sits on
+    /// the web's line and the rows under it keep the web's spacing.
+    static func bandOverhang(onRow rowHeight: CGFloat) -> CGFloat {
+        (panelHeaderHeight - rowHeight) / 2
+    }
+
+    /// The web's sidebar as it opens: `DEFAULT_SIDEBAR_WIDTH` (src/web/src/lib/sidebarWidth.ts), which the app's rail
+    /// and the Settings nav take at run time over `.app-nav`'s 264 (`OrbitTokens.Sidebar.width`). With it the panel
+    /// starts where the web's does, 280 across the window, so the session list's day head and titles are on the
+    /// web's columns (task 35CVXGwW: 284 / 318 against the web's 301 / 337 at 264).
+    static let webSidebarWidth: CGFloat = 280
+
     /// Horizontal gap between `[🔍]` and `[◧]` at the trailing edge of the open sidebar's top bar.
     static let sidebarTopBarActionGap: CGFloat = 4
     /// Trailing inset of the open sidebar's top-bar controls (`[🔍] [◧]`).
@@ -1265,11 +1289,13 @@ private struct MacPulsingDotView: NSViewRepresentable {
 }
 
 /// A sidebar group (`.tp-group`): its head — the name, how many, a caret on hover — and its rows, folded by a
-/// click on the head as the web's are.
+/// click on the head as the web's are. The first group sits right under the fixed rows' line; each later one is set
+/// off from the group above by the web's transparent `.tp-divider` (8 + 1 + 8 pt).
 private struct SidebarGroup<Rows: View, Trailing: View>: View {
     let title: String
     let count: Int?
     @Binding var expanded: Bool
+    var first = false
     @ViewBuilder let rows: Rows
     @ViewBuilder let trailing: (Bool) -> Trailing
     @State private var hovering = false
@@ -1305,7 +1331,7 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
             }
         }
         .padding(.horizontal, OrbitTokens.Space.sidebarInset)
-        .padding(.top, 8)
+        .padding(.top, first ? 0 : OrbitTokens.Space.sidebarDividerV * 2 + 1)
     }
 }
 
@@ -1599,6 +1625,8 @@ struct MacPagePanel: View {
     var sidebarAnimating: Bool = false
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
+    /// The window's width, for the task panel's share of it (web `52vw`).
+    @State private var windowWidth: CGFloat = 1100
     /// Width of the right-hand Project Sessions panel, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
     /// Dragged width of the docked Task right sidebar, persisted across launches (web `orbit.taskDetailWidth`).
@@ -1733,6 +1761,77 @@ struct MacPagePanel: View {
     }
 
     var body: some View {
+        Group {
+            if taskBesideTable { taskSplit } else { page }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowWidth = $0 }
+        // Drive opened after the window was resized on another page: its chat takes the window's width now, not the
+        // one it kept from Drive's last visit, so it docks (or stays closed) as the web's at this width.
+        .onChange(of: section) { _, section in
+            if section == .drive, let chat = model.driveChat, chat.windowWidth != windowWidth.rounded() {
+                chat.windowWidth = windowWidth.rounded()
+            }
+        }
+    }
+
+    /// Tasks with a task open, as the web's shell has it: the table keeps its own panel and the task opens in a second
+    /// panel beside it, `clamp(460px, 52vw, 780px)` wide, the canvas between them.
+    private var taskBesideTable: Bool {
+        section == .tasks && settingsNav == nil && model.selectedTaskID != nil && model.taskOverPageID == nil
+    }
+
+    private var taskPanelWidth: CGFloat { min(780, max(460, (windowWidth * 0.52).rounded())) }
+
+    private var taskSplit: some View {
+        // The web's gap here is 16: `.app-main`'s 8 of canvas, then the task panel's 8px resize handle
+        // (`.side-panel-resizer`), which sits in `.app-shell` and not a `.panel-row`, so it takes its width.
+        HStack(spacing: OrbitTokens.Space.panelGap * 2) {
+            VStack(spacing: 0) {
+                MacPageHeader(section: section)
+                SectionContent(section: section)
+                    .frame(maxHeight: .infinity)
+            }
+            // The list gives way to the task panel: what no longer fits is cut at its right edge, as the web's is.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            // Inside the card's four 12pt corners, from its top, as `page` lays out every other list.
+            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
+            .padding(.top, OrbitTokens.Space.panelGap)
+            .background { panelCard }
+            SectionDetail(section: section)
+                .frame(width: taskPanelWidth)
+                .frame(maxHeight: .infinity)
+                .layoutPriority(1)
+                .clipShape(Self.bottomCorners)
+                .background { panelCard }
+        }
+        .padding(.leading, sidebarVisible ? 0 : OrbitTokens.Space.panelGap)
+        .padding(.trailing, OrbitTokens.Space.panelGap)
+        .padding(.bottom, OrbitTokens.Space.panelGap)
+        // From the window's top: the list starts at its card's top, as `page`'s do, and so does the task panel, where
+        // the web's top bar (⋮ ✕) is the panel's first row.
+        .ignoresSafeArea(.container, edges: .top)
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+    }
+
+    private static var bottomCorners: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
+                               bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous)
+    }
+
+    /// One of the split's panels: `panel`'s card without the canvas around it.
+    private var panelCard: some View {
+        RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
+            .fill(OrbitTokens.Palette.bgBase)
+            .overlay(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
+            .padding(.top, OrbitTokens.Space.panelGap)
+            .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder private var page: some View {
         let detail = showsDetail
         // The web's project page, Wiki Settings, Trash and Review are full-panel pages with no directory column.
         let pageOnly = detail && (
@@ -1828,7 +1927,7 @@ struct MacPagePanel: View {
                                           range: (range.min + extraListWidth)...(range.max + extraListWidth))
                     }
                     SectionDetail(section: section)
-                        .accessibilityHidden(filePreviewExpanded)
+                        .accessibilityHidden(filePreviewExpanded || (model.taskOverPageID != nil && !dockedTask))
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                         .frame(width: filePreviewExpanded ? 0 : nil)
                         .opacity(filePreviewExpanded ? 0 : 1)
@@ -1954,16 +2053,13 @@ struct MacPagePanel: View {
                     )
                 }
             } else if openFilePreview == nil, overlayTask {
-                let desired = taskDetailWidth > 0 ? taskDetailWidth : 420
-                let available = Double(overlayContainerWidth ?? 0)
-                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
-                    desired: desired,
-                    minWidth: TaskRunSidebarLayout.minWidth,
-                    availableWidth: available))
+                // A task over a page (`?task=`) floats as the web's `.project-task-panel` does: the full panel at the
+                // window's right, `clamp(460px, 52vw, 780px)` wide, over the page and its list alike, and over the
+                // project column too (owner ruling 2026-12-04 H, J).
                 let hereSessionID = activeConversation ? model.selectedAgentSessionID : nil
-                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                MacRightSidebarOverlay(width: taskPanelWidth, radius: panelRadius,
                                        onDismiss: { model.closeTaskOverPageFromUser(inSessionID: hereSessionID) }) {
-                    TaskOverPagePanel(docked: true, hereSessionID: hereSessionID)
+                    TaskOverPagePanel()
                 }
             } else if openFilePreview == nil, let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -2065,9 +2161,10 @@ struct MacPagePanel: View {
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .orbitDetailTopChrome()
+        // The web's rule (owner ruling 2026-12-04 G): docked beside the conversation from a 1640-wide window, at 420.
         .onGeometryChange(for: TaskSidebarGeometry.self) { proxy in
             let available = Double(proxy.size.width - (pageOnly ? 0 : width) - leadingInset - panelInset)
-            let autoWidth = TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: available)?.rounded()
+            let autoWidth = TaskRunSidebarLayout.macWebColumnWidth(windowWidth: Double(proxy.frame(in: .global).maxX))
             let maxDrag = MacRightSidebarLayout.taskDragRange(availableDetailWidth: available).upperBound.rounded()
             return TaskSidebarGeometry(autoWidth: autoWidth, maxDragWidth: maxDrag)
         } action: { next in
@@ -2236,8 +2333,10 @@ private struct MacPageHeader: View {
             return nil
         // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
         case .projects: return nil
-        case .tasks: return model.selectedTaskID == nil && model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
-        case .following: return AppSection.following.title
+        // The table heads itself, with a task open beside it too; under a task opened over another page, the narrow list.
+        case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
+        // Following heads itself too, at the web's side padding (`FollowingMacPage.head`).
+        case .following: return nil
         case .settings: return AppSection.settings.title
         // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
         case .drive:
@@ -2487,20 +2586,9 @@ struct TaskOverPagePanel: View {
                 }
                 .background(.background)
                 #else
-                // On the Mac those actions ride the window's toolbar, as they do in the Tasks pane;
-                // the panel's own bar carries the one control the page does not: Close.
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        closeButton
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.bar)
-                    Divider()
-                    TaskDetailPage(taskID: taskID, overPage: true)
-                }
-                .background(.background)
+                // On the Mac the page draws the web panel's own top bar — the project, its presses, ⋮ and ✕ — as the
+                // Tasks page's panel does (owner ruling 2026-12-04 H); `MacPagePanel` floats it as the web's card.
+                TaskDetailPage(taskID: taskID, overPage: true)
                 #endif
             }
         }

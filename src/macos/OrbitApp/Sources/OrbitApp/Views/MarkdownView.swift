@@ -314,16 +314,24 @@ private enum ProseGroup {
 /// selection domain), while code/table/image/rule and cards/files stay standalone islands.
 private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [ProseGroup] {
     #if os(macOS)
-    let blockGap: CGFloat = 12
-    let itemGap: CGFloat = 9
-    let headingExtraTop: CGFloat = 10
-    let headingBottomTighten: CGFloat = -4
+    // The web's `.md` gaps on its 1.6 line: 6 between blocks (`p`/`ul` margins) and 2 between list items, which
+    // on SelectableText's line box (about 1 pt taller than the web's) are 6 and 1 — measured on the transcript
+    // and the run card, parity run 48499033717 (task 35BppJGi); main's 12 and 9 drew them 6–8 pt apart.
+    // The heading gaps keep main's totals: 22 above a heading, 8 under it.
+    let blockGap: CGFloat = 6
+    let itemGap: CGFloat = 1
+    let headingExtraTop: CGFloat = 16
+    let headingBottomTighten: CGFloat = 2
+    // A heading right after another heading: the web's 12 px heading `margin-top` (main cf46f47995), which main
+    // drew as its blockGap of 12; the 6 above is the paragraph gap only.
+    let headingAfterHeadingGap: CGFloat = 12
     let headingCodeBackground = true
     #else
     let blockGap: CGFloat = 8
     let itemGap: CGFloat = 6
     let headingExtraTop: CGFloat = 0
     let headingBottomTighten: CGFloat = 0
+    let headingAfterHeadingGap: CGFloat = blockGap
     let headingCodeBackground = false
     #endif
 
@@ -371,8 +379,8 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
         switch block {
         case .heading(let level, let text):
             // A heading immediately after another heading (e.g. `##` then `###`) collapses to web's
-            // 12px `margin-top` (`blockGap`) rather than stacking `headingExtraTop` on top of it.
-            let gap: CGFloat = pending.isEmpty ? 0 : (previousWasHeading ? blockGap : blockGap + headingExtraTop)
+            // 12px `margin-top` (`headingAfterHeadingGap`) rather than stacking `headingExtraTop` on top of it.
+            let gap: CGFloat = pending.isEmpty ? 0 : (previousWasHeading ? headingAfterHeadingGap : blockGap + headingExtraTop)
             pending.append(ProseSegment(text: text, role: .heading(level), markdown: true,
                                         codeBackground: headingCodeBackground, spacingBefore: gap))
             previousWasHeading = true

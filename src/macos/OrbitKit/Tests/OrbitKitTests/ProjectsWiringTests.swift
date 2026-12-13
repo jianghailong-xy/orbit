@@ -138,6 +138,12 @@ final class ProjectsWiringTests: XCTestCase {
         let section = try XCTUnwrap(rehome.range(of: "self.selectedSection = .projects"))
         XCTAssertTrue(still.lowerBound < move.lowerBound && move.lowerBound < section.lowerBound,
                       "check, move the frames, then switch — the switch re-points the detail store")
+        // The Mac does as the web's `/tasks/<id>` does (owner ruling 2026-12-04 J): the project's page, the task's panel
+        // over it, so ✕ leaves the project's page.
+        let mac = try slice(rehome, from: "#if os(macOS)", to: "#else")
+        try assertInOrder(mac, ["self.selectedTaskID = nil", "self.openProject(PublicID.toPublic(project))",
+                                "self.openTaskOverPage(id)"], "leave Tasks, open the project, lay the task over it")
+        XCTAssertFalse(mac.contains("moveTaskOverProject"), "not the task's full page in place of the project's")
     }
 
     func testTheDrawerLeadsWithTheWorkAndClosesWithTheOpenProjects() throws {

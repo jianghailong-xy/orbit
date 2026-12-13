@@ -771,7 +771,9 @@ struct AgentPanes: View {
         // The list heads itself as the web's does: name, view menu, New session, search (`macListHeader`).
         // No window-toolbar items: New session, the view menu (with New Folder… and the workspace's settings)
         // and search are that head's, where the web has them.
-        .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
+        // -7: the plain List's own top inset, which the web's list does not have, so the first day heading sits
+        // 37.5 under the search field's middle as the web's (parity runs 48482277262 and 48490407608).
+        .safeAreaInset(edge: .top, spacing: -7) { macListHeader }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
@@ -988,16 +990,27 @@ struct AgentPanes: View {
         // `TitledListSection` with an unconditional `ForEach` — avoiding 3-way `_ConditionalContent`
         // and `Optional<ForEach>` `DynamicViewList` wrappers in `OutlineListCoordinator`.
         let folded = sectionFold(section.title)
+        // A head under rows (a section after the first, or the first under the folders) is the web's full
+        // `.session-section-head` (12 over, a 19 px line, 4 under: 35 tall), where the list's first head takes 2 over
+        // (`:first-child`). The Mac's 12-over head is the first one's height under the list's own top, so one under
+        // rows takes 2 more over and 3 more under: "Today" under the Working group on the web's line, and its rows too
+        // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card). The first head's words sat 2 pt low
+        // (ink 171 against 169): it gives 2 from over to under, so they rise and its rows stay.
+        let underRows = index > 0 || !foldersEmpty
         TitledListSection {
             ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
                 listRow(session, projects: projectRows, marks: projectMarks)
             }
         } title: {
-            if let folded {
-                foldSectionHeader(section.title, folded: folded)
-            } else {
-                Text(section.title).textCase(nil)
+            Group {
+                if let folded {
+                    foldSectionHeader(section.title, folded: folded)
+                } else {
+                    Text(section.title).textCase(nil)
+                }
             }
+            .padding(.top, underRows ? 2 : -2)
+            .padding(.bottom, underRows ? 3 : 2)
         }
         #else
         if index == 0, section.title == "Today", !Self.titlesToday {
@@ -1096,9 +1109,13 @@ struct AgentPanes: View {
                     Spacer(minLength: 8)
                     scopeMenu
                 }
+                // The 44pt band centred on the web's 40pt `.session-col-head`, at the web's page top: the workspace's
+                // name 53 down the window, as the web's.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
                 .padding(.leading, headerLeading)
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+                .padding(.top, MacChromeLayout.webPageTop)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -1130,6 +1147,8 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
+            // New session 2 under the 40pt head, as the web's (parity run 48490407608).
+            .padding(.top, 2)
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase)
@@ -1206,9 +1225,12 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
+        // Where the workspace's head sits: the band centred on the web's 40pt column head, at the web's page top.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
         .padding(.leading, leadingPadding)
         .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+        .padding(.top, MacChromeLayout.webPageTop)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
@@ -2922,6 +2944,8 @@ struct AgentSessionRow: View {
                         rowTime
                         SessionCoordinatorBadge(session: session)
                     }
+                    // The web's line heights (14 × 1.35 and 13 × 1.35), so the row is the web's 53.5 tall with its border.
+                    .frame(minHeight: 19)
                     HStack(spacing: 7) {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
                         // hover says the title and progress, and the context menu's Sessions opens it.
@@ -2936,6 +2960,7 @@ struct AgentSessionRow: View {
                             SessionMarkPills(marks: rowMarks)
                         }
                     }
+                    .frame(minHeight: 17.5)
                 }
                 if let n = session.pendingApprovals, n > 0 {
                     Text("\(n)").font(.orbitMeta.bold())
@@ -2945,6 +2970,8 @@ struct AgentSessionRow: View {
             }
             .padding(.horizontal, OrbitTokens.Space.listRowH)
             .padding(.vertical, OrbitTokens.Space.listRowV)
+            // The web row's 1px bottom border, which the hairline overlay draws inside this.
+            .padding(.bottom, 1)
         }
         #endif
     }
