@@ -111,7 +111,7 @@ candidate: 4 verification step(s) are not PASSED or REUSED (…)". The one way f
 **What happened next, by hand.** The session that filed this task asked the coordinator to fix it.
 The coordinator filed a whitespace-only task (`gofmt -w operation_catalog.go`, 35Dv1yHpz3FjDtHDnPmuD)
 and resubmitted. Candidate `3AhwCp1j8JEhXHEVWKCW5v` (tree `e22f192`) superseded 2p5sx7 at 10:18:12.
-When this design was written, its gofmt step had PASSED and 6 of its 8 steps had passed, with the
+When this design was written, its gofmt step had PASSED and 7 of its 8 steps had passed, with the
 runner-go suite still running. Its plan carries no owner note, so under ASK_OWNER it will still end
 at the owner's approval card.
 
