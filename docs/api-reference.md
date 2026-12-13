@@ -386,6 +386,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/projects/:id/landings` | path `id`; query `candidateId`, `followLineage`, `state` | `LandingCandidateController.list` |
 | `POST` | `/api/projects/:id/landings/:candidateId/approve` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.approve` |
 | `POST` | `/api/projects/:id/landings/:candidateId/cancel` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.cancel` |
+| `POST` | `/api/projects/:id/landings/:candidateId/clear-injection` | path `candidateId`, `id` | `LandingCandidateController.clearInjection` |
 | `POST` | `/api/projects/:id/landings/:candidateId/decline` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.decline` |
 | `POST` | `/api/projects/:id/landings/candidates` | body `Object`; path `id` | `LandingCandidateController.submit` |
 | `GET` | `/api/projects/:id/open-items` | path `id` | `ProjectsController.openItemsOf` |
