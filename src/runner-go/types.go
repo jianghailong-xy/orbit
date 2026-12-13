@@ -817,6 +817,10 @@ type IntegrationJobCommand struct {
 	CandidateID            string                             `json:"candidateId,omitempty"`
 	CandidateRef           string                             `json:"candidateRef,omitempty"`
 	CandidateSourceCommits []IntegrationCandidateSourceCommit `json:"candidateSourceCommits,omitempty"`
+	// RetiredCandidateRefs is a PREPARE_CANDIDATE's list of holding refs of candidates that settled without
+	// landing (SUPERSEDED, CANCELLED, DECLINED, FAILED, CONFLICT) and that no job still uses: the runner
+	// deletes them beside its own prepare and answers RetiredCandidateRefsDeleted.
+	RetiredCandidateRefs []string `json:"retiredCandidateRefs,omitempty"`
 	CandidateCommitSha     string                             `json:"candidateCommitSha,omitempty"`
 	CandidateTreeSha       string                             `json:"candidateTreeSha,omitempty"`
 	PlanStepID             string                             `json:"planStepId,omitempty"`
@@ -1093,6 +1097,9 @@ type IntegrationJobResultRequest struct {
 	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
 	DiffStat           string                   `json:"diffStat,omitempty"`
 	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
+	// With PREPARE_CANDIDATE, whatever its state: the command's RetiredCandidateRefs that are gone from the
+	// remote after this job, deleted now or already absent. The control plane never names them again.
+	RetiredCandidateRefsDeleted []string `json:"retiredCandidateRefsDeleted,omitempty"`
 	Checks             []IntegrationCheckResult `json:"checks,omitempty"`
 	Conflicts          []string                 `json:"conflicts,omitempty"`
 	ErrorCode          string                   `json:"errorCode,omitempty"`

@@ -959,3 +959,98 @@ func cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef string,
 		_, _ = git(repoRoot, "update-ref", "-d", "refs/remotes/"+remote+"/"+branch)
 	}
 }
+
+// prepareCandidateAndRetireRefs is a PREPARE_CANDIDATE job: the prepare itself, then the deletion of the
+// holding refs of candidates that settled without landing, which the command names (RetiredCandidateRefs).
+// Nothing else deletes those refs: a LANDED candidate's are removed by its LAND_CANDIDATE, but a candidate
+// superseded by a policy re-gate or a catch-up, cancelled, declined or failed never runs another job. The
+// deletion runs whatever the prepare came to, so a conflict does not keep the refs alive, and never for a
+// job that will not be answered.
+func prepareCandidateAndRetireRefs(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, report integrationReporter, progress *integrationProgress) integrationResult {
+	result := prepareCandidateOnce(stop, cmd, repoRoot, scratch, report, progress)
+	if result.Interrupted || result.Stopped || stop.Err() != nil || len(cmd.RetiredCandidateRefs) == 0 {
+		return result
+	}
+	remote := cmd.RemoteName
+	if remote == "" {
+		remote = "origin"
+	}
+	result.RetiredCandidateRefsDeleted = deleteRetiredCandidateRefs(repoRoot, remote, cmd.RetiredCandidateRefs, candidateHoldingRefFor(cmd), cmd.RefAuthority == "RUNNER_LOCAL")
+	return result
+}
+
+// deleteRetiredCandidateRefs deletes refs from the remote (or, RUNNER_LOCAL, from repoRoot) and answers the
+// ones that are gone afterwards, deleted now or already absent. Only refs under refs/heads/orbit/candidate/
+// are touched, never own (the job's own holding ref). A ref the remote could not be asked about, or
+// still holds, is left out of the answer, so the control plane names it again on a later prepare.
+func deleteRetiredCandidateRefs(repoRoot, remote string, refs []string, own string, local bool) []string {
+	wanted := make([]string, 0, len(refs))
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if !isValidCandidateHoldingRef(ref) || ref == own || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		wanted = append(wanted, ref)
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	if local {
+		gone := make([]string, 0, len(wanted))
+		for _, ref := range wanted {
+			_, _ = git(repoRoot, "update-ref", "-d", ref)
+			if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", ref); err != nil {
+				gone = append(gone, ref)
+			}
+		}
+		return gone
+	}
+	present, err := remoteRefsPresent(repoRoot, remote, wanted)
+	if err != nil {
+		return nil
+	}
+	deletions := make([]string, 0, len(present))
+	for _, ref := range wanted {
+		if present[ref] {
+			deletions = append(deletions, ":"+ref)
+		}
+	}
+	if len(deletions) > 0 {
+		// Not atomic: one ref the remote refuses leaves the others deleted, and the read-back says which.
+		_, _ = networkGit(repoRoot, networkGitTimeout, append([]string{"push", remote}, deletions...)...)
+		if present, err = remoteRefsPresent(repoRoot, remote, wanted); err != nil {
+			return nil
+		}
+	}
+	gone := make([]string, 0, len(wanted))
+	for _, ref := range wanted {
+		if present[ref] {
+			continue
+		}
+		gone = append(gone, ref)
+		_, _ = git(repoRoot, "update-ref", "-d", "refs/remotes/"+remote+"/"+strings.TrimPrefix(ref, "refs/heads/"))
+	}
+	return gone
+}
+
+// remoteRefsPresent reads which of refs the remote holds, in one ls-remote.
+func remoteRefsPresent(dir, remote string, refs []string) (map[string]bool, error) {
+	out, err := networkGit(dir, networkGitTimeout, append([]string{"ls-remote", remote}, refs...)...)
+	if err != nil {
+		return nil, err
+	}
+	asked := map[string]bool{}
+	for _, ref := range refs {
+		asked[ref] = true
+	}
+	present := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && asked[fields[1]] {
+			present[fields[1]] = true
+		}
+	}
+	return present, nil
+}
