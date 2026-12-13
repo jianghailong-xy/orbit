@@ -221,12 +221,12 @@ Decided 2026-12-13:
   Blue remains only for the logo (and "an agent is working" if status keeps hues). This replaces question 1 below
   (one brand blue on controls) and reshapes F1c: the web's controls turn ink rather than a darker blue.
   Tokens: `.t-light.ink` / `.t-dark.ink` in `spec.css`; `contrast.mjs` checks them.
+- **Status colours: S2, no hues** (board `F1e-status-colour.png`). Needs you is a solid ink badge, failed is
+  outlined, running and done are quiet grey with their icons; error messages and invalid fields are ink with an icon.
+  The only red left is the destructive fill (Delete buttons); blue is only the logo. Focus is ink (2-px line, 1-px
+  gap, soft halo), replacing the "brand at 55%" ring. Every component sheet is drawn this way (`.ink.st-ink`).
 
 Still open:
-
-0. **Status colours under B** (board `F1e-status-colour.png`): S1, one matched set (amber needs you, blue working,
-   green done, red failed, purple fixing, all at the same lightness and strength), or S2, ink only (icon, words and
-   fill vs outline carry the state; only the delete button stays red)? (Recommended: S1.)
 
 1. ~~**Brand blue on phones**~~ (superseded by B): one brand on every client: identity `#3370FF` for the logo and decoration, and the
    readable roles from F1 (`#2E64E4` light, `#6D99FF` / fill `#2E62DC` dark) for words and filled controls.

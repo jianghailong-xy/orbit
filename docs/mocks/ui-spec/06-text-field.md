@@ -4,7 +4,7 @@ One line of text. Password, number and search are forms of it, not separate comp
 
 Group: Wave 2 · inputs. Mockup: `06-text-field.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
@@ -15,7 +15,7 @@ Group: Wave 2 · inputs. Mockup: `06-text-field.png` (desktop = web and macOS, t
 | Padding | 11 (small 7) | 12 |
 | Text / placeholder | 14 · text-1 / text-3 | 17 |
 | Label | above, 14 · 500 (Field, sheet 13) | above, 15; or the grouped row |
-| Focus | 2-px focus line + brand-focus halo | focus line |
+| Focus | 2-px ink line + soft halo | ink line |
 | Invalid | destructive border; message below | same |
 | Clear button | 16 circle, only when filled | same (iOS native clear) |
 

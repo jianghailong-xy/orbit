@@ -96,6 +96,13 @@
 .st-ink .o-badge.tone-warning { background: var(--warning); color: var(--bg); }
 .st-ink .o-badge.tone-error { background: transparent; border-color: var(--error); }
 .st-ink .o-alert.warning { border-color: var(--warning); }
+.st-ink .o-flabel .req { color: var(--t2); }
+.st-ink .o-count:not(.muted) { background: var(--warning); color: var(--bg); }
+.st-ink .o-toast .ok, .st-ink .o-toast .bad { color: inherit; }
+.st-ink .o-toast .act { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+/* iOS draws a destructive alert button in system red whatever the app's colours; Orbit doesn't override it. */
+.st-ink .o-ialert .ia .red { color: #d70015; }
+.t-dark.st-ink .o-ialert .ia .red { color: #ff6961; }
 
 /* Density. Desktop = the web's shipped values; touch = iOS-led, the same values on Android. */
 .d-desk {

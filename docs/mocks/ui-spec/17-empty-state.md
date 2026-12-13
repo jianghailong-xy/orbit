@@ -4,7 +4,7 @@ What a list or page shows when it has nothing in it: what would be here, and the
 
 Group: Wave 3 · containers and feedback. Mockup: `17-empty-state.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
@@ -19,7 +19,7 @@ Group: Wave 3 · containers and feedback. Mockup: `17-empty-state.png` (desktop 
 ## Rules
 
 - **Say what would be here**, then the one way to fill it. No jokes, no "Oops".
-- **Three kinds**: nothing yet (primary action), nothing found (widen the search), couldn't load (Retry, destructive tint).
+- **Three kinds**: nothing yet (primary action), nothing found (widen the search), couldn't load (Retry, error icon).
 - **Glyphs, not illustrations.** The web's antd illustrations go.
 - Inside a section, use the small form.
 

@@ -1,17 +1,17 @@
 # 09 · Switch
 
-Turns a setting on or off, effective at once. On every client, "on" is brand fill (iOS default green becomes brand).
+Turns a setting on or off, effective at once. On every client, "on" is the ink fill (iOS default green becomes ink).
 
 Group: Wave 2 · inputs. Mockup: `09-switch.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
 |  | Desktop | Touch |
 |---|---|---|
 | Size | 44 × 22 (small 28 × 16) | iOS 51 × 31 · Android 52 × 32 |
-| On | brand fill | brand fill |
+| On | ink fill | ink fill |
 | Thumb | white, 18 | white, system |
 | Off track | control border (≥ 3:1) | system off colour |
 | Saving | 14 spinner, 8 before the switch | same |
@@ -30,7 +30,7 @@ Group: Wave 2 · inputs. Mockup: `09-switch.png` (desktop = web and macOS, touch
 |  |  |
 |---|---|
 | Web | `Switch` (exists) |
-| macOS + iOS | `Toggle` + `.orbitSwitch()` style (tint brand) |
+| macOS + iOS | `Toggle` + `.orbitSwitch()` style (tint ink) |
 | Android | `OrbitSwitch` over Material `Switch` with Orbit colours |
 | Replaces | stock `Toggle` (85) and `Switch` (36) with ad hoc tints |
 | Stays native | thumb drawing and drag physics |

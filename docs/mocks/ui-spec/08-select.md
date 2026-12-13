@@ -4,7 +4,7 @@ Pick one (or a few) from a known list. On desktop it is a field that opens a lis
 
 Group: Wave 2 · inputs. Mockup: `08-select.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). Still open in docs/ui-spec/README.md §6: iOS sets the touch look, one set of names.
 
 ## Measurements
 
@@ -13,7 +13,7 @@ Group: Wave 2 · inputs. Mockup: `08-select.png` (desktop = web and macOS, touch
 | Trigger | Text field metrics + chevron | grouped row, value in text-3 |
 | List | radius 18, padding 8, shadow level 2 | system menu, or pushed page |
 | Option | 38 high, 15, radius 10, padding 7 × 12 | 44 pt / 48 dp high, 17 |
-| Selected | brand tint + check | check in brand |
+| Selected | neutral tint + check | check in ink |
 | Group header | 13 · text-3, padding 5 × 12 | 13 · grouped-list header |
 | Sizes | small 24 · medium 32 (the web today); large 40 proposed | one size |
 | Free entry | Autocomplete: free text + suggestions; Enter submits unless one is picked with ↑/↓ | text field + suggestion list |
