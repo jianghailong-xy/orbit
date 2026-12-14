@@ -300,6 +300,7 @@ export const STRIP_LABEL = 'Watching';
 export const STRIP_MANAGE = 'Manage in Watches ›';
 export const STRIP_OPEN_TASK = 'Open task ›';
 export const STRIP_OPEN_SESSION = 'Open session ›';
+export const STRIP_OPEN_COORDINATOR = 'Open coordinator ›';
 export const STRIP_RESUMES = 'Resumes this session when';
 export const STRIP_PAUSED = 'Paused · resumes this session when';
 export const STRIP_UNREAD = 'its condition is met';
@@ -418,6 +419,41 @@ export const SESSION_TARGET_WORDS: Record<string, string> = {
   FAILED: 'Failed',
   ENDED: 'Ended',
 };
+
+/**
+ * A landing session target's word, by how its landing settled (`targetLanding.settledAs`), `OPEN`
+ * while it has not: its run state is AWAITING_INPUT all that time, and "Waiting for your reply" over
+ * a landing checking or merging by itself is a reply nobody owes (board
+ * docs/mocks/watch-target-landing-word, option A). Held to `watch-strip.fixture.json`.
+ */
+export const LANDING_TARGET_WORDS: Record<string, string> = {
+  OPEN: 'Landing',
+  LANDED: 'Landed',
+  ALREADY_LANDED: 'Already landed',
+  MERGED: 'Merged',
+  NOTHING_TO_LAND: 'Nothing to land',
+  HANDLED: 'Handled',
+  DECLINED: 'Declined',
+  CANCELLED: 'Landing cancelled',
+  DELETED: 'Deleted',
+};
+
+/** The landing outcomes drawn green; every other one, and an open landing, is neutral. */
+export const LANDING_TARGET_SUCCESS: readonly string[] = ['LANDED', 'ALREADY_LANDED', 'MERGED'];
+
+/** A landing target's word: its outcome's, or `Landing` while open; an outcome this build doesn't know, by its name. */
+export const landingTargetWord = (settledAs: string | null): string =>
+  LANDING_TARGET_WORDS[settledAs ?? 'OPEN'] ?? settledAs ?? LANDING_TARGET_WORDS.OPEN;
+
+/**
+ * Where a strip target opens: its own page, except a landing, which has no page of its own any more
+ * (retired 2026-12-10) and opens its project's coordinator, where the landing is followed. A landing
+ * whose project has no coordinator opens its own address, as before.
+ */
+export function stripTargetHref(t: WatchTargetView): string {
+  const coordinator = t.targetLanding?.coordinatorSessionId;
+  return coordinator ? targetHref('SESSION', coordinator) : targetHref(t.targetKind, t.targetResourceId);
+}
 
 /**
  * The words the console header says a session parked on watches in. macOS says the same four from

@@ -373,7 +373,7 @@ var guideTopics = []guideTopic{
 		Intent: "Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job.",
 		Steps: []guideStep{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
-			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work."},
+			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\\work on Windows)."},
 			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
 			{Op: "sandbox_mount", Optional: true, Why: "Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command."},
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},

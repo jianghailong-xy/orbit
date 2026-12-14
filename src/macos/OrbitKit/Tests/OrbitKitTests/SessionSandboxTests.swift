@@ -165,6 +165,95 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertTrue(band.contains("row.state == \"RUNNING\" { stopButton(row).layoutPriority(1) }"))
         XCTAssertTrue(band.contains("row.deleted ? Color.secondary : Color.primary"))
     }
+    /// Windows sandboxes as a real apiserver answered them (windows-sandbox-wire.pg.spec.ts → sandboxWindowsPayloads.json),
+    /// read as the web's `SessionSandboxesStrip` reads them (W7) and as the owner approved for the natives (W10 board).
+    func testWindowsRowsReadAsWeb() throws {
+        struct Scene: Decodable {
+            struct Usage: Decodable { let asOf: String }
+            let session: [SessionSandbox]
+            let usage: Usage
+        }
+        struct Capture: Decodable { let sessionId: String; let runningAndQueued, resettingAndStopping: Scene }
+        let capture = try JSONDecoder().decode(Capture.self, from: captureData("sandboxWindowsPayloads"))
+        let now = try XCTUnwrap(RelativeTime.parse(capture.runningAndQueued.usage.asOf))
+        let rows = SessionSandbox.ordered(capture.runningAndQueued.session, for: capture.sessionId)
+        XCTAssertEqual(rows.map(\.state), ["QUEUED", "RUNNING", "PURGED", "PURGED"])
+        for row in rows {
+            XCTAssertEqual(row.machineLine, "Windows · win11-dev")
+            XCTAssertNil(row.diskLine, "a Windows machine keeps no disk")
+            XCTAssertTrue(row.isEphemeral)
+        }
+        XCTAssertEqual(rows[0].stateLine(now: now), "Queued")
+        XCTAssertTrue(try XCTUnwrap(rows[0].timeLine(now: now)).hasPrefix("Waiting for room · position 2 · since "))
+        XCTAssertEqual(rows[1].stateLine(now: now), "Running")
+        XCTAssertEqual(rows[1].timeLine(now: now), "1h 15m left")
+        XCTAssertEqual(rows[1].stopMessage, "Stopping this Windows sandbox deletes its files and installed programs.")
+        XCTAssertEqual(rows[2].stateLine(now: now), "Stopped: stopped by you · Files deleted 45m ago")
+        XCTAssertEqual(rows[3].stateLine(now: now), "Stopped: its time ran out · Files deleted 1h ago")
+        XCTAssertNil(rows[2].timeLine(now: now), "nothing is kept, so nothing says until when")
+        XCTAssertNotNil(rows[2].deletionDetail)
+
+        let later = SessionSandbox.ordered(capture.resettingAndStopping.session, for: capture.sessionId)
+        let resetting = try XCTUnwrap(later.first { $0.state == "STOPPING" && $0.stopReason == nil })
+        let stopping = try XCTUnwrap(later.first { $0.state == "STOPPING" && $0.stopReason != nil })
+        XCTAssertEqual(resetting.stateLine(now: now), "Resetting")
+        XCTAssertEqual(stopping.stateLine(now: now), "Stopping")
+
+        // An Android device's reset reads the same (web W7); a discarded one without a reason says only that.
+        XCTAssertEqual(SessionSandbox(id: "a", state: "STOPPING", kind: "ANDROID").stateLine(now: now), "Resetting")
+        XCTAssertEqual(SessionSandbox(id: "a", state: "PURGED", kind: "WINDOWS").stateLine(now: now), "Stopped · Files deleted")
+        XCTAssertEqual(SessionSandbox(id: "a", state: "PURGED", kind: "ANDROID", profile: "api36-phone").machineLine,
+                       "Android · api36-phone")
+        // A Linux one stopping is stopping, whatever its reason.
+        XCTAssertEqual(SessionSandbox(id: "a", state: "STOPPING", kind: "LINUX").stateLine(now: now), "Stopping")
+    }
+
+    /// A payload from before kinds is Linux: image and digest, its disk, the 30-day promise, "Deleted". The capture's
+    /// rows say LINUX; dropping the field gives what an apiserver from before kinds answered.
+    func testKindlessPayloadStillReadsAsLinux() throws {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: captureData()) as? [String: Any])
+        func rows(_ key: String, keepKind: Bool) throws -> [SessionSandbox] {
+            let rows = try XCTUnwrap(object[key] as? [[String: Any]]).map { keepKind ? $0 : $0.filter { $0.key != "kind" } }
+            return try JSONDecoder().decode([SessionSandbox].self, from: JSONSerialization.data(withJSONObject: rows))
+        }
+        for keepKind in [false, true] {
+            let list = try rows("list", keepKind: keepKind), afterDelete = try rows("listAfterDelete", keepKind: keepKind)
+            XCTAssertTrue((list + afterDelete).allSatisfy { $0.kind == (keepKind ? "LINUX" : nil) })
+            for row in list + afterDelete {
+                XCTAssertNil(row.machineLabel)
+                XCTAssertFalse(row.isEphemeral)
+                XCTAssertEqual(row.machineLine, row.imageLine)
+            }
+            let ordered = SessionSandbox.ordered(list, for: try XCTUnwrap(list.first?.runsForSessionId))
+            XCTAssertEqual(ordered.last?.machineLine, "postgres:17 @e711be2c7ff6")
+            XCTAssertEqual(ordered.map(\.diskLine), ["1.2 GB of 10 GB", "4 GB of 20 GB"])
+            XCTAssertEqual(ordered[0].stopMessage,
+                           "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was.")
+            let deleted = try XCTUnwrap(afterDelete.first(where: \.deleted))
+            let now = try XCTUnwrap(deleted.purgedAt.flatMap(RelativeTime.parse)).addingTimeInterval(60)
+            XCTAssertEqual(deleted.stateLine(now: now), "Deleted 1m ago")
+        }
+    }
+
+    /// On a phone a discarded Windows or Android row's state follows the machine on the second line (owner, W10 Q4);
+    /// the Mac keeps it beside the title, and every other row keeps it there on both.
+    func testDiscardedRowStateMovesBelowOnPhonesOnly() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)
+        XCTAssertTrue(band.contains("""
+                static func stateBelow(_ row: SessionSandbox) -> Bool {
+                    #if os(iOS)
+                    row.deleted && row.isEphemeral
+                    #else
+                    false
+                    #endif
+                }
+            """))
+        XCTAssertTrue(band.contains("below ? row.stateLine(now: now) : nil]"))
+        XCTAssertTrue(band.contains("if below {\n                            EmptyView()"))
+    }
+
     func testMissingRouteDisablesPolling() async throws {
         let api = client()
         let answer = try await api.sessionSandboxes("session")

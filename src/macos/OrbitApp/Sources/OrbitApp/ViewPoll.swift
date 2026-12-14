@@ -11,13 +11,17 @@ import OrbitKit
 /// merge job running, a machine checking in: that cadence instead, whatever the stream, and still
 /// only while the app can be seen.
 ///
+/// `streamDown`, for a list the server builds whole on every read (Completed, Trash, All): with the
+/// stream down, back off instead of reading at the page's cadence, and read once when it is back.
+///
 /// The page makes its first read itself; this makes every read after it, until the page's task is
 /// cancelled.
 @MainActor
 enum ViewPoll {
-    static func run(_ app: AppModel, every interval: TimeInterval, hints: () -> Int = { 0 },
+    static func run(_ app: AppModel, every interval: TimeInterval,
+                    streamDown: PollSchedule.StreamDownBackoff? = nil, hints: () -> Int = { 0 },
                     inFlight: () -> TimeInterval? = { nil }, read: () async -> Void) async {
-        var schedule = PollSchedule(interval: interval, lastReadAt: Date())
+        var schedule = PollSchedule(interval: interval, streamDown: streamDown, lastReadAt: Date())
         var seen = hints()
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -28,9 +32,9 @@ enum ViewPoll {
                 seen = hint
                 schedule.hint(at: now)
             }
-            guard schedule.isDue(at: now, live: app.controlPlaneLive, visible: app.appVisible,
-                                 failures: app.pollFailures, inFlight: inFlight()) else { continue }
-            schedule.noteRead(at: now, jitter: Double.random(in: 0..<1))
+            guard schedule.step(at: now, live: app.controlPlaneLive, visible: app.appVisible,
+                                failures: app.pollFailures, inFlight: inFlight(),
+                                jitter: Double.random(in: 0..<1)) else { continue }
             await read()
         }
     }

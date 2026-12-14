@@ -403,7 +403,12 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
 
     // Confirmation dialogs
     if (askingTurnOff) {
-        val question = AccountSandboxes.turnOffQuestion(AccountSandboxes.stoppedByTurningOff(rows).size)
+        val stopping = AccountSandboxes.stoppedByTurningOff(rows)
+        val question = AccountSandboxes.turnOffQuestion(
+            stopping.size,
+            android = stopping.count { it.isAndroid },
+            windows = stopping.count { it.isWindows },
+        )
         AlertDialog(
             onDismissRequest = { askingTurnOff = false },
             title = { Text(question.title) },
@@ -429,7 +434,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
         AlertDialog(
             onDismissRequest = { pendingStop = null },
             title = { Text(AccountSandboxes.STOP_TITLE) },
-            text = { Text(AccountSandboxes.STOP_DESCRIPTION) },
+            text = { Text(AccountSandboxes.stopDescription(target)) },
             confirmButton = {
                 TextButton(onClick = {
                     pendingStop = null
@@ -490,6 +495,10 @@ private fun ActiveSandboxRow(
         row.state == "QUEUED" -> AccountSandboxes.queuedPlaceLine(row)
         row.state in AccountSandboxes.startingStates -> "${AccountSandboxes.stateLine(row)} · ${AccountSandboxes.sandboxSizeLine(row)}"
         else -> AccountSandboxes.stateLine(row)
+    }.let { said ->
+        // An Android or Windows machine with a purpose says what it is first (web BillRow): "Windows · win11-dev · Running".
+        val machine = AccountSandboxes.machineLabel(row)?.takeIf { AccountSandboxes.purposeLine(row) != null }
+        listOfNotNull(machine, said).joinToString(" · ")
     }
     val res = if (metered) AccountSandboxes.sandboxResourceStrip(row) else null
     Column(
@@ -535,7 +544,8 @@ private fun ActiveSandboxRow(
             ) {
                 ResourceMetric("CPU", res.cpu, Modifier.weight(1f))
                 ResourceMetric("Memory", res.memory, Modifier.weight(1f))
-                Column(Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                // An Android or Windows machine keeps no disk (web: no Disk meter).
+                if (!row.isEphemeral) Column(Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Disk", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                         Text(
@@ -838,8 +848,12 @@ private fun HistorySandboxRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (row.state == "FAILED") Ink.red else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    "${AccountSandboxes.imageLine(row)} · ${AccountSandboxes.accountDiskLine(row)}",
+                // The image and disk for Linux; an Android or Windows machine's label, unless it is already the headline.
+                val machine = AccountSandboxes.machineLabel(row)
+                val described = if (machine != null) machine.takeIf { AccountSandboxes.purposeLine(row) != null }
+                    else listOfNotNull(AccountSandboxes.imageLine(row), AccountSandboxes.accountDiskLine(row)).joinToString(" · ")
+                if (described != null) Text(
+                    described,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

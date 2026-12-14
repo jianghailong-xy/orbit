@@ -71,6 +71,9 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
 
     public var deleted: Bool { state == "PURGED" }
     public var isAndroid: Bool { kind == "ANDROID" }
+    public var isWindows: Bool { kind == "WINDOWS" }
+    /// Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
+    public var isEphemeral: Bool { isAndroid || isWindows }
 }
 
 /// One page of an account's sandboxes (`GET /sandboxes/account/page`, §9).
@@ -175,7 +178,7 @@ public enum AccountSandboxes {
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     public static let enableTitle = "Enable sandboxes"
     public static let enableDescription =
-        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded."
+        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs."
     public static let thisMonthFallback = "This month"
     public static let coreHoursUnit = "core-hours"
     public static let byDayTitle = "By day"
@@ -193,7 +196,8 @@ public enum AccountSandboxes {
     public static let stopTitle = "Stop this sandbox?"
     public static let stopDescription =
         "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
-    public static let androidStopCopy = "The Android device and its data are discarded. It cannot be woken."
+    public static let androidStopCopy = SessionSandbox.androidStopCopy
+    public static let windowsStopCopy = SessionSandbox.windowsStopCopy
     public static let stopConfirm = "Stop"
     public static let turnOffConfirm = "Turn off"
     public static let showMoreButton = "Show more"
@@ -212,7 +216,8 @@ public enum AccountSandboxes {
     }
 
     public static func stopDescription(for row: AccountSandbox) -> String {
-        row.isAndroid ? "It stops adding core-hours. \(androidStopCopy)" : stopDescription
+        if row.isWindows { return "It stops adding core-hours. \(windowsStopCopy)" }
+        return row.isAndroid ? "It stops adding core-hours. \(androidStopCopy)" : stopDescription
     }
 
     // MARK: - State classification & ordering
@@ -332,6 +337,14 @@ public enum AccountSandboxes {
         return "Android"
     }
 
+    /// "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its
+    /// image (web `machineLabel`). Nil for Linux, and for a payload from before kinds, which is Linux.
+    public static func machineLabel(_ row: AccountSandbox) -> String? {
+        guard row.isWindows else { return androidLabel(row) }
+        if let profile = row.profile, !profile.isEmpty { return "Windows · \(profile)" }
+        return "Windows"
+    }
+
     public static func billName(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {
         if let purpose = purposeLine(row) { return purpose }
         let day: String
@@ -344,7 +357,7 @@ public enum AccountSandboxes {
         } else {
             day = ""
         }
-        return "\(androidLabel(row) ?? imageParts(row).image), made \(day)"
+        return "\(machineLabel(row) ?? imageParts(row).image), made \(day)"
     }
 
     public static func diskLine(_ row: AccountSandbox) -> String {
@@ -358,7 +371,7 @@ public enum AccountSandboxes {
     }
 
     public static func accountDiskLine(_ row: AccountSandbox) -> String? {
-        if row.isAndroid { return nil }
+        if row.isEphemeral { return nil }
         return row.deleted ? "\(row.diskGiB) GB disk" : diskLine(row)
     }
 
@@ -369,6 +382,15 @@ public enum AccountSandboxes {
             }
             return "Device discarded"
         }
+        if row.isWindows && row.state == "PURGED" {
+            if let reason = row.stopReason {
+                return "Stopped: \(stopWords[reason] ?? reason) · Files deleted"
+            }
+            return "Stopped · Files deleted"
+        }
+        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // (docs/windows-sandbox-design.md §D2).
+        if row.isEphemeral && row.state == "STOPPING" && row.stopReason == nil { return "Resetting" }
         let word = stateWords[row.state] ?? row.state
         if row.state == "STOPPED", let reason = row.stopReason {
             return "\(word): \(stopWords[reason] ?? reason)"
@@ -398,7 +420,7 @@ public enum AccountSandboxes {
             let m = minutes % 60
             return h > 0 ? "\(h)h \(m)m left" : "\(m)m left"
         }
-        if !row.isAndroid, row.state == "STOPPED", let at = row.purgeAt.flatMap(RelativeTime.parse) {
+        if !row.isEphemeral, row.state == "STOPPED", let at = row.purgeAt.flatMap(RelativeTime.parse) {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US")
             f.timeZone = timeZone
@@ -429,7 +451,7 @@ public enum AccountSandboxes {
         } else {
             on = ""
         }
-        if row.isAndroid {
+        if row.isEphemeral {
             return "\(stateLine(row))\(on)"
         }
         let reason = row.purgeReason.map { ": \(purgeWords[$0] ?? $0)" } ?? ""
@@ -516,12 +538,16 @@ public enum AccountSandboxes {
         return queued > 0 ? "\(running) · \(queued) waiting for room" : running
     }
 
-    public static func turnOffQuestion(running: Int, android: Int = 0) -> (title: String, description: String) {
+    public static func turnOffQuestion(running: Int, android: Int = 0, windows: Int = 0) -> (title: String, description: String) {
         let stops: String
-        if android > 0 {
-            let head = running == 1 ? "1 sandbox" : "\(running) sandboxes"
-            let linuxTail = running > android ? " Linux disks are kept for 30 days." : ""
-            stops = "\(head) will stop. Android devices are discarded.\(linuxTail)"
+        let discarded = android + windows
+        if discarded > 0 {
+            stops = [
+                "\(running == 1 ? "1 sandbox" : "\(running) sandboxes") will stop.",
+                android > 0 ? "Android devices are discarded." : nil,
+                windows > 0 ? "Windows sandboxes are discarded with their files and installed programs." : nil,
+                running > discarded ? "Linux disks are kept for 30 days." : nil,
+            ].compactMap { $0 }.joined(separator: " ")
         } else if running == 0 {
             stops = "No sandbox is running."
         } else if running == 1 {
@@ -529,7 +555,7 @@ public enum AccountSandboxes {
         } else {
             stops = "\(running) running sandboxes will stop. Each keeps its disk for 30 days."
         }
-        let actions = android > 0 ? "create a sandbox or wake a Linux sandbox" : "create or wake a sandbox"
+        let actions = discarded > 0 ? "create a sandbox or wake a Linux sandbox" : "create or wake a sandbox"
         return (
             title: "Turn sandboxes off?",
             description: "\(stops) Agents cannot \(actions) until you turn this on again."
@@ -562,7 +588,7 @@ public enum AccountSandboxes {
             let memGB = Double(memMiB) / 1024.0
             parts.append("\(fmtOneDecimal(memGB)) GB")
         }
-        if !row.isAndroid {
+        if !row.isEphemeral {
             parts.append("\(row.diskGiB) GB disk")
         }
         return parts.joined(separator: " · ")

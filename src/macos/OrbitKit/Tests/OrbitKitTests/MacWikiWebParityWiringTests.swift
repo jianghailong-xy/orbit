@@ -15,7 +15,7 @@ import XCTest
 ///    breadcrumbs, 2-column Browse sections, horizontal A–Z jump bar, and no phone Contents button.
 /// 5. Entry and Run views open as 560pt slide-over drawers over the underlying page (`WikiDetailPane`), while
 ///    Settings, Trash and Review take the full panel (`MacPagePanel.pageOnly`) with breadcrumbs back.
-/// 6. The ⌘K palette (`SessionSearchView`) searches wiki entries across spaces alongside sessions.
+/// 6. The ⌘K palette (`SessionSearchView`) lists sessions only: the wiki has its own search.
 final class MacWikiWebParityWiringTests: XCTestCase {
     private struct SourceMissing: Error, CustomStringConvertible {
         let path: String
@@ -113,9 +113,9 @@ final class MacWikiWebParityWiringTests: XCTestCase {
                       "Slide-over drawer width must match web 560px .wk-drawer")
 
         let search = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionSearchView.swift")
-        XCTAssertTrue(search.contains("searchAllSpaces(q)"),
-                      "⌘K search palette must search wiki entries across spaces")
-        XCTAssertTrue(search.contains("WikiPaletteSearchRow"),
-                      "⌘K search palette must display Wiki hits above Sessions")
+        XCTAssertFalse(search.contains("searchAllSpaces"),
+                       "⌘K search palette lists sessions only, never wiki entries")
+        XCTAssertFalse(search.contains("WikiPaletteSearchRow"),
+                       "⌘K search palette draws no Wiki group")
     }
 }
