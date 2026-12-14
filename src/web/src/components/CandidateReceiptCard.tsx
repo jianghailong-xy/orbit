@@ -16,6 +16,7 @@ import { api, fetchAttachment } from '../api';
 import { userFileUrl } from '../lib/userFile';
 import { encodeId } from '../lib/idCodec';
 import {
+  COMPACT_LANDING_COPY as COMPACT,
   INLINE_LANDING_COPY as COPY,
   OWNER_REVIEW_LANDING_COPY as REVIEW,
   approveLandingCandidate,
@@ -1089,7 +1090,7 @@ export function CandidateReceiptCard({
       line = (
         <span className="candidate-compact-now" data-running-step={first.id}>
           {`${first.name}${dur ? ` · ${dur}` : ''}`}
-          {runningSteps.length > 1 ? <span className="candidate-foot-quiet">{` ${COPY.MORE_RUNNING(runningSteps.length - 1)}`}</span> : null}
+          {runningSteps.length > 1 ? <span className="candidate-foot-quiet">{` ${COMPACT.MORE_RUNNING(runningSteps.length - 1)}`}</span> : null}
         </span>
       );
     } else {
@@ -1155,10 +1156,10 @@ export function CandidateReceiptCard({
           <span className="candidate-actions">
             {action}
             {mode === 'question' ? (
-              <Button variant="primary" size="small" onClick={() => setDetailsOpen(true)}>{`${COPY.ANSWER} ›`}</Button>
+              <Button variant="primary" size="small" onClick={() => setDetailsOpen(true)}>{`${COMPACT.ANSWER} ›`}</Button>
             ) : (
               <button type="button" className="candidate-link-btn" data-landing-details="true" onClick={() => setDetailsOpen(true)}>
-                {`${COPY.DETAILS} ›`}
+                {`${COMPACT.DETAILS} ›`}
               </button>
             )}
           </span>
@@ -1167,7 +1168,7 @@ export function CandidateReceiptCard({
         <Dialog
           open={detailsOpen}
           onClose={() => setDetailsOpen(false)}
-          title={COPY.LANDING_DETAILS}
+          title={COMPACT.LANDING_DETAILS}
           width={760}
           className="candidate-details-dialog"
         >
