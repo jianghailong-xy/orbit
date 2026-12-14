@@ -649,7 +649,7 @@ class InlineLandingCardViewTest {
     @Test fun compactUntrustedReviewLeadsWithTheWarningAndKeepsTheOwnersButtons() {
         showCompact(heldCandidate(LandingReviewHolders.OWNER, "PROMPT_INJECTION"))
         val tag = "inline-landing:cand-ui-1"
-        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ Review this landing yourself")
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ The diff tried to steer the reviewer")
         compose.onNodeWithTag("$tag:status", useUnmergedTree = true).assertTextEquals("Needs you")
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("The diff tried to steer the reviewer.")
         compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
@@ -663,7 +663,7 @@ class InlineLandingCardViewTest {
             onApprove = { null },
         )
         val tag = "inline-landing:cand-ui-1"
-        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ Review this landing yourself")
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ The diff tried to steer the reviewer")
         compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
         compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
     }

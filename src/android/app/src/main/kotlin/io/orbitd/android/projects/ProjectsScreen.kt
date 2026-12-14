@@ -571,6 +571,15 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                             } catch (cancel: CancellationException) { throw cancel }
                             catch (err: Exception) { failureReason(err) }
                         },
+                        onClearInjection = { cand ->
+                            try {
+                                val updated = api.clearInjectionLandingCandidate(id, cand.id)
+                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                                scope.launch { load(refreshGraph = false) }
+                                null
+                            } catch (cancel: CancellationException) { throw cancel }
+                            catch (err: Exception) { failureReason(err) }
+                        },
                         onCancel = { cand ->
                             try {
                                 val updated = api.cancelLandingCandidate(id, cand.id)
