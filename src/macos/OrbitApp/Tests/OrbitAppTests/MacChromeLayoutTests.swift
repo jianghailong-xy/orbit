@@ -143,7 +143,16 @@ final class MacChromeLayoutTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil) }
+        defer {
+            // AppKit hears the posted `willEnterFullScreen` too, and one that never gets its
+            // `didEnterFullScreen` leaves the test process mid-transition: from then on AppKit drops
+            // the key events later tests send (MacComposerHistoryTests' arrow keys reached no text
+            // view). Close that transition once the chrome hook has left the window, so the hook's
+            // callbacks this test checks see only the sequence above.
+            window.contentView = nil
+            NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+            window.orderOut(nil)
+        }
 
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
