@@ -458,7 +458,6 @@ class InlineLandingCardViewTest {
         opened: MutableList<String> = mutableListOf(),
         onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
         onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
-        onDecline: suspend (ProjectLandingCandidate, LandingDeclineKind, String) -> String? = { _, _, _ -> null },
         review: LandingReviewContext = LandingReviewContext(),
     ) {
         compose.runOnUiThread {
@@ -469,7 +468,7 @@ class InlineLandingCardViewTest {
                             candidate = candidate,
                             onOpenSession = { opened += it },
                             onApprove = onApprove,
-                            onDecline = onDecline,
+                            onDecline = { _, _, _ -> null },
                             onCancel = onCancel,
                             now = now,
                             compact = true,
@@ -520,32 +519,22 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:details-sheet").assertExists()
     }
 
-    @Test fun compactChatCardKeepsDeclineAndMergeOnTheCardAndDeclineSendsItsKind() {
+    @Test fun compactChatCardKeepsDeclineAndMergeOnTheCard() {
         var approved = false
-        var declined: Pair<LandingDeclineKind, String>? = null
         showCompact(
             sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "PASS"),
             onApprove = { approved = true; null },
-            onDecline = { _, kind, reason -> declined = kind to reason; null },
         )
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("✓ verified tree 5e5bfca")
         compose.onNodeWithText("Not now").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…").assertIsEnabled()
+        // The Decline… dialog never idles under Robolectric (its line breaker spins); LandingOwnerReviewDeviceTest
+        // opens it from this card on the emulator and checks the kind and note it sends.
         compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main").performClick()
         compose.waitForIdle()
         assertTrue(approved)
         compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
-
-        // Decline… opens the dialog on the card itself, not the Details sheet; the kind goes with the reason.
-        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Decline this landing?").assertExists()
-        compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
-        compose.onNodeWithText("Don't land this work").performClick()
-        compose.onNodeWithText("Decline").performClick()
-        compose.waitForIdle()
-        assertEquals(LandingDeclineKind.DO_NOT_LAND to "Don't land this work", declined)
-        compose.onNodeWithText("Decline this landing?").assertDoesNotExist()
     }
 
     // Frames C–G on the compact card: the web's compact card (CandidateReceiptCard `compact`) state by state.
