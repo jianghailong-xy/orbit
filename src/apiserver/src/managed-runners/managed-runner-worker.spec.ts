@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { ManagedRunnerManager, ReconcileOutcome, TransientWaitKind } from './managed-runner-manager';
+import type { ManagedRunnerManager, ReconcileOutcome, TransientWaitClearance, TransientWaitKind } from './managed-runner-manager';
 import { ManagedRunnerWorker } from './managed-runner-worker';
 
 const quiet = { error: () => undefined };
 
 function fakeManager(
-  handler: (id: string, emitTransient: (kind: TransientWaitKind) => void) => Promise<ReconcileOutcome>,
+  handler: (id: string, emitTransient: (kind: TransientWaitKind, cleared?: TransientWaitClearance) => void) => Promise<ReconcileOutcome>,
   ids: () => string[] = () => ['m-1'],
 ) {
   const manager = {
     backend: { location: { clusterKey: 'k', namespace: 'ns' } },
-    onTransientWait: undefined as ((mappingId: string, kind: TransientWaitKind) => void) | undefined,
+    onTransientWait: undefined as ((mappingId: string, kind: TransientWaitKind, cleared?: TransientWaitClearance) => void) | undefined,
     sweepDemand: async () => 0,
     dueMappings: async () => ids(),
     reconcile: async (id: string) =>
-      handler(id, (kind) => {
-        manager.onTransientWait?.(id, kind);
+      handler(id, (kind, cleared) => {
+        manager.onTransientWait?.(id, kind, cleared);
       }),
   };
   return manager as unknown as ManagedRunnerManager;
@@ -153,6 +153,159 @@ test('kickAfter shortens a long timer without delaying an earlier one, and expli
     worker.kickAfter(5_000);
     await waitUntil(() => passes >= 3);
     assert.ok(Date.now() - t1 < 200, 'kickAfter(20) fired promptly without being delayed by kickAfter(5000)');
+  } finally {
+    await worker.stop();
+  }
+});
+
+// ---- the PVC-Bound re-kick: clearance probes ------------------------------------------------------------------
+
+test('a volume wait whose PVC binds is reconciled at once, not at the next poll or fast re-kick', async () => {
+  let bound = false;
+  let probes = 0;
+  const outcomes: string[] = [];
+  const manager = fakeManager(async (_id, emitTransient) => {
+    if (bound) {
+      outcomes.push('POD_CREATED');
+      return 'WAITING';
+    }
+    emitTransient('PVC_UNBOUND', async () => {
+      probes += 1;
+      // The first read fails, as a Kubernetes blip would: no answer is not an answer, and it is asked again.
+      if (probes === 1) throw new Error('injected: the API server did not answer');
+      return bound;
+    });
+    outcomes.push('WAITING');
+    return 'WAITING';
+  });
+  // A 60 s poll and no fast re-kick (its first delay is not below the interval): only the probe can drive it on.
+  const worker = new ManagedRunnerWorker(manager, 60_000, quiet, { fastRekickBaseMs: 60_000, clearanceProbeMs: 10 });
+  worker.start();
+  try {
+    await waitUntil(() => outcomes.length === 1);
+    await waitUntil(() => probes >= 3);
+    assert.deepEqual(outcomes, ['WAITING'], 'nothing reconciles the waiting mapping while its PVC is unbound');
+    const boundAt = Date.now();
+    bound = true;
+    await waitUntil(() => outcomes.length >= 2, 1_000);
+    const took = Date.now() - boundAt;
+    assert.equal(outcomes[1], 'POD_CREATED');
+    assert.ok(took < 500, `the mapping was driven ${took} ms after its PVC bound, against a 60 s poll`);
+    const asked = probes;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(probes, asked, 'a cleared wait is asked no more');
+  } finally {
+    await worker.stop();
+  }
+});
+
+test('a wait that clears while a long pass goes round is driven between two of its mappings', async () => {
+  let bound = false;
+  const order: string[] = [];
+  let releaseSlow!: () => void;
+  const slowHeld = new Promise<void>((resolve) => {
+    releaseSlow = resolve;
+  });
+  let pass = 0;
+  const manager = fakeManager(
+    async (id, emitTransient) => {
+      order.push(id);
+      if (id === 'slow-1') await slowHeld;
+      if (id === 'new' && !bound) emitTransient('PVC_UNBOUND', async () => bound);
+      return id === 'new' && !bound ? 'WAITING' : 'READY';
+    },
+    () => {
+      pass += 1;
+      return pass === 1 ? ['new', 'slow-1', 'ready-2', 'ready-3'] : [];
+    },
+  );
+  const worker = new ManagedRunnerWorker(manager, 60_000, quiet, { fastRekickBaseMs: 60_000, clearanceProbeMs: 5 });
+  worker.start();
+  try {
+    await waitUntil(() => order.includes('slow-1'));
+    bound = true;
+    // The probe sees it bound while slow-1 still holds the pass.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    releaseSlow();
+    await waitUntil(() => order.length >= 5);
+    assert.deepEqual(order, ['new', 'slow-1', 'new', 'ready-2', 'ready-3'], 'the cleared mapping goes before the rest of the pass');
+  } finally {
+    await worker.stop();
+  }
+});
+
+test('a wait that never clears is asked for its window only, a re-reported wait does not reopen it, and stop() ends the asking', async () => {
+  let probes = 0;
+  let passes = 0;
+  const manager = fakeManager(async (_id, emitTransient) => {
+    passes += 1;
+    emitTransient('PVC_UNBOUND', async () => {
+      probes += 1;
+      return false;
+    });
+    return 'WAITING';
+  });
+  const worker = new ManagedRunnerWorker(manager, 60_000, quiet, { fastRekickBaseMs: 60_000, clearanceProbeMs: 5, clearanceWindowMs: 60 });
+  worker.start();
+  try {
+    await waitUntil(() => passes === 1);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const asked = probes;
+    assert.ok(asked >= 2 && asked <= 14, `asked ${asked} times in a 60 ms window at 5 ms`);
+    // Each pass reports the same wait again; its window stays closed.
+    worker.kick();
+    await waitUntil(() => passes === 2);
+    worker.kick();
+    await waitUntil(() => passes === 3);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(probes, asked, 'the same wait, reported again, is not asked again');
+  } finally {
+    await worker.stop();
+  }
+
+  // Asked, then stopped: no probe outlives the worker.
+  let late = 0;
+  const other = fakeManager(async (_id, emitTransient) => {
+    emitTransient('PV_UNREADABLE', async () => {
+      late += 1;
+      return false;
+    });
+    return 'WAITING';
+  });
+  const stopped = new ManagedRunnerWorker(other, 60_000, quiet, { fastRekickBaseMs: 60_000, clearanceProbeMs: 5 });
+  stopped.start();
+  await waitUntil(() => late >= 1);
+  await stopped.stop();
+  const atStop = late;
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.ok(late <= atStop + 1, 'at most the round in flight finishes after stop()');
+});
+
+test('a mapping that goes on to another wait is no longer asked about the volume', async () => {
+  let stage = 0;
+  let probes = 0;
+  const manager = fakeManager(async (_id, emitTransient) => {
+    stage += 1;
+    if (stage === 1) {
+      emitTransient('PVC_UNBOUND', async () => {
+        probes += 1;
+        return false;
+      });
+    } else {
+      emitTransient('AWAITING_RUNNING');
+    }
+    return 'WAITING';
+  });
+  const worker = new ManagedRunnerWorker(manager, 60_000, quiet, { fastRekickBaseMs: 60_000, clearanceProbeMs: 5 });
+  worker.start();
+  try {
+    await waitUntil(() => probes >= 1);
+    // The next pass finds it bound by itself (the poll, or an owner's kick) and it now waits for its Pod.
+    worker.kick();
+    await waitUntil(() => stage === 2);
+    const asked = probes;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.ok(probes <= asked + 1, 'the volume probe ended once the mapping reported another wait');
   } finally {
     await worker.stop();
   }

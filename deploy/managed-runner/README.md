@@ -359,7 +359,9 @@ kubectl --context "$AUTHORIZED_TEST_CONTEXT" --namespace "$AUTHORIZED_TEST_NAMES
 In the managed namespace: Pods get, create (including `dryRun`), delete, patch (only to take its own
 finalizer off a Pod whose stop it recorded); PVCs get, create; Secrets get, create, delete;
 ConfigMaps get. Cluster-scoped and read-only: PersistentVolumes get, VolumeAttachments list. Nothing
-on nodes, Ceph or the webhook configuration. With the Drive (the profile's `files`
+on nodes, Ceph or the webhook configuration. With the pool of blank volumes (`volumePool`,
+[docs/managed-runner-volume-pool.md](../../docs/managed-runner-volume-pool.md)), also PVCs delete and PersistentVolumes
+patch, which `admission/volume-pool-admission-webhook.template.json` limits to the pool's own claims and one reservation. With the Drive (the profile's `files`
 section), also Secrets get, create, update and delete in `orbit-drive-system`, for the mount
 credentials (drive-csi/rbac.yaml).
 

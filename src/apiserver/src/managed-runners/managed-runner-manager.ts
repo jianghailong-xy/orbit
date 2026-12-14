@@ -53,6 +53,7 @@ import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-ru
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
 import { SANDBOX_UNSCHEDULABLE_AFTER_MS } from './sandbox-queue';
 import { readVolumeMeasurement, type VolumeMeasurement } from './managed-runner-storage';
+import type { ManagedVolumePool, VolumePoolRow } from './managed-volume-pool';
 import { managedKeySupply, managedRuntimeSupply, managedTrialSupply, type ManagedSupplyRunner } from './managed-runner-supply';
 import {
   MANAGED_RUNNER_VOLUME_SWITCHED_ACTIVITY,
@@ -239,6 +240,12 @@ export interface ManagedRunnerManagerOptions {
    * gate, as on Docker and in a manager built by hand.
    */
   imageAgreement?: () => Promise<RunnerImageAgreement>;
+  /**
+   * The environment's pool of blank data volumes (Tier 5A, managed-volume-pool.ts), present when its profile keeps one
+   * (Kubernetes only): a new mapping's claim is bound to one of its volumes when one is READY, and on demand when none
+   * is. The worker's passes keep it filled (`replenishVolumePool`). Absent: every volume on demand, as before it.
+   */
+  volumePool?: ManagedVolumePool;
 }
 
 /** What `imageAgreement` answers: whether the live processes agree, and those that pin another image. */
@@ -442,8 +449,14 @@ export type TransientWaitKind =
   | 'AWAITING_RUNNING'
   | 'AWAITING_HEARTBEAT';
 
+/**
+ * A cheap read of whether the condition a transient wait waits on has cleared (`volumeReady` for a volume wait), which
+ * the worker repeats between passes so the mapping is driven on as soon as it holds rather than at the next poll.
+ */
+export type TransientWaitClearance = () => Promise<boolean>;
+
 /** What a step decided: stop the pass with an outcome, or go on from the row it committed. */
-type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind } | { next: ManagedRunner };
+type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind; cleared?: TransientWaitClearance } | { next: ManagedRunner };
 
 /** The states a RUNNING desire drives towards READY (and READY itself, watched). */
 const ACTIVE_STATES = ['REQUESTED', 'PROVISIONING', 'STARTING', 'READY', 'FENCING'] as const;
@@ -477,6 +490,8 @@ export class ManagedRunnerManager {
   private readonly log: Pick<Logger, 'warn' | 'error'>;
   private readonly linkOnly: () => boolean | Promise<boolean>;
   private readonly imageAgreement?: () => Promise<RunnerImageAgreement>;
+  /** The blank data volumes a new mapping's claim may be bound to (`ManagedRunnerManagerOptions.volumePool`). */
+  private readonly volumePool?: ManagedVolumePool;
   /** Since when this process's reads, at any gate, have found the processes disagreeing, and when `noteSkew` last logged it. */
   private skewSince: Date | null = null;
   private skewErrorAt: Date | null = null;
@@ -487,9 +502,11 @@ export class ManagedRunnerManager {
   /**
    * Called when `reconcile` ends in WAITING on a transient provisioning/starting condition
    * (unbound PVC, unreadable backing PV, removing instance/credential, or STARTING awaiting Pod
-   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick.
+   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick. `cleared`, given for a volume
+   * wait on a backend that can answer it cheaply, says when the wait is over: the worker probes it and drives the
+   * mapping at once when it holds (the PVC-Bound re-kick).
    */
-  onTransientWait?: (mappingId: string, kind: TransientWaitKind) => void;
+  onTransientWait?: (mappingId: string, kind: TransientWaitKind, cleared?: TransientWaitClearance) => void;
 
   /** On `backend`, with the profile's lifecycle budgets. */
   constructor(prisma: PrismaService, backend: ManagedRunnerBackend, profile: Pick<ManagedRunnerProfile, 'lifecycle'>, options?: ManagedRunnerManagerOptions);
@@ -508,6 +525,7 @@ export class ManagedRunnerManager {
     this.log = options.log ?? new Logger('ManagedRunnerManager');
     this.linkOnly = options.linkOnly ?? (() => true);
     this.imageAgreement = options.imageAgreement;
+    this.volumePool = options.volumePool;
     this.scope = options.ownLocationOnly
       ? { backend: this.backend.name, clusterKey: this.backend.location.clusterKey, namespace: this.backend.location.namespace }
       : { backend: this.backend.name };
@@ -638,7 +656,7 @@ export class ManagedRunnerManager {
         const step = await this.step(mapping);
         if ('done' in step) {
           if (step.done === 'WAITING' && step.transientWait) {
-            this.onTransientWait?.(mappingId, step.transientWait);
+            this.onTransientWait?.(mappingId, step.transientWait, step.cleared);
           }
           return step.done;
         }
@@ -888,15 +906,13 @@ export class ManagedRunnerManager {
   private async provisioning(start: ManagedRunner): Promise<Step> {
     const { mapping, volume } = await this.ensureVolume(start);
     if (!mapping.pvcUid) return { next: await this.commit(mapping, { pvcUid: volume.uid, ...this.settled(mapping), ...this.roomMade(mapping) }) };
-    if (!volume.boundTo) return this.waitWithin(mapping, 'PVC_UNBOUND');
+    if (!volume.boundTo) return this.volumeWait(mapping, 'PVC_UNBOUND');
 
     const backing = await this.backend.readBacking(volume);
-    if (!backing) return this.waitWithin(mapping, 'PV_UNREADABLE');
+    if (!backing) return this.volumeWait(mapping, 'PV_UNREADABLE');
     const backingProblem = this.backend.backingProblem(backing, mapping);
     if (backingProblem) throw new ManagedRunnerConflict('PV_CONFLICT', backingProblem);
-    if (!mapping.pvUid || !mapping.volumeHandle) {
-      return { next: await this.commit(mapping, { pvUid: backing.uid, volumeHandle: backing.handle }) };
-    }
+    if (!mapping.pvUid || !mapping.volumeHandle) return { next: await this.recordBacking(mapping, backing) };
 
     const retired = await this.replaceRetiredCredential(mapping);
     if (retired) return retired;
@@ -2194,18 +2210,119 @@ export class ManagedRunnerManager {
 
   // ── resources ──────────────────────────────────────────────────────────────────────────────
 
-  /** The mapping's data volume: created once, adopted by identity, never recreated once its UID is recorded. */
+  /**
+   * The mapping's data volume: created once, adopted by identity, never recreated once its UID is recorded. Created on
+   * a blank volume of the pool when one is READY (`pooledVolume`), else provisioned on demand.
+   */
   private async ensureVolume(mapping: ManagedRunner): Promise<{ mapping: ManagedRunner; volume: ManagedVolume }> {
     let current = mapping;
     let volume = await this.backend.readVolume(mapping);
     if (!volume) {
       if (mapping.pvcUid) throw new ManagedRunnerConflict('PVC_MISSING', `${this.backend.terms.volume} ${mapping.pvcName} (${mapping.pvcUid}) is gone`);
-      current = await this.beginOperation(mapping, 'CREATE_PVC');
-      volume = await this.backend.createVolume(current);
+      const pooled = await this.pooledVolume(mapping);
+      current = pooled.mapping;
+      if (pooled.volumeName) {
+        volume = await this.backend.createVolume(current, { volumeName: pooled.volumeName });
+      } else {
+        current = await this.beginOperation(current, 'CREATE_PVC');
+        volume = await this.backend.createVolume(current);
+      }
     }
     const problem = this.backend.volumeProblem(volume, current);
     if (problem) throw new ManagedRunnerConflict('PVC_CONFLICT', problem);
     return { mapping: current, volume };
+  }
+
+  /**
+   * The pool volume the mapping's claim is to name (`spec.volumeName`), its PV reserved for that claim; none when the
+   * mapping has none claimed and the pool is off or has none READY, or when the one it claimed cannot be reserved —
+   * then dropped from the pool, and the claim provisioned on demand. A claim made by an earlier pass that stopped short
+   * is gone on with, whatever the pool's size now: the volume is this mapping's.
+   */
+  private async pooledVolume(mapping: ManagedRunner): Promise<{ mapping: ManagedRunner; volumeName?: string }> {
+    const pool = this.volumePool;
+    if (!pool) return { mapping };
+    let current = mapping;
+    let row = await pool.claimOf(mapping.id);
+    if (row) {
+      current = await this.beginOperation(current, 'CREATE_PVC');
+    } else {
+      if (!pool.enabled) return { mapping };
+      const claimed = await this.claimPooledVolume(mapping, pool);
+      if (!claimed) return { mapping };
+      ({ mapping: current, row } = claimed);
+    }
+    const reserved = await pool.reserve(row);
+    if (reserved === true) return { mapping: current, volumeName: row.pvName! };
+    this.log.warn(`managed runner ${mapping.id}: pool volume ${row.id} not used (${reserved}); its volume is provisioned on demand`);
+    await pool.drop(row, reserved);
+    // The volume made on demand is blank: its first instance initializes it.
+    return { mapping: await this.commit(current, { volumeInitializedAt: null }) };
+  }
+
+  /**
+   * One READY pool volume CLAIMED by the mapping, and the mapping's CREATE_PVC begun with its volume counted as
+   * initialized (the pool's init Pod did it: the first instance omits init-volume), in one transaction: no mapping
+   * holds a claim it does not know of, and no volume is claimed twice (`ManagedVolumePool.take`). Null, with nothing
+   * written, when none is READY.
+   */
+  private async claimPooledVolume(mapping: ManagedRunner, pool: ManagedVolumePool): Promise<{ mapping: ManagedRunner; row: VolumePoolRow } | null> {
+    const now = this.now();
+    const row = await withTransactionRetry(
+      this.prisma,
+      async (tx) => {
+        const taken = await pool.take(tx, mapping);
+        if (!taken) return null;
+        const { count } = await tx.managedRunner.updateMany({
+          where: { id: mapping.id, revision: mapping.revision, leaseHolder: this.holder },
+          data: {
+            resourceOperationId: randomUUID(),
+            resourceOperationKind: 'CREATE_PVC',
+            resourceOperationState: 'PENDING',
+            volumeInitializedAt: now,
+            revision: { increment: 1 },
+            leaseExpiresAt: this.leaseUntil(now),
+          },
+        });
+        if (count === 0) throw new Superseded();
+        return taken;
+      },
+      loggedRetry(this.log, 'managedRunners.claimPooledVolume'),
+    );
+    return row ? { mapping: await this.reread(mapping.id), row } : null;
+  }
+
+  /**
+   * The PV the mapping's claim was bound to, recorded; and when that claim named a pool volume, the pool row settled in
+   * the same transaction: BOUND, the volume the mapping's for good, or FAILED if the claim was bound to another PV —
+   * whose first instance then initializes it.
+   */
+  private async recordBacking(mapping: ManagedRunner, backing: { uid: string; handle: string }): Promise<ManagedRunner> {
+    const data = { pvUid: backing.uid, volumeHandle: backing.handle };
+    const pool = this.volumePool;
+    const claimed = pool ? await pool.claimOf(mapping.id) : null;
+    if (!pool || !claimed) return this.commit(mapping, data);
+    const used = claimed.pvUid === backing.uid && claimed.volumeHandle === backing.handle;
+    const now = this.now();
+    await withTransactionRetry(
+      this.prisma,
+      async (tx) => {
+        const { count } = await tx.managedRunner.updateMany({
+          where: { id: mapping.id, revision: mapping.revision, leaseHolder: this.holder },
+          data: { ...data, ...(used ? {} : { volumeInitializedAt: null }), revision: { increment: 1 }, leaseExpiresAt: this.leaseUntil(now) },
+        });
+        if (count === 0) throw new Superseded();
+        await pool.settle(tx, claimed, used);
+      },
+      loggedRetry(this.log, 'managedRunners.recordBacking'),
+    );
+    if (!used) this.log.warn(`managed runner ${mapping.id}: its claim was bound to ${backing.uid}, not pool volume ${claimed.id}`);
+    return this.reread(mapping.id);
+  }
+
+  /** One pass of upkeep of the pool of blank volumes, when there is one: a fill started, those under way gone on with. */
+  async replenishVolumePool(): Promise<void> {
+    await this.volumePool?.replenish();
   }
 
   /**
@@ -2644,6 +2761,17 @@ export class ManagedRunnerManager {
       nextAttemptAt: new Date(this.now().getTime() + this.profile.lifecycle.capacityRetrySeconds * 1000),
     });
     return { done: 'WAITING' };
+  }
+
+  /**
+   * Wait for the volume to bind and its backing to be readable, with the read that says when it has
+   * (`volumeReady`), so the worker drives the mapping on the moment it holds instead of at its next poll.
+   */
+  private async volumeWait(mapping: ManagedRunner, kind: 'PVC_UNBOUND' | 'PV_UNREADABLE'): Promise<Step> {
+    const step = await this.waitWithin(mapping, kind);
+    const backend = this.backend;
+    if (!('done' in step) || step.done !== 'WAITING' || !backend.volumeReady) return step;
+    return { ...step, cleared: () => backend.volumeReady!(mapping) };
   }
 
   /** Keep waiting, unless the startup deadline has passed. */
