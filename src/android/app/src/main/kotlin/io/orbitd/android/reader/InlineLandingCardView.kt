@@ -33,6 +33,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.core.landing.LandingOwnerReviewCopy as ReviewCopy
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectApi
@@ -67,6 +68,7 @@ internal fun rememberLandingCandidateHost(
     var candidates by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
     var lineageByAncestor by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
     var polledActive by remember(handle, sessionId) { mutableStateOf<ProjectLandingCandidate?>(null) }
+    var declinedHere by remember(handle, sessionId) { mutableStateOf<ProjectLandingCandidate?>(null) }
     val sessionProjectId = sessionDetail?.string("projectId")
         ?: (sessionDetail?.get("project") as? JsonObject)?.string("id")
         ?: (sessionDetail?.get("projectMembership") as? JsonObject)?.string("projectId")
@@ -77,15 +79,15 @@ internal fun rememberLandingCandidateHost(
     val openItemsAwaiting = remember(openItems) { ProjectOpenItemLandings.awaitingLandingCandidate(openItems) }
     val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     val currentEvents by rememberUpdatedState(events)
-    // A coordinator's own conversation is the project's coordinator; any other reads the project once to learn whether it has one.
-    var projectHasCoordinator by remember(handle, projectId) { mutableStateOf(false) }
+    var project by remember(handle, projectId) { mutableStateOf<JsonObject?>(null) }
+    var reviewItems by remember(handle, projectId) { mutableStateOf<JsonObject?>(null) }
     LaunchedEffect(handle, projectId, isCoordinator, signature.isEmpty()) {
-        if (isCoordinator || signature.isEmpty() || projectId.isNullOrBlank()) return@LaunchedEffect
-        projectHasCoordinator = try {
-            projectApi.document(projectId).text("coordinatorSessionId") != null
-        } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { false }
+        if ((!isCoordinator && signature.isEmpty()) || projectId.isNullOrBlank()) return@LaunchedEffect
+        project = try {
+            projectApi.document(projectId)
+        } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
     }
-    val hasCoordinator = isCoordinator || projectHasCoordinator
+    val hasCoordinator = isCoordinator || project?.text("coordinatorSessionId") != null
     LaunchedEffect(handle, projectId, signature, isCoordinator, snapshotReads) {
         if ((!isCoordinator && signature.isEmpty()) || projectId.isNullOrBlank()) {
             candidates = emptyMap()
@@ -102,6 +104,8 @@ internal fun rememberLandingCandidateHost(
                 }
                 val merged = LinkedHashMap<String, ProjectLandingCandidate>(res.candidates.size)
                 res.candidates.forEach { merged[it.id] = it }
+                // A poll started before the decline write can still return the pre-write state.
+                declinedHere?.let { if (merged[it.id]?.isTerminal != true) merged[it.id] = it }
                 val nextLineage = LinkedHashMap<String, ProjectLandingCandidate>()
                 val receipts = InlineLandingCalls.mountedReceipts(currentEvents, projectId)
                 for (receipt in receipts) {
@@ -125,10 +129,16 @@ internal fun rememberLandingCandidateHost(
                         }
                     }
                 }
+                if (merged.values.any { it.isAwaitingOwner && it.reviewHolder == LandingReviewHolders.COORDINATOR }) {
+                    try {
+                        reviewItems = projectApi.openItems(projectId)
+                    } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
+                }
                 val liveActive = merged.values.firstOrNull { !it.isTerminal }
                 candidates = merged
                 lineageByAncestor = nextLineage
                 polledActive = liveActive
+                if (liveActive != null && liveActive.id != declinedHere?.id) declinedHere = null
                 val anyMountedLive = receipts.any { r ->
                     val c = InlineLandingCalls.resolveLineage(r.candidateId, merged.values, nextLineage)
                     c == null || !c.isTerminal
@@ -143,14 +153,19 @@ internal fun rememberLandingCandidateHost(
         if (openItemsAwaiting == null || candidates.containsKey(openItemsAwaiting.id)) candidates
         else candidates + (openItemsAwaiting.id to openItemsAwaiting)
     }
-    val effectiveActive = polledActive ?: openItemsAwaiting
-    return remember(effectiveCandidates, lineageByAncestor, effectiveActive, projectId, projectApi, hasCoordinator) {
+    val effectiveActive = polledActive ?: openItemsAwaiting?.takeUnless { candidates[it.id]?.isTerminal == true }
+    val declinedReceipt = declinedHere?.let { candidates[it.id] ?: it }
+    return remember(effectiveCandidates, lineageByAncestor, effectiveActive, declinedReceipt, projectId, projectApi, hasCoordinator, project, reviewItems, openItems) {
         LandingCandidateHost(
             hasCoordinator = hasCoordinator,
+            review = landingReviewContext(projectApi, projectId, project, reviewItems ?: openItems) {
+                reviewItems = projectApi.openItems(projectId ?: return@landingReviewContext)
+            },
             loadEvidence = projectApi::evidencePicture,
             candidates = effectiveCandidates,
             lineageByAncestor = lineageByAncestor,
             activeCandidate = effectiveActive,
+            declinedHere = declinedReceipt,
             projectId = projectId,
             onApprove = projectId?.let { pid ->
                 { candidate ->
@@ -171,12 +186,13 @@ internal fun rememberLandingCandidateHost(
                 }
             },
             onDecline = projectId?.let { pid ->
-                { candidate ->
+                { candidate, kind, reason ->
                     try {
-                        val updated = projectApi.declineLandingCandidate(candidate.projectId.ifBlank { pid }, candidate.id)
+                        val updated = projectApi.declineLandingCandidate(candidate.projectId.ifBlank { pid }, candidate.id, reason, kind)
                         if (updated != null) {
                             candidates = candidates + (updated.id to updated)
                             polledActive = updated.takeUnless { it.isTerminal }
+                            declinedHere = updated.takeIf { it.state == LandingCandidateStates.DECLINED }
                         }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
@@ -199,6 +215,41 @@ internal fun rememberLandingCandidateHost(
         )
     }
 }
+
+internal fun landingReviewContext(
+    api: ProjectApi,
+    projectId: String?,
+    project: JsonObject?,
+    openItems: JsonObject?,
+    refreshItems: suspend () -> Unit,
+): LandingReviewContext = LandingReviewContext(
+    project = project,
+    openItems = openItems,
+    onAnswer = projectId?.let { id ->
+        { itemId, option ->
+            val error = try {
+                api.answerOpenItem(id, itemId, option)
+                null
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (err: Exception) { failureReason(err) }
+            if (error == null) {
+                try { refreshItems() }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { }
+            }
+            error
+        }
+    },
+    replacementSession = projectId?.let { id ->
+        { replacement ->
+            try {
+                val result = api.landings(id, candidateId = replacement, followLineage = true)
+                result.latestInLineage?.landingSessionId ?: result.candidates.firstOrNull { it.id == replacement }?.landingSessionId
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { null }
+        }
+    },
+)
 
 /**
  * Inline Live Landing Card rendered directly under a Coordinator's `landing_submit_candidate` tool
@@ -243,6 +294,7 @@ internal fun InlineLandingToolRowView(
             onDecline = host.onDecline,
             onCancel = host.onCancel,
             hasCoordinator = host.hasCoordinator,
+            review = host.review,
             loadEvidence = host.loadEvidence,
             compact = true,
         )
@@ -261,7 +313,7 @@ internal fun InlineLandingCandidateCard(
     candidate: ProjectLandingCandidate,
     onOpenSession: (String) -> Unit = {},
     onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
-    onDecline: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    onDecline: (suspend (ProjectLandingCandidate, LandingDeclineKind, String) -> String?)? = null,
     onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
     now: Instant = Instant.now(),
     modifier: Modifier = Modifier,
@@ -273,6 +325,7 @@ internal fun InlineLandingCandidateCard(
     compact: Boolean = false,
     /** A settled receipt drawn open (the Details sheet), not folded behind Expand. */
     startExpanded: Boolean = false,
+    review: LandingReviewContext = LandingReviewContext(),
 ) {
     val scope = rememberCoroutineScope()
     val tag = "inline-landing:${candidate.id}"
@@ -287,13 +340,19 @@ internal fun InlineLandingCandidateCard(
     var acting by remember(candidate.id) { mutableStateOf(false) }
     var actionError by remember(candidate.id) { mutableStateOf<String?>(null) }
 
-    fun runAction(block: (suspend (ProjectLandingCandidate) -> String?)?) {
+    val question = remember(review.openItems, candidate.id) { LandingReviewQuestion.bound(review.openItems, candidate.id) }
+    val reviewMode = ownerReviewMode(candidate, question)
+    var decideMyself by rememberSaveable(candidate.id, reviewMode) { mutableStateOf(false) }
+    var declineOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
+
+    fun runAction(block: (suspend (ProjectLandingCandidate) -> String?)?, onSuccess: () -> Unit = {}) {
         if (block == null || acting) return
         acting = true
         actionError = null
         scope.launch {
             try {
                 actionError = block(candidate)
+                if (actionError == null) onSuccess()
             } finally {
                 acting = false
             }
@@ -329,7 +388,7 @@ internal fun InlineLandingCandidateCard(
 
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Call header strip above the card (matching mockup 05)
-        if (!candidate.isLanded) {
+        if (!candidate.isLanded && candidate.state != LandingCandidateStates.DECLINED) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -414,10 +473,17 @@ internal fun InlineLandingCandidateCard(
             return
         }
 
+        if (candidate.state == LandingCandidateStates.DECLINED) {
+            DeclinedLandingReceipt(candidate, now, hasCoordinator, review, onOpenSession, tag)
+            return
+        }
+
         // In-flight, Awaiting Owner, or Failed/Terminal card
         val isApproval = candidate.isAwaitingOwner
         val isFailed = candidate.isFailed
         val cardTint = when {
+            reviewMode == OwnerReviewMode.UNTRUSTED -> danger
+            reviewMode != null -> warning
             isApproval -> AgentTone
             isFailed -> danger
             else -> accent
@@ -425,7 +491,11 @@ internal fun InlineLandingCandidateCard(
         val shape = RoundedCornerShape(12.dp)
         val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
         val statusText = buildString {
-            append(LandingCandidateCopy.statePill(candidate.state))
+            append(when (reviewMode) {
+                OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
+                null -> LandingCandidateCopy.statePill(candidate.state)
+                else -> ReviewCopy.needsYou
+            })
             if (!candidate.isTerminal && !isApproval && elapsed != null) append(" · $elapsed")
         }
 
@@ -445,47 +515,56 @@ internal fun InlineLandingCandidateCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val heading = when {
+                    reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${ReviewCopy.coordinatorSorting}"
+                    reviewMode == OwnerReviewMode.QUESTION -> "◆ ${ReviewCopy.oneQuestionBeforeLanding(candidate.targetBranch)}"
+                    reviewMode != null -> "◆ ${ReviewCopy.reviewYourself}"
                     isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
                     isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
                     else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
                 }
                 Text(
-                    heading,
+                    buildAnnotatedString {
+                        if (reviewMode != null) {
+                            withStyle(SpanStyle(color = cardTint)) { append(heading.take(1)) }
+                            append(heading.drop(1))
+                        } else {
+                            append(heading)
+                        }
+                    },
                     Modifier.weight(1f).testTag("$tag:title"),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 2,
+                    maxLines = if (reviewMode != null) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 StatusPill(statusText, cardTint, "$tag:status")
             }
 
-            // 5-stage progress strip
-            FiveStageProgressStrip(
-                stages = InlineLandingCalls.stages(candidate),
-                tag = "$tag:stages",
-            )
+            if (reviewMode != null) LandingReviewMeta(candidate)
+            FiveStageProgressStrip(InlineLandingCalls.reviewStages(candidate, reviewMode), "$tag:stages")
 
-            // Policy Agent Turn 1 (in-flight) or Turn 2 (approval / judging sign-off) box
-            CandidatePolicyAgentBox(
-                candidate = candidate,
-                isTurn2 = isApproval || candidate.gateVerdict != null,
-                onOpenSession = onOpenSession,
-                tag = "$tag:policy-agent",
-            )
-
-            // Step rows (in-flight / failed) or compact summary (approval); an approval with a check that needs a decision keeps
-            // its rows too, so the owner sees which check and who holds it.
-            if (isApproval) {
-                val summary = InlineLandingCalls.compactReceiptSummary(candidate)
-                if (summary.isNotEmpty()) {
-                    Text(summary, Modifier.testTag("$tag:summary"), style = MaterialTheme.typography.bodySmall, color = muted)
-                }
-                if (candidate.plan?.steps.orEmpty().any { it.needsDecision }) {
-                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
-                }
+            if (reviewMode == null) {
+                CandidatePolicyAgentBox(candidate, isApproval || candidate.gateVerdict != null, onOpenSession, "$tag:policy-agent")
             } else {
-                CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
+                LandingReviewExplanation(candidate, reviewMode, cardTint)
+                if (reviewMode == OwnerReviewMode.COORDINATOR) {
+                    val name = review.project?.text("name")?.trim()?.takeIf { it.isNotEmpty() }
+                    CoordinatorReviewRow(
+                        heading = listOfNotNull(ReviewCopy.coordinator, name).joinToString(" · "),
+                        detail = ReviewCopy.coordinatorWorking,
+                        link = review.project?.text("coordinatorSessionId")?.let { id ->
+                            { onOpenSession(id) }
+                        },
+                        linkTitle = ReviewCopy.openConversation,
+                    )
+                }
+                if (reviewMode == OwnerReviewMode.QUESTION && question != null) {
+                    LandingQuestionBlock(question, review.onAnswer != null, acting, "$tag:question") { itemId, option, answered ->
+                        runAction({ review.onAnswer?.invoke(itemId, option) }, answered)
+                    }
+                }
             }
+            CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator, foldPassedShell = isApproval)
+            if (reviewMode != null) ReviewerFold(candidate, onOpenSession, "$tag:reviewer")
             LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
 
             // Smart Catch-Up badge if child candidate
@@ -504,31 +583,48 @@ internal fun InlineLandingCandidateCard(
 
             // Footer + inline actions
             if (isApproval) {
+                val quiet = reviewMode == OwnerReviewMode.COORDINATOR && !decideMyself
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    candidate.shortTreeSha?.let { tree ->
-                        Text(
-                            "✓ ${LandingCandidateCopy.verifiedTree(tree)}",
-                            Modifier.testTag("$tag:verified-tree"),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = success,
-                        )
+                    if (quiet) {
+                        Text(ReviewCopy.nothingToDoYet, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = muted)
+                        TextButton(
+                            onClick = { decideMyself = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = muted),
+                            modifier = Modifier.testTag("$tag:decide-myself"),
+                        ) { Text("${ReviewCopy.decideMyself} ›") }
+                    } else {
+                        candidate.shortTreeSha?.let { tree ->
+                            Text(
+                                "✓ ${LandingCandidateCopy.verifiedTree(tree)}",
+                                Modifier.weight(1f).testTag("$tag:verified-tree"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = success,
+                            )
+                        }
+                        if (reviewMode != OwnerReviewMode.QUESTION) {
+                            OutlinedButton(
+                                onClick = { declineOpen = true },
+                                enabled = !acting && onDecline != null,
+                                modifier = Modifier.padding(end = 6.dp).testTag("$tag:decline"),
+                            ) { Text(ReviewCopy.declineEllipsis) }
+                            Button(
+                                onClick = { runAction(onApprove) },
+                                enabled = !acting && onApprove != null && !candidate.candidateTreeSha.isNullOrBlank(),
+                                modifier = Modifier.testTag("$tag:approve"),
+                            ) { Text(LandingCandidateCopy.mergeInto(candidate.targetBranch)) }
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
-                    OutlinedButton(
-                        onClick = { runAction(onDecline) },
-                        enabled = !acting && onDecline != null,
-                        modifier = Modifier.testTag("$tag:decline"),
-                    ) { Text(LandingCandidateCopy.notNow) }
-                    Button(
-                        onClick = { runAction(onApprove) },
-                        enabled = !acting && onApprove != null && !candidate.candidateTreeSha.isNullOrBlank(),
-                        modifier = Modifier.testTag("$tag:approve"),
-                    ) { Text(LandingCandidateCopy.mergeInto(candidate.targetBranch)) }
+                }
+                if (declineOpen && !quiet && reviewMode != OwnerReviewMode.QUESTION) {
+                    LandingDeclineDialog(candidate.targetBranch, acting, { declineOpen = false }) { kind, note ->
+                        declineOpen = false
+                        runAction({ onDecline?.invoke(it, kind, kind.reason(note)) })
+                    }
                 }
             } else if (!candidate.isTerminal) {
                 Row(
@@ -745,15 +841,17 @@ internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String)
     val success = LocalOrbitColors.current.success
     val accent = MaterialTheme.colorScheme.primary
     val danger = MaterialTheme.colorScheme.error
+    val warning = LocalOrbitColors.current.needsYou
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
+    val decision = stages.any { it.state == LandingStageState.DECISION }
     Row(
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (decision) 2.dp else 4.dp),
     ) {
         stages.forEachIndexed { idx, stage ->
             if (idx > 0) {
@@ -763,6 +861,8 @@ internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String)
                 LandingStageState.DONE -> success to "✓ "
                 LandingStageState.ACTIVE -> (if (stage.label == LandingCandidateCopy.stageApprove) AgentTone else accent) to "↻ "
                 LandingStageState.FAILED -> danger to "✕ "
+                LandingStageState.DECISION -> warning to "◆ "
+                LandingStageState.DECISION_URGENT -> danger to "◆ "
                 LandingStageState.PENDING -> muted to "○ "
             }
             val bg = when (stage.state) {
@@ -774,7 +874,7 @@ internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String)
                 Modifier
                     .background(bg, RoundedCornerShape(6.dp))
                     .border(1.dp, ink.copy(alpha = if (stage.state == LandingStageState.PENDING) 0.2f else 0.4f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                    .padding(horizontal = if (decision) 4.dp else 7.dp, vertical = 3.dp)
                     .testTag("$tag:${stage.id}"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (stage.state == LandingStageState.ACTIVE || stage.state == LandingStageState.DONE) FontWeight.SemiBold else FontWeight.Normal,
@@ -856,9 +956,14 @@ internal fun CandidateStepsList(
     now: Instant,
     tag: String,
     hasCoordinator: Boolean = false,
+    foldPassedShell: Boolean = false,
 ) {
     val steps = candidate.plan?.steps.orEmpty()
     if (steps.isEmpty()) return
+    val shell = steps.filter { it.isShell }.takeIf { rows ->
+        foldPassedShell && rows.size >= 2 && rows.all { it.isPassed }
+    }.orEmpty()
+    var shellOpen by rememberSaveable(tag) { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier
@@ -867,8 +972,11 @@ internal fun CandidateStepsList(
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
             .testTag(tag),
     ) {
-        steps.forEachIndexed { idx, step ->
-            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+        if (shell.isNotEmpty()) {
+            LandingShellFold(shell, shellOpen, { shellOpen = !shellOpen }, "$tag:shell")
+        }
+        steps.withIndex().filter { shellOpen || it.value !in shell }.forEachIndexed { row, (idx, step) ->
+            if (row > 0 || shell.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
             CandidateStepRow(
                 step = step,
                 onOpenSession = onOpenSession,
@@ -973,6 +1081,7 @@ internal fun CandidateStepRow(
             } else {
                 val sub = when {
                     step.isQuiet -> LandingCandidateCopy.quietFor(((step.quietSeconds ?: 900) / 60).coerceAtLeast(1))
+                    step.status == LandingPlanStepStatuses.SKIPPED_UPSTREAM_FAIL -> ReviewCopy.waitsForCheckAbove
                     !step.summary.isNullOrBlank() -> step.summary
                     step.isShell && !step.spec?.command.isNullOrBlank() -> step.spec!!.command
                     step.isAgentCheck && step.isRunning -> LandingCandidateCopy.readOnlyVerifierLive

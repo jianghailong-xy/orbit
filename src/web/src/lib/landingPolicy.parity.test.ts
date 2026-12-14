@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   INLINE_LANDING_COPY,
+  OWNER_REVIEW_LANDING_COPY,
   LANDING_POLICY_CHANGE_COPY,
   LANDING_POLICY_SETTINGS_COPY,
   START_LANDING_POLICY_COPY,
@@ -76,6 +77,12 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
     );
     expect(INLINE_LANDING_COPY.ALL_CHECKS_VERIFIED(3, '8a4f2c1')).toBe('All 3 checks verified on tree 8a4f2c1');
     expect(INLINE_LANDING_COPY.NOTHING_PUSHED('main')).toBe('nothing pushed to main');
+  });
+
+  it('locks the owner-review card literals across Web and Android', () => {
+    for (const [key, value] of collectStringValues(OWNER_REVIEW_LANDING_COPY, 'OWNER_REVIEW_LANDING_COPY')) {
+      expect(kotlinSource, `Android missing ${key} = "${value}"`).toContain(`"${value}"`);
+    }
   });
 
   it('prunes dead v1 landing-check UI files and copy constants across Web, Apple, and Android', () => {

@@ -453,7 +453,7 @@ private fun ApprovalActionButton(label: AnnotatedString, weight: ActionWeight, e
 }
 
 @Composable
-private fun ChoiceRow(label: String, description: String?, selected: Boolean, enabled: Boolean,
+internal fun ChoiceRow(label: String, description: String?, selected: Boolean, enabled: Boolean,
     multiple: Boolean = false, recommended: Boolean = false, choose: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
