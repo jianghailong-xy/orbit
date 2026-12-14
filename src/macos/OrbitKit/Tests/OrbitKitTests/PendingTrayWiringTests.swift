@@ -61,19 +61,4 @@ final class PendingTrayWiringTests: XCTestCase {
         XCTAssertTrue(composer.contains("SteerDelivery.runtimeTakesMidTurnSteer(console.engine)"),
                       "offered only where the message would otherwise go into the turn")
     }
-
-    /// A message sent while the turn was starting, which the server queued behind it, goes into that
-    /// turn once it runs (web parity: `steerWhenStarted`), quietly, as the tray's Steer sends it.
-    func testAMessageSentWhileTheTurnStartsGoesIntoItOnceItRuns() throws {
-        let model = try source(app + "ConsoleModel.swift")
-        XCTAssertTrue(model.contains("let runningAtSend = (authoritative ?? sessionStatus) == .running"))
-        XCTAssertTrue(model.contains("runningAtSend: record.runningAtSend,"))
-        XCTAssertTrue(model.contains("steerWhenStartedTurns.insert(tid)"))
-        XCTAssertTrue(model.contains("for turnId in due { Task { [weak self] in await self?.steerQueued(turnId: turnId, quiet: true) } }"))
-        XCTAssertTrue(model.contains("if quiet { return }"), "a refusal says nothing: the message stays queued")
-        let console = try source(app + "Views/Console/ConsoleView.swift")
-        let tray = try XCTUnwrap(console.range(of: "PendingTrayView(console: console, rows: console.pendingTrayRows("))
-        let ask = try XCTUnwrap(console.range(of: "console.steerWhenStarted(turnRunning: now.running)"))
-        XCTAssertLessThan(tray.lowerBound, ask.lowerBound, "asked on the tray, as the turn comes to run")
-    }
 }

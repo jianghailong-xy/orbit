@@ -734,7 +734,7 @@ import { coordinatorDeliverySentence, parseCoordinatorDelivery } from '../lib/co
 import { trashNoteWhen } from '../lib/trashNote';
 import { transcriptPlaceholder } from '../lib/transcriptPaint';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
-import { type AcceptedUserTurn, acceptedUserTurnEvent, acceptedUserTurnLanded, queuedTurnEvent } from '../lib/acceptedUserTurn';
+import { type AcceptedUserTurn, acceptedUserTurnEvent, queuedTurnEvent } from '../lib/acceptedUserTurn';
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { commitFailureCopy, resolveCommitPrompt } from '../lib/commitFailure';
 import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
@@ -926,9 +926,6 @@ interface ComposerSendVars {
   freeTrial?: { model: string; consent: boolean };
   /** A new session on the engine a sign-in from the free-model card just made work, on that sign-in. */
   signedInEngine?: string;
-  /** Sent by default while a turn was starting (`defaultSessionTurnIntent`'s `turnStarting`): if it
-   *  ends up queued behind that turn, it goes into the turn once the turn runs. */
-  steerWhenStarted?: true;
 }
 
 /** Navigation state for opening a project's page from here: its "← Back" comes back to this
@@ -7664,9 +7661,6 @@ export function WorkspaceView({
     selectedSession?.projectId,
   ]);
 
-  // Messages sent while a turn was starting that the server queued behind it (it had no running turn
-  // to take them into): each goes into that turn once it runs. By turn id.
-  const [steerWhenStarted, setSteerWhenStarted] = useState<ReadonlySet<string>>(() => new Set());
   const send = useMutation({
     mutationFn: async (
       vars: ComposerSendVars,
@@ -8103,8 +8097,6 @@ export function WorkspaceView({
       }
       if (!vars.held && !pending) setImages([]);
       setView((current) => (current === 'all' ? current : 'open')); // a new/continued session lives in Open, which All lists too
-      if (queuedItem && vars.steerWhenStarted && vars.intent === 'NEXT_TURN')
-        setSteerWhenStarted((current) => new Set(current).add(queuedItem.turnId));
       if (queuedItem)
         setQueued((current) =>
           current.some((turn) => turn.turnId === queuedItem.turnId)
@@ -9462,27 +9454,11 @@ export function WorkspaceView({
       ?? (selected as { numTurns?: number } | undefined)?.numTurns
       ?? 0,
   );
-  // A turn is starting: the server holds it but it does not run yet — the session waits for its
-  // runner (PENDING), or a message this tab sent was accepted and the runner has not echoed it.
-  const turnStarting =
-    (selectedRunStatus === 'PENDING' && selectedNumTurns > 0) ||
-    (!!selectedId &&
-      acceptedUserTurns.some(
-        (turn) =>
-          turn.sessionId === selectedId &&
-          turn.turnId !== undefined &&
-          !turn.pending &&
-          !acceptedUserTurnLanded(turn, eventsSessionId, events),
-      ));
   const defaultSendIntent = defaultSessionTurnIntent({
     live: !!selected && !!live,
     status: selectedRunStatus,
     numTurns: selectedNumTurns,
-    // A message on its way into the starting turn is not waiting for the next one.
-    nextTurnQueued: visibleQueuedTurns.some(
-      (turn) => turn.placement === 'queued' && turn.delivery == null && !steerWhenStarted.has(turn.turnId),
-    ),
-    turnStarting,
+    nextTurnQueued: visibleQueuedTurns.some((turn) => turn.placement === 'queued' && turn.delivery == null),
   });
 
   // The setup card's Create workspace (owner 2026-11-16): the workspace alone, in the folder and under the
@@ -9838,7 +9814,6 @@ export function WorkspaceView({
       images: readyImages,
       intent,
       ...(optimized ? { optimized } : {}),
-      ...(!intentOverride && intent === 'CURRENT_WORK' && turnStarting ? { steerWhenStarted: true as const } : {}),
     });
   };
   // Open the new-session draft for this workspace. A /sessions/<id> URL carries no
@@ -10696,18 +10671,6 @@ export function WorkspaceView({
     steerOffered,
     queuedHeldTag,
   });
-  // Once the starting turn runs, the messages sent while it started go into it, as the tray's Steer
-  // sends them. One try each: a refusal (the turn already over, a runtime that takes no steer) leaves
-  // the message queued for the next turn, where it already is, and says nothing.
-  useEffect(() => {
-    if (steerWhenStarted.size === 0) return;
-    const waiting = new Set(queued.filter((turn) => turn.placement === 'queued').map((turn) => turn.turnId));
-    const due = steerOffered && !turnStarting ? [...steerWhenStarted].filter((id) => waiting.has(id)) : [];
-    const keep = [...steerWhenStarted].filter((id) => waiting.has(id) && !due.includes(id));
-    if (keep.length !== steerWhenStarted.size) setSteerWhenStarted(new Set(keep));
-    for (const id of due) void steerQueued(id, { quiet: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- steerQueued is rebuilt every render
-  }, [steerWhenStarted, queued, steerOffered, turnStarting]);
   // The turn telling this session one of its owner requests ended, by request id: nobody typed it, so it waits on the
   // request's own card rather than in the tray or the queued tail, and the card says where it stands — queued (with
   // Send now while a turn runs that can take it), sent into the running turn, or read (docs/mocks/owner-request-ended-turn, A).
@@ -16842,7 +16805,7 @@ export function usePendingTray({
   // The tray's Steer: send a message queued for the next turn into the one running now. The server
   // makes it the steer it would have been (POST …/steer), and the row moves on from there as a steer
   // does; with no turn left to join it stays queued, and is told so.
-  const steerQueued = async (turnId: string, opts?: { quiet?: boolean }): Promise<void> => {
+  const steerQueued = async (turnId: string): Promise<void> => {
     const sessionId = selectedId;
     if (!sessionId || steeringTurns.has(turnId)) return;
     setSteeringTurns((s) => new Set(s).add(turnId));
@@ -16856,7 +16819,6 @@ export function usePendingTray({
         ),
       );
     } catch (e) {
-      if (opts?.quiet) return;
       if (isCurrentWorkUnavailable(e)) {
         const reason = e instanceof ApiError ? e.body?.reason : undefined;
         message.info(

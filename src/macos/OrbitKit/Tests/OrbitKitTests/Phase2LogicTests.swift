@@ -304,23 +304,6 @@ final class Phase2LogicTests: XCTestCase {
         XCTAssertFalse(ComposerLogic.willQueue(authoritative: nil, reconciled: .cancelled))
     }
 
-    /// A message the server queued because the turn ahead of it was still starting goes into that turn
-    /// once it runs (web parity: `steerWhenStarted`); nothing else the server queued does.
-    func testAMessageQueuedBehindAStartingTurnGoesIntoIt() {
-        func steers(queueForNextTurn: Bool = false, shell: Bool = false, runningAtSend: Bool = false,
-                    placement: String? = "queued", kind: String? = "message") -> Bool {
-            ComposerLogic.steersWhenTurnStarts(queueForNextTurn: queueForNextTurn, shell: shell,
-                                               runningAtSend: runningAtSend, placement: placement, kind: kind)
-        }
-        XCTAssertTrue(steers())
-        XCTAssertFalse(steers(queueForNextTurn: true), "queued from Send's menu waits on purpose")
-        XCTAssertFalse(steers(shell: true), "a `!` command has no turn to join")
-        XCTAssertFalse(steers(runningAtSend: true), "sent while a turn ran: the server placed it already")
-        XCTAssertFalse(steers(placement: "accepted"), "it opens a turn of its own")
-        XCTAssertFalse(steers(placement: "steer", kind: "steer"), "already in the turn")
-        XCTAssertFalse(steers(placement: nil), "an older server that says nothing")
-    }
-
     func testEffortLabelsAndRawValues() {
         XCTAssertEqual(Effort.allCases, [.default, .minimal, .low, .medium, .high, .xhigh, .max, .ultra])
         XCTAssertEqual(Effort.allCases.map(\.label),

@@ -572,13 +572,6 @@ struct ConsoleView: View {
                             // Why none of them goes into the turn running now: Cursor CLI's would stop it.
                             note: console.engine == CursorRuntime.engine ? CursorRuntime.queueNote : nil,
                             held: trayHeld(console))
-                // Messages sent while the turn was starting go into it once it runs
-                // (`ConsoleModel.steerWhenStarted`).
-                .onChange(of: StartedTurnSteer(
-                    running: (appModel.session(id: console.sessionID)?.effectiveRunStatus ?? console.state.status) == .running,
-                    waiting: console.steerWhenStartedTurns), initial: true) { _, now in
-                    console.steerWhenStarted(turnRunning: now.running)
-                }
             if let waitingSession = appModel.session(id: console.sessionID),
                let waitingMode = CoordinatorWaiting.mode(
                    session: waitingSession,
@@ -3998,10 +3991,3 @@ private final class FrostedFadeVisualEffectView: NSVisualEffectView {
     }
 }
 #endif
-
-/// What `ConsoleModel.steerWhenStarted` is asked again on: the turn coming to run, or a message newly
-/// meant for it.
-private struct StartedTurnSteer: Equatable {
-    let running: Bool
-    let waiting: Set<String>
-}

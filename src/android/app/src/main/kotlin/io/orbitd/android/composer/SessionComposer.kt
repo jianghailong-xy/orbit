@@ -659,10 +659,6 @@ internal fun SessionPendingTray(model: ComposerModel, session: SessionState?, un
     val engine = ProviderChoices.engine(detail, state.catalog?.providers.orEmpty())
     val usable = state.loaded && session.canCompose()
     val rows = PendingTray.rows(unreadSteers, waiting, state, steerOffered = usable && running && SteerDelivery.runtimeTakesMidTurnSteer(engine))
-    // Messages sent while the turn was starting go into it once it runs (ComposerModel.steerWhenStarted).
-    LaunchedEffect(running, state.steerWhenStarted) {
-        model.steerWhenStarted(running && usable, SteerDelivery.runtimeTakesMidTurnSteer(engine))
-    }
     PendingTrayCard(rows, enabled = usable, steer = { model.steer(it.turnId) },
         withdraw = { model.withdraw(it.turnId, it.restores, it.steer, engine) },
         // Cursor CLI takes no message mid-turn — one would stop the turn — so the tray says why its rows wait (iOS 5 ⑤).

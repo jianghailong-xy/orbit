@@ -964,36 +964,6 @@ class ComposerModelTest {
         assertTrue(model.state.value.steering.isEmpty())
     }
 
-    /** A message sent while the turn ahead of it is starting, which the server queues behind it, goes into that turn once it runs
-     * (web `steerWhenStarted`), quietly, as the tray's Steer sends it. One queued on purpose, or sent while a turn ran, is left alone. */
-    @Test fun aMessageSentWhileTheTurnStartsGoesIntoItOnceItRuns() = runTest {
-        val rig = Rig(this); val model = rig.start()
-        val canonical = { id: String -> io.orbitd.android.navigation.ObjectId.canonical(id) ?: id }
-        val steerPosts = { rig.calls.filter { it.method == HttpMethod.POST && it.path.last() == "steer" }.map { it.path[3] } }
-        rig.turnAnswer = { """{"turnId":"turn-a","kind":"message","placement":"accepted","status":"PENDING"}""" }
-        model.edit("run the migration", 0, 0); model.send(); runCurrent()
-        assertTrue("it opens the turn", model.state.value.steerWhenStarted.isEmpty())
-        rig.turnAnswer = { """{"turnId":"turn-b","kind":"message","placement":"queued","status":"PENDING"}""" }
-        model.edit("and back up the table first", 0, 0); model.send(); runCurrent()
-        rig.turnAnswer = { """{"turnId":"turn-c","kind":"message","placement":"queued","status":"PENDING"}""" }
-        model.edit("then write the release notes", 0, 0); model.send(queueForNextTurn = true); runCurrent()
-        assertEquals("only the one not queued on purpose", setOf(canonical("turn-b")), model.state.value.steerWhenStarted)
-
-        model.steerWhenStarted(running = false, takesSteer = true); runCurrent()
-        assertTrue("nothing goes while the turn still starts", steerPosts().isEmpty())
-        model.steerWhenStarted(running = true, takesSteer = true); runCurrent()
-        assertEquals(listOf("turn-b"), steerPosts())
-        assertTrue(model.state.value.steerWhenStarted.isEmpty())
-        model.steerWhenStarted(running = true, takesSteer = true); runCurrent()
-        assertEquals("once", 1, steerPosts().size)
-
-        // Sent while a turn ran, the server placed it: queued there, it stays queued.
-        rig.detail = """{"id":"s","status":"RUNNING","runState":"RUNNING","assignedRunnerId":"r","provider":"codex","capabilities":{"canSend":true,"canResume":false}}"""
-        rig.turnAnswer = { """{"turnId":"turn-d","kind":"message","placement":"queued","status":"PENDING"}""" }
-        model.edit("and the docs", 0, 0); model.send(); runCurrent()
-        assertTrue(model.state.value.steerWhenStarted.isEmpty())
-    }
-
     // The Sending… / Not sent bubble (docs/mocks/composer-sending-bubble/04-native-parity.html, owner decisions of 2026-11-27).
 
     private fun turnPosts(rig: Rig) = rig.calls.filter { it.path.last() == "turns" && it.method == HttpMethod.POST }

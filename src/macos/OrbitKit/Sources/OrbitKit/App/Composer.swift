@@ -318,16 +318,6 @@ public enum ComposerLogic {
         availability(status: authoritative ?? reconciled) == .queue
     }
 
-    /// Whether a message the server queued goes into the turn ahead of it once that turn runs (web
-    /// parity: `WorkspaceView`'s `steerWhenStarted`). A message sent while no turn was running yet —
-    /// the one before it accepted, its turn still starting — is meant for that turn; the server had
-    /// none to write it into, so it queued it. One sent while a turn ran was placed by the server
-    /// already, and one queued from Send's menu (`queueForNextTurn`) waits on purpose.
-    public static func steersWhenTurnStarts(queueForNextTurn: Bool, shell: Bool, runningAtSend: Bool,
-                                            placement: String?, kind: String?) -> Bool {
-        !queueForNextTurn && !shell && !runningAtSend && placement == "queued" && kind == "message"
-    }
-
     /// Backoff before each replay of a transiently-failed send, in milliseconds. Three tries over
     /// ~7s ride out the usual cause — the gateway answering 503 with an empty body while the
     /// apiserver restarts — without parking the user on a spinner for a failure that won't clear.
