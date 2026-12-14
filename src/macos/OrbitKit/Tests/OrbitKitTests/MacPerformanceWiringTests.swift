@@ -330,9 +330,10 @@ final class MacPerformanceWiringTests: XCTestCase {
                       "macOS SelectableText.append must reuse the cached inlineMarkdownAttributed parser")
 
         let grouping = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/SessionProjectGrouping.swift")
-        XCTAssertTrue(grouping.contains("guard session.folderId != targetFolder else { return session }")
+        XCTAssertTrue(grouping.contains("watching: watching, folderOf: filedIn)")
+                      && !grouping.contains("settingFolder(")
                       && grouping.contains("let summaryByID = Dictionary("),
-                      "SessionProjectGrouping must skip no-op settingFolder copies and look up project summaries in O(1)")
+                      "SessionProjectGrouping must file members by their coordinator's folder without copying them, and look up project summaries in O(1)")
 
         let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
         XCTAssertTrue(row.contains("let sessionStorageKey: String")

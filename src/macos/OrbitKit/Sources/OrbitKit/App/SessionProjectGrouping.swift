@@ -257,21 +257,19 @@ public enum SessionProjectGrouping {
             groups[id, default: []].append(session)
         }
         // Folder rows hold all local members under the coordinator's folder, ignoring member moves.
-        // Skip copying `Session` structs when no project holds sessions here or the member already
-        // carries its coordinator's folder id (the common nil == nil case).
-        let assigned: [Session] = projectIDs.isEmpty ? sessions : sessions.map { session in
-            guard let id = heldBy(session) else { return session }
-            let targetFolder = coordinatorByProject[id]?.folderId
-            guard session.folderId != targetFolder else { return session }
-            return session.settingFolder(targetFolder)
+        // The members are filed by that folder, not copied into it: a `settingFolder` copy rebuilt
+        // every field of every moved member on each regroup.
+        func filedIn(_ session: Session) -> String? {
+            guard let id = heldBy(session) else { return session.folderId }
+            return coordinatorByProject[id]?.folderId
         }
-        let grouped = SessionFolderGrouping.listing(assigned, folders: folders, view: view,
+        let grouped = SessionFolderGrouping.listing(sessions, folders: folders, view: view,
                                                     byTag: byTag, runnerOffline: runnerOffline,
-                                                    watching: watching)
+                                                    watching: watching, folderOf: filedIn)
         // A folder's count is the rows its page lists: a project is one row, however many members it holds.
         var rowsByFolder: [String: Set<String>] = [:]
-        for session in assigned {
-            guard let id = session.folderId else { continue }
+        for session in sessions {
+            guard let id = filedIn(session) else { continue }
             rowsByFolder[id, default: []].insert(heldBy(session).map { "project:\($0)" } ?? session.id)
         }
         let folderListing = SessionFolderListing(
