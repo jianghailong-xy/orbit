@@ -25,7 +25,7 @@ import { WikiShareButton } from '../components/WikiShareButton';
 import { WikiSettingsPage } from '../components/WikiSettingsPage';
 import { WikiCreateDialog } from '../components/WikiSetUpDialog';
 import { WikiFirstStartCard } from '../components/WikiStartCard';
-import { openSessionSearch } from '../components/SessionSearch';
+import { openWikiSearch } from '../components/SessionSearch';
 import { wikiLinkHost } from '../components/WikiSources';
 import { wikiEntriesQuery, wikiEntryQuery, wikiHealthQuery, wikiSpacesQuery } from '../lib/queries';
 import { routeId } from '../lib/idCodec';
@@ -36,7 +36,6 @@ import {
   WIKI_NO_SPACES,
   WIKI_NO_SUCH_SPACE,
   WIKI_SEARCH_PLACEHOLDER,
-  WIKI_SEARCH_SHORTCUT,
   WIKI_SPACE_PICKER_HINT,
   WIKI_ENTRY_NOUN,
   WIKI_MANAGE_SPACES,
@@ -350,11 +349,10 @@ function WikiFrame({
   // head row and the search line above stay for a phone and for a docked chat that folds the column away.
   const search = (
     <div className="wk-search" role="search">
-      {/* The palette's own search: ⌘K answers entries in its Wiki group, so this line opens it. */}
-      <button type="button" className="wk-search-open" onClick={openSessionSearch}>
+      {/* Opens the search palette over the wiki: ⌘K itself lists sessions only. */}
+      <button type="button" className="wk-search-open" onClick={openWikiSearch}>
         <SearchOutlined className="ic" />
         <span className="grow">{WIKI_SEARCH_PLACEHOLDER}</span>
-        <kbd className="wk-kbd">{WIKI_SEARCH_SHORTCUT}</kbd>
       </button>
     </div>
   );

@@ -8,8 +8,7 @@ import { sessionSearchQuery, wikiSearchQuery } from '../lib/queries';
 import { splitHighlight } from '../lib/searchHighlight';
 import { sessionMarks } from '../lib/sessionDisplay';
 import { sessionLifecycleStateOf } from '../lib/sessionState';
-import { wikiAnchorMark, wikiKindWord, WIKI_TRUST_LABELS, WIKI_TITLE } from '../lib/wiki';
-import { useWikiShown } from '../lib/useWikiShown';
+import { wikiAnchorMark, wikiKindWord, WIKI_SEARCH_PLACEHOLDER } from '../lib/wiki';
 import { WikiAnchorMark, WikiKindMark, WikiTrustBadge } from './WikiMarks';
 import { SessionMarkChips } from './SessionStateDisplay';
 import { StatusIcon, statusLabel } from './WorkspaceView';
@@ -39,6 +38,12 @@ export const SEARCH_HINT = IS_MAC ? '⌘K' : 'Ctrl K';
 const OPEN_EVENT = 'orbit:open-session-search';
 export const openSessionSearch = (): void => {
   window.dispatchEvent(new Event(OPEN_EVENT));
+};
+/** Opens the same palette over the wiki instead: the Wiki page's search line. ⌘K itself lists
+ *  sessions only, so this is the one way in to wiki entries. */
+const OPEN_WIKI_EVENT = 'orbit:open-wiki-search';
+export const openWikiSearch = (): void => {
+  window.dispatchEvent(new Event(OPEN_WIKI_EVENT));
 };
 
 /** The folder whose page the session list is on. The palette opens scoped to it, however it is
@@ -72,15 +77,13 @@ const MATCH_LABEL: Partial<Record<SessionSearchHit['matchField'], string>> = {
 };
 
 
-/** The placeholder: what this palette searches. Both, since the wiki group comes first. */
-export const SEARCH_PLACEHOLDER = 'Search sessions and the wiki…';
-/** The same, for an account the server has not switched the wiki on for: the palette it was before the wiki. */
-export const SEARCH_PLACEHOLDER_SESSIONS = 'Search sessions…';
+/** The placeholder: what this palette searches. */
+export const SEARCH_PLACEHOLDER = 'Search sessions…';
 /** The foot, when nothing is typed. */
 export const SEARCH_FOOT_IDLE = 'Recent sessions';
 /** The same, scoped to a folder. */
 export const searchFootIdleIn = (folder: string): string => `Recent sessions in ${folder}`;
-/** The placeholder, scoped to a folder: the wiki is not in a folder, so only sessions are searched. */
+/** The placeholder, scoped to a folder. */
 export const searchPlaceholderIn = (folder: string): string => `Search in ${folder}…`;
 /** The scope chip's remove button, and the empty answer's way out of the folder. */
 export const SEARCH_SCOPE_REMOVE = 'Search everywhere';
@@ -89,13 +92,12 @@ export const SEARCH_SCOPE_HINT = '⌫ removes the folder';
 /** A scoped search that found nothing. */
 export const searchEmptyIn = (folder: string, q: string): string =>
   q ? `No sessions in ${folder} match “${q}”.` : `No sessions in ${folder}.`;
-/** The foot, when something is. Says which side is being searched first. */
-export const SEARCH_FOOT_SEARCHING = 'Searching the wiki, then session titles, messages, workspaces and tasks';
-/** The same, without the wiki. */
-export const SEARCH_FOOT_SEARCHING_SESSIONS = 'Searching IDs, titles, messages, workspaces and tasks';
-/** The two group headings: the wiki's, with the count of hits under it, and the sessions'. */
-export const SEARCH_WIKI_GROUP = WIKI_TITLE;
-export const SEARCH_GROUP_SESSIONS = 'Sessions';
+/** The foot, when something is. */
+export const SEARCH_FOOT_SEARCHING = 'Searching IDs, titles, messages, workspaces and tasks';
+/** The wiki palette's foot, before and after something is typed, and its empty answer. */
+export const WIKI_FOOT_IDLE = 'Type to search wiki entries';
+export const WIKI_FOOT_SEARCHING = 'Searching wiki entries';
+export const wikiEmpty = (q: string): string => `No wiki entries match “${q}”.`;
 /** What a wiki row says when the entry is filed under no topic. */
 export const WIKI_ROW_NO_TOPIC = 'No topic';
 
@@ -154,15 +156,12 @@ function WikiRow({
  * and the Completed / Trash scopes as well as Open. With an empty query it lists
  * recents, which makes the same keystroke a fast session switcher.
  *
- * THE WIKI IS A GROUP ABOVE THE SESSIONS, AND ITS OWN READS. Entries come from `/wiki/search`
- * (`wikiSearchQuery`) and their hits are drawn by the code below rather than pushed through
- * `SessionSearchHit`: a wiki entry is not a session — the session shape has no room for a kind, a
- * trust or a topic — and every session hit's click goes to `/sessions/<id>`, which is not where an
- * entry lives. A client that decoded one as the other would fail on the whole answer, which is why
- * the two are two endpoints and two row builders (design §6, `GET /wiki/search`).
- *
- * One cursor covers both groups: the rows are concatenated for the keyboard (↑↓ and ⏎), so Enter
- * opens whatever the highlight is on — an entry's page, or a conversation.
+ * ⌘K LISTS SESSIONS ONLY. The wiki is searched by the same palette opened from the Wiki page's
+ * search line (`openWikiSearch`), and then it lists entries only. Entries come from `/wiki/search`
+ * (`wikiSearchQuery`) and are drawn by `WikiRow` rather than pushed through `SessionSearchHit`: a
+ * wiki entry is not a session — the session shape has no room for a kind, a trust or a topic — and
+ * a session hit's click goes to `/sessions/<id>`, which is not where an entry lives (design §6,
+ * `GET /wiki/search`).
  */
 export interface SearchRow {
   key: string;
@@ -171,6 +170,8 @@ export interface SearchRow {
 }
 export function SessionSearch() {
   const [open, setOpen] = useState(false);
+  // What this opening searches: sessions (⌘K, the session column) or the wiki (the Wiki page).
+  const [mode, setMode] = useState<'sessions' | 'wiki'>('sessions');
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   const [active, setActive] = useState(0);
@@ -199,9 +200,17 @@ export function SessionSearch() {
       if (!e.metaKey && !e.ctrlKey) return;
       if (e.altKey || e.shiftKey) return;
       e.preventDefault();
+      setMode('sessions');
       setOpen((v) => !v);
     };
-    const onOpen = (): void => setOpen(true);
+    const onOpen = (): void => {
+      setMode('sessions');
+      setOpen(true);
+    };
+    const onOpenWiki = (): void => {
+      setMode('wiki');
+      setOpen(true);
+    };
     // Capture phase, which on `window` is the very first stop of the whole dispatch. Keyboard
     // extensions (Vimium and friends) bind Esc at document capture to blur the focused field and
     // swallow the key, so a bubble-phase listener never sees the first press: it only unfocuses
@@ -210,9 +219,11 @@ export function SessionSearch() {
     // other Esc/⌘K consumer — keep receiving it.
     window.addEventListener('keydown', onKey, true);
     window.addEventListener(OPEN_EVENT, onOpen);
+    window.addEventListener(OPEN_WIKI_EVENT, onOpenWiki);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener(OPEN_EVENT, onOpen);
+      window.removeEventListener(OPEN_WIKI_EVENT, onOpenWiki);
     };
   }, []);
 
@@ -222,8 +233,9 @@ export function SessionSearch() {
     setQ('');
     setDebounced('');
     setActive(0);
-    setScope(listScope);
-  }, [open]);
+    // The wiki has no folders: a wiki search is never scoped.
+    setScope(mode === 'wiki' ? null : listScope);
+  }, [open, mode]);
   const unscope = (): void => {
     setScope(null);
     inputRef.current?.focus();
@@ -236,31 +248,27 @@ export function SessionSearch() {
 
   const search = useQuery({
     ...sessionSearchQuery(debounced.trim(), scope?.folderId ?? null),
-    enabled: open,
+    enabled: open && mode === 'sessions',
     // Hold the previous results while the next query is in flight, so the list doesn't blank out
     // between keystrokes.
     placeholderData: keepPreviousData,
   });
 
-  // The wiki answers the same keystrokes: one debounce, two requests, two draws. Without a query
-  // there is nothing to look up, and the palette stays the session switcher it has always been —
-  // as it does for an account the server has not switched the wiki on for, which is never asked.
-  // Scoped to a folder, the palette searches that folder's sessions alone: the wiki has no folders.
-  const wikiOn = useWikiShown() && !scope;
+  // The wiki palette's read. Without a query there is nothing to look up.
+  const isWiki = mode === 'wiki';
   const wiki = useQuery({
     ...wikiSearchQuery(debounced.trim()),
-    enabled: open && debounced.trim() !== '' && wikiOn,
+    enabled: open && isWiki && debounced.trim() !== '',
   });
 
-  const hits = useMemo(() => search.data?.hits ?? [], [search.data]);
-  const wikiHits = useMemo(() => (wikiOn ? (wiki.data?.hits ?? []) : []), [wikiOn, wiki.data]);
-  // One cursor over both groups: the wiki is drawn first, so it is walked first.
+  const hits = useMemo(() => (isWiki ? [] : (search.data?.hits ?? [])), [isWiki, search.data]);
+  const wikiHits = useMemo(() => (isWiki ? (wiki.data?.hits ?? []) : []), [isWiki, wiki.data]);
   const rows = useMemo<SearchRow[]>(
-    () => [
-      ...wikiHits.map((hit) => ({ key: `wiki:${hit.id}`, hit, kind: 'wiki' as const })),
-      ...hits.map((hit) => ({ key: `session:${hit.id}`, hit, kind: 'session' as const })),
-    ],
-    [wikiHits, hits],
+    () =>
+      isWiki
+        ? wikiHits.map((hit) => ({ key: `wiki:${hit.id}`, hit, kind: 'wiki' as const }))
+        : hits.map((hit) => ({ key: `session:${hit.id}`, hit, kind: 'session' as const })),
+    [isWiki, wikiHits, hits],
   );
 
   // Any new result set re-homes the selection to the top; keeping the old index would leave the
@@ -311,7 +319,7 @@ export function SessionSearch() {
   }, [active]);
 
   const trimmed = debounced.trim();
-  const tooShortForContent = trimmed.length > 0 && search.data?.contentSearched === false;
+  const tooShortForContent = !isWiki && trimmed.length > 0 && search.data?.contentSearched === false;
   // Two things produce contentSearched:false and they need different sentences: a query still
   // being typed, and a long query the server had to broaden into words that are individually
   // below the floor (a Chinese query segments into 2-character words). Only the first is fixed by
@@ -362,7 +370,7 @@ export function SessionSearch() {
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onInputKey}
           onBlur={onInputBlur}
-          placeholder={scope ? searchPlaceholderIn(scope.name) : wikiOn ? SEARCH_PLACEHOLDER : SEARCH_PLACEHOLDER_SESSIONS}
+          placeholder={isWiki ? WIKI_SEARCH_PLACEHOLDER : scope ? searchPlaceholderIn(scope.name) : SEARCH_PLACEHOLDER}
           spellCheck={false}
           autoComplete="off"
         />
@@ -370,28 +378,19 @@ export function SessionSearch() {
       </div>
 
       <div className="ssearch-list" ref={listRef}>
-        {/* The wiki first, and only when something was typed: the group's heading is what says the
-            palette searched it at all, and an empty query is the session switcher it always was. */}
-        {trimmed !== '' && wikiHits.length > 0 && (
-          <>
-            <div className="wk-pal-group">
-              {SEARCH_WIKI_GROUP} <span className="n">{wikiHits.length}</span>
-            </div>
-            {wikiHits.map((hit, i) => (
-              <WikiRow
-                key={hit.id}
-                hit={hit}
-                active={i === active}
-                onHover={() => setActive(i)}
-                onOpen={() => openRow(rows[i])}
-              />
-            ))}
-          </>
+        {wikiHits.map((hit, i) => (
+          <WikiRow
+            key={hit.id}
+            hit={hit}
+            active={i === active}
+            onHover={() => setActive(i)}
+            onOpen={() => openRow(rows[i])}
+          />
+        ))}
+        {isWiki && trimmed !== '' && wikiHits.length === 0 && !wiki.isFetching && (
+          <div className="ssearch-empty">{wikiEmpty(trimmed)}</div>
         )}
-        {trimmed !== '' && wikiHits.length > 0 && hits.length > 0 && (
-          <div className="wk-pal-group">{SEARCH_GROUP_SESSIONS}</div>
-        )}
-        {hits.length === 0 && wikiHits.length === 0 && !search.isFetching && !wiki.isFetching && (
+        {!isWiki && hits.length === 0 && !search.isFetching && (
           <div className="ssearch-empty">
             {scope ? (
               <>
@@ -411,7 +410,7 @@ export function SessionSearch() {
         {hits.map((hit, i) => {
           const badge = scopeBadge(hit);
           const matchLabel = MATCH_LABEL[hit.matchField];
-          const at = wikiHits.length + i;
+          const at = i;
           return (
             <div
               key={hit.id}
@@ -463,13 +462,13 @@ export function SessionSearch() {
           </span>
         ) : (
           <span>
-            {!trimmed
-              ? scope ? searchFootIdleIn(scope.name) : SEARCH_FOOT_IDLE
-              : capped
-                ? `Top ${hits.length} of ${total} matching sessions`
-                : wikiOn
-                  ? SEARCH_FOOT_SEARCHING
-                  : SEARCH_FOOT_SEARCHING_SESSIONS}
+            {isWiki
+              ? trimmed ? WIKI_FOOT_SEARCHING : WIKI_FOOT_IDLE
+              : !trimmed
+                ? scope ? searchFootIdleIn(scope.name) : SEARCH_FOOT_IDLE
+                : capped
+                  ? `Top ${hits.length} of ${total} matching sessions`
+                  : SEARCH_FOOT_SEARCHING}
           </span>
         )}
         <span className="ssearch-keys">
