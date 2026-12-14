@@ -126,11 +126,24 @@ rm -rf "$API/build"
 # build/ layout (rootDir is src). For machines whose memory cap kills the whole test tree's tsc;
 # the rest of the tree is then not type-checked by this run. RUN_PG_SPEC_TSC_FLAGS is laid after the
 # project flag either way: `--singleThreaded` keeps a whole-tree compile under a job memory ceiling that
-# kills the default parallel build (about 3.7 GB instead of 5.9 GB).
+# kills the default parallel build (about 3.7 GB instead of 5.9 GB). A whole-tree compile killed by the
+# kernel (exit 137, the tsgo parallel-build OOM) is retried once with `--singleThreaded` added, so a
+# memory-tight caller still gets the whole tree type-checked; any other failure is a real compile error
+# and stays red without a retry.
 # shellcheck disable=SC2086
 case "${RUN_PG_SPEC_COMPILE:-}" in
   '')
-    ( cd "$API" && "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} ) || die "tsconfig.test.json failed to compile"
+    ( cd "$API" && "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} ); status=$?
+    if [ "$status" = 137 ]; then
+      case " ${RUN_PG_SPEC_TSC_FLAGS:-} " in
+        *--singleThreaded*) ;;
+        *)
+          echo "==> tsc was killed (exit 137); retrying the whole-tree compile with --singleThreaded"
+          ( cd "$API" && "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} --singleThreaded ); status=$?
+          ;;
+      esac
+    fi
+    [ "$status" = 0 ] || die "tsconfig.test.json failed to compile"
     ;;
   specs)
     SUBSET="$API/.tsconfig.pg-specs.$$.json"
