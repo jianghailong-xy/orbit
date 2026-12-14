@@ -106,9 +106,6 @@ export function runnerDiskFree(free: string): string {
 // MARK: Capacity
 
 export const RUNNER_MAX_CONCURRENT = 'Max Concurrent';
-/** Max Concurrent's dialog, opened from its `3/16`: when a change takes effect. The unit after the field says
- *  what the number is. */
-export const RUNNER_MAX_CONCURRENT_HINT = 'Applies to the next session it picks up — no restart.';
 /** After the dialog's field: what the number counts. */
 export const RUNNER_MAX_CONCURRENT_UNIT = 'sessions at once';
 /** The dialog's − and + beside its field. */

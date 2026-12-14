@@ -471,7 +471,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/policy-gate.service.ts#advanceAfterStepFinished',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), reads plan and steps, then rank-60 UPDATEs/INSERTs for short-circuiting SKIPPED_UPSTREAM_FAIL, launching next stage (launchStageInTx), advancing to JUDGING, or transitioning to FAILED (STEP_OUTPUT_STALLED) with openCandidateExceptionItemInTx. No session row is locked.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), reads plan and steps, then rank-60 UPDATEs/INSERTs for short-circuiting SKIPPED_UPSTREAM_FAIL, launching next stage (launchStageInTx), advancing to JUDGING, or transitioning to FAILED (STEP_OUTPUT_STALLED / STEP_WALL_TIMEOUT / STEP_SANDBOX_FAILED) with openCandidateExceptionItemInTx. No session row is locked.',
     identity: 'Candidate in VERIFYING and current step statuses read under the candidate row lock.',
     isolation: '',
     attempts: 4,

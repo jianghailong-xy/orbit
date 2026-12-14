@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>macOS · Launch at login placement</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eceef1; font: 14px/1.5 "Liberation Sans", "Droid Sans Fallback", sans-serif; color: #1d1f23; }
+  .b-part { padding: 28px 32px 32px; width: 1500px; background: #eceef1; }
+  .b-h1 { font-size: 26px; font-weight: 700; margin: 0 0 4px; }
+  .b-sub { color: #5d6470; margin: 0 0 22px; }
+  .b-row { display: flex; gap: 24px; align-items: flex-start; }
+  .b-col { flex: 1; min-width: 0; }
+  .b-tag { display: inline-block; font-weight: 700; font-size: 15px; margin-bottom: 8px; }
+  .b-tag .n { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; background: #1d1f23; color: #fff; font-size: 13px; align-items: center; justify-content: center; margin-right: 6px; }
+  .b-tag.rec .n { background: #1a7f37; }
+  .b-tag.no .n { background: #9aa0a8; }
+  /* Mac settings window */
+  .win { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.08); overflow: hidden; display: flex; height: 620px; }
+  .side { width: 150px; background: #f6f7f9; border-right: 1px solid #e3e5e8; padding: 12px 8px; font-size: 12.5px; }
+  .side .g { color: #8a9099; font-size: 11px; margin: 10px 8px 4px; }
+  .side .i { padding: 4px 8px; border-radius: 6px; color: #3a3f47; }
+  .side .i.sel { background: #e4e7ec; font-weight: 700; color: #1d1f23; }
+  .main { flex: 1; padding: 18px 20px; overflow: hidden; position: relative; }
+  .main h2 { margin: 0; font-size: 20px; }
+  .main .ps { color: #6b7280; font-size: 12.5px; margin: 2px 0 14px; }
+  .sec { font-weight: 700; font-size: 13.5px; margin: 12px 0 6px; }
+  .card { border: 1px solid #e3e5e8; border-radius: 10px; }
+  .r { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid #eef0f2; }
+  .r:first-child { border-top: 0; }
+  .r .t { flex: 1; min-width: 0; }
+  .r .t b { display: block; font-weight: 400; font-size: 13px; }
+  .r .t span { display: block; color: #6b7280; font-size: 11.5px; }
+  .sw { width: 34px; height: 20px; border-radius: 10px; background: #e5e7eb; position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .sw.on { background: #1d1f23; } .sw.on::after { left: 16px; }
+  .sel-box { font-size: 11.5px; border: 1px solid #d6d9de; border-radius: 6px; padding: 2px 8px; color: #3a3f47; flex: none; }
+  .hl { outline: 2.5px solid #e5484d; outline-offset: 3px; border-radius: 10px; }
+  .hl.good { outline-color: #1a7f37; }
+  .fold { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed #e5484d; }
+  .fold span { position: absolute; right: 8px; top: -20px; font-size: 11px; color: #e5484d; background: #fff; padding: 0 4px; }
+  .below { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(236,238,241,.55); }
+  .note { margin-top: 12px; font-size: 13.5px; color: #2c3138; }
+  .note li { margin: 3px 0; }
+  .b-why { margin-top: 26px; display: flex; gap: 24px; }
+  .b-why > div { flex: 1; background: #fff; border-radius: 10px; padding: 14px 18px; }
+  .b-why h3 { margin: 0 0 6px; font-size: 15px; }
+  .b-why ul { margin: 0; padding-left: 18px; }
+  .rec-badge { color: #1a7f37; font-weight: 700; }
+</style></head>
+<body>
+<section class="b-part" id="part-1">
+  <p class="b-h1">macOS 设置 · “Launch at login” 放在哪</p>
+  <p class="b-sub">这张卡是“本机 Orbitd 应用开机自启”，只对这台 Mac 生效；General 页的副标题是 “How new sessions start, account-wide.”，内容都是跟账号走的会话默认值。</p>
+  <div class="b-row">
+    <!-- ① installed build -->
+    <div class="b-col">
+      <div class="b-tag"><span class="n">1</span>你装的版本 · General 顶部</div>
+      <div class="win">
+        <div class="side">
+          <div class="g">Personal</div>
+          <div class="i sel">General</div><div class="i">Notifications</div><div class="i">Appearance</div><div class="i">Shared links</div><div class="i">Access tokens</div><div class="i">Secrets</div><div class="i">Updates</div>
+          <div class="g">Machines</div><div class="i">This Mac</div>
+        </div>
+        <div class="main">
+          <h2>General</h2><div class="ps">How new sessions start, account-wide.</div>
+          <div class="sec">Startup</div>
+          <div class="card hl"><div class="r"><div class="t"><b>Launch at login</b><span>Available when running the installed Orbitd app.</span></div><div class="sw"></div></div></div>
+          <div class="sec">New sessions</div>
+          <div class="card">
+            <div class="r"><div class="t"><b>Default permission mode</b><span>Used when a session starts.</span></div><div class="sel-box">Auto ⌄</div></div>
+            <div class="r"><div class="t"><b>Suggested replies</b></div><div class="sw on"></div></div>
+            <div class="r"><div class="t"><b>Recaps</b></div><div class="sw on"></div></div>
+          </div>
+          <div class="sec">Translation</div>
+          <div class="card"><div class="r"><div class="t"><b>Translate sessions</b></div><div class="sw"></div></div></div>
+        </div>
+      </div>
+      <ul class="note">
+        <li>账号级设置的页面，第一张却是本机设置。</li>
+        <li>开关一直是灰的：未登记过的已安装应用，macOS 报 notFound，旧代码把它当“不可用”（已修）。</li>
+      </ul>
+    </div>
+    <!-- ② main today -->
+    <div class="b-col">
+      <div class="b-tag no"><span class="n">2</span>main 现在 · General 最底部</div>
+      <div class="win">
+        <div class="side">
+          <div class="g">Personal</div>
+          <div class="i sel">General</div><div class="i">Notifications</div><div class="i">Appearance</div><div class="i">Shared links</div><div class="i">Access tokens</div><div class="i">Secrets</div><div class="i">Updates</div>
+          <div class="g">Machines</div><div class="i">This Mac</div>
+        </div>
+        <div class="main">
+          <h2>General</h2><div class="ps">How new sessions start, account-wide.</div>
+          <div class="sec">New sessions</div>
+          <div class="card">
+            <div class="r"><div class="t"><b>Default permission mode</b><span>Used when a session starts.</span></div><div class="sel-box">Auto ⌄</div></div>
+            <div class="r"><div class="t"><b>Suggested replies</b></div><div class="sw on"></div></div>
+            <div class="r"><div class="t"><b>Recaps</b></div><div class="sw on"></div></div>
+          </div>
+          <div class="sec">Translation</div>
+          <div class="card">
+            <div class="r"><div class="t"><b>Translate sessions</b></div><div class="sw"></div></div>
+            <div class="r"><div class="t"><b>Prompt optimizer</b></div><div class="sw on"></div></div>
+          </div>
+          <div class="sec">Orchestration</div>
+          <div class="card">
+            <div class="r"><div class="t"><b>Enable orchestration</b></div><div class="sw on"></div></div>
+            <div class="r"><div class="t"><b>Tasks without a card</b></div><div class="sel-box">8</div></div>
+            <div class="r"><div class="t"><b>Model routing</b></div><div class="sel-box">Open ›</div></div>
+          </div>
+          <div class="fold" style="top:560px"><span>窗口底边</span></div>
+          <div class="sec" style="margin-top:28px">Startup</div>
+          <div class="card hl"><div class="r"><div class="t"><b>Launch at login</b><span>Open Orbitd automatically when you sign in to this Mac.</span></div><div class="sw"></div></div></div>
+          <div class="below" style="top:562px"></div>
+        </div>
+      </div>
+      <ul class="note">
+        <li>不再抢第一屏，但仍在“账号级”页面里。</li>
+        <li>要滚到底才看得到，没人会在“会话默认值”下面找它。</li>
+      </ul>
+    </div>
+    <!-- ③ proposal -->
+    <div class="b-col">
+      <div class="b-tag rec"><span class="n">3</span>建议 · Updates 页第一张</div>
+      <div class="win">
+        <div class="side">
+          <div class="g">Personal</div>
+          <div class="i">General</div><div class="i">Notifications</div><div class="i">Appearance</div><div class="i">Shared links</div><div class="i">Access tokens</div><div class="i">Secrets</div><div class="i sel">Updates</div>
+          <div class="g">Machines</div><div class="i">This Mac</div>
+        </div>
+        <div class="main">
+          <h2>Updates</h2><div class="ps">How this app starts and keeps itself up to date.</div>
+          <div class="sec">Startup</div>
+          <div class="card hl good"><div class="r"><div class="t"><b>Launch at login</b><span>Open Orbitd automatically when you sign in to this Mac.</span></div><div class="sw on"></div></div></div>
+          <div class="sec">Release channel</div>
+          <div class="card"><div class="r"><div class="t"><b>Receive beta updates</b><span>Beta releases ship earlier and may be less stable.</span></div><div class="sw"></div></div></div>
+        </div>
+      </div>
+      <ul class="note">
+        <li>Updates 是唯一只属于“这台 Mac 上的这个应用”的页面，两项都是本机、都是应用自身的行为。</li>
+        <li>副标题改为 “How this app starts and keeps itself up to date.”；设置搜索 “Launch”/“Startup” 跳到这里。</li>
+        <li>已提交：<code>0b97ac6dff</code>，Mac 上 release 构建和测试通过。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="b-why">
+    <div>
+      <h3>为什么不放 This Mac</h3>
+      <ul>
+        <li>This Mac 管的是后台 runner 服务：应用关着它也在跑、也有自己的开机启动。</li>
+        <li>把“打开 Orbitd 应用”放进去，会让人以为 runner 依赖它，两个“开机”混在一起。</li>
+      </ul>
+    </div>
+    <div>
+      <h3>待定 · 要你拍板</h3>
+      <ul>
+        <li><span class="rec-badge">A（推荐）</span> 放 Updates，页名不变，只改副标题 —— 改动最小。</li>
+        <li><b>B</b> 同样放这里，但把页名 “Updates” 改成 “App”，更贴切；代价是侧栏、搜索、文档里的名字都要跟着改。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+</body></html>

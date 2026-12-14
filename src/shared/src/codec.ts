@@ -133,6 +133,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'resolvedBySessionId',
   'supersededByItemId',
   'integrationJobId',
+  'currentJobId',
   'promotionId',
   'fuseEpisodeId',
   // A landing run again on purpose (`integration_retry`, migration 0344): the failed generation the
