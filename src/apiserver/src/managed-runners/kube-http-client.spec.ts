@@ -291,3 +291,17 @@ test('the single-writer reads and the admission probe: receipts read-only, attac
     'POST /api/v1/namespaces/orbit-cloud-test/pods?dryRun=All',
   ]);
 });
+
+test("a refusal that is not a Status object keeps what the server said: the HTTP server's own 400, an HTML page cut short", async () => {
+  const page = `<html>\n<head><title>502 Bad Gateway</title></head>\n<body>${'x'.repeat(400)}</body>\n</html>`;
+  const { kube } = client({ status: 400, body: '400 Bad Request' }, { status: 502, body: page }, json(400, { kind: 'Status', code: 400 }));
+  const malformed = await kube.pods.get('mr-x').catch((e: unknown) => e);
+  assert.ok(malformed instanceof KubeApiError && malformed.status === 400);
+  assert.equal(malformed.message, 'GET pods mr-x: HTTP 400: 400 Bad Request');
+  const gateway = await kube.persistentVolumeClaims.delete('mr-data-x').catch((e: unknown) => e);
+  assert.ok(gateway instanceof KubeApiError && gateway.status === 502);
+  assert.match(gateway.message, /^DELETE persistentvolumeclaims mr-data-x: HTTP 502: <html> <head><title>502 Bad Gateway<\/title><\/head> <body>x+…$/);
+  assert.equal(gateway.message.length, 'DELETE persistentvolumeclaims mr-data-x: HTTP 502: '.length + 300 + 1, 'cut at 300 characters');
+  const bare = await kube.pods.get('mr-x').catch((e: unknown) => e);
+  assert.equal((bare as Error).message, 'GET pods mr-x: HTTP 400: {"kind":"Status","code":400}', 'a Status without a message, as it came');
+});

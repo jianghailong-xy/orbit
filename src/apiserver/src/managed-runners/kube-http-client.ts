@@ -125,18 +125,28 @@ function query(params: Record<string, string | undefined>): string {
   return text ? `?${text}` : '';
 }
 
-/** The API's answer, refused: its Status object's reason and message when it sent one. */
+/** The most of an answer's body an error carries. */
+const ANSWER_EXCERPT_MAX = 300;
+
+/**
+ * The API's answer, refused: its Status object's reason and message when it sent one. Any other body — such as the
+ * HTTP server's own plain-text "400 Bad Request" to a request it could not parse — goes into the message as it came,
+ * on one line and cut short.
+ */
 function apiError(response: KubeTransportResponse, what: string): KubeApiError {
   let reason = '';
-  let message = `${what}: HTTP ${response.status}`;
+  let statusMessage = '';
   try {
     const status = JSON.parse(response.body) as { reason?: string; message?: string };
     reason = status.reason ?? '';
-    if (status.message) message = `${what}: ${status.message}`;
+    statusMessage = status.message ?? '';
   } catch {
-    // Not a Status object; the HTTP code says enough.
+    // Not a Status object.
   }
-  return new KubeApiError(response.status, reason, message);
+  if (statusMessage) return new KubeApiError(response.status, reason, `${what}: ${statusMessage}`);
+  const body = response.body.replace(/\s+/g, ' ').trim();
+  const excerpt = body.length > ANSWER_EXCERPT_MAX ? `${body.slice(0, ANSWER_EXCERPT_MAX)}…` : body;
+  return new KubeApiError(response.status, reason, `${what}: HTTP ${response.status}${excerpt ? `: ${excerpt}` : ''}`);
 }
 
 export class KubeHttpClient implements ManagedKubeClient {
@@ -304,14 +314,21 @@ export class KubeHttpClient implements ManagedKubeClient {
   }
 }
 
-/** One request over `agent` (false: a connection of its own). */
+/**
+ * One request over `agent` (false: a connection of its own). A body goes with its length, whatever the method:
+ * node:https frames a POST's or a PATCH's body by itself (chunked) but sends a DELETE's with neither a length nor chunks,
+ * so the API server reads that DELETE as one without a body. Its DeleteOptions — the UID precondition, the grace — were
+ * then never applied, and on a kept connection the body stayed there as the start of the next request, which the server
+ * refused whole: HTTP 400, "400 Bad Request" (production, 2026-12-14).
+ */
 function sendOnce(request: KubeTransportRequest, agent: https.Agent | false): Promise<KubeTransportResponse> {
   return new Promise((resolve, reject) => {
     let reached = false;
     const lost = (what: string) => (reached ? new KubeAmbiguousError(what) : new KubeUnreachableError(what));
+    const headers = request.body === undefined ? request.headers : { ...request.headers, 'content-length': String(Buffer.byteLength(request.body)) };
     const req = https.request(
       request.url,
-      { method: request.method, headers: request.headers, ...request.tls, agent },
+      { method: request.method, headers, ...request.tls, agent },
       (res) => {
         const parts: Buffer[] = [];
         res.on('data', (chunk: Buffer) => parts.push(chunk));
