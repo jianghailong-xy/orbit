@@ -1867,7 +1867,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return toolResult("prompt is required", true)
 		}
 		body := map[string]interface{}{"prompt": prompt}
-		copyIfPresent(body, args, "title", "model", "engine", "provider", "permissionMode")
+		copyIfPresent(body, args, "title", "model", "engine", "provider", "permissionMode", "machineId")
 		if v, ok := args["worktree"].(bool); ok && !v {
 			body["worktree"] = false
 		}

@@ -86,7 +86,7 @@ private struct ScheduleColumnSession: View {
     var body: some View {
         VStack(spacing: 0) {
             if let console = model.consoleRegistry?.peek(sessionID) {
-                WikiChatConversation(console: console, registry: model.consoleRegistry, showsStatusBar: false)
+                WikiChatConversation(console: console, registry: model.consoleRegistry)
                     .environment(\.scheduleHeadCard, headCard)
                 ComposerBand {
                     ComposerView(console: console, emptyPlaceholder: placeholder)

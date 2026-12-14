@@ -2202,6 +2202,8 @@ model Session {
   /// sessions and backfilled for all non-ended sessions; nulled if the attachment row is deleted.
   workspaceMachineId   String?           @map("workspace_machine_id") @db.Uuid
   workspaceMachine     WorkspaceMachine? @relation(fields: [workspaceMachineId], references: [id], onDelete: SetNull)
+  /// Higher-priority attachments passed over when this session was placed, with their reasons at the time.
+  skippedMachines      Json?             @map("skipped_machines")
   // Optional parent work item; deleting the Task detaches but keeps the session.
   taskId               String?   @map("task_id") @db.Uuid
   task                 Task?     @relation("SessionTask", fields: [taskId], references: [id], onDelete: SetNull)

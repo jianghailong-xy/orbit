@@ -1616,7 +1616,10 @@ export class SessionsService {
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
     // settings of its own, which is what it will be.
     const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential);
-    if (dto.machineId != null && !dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
+    if (dto.machineId != null) {
+      if (typeof dto.machineId !== 'string' || !dto.machineId.trim()) throw new BadRequestException('invalid machineId');
+      if (!dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
+    }
     // The owner's account-level permission default, materialized onto the session below when the
     // caller picked none. Task runs, coordinator judgments and the web/native composers name one.
     // The claim resolves session ?? account ?? auto anyway, so this doesn't change what the
@@ -1755,7 +1758,7 @@ export class SessionsService {
           assignedRunnerId: dto.assignedRunnerId, machineId: dto.machineId, ownerPick,
           forkRunnerId: source.forkRunnerId, taskId: dto.taskId,
         })
-      : await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!);
+      : { ...await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!), skippedMachines: [] };
     const assignedRunnerId = start.runnerId;
     const { engine: runtime } = start.columns;
     // Validate any compose-page image refs up front (caller's, still unscoped) so a bad
@@ -1851,6 +1854,7 @@ export class SessionsService {
         assignedRunnerId,
         // The machine it runs on (docs/workspace-machines-design.md §3.1 item 2), from this statement.
         workspaceMachineId,
+        ...(start.skippedMachines.length ? { skippedMachines: start.skippedMachines } : {}),
         taskId: dto.taskId,
         folderId,
         // §13.8: what this session is ABOUT, when it is not executing it. Mutually exclusive with
@@ -2813,6 +2817,8 @@ export class SessionsService {
     title: string;
     /** Wire name kept: `orbit mcp` renders this straight back to the calling model. */
     agentName: string | null;
+    workspaceMachineId?: string | null;
+    skippedMachines?: Prisma.JsonValue;
     /** The engine the child runs on, beside the credential it spends. */
     engine: string | null;
     provider: string;
@@ -3032,6 +3038,8 @@ export class SessionsService {
       filingState: created.filingState,
       title: created.title,
       agentName: targetWorkspace?.name ?? null,
+      workspaceMachineId: created.workspaceMachineId,
+      ...(created.skippedMachines ? { skippedMachines: created.skippedMachines } : {}),
       engine: created.engine,
       provider: created.provider,
       // Accepted onto a managed runner still coming up: the child waits for its machine. Said, so the
@@ -3384,6 +3392,7 @@ export class SessionsService {
       filingState: created.filingState,
       title: created.title,
       agentName: workspace.name,
+      workspaceMachineId: created.workspaceMachineId,
       engine: created.engine,
       provider: created.provider,
     };
@@ -3517,6 +3526,8 @@ export class SessionsService {
         effort: true,
         permissionMode: true,
         workspaceId: true,
+        workspaceMachineId: true,
+        skippedMachines: true,
         parentSessionId: true,
         taskId: true,
         assignedRunnerId: true,

@@ -13,6 +13,7 @@
  *   3. The sweep unmounts the mount of a session that ended, and of one that was deleted, in a sandbox that runs on:
  *      `ctl unmount` in its Pod, the row EXITED, the sandbox untouched. A live session's mount is left alone, and one
  *      `ctl unmount` could not end is tried again at the next sweep.
+ *   4. A landing SHELL step's mount, which has no session by design, is left alone by the sweep while its step runs.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -152,5 +153,26 @@ test('a worktree mount under the sweep and a stop', { skip: !URL, concurrency: 1
     assert.deepEqual((await w.sweepNow()).unmounted, [{ sandboxId: sandbox.id, mountId: id2 }]);
     assert.equal((await exec(at2.execId)).state, 'EXITED');
     assert.equal((await w.row(sandbox.id)).state, 'RUNNING');
+  });
+
+  await t.test("4. a landing step's mount, which has no session, is not taken for a deleted session's", async () => {
+    // agent-first-landing.md §6.4.1, tree "mount": the claim's runner mounts the step's sandbox with no session, and
+    // the step can run for minutes. The sweep must not unmount it as it would a deleted session's.
+    const owning = await w.session(accountId);
+    const sandbox = await w.running(accountId, owning);
+    await sql.query(`UPDATE managed_sandbox SET purpose = $2, created_by_session_id = NULL WHERE id = $1`, [sandbox.id, `[landingStep:${randomUUID()}] landing shell attempt 1: Unit suite`]);
+    const pod = sandboxRunPodName(sandbox.id);
+    const id = mountId();
+    const at = await takeMount(db, { accountId, sandboxId: sandbox.id, sessionId: null, mountId: id, mode: 'READ_WRITE' }, w.clock.now);
+    w.supervisors.set(pod, { commandsRunning: 1, mounts: [{ id, state: 'live' }] });
+    const before = w.unmounts.length;
+    for (let i = 0; i < 3; i++) {
+      w.later(MINUTE);
+      await beatMount(db, at, w.clock.now);
+      assert.deepEqual((await w.sweepNow()).unmounted, [], `minute ${i + 1}: the step's mount is left alone`);
+    }
+    assert.equal(w.unmounts.length, before, 'no ctl unmount was sent');
+    assert.equal((await exec(at.execId)).state, 'RUNNING');
+    assert.deepEqual(w.supervisors.get(pod)!.mounts, [{ id, state: 'live' }]);
   });
 });
