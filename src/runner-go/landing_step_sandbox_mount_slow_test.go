@@ -229,3 +229,56 @@ func TestLandingStepMountStoppedDaemonIsLost(t *testing.T) {
 	}
 	r.m.end()
 }
+
+// TestLandingStepMountLostSaysWhy: the daemon stops for good after the command wrote a file, as the drill's mount went
+// once it could not reattach. The step's drain must say that the mount was lost and why, not only that a change did
+// not reach the runner.
+func TestLandingStepMountLostSaysWhy(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("a real /dev/fuse mount needs root")
+	}
+	if _, err := os.Stat("/dev/fuse"); err != nil {
+		t.Skip("/dev/fuse is not available:", err)
+	}
+	limit := mountReattachLimit
+	t.Cleanup(func() { mountReattachLimit = limit })
+	mountReattachLimit = 3 * time.Second
+	daemonBin := buildW3DaemonBinary(t)
+	h := startW3Harness(t, daemonBin, false)
+	if err := os.WriteFile(filepath.Join(h.wt.Path, "README"), []byte("tree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.setWorkload(func(root string) (string, int) {
+		if err := os.WriteFile(filepath.Join(root, "made-by-the-step.txt"), []byte("x\n"), 0o644); err != nil {
+			return err.Error(), 1
+		}
+		h.mu.Lock()
+		daemon := h.daemon
+		h.mu.Unlock()
+		_ = daemon.Process.Signal(syscall.SIGSTOP)
+		t.Cleanup(func() { _ = daemon.Process.Signal(syscall.SIGCONT) })
+		return "", 0
+	})
+	sb := transportLandingStepSandbox{t: h.svc.t}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	mounted, err := sb.mount(ctx, testSandbox, h.wt.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mounted.end()
+	var out bytes.Buffer
+	if code, err := sb.run(ctx, testSandbox, []string{"lost-mount-workload"}, landingStepSandboxMountDir, &out, &out); err != nil || code != 0 {
+		t.Fatalf("the command: exit %d, %v: %s", code, err, out.String())
+	}
+	err = mounted.drain(ctx)
+	t.Logf("the drain: %v", err)
+	if err == nil {
+		t.Fatal("the drain says every change arrived from a daemon that stopped")
+	}
+	for _, want := range []string{"the mount to the sandbox was lost", "could not reattach within", "nothing came from the sandbox for 10s"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("the drain's error %q does not say %q", err, want)
+		}
+	}
+}
