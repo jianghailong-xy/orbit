@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 /**
  * The facts that reach main, through the doors that record them (contracts/wiki.contract.json
@@ -191,6 +192,7 @@ async function world(stack: Stack, label: string): Promise<World> {
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-workspace`, enabled: true, repoUrl, workDir: `/srv/${label}` },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   const space = await db.wikiSpace.create({
     data: { ownerId, slug: `follow-${label}`, title: `${label} space`, repoUrlNorm: normalizeRepoUrl(repoUrl) },
     select: { id: true },

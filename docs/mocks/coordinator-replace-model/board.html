@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Start a new coordinator on another model</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9e9ec; color: #1f2329; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; -webkit-font-smoothing: antialiased; }
+  .b-part { width: 1880px; padding: 40px 52px 44px; background: #f4f4f6; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; }
+  .b-part + .b-part { border-top: 1px solid #dcdde2; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.3; }
+  .lede { margin: 12px 0 0; max-width: 1640px; font-size: 16.5px; color: #3c4149; }
+  .lede b { color: #1f2329; }
+  .meta { margin-top: 8px; font-size: 13px; color: #7a7f88; }
+  h2 { margin: 0 0 6px; font-size: 21px; }
+  h2 span { margin-left: 8px; font-size: 14px; font-weight: 500; color: #7a7f88; }
+  .b-sub { margin: 0 0 18px; color: #555a63; font-size: 14.5px; max-width: 1640px; }
+  code { font: 12.5px/1.4 "JetBrains Mono", monospace; background: #e8e9ee; padding: 1px 5px; border-radius: 4px; }
+  .b-frames { display: flex; gap: 28px; align-items: flex-start; }
+  .b-fig { margin: 0; width: 571px; flex: none; }
+  .b-tag { display: inline-block; margin-bottom: 9px; padding: 2px 10px; border-radius: 6px; font-size: 13px; font-weight: 700; }
+  .b-tag.now { background: #dedee3; color: #4b4f57; }
+  .b-tag.branch { background: #fde8d7; color: #9a4310; }
+  .b-tag.rec { background: #d6ebff; color: #0a5ca8; }
+  .b-shot { position: relative; width: 571px; border: 1px solid #d5d8de; border-radius: 10px; overflow: hidden; background: #fff; }
+  .b-shot img { display: block; width: 100%; }
+  .b-ring { position: absolute; border: 2.5px solid #e8590c; border-radius: 8px; }
+  .b-pin { position: absolute; width: 24px; height: 24px; border-radius: 50%; background: #e8590c; color: #fff;
+    font: 700 13px/24px Inter, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff; }
+  .b-cap { margin-top: 12px; font-size: 14px; color: #3c4149; }
+  .b-cap ul { margin: 6px 0 0; padding-left: 0; list-style: none; }
+  .b-cap li { margin-top: 6px; padding-left: 30px; position: relative; }
+  .b-num { position: absolute; left: 0; top: 2px; width: 21px; height: 21px; border-radius: 50%; background: #e8590c; color: #fff;
+    font: 700 12px/21px Inter, sans-serif; text-align: center; }
+  .b-bad { color: #b42318; font-weight: 600; }
+  .b-good { color: #0a7a3d; font-weight: 600; }
+  .b-cols { display: flex; gap: 28px; }
+  .b-card { flex: 1 1 0; background: #fff; border: 1px solid #d9dce3; border-radius: 12px; padding: 20px 24px; }
+  .b-card.rec { border: 2px solid #3b82f6; }
+  .b-card h3 { margin: 0 0 8px; font-size: 17px; }
+  .b-card p { margin: 6px 0; color: #3c4149; font-size: 14.5px; }
+  .b-card ul { margin: 6px 0 0; padding-left: 20px; color: #3c4149; font-size: 14.5px; }
+  .b-steps { margin: 0; padding-left: 22px; font-size: 14.5px; color: #3c4149; max-width: 1640px; }
+  .b-steps li { margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Start a new coordinator on another model</h1>
+  <p class="lede">A coordinator on <b>Antigravity CLI · Gemini 4 Neon</b> hit its quota (“Resets in 30h54m”). Pressing <b>Start a new coordinator</b>
+    opened the replacement on the <b>same</b> model, because the replace door could not name one, and it failed 8 seconds later.
+    Commit <code>a8dca80eaa</code> lets the replace door take a model and puts the handoff’s “New coordinator runs on” picker in the strip.
+    This board shows the real page before and after that commit, and the fix for two problems the screenshots exposed (decided 12-13: A).</p>
+  <p class="meta">All frames are the real web build (light, 1420-px window, conversation column), fixture data, clock frozen. Row ③ is the build with the decided fix.
+    Capture: <code>src/web/ui-migration/coordinator-replace-model.capture.mjs</code>.</p>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>① Today <span>main before a8dca80eaa</span></h2>
+  <p class="b-sub">The failed coordinator with a retry armed for when the quota resets, and the same coordinator with no retry armed.</p>
+  <div class="b-frames" data-row="today"></div>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>② This branch <span>a8dca80eaa, as built</span></h2>
+  <p class="b-sub">The strip now shows while the retry waits, and its confirm step has the picker. It works, but the default is still the exhausted model.</p>
+  <div class="b-frames" data-row="branch"></div>
+</section>
+
+<section class="b-part" id="part-4">
+  <h2>③ Decided: A <span>built, the commit after a8dca80eaa</span></h2>
+  <p class="b-sub">When the last turn failed because of its model (quota used up, signed out), nothing is preselected: “this one” is listed greyed with its reason, and <b>Complete and start new</b> waits for a pick. The field keeps a field’s width.</p>
+  <div class="b-frames" data-row="proposal"></div>
+</section>
+
+<section class="b-part" id="part-5">
+  <h2>Decided 12-13: A</h2>
+  <p class="b-sub">What the picker starts on when the coordinator failed because of its model. The owner chose A: no default; grey out the failed model.</p>
+  <div class="b-cols">
+    <div class="b-card rec">
+      <span class="b-tag rec">A · Chosen</span>
+      <h3>No default; the failed model is greyed with its reason</h3>
+      <p>As in row ③. The press can’t reproduce the failure, and the list says why “this one” is out (the same “Engine · Reason” shape as <i>Kimi Code · Not signed in</i>).</p>
+      <ul>
+        <li>Only when the last turn failed on its model. A coordinator that failed for another reason keeps “Same as this one” as the default.</li>
+        <li>Cost: one extra click every time.</li>
+      </ul>
+    </div>
+    <div class="b-card">
+      <span class="b-tag now">B</span>
+      <h3>Keep “Same as this one” as the default, but name it</h3>
+      <p>“Same as this one · Antigravity CLI — quota used up”, still selected and pressable.</p>
+      <ul>
+        <li>One click for whoever reads the label.</li>
+        <li>Whoever doesn’t read it gets this session’s bug back: a new coordinator that fails in 8 seconds.</li>
+      </ul>
+    </div>
+  </div>
+  <h2 style="margin-top:34px">What is built, and what is not</h2>
+  <ol class="b-steps">
+    <li><b>Built · Field width</b> (⑨): the strip’s select is capped at 420 px.</li>
+    <li><b>Built · A</b> (⑦ ⑧): the strip reads the failed turn’s error the way the “Usage limit reached” card does (quota used up, or signed out), drops the default, greys “this one” and keeps the button disabled until a pick. Web only.</li>
+    <li><b>Proposal · Start opens the New Session page</b> (row ⑦, board-9): replaces every in-dialog picker.</li>
+    <li><b>Proposal · Picked like the chat</b> (row ⑥, board-8): the engine chip and the composer’s model chip and menu; replaces ⑤.</li>
+    <li><b>Proposal · Picked like a new session</b> (row ⑤, board-7): replaces the dropdown of ③ and ④ everywhere it shows.</li>
+    <li><b>Prototype · Project page</b> (row ④, board-6): its “Start a new coordinator” buttons (card menu, progress row) open a dialog with the same picker. On this branch, not merged.</li>
+    <li><b>Not built · macOS, iOS, Android</b> show the same strip; the server change already serves them once they send a model.</li>
+  </ol>
+</section>
+
+<section class="b-part" id="part-6">
+  <h2>④ Prototype: the project page <span>the commit after 6682fb2bbc, not merged</span></h2>
+  <p class="b-sub">The coordinator card’s menu (and the progress row’s press when the coordinator ended) opens a dialog with the same picker as the strip, on the runner of the project’s coordination workspace. Same rule as A: after a failure on its model, no default, “this one” greyed, the button waits for a pick.</p>
+  <div class="b-frames" data-row="project"></div>
+</section>
+
+<section class="b-part" id="part-7">
+  <h2>⑤ Proposal: picked the way a new session picks <span>on the branch, not merged</span></h2>
+  <p class="b-sub">Instead of one dropdown, the picker reuses the new session’s own pieces: the <b>engine list is the New Session card’s list</b> (the same component, moved out so both use it), and under it <b>Account</b> and <b>Model</b> come from the same functions as the composer’s model menu. The same rule as A: the failed model is greyed with its reason, and nothing is preselected. The same picker shows in the session’s strip and in the handoff dialog.</p>
+  <div class="b-frames" data-row="aligned"></div>
+</section>
+
+<section class="b-part" id="part-8">
+  <h2>⑥ Proposal: picked the way the chat picks <span>on the branch, not merged · replaces ⑤</span></h2>
+  <p class="b-sub">Two chips under “New coordinator runs on”, as in the chat: the <b>engine chip</b> opens the New Session engine list, and the <b>model chip</b> (“Opus 5.5 Default”, the composer’s own chip) opens the composer’s own model menu — the same code, <code>composerModelMenuItems</code>, now in its own module that the session page, the wiki chat and this picker import. Rule A still holds: “Pick an engine…”, the failed one greyed with why.</p>
+  <div class="b-frames" data-row="chat"></div>
+</section>
+
+<section class="b-part" id="part-9">
+  <h2>⑦ Proposal: Start opens the New Session page <span>on the branch, not merged · replaces ③–⑥</span></h2>
+  <p class="b-sub">“Start a new coordinator” (project card menu, progress row, the session’s strip) no longer asks anything: it opens the coordination workspace’s <b>ordinary New Session page</b>, framed as this project’s next coordinator. Every choice a new session has is there, with no picker of its own: the engine card, and the composer’s model chip (Provider, model, Effort, Speed) and mode. Nothing ends until <b>Send</b>, which completes the current coordinator and starts the new one on what was picked; ✕ goes back to the project.</p>
+  <div class="b-frames" data-row="page"></div>
+</section>
+
+<script type="module">
+const SHOT_W = 571;
+const FRAMES = {
+  today: [
+    { shot: '1-today-retry-armed', tag: ['now', 'Retry armed'], marks: [{ n: 1, x: 20, y: 452, w: 380, h: 34 }],
+      notes: [[1, '<span class="b-bad">No strip, no “Start a new coordinator”.</span> The only choices are to wait 31 hours or “Retry now anyway”, which fails the same way.']] },
+    { shot: '2-today-confirm', tag: ['now', 'No retry armed: Start a new coordinator'], marks: [{ n: 2, box: 'confirm' }],
+      notes: [[2, '<span class="b-bad">No model choice.</span> “Complete and start new” reopens on Antigravity CLI · Gemini 4 Neon, the model that just ran out.']] },
+  ],
+  branch: [
+    { shot: '3-after-retry-armed', tag: ['branch', 'Retry armed'], marks: [{ n: 3, box: 'strip' }],
+      notes: [[3, '<span class="b-good">The strip shows even while the retry waits</span>, so a coordinator stuck for a day can still be replaced.']] },
+    { shot: '4-after-confirm', tag: ['branch', 'Start a new coordinator'], marks: [{ n: 4, box: 'picker' }],
+      notes: [[4, '<span class="b-good">“New coordinator runs on”</span>: the handoff’s picker and copy, reused.'],
+              [5, '<span class="b-bad">Defaults to “Same as this one”</span>, which doesn’t say what that is. One press on the dark button repeats the bug.']] },
+    { shot: '5-after-picker-open', tag: ['branch', 'Picker open'], marks: [{ n: 6, box: 'listbox' }],
+      notes: [[6, 'The engines on this runner, unavailable ones greyed with their reason. <span class="b-bad">The select and its list span the whole strip</span> (725 px).']] },
+  ],
+  proposal: [
+    { shot: '7-proposal-confirm', tag: ['rec', 'Start a new coordinator'], marks: [{ n: 7, box: 'picker' }],
+      notes: [[7, 'Nothing picked: “Pick a model…”, and <b>Complete and start new</b> stays disabled until there is a pick.']] },
+    { shot: '8-proposal-picker-open', tag: ['rec', 'Picker open'], marks: [{ n: 8, box: 'listbox' }],
+      notes: [[8, '“Antigravity CLI (this one) · Quota used up”, greyed like the other engines that can’t run.']] },
+    { shot: '9-proposal-picked', tag: ['rec', 'Claude Code picked'], marks: [{ n: 9, box: 'picker' }],
+      notes: [[9, 'A field’s width (420 px). Pressing now completes this conversation and opens the new coordinator on Claude Code.']] },
+  ],
+  project: [
+    { shot: '10-project-menu', tag: ['rec', 'Card menu'], marks: [{ n: 10, x: 1018, y: 483, w: 328, h: 114 }],
+      notes: [[10, 'The same menu item as today. It used to ask “are you sure” and reopen on the old model; now it opens the dialog.']] },
+    { shot: '12-project-picker-open', tag: ['rec', 'Dialog, picker open'], marks: [{ n: 11, x: 496, y: 329, w: 430, h: 285 }],
+      notes: [[11, '“Pick a model…”, nothing preselected; “Antigravity CLI (this one) · Quota used up” greyed, with the runner’s other engines.']] },
+    { shot: '13-project-picked', tag: ['rec', 'Claude Code picked'], marks: [{ n: 12, x: 496, y: 301, w: 430, h: 70 }],
+      notes: [[12, '<b>Complete and start a new one</b> is enabled once there is a pick; the new coordinator opens on Claude Code.']] },
+  ],
+  aligned: [
+    { shot: '15-aligned-engines', tag: ['rec', 'Engine: the New Session list'], marks: [{ n: 13, x: 569, y: 342, w: 323, h: 294 }],
+      notes: [[13, 'Row for row what “New session” shows: brand mark, the model each engine lands on, why one can’t run (as a link to fix it), and “Connect a provider…”. Antigravity reads “(this one) · Quota used up”.']] },
+    { shot: '16-aligned-picked', tag: ['rec', 'Engine picked'], marks: [{ n: 14, x: 569, y: 307, w: 356, h: 112 }],
+      notes: [[14, '<b>Account</b> (shown when the engine has more than one: its own sign-in, a pool, a key) and <b>Model</b> (“Default · Opus 5.5” unless changed). The failed account is greyed in Account, so Antigravity on another account stays possible.']] },
+    { shot: '17-aligned-models', tag: ['rec', 'Model list'], marks: [{ n: 15, x: 569, y: 386, w: 356, h: 36 }],
+      notes: [[15, 'The runner’s models for that engine and account, from the same function the composer uses. Not offered here: effort and fast mode (the server would need an effort field).']] },
+  ],
+  chat: [
+    { shot: '19-chat-engines', tag: ['rec', 'Engine chip'], marks: [{ n: 16, x: 17, y: 140, w: 324, h: 320 }],
+      notes: [[16, 'The New Session list, as in ⑤. Nothing picked after a failure on its model: the chip reads “Pick an engine…”.']] },
+    { shot: '21-chat-menu', tag: ['rec', 'Model chip: the composer’s menu'], marks: [{ n: 17, x: 148, y: 140, w: 202, h: 298 }],
+      notes: [[17, 'Exactly the chat’s menu: the engine as its title, Provider, the models with a check, Effort.']] },
+    { shot: '22-chat-provider', tag: ['rec', 'Provider'], marks: [{ n: 18, x: 341, y: 212, w: 177, h: 94 }],
+      notes: [[18, 'The engine’s credentials (its own sign-in, a key, a pool). Under the engine that failed, the credential that ran out is greyed with “(this one) · Quota used up” (not pictured). <span class="b-bad">Effort is offered but the server doesn’t take it yet</span>: a small server change if this is the design.']] },
+  ],
+  page: [
+    { shot: '24-page', tag: ['rec', 'After the press'], marks: [{ n: 19, x: 873, y: 298, w: 268, h: 174 }, { n: 20, x: 622, y: 730, w: 769, h: 145 }],
+      notes: [[19, 'It does not open on the model that ran out: the card’s existing fallback line says “Antigravity CLI can’t run: Quota used up” and lands on Claude Code.'],
+              [20, 'A strip like “This will create a new project”, saying what Send does, and the draft already holds a <b>#Orbit UI migration</b> reference to write the first instruction after.']] },
+    { shot: '25-page-engines', tag: ['rec', 'Engine card'], marks: [{ n: 21, x: 845, y: 404, w: 323, h: 261 }],
+      notes: [[21, 'The New Session engine list itself. (Antigravity is absent only because this test runner doesn’t list it; where it is listed, its row reads “Quota used up”.)']] },
+    { shot: '26-page-model', tag: ['rec', 'Model chip'], marks: [{ n: 22, x: 1094, y: 524, w: 199, h: 309 }],
+      notes: [[22, 'The composer’s own menu: Provider, the models, Effort, Speed. <span class="b-bad">Server work left:</span> effort and the first instruction are sent but not used yet; the instruction should arrive as your own first message after the coordinator’s opening.']] },
+  ],
+};
+const boxes = await (await fetch('shots/boxes.json')).json();
+for (const [row, frames] of Object.entries(FRAMES)) {
+  const host = document.querySelector(`[data-row="${row}"]`);
+  for (const f of frames) {
+    const seen = boxes[f.shot];
+    const k = SHOT_W / seen.clip.width;
+    const fig = document.createElement('figure');
+    fig.className = 'b-fig';
+    fig.innerHTML = `<span class="b-tag ${f.tag[0]}">${f.tag[1]}</span><div class="b-shot"><img src="shots/${f.shot}.png"></div>`
+      + `<div class="b-cap"><ul>${f.notes.map(([n, t]) => `<li><span class="b-num">${n}</span>${t}</li>`).join('')}</ul></div>`;
+    const shot = fig.querySelector('.b-shot');
+    for (const m of f.marks) {
+      // A mark names an element box the capture recorded (boxes.json), or gives one outright.
+      const b = m.box ? seen.marks[m.box] : m;
+      const ring = document.createElement('div');
+      ring.className = 'b-ring';
+      Object.assign(ring.style, { left: `${b.x * k - 4}px`, top: `${b.y * k - 4}px`, width: `${b.w * k + 8}px`, height: `${b.h * k + 8}px` });
+      const pin = document.createElement('div');
+      pin.className = 'b-pin';
+      pin.textContent = m.n;
+      // On the ring's top-right corner, clear of the label it rings.
+      Object.assign(pin.style, { left: `${Math.min(SHOT_W - 26, (b.x + b.w) * k - 8)}px`, top: `${Math.max(2, b.y * k - 14)}px` });
+      shot.append(ring, pin);
+    }
+    host.append(fig);
+  }
+}
+await Promise.all([...document.images].map((img) => img.decode()));
+window.boardReady = true;
+</script>
+</body>
+</html>

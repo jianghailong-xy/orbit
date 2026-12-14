@@ -414,7 +414,7 @@ func (b *cursorPermissionBridge) permission(id interface{}, params map[string]in
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, cursorModeName(policy.Mode)+" allows an edit in the session's uploads directory")
 		}
-	case policy.Answer == cursorAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, b.sandboxInForce):
+	case policy.Answer == cursorAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, b.sandboxInForce, b.uploads):
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "Auto allows a routine command in the workspace")
 		}
@@ -621,8 +621,8 @@ func cursorPreApproved(agent AgentExecConfig, ask cursorPermissionAsk) bool {
 	return false
 }
 
-func cursorAutoAllows(command, workspace string, sandboxInForce bool) bool {
-	return autoRoutineCommand(command, workspace, sandboxInForce)
+func cursorAutoAllows(command, workspace string, sandboxInForce bool, extraRoots ...string) bool {
+	return autoRoutineCommand(command, workspace, sandboxInForce, extraRoots...)
 }
 
 func cursorModeName(mode string) string {

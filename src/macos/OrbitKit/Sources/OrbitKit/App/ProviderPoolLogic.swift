@@ -29,11 +29,13 @@ public enum ProviderPools {
     public static func asProviders(_ pools: [ProviderPool]) -> [ConfiguredProvider] {
         pools.map { pool in
             let codex = runsCodex(pool)
-            return ConfiguredProvider(slug: pool.slug, label: pool.label,
-                                      runtime: codex ? "codex" : "claude",
-                                      presetSlug: codex ? SharedPools.keyPresetSlug : "anthropic",
-                                      modelsFromRuntime: true,
-                                      engines: pool.shared == nil ? pool.engines : nil)
+            var row = ConfiguredProvider(slug: pool.slug, label: pool.label,
+                                         runtime: codex ? "codex" : "claude",
+                                         presetSlug: codex ? SharedPools.keyPresetSlug : "anthropic",
+                                         modelsFromRuntime: true,
+                                         engines: pool.shared == nil ? pool.engines : nil)
+            row.offeredModels = pool.offeredModels
+            return row
         }
     }
 

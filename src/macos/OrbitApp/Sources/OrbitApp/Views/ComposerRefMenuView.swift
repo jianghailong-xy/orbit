@@ -16,6 +16,10 @@ struct ComposerRefMenuView: View {
     let onPick: (ComposerRefMenuRow) -> Void
     let onDismiss: () -> Void
     let onHeightChange: (CGFloat) -> Void
+    /// The row the keyboard (↑/↓, Return, Tab) acts on; the Mac passes it, iOS has none.
+    var highlightedID: String? = nil
+    /// The pointer moved onto a row, so ↑/↓ continue from there (Mac).
+    var onHover: ((ComposerRefMenuRow) -> Void)? = nil
 
     @State private var measuredListHeight: CGFloat = 0
 
@@ -44,6 +48,10 @@ struct ComposerRefMenuView: View {
             }
         }
         .refMenuSurface(shape: shape)
+        // The card shows only while the composer holds the keyboard. Without this, a tap on a row
+        // lowered the keyboard first (`KeyboardDismissInstaller`), the card went with it, and the
+        // row's pick never fired.
+        .keepsKeyboardOpen()
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(heading)
@@ -84,13 +92,14 @@ struct ComposerRefMenuView: View {
             }
             .padding(.vertical, 4)
         } else if rows.isEmpty {
-            Text("Nothing matches. Keep typing, or tap \u{00D7} to dismiss.")
+            Text(Self.emptyHint)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
         } else {
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -117,8 +126,18 @@ struct ComposerRefMenuView: View {
             }
             .frame(height: min(max(measuredListHeight, 52), maxListHeight))
             .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: highlightedID) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+            }
         }
     }
+
+    #if os(macOS)
+    private static let emptyHint = "Nothing matches. Keep typing, or press Esc to dismiss."
+    #else
+    private static let emptyHint = "Nothing matches. Keep typing, or tap \u{00D7} to dismiss."
+    #endif
 
     private func groupHeader(_ title: String) -> some View {
         Text(title.uppercased())
@@ -179,7 +198,11 @@ struct ComposerRefMenuView: View {
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(ComposerRefRowButtonStyle())
+        .buttonStyle(ComposerRefRowButtonStyle(highlighted: row.id == highlightedID))
+        .id(row.id)
+        .onHover { inside in
+            if inside { onHover?(row) }
+        }
     }
 
     @ViewBuilder
@@ -251,11 +274,13 @@ struct ComposerRefMenuView: View {
 }
 
 private struct ComposerRefRowButtonStyle: ButtonStyle {
+    var highlighted = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(configuration.isPressed ? Color.accentColor.opacity(0.12) : Color.clear)
+                    .fill(configuration.isPressed || highlighted ? Color.accentColor.opacity(0.12) : Color.clear)
                     .padding(.horizontal, 4)
             )
     }

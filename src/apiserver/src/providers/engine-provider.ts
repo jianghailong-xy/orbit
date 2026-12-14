@@ -41,6 +41,7 @@ import {
 import { engineTableOptions } from './key-gateway';
 import { isOwnCodexLoginPool, poolTableOptions } from './codex-login-claude';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
+import { codexPoolModelRefusal } from './codex-pool-models';
 import { SESSION_ENGINE_UNKNOWN_MESSAGE, sessionEngine, type SessionEngineFacts } from './session-engine';
 
 /** A configured key's row. */
@@ -379,6 +380,33 @@ export function assertCompatible(engine: AgentProvider, credential: ResolvedCred
  * new: only a session that already stores it keeps it (resolveSessionSwitch).
  */
 export async function resolveEngineProvider(
+  deps: EngineProviderDeps,
+  request: EngineProviderRequest,
+): Promise<EngineProviderResolution> {
+  const resolved = await resolveEngineProviderPair(deps, request);
+  if (resolved.credential.kind === 'pool' && resolved.engine === AgentProvider.CODEX) {
+    await assertPoolOffersModel(deps.db, request.ownerId, resolved.provider, resolved.model);
+  }
+  return resolved;
+}
+
+/**
+ * A model a Codex pool does not offer — none of its ChatGPT accounts' plans includes it, as the backend
+ * listed them (codex-pool-models.ts) — refused at the door that would start or pin it, rather than started
+ * for the backend to refuse or silently swapped for another. Nothing is refused while what the pool offers
+ * is not known.
+ */
+async function assertPoolOffersModel(
+  db: Prisma.TransactionClient,
+  ownerId: string,
+  slug: string,
+  model: string | null | undefined,
+): Promise<void> {
+  const refusal = await codexPoolModelRefusal(db, ownerId, slug, model);
+  if (refusal) throw new BadRequestException({ code: 'POOL_MODEL_NOT_IN_PLAN', message: refusal });
+}
+
+async function resolveEngineProviderPair(
   deps: EngineProviderDeps,
   request: EngineProviderRequest,
 ): Promise<EngineProviderResolution> {
@@ -772,9 +800,17 @@ export async function resolveTaskPin(
     }
     const resolved = engine ?? (engine === null ? null : defaultEngine(credential, provider));
     if (resolved) assertCompatible(resolved, credential, provider);
+    if (credential.kind === 'pool' && credential.engine === AgentProvider.CODEX && resolved !== AgentProvider.CLAUDE) {
+      await assertPoolOffersModel(deps.db, ownerId, provider, model);
+    }
     return { ...out, engine: resolved, provider: storedSlug(credential).provider };
   }
   if (provider === null) out.provider = null;
+  // A model alone, on a task pinned to a Codex pool: the pool has to offer it.
+  if (provider === undefined && typeof model === 'string' && current?.provider && engine !== AgentProvider.CLAUDE
+    && current.engine !== AgentProvider.CLAUDE) {
+    await assertPoolOffersModel(deps.db, ownerId, current.provider, model);
+  }
   if (engine === undefined) return out;
   out.engine = engine;
   // An engine alone keeps the provider pin, which has to run on it.

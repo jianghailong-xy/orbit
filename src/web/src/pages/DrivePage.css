@@ -181,8 +181,15 @@ span.files-title-parent {
   border: 0;
   background: none;
   color: var(--text-3);
+  flex: none;
   font-size: 9px;
   cursor: pointer;
+}
+/* A folder with no subfolders keeps the chevron's room, so its icon lines up with its siblings'
+   (the reset's [hidden] { display: none !important } would otherwise take the room away). */
+.files-tree-toggle[hidden] {
+  display: inline-flex !important;
+  visibility: hidden;
 }
 .files-tree-name {
   overflow: hidden;
@@ -192,6 +199,7 @@ span.files-title-parent {
   color: var(--brand);
 }
 .files-tree-row .files-folder-icon {
+  flex: none;
   color: var(--text-3);
   font-size: 16px;
 }

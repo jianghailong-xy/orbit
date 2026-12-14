@@ -48,6 +48,10 @@ final class ScheduledModel {
     private(set) var startedRun: ScheduleRunView?
     /// That schedule's sheet was opened from the chat's sheet: its head says ‹ Chat (board scheduled-chat 01 part 4 ③).
     var inspectedFromChat = false
+    /// Counts the rows picked in the list, the same row again included: on a Mac a pick closes the chat, which shares
+    /// the page's one right-hand column with the row's own (design D2, owner 2026-12-13).
+    private(set) var rowPicks = 0
+    func notePick() { rowPicks += 1 }
     /// The schedule whose title the Mac's detail panel is editing in place (Rename…, §8.4).
     var renamingID: String?
     /// The draft panel: the sentence typed and the session it opened.

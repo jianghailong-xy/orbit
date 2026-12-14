@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 /**
  * The sentences the server writes about a merge into the project's main branch, read through the
@@ -198,6 +199,7 @@ test('the sentences about a merge into main name the project’s main branch, an
         repoUrl: repository, workDir: `/srv/main-branch-sentences-${label}`,
       },
     });
+    await reconcileMachineFromWorkspace(prisma, workspaceId);
     const projectId = randomUUID();
     await prisma.project.create({ data: { id: projectId, ownerId, title: `${label}: the project` } });
     if (upstream) {

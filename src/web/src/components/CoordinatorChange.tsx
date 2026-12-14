@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RightOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ENGINE_CLI_NAMES, isEngine, type SessionMoveTargets } from '@orbit/shared';
+import { type CoordinatorHandoffSuccessor, ENGINE_CLI_NAMES, isEngine, type SessionMoveTargets } from '@orbit/shared';
 import { api, getSessionMoveTargets, moveSession } from '../api';
 import {
   CHANGE_COPY,
@@ -54,11 +54,27 @@ export const coordinatorSessionPath = (sessionId: string): string =>
  * On a conversation that is still open the server COMPLETES it before the new one is created, which
  * is the whole reason the caller asks first: this request ends a conversation that may be mid-turn.
  */
-export function replaceProjectCoordinator(projectId: string, workspaceId?: string): Promise<CoordinatorResult> {
-  return api<CoordinatorResult>(`/projects/${encodeURIComponent(projectId)}/coordinator/replace`, { method: 'POST', body: workspaceId ? { workspaceId } : {} });
+export function replaceProjectCoordinator(
+  projectId: string,
+  workspaceId?: string,
+  /** What the new one runs on; left out, it starts on what the last coordinator ran on. */
+  successor?: CoordinatorHandoffSuccessor,
+  /** The owner's first instruction, after the coordinator's opening (the New Session page's draft). */
+  message?: string,
+): Promise<CoordinatorResult> {
+  return api<CoordinatorResult>(`/projects/${encodeURIComponent(projectId)}/coordinator/replace`, { method: 'POST', body: { ...(workspaceId ? { workspaceId } : {}), ...(successor ? { successor } : {}), ...(message ? { message } : {}) } });
 }
 
 const providerName = (slug: string): string => (isEngine(slug) ? ENGINE_CLI_NAMES[slug] : slug);
+
+/** The first instruction Start a new coordinator's draft opens with: the project as a `#` reference, and what to do. */
+export const coordinatorTakeOverPrompt = (projectTitle: string): string =>
+  `#${projectTitle} Take over coordinating this project: read where it stands, report it, and carry on from there.`;
+
+/** The New Session page as this project's next coordinator (WorkspaceView's coordinator intent): nothing is completed
+ *  until its Send. */
+export const newCoordinatorPath = (workspaceId: string, projectId: string): string =>
+  `/workspaces/${encodeId(workspaceId)}/new?intent=coordinator&coordinatorFor=${encodeId(projectId)}`;
 
 /** The coordinator as the project page's status read has it — only what Change needs. */
 export interface ChangeCoordinator {

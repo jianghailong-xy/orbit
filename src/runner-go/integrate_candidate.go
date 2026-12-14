@@ -421,6 +421,11 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 		TestedTreeSha: actualTreeSha,
 	}
 
+	// §6.4.1: a step the plan put in a sandbox runs there, on the commit's bare tree, and never on this host.
+	if cmd.ShellStep.Sandbox != nil {
+		return landingStepShellInSandbox(stop, cmd, repoRoot, scratch, result, report, progress)
+	}
+
 	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, candidateCommitSha); err != nil {
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": "could not stage candidate step worktree: " + gitStderr(err),
@@ -456,10 +461,7 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 	if idleLimit <= 0 {
 		idleLimit = landingStepIdleOutputTimeout
 	}
-	hardCeiling := cmd.hardWallCeiling
-	if hardCeiling <= 0 {
-		hardCeiling = landingStepHardWallCeiling
-	}
+	hardCeiling := landingStepWallCeiling(cmd)
 
 	started := time.Now()
 	const wireCheckName = "LANDING_CHECK"
@@ -494,34 +496,8 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 		return integrationStepEnded(stopErr, "CHECK")
 	}
 
-	switch {
-	case errors.Is(limitCause, errStepOutputStalled):
-		outcome.TimedOut = true
-		addFailureLines(&outcome, output, 1, progress)
-		result.Checks = []IntegrationCheckResult{outcome}
-		result.State, result.Phase, result.ErrorCode = "CHECK_FAILED", "CHECK", stepOutputStalledCode
-		result.ErrorDetail = map[string]any{
-			"planStepId":         cmd.PlanStepID,
-			"stepName":           cmd.ShellStep.Name,
-			"idleTimeoutSeconds": int(idleLimit / time.Second),
-			"idleTimeoutMs":      idleLimit.Milliseconds(),
-			"outputTail":         outcome.OutputTail,
-			"detail":             fmt.Sprintf("step produced zero stdout/stderr bytes for %s; process group killed", idleLimit),
-		}
-		return result
-	case errors.Is(limitCause, errStepHardCeiling):
-		outcome.TimedOut = true
-		addFailureLines(&outcome, output, 1, progress)
-		result.Checks = []IntegrationCheckResult{outcome}
-		result.State, result.Phase, result.ErrorCode = "CHECK_FAILED", "CHECK", stepWallTimeoutCode
-		result.ErrorDetail = map[string]any{
-			"planStepId":         cmd.PlanStepID,
-			"stepName":           cmd.ShellStep.Name,
-			"wallCeilingSeconds": int(hardCeiling / time.Second),
-			"outputTail":         outcome.OutputTail,
-			"detail":             fmt.Sprintf("step exceeded %s hard wall-clock ceiling; process group killed", hardCeiling),
-		}
-		return result
+	if limited, ok := landingStepLimitResult(cmd, result, &outcome, output, limitCause, idleLimit, hardCeiling, progress); ok {
+		return limited
 	}
 
 	var exitErr *exec.ExitError
@@ -564,6 +540,58 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 	return result
 }
 
+// landingStepWallCeiling is the wall-clock ceiling a LANDING_STEP_SHELL runs under (§7.3): the step's declared
+// timeoutSeconds when it has one, never past the 3-hour default, which applies when it declares none. A test's
+// hardWallCeiling still overrides both.
+func landingStepWallCeiling(cmd IntegrationJobCommand) time.Duration {
+	if cmd.hardWallCeiling > 0 {
+		return cmd.hardWallCeiling
+	}
+	if cmd.ShellStep != nil && cmd.ShellStep.TimeoutSeconds > 0 {
+		declared := time.Duration(cmd.ShellStep.TimeoutSeconds) * time.Second
+		if declared < landingStepHardWallCeiling {
+			return declared
+		}
+	}
+	return landingStepHardWallCeiling
+}
+
+// landingStepLimitResult is a step the idle-output kill or the wall-clock ceiling ended (§7.3), wherever it ran: on the
+// host its process group was killed, in a sandbox its command was (landingStepShellInSandbox). ok is false when
+// neither limit ended it.
+func landingStepLimitResult(cmd IntegrationJobCommand, result integrationResult, outcome *IntegrationCheckResult, output *integrationOutput, limitCause error, idleLimit, hardCeiling time.Duration, progress *integrationProgress) (integrationResult, bool) {
+	switch {
+	case errors.Is(limitCause, errStepOutputStalled):
+		outcome.TimedOut = true
+		addFailureLines(outcome, output, 1, progress)
+		result.Checks = []IntegrationCheckResult{*outcome}
+		result.State, result.Phase, result.ErrorCode = "CHECK_FAILED", "CHECK", stepOutputStalledCode
+		result.ErrorDetail = map[string]any{
+			"planStepId":         cmd.PlanStepID,
+			"stepName":           cmd.ShellStep.Name,
+			"idleTimeoutSeconds": int(idleLimit / time.Second),
+			"idleTimeoutMs":      idleLimit.Milliseconds(),
+			"outputTail":         outcome.OutputTail,
+			"detail":             fmt.Sprintf("step produced zero stdout/stderr bytes for %s; process group killed", idleLimit),
+		}
+		return result, true
+	case errors.Is(limitCause, errStepHardCeiling):
+		outcome.TimedOut = true
+		addFailureLines(outcome, output, 1, progress)
+		result.Checks = []IntegrationCheckResult{*outcome}
+		result.State, result.Phase, result.ErrorCode = "CHECK_FAILED", "CHECK", stepWallTimeoutCode
+		result.ErrorDetail = map[string]any{
+			"planStepId":         cmd.PlanStepID,
+			"stepName":           cmd.ShellStep.Name,
+			"wallCeilingSeconds": int(hardCeiling / time.Second),
+			"outputTail":         outcome.OutputTail,
+			"detail":             fmt.Sprintf("step exceeded %s hard wall-clock ceiling; process group killed", hardCeiling),
+		}
+		return result, true
+	}
+	return result, false
+}
+
 // resolveCandidateStepCwd resolves optional shellStep.cwd relative to the candidate scratch worktree,
 // rejecting paths that escape the scratch root or do not exist as directories.
 func resolveCandidateStepCwd(scratch, cwd string) (string, error) {
@@ -600,6 +628,20 @@ func runIntegrationCommandWithIdleLimit(
 	idleLimit, hardCeiling time.Duration,
 	onStart func(*integrationOutput),
 ) (*integrationOutput, error, error, error) {
+	return runStepWithIdleLimit(stop, idleLimit, hardCeiling, onStart,
+		func(ctx context.Context, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
+			return runIntegrationCommand(ctx, dir, command, onStart)
+		})
+}
+
+// runStepWithIdleLimit is the two limits around any step command: run is handed the step's context, which the idle
+// timer or the ceiling cancels, and must end the command when it is cancelled.
+func runStepWithIdleLimit(
+	stop context.Context,
+	idleLimit, hardCeiling time.Duration,
+	onStart func(*integrationOutput),
+	run func(ctx context.Context, onStart func(*integrationOutput)) (*integrationOutput, error, error),
+) (*integrationOutput, error, error, error) {
 	stepCtx, cancelStep := context.WithCancelCause(stop)
 	defer cancelStep(nil)
 
@@ -612,7 +654,7 @@ func runIntegrationCommandWithIdleLimit(
 
 	doneWatch := make(chan struct{})
 	var watchDone chan struct{}
-	output, runErr, stopErr := runIntegrationCommand(stepCtx, dir, command, func(out *integrationOutput) {
+	output, runErr, stopErr := run(stepCtx, func(out *integrationOutput) {
 		if onStart != nil {
 			onStart(out)
 		}

@@ -27,14 +27,70 @@ import QuartzCore
 /// folder's place: hosted, apart from your own machines' tools and keys (board docs/mocks/workspace-machine-icon, B).
 /// While Keep Free holds one of its sessions for low disk, an amber corner badge says only you can free the space
 /// (board docs/mocks/workspace-disk-low-mark, B); offline and the managed runner's state win the corner.
+/// Last in line, a grey clock while a full runner holds `waiting` of its sessions (board
+/// docs/mocks/queue-on-folder-and-workspace); the caller passes 0 while anything there runs.
 struct WorkspaceFolderIcon: View {
     let selected: Bool
     let offline: Bool
     var diskHeld: Bool = false
+    var waiting: Int = 0
+    /// The waiting clock's words (`QueuedCapacity.waitingMarkHint`).
+    var waitingHint: String = ""
     var cloud: Bool = false
     /// The account's managed runner, when this workspace runs on it (D4): Asleep is a moon, never the
     /// heartbeat's "Runner offline" slash.
     var managed: ManagedRunnerRow? = nil
+    /// The runner's name, for the offline badge's hover ("orbit-ws01 is offline", as the web says it).
+    var runnerLabel: String = ""
+
+    #if os(iOS)
+    @State private var showingReason = false
+    #endif
+
+    /// What the corner badge says on hover, word for word the web sidebar's tooltip for the same mark.
+    private var badgeHelp: String {
+        if let managed, let detail = managed.detail { return "\(managed.label) · \(detail)" }
+        return reasonTitle
+    }
+
+    private var reasonTitle: String {
+        if let managed { return managed.label }
+        if offline { return runnerLabel.isEmpty ? "Runner offline" : "\(runnerLabel) is offline" }
+        return QueuedDiskLow.title
+    }
+
+    private var reasonDetail: String? {
+        if let managed { return managed.detail }
+        return offline ? nil : QueuedDiskLow.workspaceWait
+    }
+
+    /// A corner badge says why it is there: on hover as the web's tooltip (Mac, iPad pointer), and on
+    /// iOS a tap on it opens a bubble with the same words, while the rest of the row still opens the
+    /// workspace (board badge-reason-ios-options, A). The tap target is 44pt, centred on the badge.
+    private func explained(_ badge: some View) -> some View {
+        badge
+            .help(badgeHelp)
+            #if os(iOS)
+            .overlay {
+                Color.clear
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .onTapGesture { showingReason = true }
+            }
+            .popover(isPresented: $showingReason) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reasonTitle).font(.headline)
+                    if let reasonDetail {
+                        Text(reasonDetail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 260, alignment: .leading)
+                .padding(14)
+                .presentationCompactAdaptation(.popover)
+            }
+            #endif
+    }
 
     var body: some View {
         Image(systemName: cloud ? "cloud" : "folder")
@@ -43,38 +99,48 @@ struct WorkspaceFolderIcon: View {
             .overlay(alignment: .bottomTrailing) {
                 if let managed, managed.kind != .available {
                     if managed.tone == .progress {
-                        ProgressView()
+                        explained(ProgressView()
                             .controlSize(.mini)
                             .padding(1)
-                            .background(.background, in: Circle())
+                            .background(.background, in: Circle()))
                             .offset(x: 4, y: 4)
                     } else {
-                        Image(systemName: managed.asleep ? "moon.zzz.fill" : "exclamationmark.circle.fill")
+                        explained(Image(systemName: managed.asleep ? "moon.zzz.fill" : "exclamationmark.circle.fill")
                             .font(.orbitMeta.weight(.bold))
                             .foregroundStyle(managed.ink)
                             .padding(1)
-                            .background(.background, in: Circle())
+                            .background(.background, in: Circle()))
                             .offset(x: 4, y: 4)
                     }
                 } else if offline {
-                    Image(systemName: "wifi.slash")
+                    explained(Image(systemName: "wifi.slash")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .padding(1)
+                        .background(.background, in: Circle()))
+                        .offset(x: 4, y: 4)
+                } else if diskHeld {
+                    explained(Image(systemName: "exclamationmark.circle.fill")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.orange)
+                        .padding(1)
+                        .background(.background, in: Circle()))
+                        .offset(x: 4, y: 4)
+                } else if waiting > 0 {
+                    Image(systemName: "clock")
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.secondary)
                         .padding(1)
                         .background(.background, in: Circle())
                         .offset(x: 4, y: 4)
-                } else if diskHeld {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.orbitMeta.weight(.bold))
-                        .foregroundStyle(.orange)
-                        .padding(1)
-                        .background(.background, in: Circle())
-                        .offset(x: 4, y: 4)
+                        #if os(macOS)
+                        .help(waitingHint)
+                        #endif
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : QueuedDiskLow.title))
-            .accessibilityHidden(managed == nil && !offline && !diskHeld)
+            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : diskHeld ? QueuedDiskLow.title : waitingHint))
+            .accessibilityHidden(managed == nil && !offline && !diskHeld && waiting == 0)
     }
 }
 
@@ -94,6 +160,8 @@ struct WorkspaceNavigationRow: View {
     /// Keep Free holds one of its sessions for low disk: the folder's amber badge.
     var diskHeld: Bool = false
     let waiting: Int
+    /// How many of its sessions a full runner holds: the folder's grey clock while nothing runs there.
+    var capacityHeld: Int = 0
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
     @Environment(AppModel.self) private var app
@@ -114,8 +182,10 @@ struct WorkspaceNavigationRow: View {
             waiting: waiting, running: running, runnerOffline: offlineNow)
         HStack(spacing: 12) {
             WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
+                                waiting: running ? 0 : capacityHeld,
+                                waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel),
                                 cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
-                                managed: managedRow)
+                                managed: managedRow, runnerLabel: runnerLabel)
             HStack(spacing: 0) {
                 workspaceName
                 disabledBadge
@@ -198,6 +268,9 @@ struct NeedsYouCountCapsule: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Color.orange.opacity(0.15), in: Capsule())
+            // Its ideal width, always: a row's long preview line otherwise squeezes the digit
+            // out and leaves an empty amber disc.
+            .fixedSize()
             .accessibilityLabel("\(count) waiting for you")
     }
 }
@@ -579,7 +652,7 @@ struct AgentPanes: View {
         // draw the folder's row; the model asks (`AppModel.folderForOpening`).
         .onChange(of: listShowsFolders, initial: true) { _, shows in app.sessionListShowsFolders = shows }
         #if os(macOS)
-        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
+        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
         // ↑ / ↓: step through the visible session list from anywhere outside editable text inputs,
         // modals, and other tables — matching web's WorkspaceView.stepSession.
         .onMacSessionListArrowStep(
@@ -701,7 +774,9 @@ struct AgentPanes: View {
         // The list heads itself as the web's does: name, view menu, New session, search (`macListHeader`).
         // No window-toolbar items: New session, the view menu (with New Folder… and the workspace's settings)
         // and search are that head's, where the web has them.
-        .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
+        // -7: the plain List's own top inset, which the web's list does not have, so the first day heading sits
+        // 37.5 under the search field's middle as the web's (parity runs 48482277262 and 48490407608).
+        .safeAreaInset(edge: .top, spacing: -7) { macListHeader }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
@@ -724,6 +799,9 @@ struct AgentPanes: View {
             }
         }
         .onChange(of: selectedSessionID) { _, _ in if !picked.isEmpty { picked = [] } }
+        // The rows in on-screen order, for opening the next one after the open session is
+        // completed or trashed (`AppModel.leaveIfOpen`), as web does.
+        .onChange(of: leaveOrder, initial: true) { _, order in app.listedSessionOrder = order }
         .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
             Button("Delete Permanently", role: .destructive) {
                 let ids = pickedSessionIDs
@@ -826,7 +904,8 @@ struct AgentPanes: View {
         .sheet(item: $sharingSession) { s in
             if let baseURL = app.baseURL {
                 ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,
-                           guests: .of(s, agents: app.agents))
+                           guests: .of(s, agents: app.agents),
+                           onAccessChange: { Task { await app.reloadSessionLists() } })
             }
         }
         #endif
@@ -914,16 +993,27 @@ struct AgentPanes: View {
         // `TitledListSection` with an unconditional `ForEach` — avoiding 3-way `_ConditionalContent`
         // and `Optional<ForEach>` `DynamicViewList` wrappers in `OutlineListCoordinator`.
         let folded = sectionFold(section.title)
+        // A head under rows (a section after the first, or the first under the folders) is the web's full
+        // `.session-section-head` (12 over, a 19 px line, 4 under: 35 tall), where the list's first head takes 2 over
+        // (`:first-child`). The Mac's 12-over head is the first one's height under the list's own top, so one under
+        // rows takes 2 more over and 3 more under: "Today" under the Working group on the web's line, and its rows too
+        // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card). The first head's words sat 2 pt low
+        // (ink 171 against 169): it gives 2 from over to under, so they rise and its rows stay.
+        let underRows = index > 0 || !foldersEmpty
         TitledListSection {
             ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
                 listRow(session, projects: projectRows, marks: projectMarks)
             }
         } title: {
-            if let folded {
-                foldSectionHeader(section.title, folded: folded)
-            } else {
-                Text(section.title).textCase(nil)
+            Group {
+                if let folded {
+                    foldSectionHeader(section.title, folded: folded)
+                } else {
+                    Text(section.title).textCase(nil)
+                }
             }
+            .padding(.top, underRows ? 2 : -2)
+            .padding(.bottom, underRows ? 3 : 2)
         }
         #else
         if index == 0, section.title == "Today", !Self.titlesToday {
@@ -1001,7 +1091,8 @@ struct AgentPanes: View {
     private var macListHeader: some View {
         let headerLeading = MacChromeLayout.headerLeading(
             collapsed: macSidebarCollapsed,
-            fullScreen: macWindowFullScreen
+            fullScreen: macWindowFullScreen,
+            natural: OrbitTokens.Space.sessionColGutter
         )
         return VStack(alignment: .leading, spacing: 0) {
             if let folder {
@@ -1017,12 +1108,17 @@ struct AgentPanes: View {
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
+                    waitingChip
                     Spacer(minLength: 8)
                     scopeMenu
                 }
+                // The 44pt band centred on the web's 40pt `.session-col-head`, at the web's page top: the workspace's
+                // name 53 down the window, as the web's.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
                 .padding(.leading, headerLeading)
-                .padding(.trailing, OrbitTokens.Space.paneGutter)
+                .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+                .padding(.top, MacChromeLayout.webPageTop)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -1036,7 +1132,7 @@ struct AgentPanes: View {
                         .font(.orbitListTitle)
                         .foregroundStyle(OrbitTokens.Palette.brand)
                         .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, OrbitTokens.Space.listRowH)
                         .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
                             .fill(OrbitTokens.Palette.brandTint))
                         .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
@@ -1053,10 +1149,26 @@ struct AgentPanes: View {
                 }
                 trashLine
             }
-            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
+            // New session 2 under the 40pt head, as the web's (parity run 48490407608).
+            .padding(.top, 2)
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase)
+    }
+
+    /// `2 waiting` beside the workspace's name while a full runner holds its sessions (board
+    /// docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`); nothing when none are held or the
+    /// runner is offline.
+    @ViewBuilder private var waitingChip: some View {
+        let count = agents.runnerIsOffline(agent.runnerId) ? 0 : app.capacityHeldByWorkspace[agent.id] ?? 0
+        if count > 0 {
+            MacWaitingChip(count: count,
+                           gate: app.sessions.first {
+                               QueuedCapacity.heldByFullRunner($0) && ($0.agent?.id ?? $0.agentId) == agent.id
+                           },
+                           machine: agents.runnerLabel(agent.runnerId))
+        }
     }
 
     /// A folder's head inside the unified macOS list (web `.session-folder-head`): `<` back to the workspace list,
@@ -1093,6 +1205,7 @@ struct AgentPanes: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
+            waitingChip
             Spacer(minLength: 8)
             scopeMenu
             OrbitMenu(align: .trailing, minWidth: 180) {
@@ -1115,9 +1228,12 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
+        // Where the workspace's head sits: the band centred on the web's 40pt column head, at the web's page top.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
         .padding(.leading, leadingPadding)
-        .padding(.trailing, OrbitTokens.Space.paneGutter)
+        .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+        .padding(.top, MacChromeLayout.webPageTop)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
@@ -1199,7 +1315,12 @@ struct AgentPanes: View {
         return Binding(
             get: { picked.count > 1 ? picked : Set(selectedSessionID.map { [$0] } ?? []) },
             set: { next in
-                if next.count > 1 {
+                // A click on the list's empty space (or ⌘-click on the only selected row) clears
+                // the List's selection. That must not close the open session — no selection is the
+                // New session page — so it only drops a multi-row pick.
+                if next.isEmpty {
+                    picked = []
+                } else if next.count > 1 {
                     picked = next
                 } else {
                     picked = []
@@ -1252,6 +1373,22 @@ struct AgentPanes: View {
         }
         proxy.scrollTo(targetID)
         return true
+    }
+
+    /// The sessions of the visible list in on-screen order, a project's row standing as its coordinator
+    /// (web's `orderedSessions`). Empty in the compact shape, whose list is not beside the console.
+    private var leaveOrder: [String] {
+        guard rowNavigation == .selection else { return [] }
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        let rowIDs = KeyboardStepLogic.visibleSessionIDs(
+            sections: grouping.timeSections,
+            pinnedCollapsed: pinnedCollapsed,
+            needsYouCollapsed: needsYouCollapsed
+        )
+        return rowIDs.compactMap { id in
+            if let project = grouping.projectRows[id] { return project.coordinator?.id }
+            return id
+        }
     }
 
     /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
@@ -1610,7 +1747,7 @@ struct AgentPanes: View {
                            systemImage: pinned ? "pin.slash" : "pin", tint: .indigo) {
                 app.setSessionFolderPinned(row.folder, pinned: !pinned)
             },
-            RowSwipeAction(title: SessionFolderCopy.newSession,
+            RowSwipeAction(title: SessionFolderCopy.newSessionSwipe,
                            systemImage: "square.and.pencil", tint: .blue) {
                 app.startComposingSession(inFolder: row.folder.id, of: agent.id)
             },
@@ -1883,6 +2020,7 @@ private struct MacSessionSearchButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                 Text("Search sessions")
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("⌘K")
                     .font(.orbitMeta)
@@ -1893,7 +2031,7 @@ private struct MacSessionSearchButton: View {
             }
             .font(.orbitListTitle)
             .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
             .frame(maxWidth: .infinity, minHeight: 34)
             .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
                 .fill(hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgSunken))
@@ -2806,9 +2944,12 @@ struct AgentSessionRow: View {
                         Spacer(minLength: 4)
                         SessionRowIconsView(icons: rowIcons)
                         createdTasksBadge
+                        SessionAccessIconsView(session: session)
                         rowTime
                         SessionCoordinatorBadge(session: session)
                     }
+                    // The web's line heights (14 × 1.35 and 13 × 1.35), so the row is the web's 53.5 tall with its border.
+                    .frame(minHeight: 19)
                     HStack(spacing: 7) {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
                         // hover says the title and progress, and the context menu's Sessions opens it.
@@ -2823,6 +2964,7 @@ struct AgentSessionRow: View {
                             SessionMarkPills(marks: rowMarks)
                         }
                     }
+                    .frame(minHeight: 17.5)
                 }
                 if let n = session.pendingApprovals, n > 0 {
                     Text("\(n)").font(.orbitMeta.bold())
@@ -2832,6 +2974,8 @@ struct AgentSessionRow: View {
             }
             .padding(.horizontal, OrbitTokens.Space.listRowH)
             .padding(.vertical, OrbitTokens.Space.listRowV)
+            // The web row's 1px bottom border, which the hairline overlay draws inside this.
+            .padding(.bottom, 1)
         }
         #endif
     }
@@ -2850,6 +2994,7 @@ struct AgentSessionRow: View {
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
                 createdTasksBadge
+                SessionAccessIconsView(session: session)
                 rowTime
             }
             HStack(spacing: 7) {
@@ -2881,6 +3026,7 @@ struct AgentSessionRow: View {
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
                 createdTasksBadge
+                SessionAccessIconsView(session: session)
                 rowTime
             }
             HStack(spacing: 7) {
@@ -3693,6 +3839,51 @@ private struct SessionListPlaceholder: View {
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
+    }
+}
+#endif
+
+#if os(macOS)
+/// The list header's chip while a full runner holds this workspace's sessions (board
+/// docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`): a clock and `2 waiting`, opening the
+/// runner-full popover's slot count. Run now stays on each held message, the one it starts.
+private struct MacWaitingChip: View {
+    let count: Int
+    /// A held session, for the popover's slot count; nil draws the headline alone.
+    let gate: Session?
+    let machine: String?
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "clock")
+                Text(QueuedCapacity.waitingChipText(count))
+            }
+            .font(.orbitMeta)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(QueuedCapacity.waitingMarkHint(count, machine: machine))
+        .accessibilityLabel(QueuedCapacity.waitingMarkHint(count, machine: machine))
+        .popover(isPresented: $open) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(QueuedCapacity.RUNNER_FULL_TITLE).font(.headline)
+                CapacityHeldPopBody(
+                    pop: gate.map { QueuedCapacity.pop($0, machine: machine) }
+                        ?? QueuedCapacity.pop(reason: "runner_at_capacity", active: nil, limit: nil,
+                                              heldByJobs: nil, machine: machine),
+                    waited: nil,
+                    note: QueuedCapacity.waitingChipNote(count))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(idealWidth: 300, maxWidth: 320, alignment: .leading)
+            .padding(14)
+        }
     }
 }
 #endif

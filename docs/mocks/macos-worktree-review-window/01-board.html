@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>Mac Worktree changes: from a web drawer sheet to a native Mac window</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+h2.sec{font-size:26px;font-weight:700;margin:10px 0 18px;padding-top:18px;border-top:2px solid #d6d6dc}
+.lede{font-size:17px;color:#55555c;max-width:2200px;line-height:1.6;margin-bottom:30px}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:40px;align-items:flex-start;margin-bottom:44px;flex-wrap:wrap}
+.fh{font-size:18px;font-weight:650;margin-bottom:10px}
+.cap{font-size:14.5px;line-height:1.6;color:#3a3a40;margin-top:12px}
+.mk{display:inline-flex;width:24px;height:24px;border-radius:12px;background:#e5372b;color:#fff;font-size:13px;font-weight:700;align-items:center;justify-content:center;flex:none;box-shadow:0 0 0 2px #fff}
+.pin{position:absolute;z-index:9}
+.ring{position:absolute;border:2.5px solid #e5372b;border-radius:8px;z-index:8}
+.shot{position:relative;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);display:inline-block}
+.shot img{display:block}
+
+/* ---------- Mac windows ---------- */
+.win{position:relative;border-radius:11px;overflow:hidden;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 22px 50px rgba(0,0,0,.22);font-size:13px;color:#1f2329;display:flex;flex-direction:column}
+.tb{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;background:#f6f6f6;border-bottom:1px solid #dcdcdc}
+.tl{display:flex;gap:8px;flex:none;margin-right:6px}
+.tl i{width:12px;height:12px;border-radius:6px;display:block}
+.tl i:nth-child(1){background:#ff5f57}.tl i:nth-child(2){background:#febc2e}.tl i:nth-child(3){background:#28c840}
+.tl.dim i{background:#d4d4d4!important}
+.wt{display:flex;flex-direction:column;line-height:1.2;min-width:0}
+.wt b{font-size:13.5px;font-weight:650}
+.wt span{font-size:11.5px;color:#7a7a80;font-family:'JetBrains Mono',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp{flex:1}
+.tbtn{height:26px;min-width:30px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#55555c;font-size:15px;padding:0 6px}
+.tbtn:hover{background:#e6e6e6}
+.seg{display:inline-flex;background:#e3e3e6;border-radius:7px;padding:2px;font-size:12px}
+.seg span{padding:3px 11px;border-radius:5px;color:#3a3a40}
+.seg span.on{background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.12)}
+.body{flex:1;display:flex;min-height:0}
+.col{border-right:1px solid #e1e1e3;flex:none;display:flex;flex-direction:column;overflow:hidden}
+.side{background:#f0f0f2}
+.sh{font-size:11px;font-weight:650;color:#8a8a90;padding:12px 14px 4px}
+.li{margin:0 8px;padding:5px 8px;border-radius:6px;display:flex;gap:8px;align-items:flex-start;min-width:0}
+.li.on{background:#0a64d8;color:#fff}
+.li.on .m,.li.on .ad,.li.on .de{color:#dbe8ff!important}
+.li.fo{background:#d9d9de}
+.li .t{flex:1;min-width:0}
+.li .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li .m{font-size:11.5px;color:#8a8a90;font-family:'JetBrains Mono',monospace}
+.ad{color:#1a7f37;font-family:'JetBrains Mono',monospace;font-size:12px}
+.de{color:#cf222e;font-family:'JetBrains Mono',monospace;font-size:12px}
+.cnt{font-size:11.5px;color:#8a8a90;font-variant-numeric:tabular-nums}
+.li.on .cnt{color:#dbe8ff}
+.tri{width:10px;color:#8a8a90;font-size:9px;flex:none;padding-top:3px}
+.ic{width:14px;flex:none;color:#7a7a80}
+.st{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;width:12px;flex:none}
+.stM{color:#b26b00}.stA{color:#1a7f37}.stD{color:#cf222e}
+.li.on .st{color:#fff}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.ch{padding:12px 16px 10px;border-bottom:1px solid #e8e8ea}
+.ch .s{font-weight:650;font-size:14px}
+.ch .m{color:#8a8a90;font-size:12px;margin-top:3px}
+.fhd{display:flex;gap:12px;align-items:center;padding:7px 16px;border-bottom:1px solid #e8e8ea;font-family:'JetBrains Mono',monospace;font-size:12.5px}
+.diff{font-family:'JetBrains Mono',monospace;font-size:12px;line-height:20px;flex:1;overflow:hidden}
+.dl{display:flex;white-space:pre}
+.dl .n{width:40px;text-align:right;color:#a0a0a6;padding-right:8px;flex:none}
+.dl.a{background:#e6f6ea}.dl.r{background:#fdecec}.dl.h{background:#eef3fb;color:#57606a}
+.k{color:#a626a4}.s2{color:#0a7d33}
+.btnrow{display:flex;justify-content:flex-end;gap:10px;padding:12px 16px;border-top:1px solid #e1e1e3;background:#f6f6f6}
+.mbtn{height:24px;padding:0 16px;border-radius:6px;font-size:13px;display:inline-flex;align-items:center;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.25),0 1px 1px rgba(0,0,0,.08)}
+.mbtn.def{background:#0a64d8;color:#fff;box-shadow:none}
+.kbd{display:inline-block;font-size:11px;color:#8a8a90;border:1px solid #d0d0d4;border-radius:4px;padding:0 4px;margin-left:4px;font-family:-apple-system,Inter,sans-serif}
+
+/* main app window behind */
+.app{background:#f3f3f3}
+.app .tb{background:#ececec}
+.app .rail{width:190px;padding:12px 10px;color:#55555c}
+.app .rail div{padding:5px 8px;border-radius:6px}
+.app .rail .on{background:#dfe6f3}
+.app .chat{flex:1;background:#fff;margin:6px 6px 6px 0;border-radius:9px;box-shadow:0 0 0 1px #e6e6ea;padding:16px 22px;color:#55555c;line-height:1.6}
+.bar{border:1px solid #e1e1e3;border-radius:9px;padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:12.5px;background:#fafafa;margin-top:14px}
+.bar .br{font-family:'JetBrains Mono',monospace;color:#7a7a80}
+
+/* drawn "today" sheet */
+.sheet{position:absolute;left:50%;transform:translateX(-50%);top:52px;border-radius:0 0 10px 10px;box-shadow:0 12px 40px rgba(0,0,0,.28),0 0 0 .5px rgba(0,0,0,.3)}
+.shade{position:absolute;inset:52px 0 0 0;background:rgba(0,0,0,.08)}
+.whead{display:flex;align-items:center;gap:10px;padding:13px 12px 13px 16px;border-bottom:1px solid #e1e1e3}
+.whead b{font-size:14px}
+.obtn{border:1px solid #dcdce0;border-radius:6px;padding:3px 10px;font-size:12px;color:#55555c}
+.x{width:24px;text-align:center;color:#8a8a90;font-size:15px}
+.webseg{display:flex;background:#efeff2;border-radius:7px;padding:2px;margin:8px 8px 6px;font-size:12px}
+.webseg span{flex:1;text-align:center;padding:3px 0;border-radius:5px;color:#55555c}
+.webseg span.on{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.12);color:#1f2329}
+.wrow{margin:0 8px;padding:5px 8px;border-radius:6px;display:flex;gap:8px}
+.wrow.on{background:#eaf1ff;color:#245ae0}
+
+table.t{border-collapse:collapse;font-size:15px;line-height:1.55;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #d6d6dc}
+table.t th,table.t td{padding:10px 14px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:top}
+table.t th{background:#f0f0f4;font-size:14px;color:#55555c}
+.rec{color:#1a7f37;font-weight:700}
+.q{font-weight:700}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:5px;background:#e5372b;color:#fff;margin-right:6px}
+.tag.g{background:#1a7f37}
+</style></head><body><div class="board">
+
+<h1>Mac 的 Worktree changes：从「网页抽屉做成的 sheet」改成原生 Mac 窗口</h1>
+<p class="lede">2026-12-12。你说 Mac 不需要 Copy branch（已在 <code>0d6d763574</code> 去掉；<code>d5ef8854dd</code> 让分支名可选中、右键 <b>Copy Branch Name</b>），又让我按 macOS 用户习惯重看整张 sheet。它今天是把网页的 <code>WorktreeDiffDrawer</code> 原样搬成一个<b>模态 sheet</b>：右上角 ×、自绘的左栏和分隔条、自绘的 Commits / All changes 切换。这张板子画四处不合 Mac 习惯的地方，和一个原生窗口的方案（推荐 <b>A</b>），以及一个只改 sheet 的小方案 <b>B</b>。内容和网页一一对应：提交列表、文件树、diff、Unified / Split、上一个/下一个文件，一样不少，只换 Mac 的放法。界面文字全是英文。</p>
+
+<h2 class="sec">⓪ 今天</h2>
+<div class="row">
+  <div>
+    <div class="fh">你的截图（去掉 Copy branch 之前）</div>
+    <div class="shot"><img src="00-today-owner.png" style="width:428px"></div>
+    <div class="cap" style="width:428px">右上角的 × 是网页和 iOS 的关法。Mac 的 sheet 没有关闭框，用右下角的 <b>Done</b>；Mac 的窗口用左上角红色的交通灯。</div>
+  </div>
+  <div>
+    <div class="fh">整张 sheet（按 <code>WorktreeReviewSheet.swift</code> 画的，不是截图）</div>
+    <div class="win app" style="width:1500px;height:760px">
+      <div class="tb"><div class="tl dim"><i></i><i></i><i></i></div><div class="wt"><b>Orbit</b></div></div>
+      <div class="body">
+        <div class="rail"><div>Sessions</div><div class="on">Fix login redirect</div><div>Drive thumbnails</div></div>
+        <div class="chat">… session transcript …</div>
+      </div>
+      <div class="shade"></div>
+      <div class="win sheet" style="width:1180px;height:690px">
+        <div class="whead"><b>Worktree changes</b><span style="font-family:'JetBrains Mono',monospace;color:#8a8a90;font-size:12.5px">orbit/fix-login-redirect-3fa2</span><span class="sp"></span><span class="x">✕</span></div>
+        <div class="body">
+          <div class="col" style="width:250px;background:#fff">
+            <div class="webseg"><span class="on">Commits 3</span><span>All changes 7</span></div>
+            <div class="wrow on"><div class="t"><div>Redirect after sign-in to the page asked for</div><div class="m" style="font-size:11px;color:#8a8a90">a41c9e2 · 4m</div></div></div>
+            <div class="wrow"><div class="t"><div>Keep the next= param through OAuth</div><div class="m" style="font-size:11px;color:#8a8a90">77d01b3 · 21m</div></div></div>
+            <div class="wrow"><div class="t"><div>Test the redirect loop</div><div class="m" style="font-size:11px;color:#8a8a90">0c9f5aa · 1h</div></div></div>
+            <div style="border-top:1px solid #e8e8ea;margin:6px 8px"></div>
+            <div class="wrow">▾ src/web/src/auth</div>
+            <div class="wrow on" style="padding-left:28px"><span class="st stM">M</span>LoginPage.tsx</div>
+            <div class="wrow" style="padding-left:28px"><span class="st stM">M</span>redirect.ts</div>
+          </div>
+          <div class="main">
+            <div class="ch"><div class="s">Redirect after sign-in to the page asked for</div><div class="m">a41c9e2 · 4m · <span class="ad">+18</span> <span class="de">−6</span> · 2 files</div></div>
+            <div class="fhd"><span style="color:#8a8a90">‹ 1 / 2 ›</span><span style="flex:1">src/web/src/auth/LoginPage.tsx</span><span class="ad">+12</span><span class="de">−4</span><span class="seg"><span class="on">Unified</span><span>Split</span></span></div>
+            <div class="diff">
+              <div class="dl h"><span class="n"></span>@@ -38,9 +38,17 @@ export function LoginPage() {</div>
+              <div class="dl"><span class="n">38</span>  const params = useSearchParams();</div>
+              <div class="dl r"><span class="n">39</span>-  navigate('/');</div>
+              <div class="dl a"><span class="n">39</span>+  <span class="k">const</span> next = params.get(<span class="s2">'next'</span>) ?? <span class="s2">'/'</span>;</div>
+              <div class="dl a"><span class="n">40</span>+  navigate(safeNext(next));</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ring" style="left:1300px;top:60px;width:40px;height:40px"></div><div class="pin" style="left:1342px;top:56px"><span class="mk">1</span></div>
+      <div class="ring" style="left:154px;top:48px;width:1192px;height:700px;border-style:dashed"></div><div class="pin" style="left:140px;top:36px"><span class="mk">2</span></div>
+      <div class="ring" style="left:162px;top:98px;width:246px;height:36px"></div><div class="pin" style="left:150px;top:124px"><span class="mk">3</span></div>
+      <div class="ring" style="left:418px;top:164px;width:84px;height:30px"></div><div class="pin" style="left:504px;top:166px"><span class="mk">4</span></div>
+    </div>
+  </div>
+</div>
+<table class="t" style="width:2320px;margin:-16px 0 44px">
+  <tr><th style="width:60px">#</th><th style="width:520px">今天</th><th>Mac 用户的习惯</th></tr>
+  <tr><td><span class="mk">1</span></td><td>右上角 ✕，Esc 也能关</td><td>Sheet 用右下角 <b>Done</b>（默认按钮，回车 / Esc）；窗口用左上角交通灯和 <b>⌘W</b>。右上角 × 是网页、iOS 的关法。</td></tr>
+  <tr><td><span class="mk">2</span></td><td>模态 sheet，挂在会话窗口上；看 diff 的时候会话窗口整个被锁住，不能看对话、不能回 agent、不能切会话</td><td>Sheet 只用来做很快结束的事（确认、填个表）。<b>可以开很久、边看边做别的</b>的浏览，Mac 上是独立窗口：Xcode 的比较、Fork / Tower 的 commit 窗口、Mail 打开的邮件都是这样。窗口位置和大小由系统记住（今天是自己写的 <code>SheetWindowSizing</code>）。</td></tr>
+  <tr><td><span class="mk">3</span></td><td>自绘的 Commits / All changes 切换，下面是自绘的按钮行（<code>ReviewRailRow</code>），自绘的 1 px 分隔条</td><td>原生侧栏：<code>List(selection:)</code>，↑ ↓ 换行，← → 折叠文件夹，系统选中色（窗口失焦时变灰），系统分隔条可拖、可记住宽度。今天的行是按钮，键盘走不动。</td></tr>
+  <tr><td><span class="mk">4</span></td><td>‹ 1 / 2 › 和 Unified / Split 放在内容区里</td><td>窗口级的操作放<b>工具栏</b>：上一个/下一个文件、Unified / Split。工具栏还能右键自定义，菜单栏有对应命令和快捷键。</td></tr>
+</table>
+
+<h2 class="sec">① 方案 A（推荐）：独立的 Worktree changes 窗口，三栏</h2>
+<div class="row">
+  <div>
+    <div class="win" style="width:1560px;height:820px">
+      <div class="tb">
+        <div class="tl"><i></i><i></i><i></i></div>
+        <div class="wt" style="margin-left:186px"><b>Worktree changes — Fix login redirect</b><span>orbit/fix-login-redirect-3fa2</span></div>
+        <span class="sp"></span>
+        <span class="tbtn" title="Previous File">‹</span><span class="tbtn" title="Next File">›</span>
+        <span class="seg" style="margin-left:6px"><span class="on">Unified</span><span>Split</span></span>
+      </div>
+      <div class="body">
+        <div class="col side" style="width:250px">
+          <div class="sh">CHANGES</div>
+          <div class="li"><span class="ic">◫</span><div class="t"><div>All changes</div></div><span class="cnt">7</span></div>
+          <div class="sh" style="padding-top:14px">COMMITS</div>
+          <div class="li on"><span class="ic" style="color:#fff">●</span><div class="t"><div>Redirect after sign-in to the page asked for</div><div class="m">a41c9e2 · 4m · <span class="ad">+18</span> <span class="de">−6</span></div></div></div>
+          <div class="li"><span class="ic">○</span><div class="t"><div>Keep the next= param through OAuth</div><div class="m">77d01b3 · 21m · <span class="ad">+9</span> <span class="de">−2</span></div></div></div>
+          <div class="li"><span class="ic">○</span><div class="t"><div>Test the redirect loop</div><div class="m">0c9f5aa · 1h · <span class="ad">+41</span> <span class="de">−0</span></div></div></div>
+          <div class="sp"></div>
+          <div style="padding:10px 14px;border-top:1px solid #e1e1e3;font-size:11.5px;color:#8a8a90">3 commits · uncommitted changes</div>
+        </div>
+        <div class="col" style="width:270px;background:#fafafa">
+          <div class="sh">2 FILES</div>
+          <div class="li fo"><span class="tri">▼</span><div class="t"><div>src/web/src/auth</div></div></div>
+          <div class="li on" style="margin-left:26px"><span class="st stM">M</span><div class="t"><div>LoginPage.tsx</div></div><span class="ad">+12</span><span class="de">−4</span></div>
+          <div class="li" style="margin-left:26px"><span class="st stM">M</span><div class="t"><div>redirect.ts</div></div><span class="ad">+6</span><span class="de">−2</span></div>
+        </div>
+        <div class="main">
+          <div class="ch"><div class="s">Redirect after sign-in to the page asked for</div><div class="m">a41c9e2 · 4m · <span class="ad">+18</span> <span class="de">−6</span> · 2 files</div></div>
+          <div class="fhd"><span style="flex:1">src/web/src/auth/LoginPage.tsx</span><span class="ad">+12</span><span class="de">−4</span></div>
+          <div class="diff">
+            <div class="dl h"><span class="n"></span>@@ -38,9 +38,17 @@ export function LoginPage() {</div>
+            <div class="dl"><span class="n">38</span>  const params = useSearchParams();</div>
+            <div class="dl r"><span class="n">39</span>-  navigate('/');</div>
+            <div class="dl a"><span class="n">39</span>+  <span class="k">const</span> next = params.get(<span class="s2">'next'</span>) ?? <span class="s2">'/'</span>;</div>
+            <div class="dl a"><span class="n">40</span>+  navigate(safeNext(next));</div>
+            <div class="dl"><span class="n">41</span>  }, [params]);</div>
+            <div class="dl"><span class="n">42</span></div>
+            <div class="dl"><span class="n">43</span>  return (</div>
+          </div>
+        </div>
+      </div>
+      <div class="ring" style="left:8px;top:12px;width:72px;height:28px"></div><div class="pin" style="left:82px;top:4px"><span class="mk">1</span></div>
+      <div class="ring" style="left:254px;top:6px;width:330px;height:42px"></div><div class="pin" style="left:586px;top:4px"><span class="mk">2</span></div>
+      <div class="ring" style="left:1376px;top:10px;width:176px;height:34px"></div><div class="pin" style="left:1350px;top:4px"><span class="mk">4</span></div>
+      <div class="ring" style="left:4px;top:56px;width:516px;height:280px"></div><div class="pin" style="left:520px;top:330px"><span class="mk">3</span></div>
+    </div>
+    <div class="cap" style="width:1560px"><span class="mk">1</span> 用交通灯或 ⌘W 关，没有 ×、没有 Done。&nbsp; <span class="mk">2</span> 窗口标题写会话名，副标题写分支；分支名在侧栏底部也写一次，可选中、右键 Copy Branch Name。&nbsp; <span class="mk">3</span> 三栏 <code>NavigationSplitView</code>：第一栏选「看什么」（All changes 或某个提交），第二栏是它的文件（原生大纲列表，▼ 折叠），第三栏是 diff。网页的 Commits / All changes 切换就不需要了：All changes 是第一栏的一行。&nbsp; <span class="mk">4</span> 上一个/下一个文件、Unified / Split 进工具栏。</div>
+  </div>
+  <div style="width:720px">
+    <div class="fh">它和会话窗口并排</div>
+    <div style="position:relative;height:520px">
+      <div class="win app" style="position:absolute;left:0;top:0;width:560px;height:420px">
+        <div class="tb"><div class="tl dim"><i></i><i></i><i></i></div><div class="wt"><b>Fix login redirect</b></div></div>
+        <div class="body"><div class="chat" style="margin:6px;font-size:12px">… agent 还在跑，你可以继续回它 …
+          <div class="bar"><span>⎇</span><span class="br">orbit/fix-login-redirect-3fa2</span><span class="sp"></span><span class="ad">+65</span><span class="de">−8</span></div></div></div>
+      </div>
+      <div class="win" style="position:absolute;left:200px;top:110px;width:520px;height:380px">
+        <div class="tb" style="height:40px"><div class="tl"><i></i><i></i><i></i></div><div class="wt"><b style="font-size:12px">Worktree changes — Fix login redirect</b></div></div>
+        <div class="body"><div class="col side" style="width:120px"></div><div class="col" style="width:110px;background:#fafafa"></div><div class="main"><div class="diff" style="padding-top:8px">
+          <div class="dl r"><span class="n">39</span>-  navigate('/');</div><div class="dl a"><span class="n">39</span>+  const next = …</div></div></div></div>
+      </div>
+    </div>
+    <div class="cap">会话窗口不再被锁：边看 diff 边回 agent、看对话。⌘` 在两个窗口间切。从 worktree 条点开、或点展开列表里的某个提交，都打开（或调到前面）<b>这个会话的</b>那一个窗口并选中那个提交；同一会话不会开出两个。主窗口切到别的会话，这个窗口还停在原会话上，标题写着是哪个。</div>
+  </div>
+</div>
+
+<h2 class="sec">② 方案 B：仍是 sheet，只把它改成 Mac 的 sheet</h2>
+<div class="row">
+  <div>
+    <div class="win" style="width:1180px;height:600px">
+      <div class="whead"><b>Worktree changes</b><span style="font-family:'JetBrains Mono',monospace;color:#8a8a90;font-size:12.5px">orbit/fix-login-redirect-3fa2</span><span class="sp"></span><span class="tbtn">‹</span><span class="tbtn">›</span><span class="seg"><span class="on">Unified</span><span>Split</span></span></div>
+      <div class="body">
+        <div class="col side" style="width:250px">
+          <div class="sh">CHANGES</div>
+          <div class="li"><span class="ic">◫</span><div class="t"><div>All changes</div></div><span class="cnt">7</span></div>
+          <div class="sh" style="padding-top:14px">COMMITS</div>
+          <div class="li on"><span class="ic" style="color:#fff">●</span><div class="t"><div>Redirect after sign-in to the page asked for</div><div class="m">a41c9e2 · 4m</div></div></div>
+          <div class="li"><span class="ic">○</span><div class="t"><div>Keep the next= param through OAuth</div><div class="m">77d01b3 · 21m</div></div></div>
+          <div class="sh" style="padding-top:14px">FILES</div>
+          <div class="li fo"><span class="tri">▼</span><div class="t"><div>src/web/src/auth</div></div></div>
+          <div class="li" style="margin-left:26px;background:#d0dcf0"><span class="st stM">M</span><div class="t"><div>LoginPage.tsx</div></div></div>
+        </div>
+        <div class="main">
+          <div class="fhd"><span style="flex:1">src/web/src/auth/LoginPage.tsx</span><span class="ad">+12</span><span class="de">−4</span></div>
+          <div class="diff"><div class="dl r"><span class="n">39</span>-  navigate('/');</div><div class="dl a"><span class="n">39</span>+  const next = params.get('next') ?? '/';</div></div>
+        </div>
+      </div>
+      <div class="btnrow"><span class="mbtn def">Done</span></div>
+    </div>
+  </div>
+  <div class="cap" style="width:1080px;margin-top:0;font-size:15px">
+    改动小：去掉右上角 ×，底部加 <b>Done</b>（回车 / Esc）；左栏换成原生 <code>List</code>，All changes 和提交合成一组，下面一组是文件；‹ › 和 Unified / Split 挪到标题行。<br><br>
+    但它<b>仍然锁住会话窗口</b>，这是今天最不像 Mac 的一点，B 不解决。<br>
+    另外一个 <code>List</code> 只能有一个选中项，提交和文件要同时选中，侧栏里得画两种选中色（提交蓝、文件浅蓝），这也是 A 用三栏的原因。
+  </div>
+</div>
+
+<h2 class="sec">③ 规则（方案 A）</h2>
+<table class="t" style="width:2320px;margin-bottom:44px">
+  <tr><th style="width:300px">情况</th><th>怎么做</th></tr>
+  <tr><td>打开</td><td>点 worktree 条、展开列表里的提交 / All changes / Uncommitted changes、主 checkout 的改动链接：<code>openWindow(id: "worktree-changes", value: sessionID)</code>。已开着就调到前面，并选中点的那个提交。</td></tr>
+  <tr><td>关闭</td><td>交通灯、⌘W、菜单 File › Close。Esc 不关窗口（Mac 窗口不用 Esc 关）。</td></tr>
+  <tr><td>一个会话一个窗口</td><td>窗口跟着打开它的会话，不跟主窗口当前的会话。主窗口切会话不影响它；标题写会话名。</td></tr>
+  <tr><td>大小、位置、栏宽</td><td>系统记（窗口恢复 + 分栏的 autosave）。删掉自写的 <code>SheetWindowSizing</code> / <code>wt-diff-sheet-size</code>。首次打开 1200 × 820，最小沿用 <code>WorktreeDiff.sheetMinimum</code>。Unified / Split 照旧记在 <code>wt-diff-mode</code>。</td></tr>
+  <tr><td>键盘</td><td>Tab 在三栏间走；↑ ↓ 换提交 / 换文件；← → 折叠文件夹。菜单 <b>View › Previous File ⌥⌘↑ / Next File ⌥⌘↓</b>，<b>View › Unified ⌥⌘1 / Split ⌥⌘2</b>（与工具栏按钮同一命令）。</td></tr>
+  <tr><td>分支名</td><td>窗口副标题；侧栏底部可选中文字 + 右键 Copy Branch Name。不加按钮。</td></tr>
+  <tr><td>刷新</td><td>今天 sheet 借主窗口的 <code>console.worktree</code>，跟着主窗口的心跳刷新。独立窗口自己持有一个 <code>WorktreeModel(sessionID:)</code>，窗口在前台时自己拉 detail 和 diff。</td></tr>
+  <tr><td>会话没了 / worktree 被清掉</td><td>窗口留着，内容换成一行 “This session's worktree is no longer available.”，不自己关（关不关由你）。</td></tr>
+  <tr><td>窄窗口</td><td>宽度不够三栏时，第一栏收起（系统的侧栏按钮可再展开），和 Mail 一样。</td></tr>
+  <tr><td>iPhone / iPad</td><td>不变，都在 <code>#if os(macOS)</code> 里。网页不变。</td></tr>
+</table>
+
+<h2 class="sec">④ 待你定</h2>
+<table class="t" style="width:2320px;margin-bottom:44px">
+  <tr><th style="width:80px">#</th><th style="width:820px">问题</th><th>选项</th></tr>
+  <tr><td class="q">Q1</td><td>窗口还是 sheet？</td><td><span class="rec">A 独立窗口（推荐）</span>：看 diff 时不锁会话窗口，Mac 上的浏览都这样。&nbsp;·&nbsp; B 改良的 sheet：改动小，但仍锁住会话窗口。</td></tr>
+  <tr><td class="q">Q2</td><td>（选 A 时）三栏还是两栏？</td><td><span class="rec">三栏（推荐）</span>：提交 → 文件 → diff，各有自己的选中，键盘自然；网页的 Commits / All changes 切换变成第一栏的一行。&nbsp;·&nbsp; 两栏：保留网页的左栏（切换 + 提交 + 文件树）只换成原生列表，更像网页，但一栏里两种选中。</td></tr>
+  <tr><td class="q">Q3</td><td>主 checkout 的 Review 也有同样的 sheet + 右上角 ×（<code>MainCheckoutViews.swift</code>）。一起改吗？</td><td><span class="rec">一起改（推荐）</span>，同一个窗口类型，标题写 “Main checkout — &lt;workspace&gt;”。&nbsp;·&nbsp; 先只改会话的 Worktree changes。</td></tr>
+</table>
+
+<h2 class="sec">⑤ 会动的文件（方案 A）</h2>
+<table class="t" style="width:2320px">
+  <tr><th style="width:700px">文件</th><th>改什么</th></tr>
+  <tr><td><code>OrbitApp/OrbitApp.swift</code></td><td>加 <code>WindowGroup(id: "worktree-changes", for: String.self)</code>（仅 macOS），默认大小 1200 × 820，View 菜单命令。</td></tr>
+  <tr><td><code>Views/WorktreeReviewSheet.swift</code> → <code>WorktreeReviewWindow.swift</code></td><td>三栏 <code>NavigationSplitView</code> + 工具栏；删自绘头部、×、分隔条、<code>SheetWindowSizing</code>。diff 视图（<code>ReviewDiffView</code>）、提交头、二进制预览原样复用。</td></tr>
+  <tr><td><code>Views/WorktreeBar.swift</code></td><td>macOS 上 <code>.sheet(item:)</code> 的 diff 分支换成 <code>openWindow</code>；iOS 照旧。</td></tr>
+  <tr><td><code>WorktreeModel.swift</code></td><td>窗口自己的刷新（今天靠 <code>ConsoleModel</code> 的心跳）。</td></tr>
+  <tr><td><code>Views/MainCheckoutViews.swift</code></td><td>Q3 选一起改时。</td></tr>
+  <tr><td>验证</td><td>Mac mini <code>orbit-ws05</code>：<code>swift test</code>（OrbitKit）+ <code>swift build</code>（OrbitApp），真服务器上截改前 / 改后 / 网页三张对比。</td></tr>
+</table>
+
+</div></body></html>

@@ -185,6 +185,10 @@ public enum WatchWakeCard {
         case .taskTerminal: return "finished"
         case .taskDone: return "done"
         case .taskFailed: return "failed"
+        case .taskProgressAtLeast: return "reached their mark"
+        case .taskNoProgressFor: return "stalled"
+        case .sessionJobNoOutputFor: return "had a quiet job"
+        case .sessionQuiescent: return "finished all their work"
         case .unknown: return nil
         }
     }

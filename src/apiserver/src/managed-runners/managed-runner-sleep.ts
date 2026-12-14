@@ -1,8 +1,14 @@
 import { MANAGED_RUNNER_SLEEP_CAPABILITY, type ManagedRunnerSleepRequest, type ManagedRunnerWorkload } from '@orbit/shared';
 
+import { heldFilter } from '../common/session-release';
 import type { PrismaService } from '../prisma/prisma.service';
+import { RUNNER_BEATS, runnerLastBeatAt } from '../runners/runner-presence';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import type { ManagedRunnerInstance } from './managed-runner-instance';
-import { ownerUpdateDrain } from './managed-runner-status';
+import { readReservation } from './managed-runner-capacity';
+import type { ManagedCeilingSource } from './managed-runner-concurrency';
+import { mappingSize } from './managed-runner-size';
+import { ownerUpdateDrain, type ManagedRunnerResizeHold } from './managed-runner-status';
 import { managedRunnerWork } from './managed-runner-work';
 
 /**
@@ -115,11 +121,47 @@ export function workloadIdle(workload: ManagedRunnerWorkload): boolean {
   return workload.activeTurns === 0 && workload.backgroundJobs === 0 && workload.operations === 0 && workload.unflushedEvents === 0 && !workload.driveWrites;
 }
 
+/**
+ * What holds a pending resize's drain, read the way ManagedRunnerManager.rollWhenIdle reads it: the instance's fresh
+ * report and the records. Turns running and background jobs are each the report's count or the records', whichever is
+ * more (a background job is a shell the records show alive); queued turns are the records' alone. `idle` is what lets
+ * the drain begin: a fresh report of idle, not draining, and no work in the records. Says nothing of when it begins.
+ */
+export async function managedRunnerResizeHold(
+  prisma: Pick<PrismaService, 'runner' | 'session' | '$queryRaw'>,
+  mapping: { runnerId: string; generation: number; podUid: string | null },
+  now: Date,
+  freshMs: number,
+): Promise<ManagedRunnerResizeHold> {
+  const runner = await prisma.runner.findUnique({
+    where: { id: mapping.runnerId },
+    select: { capabilities: true, ...RUNNER_BEATS, managedWorkload: true },
+  });
+  const report = freshInstanceReport(runner, runnerLastBeatAt(runner), mapping, now, freshMs);
+  const onRunner = { assignedRunnerId: mapping.runnerId };
+  const [running, queued, open, work] = await Promise.all([
+    prisma.session.count({ where: { ...onRunner, ...turnStateFilter(['IN_FLIGHT']) } }),
+    prisma.session.count({ where: { ...onRunner, ...turnStateFilter(['QUEUED']), cancelRequestedAt: null } }),
+    prisma.session.findMany({ where: { ...onRunner, ...heldFilter() }, select: { runningBgShells: true } }),
+    managedRunnerWork(prisma, mapping.runnerId),
+  ]);
+  const recordedJobs = open.reduce((sum, s) => sum + s.runningBgShells.length, 0);
+  return {
+    runningSessions: Math.max(running, report?.activeTurns ?? 0),
+    queuedSessions: queued,
+    backgroundJobs: Math.max(recordedJobs, report?.backgroundJobs ?? 0),
+    idle: !!report && workloadIdle(report) && !report.draining && work.length === 0,
+  };
+}
+
 export interface ManagedHeartbeatAnswer {
   /** The mapping drains: this heartbeat hands its instance no new work (landings, repository
    *  operations, merges, commits, rate-limit resets). */
   draining: boolean;
   concurrencyCap?: number;
+  /** The mapping's own size and its held compute share (the size its running instance was built at), which its Max
+   *  Concurrent ceiling is read from (managed-runner-concurrency.ts); absent when both are the profile's. */
+  size?: ManagedCeilingSource;
   /** The sleep request to answer with, confirmed once the instance's acceptance is recorded. */
   sleep?: ManagedRunnerSleepRequest;
   /** The mapping is STARTING and this beat may be the one READY waits for: the route kicks the manager rather than
@@ -143,11 +185,17 @@ export async function managedRunnerHeartbeat(
     select: {
       id: true, runnerId: true, generation: true, podUid: true, managementState: true, desiredState: true, concurrencyCap: true,
       demandRevision: true, drainDemandRevision: true, stopRequestedAt: true, stopAcknowledgedAt: true,
-      imageRollTo: true, updateRequestedAt: true, updateCompletedAt: true,
+      imageRollTo: true, updateRequestedAt: true, updateCompletedAt: true, sizeCpuMillis: true, sizeMemoryMiB: true,
+      reservation: true,
     },
   });
   if (!mapping) return { draining: false };
-  const cap = mapping.concurrencyCap == null ? {} : { concurrencyCap: mapping.concurrencyCap };
+  const cap = {
+    ...(mappingSize(mapping) || readReservation(mapping.reservation)?.compute?.size
+      ? { size: { sizeCpuMillis: mapping.sizeCpuMillis, sizeMemoryMiB: mapping.sizeMemoryMiB, reservation: mapping.reservation } }
+      : {}),
+    ...(mapping.concurrencyCap == null ? {} : { concurrencyCap: mapping.concurrencyCap }),
+  };
   if (mapping.managementState === 'STARTING') return { draining: false, ...cap, starting: true };
   if (mapping.managementState !== 'DRAINING') return { draining: false, ...cap };
   // Only the instance being drained is asked anything.

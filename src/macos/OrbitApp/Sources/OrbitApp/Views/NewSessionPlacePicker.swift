@@ -224,11 +224,11 @@ final class MacPlaceMenuState {
 /// second floating `250pt` submenu card positioned beside the hovered workspace row when it has folders.
 @MainActor
 final class MacPlaceMenuController {
-    static let menuWidth: CGFloat = 300
-    static let submenuWidth: CGFloat = 250
-    static let menuMaxHeight: CGFloat = 440
-    static let submenuMaxHeight: CGFloat = 400
-    static let shadowInset: CGFloat = OrbitTokens.Menu.shadowInset
+    static var menuWidth: CGFloat { OrbitTextScale.points(300) }
+    static var submenuWidth: CGFloat { OrbitTextScale.points(250) }
+    static var menuMaxHeight: CGFloat { OrbitTextScale.points(440) }
+    static var submenuMaxHeight: CGFloat { OrbitTextScale.points(400) }
+    static var shadowInset: CGFloat { OrbitTokens.Menu.shadowInset }
 
     private weak var parentWindow: NSWindow?
     private weak var anchorView: NSView?

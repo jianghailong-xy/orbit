@@ -21,6 +21,7 @@ import { MANAGED_RUNNER_DEMAND, ManagedRunnerDemandService } from './managed-run
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { MANAGED_RUNNER_SIGN_IN } from './managed-runner-sign-in';
 import { ManagedRunnerAdminController } from './managed-runner-admin.controller';
+import { ManagedRunnerSizeAdminController } from './managed-runner-size-admin.controller';
 import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard } from './managed-runner-admission.controller';
 import { ManagedRunnerController } from './managed-runner.controller';
 import { ManagedRunnerService } from './managed-runner.service';
@@ -53,7 +54,7 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
  */
 @Global()
 @Module({
-  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController],
+  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, ManagedRunnerSizeAdminController, RunnerSandboxController, OwnerSandboxController, SandboxAdminController],
   providers: [
     ManagedRunnerEnabledGuard,
     ManagedRunnerAdmissionGuard,

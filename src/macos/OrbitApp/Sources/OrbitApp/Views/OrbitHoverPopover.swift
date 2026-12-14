@@ -219,7 +219,7 @@ private final class OrbitHoverPopoverContainerView: NSView {
         guard !bridgeBounds.isEmpty else { return }
         let area = NSTrackingArea(
             rect: bridgeBounds,
-            options: [.mouseEnteredAndExited, .activeAlways],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways],
             owner: self,
             userInfo: nil
         )
@@ -233,6 +233,10 @@ private final class OrbitHoverPopoverContainerView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         onHoverChange?(false)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onHoverChange?(true)
     }
 }
 
@@ -256,6 +260,7 @@ final class OrbitHoverPopoverController {
     private var entries: [UUID: Entry] = [:]
     private(set) var activeID: UUID?
     private(set) var pinned: Bool = false
+    private var isPresenting: Bool = false
     private var panelHovered: Bool = false
     private var hoveredAnchorID: UUID?
     private var openTask: Task<Void, Never>?
@@ -267,10 +272,12 @@ final class OrbitHoverPopoverController {
 
     /// Exposed for `OrbitAppTests` inspection.
     var activePanel: NSPanel? { panel }
+    /// Overridable pointer probe so unit tests can simulate pointer coordinates deterministically.
+    var mouseLocationProvider: () -> NSPoint = { NSEvent.mouseLocation }
 
     fileprivate func register(_ entry: Entry) {
         entries[entry.id] = entry
-        if activeID == entry.id {
+        if activeID == entry.id, !isPresenting {
             refreshActiveContent(animated: false)
         }
     }
@@ -332,10 +339,11 @@ final class OrbitHoverPopoverController {
         let wasSame = (activeID == id && panel != nil && parentWindow === window)
         activeID = id
         self.pinned = pinned
-
+        isPresenting = true
         let placement = layoutAndPresent(entry: entry, anchor: anchor, window: window,
-                                         animated: animated && !wasSame)
+                                         animated: animated && !wasSame, bringToFront: !wasSame)
         entry.onOpenChange(true)
+        isPresenting = false
         return placement
     }
 
@@ -401,6 +409,13 @@ final class OrbitHoverPopoverController {
     }
 
     fileprivate func anchorExited(id: UUID) {
+        // When the floating child panel opens above the pill, its transparent shadow margin overlaps
+        // the pill's top edge and AppKit fires a spurious `mouseExited` on the anchor even though
+        // the pointer has not moved off the pill. Check real screen coordinates before treating it
+        // as a departure.
+        if activeID == id, isPointerInHoverZone(id: id) {
+            return
+        }
         if hoveredAnchorID == id {
             hoveredAnchorID = nil
             openTask?.cancel()
@@ -412,12 +427,16 @@ final class OrbitHoverPopoverController {
 
     private func panelHoverChanged(_ inside: Bool) {
         panelHovered = inside
+        guard let id = activeID else { return }
         if inside {
             closeTask?.cancel()
             closeTask = nil
             return
         }
-        guard let id = activeID, !pinned, hoveredAnchorID != id else { return }
+        guard !pinned else { return }
+        if isPointerInHoverZone(id: id) {
+            return
+        }
         scheduleClose(for: id)
     }
 
@@ -430,23 +449,49 @@ final class OrbitHoverPopoverController {
                 try? await Task.sleep(nanoseconds: delayNanos)
             }
             guard let self, !Task.isCancelled else { return }
-            guard self.activeID == id, !self.pinned, !self.panelHovered,
-                  self.hoveredAnchorID != id else { return }
+            guard self.activeID == id, !self.pinned else { return }
+            if self.isPointerInHoverZone(id: id) {
+                return
+            }
             self.dismiss()
         }
+    }
+
+    /// Authoritative screen-space check: true whenever the pointer is over the anchor pill, the
+    /// popover card, or the 12pt callout-arrow bridge between them.
+    func isPointerInHoverZone(id: UUID) -> Bool {
+        let mouse = mouseLocationProvider()
+        if let anchor = entries[id]?.anchor, let window = anchor.window, !anchor.visibleRect.isEmpty {
+            let anchorScreen = window.convertToScreen(anchor.convert(anchor.visibleRect, to: nil))
+                .insetBy(dx: -2, dy: -2)
+            if anchorScreen.contains(mouse) {
+                return true
+            }
+        }
+        if activeID == id, let panel, let container = panel.contentView as? OrbitHoverPopoverContainerView,
+           !container.bridgeBounds.isEmpty {
+            let bridgeScreen = panel.convertToScreen(container.convert(container.bridgeBounds, to: nil))
+                .insetBy(dx: -2, dy: -2)
+            if bridgeScreen.contains(mouse) {
+                return true
+            }
+        }
+        return false
     }
 
     private func refreshActiveContent(animated: Bool) {
         guard let id = activeID, let entry = entries[id],
               let anchor = entry.anchor, let window = anchor.window else { return }
-        _ = layoutAndPresent(entry: entry, anchor: anchor, window: window, animated: animated)
+        _ = layoutAndPresent(entry: entry, anchor: anchor, window: window,
+                             animated: animated, bringToFront: false)
     }
 
     private func layoutAndPresent(
         entry: Entry,
         anchor: NSView,
         window: NSWindow,
-        animated: Bool
+        animated: Bool,
+        bringToFront: Bool
     ) -> OrbitTooltipPlacement {
         let rawContent = entry.makeContent()
         let measurer = NSHostingController(rootView: rawContent)
@@ -486,8 +531,9 @@ final class OrbitHoverPopoverController {
             width: placement.calloutRect.width,
             height: placement.calloutRect.height
         )
+        let panelBounds = NSRect(origin: .zero, size: placement.panelRect.size)
         let gap = OrbitTooltipMetrics.sideGap
-        let bridgeBounds: NSRect
+        var bridgeBounds: NSRect
         switch placement.side {
         case .top:
             bridgeBounds = NSRect(
@@ -518,14 +564,31 @@ final class OrbitHoverPopoverController {
                 height: calloutBounds.height
             )
         }
+        // Include any overlap of the anchor pill inside the panel bounds so pointer movement across
+        // the pill's top shadow overlap stays continuously tracked without firing a false exit.
+        let anchorInPanel = NSRect(
+            x: anchorInScreen.minX - placement.panelRect.minX,
+            y: anchorInScreen.minY - placement.panelRect.minY,
+            width: anchorInScreen.width,
+            height: anchorInScreen.height
+        ).intersection(panelBounds)
+        if !anchorInPanel.isNull && !anchorInPanel.isEmpty {
+            bridgeBounds = bridgeBounds.union(anchorInPanel)
+        }
 
         if let existing = panel, parentWindow === window,
            let containerView = existing.contentView as? OrbitHoverPopoverContainerView {
-            existing.appearance = window.effectiveAppearance
-            containerView.appearance = window.effectiveAppearance
+            if existing.appearance !== window.effectiveAppearance {
+                existing.appearance = window.effectiveAppearance
+                containerView.appearance = window.effectiveAppearance
+            }
             containerView.update(rootView: surface, calloutBounds: calloutBounds, bridgeBounds: bridgeBounds)
-            existing.setFrame(placement.panelRect, display: true)
-            existing.orderFront(nil)
+            if existing.frame != placement.panelRect {
+                existing.setFrame(placement.panelRect, display: true)
+            }
+            if bringToFront {
+                existing.orderFront(nil)
+            }
         } else {
             if let existing = panel {
                 parentWindow?.removeChildWindow(existing)
@@ -569,15 +632,39 @@ final class OrbitHoverPopoverController {
         let visible = anchor.visibleRect
         guard !visible.isEmpty else { return false }
         let screenRect = window.convertToScreen(anchor.convert(visible, to: nil))
-        return screenRect.contains(NSEvent.mouseLocation)
+        return screenRect.contains(mouseLocationProvider())
     }
 
     private func installMonitors(parentWindow: NSWindow) {
         removeMonitors()
         eventMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .mouseMoved]
         ) { [weak self] event in
             guard let self, let id = self.activeID else { return event }
+            if event.type == .mouseMoved {
+                if !self.pinned {
+                    // If the pointer moved directly onto another hover-popover pill (e.g. Plan usage ↔ Context),
+                    // swap cleanly even if the current panel's shadow margin overlaps it.
+                    let mouse = self.mouseLocationProvider()
+                    for (otherID, other) in self.entries where otherID != id {
+                        if let anchor = other.anchor, let win = anchor.window,
+                           win === parentWindow, !anchor.visibleRect.isEmpty {
+                            let rect = win.convertToScreen(anchor.convert(anchor.visibleRect, to: nil))
+                            if rect.contains(mouse) {
+                                self.showImmediately(id: otherID, pinned: false, animated: false)
+                                return event
+                            }
+                        }
+                    }
+                    if self.isPointerInHoverZone(id: id) {
+                        self.closeTask?.cancel()
+                        self.closeTask = nil
+                    } else if self.closeTask == nil {
+                        self.scheduleClose(for: id)
+                    }
+                }
+                return event
+            }
             if event.type == .keyDown {
                 // Escape closes the popover; every other key passes straight through to the composer.
                 if event.keyCode == 53 {

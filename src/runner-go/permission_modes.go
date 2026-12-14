@@ -44,14 +44,15 @@ func offeredPermissionModesFor(root bool) []string {
 	return out
 }
 
-// antigravityPermissionArgs is how an Orbit permission mode reaches agy, whose headless mode cannot
-// ask anyone by itself: what needs approval is granted up front — by these flags, or by an allow
-// rule in its settings (antigravitySettings) — or refused on the spot (docs/antigravity-runtime-
-// contract.md §5.1). Default and Accept Edits are where a person is asked instead, through Orbit's
-// approval hook, and that takes --dangerously-skip-permissions: under any other flag agy refuses
-// before the hook's answer counts (§5.4). gated says the hook has been confirmed in force for this
-// process (installAntigravityApprovalGate); without it those two modes keep agy's own refusal, so a
-// gate that is not there can never become a flag that lets everything through. Bypass needs nothing
+// antigravityPermissionArgs is the legacy headless (--print) path for passing an Orbit permission
+// mode to agy, whose headless mode cannot ask anyone by itself (the ACP driver uses agyACPModeID
+// instead). What needs approval is granted up front — by these flags, or by an allow rule in its
+// settings (antigravitySettings) — or refused on the spot (docs/antigravity-runtime-contract.md
+// §5.1). Default and Accept Edits are where a person is asked instead, through Orbit's approval
+// hook, and that takes --dangerously-skip-permissions: under any other flag agy refuses before the
+// hook's answer counts (§5.4). gated says the hook has been confirmed in force for this process
+// (installAntigravityApprovalGate); without it those two modes keep agy's own refusal, so a gate
+// that is not there can never become a flag that lets everything through. Bypass needs nothing
 // special under root, unlike claude.
 func antigravityPermissionArgs(mode string, gated bool) []string {
 	switch strings.TrimSpace(mode) {
@@ -85,11 +86,10 @@ func cursorPermissionArgs(mode string) []string {
 	return []string{"--disable-project-configs"}
 }
 
-// antigravityGuardedMode is every mode in which agy refuses what nobody approved: all but the two
-// that skip its permission checks altogether.
+// antigravityGuardedMode is every mode in which Orbit or agy reviews actions: all but
+// bypassPermissions (Auto is now reviewed by Orbit under ACP accept-edits).
 func antigravityGuardedMode(mode string) bool {
-	mode = strings.TrimSpace(mode)
-	return mode != "auto" && mode != "bypassPermissions"
+	return strings.TrimSpace(mode) != "bypassPermissions"
 }
 
 // offeredPermissionModes answers for THIS process, which is the right scope for both callers: the

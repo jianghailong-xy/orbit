@@ -476,12 +476,6 @@ const CHECKS: Array<{ reason: string; over?: Partial<ScheduleCreateInput>; repo?
     mends: async (w) => void (await db.user.update({ where: { id: w.ownerId }, data: { preferences: { defaultPermissionMode: PermissionMode.DEFAULT } } })),
   },
   {
-    reason: 'NO_REPOSITORY',
-    over: { accessLevel: 'OPEN_PR' },
-    breaks: async (w) => void (await db.workspace.update({ where: { id: w.workspaceId }, data: { repoUrl: null, workDirIsGit: false } })),
-    mends: async (w) => void (await db.workspaceMachine.updateMany({ where: { workspaceId: w.workspaceId }, data: { workDirIsGit: true } })),
-  },
-  {
     reason: 'ACCESS_NOT_ENFORCEABLE',
     over: { accessLevel: 'OPEN_PR' },
     breaks: async (w, id) => {
@@ -1856,6 +1850,18 @@ test('LAND: a FAILED report or a run whose card timed out never lands', { skip }
     assert.equal((await runOf(run.id)).landedSha, null);
     assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).mergeStatus, null);
   }
+});
+
+test('OPEN_PR: a workspace with no repository still starts, in its folder, as a task would', { skip }, async () => {
+  reset();
+  at('2026-11-14T00:00:00Z');
+  const w = await world('open-pr-no-repo', { repo: false });
+  await db.workspaceMachine.updateMany({ where: { workspaceId: w.workspaceId }, data: { workDirIsGit: false } });
+  const s = await created(w, { accessLevel: 'OPEN_PR' });
+  at(s.nextDueAt!.toISOString());
+  const { started } = await fireAndStart(s.id);
+  assert.deepEqual(started.map((r) => r.outcome), ['STARTED']);
+  assert.equal((await scheduleOf(s.id)).state, 'ACTIVE');
 });
 
 test('LAND: start requires a repository and enabled worktrees', { skip }, async () => {

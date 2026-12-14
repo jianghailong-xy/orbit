@@ -135,6 +135,13 @@ describe('a shared pool drawn as an account pool', () => {
     expect(poolsAsProviders([shown])[0]).toMatchObject({ slug: 'team-codex', runtime: 'codex', presetSlug: 'openai' });
   });
 
+  it("carries what the pool's accounts' plans allow to the picker, and nothing when the server names nothing", () => {
+    const offered = sharedPoolAsProviderPool(pool([], { offeredModels: ['gpt-5.6-sol'] }));
+    expect(offered.offeredModels).toEqual(['gpt-5.6-sol']);
+    expect(poolsAsProviders([offered])[0].offeredModels).toEqual(['gpt-5.6-sol']);
+    expect(sharedPoolAsProviderPool(pool([]))).not.toHaveProperty('offeredModels');
+  });
+
   it('says why when no key can run, and when the caps come back when only caps are in the way', () => {
     expect(sharedPoolAsProviderPool(pool([])).unavailable).toBe('No keys');
     const refused = sharedPoolAsProviderPool(pool([key(1, MIA, { state: 'INVALID' }), key(2, MIA, { enabled: false })]));

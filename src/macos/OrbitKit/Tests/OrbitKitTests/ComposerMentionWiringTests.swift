@@ -37,6 +37,26 @@ final class ComposerMentionWiringTests: XCTestCase {
         XCTAssertTrue(view.contains("guard showMention, !mentionComposingIME"))
     }
 
+    /// The Mac composer opens the same `@` menu (it was once iOS-only, so typing `@` did nothing),
+    /// driven from the keyboard as on the web: ↑/↓ move, Return and Tab pick, Esc dismisses.
+    func testMacComposerOpensMentionMenuWithKeyboard() throws {
+        let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
+        let lines = view.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let overlay = try XCTUnwrap(lines.firstIndex(of: "if showMention, let token = mentionToken {"))
+        XCTAssertNotEqual(lines[overlay - 1], "#if os(iOS)", "the `@` menu must not be iOS-only")
+        for wire in [
+            ".onKeyPress(.upArrow) { showMention ? moveMention(-1) : moveSlash(-1) }",
+            ".onKeyPress(.downArrow) { showMention ? moveMention(1) : moveSlash(1) }",
+            "isSuppressed: { showSlash || showMention },",
+            "if pickHighlightedMention() { return .handled }",
+            "if pickHighlightedMention() { return }",
+            "mentionDismissed = mentionToken",
+            "highlightedID: highlightedMentionID,",
+        ] {
+            XCTAssertTrue(lines.contains(wire), wire)
+        }
+    }
+
     func testComposerRefMenuViewUsesLiquidGlassAndFontTokensOnly() throws {
         let menu = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerRefMenuView.swift")
         XCTAssertTrue(menu.contains(".glassEffect(.regular, in: shape)"))

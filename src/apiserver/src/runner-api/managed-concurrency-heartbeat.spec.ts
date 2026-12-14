@@ -38,7 +38,7 @@ const mapping = {
 };
 
 /** The heartbeat route over one runner row holding `maxConcurrent`, managed or not, under `runtime`. */
-function heartbeatWorld(options: { maxConcurrent: number; concurrencyCap?: number; runtime?: unknown; switchOn?: boolean; linkBeat?: boolean }) {
+function heartbeatWorld(options: { maxConcurrent: number; concurrencyCap?: number; runtime?: unknown; switchOn?: boolean; linkBeat?: boolean; sizeMemoryMiB?: number; builtMemoryMiB?: number | null }) {
   const row = { id: RUNNER_ID, ownerId: OWNER_ID, maxConcurrent: options.maxConcurrent, minFreeDiskMb: null, tokenHash: TOKEN_HASH, version: null };
   const prisma = {
     runner: {
@@ -48,7 +48,15 @@ function heartbeatWorld(options: { maxConcurrent: number; concurrencyCap?: numbe
     runnerPresence: { upsert: async () => ({}) },
     session: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     workspace: { findMany: async () => [] },
-    managedRunner: { findUnique: async () => ({ ...mapping, concurrencyCap: options.concurrencyCap ?? null }) },
+    managedRunner: {
+      findUnique: async () => ({
+        ...mapping,
+        concurrencyCap: options.concurrencyCap ?? null,
+        sizeCpuMillis: options.sizeMemoryMiB === undefined ? null : 2000,
+        sizeMemoryMiB: options.sizeMemoryMiB ?? null,
+        reservation: builtAt(options.builtMemoryMiB),
+      }),
+    },
     $queryRaw: async (...args: unknown[]) => {
       if (options.linkBeat && renderRawQuery(args).text.includes('INSERT INTO "runner_presence"')) {
         return [{
@@ -138,4 +146,47 @@ test('with the managed runner switch off, or no profile, nothing is clamped', as
   assert.equal(wire(await off.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance)).maxConcurrent, 8);
   const none = heartbeatWorld({ maxConcurrent: 8, runtime: { available: false, problems: ['no profile'] } });
   assert.equal(wire(await none.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance)).maxConcurrent, 8);
+});
+
+test('each managed runner is answered with its own memory\'s ceiling: 8 on 8 GiB, 64 on 64 GiB, on a 4 GiB profile', async () => {
+  const small = heartbeatWorld({ maxConcurrent: 64, runtime: runtimeWith('4Gi'), sizeMemoryMiB: 8 * 1024 });
+  const smallAnswer = wire(await small.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance));
+  assert.equal(smallAnswer.maxConcurrent, 8, 'lowering memory clamps a stored 64');
+  assert.equal(smallAnswer.burstConcurrent, 0);
+
+  const large = heartbeatWorld({ maxConcurrent: 64, runtime: runtimeWith('4Gi'), sizeMemoryMiB: 64 * 1024 });
+  const largeAnswer = wire(await large.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance));
+  assert.equal(largeAnswer.maxConcurrent, 64, 'above the profile\'s 4, within its own 64');
+  assert.equal(largeAnswer.burstConcurrent, 0);
+});
+
+test('raising a runner\'s memory raises its ceiling, not the Max Concurrent it stores', async () => {
+  const w = heartbeatWorld({ maxConcurrent: 4, runtime: runtimeWith('4Gi'), sizeMemoryMiB: 64 * 1024 });
+  const answer = wire(await w.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance));
+  assert.equal(answer.maxConcurrent, 4, 'the stored 4 stays 4');
+  assert.equal(answer.burstConcurrent, 60, 'Run now may use the rest of its own 64');
+});
+
+/**
+ * The mapping's stored share while its instance runs at `memoryMiB`: its compute share records the size it was taken
+ * for (managed-runner-capacity.ts), null for the profile's. Undefined: no compute held, nothing running.
+ */
+function builtAt(memoryMiB: number | null | undefined) {
+  if (memoryMiB === undefined) return null;
+  const compute = { cpuMillis: 2000, memoryBytes: 0, ephemeralBytes: 0, pods: 1, attachments: 1, activeUsers: 1, reservedAt: '2026-12-12T00:00:00.000Z', generation: 1 };
+  return { version: 1, pool: 'pool', storage: null, compute: memoryMiB === null ? compute : { ...compute, size: { cpuMillis: 2000, memoryMiB } } };
+}
+
+test('a raised size is answered only once the instance is rebuilt at it; a lowered one at once; asleep, the stored size', async () => {
+  const answerFor = async (sizeMemoryMiB: number | undefined, builtMemoryMiB: number | null | undefined) => {
+    const w = heartbeatWorld({ maxConcurrent: 64, runtime: runtimeWith('4Gi'), sizeMemoryMiB, builtMemoryMiB });
+    return wire(await w.controller.heartbeat(runner, beat, undefined, undefined, undefined, instance)).maxConcurrent;
+  };
+  assert.equal(await answerFor(64 * 1024, 8 * 1024), 8, 'stored 64 GiB, running at 8 GiB');
+  assert.equal(await answerFor(64 * 1024, 64 * 1024), 64, 'recreated at 64 GiB');
+  assert.equal(await answerFor(8 * 1024, 64 * 1024), 8, 'lowered to 8 GiB, still running at 64');
+  assert.equal(await answerFor(undefined, 64 * 1024), 4, 'size cleared to the profile\'s 4 GiB, still running at 64');
+  assert.equal(await answerFor(64 * 1024, null), 4, 'stored 64 GiB, running at the profile\'s 4 GiB');
+  assert.equal(await answerFor(64 * 1024, undefined), 64, 'no compute held: the stored 64 GiB');
+  assert.equal(await answerFor(8 * 1024, undefined), 8, 'no compute held: the stored 8 GiB');
 });

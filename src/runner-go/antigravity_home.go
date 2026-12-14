@@ -311,6 +311,8 @@ func antigravityMCPServers(agent AgentExecConfig, orbitExe string) map[string]in
 		env := map[string]string{
 			// agy's own deadline for a call of `orbit mcp` (timeoutSeconds below): waits end inside it.
 			envMCPCallTimeout: strconv.Itoa(timeoutSeconds),
+			// Identify Antigravity so `orbit mcp` can emit Antigravity-specific tool metadata (e.g. alwaysLoad).
+			envMCPEngine: providerAntigravity,
 		}
 		if runID := strings.TrimSpace(agent.Env[envSubagentRunID]); runID != "" {
 			// A SubAgent's `orbit mcp` offers no delegate. agy hands its own environment on too; named here so
@@ -385,7 +387,7 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 			_, err := os.Lstat(path)
 			switch {
 			case err == nil:
-				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Switch this session to Auto (or Bypass) permissions, or remove it if you don't need it", path)
+				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Switch this session to Bypass permissions, or remove it if you don't need it", path)
 			case !errors.Is(err, os.ErrNotExist):
 				return fmt.Errorf("cannot safely inspect %s: %w", path, err)
 			}

@@ -41,15 +41,19 @@ struct ChatAttachmentImage: View {
                 Image(platformImage: img)
                     .resizable().scaledToFit()
                     .frame(width: size.width, height: size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
+                    .clipShape(RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius)
+                            .strokeBorder(.primary.opacity(0.12))
+                    }
                     .imageTap(onTap, sourceID: sourceID, ns: ns)
+                    .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
             } else if let expired = store.expiry(attachment.id) {
                 ExpiredAttachmentFace(at: expired.expiredAt).frame(width: 120, height: 90)
             } else if store.isNotImage(attachment.id) {
                 ChatAttachmentFile(attachment: attachment)   // not an image after all
             } else {
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius)
                     .fill(.quaternary)
                     .frame(width: 120, height: 90)
             }
@@ -303,16 +307,11 @@ struct FileKindIcon: View {
 /// larger fitted look. Falls back to a file chip if the bytes don't decode.
 struct ChatAttachmentThumb: View {
     let attachment: TurnAttachment
+    var side: CGFloat
     var onTap: () -> Void
     var sourceID: String
     var ns: Namespace.ID
     @Environment(AttachmentImageStore.self) private var store
-
-    #if os(iOS)
-    private static let side: CGFloat = 104
-    #else
-    private static let side: CGFloat = 96
-    #endif
 
     var body: some View {
         Group {
@@ -320,29 +319,36 @@ struct ChatAttachmentThumb: View {
                 Image(platformImage: img)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: Self.side, height: Self.side)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
+                    .frame(width: side, height: side)
+                    .clipShape(RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius)
+                            .strokeBorder(.primary.opacity(0.12))
+                    }
                     .imageTap(onTap, sourceID: sourceID, ns: ns)
+                    .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
             } else if let expired = store.expiry(attachment.id) {
-                ExpiredAttachmentFace(at: expired.expiredAt).frame(width: Self.side, height: Self.side)
+                ExpiredAttachmentFace(at: expired.expiredAt).frame(width: side, height: side)
             } else if store.isNotImage(attachment.id) {
                 ChatAttachmentFile(attachment: attachment)   // not an image after all
             } else {
-                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                    .frame(width: Self.side, height: Self.side)
+                RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius).fill(.quaternary)
+                    .frame(width: side, height: side)
             }
         }
         .loadsAttachmentImage(attachment.id, from: store)
     }
 }
 
-/// Minimal wrapping layout (like CSS `flex-wrap`): packs subviews left-to-right and drops onto a new
-/// row when the next one wouldn't fit, sizing the block to its content so a trailing VStack still
-/// right-aligns it under the bubble. Fixes several thumbnails / chips overflowing one HStack off the
-/// edge of a phone screen.
+/// Minimal wrapping layout (like CSS `flex-wrap`): packs subviews onto rows and drops onto a new
+/// row when the next one wouldn't fit (or when `maxPerRow` is reached), sizing the block to its
+/// content so a trailing VStack still right-aligns it under the bubble. Setting `alignment` to
+/// `.trailing` right-aligns partial rows as well (e.g. user-turn attachments above a right-aligned
+/// bubble). Fixes several thumbnails / chips overflowing one HStack off the edge of a phone screen.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
+    var alignment: HorizontalAlignment = .leading
+    var maxPerRow: Int? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(maxWidth: proposal.width ?? .infinity, subviews: subviews)
@@ -354,7 +360,12 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in arrange(maxWidth: bounds.width, subviews: subviews) {
-            var x = bounds.minX
+            var x: CGFloat
+            switch alignment {
+            case .trailing: x = bounds.maxX - row.width
+            case .center: x = bounds.minX + (bounds.width - row.width) / 2
+            default: x = bounds.minX
+            }
             for i in row.items {
                 let size = subviews[i].sizeThatFits(.unspecified)
                 subviews[i].place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
@@ -372,7 +383,8 @@ struct FlowLayout: Layout {
         for i in subviews.indices {
             let size = subviews[i].sizeThatFits(.unspecified)
             let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
-            if !row.items.isEmpty, needed > maxWidth {
+            let hitRowLimit = maxPerRow.map { row.items.count >= $0 } ?? false
+            if !row.items.isEmpty, needed > maxWidth || hitRowLimit {
                 rows.append(row)
                 row = Row(items: [i], width: size.width, height: size.height)
             } else {

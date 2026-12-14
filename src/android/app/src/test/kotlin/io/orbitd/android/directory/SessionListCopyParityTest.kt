@@ -32,7 +32,8 @@ class SessionListCopyParityTest {
             SessionListCopy.FOLDER_EMPTY to folder,
             SessionListCopy.FOLDER_RENAME to kit("SessionFolderCopy.swift"), SessionListCopy.FOLDER_DELETE to kit("SessionFolderCopy.swift"),
             SessionListCopy.FOLDER_TRASH_LEAVES to kit("SessionFolderCopy.swift"),
-            SessionListCopy.FOLDER_RUNNING to folder,
+            // A folder's running words are the session rows' (the folder page reads them inside its own line).
+            SessionListCopy.FOLDER_RUNNING to agents,
             SessionListCopy.COORDINATOR to views("SessionCoordinatorBadge.swift"), SessionListCopy.COORDINATOR_LABEL to views("SessionCoordinatorBadge.swift"),
             SessionListCopy.NEW_FOLDER to kit("SessionMove.swift"), SessionListCopy.SEARCH to views("SessionListSearch.swift"),
         )
@@ -64,6 +65,6 @@ class SessionListCopyParityTest {
         assertTrue(folder.contains("\"No \\(kind)sessions tagged \\u{201C}\\(tag.name)\\u{201D} in this folder\""))
         assertTrue(folder.contains("\"\\(view.title.lowercased()) \""))
         assertEquals("3 sessions", SessionListCopy.folderSessions(3))
-        assertTrue(folder.replace("\\(row.sessionCount)", "\\(sessionCount)").contains("\"\\(sessionCount) sessions\""))
+        assertTrue(folder.contains("\\(sessionCount) sessions\\(waitingWords)\""))
     }
 }

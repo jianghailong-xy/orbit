@@ -887,7 +887,7 @@ export class ProjectsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto?: ReplaceProjectCoordinatorDto,
   ) {
-    return this.projects.coordinator(user.userId, id, dto?.workspaceId, 'replace');
+    return this.projects.coordinator(user.userId, id, dto?.workspaceId, 'replace', undefined, dto?.successor, dto?.message);
   }
 
   /**

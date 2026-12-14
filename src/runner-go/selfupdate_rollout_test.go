@@ -49,6 +49,7 @@ type fakeControlPlane struct {
 	mu       sync.Mutex
 	assign   releaseAssignment
 	status   int
+	code     string   // the refusal's code while status is set; REFUSED when empty
 	requests []string // every request's path and query
 	auth     []string // the Authorization of every request that carried one
 }
@@ -63,8 +64,11 @@ func serveRollout(t *testing.T, latest rolloutRelease, previous *rolloutRelease,
 		if a := r.Header.Get("Authorization"); a != "" {
 			cp.auth = append(cp.auth, a)
 		}
-		assign, status := cp.assign, cp.status
+		assign, status, code := cp.assign, cp.status, cp.code
 		cp.mu.Unlock()
+		if code == "" {
+			code = "REFUSED"
+		}
 		switch {
 		case r.URL.Path == "/dl/version.json":
 			_ = json.NewEncoder(w).Encode(latest.manifest)
@@ -75,7 +79,7 @@ func serveRollout(t *testing.T, latest rolloutRelease, previous *rolloutRelease,
 		case previous != nil && r.URL.Path == "/dl/previous/"+asset:
 			_, _ = w.Write(previous.gz)
 		case r.URL.Path == "/api/runner/release" && status != 0:
-			http.Error(w, `{"code":"REFUSED"}`, status)
+			http.Error(w, `{"code":"`+code+`"}`, status)
 		case r.URL.Path == "/api/runner/release":
 			_ = json.NewEncoder(w).Encode(assign)
 		default:
@@ -320,6 +324,34 @@ func TestSelfUpdateKeepsItsReleaseWhenTheControlPlaneRefuses(t *testing.T) {
 	}
 	if got := cp.seen(".gz"); len(got) != 0 {
 		t.Errorf("downloaded %v; want nothing", got)
+	}
+}
+
+// Beta updates off holds the runner on its release by the control plane's design: no update, and the
+// heartbeat reports no failure (a refusal with any other code still is one).
+func TestSelfUpdateReportsNoFailureWhenBetaUpdatesAreDeclined(t *testing.T) {
+	latest, previous := newRolloutRelease(t, rolloutTestLatest), newRolloutRelease(t, rolloutTestPrevious)
+	runnerOn(t, rolloutTestPrevious)
+	cp := serveRollout(t, latest, &previous, releaseAssignment{Version: rolloutTestLatest})
+	cp.setStatus(http.StatusConflict)
+	registerWith(t, cp.srv.URL)
+
+	cp.mu.Lock()
+	cp.code = "RUNNER_RELEASE_BETA_DECLINED"
+	cp.mu.Unlock()
+	if got, ok := availableSelfUpdate(context.Background(), cp.srv.URL); ok || got != "" {
+		t.Fatalf("availableSelfUpdate = %q, %v; want no update while beta updates are declined", got, ok)
+	}
+	if r := selfUpdateReport(); r == nil || r.State != selfUpdateStateEnabled || r.Reason != "" {
+		t.Fatalf("report = %+v; want state %q with no reason", r, selfUpdateStateEnabled)
+	}
+
+	cp.mu.Lock()
+	cp.code = ""
+	cp.mu.Unlock()
+	availableSelfUpdate(context.Background(), cp.srv.URL)
+	if r := selfUpdateReport(); r == nil || r.State != selfUpdateStateFailed {
+		t.Fatalf("report = %+v; want state %q for any other refusal", r, selfUpdateStateFailed)
 	}
 }
 

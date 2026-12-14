@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Landing policy change: highlight what changed</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ECEDF0; font: 15px/1.55 Inter, "Noto Sans SC", sans-serif; color: #1D1D1F; }
+  .b-part { padding: 36px 40px 44px; width: 1640px; }
+  .b-title { font-size: 26px; font-weight: 700; margin: 0 0 4px; }
+  .b-sub { color: #6E6E73; margin: 0 0 24px; max-width: 1200px; }
+  .b-row { display: flex; gap: 32px; align-items: flex-start; }
+  .b-col { width: 760px; }
+  .b-cap { font-weight: 700; font-size: 17px; margin: 0 0 10px; display: flex; gap: 10px; align-items: center; }
+  .b-pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #D9E7FF; color: #0A55C9; }
+  .b-pill.grey { background: #E2E2E6; color: #555; }
+  .b-notes { margin: 14px 0 0; padding: 0; list-style: none; }
+  .b-notes li { display: flex; gap: 10px; margin: 0 0 8px; color: #333; }
+  .b-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #E5484D; color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .b-box { background: #fff; border-radius: 12px; padding: 18px 22px; margin-top: 8px; }
+  .b-box h3 { margin: 0 0 8px; font-size: 16px; }
+  .b-box table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .b-box td, .b-box th { text-align: left; padding: 6px 10px; border-top: 1px solid #EEE; vertical-align: top; }
+  .b-box th { border-top: none; color: #6E6E73; font-weight: 600; }
+  .b-mark { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #E5484D; color: #fff; font: 700 12px/22px Inter, sans-serif; text-align: center; box-shadow: 0 0 0 3px #fff; z-index: 5; }
+
+  /* ---- Mac owner request card (OwnerRequestViews.swift) ---- */
+  .card { position: relative; background: #FFFCF8; border: 1.5px solid #F5C48A; border-radius: 14px; overflow: hidden; font-size: 13.5px; line-height: 1.5; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; background: #FDF1E3; padding: 9px 16px; border-bottom: 1px solid #F5D7B4; }
+  .card-head .w { color: #E8860C; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .card-head .w::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #F08A0C; }
+  .card-head .t { color: #8A8A8E; font-size: 12.5px; }
+  .card-body { padding: 14px 16px 12px; }
+  .q { font-weight: 700; font-size: 14.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tag { font-size: 11px; font-weight: 600; color: #8A8A8E; border: 1px solid #C9C9CE; border-radius: 4px; padding: 1px 6px; letter-spacing: .03em; }
+  .why { color: #6E6E73; margin: 8px 0 12px; }
+  .lbl { font-size: 12px; font-weight: 600; color: #8A8A8E; margin: 10px 0 4px; }
+  .lbl.pri { color: #1D1D1F; }
+  .pol { padding: 10px; border-radius: 8px; color: #8A8A8E; background: rgba(120,120,128,.06); }
+  .pol.new { color: #1D1D1F; background: rgba(0,122,255,.08); border: 1px solid rgba(0,122,255,.28); }
+  .auth { display: flex; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; font-weight: 600; color: #8A8A8E; }
+  .auth b { color: #1D1D1F; background: rgba(0,122,255,.12); padding: 2px 8px; border-radius: 99px; }
+  .btns { display: flex; gap: 8px; margin-top: 14px; }
+  .bt { font-weight: 600; padding: 5px 14px; border-radius: 6px; }
+  .bt.p { background: #007AFF; color: #fff; }
+  .bt.s { background: rgba(0,122,255,.08); color: #007AFF; }
+  .foot { display: flex; justify-content: space-between; margin-top: 10px; color: #007AFF; }
+  .foot span:last-child { color: #8A8A8E; }
+
+  /* ---- proposal ---- */
+  .chg { margin: 0 0 4px; padding: 8px 10px; border-radius: 8px; background: rgba(120,120,128,.06); }
+  .chg-h { font-size: 12px; font-weight: 600; color: #1D1D1F; margin-bottom: 4px; }
+  .chg-l { display: flex; gap: 8px; align-items: baseline; }
+  .chg-l .k { flex: none; font-size: 11.5px; font-weight: 700; color: #8A8A8E; min-width: 26px; }
+  ins { text-decoration: none; background: rgba(52,199,89,.22); color: #0E6B2A; border-radius: 3px; padding: 0 1px; box-shadow: inset 0 -1.5px 0 rgba(52,199,89,.7); }
+  del { text-decoration: line-through; text-decoration-color: rgba(229,72,77,.8); background: rgba(229,72,77,.12); color: #A1262B; border-radius: 3px; padding: 0 1px; }
+  .fold { display: inline-block; font-size: 12px; color: #8A8A8E; background: rgba(120,120,128,.10); border-radius: 99px; padding: 0 8px; margin: 2px 0; }
+  .clause { display: block; margin: 0 0 6px; }
+  .clause.same { color: #8A8A8E; }
+  .clause.focus { color: #1D1D1F; }
+  .more { color: #007AFF; font-size: 12.5px; font-weight: 600; margin-top: 6px; display: inline-block; }
+  .legend { font-size: 12px; color: #8A8A8E; display: flex; gap: 12px; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <p class="b-title">Landing policy change card: show what changed, not two walls of text</p>
+  <p class="b-sub">Real proposal from 12-12 (“PI Engine Native Integration”). The two policies are ~1,500 characters each and differ by <b>one inserted phrase</b> in clause (2). Today the owner has to find it by reading both boxes. Every highlight below is computed by a word-level diff run in this board over the card's two real texts, not placed by hand.</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap">① Today <span class="b-pill grey">Mac, OwnerRequestViews.swift</span></p>
+      <div id="today"></div>
+      <ul class="b-notes">
+        <li><span class="b-n">1</span><span>Current and Proposed are both shown in full, with nothing marking the difference.</span></li>
+        <li><span class="b-n">2</span><span>The change sits in the middle of clause (2), on the 7th line of a 21-line box.</span></li>
+        <li><span class="b-n">3</span><span>“Into main: Ask me” is unchanged, but it looks exactly like a changed value.</span></li>
+      </ul>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">② Proposed default: changes first, the rest folded <span class="b-pill">Recommended</span></p>
+      <div id="rec"></div>
+      <ul class="b-notes">
+        <li><span class="b-n">1</span><span><b>What changes</b>: one line per changed clause. It shows only the inserted or removed words, with a few words of context on each side.</span></li>
+        <li><span class="b-n">2</span><span>One merged policy replaces the two boxes. The changed clause is in full, with insertions in green and removals struck in red. Unchanged clauses fold into a grey chip (“intro, (1), (3)–(7) unchanged”).</span></li>
+        <li><span class="b-n">3</span><span><b>Show full policy</b> opens the whole proposed text with the same marks. The old text stays one click away (“Show current policy”).</span></li>
+        <li><span class="b-n">4</span><span>When “Into main” changes it reads <del>Ask me</del> → <ins>Automatic</ins>. When it doesn't, it says “unchanged” in grey.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <p class="b-title">③ “Show full policy”, and the alternative</p>
+  <p class="b-sub">On the left is the recommended card after one click. On the right is the lighter option (B): keep today's two boxes and only add highlights.</p>
+  <div class="b-row">
+    <div class="b-col">
+      <p class="b-cap">② expanded: the whole policy, marked</p>
+      <div id="full"></div>
+    </div>
+    <div class="b-col">
+      <p class="b-cap">B: today's layout, highlights only <span class="b-pill grey">Alternative</span></p>
+      <div id="alt"></div>
+      <ul class="b-notes">
+        <li><span class="b-n">1</span><span>Removed words are struck in Current, and inserted words are green in Proposed. The owner still scrolls through about 40 lines to find one phrase.</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="b-box">
+    <h3>To decide: A or B</h3>
+    <table>
+      <tr><th></th><th>A: changes first, rest folded (②)</th><th>B: two boxes + highlights</th></tr>
+      <tr><td>Find the change</td><td>Right away, on the first line under the reason</td><td>Scan two ~20-line boxes for colour</td></tr>
+      <tr><td>Card height (this proposal, measured on this board)</td><td id="h-rec"></td><td id="h-alt"></td></tr>
+      <tr><td>Context still visible</td><td>The changed clause in full; the rest is one click away</td><td>Everything, always</td></tr>
+      <tr><td>Rewritten policy (most words changed)</td><td>Falls back to showing the full marked text</td><td>Same</td></tr>
+    </table>
+    <p style="margin:10px 0 0"><b>Recommendation: A.</b> These proposals are almost always a one-clause edit to a long sealed policy, and that edit is what the owner is being asked to approve.</p>
+    <h3 style="margin-top:16px">Landing, cheapest first</h3>
+    <table>
+      <tr><td>1</td><td>Word-level diff helper (LCS over words, split on clause markers “(n)”), client-side in OrbitKit, web <code>landingPolicy.ts</code> and Android <code>LandingPolicyModels.kt</code>, with one shared fixture (this proposal) so all three mark the same words. No server or API change: the payload already carries <code>previousPolicyText</code> and <code>proposedPolicyText</code>.</td></tr>
+      <tr><td>2</td><td>Mac/iOS: replace <code>OwnerRequestLandingPolicyDiffView</code>'s two boxes with the What-changes rows, the merged clause and the fold. New copy: “What changes”, “unchanged”, “Show full policy”, “Show current policy”.</td></tr>
+      <tr><td>3</td><td>Web <code>OwnerRequestCard.tsx</code> and Android: the same layout, then a parity test on the shared fixture.</td></tr>
+    </table>
+  </div>
+</section>
+
+<script>
+const CURRENT = `Verify all PI and shared Auto sandbox changes without being blocked by verified pre-existing baseline failures on origin/main (3df5597f1c): (1) Linux audit, client-audits, and agent-eval pass (bash scripts/local-ci.sh audit client-audits agent-eval); (2) @orbit/shared build & tests, @orbit/web build & tests (including English-only copyLanguage.test.ts), docs/api-reference.md parity (api-reference.spec.ts), and all PI/provider/runner/queue/session/migration-ledger apiserver unit specs pass (excluding pre-existing origin/main baseline failures common/public-id-body-coverage.spec.ts on untouched wiki-chat.controller.ts, task-delete.spec.ts, and task-hierarchy.spec.ts); (3) clean-env Go runner tests for PI, shared Auto sandbox, Cursor Auto sandbox (zero regressions), SubAgents, and operation catalog pass; (4) all 8 PI and modified PostgreSQL specs pass with 0 skips; (5) static security review confirms orbit-gate.ts blocks both inside-hidden and ancestor-of-hidden paths for grep/find/ls and subagent_pi.go wires Auto OS sandboxing for non-readonly PI SubAgents; (6) macOS/iOS changes pass on orbit-ws05 (OrbitKit PI/engine/cursor/tray suites with 0 failures and no new full-suite failures beyond origin/main's pre-existing DriveChatCopyParityTests, RunnerPageCopyParityTests, WikiReviewModeCopyParityTests, and sparse-checkout SessionDisplayTests; OrbitApp swift build; iOS xcodegen + Simulator xcodebuild + OrbitShare.appex group.io.orbitd.app entitlement check); (7) Android :core:test, :app:compileDebugKotlin, and :app:testDebugUnitTest pass (explicitly confirming PiEngineTest, ProviderEnginesTest, and CursorEngineTest; excluding pre-existing origin/main baseline failure MachinesAndModelsCopyParityTest against untouched SettingsHome.swift:65). Require owner confirmation before merging to main.`;
+const PROPOSED = CURRENT.replace(
+  'wiki-chat.controller.ts, task-delete.spec.ts',
+  'wiki-chat.controller.ts, auth/tenant-isolation-census.spec.ts on untouched WikiChatController.create assignedRunnerId and RunnerSubagentsController.syncRefSweepEligibility, task-delete.spec.ts');
+const REASON = `On candidate 5QY9kgcSeLqRQmygSY9xjF, Stage 0 reused passing audit/shared/web receipts and passed 8,737/8,739 apiserver unit tests (0 skips), with the sole 2 failures in untouched origin/main auth/tenant-isolation-census.spec.js (WikiChatController.create assignedRunnerId and RunnerSubagentsController.syncRefSweepEligibility). Adding auth/tenant-isolation-census.spec.ts to the verified origin/main baseline exclusion list lets Stage 0 pass 100% and unblocks Stages 1 &amp; 2 (Go runner, 8 PG specs, Android, and orbit-ws05 macOS/iOS) while retaining ASK_OWNER authority.`;
+
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const words = s => s.match(/\s+|[^\s]+/g) || [];
+// LCS word diff -> [{op:'=',t}|{op:'+',t}|{op:'-',t}]
+function diff(a, b) {
+  const A = words(a), B = words(b), n = A.length, m = B.length;
+  const L = Array.from({length: n + 1}, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = A[i] === B[j] ? L[i+1][j+1] + 1 : Math.max(L[i+1][j], L[i][j+1]);
+  const out = []; let i = 0, j = 0;
+  const push = (op, t) => { const l = out[out.length-1]; if (l && l.op === op) l.t += t; else out.push({op, t}); };
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { push('=', A[i]); i++; j++; }
+    else if (L[i+1][j] >= L[i][j+1]) push('-', A[i++]); else push('+', B[j++]);
+  }
+  while (i < n) push('-', A[i++]); while (j < m) push('+', B[j++]);
+  return out;
+}
+// Split on the clause markers "(1) " … keep the preamble as clause 0.
+function clauses(s) {
+  const parts = s.split(/(?=\(\d\) )/);
+  return parts.map(p => ({ key: (p.match(/^\((\d)\)/) || [,'0'])[1], text: p }));
+}
+const render = (ops, show) => ops.map(o =>
+  o.op === '=' ? esc(o.t)
+  : o.op === '+' ? (show === 'old-only' ? '' : `<ins>${esc(o.t)}</ins>`)
+  : (show === 'new-only' ? '' : `<del>${esc(o.t)}</del>`)).join('');
+
+const oldC = clauses(CURRENT), newC = clauses(PROPOSED);
+const per = newC.map((c, k) => ({ key: c.key, ops: diff(oldC[k].text, c.text) }));
+const changed = per.filter(p => p.ops.some(o => o.op !== '='));
+const same = per.filter(p => !changed.includes(p));
+const nameOf = k => k === '0' ? 'Intro' : `(${k})`;
+function ranges(keys) {
+  const nums = keys.filter(k => k !== '0').map(Number); const out = [];
+  for (let i = 0; i < nums.length; i++) { let j = i; while (nums[j+1] === nums[j] + 1) j++;
+    out.push(j > i + 0 && j - i >= 1 ? `(${nums[i]})–(${nums[j]})` : `(${nums[i]})`); i = j; }
+  return (keys.includes('0') ? ['intro'] : []).concat(out).join(', ');
+}
+// "What changes" excerpt: changed words plus 6 words of context each side.
+function excerpt(ops) {
+  const idx = ops.findIndex(o => o.op !== '='); let last = idx;
+  for (let k = idx; k < ops.length; k++) if (ops[k].op !== '=') last = k;
+  const before = (ops[idx-1]?.t || '').split(/(?<=\s)/).slice(-12).join('');
+  const after = (ops[last+1]?.t || '').split(/(?=\s)/).slice(0, 6).join('');
+  return '…' + esc(before) + render(ops.slice(idx, last + 1)) + esc(after) + '…';
+}
+
+const head = (extra = '') => `
+  <div class="card-head"><span class="w">Waiting on you</span><span class="t">Asked 12m ago</span></div>
+  <div class="card-body">
+  <div class="q">Update landing policy for “PI Engine Native Integration”? <span class="tag">LANDING POLICY</span></div>
+  <div class="why">${REASON}</div>${extra}`;
+const tail = `
+  <div class="btns"><span class="bt p">Confirm policy update</span><span class="bt s">Chat about this</span></div>
+  <div class="foot"><span>Decline…</span><span>Remind me later ⌄</span></div></div>`;
+
+document.getElementById('today').innerHTML = `<div class="card">${head()}
+  <div class="lbl">Current policy</div><div class="pol">${esc(CURRENT)}</div>
+  <div class="lbl pri">Proposed policy</div><div class="pol new">${esc(PROPOSED)}</div>
+  <div class="auth">Into main <b>Ask me</b></div>${tail}</div>`;
+
+const whatChanges = `<div class="lbl pri">What changes · ${changed.length} clause${changed.length > 1 ? 's' : ''}</div>
+  <div class="chg">${changed.map(p => `<div class="chg-l"><span class="k">${nameOf(p.key)}</span><span>${excerpt(p.ops)}</span></div>`).join('')}</div>`;
+const auth = `<div class="auth">Into main <b style="background:rgba(120,120,128,.10)">Ask me</b><span style="font-weight:400">unchanged</span></div>`;
+
+document.getElementById('rec').innerHTML = `<div class="card">${head(whatChanges)}
+  <div class="lbl pri">Proposed policy</div>
+  <div class="pol new">
+    ${changed.map(p => `<span class="clause focus">${render(p.ops)}</span>`).join('')}
+    <span class="fold">${ranges(same.map(p => p.key))} unchanged</span><br>
+    <span class="more">Show full policy</span> <span class="more" style="margin-left:12px">Show current policy</span>
+  </div>
+  <div class="legend"><span><ins>added</ins></span><span><del>removed</del></span></div>
+  ${auth}${tail}</div>`;
+
+document.getElementById('full').innerHTML = `<div class="card">${head(whatChanges)}
+  <div class="lbl pri">Proposed policy</div>
+  <div class="pol new">${per.map(p => `<span class="clause ${changed.includes(p) ? 'focus' : 'same'}">${render(p.ops)}</span>`).join('')}
+    <span class="more">Show less</span></div>
+  ${auth}${tail}</div>`;
+
+const all = diff(CURRENT, PROPOSED);
+document.getElementById('alt').innerHTML = `<div class="card">${head()}
+  <div class="lbl">Current policy</div><div class="pol">${render(all, 'old-only')}</div>
+  <div class="lbl pri">Proposed policy</div><div class="pol new">${render(all, 'new-only')}</div>
+  <div class="auth">Into main <b>Ask me</b></div>${tail}</div>`;
+
+// numbered marks on the frames
+function mark(host, sel, n, dx = -30, dy = 0) {
+  const h = document.getElementById(host), t = h.querySelector(sel); if (!t) return;
+  h.style.position = 'relative';
+  const hr = h.getBoundingClientRect(), r = t.getBoundingClientRect();
+  const m = document.createElement('div'); m.className = 'b-mark'; m.textContent = n;
+  m.style.left = (r.left - hr.left + dx) + 'px'; m.style.top = (r.top - hr.top + dy) + 'px'; h.appendChild(m);
+}
+window.drawMarks = () => {
+  const h = id => Math.round(document.querySelector('#' + id + ' .card').getBoundingClientRect().height);
+  document.getElementById('h-rec').textContent = `${h('rec')} px folded (${h('full')} px expanded)`;
+  document.getElementById('h-alt').textContent = `${h('alt')} px (today: ${h('today')} px)`;
+  mark('today', '.pol', 1, -12, -10);
+  mark('today', '.pol.new', 2, -12, -10);
+  mark('today', '.auth', 3, -30, -2);
+  mark('rec', '.chg', 1, -12, -10);
+  mark('rec', '.pol.new', 2, -12, -10);
+  mark('rec', '.more', 3, -28, -2);
+  mark('rec', '.auth', 4, -30, -2);
+  mark('alt', '.pol del, .pol', 1, -12, -10);
+};
+window.diffStats = () => ({ changed: changed.map(p => p.key), ops: all.filter(o => o.op !== '=') });
+</script>
+</body>
+</html>
