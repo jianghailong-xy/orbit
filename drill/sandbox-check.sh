@@ -1,3 +1,3 @@
 #!/bin/sh
-# Sandbox landing step drill (fail): the project's landing policy runs this in an Orbit sandbox.
-echo "about to fail on purpose"; exit 1
+# Sandbox landing step drill (missing): the project's landing policy runs this in an Orbit sandbox.
+echo "calling a command the image lacks"; orbit-drill-no-such-tool --version
