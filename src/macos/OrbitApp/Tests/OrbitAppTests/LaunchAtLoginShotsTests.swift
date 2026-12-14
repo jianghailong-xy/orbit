@@ -4,7 +4,7 @@ import XCTest
 import OrbitKit
 @testable import OrbitApp
 
-/// ImageRenderer frames of the real This Mac › At login card (`LaunchAtLoginMacSection`), fed a fake
+/// Frames of the real This Mac › At login card (`LaunchAtLoginMacSection`), fed a fake
 /// login-item service: connected with the app off, waiting for macOS approval, not connected, and the
 /// unbundled dev build. PNGs land in `src/macos/build/evidence/launch-at-login-macos/`.
 @MainActor
@@ -35,6 +35,8 @@ final class LaunchAtLoginShotsTests: XCTestCase {
         return out
     }
 
+    /// Drawn through an off-screen `NSWindow` + `NSHostingView` (as `MacSettingsSandboxesShotsTests` does):
+    /// `ImageRenderer` cannot draw the AppKit-backed switch and leaves a placeholder in its place.
     private func write(_ name: String, status: LaunchAtLoginStatus, runnerConnected: Bool) throws {
         let model = LaunchAtLoginModel(service: StubService(status))
         let root = LaunchAtLoginMacSection(runnerConnected: runnerConnected)
@@ -42,11 +44,29 @@ final class LaunchAtLoginShotsTests: XCTestCase {
             .padding(24)
             .frame(width: 640, alignment: .top)
             .background(Color(nsColor: .windowBackgroundColor))
-        let renderer = ImageRenderer(content: root)
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage, "ImageRenderer produced no image for \(name)")
-        let tiff = try XCTUnwrap(image.tiffRepresentation)
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+            .environment(\.colorScheme, .light)
+
+        let hosting = NSHostingView(rootView: root)
+        hosting.appearance = NSAppearance(named: .aqua)
+        let size = NSSize(width: 640, height: ceil(hosting.fittingSize.height))
+        hosting.frame = NSRect(origin: .zero, size: size)
+
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = hosting.appearance
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        hosting.layoutSubtreeIfNeeded()
+        hosting.displayIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        hosting.layoutSubtreeIfNeeded()
+        hosting.displayIfNeeded()
+
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         try png.write(to: evidenceDir.appendingPathComponent("\(name).png"))
         XCTAssertGreaterThan(png.count, 1_000, "\(name) looks empty")
