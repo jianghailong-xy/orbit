@@ -1,0 +1,4 @@
+{"id":"ping1","type":"prompt","message":"/orbit-gate-ping nonce-42"}
+{"id":"p2e1","type":"prompt","message":"read twice"}
+{"type":"extension_ui_response","id":"30aea49e-ef79-4662-a6d4-ad6b613ecb96","value":"allow_once"}
+{"type":"extension_ui_response","id":"684a4fad-8dbd-4af1-88a1-95978d9c16f6","value":"deny"}

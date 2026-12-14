@@ -17,10 +17,11 @@ final class ProviderEnginesTests: XCTestCase {
     // MARK: engines
 
     func testListsEveryEngineOnceEachUnderItsCLIName() throws {
-        XCTAssertEqual(ProviderEngines.all, ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok"])
+        XCTAssertEqual(ProviderEngines.all, ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok", "pi"])
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: ProviderEngines.names.map { ($0.engine, $0.name) }), [
             "claude": "Claude Code", "codex": "Codex", "kimi": "Kimi Code", "antigravity": "Antigravity CLI",
             "opencode": "OpenCode", "dsh": "DeepSeek Harness", "cursor": "Cursor CLI", "grok": "Grok Build",
+            "pi": "PI",
         ])
         for engine in ProviderEngines.all { XCTAssertTrue(ProviderEngines.isEngine(engine)) }
         XCTAssertFalse(ProviderEngines.isEngine("deepseek-harness"))
@@ -42,19 +43,20 @@ final class ProviderEnginesTests: XCTestCase {
         XCTAssertEqual(ProviderEngines.credentialEngines(.pool(engine: "claude")), ["claude"])
         XCTAssertEqual(ProviderEngines.credentialEngines(.pool(engine: "codex")), ["codex"])
         XCTAssertEqual(ProviderEngines.credentialEngines(.opencode), ["opencode"])
+        XCTAssertEqual(ProviderEngines.credentialEngines(.pi), ["pi"])
     }
 
-    func testRunsAKeyOnItsDialectsOwnEngineFirstThenOpenCode() {
-        XCTAssertEqual(ProviderEngines.credentialEngines(glm), ["claude", "opencode"])
+    func testRunsAKeyOnItsDialectsOwnEngineFirstThenOpenCodeAndPI() {
+        XCTAssertEqual(ProviderEngines.credentialEngines(glm), ["claude", "opencode", "pi"])
         XCTAssertEqual(ProviderEngines.credentialEngines(key("codex", "openai", "https://api.openai.com/v1")),
-                       ["codex", "opencode"])
+                       ["codex", "opencode", "pi"])
         XCTAssertEqual(ProviderEngines.credentialEngines(key("kimi", "moonshot", "https://api.moonshot.ai/v1")),
-                       ["kimi", "opencode"])
+                       ["kimi", "opencode", "pi"])
         XCTAssertEqual(ProviderEngines.credentialEngines(key("antigravity", "gemini",
                                                              "https://generativelanguage.googleapis.com")),
-                       ["antigravity", "opencode"])
+                       ["antigravity", "opencode", "pi"])
         let xai = key("grok", "xai", "https://api.x.ai/v1")
-        XCTAssertEqual(ProviderEngines.credentialEngines(xai), ["grok", "codex", "opencode"])
+        XCTAssertEqual(ProviderEngines.credentialEngines(xai), ["grok", "codex", "opencode", "pi"])
         XCTAssertEqual(ProviderEngines.defaultEngine(of: xai), "grok")
         XCTAssertEqual(OpenCodeKeys.dialect("grok"), .openai)
         XCTAssertEqual(AgentDefaults.defaultModel(for: "grok"), "default")
@@ -67,21 +69,21 @@ final class ProviderEnginesTests: XCTestCase {
     }
 
     func testAddsDeepSeekHarnessForADeepSeekKeyPresetOrCustomHostAlike() {
-        XCTAssertEqual(ProviderEngines.credentialEngines(deepseek), ["claude", "opencode", "dsh"])
+        XCTAssertEqual(ProviderEngines.credentialEngines(deepseek), ["claude", "opencode", "dsh", "pi"])
         XCTAssertEqual(ProviderEngines.credentialEngines(key("claude", nil, "https://api.deepseek.com/anthropic")),
-                       ["claude", "opencode", "dsh"])
+                       ["claude", "opencode", "dsh", "pi"])
         XCTAssertEqual(ProviderEngines.credentialEngines(key("claude", nil,
                                                              "https://api.deepseek.com.evil.example/anthropic")),
-                       ["claude", "opencode"])
+                       ["claude", "opencode", "pi"])
     }
 
     func testKeepsARowStillOnTheDshRuntimeOnDeepSeekHarnessByDefault() {
         XCTAssertEqual(ProviderEngines.credentialEngines(key("dsh", "deepseek-harness",
                                                              "https://api.deepseek.com/anthropic")),
-                       ["dsh", "claude", "opencode"])
+                       ["dsh", "claude", "opencode", "pi"])
         // A custom endpoint chosen for Harness (a mock, a proxy) ran on it whatever its host.
         XCTAssertEqual(ProviderEngines.credentialEngines(key("dsh", nil, "http://127.0.0.1:8787/anthropic")),
-                       ["dsh", "claude", "opencode"])
+                       ["dsh", "claude", "opencode", "pi"])
     }
 
     func testRunsAClaudeSubscriptionTokenOnClaudeCodeAlone() {
@@ -107,6 +109,7 @@ final class ProviderEnginesTests: XCTestCase {
         XCTAssertEqual(ProviderEngines.defaultEngine(of: .login(engine: "kimi")), "kimi")
         XCTAssertEqual(ProviderEngines.defaultEngine(of: .pool(engine: "codex")), "codex")
         XCTAssertEqual(ProviderEngines.defaultEngine(of: .opencode), "opencode")
+        XCTAssertEqual(ProviderEngines.defaultEngine(of: .pi), "pi")
         XCTAssertEqual(ProviderEngines.defaultEngine(of: deepseek), "claude")
         XCTAssertEqual(ProviderEngines.defaultEngine(of: key("dsh", "deepseek-harness",
                                                              "https://api.deepseek.com/anthropic")), "dsh")
@@ -204,7 +207,7 @@ final class ProviderEnginesTests: XCTestCase {
     func testTheSharedSpecStillHoldsTheseCases() throws {
         let spec = try source("src/shared/src/providerEngines.spec.ts")
         for line in [
-            "expect(credentialEngines(DEEPSEEK)).toEqual(['claude', 'opencode', 'dsh']);",
+            "expect(credentialEngines(DEEPSEEK)).toEqual(['claude', 'opencode', 'dsh', 'pi']);",
             "expect(credentialEngines(legacyToken)).toEqual(['claude']);",
             "expect(isEngineCompatible('dsh', GLM)).toBe(false);",
             "expect(isDeepSeekKey({ presetSlug: null, baseUrl: 'https://api.deepseek.com.evil.example/v1' })).toBe(false);",

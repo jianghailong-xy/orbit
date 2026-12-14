@@ -32,6 +32,7 @@ const lcSessionID = "lc-orbit-session"
 
 type lcTurn struct {
 	ID, Kind, Content string
+	TargetTurnID      string
 	Env               map[string]string
 	TaskAcceptance    bool
 	Status            string // PENDING, IN_FLIGHT, DELIVERED (control kinds) or the settled status
@@ -121,7 +122,7 @@ func (cp *lcControlPlane) next(generation string) (*RunInboxResponse, int) {
 	}
 	deliver := func(turn *lcTurn) *RunInboxResponse {
 		turn.Deliveries++
-		return &RunInboxResponse{TurnID: turn.ID, Kind: turn.Kind, Content: turn.Content, Env: turn.Env, TaskAcceptance: turn.TaskAcceptance}
+		return &RunInboxResponse{TurnID: turn.ID, Kind: turn.Kind, Content: turn.Content, Env: turn.Env, TaskAcceptance: turn.TaskAcceptance, TargetTurnID: turn.TargetTurnID}
 	}
 	for _, turn := range cp.turns {
 		if !lcExecutable(turn.Kind) && turn.Status == "PENDING" {
