@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.LandingDeclineKind
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectLandingPolicy
 import io.orbitd.android.core.landing.ProjectListActiveCandidate
@@ -206,9 +207,9 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
         api.approveLandingCandidate(projectId, candidate.id, candidate.candidateTreeSha.orEmpty(), candidate.policyRevision)
     }
 
-    /** Agent-First Landing owner decline (`Not now`). */
-    suspend fun declineCandidate(candidate: ProjectLandingCandidate): String? = pressCandidate {
-        api.declineLandingCandidate(projectId, candidate.id)
+    /** Agent-First Landing owner decline (`Decline…`), with the kind the owner picked. */
+    suspend fun declineCandidate(candidate: ProjectLandingCandidate, kind: LandingDeclineKind, reason: String): String? = pressCandidate {
+        api.declineLandingCandidate(projectId, candidate.id, reason, kind)
     }
 
     /** Agent-First Landing owner cancel of an in-flight candidate. */
