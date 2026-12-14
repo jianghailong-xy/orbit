@@ -514,6 +514,6 @@ private fun agentEngineTint(engine: String?): Color = when (engine) {
     "dsh" -> Color(0xFF4D6BFF)
     "kimi" -> Color(0xFF1A73F2)
     "antigravity" -> Color(0xFF4285F4)
-    "cursor", "codex", "opencode", "grok" -> MaterialTheme.colorScheme.onSurface
+    "cursor", "codex", "opencode", "grok", "pi" -> MaterialTheme.colorScheme.onSurface
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
