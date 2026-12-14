@@ -560,3 +560,61 @@ func TestMountKeepsTalkingWhileATreeHoldsThePongs(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	r.quiet(t)
 }
+
+// While the stream is down and the runner reattaches, what a process asks of the mount waits (§6.5): a read and a
+// GETATTR made with no stream are answered once it is back, after up to 59 s, and only L, 60 s without a stream,
+// ends a waiting request with EIO. The drill of 2026-12-14 read its mount every 10 s while the stream was being
+// reattached.
+func TestMountRequestsWaitThroughAReattach(t *testing.T) {
+	f := fixture("f", 2, unix.S_IFREG|0644, 4)
+	r := newRig(t, testOpen(), f)
+	ino := r.lookup(t, 1, "f")
+	fh := r.openFile(t, ino, 0)
+	r.d.mu.Lock()
+	now := r.d.now()
+	r.d.now = func() time.Time { return now }
+	r.d.mu.Unlock()
+	down := func() {
+		r.Close()
+		r.until(t, func() bool { return r.d.stream == nil })
+	}
+	wait := func(d time.Duration) {
+		for end := now.Add(d); now.Before(end); {
+			r.d.mu.Lock()
+			now = now.Add(250 * time.Millisecond)
+			r.d.tick()
+			r.d.mu.Unlock()
+		}
+		r.held(t)
+	}
+
+	down()
+	read := r.issue(t, fRead, ino, rwBody(fh, 0, 4, nil))
+	wait(59 * time.Second)
+	r.reattach(t, 2)
+	q := r.req(t, opBulkread)
+	r.reply(t, q, &replyBody{Bulk: []bulkResult{{Name: "f", Gen: f.Gen, Data: []byte("back")}}})
+	if got := string(r.answer(t, read, 0)); got != "back" {
+		t.Fatalf("the read made with no stream = %q", got)
+	}
+
+	down()
+	attr := r.issue(t, fGetattr, ino, nil)
+	wait(59 * time.Second)
+	r.reattach(t, 3)
+	r.d.mu.Lock()
+	r.d.tick() // a PING on the new stream, and its PONG
+	r.d.mu.Unlock()
+	if got := native.Uint64(r.answer(t, attr, 0)[24:]); got != 4 {
+		t.Fatalf("the GETATTR made with no stream says size %d", got)
+	}
+
+	down()
+	last := r.issue(t, fGetattr, ino, nil)
+	wait(60*time.Second - 250*time.Millisecond)
+	r.d.mu.Lock()
+	now = r.d.lost.Add(60 * time.Second)
+	r.d.tick()
+	r.d.mu.Unlock()
+	r.answer(t, last, unix.EIO)
+}
