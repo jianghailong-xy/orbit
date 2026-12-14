@@ -34,7 +34,7 @@ final class ComposerMentionWiringTests: XCTestCase {
         XCTAssertTrue(view.contains("if view.markedTextRange != nil"))
         XCTAssertTrue(view.contains("ComposerReferences.chipDeletionRange("))
         XCTAssertTrue(view.contains("override func paste(_ sender: Any?)"))
-        XCTAssertTrue(view.contains("guard showMention, !mentionComposingIME"))
+        XCTAssertTrue(view.contains("guard !mentionComposingIME, let token = openMention?.token"))
     }
 
     /// The Mac composer opens the same `@` menu (it was once iOS-only, so typing `@` did nothing),
@@ -42,7 +42,7 @@ final class ComposerMentionWiringTests: XCTestCase {
     func testMacComposerOpensMentionMenuWithKeyboard() throws {
         let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift")
         let lines = view.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        let overlay = try XCTUnwrap(lines.firstIndex(of: "if showMention, let token = mentionToken {"))
+        let overlay = try XCTUnwrap(lines.firstIndex(of: "if let menu = openMention {"))
         XCTAssertNotEqual(lines[overlay - 1], "#if os(iOS)", "the `@` menu must not be iOS-only")
         for wire in [
             ".onKeyPress(.upArrow) { showMention ? moveMention(-1) : moveSlash(-1) }",
@@ -51,7 +51,7 @@ final class ComposerMentionWiringTests: XCTestCase {
             "if pickHighlightedMention() { return .handled }",
             "if pickHighlightedMention() { return }",
             "mentionDismissed = mentionToken",
-            "highlightedID: highlightedMentionID,",
+            "highlightedID: highlightedMentionID(in: rows),",
         ] {
             XCTAssertTrue(lines.contains(wire), wire)
         }

@@ -457,7 +457,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(load.contains("let openRead = Task {"))
         XCTAssertTrue(load.contains("try await api.listSessions(view: .open, projectId: address.projectID)"))
         XCTAssertTrue(load.contains("let completedRead = Task {"))
-        XCTAssertTrue(load.contains("try await api.listSessions(view: .completed, projectId: address.projectID)"))
+        XCTAssertTrue(load.contains("try await api.listSessions(view: .completed, projectId: address.projectID,\n"
+                                    + "                                       limit: SessionListPage.projectCap)"))
         XCTAssertTrue(load.contains("defer {\n                openRead.cancel()\n                completedRead.cancel()\n            }"))
         XCTAssertTrue(load.contains("let rows = try await openRead.value + completedRead.value"))
     }
@@ -466,7 +467,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let app = code(try appSource("AppModel.swift"))
         let load = try slice(app, from: "func loadProjectSessions(_ address: SessionProjectAddress) async {", to: "\n    }")
         XCTAssertTrue(load.contains("api.listSessions(view: .open, projectId: address.projectID)"))
-        XCTAssertTrue(load.contains("api.listSessions(view: .completed, projectId: address.projectID)"))
+        XCTAssertTrue(load.contains("api.listSessions(view: .completed, projectId: address.projectID,"))
         XCTAssertTrue(load.contains("let rows = try await openRead.value + completedRead.value"))
         XCTAssertTrue(load.contains("let kept = SessionFilter.removing(trashingSessions, from: rows)"))
         XCTAssertTrue(load.contains("let members = SessionProjectMembers.members(of: address.projectID, in: kept)")
@@ -797,7 +798,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "a poll that changed nothing redraws nothing")
         XCTAssertFalse(members.contains("view: .open"), "the Open members are the app's Open list's")
         let due = try XCTUnwrap(members.range(of: "guard poll.moved || Date().timeIntervalSince(readAt) >= SessionProjectMembers.completedRefresh else { return }"))
-        let completed = try XCTUnwrap(members.range(of: "try await api.listSessions(view: .completed, projectId: address.projectID)"))
+        let completed = try XCTUnwrap(members.range(of: "try await api.listSessions(view: .completed, projectId: address.projectID,"))
         XCTAssertLessThan(due.lowerBound, completed.lowerBound, "the Completed list is asked for only when it may have moved")
         XCTAssertFalse(members.contains("async let"))
 
