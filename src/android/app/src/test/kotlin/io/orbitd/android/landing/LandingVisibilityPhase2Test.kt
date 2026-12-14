@@ -71,6 +71,8 @@ class LandingVisibilityPhase2Test {
         assertEquals("Needs changes: revise", awaiting.declineReason)
         assertEquals("NEEDS_CHANGES", awaiting.declineReasonKind)
         assertEquals("c2", awaiting.replacedByCandidateId)
+        assertEquals("Don't land this work: Stop for now", LandingDeclineKind.DO_NOT_LAND.reason(" Stop for now "))
+        assertEquals("Needs changes", LandingDeclineKind.NEEDS_CHANGES.reason("  "))
     }
 
     private fun integrationWithCandidate(

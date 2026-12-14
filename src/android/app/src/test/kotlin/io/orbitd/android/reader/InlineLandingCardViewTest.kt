@@ -186,7 +186,6 @@ class InlineLandingCardViewTest {
 
     @Test fun awaitingOwnerCardShowsTurn2SignOffAndInlineDeclineAndMergeButtons() {
         var approved = false
-        var declined: Pair<LandingDeclineKind, String>? = null
         val candidate = sampleCandidate(
             state = LandingCandidateStates.AWAITING_OWNER,
             allPassed = true,
@@ -201,7 +200,7 @@ class InlineLandingCardViewTest {
                         InlineLandingCandidateCard(
                             candidate = candidate,
                             onApprove = { approved = true; null },
-                            onDecline = { _, kind, reason -> declined = kind to reason; null },
+                            onDecline = { _, _, _ -> null },
                             now = now,
                         )
                     }
@@ -220,13 +219,8 @@ class InlineLandingCardViewTest {
         compose.onNodeWithText("Not now").assertDoesNotExist()
         compose.onNodeWithTag("$tag:steps:shell").assertExists()
         compose.onNodeWithTag("$tag:steps:s1").assertDoesNotExist()
-        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…").performScrollTo().performClick()
-        assertNull(declined)
-        compose.onNodeWithText("Don't land this work", substring = true).performClick()
-        compose.onNodeWithTag("landing-decline-note").performTextInput(" Stop for now ")
-        compose.onNodeWithText("Decline").performClick()
-        compose.waitForIdle()
-        assertEquals(LandingDeclineKind.DO_NOT_LAND to "Don't land this work: Stop for now", declined)
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…").assertIsEnabled()
+        // The device Compose test exercises the dialog and its text input.
 
         compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main").performClick()
         compose.waitForIdle()
