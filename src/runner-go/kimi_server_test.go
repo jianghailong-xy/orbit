@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1119,5 +1120,89 @@ func TestKimiServerProtocolInterruptAndQuotaError(t *testing.T) {
 	cQ := h2.waitCompletion(5 * time.Second)
 	if cQ.Status != stFailed || cQ.Failure == nil || cQ.Failure.Kind != string(failureUsageLimit) {
 		t.Fatalf("quota turn = %+v, want failureUsageLimit", cQ)
+	}
+}
+
+// kimi server 2.10 pings every 10 s and closes a connection that sent nothing for two intervals.
+// A turn that outlasts that (here: ~6 intervals) only survives if the runner answers the pings.
+func TestKimiServerProtocolAnswersHeartbeatPings(t *testing.T) {
+	fake := newFakeKimiEngine(t,
+		map[string]interface{}{"sleepMs": 1500},
+		map[string]interface{}{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]interface{}{"type": "text", "text": "STILL_HERE"},
+		},
+	).withHeartbeat(250)
+	h := startFakeKimiServerHarness(t, fake, "auto")
+	defer h.endAndWait()
+
+	h.inbox <- RunInboxResponse{TurnID: "turn-long", Kind: "message", Content: "take a while"}
+	c := h.waitCompletion(10 * time.Second)
+	if c.TurnID != "turn-long" || c.Status != stSucceeded || c.Result != "STILL_HERE" {
+		t.Fatalf("long turn = %+v, want it to outlast the heartbeat and succeed", c)
+	}
+}
+
+// Losing kimi server mid-turn fails the turn with what actually happened: how the process exited
+// (with its last stderr lines), or that the connection ended while the process kept running.
+func TestKimiServerProtocolLostServerSaysWhy(t *testing.T) {
+	cases := []struct {
+		name    string
+		step    map[string]interface{}
+		want    []string
+		notWant []string
+	}{
+		{
+			name: "connection drops, process lives",
+			step: map[string]interface{}{"dropWS": true},
+			want: []string{"connection ended during this turn while the process kept running", "fake drop"},
+		},
+		{
+			name: "killed",
+			step: map[string]interface{}{"killSelf": true},
+			want: []string{"kimi server exited during this turn (", "killed"},
+		},
+		{
+			name:    "exits with stderr",
+			step:    map[string]interface{}{"exitCode": 3, "stderrLines": 30},
+			want:    []string{"kimi server exited during this turn (exit status 3)", "fake stderr line 11", "fake stderr line 30"},
+			notWant: []string{"fake stderr line 10\n"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.step["killSelf"] != nil && runtime.GOOS == "windows" {
+				t.Skip("Windows reports a terminated process as an exit status, not a signal")
+			}
+			fake := newFakeKimiEngine(t,
+				map[string]interface{}{
+					"sessionUpdate": "agent_message_chunk",
+					"content":       map[string]interface{}{"type": "text", "text": "working"},
+				},
+				tc.step,
+			)
+			h := startFakeKimiServerHarness(t, fake, "auto")
+			h.inbox <- RunInboxResponse{TurnID: "turn-lost", Kind: "message", Content: "go"}
+			c := h.waitCompletion(10 * time.Second)
+			if c.TurnID != "turn-lost" || c.Status != stFailed {
+				t.Fatalf("completion = %+v, want the turn failed", c)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(c.Error, w) {
+					t.Errorf("error %q does not contain %q", c.Error, w)
+				}
+			}
+			for _, w := range tc.notWant {
+				if strings.Contains(c.Error, w) {
+					t.Errorf("error %q contains %q", c.Error, w)
+				}
+			}
+			select {
+			case <-h.done:
+			case <-time.After(10 * time.Second):
+				h.cancel()
+				<-h.done
+			}
+		})
 	}
 }

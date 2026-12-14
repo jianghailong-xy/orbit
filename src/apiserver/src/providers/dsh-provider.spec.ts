@@ -181,6 +181,8 @@ test('P1a dsh keyword collisions preserve configured providers and pools', async
   ] as const) {
     const listed = await serviceFor({
       modelProvider: { findMany: async () => rows }, providerPool: { findMany: async () => pools },
+      // A Codex pool's accounts and keys, read for the models their plans allow: none read yet.
+      poolCodexLogin: { findMany: async () => [] }, poolApiKey: { findMany: async () => [] },
     }).listUsable(OWNER);
     const entries = listed.filter((entry) => entry.slug === 'dsh');
     assert.equal(entries.length, 1);

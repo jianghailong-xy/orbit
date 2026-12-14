@@ -117,7 +117,9 @@ struct UserBubbleView: View {
                         .font(.orbitMeta).foregroundStyle(.secondary)
                 }
                 if !images.isEmpty {
-                    imageBlock.opacity(bubble.strength)
+                    imageBlock
+                        .padding(.bottom, bubble.text.isEmpty && files.isEmpty ? 0 : SentImageGrid.bubbleGap - 3)
+                        .opacity(bubble.strength)
                 }
                 if !files.isEmpty {
                     attachmentRow { ForEach(files) { ChatAttachmentFile(attachment: $0) } }.opacity(bubble.strength)
@@ -132,7 +134,13 @@ struct UserBubbleView: View {
                         // bubble still hugs the wider of its two lines rather than taking the row.
                         .hugWidth(!showsCard)
                         .padding(.horizontal, bubbleInset(showsCard))
+                        #if os(macOS)
+                        // The web's bubble holds its words in 22.5px line boxes: 3pt more above and below than
+                        // SwiftUI's lines leave (a one-line bubble 39pt tall, not 33; board row A8).
+                        .padding(.vertical, showsCard ? 5 : 11)
+                        #else
                         .padding(.vertical, showsCard ? 5 : 8)
+                        #endif
                         .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
                         // A card takes the bubble's whole width (the owner's mock ②: the card sits in
                         // the bubble where the address was), so the bubble grows to the row for it —
@@ -189,15 +197,17 @@ struct UserBubbleView: View {
     private func bubbleInset(_ showsCard: Bool) -> CGFloat { showsCard ? 5 : 12 }
 
     // Wrapping row of attachment chips (web's flex-wrap `.chat-files`): flows onto multiple lines so
-    // several chips never overflow the bubble column off the edge of a narrow screen.
+    // several chips never overflow the bubble column off the edge of a narrow screen, trailing-aligned
+    // above the user's bubble.
     @ViewBuilder
     private func attachmentRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        FlowLayout(spacing: 6) { content() }
+        FlowLayout(spacing: SentImageGrid.spacing, alignment: .trailing) { content() }
     }
 
-    // A single sent image stays a large fitted thumbnail; two or more become a wrapping grid of
-    // uniform square thumbnails (WeChat / web `flex-wrap` parity) so none is clipped off the edge.
-    // Tapping any thumbnail opens the full-screen pager at that image (iOS).
+    // A single sent image stays a large fitted thumbnail; two or more become a trailing-aligned grid
+    // of uniform square thumbnails (2×2 for four images, up to 3 columns otherwise) so partial rows
+    // never leave a left-aligned orphan above the bubble. Tapping any thumbnail opens the full-screen
+    // pager at that image (iOS).
     @ViewBuilder
     private var imageBlock: some View {
         let ns = sessionPreview?.ns ?? previewNS
@@ -205,9 +215,16 @@ struct UserBubbleView: View {
             ChatAttachmentImage(attachment: images[0], onTap: tapAction(0),
                                 sourceID: pageID(images[0]), ns: ns)
         } else {
-            FlowLayout(spacing: 6) {
+            #if os(iOS)
+            let isIOS = true
+            #else
+            let isIOS = false
+            #endif
+            let columns = SentImageGrid.columns(for: images.count)
+            let side = SentImageGrid.tileSide(for: images.count, isIOS: isIOS)
+            FlowLayout(spacing: SentImageGrid.spacing, alignment: .trailing, maxPerRow: columns) {
                 ForEach(Array(images.enumerated()), id: \.element.id) { i, att in
-                    ChatAttachmentThumb(attachment: att, onTap: tapAction(i),
+                    ChatAttachmentThumb(attachment: att, side: side, onTap: tapAction(i),
                                         sourceID: pageID(att), ns: ns)
                 }
             }
@@ -615,6 +632,12 @@ struct AssistantBubbleView: View {
             .opacity(awaiting ? 0.5 : 1)
             .textSelection(.enabled)
             .environment(\.previewOwnerID, bubble.id)
+            #if os(macOS)
+            // The web's reply sits in 22.5px line boxes, which keep room above its first line and under its last;
+            // SwiftUI's line spacing only goes between lines. The 4pt is what that room measures against the
+            // web's tool rows, time foot and turn head (parity run 48909308269, board row A8).
+            .padding(.vertical, 4)
+            #endif
             if !bubble.isFinalized { TypingDots() }
             if let english {
                 BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)

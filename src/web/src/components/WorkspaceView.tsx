@@ -7,6 +7,8 @@ import {
   ownerRequestRowWord,
   managedSetupState,
   firstSessionProvider,
+  isAuthErrorText,
+  isUsageLimitErrorText,
   TRASH_RETENTION_DAYS,
   type CoordinatorHandoffSuccessor,
   type LinkPreview,
@@ -585,6 +587,7 @@ import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
+import { useSearchText } from '../lib/useSearchText';
 import { infraMentions, OS_LABEL, runnerTitle, type MentionPick as AtPick } from '../lib/atMentions';
 import { machineOs } from '../lib/machineOs';
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
@@ -594,6 +597,7 @@ import { SessionRightColumn } from './SessionRightColumn';
 import type { Runner } from './TasksSidePanel';
 import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
+import { AccountPausedCard } from './AccountPausedCard';
 import { RenameField } from './RenameField';
 import { Button } from './ui/Button';
 import { Checkbox } from './ui/Checkbox';
@@ -691,6 +695,7 @@ import {
   isSessionTerminal,
   SESSION_ACTIVITY_WORD,
   sessionActivityOf,
+  sessionHoldReasonOf,
   sessionWaitingOnOf,
   sessionEndedBanner,
   sessionIsStarting,
@@ -709,6 +714,7 @@ import {
   sessionReleasedByMove,
   sessionRowIcons,
   sessionRowMarks,
+  ACCOUNT_PAUSED_WORD,
   sessionRunnerStopped,
   RUNNER_STOPPED_LINE,
   type SessionRowIcon,
@@ -1296,6 +1302,9 @@ const storedSessionView = (): SessionView => {
 // Narrower than this, the conversation does not take the column beside it: the column folds by itself,
 // and unfolds again once the window is wide enough (owner 2026-11-11, board 4).
 const PROJECT_COLUMN_MIN_CONVERSATION = 480;
+// The project column may be dragged to half the window, but never so wide that the conversation drops under
+// PROJECT_COLUMN_MIN_CONVERSATION, and never capped below 480px (as on the Mac).
+const PROJECT_COL_MAX_FLOOR = 480;
 // Session settings as a column in the project column's slot (docs/mocks/session-settings-column): its own width.
 const SETTINGS_COL_KEY = 'orbit.settingsColWidth';
 const SETTINGS_COL_MIN = 300;
@@ -1512,8 +1521,12 @@ const parkedWorkLabel = (s: any): ParkedWork | null => {
 
 // A queued turn the server says is on hold (`waitingOn` HOLD: the dispatch pause, a paused account, an
 // unavailable provider) where the queue would otherwise say only "Queued": no gate of a runner names it.
-const holdWord = (s: any): string | null =>
-  sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+// A paused account names itself (`holdReason`), whatever gate the runner reports beside it: only switching the
+// account or resuming it lets the session start.
+const holdWord = (s: any): string | null => {
+  if (sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED') return ACCOUNT_PAUSED_WORD;
+  return sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+};
 const ON_HOLD_LABEL = 'On hold';
 
 // The line shown under a session title. For a LIVE (openable) session that's working we
@@ -1714,8 +1727,9 @@ export const sessionLine = (
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
     if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
     // Keep Free's hold takes the warning colour too: only the owner can free the space (board
-    // workspace-disk-low-mark, S2).
-    const owners = !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor');
+    // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
+    const owners =
+      !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
     return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
@@ -3994,16 +4008,18 @@ export function WorkspaceView({
   const { width: colWidth, resizing: listResizing, handleProps: listHandle } = usePanelWidth({
     key: SESSION_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: SESSION_COL_MAX, edge: 'right',
   });
+  // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
+  // (no layout yet), the window counts as wide enough.
+  const splitWidth = useRowWidth(splitEl);
+  const projectColRoom = splitWidth === null ? Infinity : splitWidth - colWidth - 2 - PROJECT_COLUMN_MIN_CONVERSATION;
+  const projectColMax = Math.max(PROJECT_COL_MAX_FLOOR, Math.floor(Math.min(projectColRoom, window.innerWidth / 2)));
   const { width: projectColWidth, resizing: projectResizing, handleProps: projectHandle } = usePanelWidth({
-    key: PROJECT_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: SESSION_COL_MAX, edge: 'left',
+    key: PROJECT_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: projectColMax, edge: 'left',
   });
   const { width: settingsColWidth, resizing: settingsResizing, handleProps: settingsHandle } = usePanelWidth({
     key: SETTINGS_COL_KEY, initial: SETTINGS_COL_DEFAULT, min: SETTINGS_COL_MIN, max: SESSION_COL_MAX, edge: 'left',
   });
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
-  // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
-  // (no layout yet), the window counts as wide enough.
-  const splitWidth = useRowWidth(splitEl);
   const projectColumnCrowds = useSideFit(splitWidth, {
     width: projectColWidth, keepMain: colWidth + 2 + PROJECT_COLUMN_MIN_CONVERSATION,
   }) === 'over';
@@ -9764,9 +9780,8 @@ export function WorkspaceView({
   const localSlashReady = pendingSlashCommand !== null && isLocalSlashCommand(pendingSlashCommand);
   const canSend = localSlashReady
     ? !send.isPending
-    : (!!text.trim() || readyImages.length > 0) &&
+    : (!!text.trim() || images.length > 0) &&
       !send.isPending &&
-      !uploading &&
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
       !(draftCantRun && !trialOffer) &&
@@ -9958,7 +9973,8 @@ export function WorkspaceView({
   };
   // Start a fresh coordinator from an ended coordinator's waiting strip (`POST /projects/:id/coordinator/replace`).
   const replaceCoordinatorMutation = useMutation({
-    mutationFn: (projectId: string) => replaceProjectCoordinator(projectId),
+    mutationFn: ({ projectId, successor }: { projectId: string; successor?: CoordinatorHandoffSuccessor }) =>
+      replaceProjectCoordinator(projectId, undefined, successor),
     onSuccess: (res) => {
       refreshSessionLists();
       qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] });
@@ -9980,8 +9996,9 @@ export function WorkspaceView({
       handoffRow?.released === true
       && !handoffRow.endReason
       && handoffRow.lastTurnOutcome === 'FAILED'
-      && !handoffRow.retryAt
     ) {
+      // Even with a retry armed: one waiting out a quota may be a day away, and replacing the
+      // coordinator on another model is the way out the strip offers.
       return 'failed';
     }
     return null;
@@ -9994,10 +10011,21 @@ export function WorkspaceView({
     handoffRow?.released,
     handoffRow?.endReason,
     handoffRow?.lastTurnOutcome,
-    handoffRow?.retryAt,
     coordinatedProject?.pausedAt,
     coordinatedProject?.pausedReason,
   ]);
+  // The model a failed coordinator ran out on or lost its sign-in for: the replace confirm then preselects
+  // nothing and greys that model (board coordinator-replace-model, decided A).
+  const coordinatorFailedModel = useMemo(() => {
+    if (coordinatorWaitingMode !== 'failed' || !handoffRow?.engine) return null;
+    const error: string | null = handoffRow.error ?? null;
+    const reason = isUsageLimitErrorText(error)
+      ? COORDINATOR_HANDOFF_COPY.successorQuotaUsedUp
+      : isAuthErrorText(error)
+        ? COORDINATOR_HANDOFF_COPY.successorSignedOut
+        : null;
+    return reason ? { engine: handoffRow.engine as string, provider: (handoffRow.provider as string | null) ?? null, reason } : null;
+  }, [coordinatorWaitingMode, handoffRow?.engine, handoffRow?.provider, handoffRow?.error]);
   const coordinatorWaitingEntries = useMemo(
     () => coordinatorWaitingMode
       ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator)
@@ -11781,6 +11809,35 @@ export function WorkspaceView({
       switching,
     };
   })();
+  // A queued session its paused account holds (`holdReason` ACCOUNT_PAUSED): the card that says so in place of the
+  // queued note, with a switch to each of the engine's other accounts that can take it now (signed in, not paused) —
+  // the Plan usage popover's Switch — and Resume for the paused one where it is one of the runner's own accounts.
+  // The queued note gives way at once; the card waits for the session's detail, which says the account it is on.
+  const accountPausedHold =
+    !!selected && !selectedTrashed && selectedIsQueued && sessionHoldReasonOf(selectedSession ?? selected) === 'ACCOUNT_PAUSED';
+  const accountPausedCard = ((): ComponentProps<typeof AccountPausedCard> | null => {
+    if (!selected || !accountPausedHold || !detailForSelected) return null;
+    const engine = shownAccountEngine;
+    const pausedOf = (id: string) => accountIsPaused(shownAccountsHere.find((entry) => entry.id === id)?.pausedUntil);
+    const current = engine ? (shownAccountsHere.find((entry) => entry.id === shownAccount) ?? null) : null;
+    const rows = engine ? (providerSwitchChoices.find((choice) => choice.slug === engine)?.accounts ?? []) : [];
+    return {
+      account: current ? accountNameOf(current) : null,
+      others: rows
+        .filter((row) => row.id !== shownAccount && !row.unavailable && !pausedOf(row.id))
+        .map((row) => ({ id: row.id, label: row.label })),
+      onSwitch: engine && accountsMove(engine) && !cursorMoveBlocked ? (id: string) => pickAccount(id, false) : undefined,
+      switching: accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined,
+      resume: engine && current && accountIsPaused(current.pausedUntil)
+        ? {
+            name: accountNameOf(current),
+            until: current.pausedUntil ?? null,
+            endpoint: `/runners/${runner.id}/accounts/${engine}/${current.id}/pause`,
+          }
+        : null,
+      onOpenSettings: engine ? () => navigate(`/settings/machines/${encodeId(runner.id)}?engine=${engine}`) : undefined,
+    };
+  })();
   // Another built-in engine's accounts, listed under it as the engine's own are: a switch
   // onto that engine can land on any of them. For a session, on a runner that carries a conversation
   // between them.
@@ -13508,7 +13565,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
-              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && (
+              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -13759,6 +13816,7 @@ export function WorkspaceView({
                 !scheduleRunCard &&
                 showQueuedNotice &&
                 !neverStarted &&
+                !accountPausedHold &&
                 // The foot row of the waiting message says it instead (board 2 ⑤).
                 !queuedFoot &&
                 !tailHeld &&
@@ -13782,6 +13840,8 @@ export function WorkspaceView({
                   <span>{slotWaitDescription}</span>
                 </div>
               )}
+              {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}
+              {accountPausedCard && !neverStarted && !scheduleRunCard && <AccountPausedCard {...accountPausedCard} />}
               {/* The one-line form for a transcript that already has content. A run whose engine
                   never spoke has none, so this is only ever the other waits — but the gate is
                   shared with the pane above rather than left to that coincidence. */}
@@ -13931,6 +13991,8 @@ export function WorkspaceView({
                     // A sleeping managed runner takes work (sending wakes it): never "Runner offline".
                     runnerTakesWork,
                     !resumable ? selectedResumeBlockedCopy : null,
+                    // Orbit Cloud that takes no work (an unusable environment mid-wake, a disabled account) is never "Runner offline".
+                    !!managed,
                   )}
                 </div>
               )}
@@ -14068,10 +14130,12 @@ export function WorkspaceView({
             resumingCoordinator={retryInFlight || send.isPending}
             onStartNewCoordinator={
               coordinatedProjectId
-                ? () => replaceCoordinatorMutation.mutate(coordinatedProjectId)
+                ? (successor) => replaceCoordinatorMutation.mutate({ projectId: coordinatedProjectId, successor })
                 : undefined
             }
             startingCoordinator={replaceCoordinatorMutation.isPending}
+            engines={handoffEngines}
+            failedModel={coordinatorFailedModel}
           />
         )}
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,
@@ -14818,6 +14882,35 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   useEffect(() => {
     if (!queueOffered) setQueueOffer(false);
   }, [queueOffered]);
+  // A Send pressed while a chip is still uploading is held, not refused (macOS
+  // `ConsoleModel.send` → `waitingForUploads`): the button spins, the box keeps what it holds,
+  // and the host's `onSend` runs once the last upload settles, so it reads the composer then and
+  // text typed during the wait goes too. A failed upload has already dropped its chip, so what
+  // goes out is whatever is left. Kept against the session it was pressed in: opening another one
+  // drops the wait rather than sending there. A local command (`/status`) carries no attachments
+  // and runs at once. Every host of this composer gets this; none gates Send on an upload itself.
+  const [heldSend, setHeldSend] = useState<{ sessionId: string | null; intent?: SessionTurnIntent } | null>(null);
+  const uploading = images.some((im) => im.status === 'uploading');
+  const pressSend = (intent?: SessionTurnIntent): void => {
+    if (heldSend) return;
+    const command = slashCommandName(text.trim());
+    if (uploading && !(command !== null && isLocalSlashCommand(command))) {
+      setHeldSend({ sessionId: selectedId, intent });
+      return;
+    }
+    onSend(intent);
+  };
+  useEffect(() => {
+    if (!heldSend) return;
+    if (heldSend.sessionId !== selectedId) {
+      setHeldSend(null);
+      return;
+    }
+    if (uploading) return;
+    setHeldSend(null);
+    onSend(heldSend.intent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the upload settling, with this render's onSend
+  }, [heldSend, uploading, selectedId]);
   const suggestionHintId = useId();
   const optimizeHintId = useId();
   // The composer's last tap on a touch screen, to tell a double-tap from two taps; `held` is the
@@ -14908,9 +15001,14 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
   const mentionToken = isGuest ? null : referenceToken(text, '@', composerRefs);
+  // Typed queries wait out a pause, as the ⌘K palette does: every keystroke was its own server search
+  // (each up to a few hundred ms once it reaches conversation text), and each one blanked the list to
+  // skeletons. A bare `@` asks at once. The previous rows stay up while the next search is in flight.
+  const mentionSearchFor = useSearchText(mentionToken?.trim() ?? '');
   const mentionSearchQ = useQuery({
-    ...sessionSearchQuery(mentionToken?.trim() ?? ''),
+    ...sessionSearchQuery(mentionSearchFor),
     enabled: mentionToken !== null && !composerDisabled,
+    placeholderData: keepPreviousData,
   });
   // Typing also finds your workspaces and machines by name (board docs/mocks/at-workspace-machine): a
   // few each, above the sessions, from the lists the console already reads. A blank `@` stays recents.
@@ -14972,17 +15070,23 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     // Only once the user reaches for the menu: most drafts never contain a reference.
     enabled: refToken !== null && !composerDisabled,
   });
+  // Projects filter locally on every keystroke; the task search waits out a pause (as `@` does) and
+  // keeps the tasks it found while the next search is in flight, so they don't drop out per letter.
+  const refTaskSearchFor = useSearchText(refToken ?? '');
   const refTasksQ = useQuery({
-    queryKey: ['tasks', 'ref-picker', refToken],
+    queryKey: ['tasks', 'ref-picker', refTaskSearchFor],
     meta: { entities: ['task'] },
     queryFn: () =>
       api<{ items: Array<{ id: string; title: string }> }>(
-        `/tasks/page?limit=8&counts=none&q=${encodeURIComponent(refToken ?? '')}`,
+        `/tasks/page?limit=8&counts=none&q=${encodeURIComponent(refTaskSearchFor)}`,
       ).then((p) => p.items),
     // A blank `#` lists projects only; the search is what makes tasks reachable at 115k rows.
-    enabled: !!refToken?.trim() && !composerDisabled,
+    enabled: !!refToken?.trim() && !!refTaskSearchFor.trim() && !composerDisabled,
     staleTime: 10_000,
+    placeholderData: keepPreviousData,
   });
+  // A task search still waiting out the pause or in flight: the menu shows skeletons, not "Nothing matches".
+  const refTasksPending = !!refToken?.trim() && (refTaskSearchFor !== refToken || refTasksQ.isFetching);
   const refMatches = useMemo(() => {
     if (refToken === null) return [];
     const q = refToken.trim().toLowerCase();
@@ -15280,7 +15384,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           query={refToken ?? ''}
           rows={refRows}
           activeIndex={refIdx}
-          loading={refProjectsQ.isLoading}
+          loading={refProjectsQ.isLoading || refTasksPending}
           left={menuLeft}
           hint="Paste a project or task link to reference it"
           onPick={(i) => pickRef(refMatches[i])}
@@ -15535,6 +15639,20 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             onCancelReply();
             return;
           }
+          // Esc with nothing above left to dismiss lets go of the box. The draft stays; a second
+          // Esc, now outside the box, reaches the page's own Esc (a side panel's close, say).
+          if (
+            e.key === 'Escape' &&
+            !e.shiftKey &&
+            !e.altKey &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.nativeEvent.isComposing
+          ) {
+            e.preventDefault();
+            e.currentTarget.blur();
+            return;
+          }
           // Tab takes the offered suggestion. An open menu above has already had the key, and
           // with no suggestion on offer Tab moves focus as it always has.
           if (
@@ -15613,10 +15731,10 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             // (`ProjectPromotionCard`) — or the arming card's own, pressed from a box the
             // reader is still composing in (the settlement card's Start the project, the
             // confirmation card's Confirm done).
-            if (text.trim() || readyImages.length > 0 || replyTo) e.stopPropagation();
+            if (text.trim() || images.length > 0 || replyTo) e.stopPropagation();
             // ⌥Enter sends it the other way while a turn runs: queued for the next turn instead
             // of into this one (decided 2026-10-16, docs/mocks/steer-tray).
-            onSend(e.altKey ? 'NEXT_TURN' : undefined);
+            pressSend(e.altKey ? 'NEXT_TURN' : undefined);
           }
         }}
       />
@@ -16052,15 +16170,15 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 className="composer-send"
                 variant="primary"
                 icon={<ArrowUpOutlined />}
-                disabled={!canSend}
-                loading={sending}
+                disabled={!canSend || !!heldSend}
+                loading={sending || !!heldSend}
                 onClick={() => {
                   // The press that opened the offer is not a send as well.
                   if (sendHold.current?.fired) {
                     sendHold.current = null;
                     return;
                   }
-                  onSend();
+                  pressSend();
                 }}
                 onPointerDown={() => {
                   sendHold.current = null;
@@ -16090,7 +16208,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                   role="menuitem"
                   onClick={() => {
                     setQueueOffer(false);
-                    onSend('NEXT_TURN');
+                    pressSend('NEXT_TURN');
                   }}
                 >
                   Queue for next turn

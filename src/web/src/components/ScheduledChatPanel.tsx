@@ -51,7 +51,7 @@ export function useScheduledChatPanel({
   workspaceFilter: string | null;
   /** The row selected in the list: it rides along as the composer's chip. */
   selected: WikiChatSchedule | null;
-  /** Opens a schedule's row in the inspector (closing the slide-over where the page is narrow). */
+  /** Opens a schedule's row in the inspector, which takes the chat's place in the page's one right-hand column. */
   host: ScheduleChatHost;
   /** A change the chat made: the page flashes the row. */
   onChanged: (scheduleId: string) => void;

@@ -86,18 +86,18 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "macOS shell always paints canvas behind the invariant framed card"
         )
         XCTAssertTrue(
-            macShell.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0")
+            macShell.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : railShown ? railWidth : 0")
                 && macShell.contains(".frame(width: sidebarContainerWidth, alignment: .leading)")
                 && macShell.contains(".clipped()")
                 && macShell.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)\n                .ignoresSafeArea(.container, edges: .top)"),
             "macOS shell HStack ignores top safe area so the clipped sidebar container starts at y=0"
         )
         XCTAssertTrue(
-            macShell.contains("if !sidebarOpen && !macSidebarPeek {")
+            macShell.contains("if !sidebarOpen && !railShown && !macSidebarPeek {")
                 && macShell.contains("SidebarToggleButton(collapsed: true) { toggleMacSidebar() }")
                 && macShell.contains("MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen)")
                 && macShell.contains("MacChromeLayout.toggleTopY"),
-            "macOS shell anchors the reopen sidebar toggle at center_y = 30pt only while collapsed and not peeking"
+            "macOS shell anchors the reopen sidebar toggle at center_y = 30pt only while collapsed to 0pt (Settings) and not peeking"
         )
         XCTAssertTrue(
             main.contains("withAnimation(macSidebarToggleAnimation)")

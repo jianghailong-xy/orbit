@@ -235,6 +235,10 @@ final class SharePanelWiringTests: XCTestCase {
         XCTAssertFalse(menu.contains("#if"), "one menu for both apps")
         XCTAssertEqual(try branches(of: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {", in: view),
                        [], "iOS and macOS show the same menu")
+        XCTAssertTrue(view.contains("ToolbarItem(placement: .primaryAction) {\n                    taskActionsMenu(task, icon: \"ellipsis.circle\")"),
+                      "the window toolbar's ⋯ is that menu")
+        let panelBar = try slice(view, from: "private func panelTopBar(_ task: TaskItem) -> some View {", to: ".help(\"More actions\")")
+        XCTAssertTrue(panelBar.contains("taskActionsMenu(task, icon: \"ellipsis\")"), "the Mac Tasks panel's ⋮ is that menu")
     }
 
     /// Share… opens the panel and says under itself whether a link is open; Copy as Markdown copies

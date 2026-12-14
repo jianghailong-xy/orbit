@@ -32,6 +32,9 @@ enum class SessionMark(val word: String, val tone: Tone) {
     FAILED("Failed", Tone.RED),
     RETRYING("Retrying", Tone.GREY),
     ON_HOLD("On hold", Tone.GREY),
+    /** A held queued turn whose account was paused by hand (`holdReason` ACCOUNT_PAUSED): amber, as only the person can switch the
+     * session to another account or resume that one. A chip on a list row, not the On hold icon. */
+    ACCOUNT_PAUSED("Account paused", Tone.AMBER),
     /** A conversation whose turn runs but whose runner is not answering, so nothing arrives until it is back (the server's
      * `runnerUnreachable`; web and OrbitKit draw it too). */
     RUNNER_UNREACHABLE("Runner unreachable", Tone.GREY);
@@ -66,7 +69,7 @@ object SessionDisplay {
     /** The six facts (contracts/session-state.contract.json) and the two counts beside them that a mark reads, as the payload sent them. */
     data class Facts(val phase: String?, val released: Boolean?, val lastTurnOutcome: String? = null, val waitingOn: String? = null,
         val endReason: String? = null, val workFinished: Boolean? = null, val activity: String? = null, val pendingApprovals: Int = 0,
-        val runningBgCount: Int = 0, val runnerUnreachable: Boolean? = null)
+        val runningBgCount: Int = 0, val runnerUnreachable: Boolean? = null, val holdReason: String? = null)
 
     private fun phaseOf(f: Facts): SessionDisplayState? = when (f.phase) {
         "PENDING" -> SessionDisplayState.QUEUED
@@ -90,7 +93,7 @@ object SessionDisplay {
         return buildList {
             if (f.waitingOn == "PERSON" || f.pendingApprovals > 0) add(SessionMark.NEEDS_YOU)
             if (failure) add(if (f.waitingOn == "WAKE") SessionMark.RETRYING else SessionMark.FAILED)
-            if (f.waitingOn == "HOLD") add(SessionMark.ON_HOLD)
+            if (f.waitingOn == "HOLD") add(if (f.holdReason == "ACCOUNT_PAUSED") SessionMark.ACCOUNT_PAUSED else SessionMark.ON_HOLD)
             if (f.runnerUnreachable == true) add(SessionMark.RUNNER_UNREACHABLE)
         }
     }
@@ -119,5 +122,5 @@ object SessionDisplay {
     fun facts(o: JsonObject): Facts = Facts(SessionFacts.phase(o), SessionFacts.released(o), SessionFacts.lastTurnOutcome(o), SessionFacts.waitingOn(o),
         SessionFacts.endReason(o), SessionFacts.workFinished(o), (o["activity"] as? JsonPrimitive)?.contentOrNull,
         (o["pendingApprovals"] as? JsonPrimitive)?.intOrNull ?: 0, (o["runningBgCount"] as? JsonPrimitive)?.intOrNull ?: 0,
-        (o["runnerUnreachable"] as? JsonPrimitive)?.booleanOrNull)
+        (o["runnerUnreachable"] as? JsonPrimitive)?.booleanOrNull, SessionFacts.holdReason(o))
 }

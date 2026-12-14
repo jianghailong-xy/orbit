@@ -10,6 +10,9 @@
  *   6. On a runner whose Claude region verdict is blocked, every Anthropic-bound credential on claude (its own sign-in,
  *      an Anthropic-preset or anthropic.com key, a Claude pool) is unusable with routing's reason, and routing picks
  *      none of them; a DeepSeek key on Claude Code and Codex stay usable (claude-region-check-contract §8, ⑥).
+ *   7. A Codex pool of ChatGPT accounts lists only the catalogue models its accounts' plans allow, as the backend
+ *      listed them per account and plan (migration 2297): a free account's list leaves gpt-6.3-astra out, a paid
+ *      account's brings it back, and a pool whose lists were never read lists the whole catalogue.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/workspace-providers.pg.spec.ts
  *
@@ -258,6 +261,65 @@ test('provider_list with workspace: what that workspace runner can run, judged a
     assert.ok(route.provider !== null && !anthropicBound.includes(route.provider), `routing picks no Anthropic credential: ${route.provider}`);
     assert.equal(subagentCandidateRefusal(input, deepseek.slug, 'claude'), null);
     assert.equal(subagentCandidateRefusal(input, 'codex', 'codex'), null);
+  });
+
+  await t.test("a Codex pool lists only what its accounts' plans allow; never read, the whole catalogue", async () => {
+    const poolOwner = await account();
+    const poolRunner = await prisma.runner.create({
+      data: {
+        id: randomUUID(), name: 'pool-runner', ownerId: poolOwner, tokenHash: sha256(`workspace-providers-${randomUUID()}`),
+        status: 'ONLINE', lastHeartbeatAt: new Date(),
+        engines: [{ engine: 'codex', installed: true, auth: 'yes' }],
+        modelCatalog: {
+          codex: [
+            { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+            { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
+            { value: 'gpt-5.6-mini', label: 'GPT-5.6 Mini' },
+          ],
+        },
+      },
+    });
+    await prisma.workspace.create({
+      data: { id: randomUUID(), ownerId: poolOwner, runnerId: poolRunner.id, name: 'pool-ws', enabled: true, workDir: '/work/pool' },
+    });
+    const reading = {
+      provider: 'codex', limitId: 'codex', fetchedAt: new Date().toISOString(),
+      primary: { utilization: 10, resetsAt: inAnHour, windowDurationMins: 300 },
+    };
+    const codexPool = async (label: string) => {
+      const made = await prisma.providerPool.create({
+        data: { slug: `${label}-${randomUUID().slice(0, 8)}`, label, ownerId: poolOwner, engine: 'codex', shared: false },
+      });
+      await prisma.providerPoolPerson.create({ data: { poolId: made.id, userId: poolOwner, role: 'ADMIN' } });
+      return made;
+    };
+    const signIn = (poolId: string, plan: string, models: string[] | null) => prisma.poolCodexLogin.create({
+      data: {
+        poolId, userId: poolOwner, accountId: `acct-${randomUUID()}`, email: `${plan}-${randomUUID().slice(0, 6)}@spec.invalid`, plan,
+        accessTokenEnc: encryptSecret('access'), refreshTokenEnc: encryptSecret('refresh'), expiresAt: new Date(Date.now() + 86_400_000),
+        usage: reading, usageReadAt: new Date(),
+        ...(models ? { models, modelsPlan: plan, modelsReadAt: new Date() } : {}),
+      },
+    });
+    const asPoolOwner = { id: randomUUID(), ownerId: poolOwner } as never;
+    const modelsOn = async (slug: string) => {
+      const answer = (await door.list(asPoolOwner, 'pool-ws')) as WorkspaceProviderView;
+      const found = pair(answer, slug, 'codex');
+      assert.equal(found.usable, true, found.reason);
+      return found.models;
+    };
+
+    const plans = await codexPool('Plans');
+    await signIn(plans.id, 'free', ['gpt-5.6-sol', 'gpt-5.6-mini']);
+    assert.deepEqual(await modelsOn(plans.slug), ['gpt-5.6-sol', 'gpt-5.6-mini'], 'the free plan has no gpt-6.3-astra');
+    // The built-in Codex sign-in on the same runner is not the pool: its catalogue is whole.
+    assert.deepEqual(await modelsOn('codex'), ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini']);
+    await signIn(plans.id, 'pro', ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini']);
+    assert.deepEqual(await modelsOn(plans.slug), ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini'], 'a paid account brings it back');
+
+    const unread = await codexPool('Unread');
+    await signIn(unread.id, 'free', null);
+    assert.deepEqual(await modelsOn(unread.slug), ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini'], 'never read: the runner catalogue');
   });
 
   await t.test('without workspace the list is listUsable, unchanged', async () => {

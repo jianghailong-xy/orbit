@@ -1578,7 +1578,7 @@ model Workspace {
   // The machine (Runner) this workspace lives on, set when `orbit register` mints it;
   // null for hand-made config workspaces. Cascade so unregistering a machine drops them.
   runnerId            String?   @map("runner_id") @db.Uuid
-  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: SetNull)
   // The project directory the runtime runs in for this workspace, and its coding-tool key.
   workDir             String?   @map("work_dir")
   // The workspace's repository, used to bootstrap a project's ProjectCodebase binding. The
@@ -1913,6 +1913,15 @@ model ManagedRunner {
   imageOutdatedSince  DateTime?                   @map("image_outdated_since") @db.Timestamptz(3)
   currentImageSha     String?                     @map("current_image_sha")
   currentImageVersion String?                     @map("current_image_version")
+  /// This runner's own size (migration 2282): its CPU in millicores and memory in MiB, with the user who set it and
+  /// when. All four null: the profile's default size. Set by an administrator today (managed-runner-size.ts); kept
+  /// neutral so another writer, such as the owner buying a larger one, can write the same columns. A CHECK holds the
+  /// four together. Each new Pod or container, and the compute it reserves, is made from it (sizedProfile); a running
+  /// one keeps the size it was made with.
+  sizeCpuMillis       Int?                        @map("size_cpu_millis")
+  sizeMemoryMiB       Int?                        @map("size_memory_mib")
+  sizeSetBy           String?                     @map("size_set_by") @db.Uuid
+  sizeSetAt           DateTime?                   @map("size_set_at") @db.Timestamptz(3)
   /// The owner's Update Now (managed-runner.service.ts updateNow): when it was asked for, and by whom (the owner's
   /// user id). Kept as the record of the last request. It is in progress while `updateCompletedAt` is null or older:
   /// the manager rolls the READY instance onto the current image once it is idle, or stops it at once for a request
@@ -4473,12 +4482,12 @@ model Project {
   coordinatorWorkspace   Workspace? @relation("ProjectCoordinatorWorkspace", fields: [coordinatorWorkspaceId], references: [id], onDelete: SetNull)
 
   /// The human-decided `orbit_project_create` approval card that authorised spinning off this
-  /// project with `newCoordinator: true` (migration 2275). Unique across projects so retries with
+  /// project with `newCoordinator: true` (migration 2299). Unique across projects so retries with
   /// the same card never create a duplicate project and settled cards can resolve this project's
   /// current coordinator dynamically. Provenance only — no FK, so session/approval retention never
   /// blocks or erases it.
   createdByApprovalId    String?    @unique @map("created_by_approval_id") @db.Uuid
-  /// The calling session that spun off this project with `newCoordinator: true` (migration 2275).
+  /// The calling session that spun off this project with `newCoordinator: true` (migration 2299).
   /// Recorded here instead of setting `parentSessionId` on the new coordinator session so long-lived
   /// coordinators stay outside spawn-tree depth/outstanding caps. Provenance only — no FK.
   originSessionId        String?    @map("origin_session_id") @db.Uuid
@@ -5142,6 +5151,16 @@ model ProjectLandingCandidate {
   /// PASS | FAIL | NEEDS_OWNER (signed by Policy Agent in JUDGING, D2).
   gateVerdict        String?   @map("gate_verdict")
   gateSummary        String?   @map("gate_summary")
+  /// NEEDS_OWNER reason kind (2287): PROMPT_INJECTION | OWNER_JUDGMENT; null otherwise.
+  needsOwnerReason   String?   @map("needs_owner_reason")
+  /// Who holds an AWAITING_OWNER candidate (2287): COORDINATOR | OWNER; null reads as OWNER.
+  ownerReviewHolder  String?   @map("owner_review_holder")
+  /// When a COORDINATOR-held candidate surfaces to the owner (2287).
+  ownerReviewEscalateAt DateTime? @map("owner_review_escalate_at") @db.Timestamptz(3)
+  /// The owner's decline reason (2293), as the decline wake carries it; null unless declined with one.
+  declineReason      String?   @map("decline_reason")
+  /// What the decline means (2293): DO_NOT_LAND | NEEDS_CHANGES; null unless DECLINED.
+  declineReasonKind  String?   @map("decline_reason_kind")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -9021,6 +9040,12 @@ model PoolCodexLogin {
   throttledUntil  DateTime?    @map("throttled_until")
   usage           Json?
   usageReadAt     DateTime?    @map("usage_read_at")
+  // Migration 2297, written by the pool gateway: the model slugs the Codex backend's `GET /codex/models`
+  // listed for this account, and the `plan` it was read under — a list read under another plan than the
+  // account's current one counts as unread (codex-pool-models.ts).
+  models          Json?
+  modelsPlan      String?      @map("models_plan")
+  modelsReadAt    DateTime?    @map("models_read_at")
   createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt       DateTime     @updatedAt @map("updated_at")
 

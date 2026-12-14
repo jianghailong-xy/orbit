@@ -105,6 +105,12 @@ public enum RunnerPageFormat {
     /// Valid bounds for a runner's Max Concurrent limit in the native editor.
     public static let maxConcurrentRange: ClosedRange<Int> = 1...64
 
+    /// The editor's bounds for this runner: stopped at its ceiling (a managed runner's memory limit) when it has one.
+    public static func maxConcurrentRange(ceiling: Int?) -> ClosedRange<Int> {
+        guard let ceiling, ceiling >= maxConcurrentRange.lowerBound else { return maxConcurrentRange }
+        return maxConcurrentRange.lowerBound...min(ceiling, maxConcurrentRange.upperBound)
+    }
+
     /// Unit under the Max Concurrent hero numeral (`session at once` for 1, `sessions at once` for 2+).
     public static func maxConcurrentUnit(count: Int) -> String {
         count == 1 ? "session at once" : RunnerPageCopy.RUNNER_MAX_CONCURRENT_UNIT
@@ -626,6 +632,15 @@ public enum RunnerPageFormat {
         guard !claudeRegionBlocked(runner, engine: engine) else { return [] }
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
         return CodexAccounts.snapshot(usage, account: account)?.rows ?? []
+    }
+
+    /// The one window an open Engines group's account row shows (web `AccountRow`'s QuotaCell): the one
+    /// that stops this login first (`bindingRow`). None for an account signed out, or no reading.
+    public static func accountWindow(_ runner: Runner, engine: String, account: String,
+                                     now: Date = Date()) -> PlanUsageRow? {
+        guard !claudeRegionBlocked(runner, engine: engine) else { return nil }
+        let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
+        return CodexAccounts.snapshot(usage, account: account)?.bindingRow(at: now)
     }
 
     /// Whether this account's quota was read and its plan carries no quota limit — Kimi only (web's

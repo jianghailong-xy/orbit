@@ -112,6 +112,12 @@ final class TaskRunCardTests: XCTestCase {
         XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 920), 380)
         XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 1100), 420)
 
+        // The Mac docks at the web's breakpoint and width (TASK_COLUMN_QUERY, `.is-docked` 420px; owner ruling G).
+        XCTAssertNil(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1600))
+        XCTAssertNil(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1639))
+        XCTAssertEqual(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1640), 420)
+        XCTAssertEqual(TaskRunSidebarLayout.macWebColumnWidth(windowWidth: 1800), 420)
+
         XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1024, isPortrait: true))
         XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 820, isPortrait: false))
         XCTAssertTrue(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1180, isPortrait: false))
@@ -139,11 +145,12 @@ final class TaskRunCardTests: XCTestCase {
                        "Needs you · evidence r1")
         XCTAssertEqual(TaskRunCardLogic.pill(failed, state: .needsYou, run: here, evidenceRevision: nil).label, "Needs you")
         XCTAssertEqual(TaskRunCardLogic.meta(state: .failed, run: here) { $0 == nil ? nil : "Nov 25" },
-                       "Nov 25", "the run's date and no money, whatever the run cost")
+                       "Nov 25", "the run's date and no money, whatever the run booked")
         let running = task("""
         {"id":"T","title":"t","status":"IN_PROGRESS","sessions":[{"id":"S","status":"RUNNING","costUsd":0.84}]}
         """)
-        XCTAssertNil(TaskRunCardLogic.meta(state: .running, run: running.sessions?.first) { _ in "x" })
+        XCTAssertNil(TaskRunCardLogic.meta(state: .running, run: running.sessions?.first) { _ in "x" },
+                     "a running card's pill already carries its elapsed time")
     }
 
     func testDoneMeansIsAChecklistJudgedByTheNewestRound() {
@@ -271,8 +278,10 @@ final class TaskRunCardWiringTests: XCTestCase {
         let source = try view()
         XCTAssertTrue(source.contains("if !cardFullPage, let here = TaskRunCardLogic.hereRun(task, path: model.nav.path, hereSessionID: hereSessionID) {"))
         XCTAssertTrue(source.contains("ForEach(TaskRunCardLogic.blocks(state: state, hasBranch: cardSession?.branch != nil,"))
-        XCTAssertTrue(source.contains("if let run = TaskDetailLogic.liveRun(task) { nowSection(task, run) }"),
+        XCTAssertTrue(source.contains("case .running:\n            if let run = TaskDetailLogic.liveRun(task) {"),
                       "Running is the page's own Now")
+        XCTAssertTrue(source.contains("if docked { webNowSection(task, run) } else { nowSection(task, run) }\n                #else\n                nowSection(task, run)"),
+                      "docked on the Mac, the web column's Now; the iPhone keeps its own")
         XCTAssertTrue(source.contains("acceptanceSection(task)\n                briefSection(task)"),
                       "the criteria text and the brief fold behind Show")
         XCTAssertTrue(source.contains("Task { _ = await tasks.rerunCheck(task.id) }"))

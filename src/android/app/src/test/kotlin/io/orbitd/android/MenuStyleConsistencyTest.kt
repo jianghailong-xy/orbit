@@ -73,7 +73,7 @@ class MenuStyleConsistencyTest {
         val rows = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).fetchSemanticsNodes()
             .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
         assertEquals(
-            listOf("Open", "Completed", "Trash", "Filter by Tag", "Group by Tag", "Rename…", "Delete Folder…"),
+            listOf("Open", "Completed", "Trash", "Filter by Tag", "Group by Tag", "Pin", "Rename…", "Delete Folder…"),
             rows,
         )
         compose.onNode(hasText("Open") and hasAnyAncestor(isPopup())).assertIsSelected()

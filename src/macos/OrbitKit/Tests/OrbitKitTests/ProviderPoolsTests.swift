@@ -48,6 +48,32 @@ final class ProviderPoolsTests: XCTestCase {
                      unavailable: unavailable, members: members)
     }
 
+    // MARK: - a Codex pool's models: what its accounts' plans allow
+
+    /// Incident 2026-12-13: a Codex pool whose only ChatGPT account had fallen to the free plan was offered
+    /// gpt-6.3-astra. GET /providers/pools says what its accounts' plans allow (`offeredModels`), and the
+    /// picker keeps the runner's Codex catalogue to it; with none said, the catalogue stays whole. Mirrors
+    /// web's workspaceDefaults.test.ts.
+    func testACodexPoolOffersOnlyWhatItsAccountsPlansAllow() throws {
+        let catalog = RunnerModelCatalog(claude: nil, codex: [
+            RunnerModelInfo(value: "gpt-6.3-astra", label: "GPT-6.3 Astra"),
+            RunnerModelInfo(value: "gpt-5.6-sol", label: "GPT-5.6 Sol"),
+        ])
+        let json = { (offered: String) in
+            "[{\"id\": \"34JNaNRk0VjYl3PgtCk2mM\", \"slug\": \"codex-pool\", \"label\": \"Codex pool\", \"engine\": \"codex\", \"logins\": []\(offered)}]"
+        }
+        let free = ProviderPools.asProviders(try pools(json(", \"offeredModels\": [\"gpt-5.6-sol\"]")))
+        XCTAssertEqual(free.first?.offeredModels, ["gpt-5.6-sol"])
+        XCTAssertEqual(AgentDefaults.models(engine: "codex", provider: "codex-pool", catalog: catalog, configured: free).map(\.id),
+                       ["gpt-5.6-sol"])
+        XCTAssertEqual(AgentDefaults.defaultModel(engine: "codex", provider: "codex-pool", catalog: catalog, configured: free,
+                                                  runtimeDefaults: ["codex": "gpt-6.3-astra"]), "gpt-5.6-sol")
+        let unread = ProviderPools.asProviders(try pools(json("")))
+        XCTAssertNil(unread.first?.offeredModels)
+        XCTAssertEqual(AgentDefaults.models(engine: "codex", provider: "codex-pool", catalog: catalog, configured: unread).map(\.id),
+                       ["gpt-6.3-astra", "gpt-5.6-sol"])
+    }
+
     // MARK: - decoding
 
     func testDecodesThePoolListTheServerSends() throws {

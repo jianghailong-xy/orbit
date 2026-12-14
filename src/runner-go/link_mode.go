@@ -501,6 +501,7 @@ var linkDaemonRoutes = []string{
 	"POST /runner/integration-jobs/:id/progress",
 	"POST /runner/integration-jobs/:id/output",
 	"POST /runner/integration-jobs/:id/release",
+	"POST /runner/integration-jobs/:id/sandbox",
 	"POST /runner/integration-jobs/:id/result",
 	"POST /runner/wiki/repo-ops/:id/progress",
 	"POST /runner/wiki/repo-ops/:id/fragments",

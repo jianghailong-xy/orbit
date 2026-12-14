@@ -24,6 +24,8 @@ struct ShareSheet: View {
     let baseURL: URL
     let tokenStore: TokenStore
     var onChange: (ShareLinkRead) -> Void = { _ in }
+    /// A session's public link or its people changed: the list row's globe and two-person icon read them.
+    var onAccessChange: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
 
     @State private var panel: SharePanel
@@ -37,12 +39,14 @@ struct ShareSheet: View {
 
     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
          guests: SessionGuestContext? = nil,
+         onAccessChange: @escaping () -> Void = {},
          onChange: @escaping (ShareLinkRead) -> Void = { _ in }) {
         self.kind = kind
         self.rootID = rootID
         self.baseURL = baseURL
         self.tokenStore = tokenStore
         self.onChange = onChange
+        self.onAccessChange = onAccessChange
         _panel = State(initialValue: SharePanel(kind: kind, invitesPeople: guests != nil))
         _people = State(initialValue: kind == .session ? guests.map(SessionGuestsPanel.init(context:)) : nil)
     }
@@ -401,6 +405,7 @@ struct ShareSheet: View {
             people?.inviteFailed(APIClient.failureReason(error))
             return
         }
+        onAccessChange()
         await loadSuggestions()
     }
 
@@ -416,6 +421,7 @@ struct ShareSheet: View {
             return
         }
         removing = false
+        onAccessChange()
         await loadSuggestions()
     }
 
@@ -427,6 +433,7 @@ struct ShareSheet: View {
             let link = try await api.putShareLink(kind, rootID, request)
             panel.saved(link)
             onChange(ShareLinkRead(link: link, counts: panel.counts))
+            onAccessChange()
         } catch {
             panel.saveFailed()
             errorText = APIClient.failureReason(error)
@@ -443,6 +450,7 @@ struct ShareSheet: View {
             panel.turnedOff()
             copied = false
             onChange(ShareLinkRead(link: nil, counts: panel.counts))
+            onAccessChange()
         } catch {
             errorText = APIClient.failureReason(error)
         }
