@@ -141,3 +141,17 @@ describe('orbitCardTranslation', () => {
     expect(text()).toContain('登录按钮没反应。');
   });
 });
+
+it('keeps the coordinator explanation and brief when switching project card language', () => {
+  const project = FIXTURES.find(f => f.toolName === 'orbit_project_create')!;
+  mount(card(project.toolName, {
+    ...project.input, brief: 'Carry the CSV requirements forward.', coordinator: { mode: 'bind' },
+  }, project.translation));
+  for (const original of [false, true]) {
+    if (original) act(() => flip()!.click());
+    expect(text()).toContain("This session becomes this project's coordinator.");
+    const brief = host.querySelector<HTMLDetailsElement>('details.create-fold')!;
+    expect(brief.open).toBe(false);
+    expect(brief.textContent).toContain('Carry the CSV requirements forward.');
+  }
+});
