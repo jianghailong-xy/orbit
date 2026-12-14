@@ -887,8 +887,8 @@ struct ComposerView: View {
                 if showSlash {
                     slashMenu.offset(y: -(slashCardHeight + 6))
                 }
-                if showMention, let token = mentionToken {
-                    let rows = mentionRows
+                if let menu = openMention {
+                    let token = menu.token, rows = menu.rows
                     ComposerRefMenuView(
                         heading: ComposerReferences.mentionHeading(query: token, rows: rows),
                         query: token,
@@ -902,7 +902,7 @@ struct ComposerView: View {
                         onHeightChange: { height in
                             mentionCardHeight = height
                         },
-                        highlightedID: highlightedMentionID,
+                        highlightedID: highlightedMentionID(in: rows),
                         onHover: { row in
                             if let i = rows.firstIndex(of: row) { mentionIndex = i }
                         }
@@ -2642,9 +2642,8 @@ struct ComposerView: View {
         return rows.isEmpty ? (app.runners?.runners ?? []) : rows
     }
 
-    private var mentionRows: [ComposerRefMenuRow] {
-        guard let token = mentionToken else { return [] }
-        return ComposerReferences.mentionRows(
+    private func mentionRows(for token: String) -> [ComposerRefMenuRow] {
+        ComposerReferences.mentionRows(
             query: token,
             workspaces: app.orderedAgents,
             runners: mentionRunners,
@@ -2659,18 +2658,25 @@ struct ComposerView: View {
         return console.isMentionSessionsLoading(for: token)
     }
 
-    private var showMention: Bool {
+    private var showMention: Bool { openMention != nil }
+
+    /// The `@` menu's query and rows while it shows, nil while it doesn't. One read builds the rows
+    /// once: they filter every workspace, machine and session hit, and the body asked for them four
+    /// times over (open check, rows, highlight, search task) on every keystroke.
+    private var openMention: (token: String, rows: [ComposerRefMenuRow])? {
         guard boxFocused,
               let token = mentionToken,
-              token != mentionDismissed else { return false }
-        let rows = mentionRows
-        return !rows.isEmpty || mentionSessionsLoading || ComposerReferences.showsEmpty(query: token)
+              token != mentionDismissed else { return nil }
+        let rows = mentionRows(for: token)
+        guard !rows.isEmpty || console.isMentionSessionsLoading(for: token)
+                || ComposerReferences.showsEmpty(query: token) else { return nil }
+        return (token, rows)
     }
 
     /// Drives the debounced `/sessions/search` task while the `@` popup is open and no CJK / Pinyin
     /// IME composition is in flight.
     private var mentionSearchTaskID: String? {
-        guard showMention, !mentionComposingIME, let token = mentionToken else { return nil }
+        guard !mentionComposingIME, let token = openMention?.token else { return nil }
         return token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -2689,9 +2695,8 @@ struct ComposerView: View {
 
     /// The row Return and Tab pick on the Mac. iOS has no hardware-key path through its editor, so
     /// it draws no highlight.
-    private var highlightedMentionID: String? {
+    private func highlightedMentionID(in rows: [ComposerRefMenuRow]) -> String? {
         #if os(macOS)
-        let rows = mentionRows
         return rows.isEmpty ? nil : rows[min(mentionIndex, rows.count - 1)].id
         #else
         return nil
@@ -2713,8 +2718,7 @@ struct ComposerView: View {
 
     /// ↑/↓ while the `@` menu shows rows: move the highlight, wrapping, as the web's menu does.
     private func moveMention(_ delta: Int) -> KeyPress.Result {
-        guard showMention else { return .ignored }
-        let count = mentionRows.count
+        guard let count = openMention?.rows.count else { return .ignored }
         guard count > 0 else { return .ignored }
         mentionIndex = (min(mentionIndex, count - 1) + delta + count) % count
         return .handled
@@ -2722,8 +2726,7 @@ struct ComposerView: View {
 
     /// Return or Tab while the `@` menu shows rows: pick the highlighted one.
     private func pickHighlightedMention() -> Bool {
-        guard showMention else { return false }
-        let rows = mentionRows
+        guard let rows = openMention?.rows else { return false }
         guard !rows.isEmpty else { return false }
         pickMention(rows[min(mentionIndex, rows.count - 1)])
         return true
