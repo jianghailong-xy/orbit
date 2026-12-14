@@ -27,6 +27,7 @@ import {
   wikiDocQuoteRepairPrompt,
   wikiDocRepoPieces,
   wikiDocSelect,
+  wikiDocStricterGroundingNote,
   wikiDocStripHeading,
   wikiDocUnfoundCitations,
   wikiDocWritePrompt,
@@ -119,7 +120,7 @@ export interface WikiDocsBuildDeps {
   /** One document as it is written, for an overview over sections this run left as they are. */
   view(slug: string): Promise<WikiDocViewForOverview | null>;
   /** Write sections of one document; throws WikiDocsWriteRefused when the server refuses it. */
-  write(slug: string, request: WikiDocsWriteRequest): Promise<WikiDocsWriteAnswer>;
+  write(slug: string, request: WikiDocsWriteRequest, options?: { forceRewrite?: boolean }): Promise<WikiDocsWriteAnswer>;
   /** One model call through the queue; throws WikiDocsCallFailed for a failure that is the call's own. */
   ask(call: { step: string; unit: string; system: string; prompt: string }): Promise<{ text: string; inputTokens: number; outputTokens: number }>;
   /** The System model's name, as each write records it. */
@@ -279,11 +280,13 @@ class DocsBuildRun {
     if (take !== null && body.length === 0) overviews = overviews.filter((i) => take.has(doc.sections[i].key));
     const runs: Array<WikiDocsBuildSectionRun | null> = doc.sections.map(() => null);
     const written: Array<WikiDocWrittenSection | null> = doc.sections.map(() => null);
+    const rewriteContext: Array<{ prompt: string; used: WikiDocPiece[]; pieces: WikiDocPiece[] } | null> = doc.sections.map(() => null);
     const fingerprints = doc.sections.map((section) => stored.get(section.key)?.materialSha256 ?? '');
     await pool(body, WIKI_DOC_BUILD_RULES.parallel, this.deps.signal, async (i) => {
       const done = await this.section(doc, i, stored.get(doc.sections[i].key));
       runs[i] = done.run;
       if (done.section) written[i] = done.section;
+      if (done.rewrite) rewriteContext[i] = done.rewrite;
       if (done.run.outcome !== 'failed') fingerprints[i] = done.run.materialSha256;
       if (done.answer) {
         result.status = done.answer.status;
@@ -300,6 +303,57 @@ class DocsBuildRun {
         result.counts = done.answer.counts;
       }
       await this.onSection?.(doc, done.run, done.answer);
+    }
+    // When a freshly written document exceeds the 5% unsourced/unverified threshold, run ONE automatic
+    // stricter-grounding rewrite pass (dropping unverified claims) before surfacing needs_review.
+    if (result.status === 'needs_review' && runs.some((run) => run?.outcome === 'written')) {
+      const docView = await this.deps.view(doc.slug);
+      if (docView) {
+        const offendingByKey = new Map<string, Array<{ status: string; text: string; newTokens?: string[] }>>();
+        for (const section of docView.sections) {
+          const bad: Array<{ status: string; text: string; newTokens?: string[] }> = [];
+          for (const block of section.blocks) {
+            for (const sentence of block.sentences ?? []) {
+              if (sentence.status === 'unsourced' || sentence.status === 'unverified') {
+                bad.push({ status: sentence.status, text: sentence.text, newTokens: sentence.newTokens });
+              }
+            }
+          }
+          if (bad.length > 0) offendingByKey.set(section.key, bad);
+        }
+        let rewroteBody = false;
+        for (const i of body) {
+          const run = runs[i];
+          const ctx = rewriteContext[i];
+          if (!run || run.outcome !== 'written' || !ctx) continue;
+          const bad = offendingByKey.get(doc.sections[i].key);
+          if (!bad || bad.length === 0) continue;
+          const retry = await this.rewriteSectionForGrounding(doc, i, run, ctx, bad);
+          if (retry) {
+            written[i] = retry.section;
+            result.status = retry.answer.status;
+            result.counts = retry.answer.counts;
+            rewroteBody = true;
+            await this.onSection?.(doc, run, retry.answer);
+          }
+        }
+        for (const i of overviews) {
+          const run = runs[i];
+          if (!run || run.outcome !== 'written') continue;
+          const bad = offendingByKey.get(doc.sections[i].key) ?? [];
+          if (!rewroteBody && (result.status !== 'needs_review' || bad.length === 0)) continue;
+          const retry = await this.overview(doc, i, stored.get(doc.sections[i].key), fingerprints, written, {
+            forceRewrite: true,
+            groundingNote: bad.length > 0 ? wikiDocStricterGroundingNote(bad) : undefined,
+            reuseRun: run,
+          });
+          if (retry.answer) {
+            result.status = retry.answer.status;
+            result.counts = retry.answer.counts;
+            await this.onSection?.(doc, run, retry.answer);
+          }
+        }
+      }
     }
     for (const run of runs) if (run) result.sections.push(run);
     return result;
@@ -318,6 +372,7 @@ class DocsBuildRun {
     run: WikiDocsBuildSectionRun;
     section: WikiDocWrittenSection | null;
     answer: WikiDocsWriteAnswer | null;
+    rewrite?: { prompt: string; used: WikiDocPiece[]; pieces: WikiDocPiece[] };
   }> {
     const planSection = doc.sections[index];
     const started = Date.now();
@@ -417,7 +472,50 @@ class DocsBuildRun {
     run.seconds = (Date.now() - started) / 1000;
     this.deps.log(`${label}: written — ${pieces.length} pieces of material (${wikiDocActionLine(run.actions)}), `
       + `${run.footnotes.total === 1 ? '1 footnote' : `${run.footnotes.total} footnotes`}, ${run.footnotes.found} of them with a quote this run found in its original.`);
-    return { run, section: footnoted.section, answer };
+    return { run, section: footnoted.section, answer, rewrite: { prompt, used, pieces } };
+  }
+
+  /**
+   * ONE stricter-grounding rewrite pass for a freshly written section whose document exceeded the 5%
+   * unsourced/unverified threshold: drops unverified claims and submits over the first pass with `forceRewrite`.
+   * If the rewrite call fails or produces an empty body, the first pass stands unchanged.
+   */
+  private async rewriteSectionForGrounding(
+    doc: WikiDocsPlanDoc,
+    index: number,
+    run: WikiDocsBuildSectionRun,
+    ctx: { prompt: string; used: WikiDocPiece[]; pieces: WikiDocPiece[] },
+    offending: ReadonlyArray<{ status: string; text: string; newTokens?: readonly string[] }>,
+  ): Promise<{ section: WikiDocWrittenSection; answer: WikiDocsWriteAnswer } | null> {
+    const planSection = doc.sections[index];
+    const label = `${doc.slug}#${planSection.key}`;
+    let text: string;
+    try {
+      text = await this.ask(run, WIKI_DOCS_BUILD_JOB.steps.rewrite, `${label}#grounding`, ctx.prompt + wikiDocStricterGroundingNote(offending));
+    } catch (error) {
+      if (error instanceof WikiDocsCallFailed) return null;
+      throw error;
+    }
+    const draft = wikiDocParseWritten(text);
+    if (draft.body === '') return null;
+    const footnoted = wikiDocFootnotes(this.deps.repo, draft, ctx.used);
+    let answer: WikiDocsWriteAnswer;
+    try {
+      answer = await this.submit(doc.slug, {
+        key: planSection.key,
+        materialSha256: run.materialSha256,
+        markdown: footnoted.section.markdown,
+        footnotes: footnoted.section.footnotes.map((footnote) => wikiDocFootnoteWire(footnote)),
+        dispositions: wikiDocDispositions(ctx.pieces),
+      }, { forceRewrite: true });
+    } catch (error) {
+      if (error instanceof WikiDocsWriteRefused) return null;
+      throw error;
+    }
+    run.footnotes = footnoted.counts;
+    if (answer.sections.length > 0 && answer.sections[0].stats) run.stats = answer.sections[0].stats;
+    this.deps.log(`${label}: stricter-grounding rewrite pass completed (document status: ${answer.status}).`);
+    return { section: footnoted.section, answer };
   }
 
   /** A section's material (`gather`): the repository's half from the files it names, the server's half from `material`. */
@@ -443,13 +541,17 @@ class DocsBuildRun {
   }
 
   /** Write one section of a document; the run's writes go one at a time. */
-  private submit(slug: string, section: WikiDocsWriteRequest['sections'][number]): Promise<WikiDocsWriteAnswer> {
+  private submit(
+    slug: string,
+    section: WikiDocsWriteRequest['sections'][number],
+    options?: { forceRewrite?: boolean },
+  ): Promise<WikiDocsWriteAnswer> {
     const write = this.writing.then(() => this.deps.write(slug, {
       planVersion: this.planVersion,
       repoSha: this.deps.repo.sha,
       ...(this.deps.model !== '' ? { model: this.deps.model } : {}),
       sections: [section],
-    }));
+    }, options));
     this.writing = write.catch(() => undefined);
     return write;
   }
@@ -464,12 +566,14 @@ class DocsBuildRun {
     stored: WikiDocsStoredSection | undefined,
     fingerprints: readonly string[],
     written: ReadonlyArray<WikiDocWrittenSection | null>,
+    retry?: { forceRewrite?: boolean; groundingNote?: string; reuseRun?: WikiDocsBuildSectionRun },
   ): Promise<{ run: WikiDocsBuildSectionRun; answer: WikiDocsWriteAnswer | null }> {
     const planSection = doc.sections[index];
     const started = Date.now();
-    const run = this.newRun(doc, index);
+    const run = retry?.reuseRun ?? this.newRun(doc, index);
     const label = `${doc.slug}#${planSection.key}`;
     const fail = (why: string) => {
+      if (retry?.forceRewrite) return { run, answer: null };
       run.outcome = 'failed';
       run.why = why;
       run.seconds = (Date.now() - started) / 1000;
@@ -477,7 +581,7 @@ class DocsBuildRun {
       return { run, answer: null };
     };
     run.materialSha256 = wikiDocOverviewFingerprint(planSection, doc, index, fingerprints);
-    if (stored && stored.materialSha256 === run.materialSha256 && !stored.stale) {
+    if (!retry?.forceRewrite && stored && stored.materialSha256 === run.materialSha256 && !stored.stale) {
       run.outcome = 'unchanged';
       run.seconds = (Date.now() - started) / 1000;
       this.deps.log(`${label}: the sections it sums up are the ones it was written from, so it is left as it is.`);
@@ -497,9 +601,15 @@ class DocsBuildRun {
     await this.deps.prepare(material.notes
       .filter((note) => wikiDocIsRepoKind(note.footnote.kind) && note.footnote.path)
       .map((note) => wikiDocCleanPath(note.footnote.path ?? '')));
+    const basePrompt = wikiDocOverviewPrompt(doc, index, material.sections, material.notes);
     let text: string;
     try {
-      text = await this.ask(run, WIKI_DOCS_BUILD_JOB.steps.overview, label, wikiDocOverviewPrompt(doc, index, material.sections, material.notes));
+      text = await this.ask(
+        run,
+        retry?.forceRewrite ? WIKI_DOCS_BUILD_JOB.steps.rewrite : WIKI_DOCS_BUILD_JOB.steps.overview,
+        retry?.forceRewrite ? `${label}#grounding` : label,
+        retry?.groundingNote ? basePrompt + retry.groundingNote : basePrompt,
+      );
     } catch (error) {
       if (error instanceof WikiDocsCallFailed) return fail(`the writing: ${error.message}`);
       throw error;
@@ -516,16 +626,18 @@ class DocsBuildRun {
         markdown,
         footnotes: footnotes.map((footnote) => wikiDocFootnoteWire(footnote)),
         dispositions: [],
-      });
+      }, retry?.forceRewrite ? { forceRewrite: true } : undefined);
     } catch (error) {
       if (error instanceof WikiDocsWriteRefused) return fail(error.message);
       throw error;
     }
     run.outcome = 'written';
-    if (answer.sections.length > 0) run.stats = answer.sections[0].stats;
-    run.seconds = (Date.now() - started) / 1000;
-    this.deps.log(`${label}: the overview written last, from ${material.sections.length === 1 ? '1 section' : `${material.sections.length} sections`}, `
-      + `with ${footnotes.length === 1 ? '1 footnote' : `${footnotes.length} footnotes`}.`);
+    if (answer.sections.length > 0 && answer.sections[0].stats) run.stats = answer.sections[0].stats;
+    if (!retry?.forceRewrite) run.seconds = (Date.now() - started) / 1000;
+    this.deps.log(retry?.forceRewrite
+      ? `${label}: overview stricter-grounding rewrite pass completed (document status: ${answer.status}).`
+      : `${label}: the overview written last, from ${material.sections.length === 1 ? '1 section' : `${material.sections.length} sections`}, `
+        + `with ${footnotes.length === 1 ? '1 footnote' : `${footnotes.length} footnotes`}.`);
     return { run, answer };
   }
 }

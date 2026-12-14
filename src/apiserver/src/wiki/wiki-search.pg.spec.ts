@@ -32,7 +32,7 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { WIKI_LIMITS, toUuid, type WikiAnchorState, type WikiSearchMatch, type WikiTrust } from '@orbit/shared';
+import { WIKI_LIMITS, toUuid, uuidToBase62, type WikiAnchorState, type WikiSearchMatch, type WikiTrust } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -699,14 +699,18 @@ test('0307 · the wiki search path', { skip, concurrency: 1, timeout: 300_000 },
     assert.equal(answer.body.q, '闭集', 'the query as it was understood comes back');
     assert.deepEqual(
       HIT_FIELDS,
-      ['id', 'kind', 'title', 'summary', 'trust', 'anchorState', 'match', 'score', 'recordedAt', 'changedAt', 'anchorCheckedRef', 'anchorCheckedAt'],
+      [
+        'id', 'kind', 'title', 'summary', 'trust', 'anchorState', 'match', 'score',
+        'recordedAt', 'changedAt', 'anchorCheckedRef', 'anchorCheckedAt', 'challenged', 'challengeReason',
+      ],
       "the contract's hit, read where every end reads it",
     );
+    const BASE_HIT_FIELDS = HIT_FIELDS.filter((field) => field !== 'challenged' && field !== 'challengeReason');
     for (const hit of hitsOf(answer)) {
       assert.deepEqual(
         Object.keys(hit),
         // `publicId` is the interceptor's twin of `id`, the API's convention for every address.
-        [...HIT_FIELDS, 'publicId'],
+        [...BASE_HIT_FIELDS, 'publicId'],
         "a hit carries the contract's fields, in its order, and no others: no fields, no sources, no history",
       );
       assert.ok(hit.score > 0 && hit.score <= 2 / 61, `a fused score is a sum of two RRF terms: ${hit.score}`);
@@ -727,9 +731,10 @@ test('0307 · the wiki search path', { skip, concurrency: 1, timeout: 300_000 },
     const asked = await ownerSearch(h, owner, { q: '闭集', space: here, include: 'space,topics,anchor' });
     assert.equal(asked.status, 200, asked.body);
     const hit = hitFor(asked, closedSets, 'the convention, asked about in full');
+    const BASE_HIT_FIELDS = HIT_FIELDS.filter((field) => field !== 'challenged' && field !== 'challengeReason');
     assert.deepEqual(
       Object.keys(hit),
-      [...HIT_FIELDS, 'spaceSlug', 'topics', 'publicId'],
+      [...BASE_HIT_FIELDS, 'spaceSlug', 'topics', 'publicId'],
       'asking adds exactly the two named fields, and anchor is no name any more',
     );
     // The slug is the space's own spelling — the one `/wiki/<space>/e/<id>` takes — read back off
@@ -748,7 +753,7 @@ test('0307 · the wiki search path', { skip, concurrency: 1, timeout: 300_000 },
     const one = await ownerSearch(h, owner, { q: '闭集', space: here, include: 'space' });
     assert.deepEqual(
       Object.keys(hitFor(one, closedSets, 'the convention, asked about its space')),
-      [...HIT_FIELDS, 'spaceSlug', 'publicId'],
+      [...BASE_HIT_FIELDS, 'spaceSlug', 'publicId'],
       'only what was asked for',
     );
     const plain = (await ownerSearch(h, owner, { q: '闭集', space: here })).body.hits;
@@ -1327,5 +1332,120 @@ test('the last pass answers what it answered one word at a time: the same entrie
     );
     assert.match((await lastPass('wombat quokka numbat bilby nowhereatall')).text, /ILIKE ANY/u, 'words with trigrams ask the index');
     assert.doesNotMatch((await lastPass('wombat 闭集 numbat nowhereatall')).text, /ILIKE/u, 'a pair reads every entry and asks no ILIKE at all');
+  });
+});
+
+test('Phase 1A · quarantine challenged or missing-anchor machine entries, keep vouched visible with reason', { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
+  const h = await boot();
+  const owner = await account(h, 'quarantine');
+  const machine = await runner(h, owner.id);
+  const ws = await workspace(h, owner.id, 'github.com/orbit/quarantine.git');
+  const ses = await session(h, owner.id, ws, machine.id, 'quarantine-session');
+  await turn(h, ses, 1, 'quarantine evidence');
+  const spaceRow = await h.prisma.wikiSpace.create({
+    data: {
+      ownerId: owner.id,
+      slug: `q-${randomUUID().slice(0, 8)}`,
+      title: 'Quarantine Space',
+      settings: { reviewMode: 'manual' },
+    },
+  });
+  await h.prisma.wikiSpaceWorkspace.create({
+    data: { ownerId: owner.id, spaceId: spaceRow.id, workspaceId: ws },
+  });
+  const spaceId = spaceRow.id;
+  const here = uuidToBase62(spaceId);
+
+  const mkEntry = async (opts: { title: string; trust: string; challenged?: boolean; anchorState?: string }) => {
+    const id = randomUUID();
+    await h.prisma.wikiEntry.create({
+      data: {
+        id,
+        ownerId: owner.id,
+        spaceId,
+        kind: 'convention',
+        status: 'active',
+        trust: opts.trust,
+        currentRevision: 1,
+        title: opts.title,
+        summary: `${opts.title} summary.`,
+        fields: { rule: `${opts.title} rule.` },
+        topics: ['testing'],
+        aliases: [],
+        anchors: [],
+        anchorState: opts.anchorState ?? 'verified',
+        challenged: opts.challenged ?? false,
+      },
+    });
+    await h.prisma.wikiEntryRevision.create({
+      data: {
+        ownerId: owner.id,
+        entryId: id,
+        revision: 1,
+        title: opts.title,
+        summary: `${opts.title} summary.`,
+        fields: { rule: `${opts.title} rule.` },
+        topics: ['testing'],
+        aliases: [],
+        anchors: [],
+        contentSha256: createHash('sha256').update(opts.title).digest('hex'),
+        authorKind: 'owner',
+        authorUserId: owner.id,
+      },
+    });
+    return id;
+  };
+
+  const machineChallenged = await mkEntry({ title: 'QuarantineAlpha machine challenged', trust: 'auto' });
+  const machineMissingAnchor = await mkEntry({ title: 'QuarantineAlpha machine missing anchor', trust: 'unreviewed', anchorState: 'missing' });
+  const vouchedChallenged = await mkEntry({ title: 'QuarantineAlpha vouched challenged', trust: 'confirmed' });
+  const vouchedMissingAnchor = await mkEntry({ title: 'QuarantineAlpha vouched missing anchor', trust: 'owner', anchorState: 'missing' });
+  const machineHealthy = await mkEntry({ title: 'QuarantineAlpha machine healthy', trust: 'auto' });
+
+  // File real challenge ops so open challenge reasons exist in wiki_changeset_op.
+  const challengeRes = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+    rationale: 'challenge stale entries',
+    ops: [
+      { op: 'challenge', entryId: uuidToBase62(machineChallenged), reason: 'Machine entry is outdated.', sources: [{ kind: 'turn', session: 'self', quote: 'quarantine evidence' }] },
+      { op: 'challenge', entryId: uuidToBase62(vouchedChallenged), reason: 'Confirmed entry needs re-check.', sources: [{ kind: 'turn', session: 'self', quote: 'quarantine evidence' }] },
+    ],
+  });
+  expectStatus(challengeRes, 200, 'challenges recorded');
+
+  await t.test('runner search hides challenged or missing-anchor machine entries by default, keeps vouched visible', async () => {
+    const res = await sessionSearch(h, machine, ses, { q: 'QuarantineAlpha' });
+    expectStatus(res, 200, 'default runner search');
+    const ids = new Set(hitsOf(res).map((hit) => toUuid(hit.id)));
+    assert.equal(ids.has(machineChallenged), false, 'challenged machine entry is hidden by default');
+    assert.equal(ids.has(machineMissingAnchor), false, 'missing-anchor machine entry is hidden by default');
+    assert.equal(ids.has(machineHealthy), true, 'healthy machine entry is visible');
+    assert.equal(ids.has(vouchedChallenged), true, 'challenged vouched entry remains visible (anti-DoS)');
+    assert.equal(ids.has(vouchedMissingAnchor), true, 'missing-anchor vouched entry remains visible');
+
+    const vouchedHit = hitFor(res, uuidToBase62(vouchedChallenged), 'vouched challenged hit') as Hit & { challenged?: boolean; challengeReason?: string };
+    assert.equal(vouchedHit.challenged, true);
+    assert.equal(vouchedHit.challengeReason, 'Confirmed entry needs re-check.');
+
+    const healthyHit = hitFor(res, uuidToBase62(machineHealthy), 'healthy hit') as Hit & { challenged?: boolean; challengeReason?: string };
+    assert.equal(healthyHit.challenged, undefined, 'unchallenged hit omits challenged');
+    assert.equal(healthyHit.challengeReason, undefined, 'unchallenged hit omits challengeReason');
+  });
+
+  await t.test('includeChallenged=true returns quarantined machine entries with challenge metadata', async () => {
+    const res = await sessionSearch(h, machine, ses, { q: 'QuarantineAlpha', includeChallenged: 'true' });
+    expectStatus(res, 200, 'includeChallenged runner search');
+    const ids = new Set(hitsOf(res).map((hit) => toUuid(hit.id)));
+    assert.equal(ids.has(machineChallenged), true, 'challenged machine entry returned with includeChallenged=true');
+    assert.equal(ids.has(machineMissingAnchor), true, 'missing-anchor machine entry returned with includeChallenged=true');
+
+    const machineHit = hitFor(res, uuidToBase62(machineChallenged), 'machine challenged hit') as Hit & { challenged?: boolean; challengeReason?: string };
+    assert.equal(machineHit.challenged, true);
+    assert.equal(machineHit.challengeReason, 'Machine entry is outdated.');
+
+    const ownerRes = await ownerSearch(h, owner, { q: 'QuarantineAlpha', space: here });
+    expectStatus(ownerRes, 200, 'owner default search');
+    const ownerIds = new Set(hitsOf(ownerRes).map((hit) => toUuid(hit.id)));
+    assert.equal(ownerIds.has(machineChallenged), false, 'owner default search also quarantines challenged machine entry');
+    assert.equal(ownerIds.has(vouchedChallenged), true, 'owner default search keeps vouched challenged entry');
   });
 });
