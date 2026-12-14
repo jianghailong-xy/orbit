@@ -74,6 +74,9 @@ struct OrbitMenuAction {
     let minHeight: CGFloat?
     let closeOnSelect: Bool
     let indented: Bool
+    /// The web draws this row's mark inside its label (`.tp-account-machine-os`): a 16pt box, 8pt before the title,
+    /// instead of the shared 18pt slot and 12pt gap.
+    let iconInLabel: Bool
     let action: () -> Void
 
     init(
@@ -92,6 +95,7 @@ struct OrbitMenuAction {
         minHeight: CGFloat? = nil,
         closeOnSelect: Bool = true,
         indented: Bool = false,
+        iconInLabel: Bool = false,
         action: @escaping () -> Void
     ) {
         self.id = id
@@ -108,6 +112,7 @@ struct OrbitMenuAction {
         self.minHeight = minHeight
         self.closeOnSelect = closeOnSelect
         self.indented = indented
+        self.iconInLabel = iconInLabel
         self.action = action
     }
 }
@@ -998,7 +1003,9 @@ final class MacOrbitMenuController {
         let visible = (parentLevel.panel.screen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let maxSubWidth = min(submenu.maxWidth, max(visible.width - 32, 160))
-        let maxSubHeight = max(140, min(440, visible.height - 24))
+        // As tall as the screen allows, as the web's nested `.orbit-menu` (max-height: --available-height): a fixed
+        // cap scrolled the account menu's Machines level and cut off its last rows (Add a machine).
+        let maxSubHeight = max(140, visible.height - 24)
 
         let subState = MacOrbitMenuLevelState(entries: children)
         if highlightFirst {
@@ -1449,9 +1456,10 @@ private struct MacOrbitMenuActionRow: View {
         Button(action: onTap) {
             HStack(alignment: (isAvatarRow || action.subtitle == nil) ? .center : .top, spacing: 0) {
                 if let icon = action.icon {
-                    OrbitMenuLeadingIconView(icon: icon, fallbackColor: primaryColor, disabled: action.disabled)
+                    OrbitMenuLeadingIconView(icon: icon, fallbackColor: primaryColor, disabled: action.disabled,
+                                             slotWidth: action.iconInLabel ? 16 : OrbitTokens.Menu.iconSlotWidth)
                         .padding(.top, (!isAvatarRow && action.subtitle != nil) ? 2 : 0)
-                        .padding(.trailing, isAvatarRow ? 10 : OrbitTokens.Menu.itemGap)
+                        .padding(.trailing, isAvatarRow ? 10 : (action.iconInLabel ? 8 : OrbitTokens.Menu.itemGap))
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -1596,6 +1604,7 @@ private struct OrbitMenuLeadingIconView: View {
     let icon: OrbitMenuIcon
     let fallbackColor: Color
     let disabled: Bool
+    var slotWidth: CGFloat = OrbitTokens.Menu.iconSlotWidth
 
     var body: some View {
         switch icon {
@@ -1645,7 +1654,7 @@ private struct OrbitMenuLeadingIconView: View {
                     EmptyView()
                 }
             }
-            .frame(width: OrbitTokens.Menu.iconSlotWidth, alignment: .center)
+            .frame(width: slotWidth, alignment: .center)
         }
     }
 }

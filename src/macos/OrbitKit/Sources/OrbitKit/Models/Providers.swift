@@ -73,6 +73,9 @@ public struct ConfiguredProvider: Codable, Equatable, Sendable, Identifiable {
     /// `CursorKeyCheckState`) — and when. Both nil until a runner has checked it, and on every other key.
     public var keyCheckState: String? = nil
     public var keyCheckedAt: String? = nil
+    /// A Codex pool read as a provider (`ProviderPools.asProviders`): the only models of the runner's
+    /// catalogue its accounts' plans allow. Nil: the whole catalogue (web's `ConfiguredProvider.offeredModels`).
+    public var offeredModels: [String]? = nil
     public var id: String { slug }
 
     private enum CodingKeys: String, CodingKey {
@@ -82,6 +85,7 @@ public struct ConfiguredProvider: Codable, Equatable, Sendable, Identifiable {
         case baseUrl, hasApiKey
         case enabled
         case keyCheckState, keyCheckedAt
+        case offeredModels
     }
 
     public init(slug: String, label: String, runtime: String? = nil,

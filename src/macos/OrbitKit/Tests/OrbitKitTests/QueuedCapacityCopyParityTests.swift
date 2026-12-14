@@ -50,6 +50,19 @@ final class QueuedCapacityCopyParityTests: XCTestCase {
                          "`on ${machine.trim()}` : 'on this runner'"] {
             try assertSays(Self.webCopy, template)
         }
+        // The waiting clock's tooltip and the header chip (board queue-on-folder-and-workspace).
+        for template in ["const sessions = `${count} ${count === 1 ? 'session' : 'sessions'} waiting for a free slot`;",
+                         "return who ? `${sessions} · ${who} is full` : sessions;",
+                         "export const waitingChipText = (count: number): string => `${count} waiting`;"] {
+            try assertSays(Self.webCopy, template)
+        }
+        XCTAssertEqual(QueuedCapacity.waitingMarkHint(2, machine: " orbit-ws01 "),
+                       "2 sessions waiting for a free slot · orbit-ws01 is full")
+        XCTAssertEqual(QueuedCapacity.waitingMarkHint(1, machine: nil), "1 session waiting for a free slot")
+        XCTAssertEqual(QueuedCapacity.waitingChipText(2), "2 waiting")
+        try assertSays("src/web/src/components/WorkspaceView.tsx",
+                       "{count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.")
+        XCTAssertEqual(QueuedCapacity.waitingChipNote(2), "2 sessions here are waiting. Each starts as soon as a slot frees up.")
         for reason in QueuedCapacity.reasons {
             try assertSays(Self.webCopy, "reason === '\(reason)'")
         }

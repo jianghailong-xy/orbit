@@ -553,7 +553,8 @@ func (w *agyACPStderrWriter) line(raw string) {
 	w.client.stderrMu.Lock()
 	w.client.lastStderr = line
 	w.client.stderrMu.Unlock()
-	if strings.HasPrefix(line, "AGY_ERROR: ") || strings.HasPrefix(line, "Error: authentication required") {
+	if strings.HasPrefix(line, "AGY_ERROR: ") || strings.HasPrefix(line, "Error: authentication required") ||
+		strings.Contains(line, agyOutputRetriesExhausted) {
 		logln("antigravity acp:", line)
 		return
 	}

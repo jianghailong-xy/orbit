@@ -172,12 +172,20 @@ public enum AgentDefaults {
     /// outside DeepSeek Harness. Mirrors web's `rowModelOptions`.
     private static func rowModels(_ row: ConfiguredProvider, catalog: RunnerModelCatalog?) -> [ModelOption] {
         if row.modelsFromRuntime == true, row.runtime != "dsh",
-           let live = catalog?.models(for: nativeEngine(row.runtime)) {
+           let live = offered(row, catalog?.models(for: nativeEngine(row.runtime))) {
             return live
         }
         return row.models
             .filter { !$0.value.isEmpty && !$0.label.isEmpty }
             .map { ModelOption(id: $0.value, name: $0.label) }
+    }
+
+    /// `live` kept to what a Codex pool's accounts can run (`offeredModels`), as it is otherwise; a catalogue
+    /// none of whose models the pool offers is none, and the row's own list follows. Mirrors web's `offeredOf`.
+    private static func offered(_ row: ConfiguredProvider, _ live: [ModelOption]?) -> [ModelOption]? {
+        guard let allowed = row.offeredModels, let live else { return live }
+        let kept = live.filter { allowed.contains($0.id) }
+        return kept.isEmpty ? nil : kept
     }
 
     /// The models a session on `engine` with `provider` can pick: the model space is the pair's
@@ -229,8 +237,9 @@ public enum AgentDefaults {
         if row.runtime == "dsh" { return "" }
         let native = nativeEngine(row.runtime)
         if row.modelsFromRuntime == true {
-            if let saved = runtimeDefaults?[native], !saved.isEmpty { return saved }
-            if let live = catalog?.models(for: native)?.first?.id, !live.isEmpty { return live }
+            if let saved = runtimeDefaults?[native], !saved.isEmpty,
+               row.offeredModels?.contains(saved) ?? true { return saved }
+            if let live = offered(row, catalog?.models(for: native))?.first?.id, !live.isEmpty { return live }
         }
         if let declared = row.defaultModel, !declared.isEmpty { return declared }
         if let first = row.models.first(where: { !$0.value.isEmpty && !$0.label.isEmpty }) { return first.value }
@@ -316,6 +325,11 @@ public enum AgentDefaults {
                                        runtimeDefaults: [String: String]? = nil) -> String {
         let last = workspace.flatMap { ws -> String? in
             ws.defaultEngine(configured: configured) == engine && ws.defaultProvider == provider ? ws.lastModel : nil
+        }.flatMap { model -> String? in
+            // A model a Codex pool's accounts' plans no longer allow is not one a draft starts on: the
+            // server would refuse it (web's `newSessionModelFor`).
+            guard let allowed = ProviderEngines.configuredRow(provider, configured)?.offeredModels else { return model }
+            return allowed.contains(model) ? model : nil
         }
         return livePin(last, engine: engine, provider: provider, catalog: catalog,
                        configured: configured, runtimeDefaults: runtimeDefaults) ?? fallback

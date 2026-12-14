@@ -918,4 +918,39 @@ test('the worktree mount on the exec relay: who, one per sandbox, takeover, the 
     const next = await mounted(B, box, mountQ(mountId()), s1);
     next.ws.close(1000);
   });
+
+  await t.test("12. a landing step's sandbox: its runner mounts and reattaches without a session; a session and the owner still cannot", async () => {
+    // agent-first-landing.md §6.4.1, tree "mount": the claim's runner serves the candidate's checkout into the step's
+    // own sandbox, which no session reaches.
+    const box = await runningSandbox();
+    await sql.query(`UPDATE managed_sandbox SET purpose = $2, created_by_session_id = NULL WHERE id = $1`, [box.id, `[landingStep:${randomUUID()}] landing shell attempt 1: Unit suite`]);
+    const m = mountId();
+    refusal(await openExec(B, box.spelled, mountQ(m), as(s1)), 403, 'SANDBOX_LANDING_STEP_LOCKED');
+    refusal(await openExec(B, box.spelled, [...mountQ(m), byLogin]), 403, 'SANDBOX_MOUNT_NEEDS_SESSION');
+    assert.deepEqual(supervisor.ran(box.pod), [], 'none of them reached the sandbox');
+
+    const c = opened(await openExec(B, box.spelled, mountQ(m), as()));
+    await c.waitFor(() => c.controls.length > 0, 'the first word of the mount');
+    assert.deepEqual(c.controls[0], { id: m, mode: 'read-write', type: 'mounted' });
+    const row = await rowOf(m, (r) => r.attached_count === 1, 'its attachment');
+    assert.deepEqual([row.state, row.session_id, row.mount_mode], ['RUNNING', null, 'READ_WRITE']);
+
+    // Its reattach (B, the apiserver the earlier cases leave running); a session's and the owner's are refused.
+    refusal(await openExec(B, box.spelled, attachQ(m), as(s1)), 403, 'SANDBOX_LANDING_STEP_LOCKED');
+    refusal(await openExec(B, box.spelled, [...attachQ(m), byLogin]), 403, 'SANDBOX_MOUNT_NOT_YOURS');
+    const again = opened(await openExec(B, box.spelled, attachQ(m), as()));
+    await again.waitFor(() => again.controls.length > 0, 'the reattach');
+    assert.equal(again.controls[0].type, 'mounted');
+    assert.equal(await c.closed, 1000, 'the relay it replaced closes');
+    assert.equal((await rowOf(m, (r) => r.mount_holder === 2, 'the second holder')).session_id, null);
+
+    // A runner with no session still mounts no sandbox but a landing step's.
+    const plain = await runningSandbox();
+    refusal(await openExec(B, plain.spelled, mountQ(mountId()), as()), 403, 'SANDBOX_MOUNT_NEEDS_SESSION');
+
+    // The runner unmounts it when the step ends.
+    const un = opened(await openExec(B, box.spelled, unmountQ(m), as()));
+    await un.waitFor(() => un.controls.some((x) => x.type === 'unmounted'), 'the unmount');
+    assert.equal((await rowOf(m, (r) => r.state !== 'RUNNING', 'its end')).state, 'EXITED');
+  });
 });

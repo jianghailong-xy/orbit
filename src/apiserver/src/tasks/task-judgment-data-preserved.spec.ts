@@ -3973,8 +3973,25 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2278_subagent_machine_sync',
       // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
       '2279_subagent_received_sha',
-      // 2280 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
-      '2280_project_spinoff_origin'],
+      // 2282 adds a managed runner's own size, nullable, with a CHECK that holds all four columns together. All existing rows
+      // retain their values.
+      '2282_managed_runner_size',
+      // 2287 restates `project_coordinator_wake_event_chk` with `LANDING_CANDIDATE_DECLINED` added and every other
+      // spelling kept, and adds three nullable, CHECK-constrained columns to `project_landing_candidate`
+      // (needs_owner_reason, owner_review_holder, owner_review_escalate_at). No row is written, and no task, preserved
+      // relation, trigger, function, or DONE fence is named.
+      '2287_landing_candidate_coordinator_first',
+      // 2293 adds two nullable columns to `project_landing_candidate` (decline_reason, and decline_reason_kind with
+      // its CHECK). No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2293_landing_candidate_decline_reason',
+      // 2297 adds three nullable columns to `pool_codex_login` (models, models_plan, models_read_at). No row is
+      // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2297_pool_codex_login_models',
+      // 2298 replaces the workspace runner FK. Existing rows and judgment tables are untouched.
+      '2298_workspace_runner_set_null',
+      // 2299 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
+      // Renumbered from 2280 above origin/main's 2282-2298.
+      '2299_project_spinoff_origin'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -29,7 +29,7 @@ import { WORD_SELECT } from '../test-support/session-word';
  */
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
-const FACTS = ['phase', 'released', 'lastTurnOutcome', 'waitingOn', 'endReason', 'workFinished', 'activity', 'runningBgCount'];
+const FACTS = ['phase', 'released', 'lastTurnOutcome', 'waitingOn', 'holdReason', 'endReason', 'workFinished', 'activity', 'runningBgCount'];
 
 async function owner(db: PrismaClient, run: string, n: number): Promise<{ ownerId: string; ids: string[] }> {
   const ownerId = randomUUID();

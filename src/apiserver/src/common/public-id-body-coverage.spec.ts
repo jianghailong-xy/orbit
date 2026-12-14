@@ -184,8 +184,9 @@ const BLANK_GUARDED: Record<string, readonly string[]> = {
   // cases include a blank workspaceId.
   'codex-rate-limit-reset.controller.ts': ['workspaceId'],
   // wiki/wiki-chat.pg.spec.ts: '2. the workspace is chosen once and remembered…', whose cases include a blank workspaceId,
-  // and '9. the first message's pictures and files…', whose refusals include a blank attachment id.
-  'wiki-chat.controller.ts': ['workspaceId', 'attachmentIds'],
+  // and '9. the first message's pictures and files…', whose refusals include a blank attachment id and a blank
+  // assignedRunnerId.
+  'wiki-chat.controller.ts': ['workspaceId', 'attachmentIds', 'assignedRunnerId'],
   // drive/drive-chat.pg.spec.ts: '1. create: …', whose refusals include a blank workspaceId, a blank attachmentIds and a
   // blank attachment id: 400, nothing made.
   'drive-chat.controller.ts': ['workspaceId', 'attachmentIds'],

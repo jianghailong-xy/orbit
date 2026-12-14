@@ -144,7 +144,7 @@ func validateSchemaValue(schema map[string]interface{}, value interface{}, path 
 		*out = append(*out, argumentViolation{
 			Path:    path,
 			Problem: violationWrongType,
-			Message: fmt.Sprintf("%s must be %s, not %s", fieldLabel(path), describeTypes(types, schema), describeValueType(value)),
+			Message: fmt.Sprintf("%s must be %s, not %s", fieldLabel(path), describeTypes(types, schema), describeWrongTypeValue(value)),
 		})
 		return
 	}
@@ -573,6 +573,18 @@ func describeValueType(value interface{}) string {
 		return "an object"
 	}
 	return fmt.Sprintf("%T", value)
+}
+
+// describeWrongTypeValue echoes safe scalar values (numbers and booleans) beside their type so a
+// caller whose payload was collapsed in transit (e.g. tasks: [-1]) can see what actually arrived.
+// Strings are never echoed here because they may be large or hold secrets.
+func describeWrongTypeValue(value interface{}) string {
+	switch value.(type) {
+	case float64, int, int64, bool:
+		return fmt.Sprintf("%s (%s)", describeValueType(value), describeValue(value))
+	default:
+		return describeValueType(value)
+	}
 }
 
 func describeValue(value interface{}) string {

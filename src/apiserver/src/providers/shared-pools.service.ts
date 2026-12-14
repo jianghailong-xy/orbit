@@ -14,6 +14,7 @@ import {
   UpdateSharedPoolPersonDto,
 } from './dto';
 import { codexLoginView, type CodexLoginView } from './codex-login';
+import { keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { choosePoolCredential } from './pool-credential-select';
 import { encryptSecret } from './provider-crypto';
 import { slugBase } from './provider-slug';
@@ -68,6 +69,9 @@ const LOGIN_VIEW_SELECT = {
   userId: true,
   email: true,
   plan: true,
+  // What the backend listed for it, and under which plan (migration 2297): what the pool offers.
+  models: true,
+  modelsPlan: true,
   state: true,
   lastError: true,
   expiresAt: true,
@@ -162,6 +166,8 @@ function poolView(
       ...codexLoginView(login, login.usage as PlanUsageSnapshot | null, now)!,
       next: chosen?.accountId === login.accountId,
     })),
+    // The models its accounts' plans allow, when that is known (codex-pool-models.ts); absent otherwise.
+    ...offeredModelsField(poolOfferedModels(logins, keyCanRun(keys))),
     // The month a share cap and every usage figure below count, UTC.
     window: { start: usageWindowStart(now).toISOString(), end: nextUsageWindowStart(now).toISOString() },
     membersCanAddAccounts: pool.membersCanAddAccounts,

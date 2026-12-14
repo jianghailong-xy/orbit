@@ -82,7 +82,13 @@ final class MarkdownCheckboxWiringTests: XCTestCase {
         let symbolHelper = try section(try source(Self.selectablePath),
                                        from: "private static func symbolAttachment(",
                                        to: "private static func chipSpacerAttachment")
-        XCTAssertTrue(symbolHelper.contains("NSImage(systemSymbolName: name"),
+        // ec949d0666 moved the NSImage render into a glyph cache the attachment reads through.
+        XCTAssertTrue(symbolHelper.contains("MacSymbolGlyphCache.shared.glyph(") && symbolHelper.contains("name: name,"),
+                      "macOS symbol attachment must draw the SF Symbol for its name")
+        let glyphCache = try section(try source(Self.selectablePath),
+                                     from: "private final class MacSymbolGlyphCache",
+                                     to: "private static func symbolAttachment(")
+        XCTAssertTrue(glyphCache.contains("NSImage(systemSymbolName: name"),
                       "macOS symbol attachment must render the SF Symbol via NSImage")
     }
 
