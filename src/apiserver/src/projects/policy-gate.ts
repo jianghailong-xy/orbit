@@ -581,6 +581,7 @@ function renderPlanningPrompt(
 
   const meta = [
     ...renderShellPlacementSection(bundle.shellSandbox ?? null),
+    ...FAILING_STEP_JUDGING_SECTION,
     '',
     '## Candidate Metadata',
     `baseSha: ${bundle.diff.baseSha ?? '(none)'}`,
@@ -647,6 +648,19 @@ function renderPlanningPrompt(
     ...tail,
   ].join('\n');
 }
+
+/**
+ * How a failing step is judged (docs/landing-agent-first-design.md §10): fixed lines, never cut, so the planner writes
+ * commands and an owner note that hold up when a step fails.
+ */
+export const FAILING_STEP_JUDGING_SECTION: readonly string[] = [
+  '',
+  '## How a failing step is judged',
+  '- A failing SHELL step is re-run in a baseline view (the base\'s content under the candidate HEAD). If it fails the same way there, the red is already on the base and does not count against this candidate.',
+  '- Prefer commands whose failure output names one problem per line (a path, a test name, an error code): the two runs are compared line by line.',
+  '- A check meant to ignore pre-existing drift must check the changed lines, not whole files.',
+  '- `requiresOwnerReview` is shown to the owner verbatim as "What changes for you", so write it in their terms: what changes for them if this lands, not how the gate works.',
+];
 
 /** Where a `SHELL` step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox. */
 function renderShellPlacementSection(sandbox: PolicyGateContextBundle['shellSandbox'] | null): string[] {
