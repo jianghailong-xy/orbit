@@ -267,6 +267,36 @@ describe('a pool as a provider the composer can run', () => {
   });
 });
 
+describe("a Codex pool as a provider: what its accounts' plans allow", () => {
+  const codexPool = (offeredModels?: string[]): ProviderPool => ({
+    ...pool([]),
+    slug: 'codex-pool',
+    engine: AgentProvider.CODEX,
+    ...(offeredModels ? { offeredModels } : {}),
+  });
+  const catalog = {
+    codex: [
+      { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+      { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
+    ],
+  } as never;
+
+  it("keeps the runner's Codex catalogue to the models GET /providers/pools says it offers", () => {
+    const providers = poolsAsProviders([codexPool(['gpt-5.6-sol'])]);
+    expect(providers[0].offeredModels).toEqual(['gpt-5.6-sol']);
+    expect(modelOptionsFor(AgentProvider.CODEX, 'codex-pool', catalog, providers)).toEqual([{ value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }]);
+  });
+
+  it('offers the whole catalogue when the server names nothing', () => {
+    const providers = poolsAsProviders([codexPool()]);
+    expect(providers[0]).not.toHaveProperty('offeredModels');
+    expect(modelOptionsFor(AgentProvider.CODEX, 'codex-pool', catalog, providers).map((option) => option.value)).toEqual([
+      'gpt-6.3-astra',
+      'gpt-5.6-sol',
+    ]);
+  });
+});
+
 describe('which keys could join a pool', () => {
   const row = (poolRefusal: ProviderRow['poolRefusal']) => ({ poolRefusal }) as ProviderRow;
   it("counts the server's verdict, and nothing it didn't give", () => {
