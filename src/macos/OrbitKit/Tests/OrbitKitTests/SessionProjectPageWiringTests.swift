@@ -490,7 +490,31 @@ final class SessionProjectPageWiringTests: XCTestCase {
                        + "was entered from (owner, 2026-10-06)")
         let selected = try slice(open, from: "} else {", to: "nav.selectConsole(node)")
         XCTAssertTrue(selected.contains("selectedAgentID = agentID"),
-                      "a wide shell's column follows a cross-workspace member into its workspace")
+                      "the iPad's column follows a cross-workspace member into its workspace")
+    }
+
+    /// docs/mocks/project-column-member-switch (owner 2026-12-14): a click in the Mac's right-hand
+    /// project column switches only the conversation — the sidebar and session list keep their
+    /// workspace, even for a member filed in another one, as on web desktop.
+    func testTheMacColumnSwitchesOnlyTheConversation() throws {
+        let app = code(try appSource("AppModel.swift"))
+        let select = try slice(app, from: "func selectProjectColumnMember(_ session: Session) {", to: "\n    }")
+        XCTAssertTrue(select.contains("sessionDetails.store(session)"), "the console reads the member's workspace from its record")
+        XCTAssertTrue(select.contains("nav.selectConsole("))
+        XCTAssertFalse(select.contains("selectedAgentID"), "the list stays on the workspace it shows")
+        XCTAssertFalse(select.contains("ProjectSessions"), "the column stays as it is")
+
+        let source = code(try appSource("Views/SessionProjectPage.swift"))
+        let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
+        let selection = try slice(page, from: "private var selection: Binding<String?>? {", to: "\n    }")
+        XCTAssertTrue(selection.contains("selectMember(session)"))
+        XCTAssertFalse(selection.contains("openProjectMember"))
+        let member = try slice(page, from: "private func selectMember(_ session: Session) {", to: "\n    }")
+        let mac = try slice(member, from: "#if os(macOS)", to: "#else")
+        XCTAssertTrue(mac.contains("app.selectProjectColumnMember(session)"))
+        let open = try slice(page, from: "private func openMember(_ session: Session) {", to: "\n    }")
+        XCTAssertTrue(open.contains("if rowNavigation == .selection {") && open.contains("selectMember(session)"),
+                      "the landing card's Open coordinator in the column switches only the conversation too")
     }
 
     func testThePageDrawsProgressCoordinatorThenOrdinaryMemberRows() throws {
