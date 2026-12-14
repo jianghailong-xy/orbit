@@ -20,7 +20,6 @@ struct RunnerEngineTableRow: View {
     /// The groups open under their heads, `runner/engine` a line each — web's `orbit:providers-open-accounts`,
     /// kept across launches the same way.
     @AppStorage("orbit.providers-open-accounts") private var openGroups = ""
-    @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
 
     // An account's ⋯ menu (web `RunnerAccountMenu`), the engine page's presses and questions in the table:
@@ -483,9 +482,9 @@ struct RunnerEngineTableRow: View {
                 .tint(OrbitTokens.Palette.brand)
                 .fixedSize()
                 .disabled(offline || runner.install?.inFlight == true)
-        } else if state == .ready, let base = model.baseURL {
+        } else if state == .ready {
             // The API keys list's "+ Add key": a blue text link. The keys are the account's, so offline doesn't hold it.
-            Button { openURL(base.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
+            Button { openURL(runners.baseURL.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
                 Label(DshRuntime.addKey, systemImage: "plus")
             }
             .buttonStyle(.borderless)
