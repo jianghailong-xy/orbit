@@ -5458,6 +5458,8 @@ export interface IntegrationJobCommand {
     command: string;
     cwd?: string;
     expectedExitCode?: number;
+    /** The step's wall-clock ceiling in seconds; omitted, the runner's 3-hour default. */
+    timeoutSeconds?: number;
     /**
      * Run in a fresh sandbox per claim instead of on the host (§6.4.1). Handed only to a runner that declared
      * LANDING_STEP_SANDBOX_CAPABILITY, so an older one never runs such a step on its host.
@@ -5958,10 +5960,19 @@ export type HardGuardrailSpec =
       command: string;
       cwd?: string;
       expectedExitCode?: number;
+      /** The step's wall-clock ceiling in seconds (1..LANDING_STEP_MAX_TIMEOUT_SECONDS); omitted, the 3-hour default. */
+      timeoutSeconds?: number;
     }
   | {
       kind: 'REQUIRE_GITHUB_PR';
     };
+
+/**
+ * A landing `SHELL` step's wall-clock ceiling (agent-first-landing.md §7.3): the runner stops the step at its declared
+ * `timeoutSeconds`, or at this default when it declares none, and reports `STEP_WALL_TIMEOUT`. It is also the most a
+ * step may declare.
+ */
+export const LANDING_STEP_MAX_TIMEOUT_SECONDS = 3 * 60 * 60;
 
 /** Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3). */
 export interface ProjectLandingPolicyInput {
@@ -6065,6 +6076,8 @@ export interface ShellInspectionStep {
   command: string;
   cwd?: string;
   expectedExitCode?: number;
+  /** Wall-clock ceiling in seconds (1..LANDING_STEP_MAX_TIMEOUT_SECONDS); omitted, the 3-hour default. */
+  timeoutSeconds?: number;
   /** Omitted: the step runs on the coordinator's runner host, as before. */
   sandbox?: ShellStepSandboxSpec;
   why: string;

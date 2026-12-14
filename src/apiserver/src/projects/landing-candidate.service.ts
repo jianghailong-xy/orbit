@@ -40,6 +40,7 @@ import {
   isTerminalCandidateState,
   refuseLandingCandidateActingSession,
   shellStepResultSummary,
+  stepWallTimeoutSummary,
   type CandidateFailureCode,
 } from './landing-candidate';
 import {
@@ -1169,6 +1170,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     exitCode?: number | null;
     errorCode?: string | null;
     summary?: string | null;
+    /** STEP_WALL_TIMEOUT: the ceiling the runner enforced, from its errorDetail. */
+    wallCeilingSeconds?: number | null;
+    /** How long the step's command ran, from the runner's check; falls back to the step's own start. */
+    durationMs?: number | null;
   }): Promise<{
     stepId: string | null;
     candidateId: string | null;
@@ -1183,7 +1188,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       if (candidate?.state !== 'VERIFYING') return null;
       const step = await tx.projectLandingPlanStep.findFirst({
         where: { integrationJobId: input.integrationJobId, ownerId: input.ownerId },
-        select: { id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true },
+        select: { id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true, startedAt: true },
       });
       if (!step) return null;
       if (step.status !== 'RUNNING' && step.status !== 'PENDING') {
@@ -1194,6 +1199,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           stepStatus: step.status,
           alreadySettled: true,
           stalled: false,
+          wallTimeout: false,
           sandboxFailed: false,
           summary: null as string | null,
         };
@@ -1201,6 +1207,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
       const now = new Date();
       const stalled = input.errorCode === 'STEP_OUTPUT_STALLED';
+      // §7.3: the runner stopped the step at its wall-clock ceiling. Infrastructure, like a stall: no check failed.
+      const wallTimeout = input.errorCode === 'STEP_WALL_TIMEOUT';
       const mutated = input.errorCode === 'CHECK_MUTATED_TREE';
       // §6.4.1: the step's sandbox could not be provisioned or seeded, so its command never ran.
       const sandboxFailed = input.errorCode === 'SANDBOX_PROVISION_FAILED' || input.errorCode === 'SANDBOX_SEED_FAILED';
@@ -1214,6 +1222,12 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         ? `CHECK_MUTATED_TREE: ${input.summary ?? 'shell step modified tracked files'}`
         : stalled
           ? `STEP_OUTPUT_STALLED: ${input.summary ?? 'shell step produced no output past idle ceiling'}`
+          : wallTimeout
+            ? stepWallTimeoutSummary({
+                stepName: step.name,
+                wallCeilingSeconds: input.wallCeilingSeconds ?? null,
+                ranMs: input.durationMs ?? (step.startedAt ? now.getTime() - step.startedAt.getTime() : null),
+              })
           : sandboxFailed
             ? `${input.errorCode}: ${input.summary ?? 'the step\'s sandbox could not run it'}`
             : (input.summary ?? (nextStatus === 'PASSED' ? 'Shell step passed.' : `Shell step ended ${input.jobState}.`));
@@ -1247,6 +1261,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         stepStatus: nextStatus,
         alreadySettled: false,
         stalled,
+        wallTimeout,
         sandboxFailed,
         summary,
       };
@@ -1262,6 +1277,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         committed.stageIndex,
         {
           stalled: committed.stalled,
+          wallTimeout: committed.wallTimeout,
           sandboxFailed: committed.sandboxFailed,
           stallSummary: committed.summary ?? undefined,
         },
@@ -2469,10 +2485,15 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (event.kind === 'LANDING_STEP_SHELL') {
-      const checks = Array.isArray(event.checks) ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown }>) : [];
+      const checks = Array.isArray(event.checks)
+        ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown; durationMs?: unknown }>)
+        : [];
       const firstCheck = checks[0];
       const exitCode = typeof firstCheck?.exitCode === 'number' ? firstCheck.exitCode : null;
       const summary = shellStepResultSummary(firstCheck?.outputTail, event.errorDetail);
+      const detail = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
+        ? (event.errorDetail as { wallCeilingSeconds?: unknown })
+        : {};
       await this.onShellStepCompleted({
         ownerId: event.ownerId,
         integrationJobId: event.jobId,
@@ -2480,6 +2501,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         exitCode,
         errorCode: event.errorCode ?? null,
         summary,
+        wallCeilingSeconds: typeof detail.wallCeilingSeconds === 'number' ? detail.wallCeilingSeconds : null,
+        durationMs: typeof firstCheck?.durationMs === 'number' ? firstCheck.durationMs : null,
       });
       return;
     }

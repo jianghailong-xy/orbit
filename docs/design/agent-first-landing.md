@@ -340,6 +340,7 @@ Layer 3 reuses `ProjectIntegrationJob` + `ProjectIntegrationJobLog` for all git 
   VERIFYING ──(any step FAILED)────────► FAILED     ──► [route to author / coordinator]
       │     ──(step INCONCLUSIVE ×2)───► JUDGING (for NEEDS_OWNER / FAIL call)
       │     ──(idle-output kill 30m)───► FAILED (STEP_OUTPUT_STALLED)
+      │     ──(wall-clock ceiling)─────► FAILED (STEP_WALL_TIMEOUT)
       ▼ (all planned steps finished)
   JUDGING   ──(Policy Agent turn 2 — ALWAYS runs, D2)
       │     ──(GateVerdict = FAIL)─────► FAILED     ──► [route to author / coordinator]
@@ -367,7 +368,7 @@ Layer 3 reuses `ProjectIntegrationJob` + `ProjectIntegrationJobLog` for all git 
 
 To eliminate manual `5400s` timeouts **without** violating Contract G3 (no timer-woken triage agents):
 - **Read-derived `QUIET` signal:** While a `SHELL` step runs, the runner streams 30s `outputMovedAt` heartbeats. If output is silent for >15 minutes, the UI renders a read-only `QUIET` badge (*"No output for 15m"*) — zero DB state transitions, zero LLM wakes.
-- **Deterministic runner ceilings:** If a `SHELL` step produces zero stdout/stderr bytes for **30 minutes** (configurable only as a server/runner operational constant, never a project form field), the runner kills the process group and reports `FAILED (STEP_OUTPUT_STALLED)` with the tail log. A 3-hour absolute wall-clock ceiling acts as the outer leak stop.
+- **Deterministic runner ceilings:** If a `SHELL` step produces zero stdout/stderr bytes for **30 minutes** (configurable only as a server/runner operational constant, never a project form field), the runner kills the process group and reports `FAILED (STEP_OUTPUT_STALLED)` with the tail log. A 3-hour absolute wall-clock ceiling acts as the outer leak stop. A hard guardrail or a planned `SHELL` step may declare its own, shorter wall-clock ceiling as `timeoutSeconds` (1-10800); the plan step's `spec` carries it, the relay hands it to the runner as `shellStep.timeoutSeconds`, and the runner stops the step there (a step satisfying a guardrail must carry the guardrail's value verbatim). A step stopped at its ceiling reports `STEP_WALL_TIMEOUT`, which, like `STEP_OUTPUT_STALLED`, fails the candidate on the infrastructure with an `INTEGRATION_ERROR` item for the Coordinator naming the step, the ceiling and how long it ran, never a gate `VERDICT_FAIL`. A timeout flag inside the command (`go test -timeout 30m`) is only a non-zero exit, indistinguishable from a failing check, so a long check declares its limit here instead.
 
 ### 7.4 Smart Catch-Up When `main` Advances (D3 — Child Candidate + Transitive Delta)
 

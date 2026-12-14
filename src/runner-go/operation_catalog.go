@@ -1938,6 +1938,13 @@ func buildOperationCatalog() []*operation {
 									"kind":    map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
 									"name":    map[string]interface{}{"type": "string", "description": "SHELL: its display name."},
 									"command": map[string]interface{}{"type": "string", "description": "SHELL: the command to run."},
+									"timeoutSeconds": map[string]interface{}{
+										"type": "integer", "minimum": 1, "maximum": maxLandingStepTimeoutSeconds,
+										"description": "SHELL: how long the check may run, in seconds; leave it out for the " +
+											"3-hour default, which is also the most. Orbit stops it there and tells the " +
+											"coordinator it ran out of time rather than failed, which a timeout flag inside " +
+											"the command cannot do.",
+									},
 								},
 								"required": []string{"kind"},
 							},
