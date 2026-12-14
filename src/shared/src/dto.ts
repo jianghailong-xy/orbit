@@ -6179,6 +6179,8 @@ export interface ProjectLandingPlanAmendmentDto {
   round: number;
   reason: string;
   replaced: Array<{ stepId: string; byStepId: string | null; why: string }>;
+  /** The steps this round added beside its replacements; absent when it added none. */
+  added?: string[];
   at: string;
 }
 

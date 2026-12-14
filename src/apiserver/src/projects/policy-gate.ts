@@ -13,6 +13,7 @@ import {
   type InspectionPlanStage,
   type InspectionStep,
   type LandingPlanRiskLevel,
+  type ProjectLandingPlanAmendmentDto,
   type ProjectLandingPolicyDto,
   type ShellInspectionStep,
   SHELL_STEP_SANDBOX_TREES,
@@ -973,13 +974,7 @@ export interface StepJudgingReceipt {
 }
 
 /** One `policy_gate_amend_plan` round as the plan records it (`project_landing_plan.amendments`, §3.2). */
-export interface PlanAmendmentRecord {
-  round: number;
-  reason: string;
-  replaced: Array<{ stepId: string; byStepId: string | null; why: string }>;
-  added?: string[];
-  at: string;
-}
+export type PlanAmendmentRecord = ProjectLandingPlanAmendmentDto;
 
 export interface PolicyGateJudgingPromptInput {
   projectId: string;
