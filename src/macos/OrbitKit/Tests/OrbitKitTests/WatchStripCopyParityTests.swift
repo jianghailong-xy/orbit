@@ -402,8 +402,8 @@ final class WatchStripCopyParityTests: XCTestCase {
             let target = WatchFixture.watch(targets: [{
                 var object = WatchFixture.target("S0", kind: "SESSION")
                 object["targetStatus"] = ["status": "AWAITING_INPUT", "running": false, "queued": false]
-                object["targetLanding"] = ["settledAs": settled == "OPEN" ? NSNull() : settled,
-                                           "coordinatorSessionId": "C0"] as [String: Any]
+                let settledAs: Any = settled == "OPEN" ? NSNull() : settled
+                object["targetLanding"] = ["settledAs": settledAs, "coordinatorSessionId": "C0"] as [String: Any]
                 return object
             }()]).targets[0]
             let glyph = WatchProjection.stripGlyph(target)
