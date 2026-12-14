@@ -92,7 +92,7 @@ import {
   type ContextActionsProps,
   type CoordinatorHandoffAction,
 } from './CoordinatorHandoff';
-import { newCoordinatorPath, replaceProjectCoordinator } from './CoordinatorChange';
+import { coordinatorTakeOverPrompt, newCoordinatorPath, replaceProjectCoordinator } from './CoordinatorChange';
 import {
   CoordinatorWaitingStrip,
   buildCoordinatorWaitingEntries,
@@ -5232,16 +5232,8 @@ export function WorkspaceView({
   const leaveCoordinatorIntent = useCallback(() => {
     if (coordinatorIntentProjectId) navigate(`/projects/${encodeId(coordinatorIntentProjectId)}`);
   }, [coordinatorIntentProjectId, navigate]);
-  // The draft opens on a reference to the project, as a `#` pick would put it there, so the first instruction is
-  // written about it; once per project, and never over something already typed.
   const coordinatorIntentTitle = coordinatorIntentProject.data?.title ?? null;
   const prefilledCoordinatorFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!coordinatorIntentProjectId || !coordinatorIntentTitle || prefilledCoordinatorFor.current === coordinatorIntentProjectId) return;
-    prefilledCoordinatorFor.current = coordinatorIntentProjectId;
-    setText((draft) => (draft.trim() ? draft : `#${coordinatorIntentTitle} `));
-    setComposerRefs((refs) => ({ ...refs, [coordinatorIntentTitle]: { kind: 'project', id: coordinatorIntentProjectId } }));
-  }, [coordinatorIntentProjectId, coordinatorIntentTitle]);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -6440,6 +6432,18 @@ export function WorkspaceView({
     setHistDraft('');
     prevDraftKey.current = draftKey;
   }, [draftKey]);
+
+  // Start a new coordinator's draft opens ready to send: the project referenced as a `#` pick would put it, and an
+  // instruction to take over, so picking the model and pressing Enter is enough. Once per project, never over
+  // something already typed, and after the target switch above: that effect restores the draft it switched to, and
+  // run before it in the same commit (arriving from a session) it would put the empty draft back over this one.
+  useEffect(() => {
+    if (!coordinatorIntentProjectId || !coordinatorIntentTitle || draftKey !== 'new') return;
+    if (prefilledCoordinatorFor.current === coordinatorIntentProjectId) return;
+    prefilledCoordinatorFor.current = coordinatorIntentProjectId;
+    setText((draft) => (draft.trim() ? draft : coordinatorTakeOverPrompt(coordinatorIntentTitle)));
+    setComposerRefs((refs) => ({ ...refs, [coordinatorIntentTitle]: { kind: 'project', id: coordinatorIntentProjectId } }));
+  }, [coordinatorIntentProjectId, coordinatorIntentTitle, draftKey]);
 
   // What this view keeps beside the conversation belongs to the session it was kept for: reset it
   // when the selection changes, in the same commit as the stream's own reset (useSessionStream).
