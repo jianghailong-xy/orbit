@@ -58,9 +58,10 @@ func TestPiAutoChildSandbox(t *testing.T) {
 	if sandbox, reason := detectAutoSandbox(ctx, r.job, r.work); sandbox == nil {
 		t.Skip(reason)
 	}
+	var events dshProcessEvents
 	c := subagentChild{parent: r.job, exec: r.job.Agent, def: subagentDefinition{Name: "general"},
 		runID: "auto-child", cwd: r.work, scratch: r.scratch, prompt: "inspect the workspace",
-		emit: func(string, map[string]interface{}) {}}
+		emit: func(kind string, payload map[string]interface{}) { events.emit("", kind, payload) }}
 	root := piChildRoot(c)
 	var cfg autoShellConfig
 	var launcher *piGateAutoBash
@@ -89,6 +90,11 @@ func TestPiAutoChildSandbox(t *testing.T) {
 	if _, err := os.Stat(cfg.Socket); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("grant socket remained after exit: %v", err)
 	}
+	for _, note := range piKinds(events.snapshot(), evSystem) {
+		if note["noticeKind"] == "pi-sandbox-unavailable" {
+			t.Fatalf("sandboxed SubAgent said its sandbox was unavailable: %v", note)
+		}
+	}
 	agent := filepath.Join(root, "agent", "models.json")
 	if _, err := os.Stat(agent); err != nil {
 		t.Fatal(err)
@@ -98,6 +104,42 @@ func TestPiAutoChildSandbox(t *testing.T) {
 	cmd.Dir = r.work
 	if output, err := cmd.CombinedOutput(); err != nil || string(output) != "sandboxed" {
 		t.Fatalf("sandbox failed to hide both PI configuration directories: %v\n%s", err, output)
+	}
+}
+
+// A non-readonly Auto SubAgent on a host without an OS sandbox runs PI's commands unsandboxed, and says so with the
+// same notice a session gives, through the SubAgent's events.
+func TestPiAutoChildWithoutSandboxReportsTheNotice(t *testing.T) {
+	r := newPiReplay(t, fakePiScriptFrom(t, "gate-handshake-and-tool-approval", fakePiReplayOptions{}),
+		func(job *ClaimedSession) { job.Agent.PermissionMode = "auto" })
+	// Neither bwrap nor sandbox-exec is on an empty PATH.
+	t.Setenv("PATH", t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, why := detectAutoSandbox(ctx, r.job, r.work)
+	if why == "" {
+		t.Fatal("an OS sandbox was found on an empty PATH")
+	}
+	var events dshProcessEvents
+	c := subagentChild{t: NewTransport(r.cp.srv.URL, "synthetic"), parent: r.job, exec: r.job.Agent,
+		def: subagentDefinition{Name: "general"}, runID: "auto-child", cwd: r.work, scratch: r.scratch, stateDir: r.scratch,
+		prompt: "inspect the workspace", emit: func(kind string, payload map[string]interface{}) { events.emit("", kind, payload) }}
+	result, _, err := runPiChild(ctx, c)
+	if err != nil || result.Status != stSucceeded {
+		t.Fatalf("Auto child: %+v, %v", result, err)
+	}
+	if gate := piTestGateConfig(t, piLaunchSpec{Root: piChildRoot(c)}); gate.AutoBash != nil {
+		t.Errorf("an unsandboxed SubAgent's gate has Auto's bash launcher: %+v", gate.AutoBash)
+	}
+	var notes []map[string]interface{}
+	for _, note := range piKinds(events.snapshot(), evSystem) {
+		if note["noticeKind"] == "pi-sandbox-unavailable" {
+			notes = append(notes, note)
+		}
+	}
+	want := "PI's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."
+	if len(notes) != 1 || notes[0]["notice"] != want || notes[0]["provider"] != providerPi {
+		t.Fatalf("sandbox notices = %v, want one saying %q", notes, want)
 	}
 }
 

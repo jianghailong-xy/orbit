@@ -77,6 +77,12 @@ func piPrepareAuto(ctx context.Context, job *ClaimedSession, cwd, root string, h
 	return &piAutoLauncher{sandbox: sandbox, configPath: configPath, helper: helper}, ""
 }
 
+// piSandboxUnavailableNotice is the session note that says PI's commands run without Auto's sandbox, and why.
+func piSandboxUnavailableNotice(why string) map[string]interface{} {
+	return map[string]interface{}{"noticeKind": "pi-sandbox-unavailable", "provider": providerPi,
+		"notice": "PI's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."}
+}
+
 type piPromptResult struct {
 	turnID string
 	err    error
@@ -178,8 +184,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	p.emit(evSystem, map[string]interface{}{"subtype": "launch", "provider": providerPi, "runtime": "rpc",
 		"executable": spec.Node, "argv": spec.Args, "cliVersion": piSupportedVersion, "credentials": spec.credentialSource()})
 	if job.Agent.PermissionMode == "auto" && spec.Auto == nil && notice != "" {
-		p.emit(evSystem, map[string]interface{}{"noticeKind": "pi-sandbox-unavailable", "provider": providerPi,
-			"notice": "PI's commands run without Auto's sandbox here (" + notice + "); Auto allows only routine commands without a card."})
+		p.emit(evSystem, piSandboxUnavailableNotice(notice))
 	}
 	if err := client.handshake(p.ctx, spec.Nonce); err != nil {
 		return fail(err.Error())

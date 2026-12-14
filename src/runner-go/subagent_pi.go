@@ -37,6 +37,7 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 		return failed(errors.New(msg))
 	}
 	in := piLaunchInput{job: child, cwd: c.cwd, root: piChildRoot(c), readOnly: c.def.Readonly}
+	var notice string
 	if !c.def.Readonly {
 		mcp, err := piMCPServers(child)
 		if err != nil {
@@ -45,7 +46,8 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 		in.mcp = mcp
 		if child.Agent.PermissionMode == "auto" {
 			in.prepareAuto = func(hidden []string) (*piAutoLauncher, error) {
-				auto, _ := piPrepareAuto(ctx, child, in.cwd, in.root, hidden)
+				auto, why := piPrepareAuto(ctx, child, in.cwd, in.root, hidden)
+				notice = why
 				return auto, nil
 			}
 		}
@@ -53,6 +55,10 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 	spec, err := preparePiLaunch(in)
 	if err != nil {
 		return failed(err)
+	}
+	if spec.Auto == nil && notice != "" {
+		// As a session says it (pi_session.go): Auto without its sandbox runs PI's commands unsandboxed.
+		c.emit(evSystem, piSandboxUnavailableNotice(notice))
 	}
 	emitFor := func(_ string, kind string, payload map[string]interface{}) { c.emit(kind, payload) }
 	mapper := newPiEventMapper(engineSession, emitFor, nil)
