@@ -590,23 +590,24 @@ struct SectionSidebar: View {
             SidebarBrandRow(onToggleSidebar: onToggleSidebar)
                 .zIndex(1)
             ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+            // The fixed rows and their line stay pinned under the brand row; only the groups below them scroll.
+            VStack(spacing: 0) {
+                ForEach(sections) { row in
+                    sectionRow(row)
+                }
+                ForEach(drivePlaces, id: \.self) { place in
+                    drivePlaceRow(place)
+                }
+            }
+            .padding(.horizontal, OrbitTokens.Space.sidebarInset)
+            Rectangle()
+                .fill(OrbitTokens.Palette.borderSubtle)
+                .frame(height: 1)
+                .padding(.vertical, OrbitTokens.Space.sidebarDividerV)
+                .padding(.horizontal, OrbitTokens.Space.sidebarDividerH)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(spacing: 0) {
-                        ForEach(sections) { row in
-                            sectionRow(row)
-                        }
-                        ForEach(drivePlaces, id: \.self) { place in
-                            drivePlaceRow(place)
-                        }
-                    }
-                    .padding(.horizontal, OrbitTokens.Space.sidebarInset)
-                    Rectangle()
-                        .fill(OrbitTokens.Palette.borderSubtle)
-                        .frame(height: 1)
-                        .padding(.vertical, OrbitTokens.Space.sidebarDividerV)
-                        .padding(.horizontal, OrbitTokens.Space.sidebarDividerH)
-
                     // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
                     // head's trailing edge, a menu of machines or the one machine's page.
                     SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
@@ -641,6 +642,7 @@ struct SectionSidebar: View {
             .scrollIndicators(.never)
             .clipped()
             .rememberMacScrollPosition(key: "sidebar")
+            }
             // The source list's keyboard (owner ruling 4, the Mac's conventions): a click on a row gives the rail the
             // keyboard, and ↑/↓ move the selection through the rows in order, opening each row's page.
             .focusable()

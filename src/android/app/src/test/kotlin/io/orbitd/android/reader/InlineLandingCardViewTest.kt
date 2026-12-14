@@ -224,6 +224,43 @@ class InlineLandingCardViewTest {
         assertTrue(approved)
     }
 
+    @Test fun awaitingOwnerCardHidesMergeWhenOwnerActionsMergeIsFalse() {
+        val refused = sampleCandidate(state = LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "NEEDS_OWNER")
+            .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = false))
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(candidate = refused, onApprove = { null }, onDecline = { null }, now = now)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Not now")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
+    @Test fun ownerActionsDecodeAndAMissingFieldKeepsMerge() {
+        val withField = ProjectLandingCandidate.decode(buildJsonObject {
+            put("id", "c1")
+            put("state", LandingCandidateStates.AWAITING_OWNER)
+            put("ownerActions", buildJsonObject { put("merge", false); put("decline", true); put("clearInjection", true) })
+        })!!
+        assertEquals(LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = true), withField.ownerActions)
+        assertFalse(withField.ownerMayMerge)
+
+        val olderServer = ProjectLandingCandidate.decode(buildJsonObject {
+            put("id", "c2")
+            put("state", LandingCandidateStates.AWAITING_OWNER)
+        })!!
+        assertNull(olderServer.ownerActions)
+        assertTrue(olderServer.ownerMayMerge)
+    }
+
     @Test fun settledLandedCardCollapsesCompactlyAndExpandsInPlace() {
         val candidate = sampleCandidate(
             state = LandingCandidateStates.LANDED,

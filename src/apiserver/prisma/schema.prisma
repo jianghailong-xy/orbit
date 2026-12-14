@@ -5169,6 +5169,19 @@ model ProjectLandingCandidate {
   @@map("project_landing_candidate")
 }
 
+/// A settled, unlanded ProjectLandingCandidate whose holding ref `refs/heads/orbit/candidate/<id>` a
+/// PREPARE_CANDIDATE runner reported gone from the upstream (migration 2295). One row per candidate; the
+/// candidate row itself is immutable once settled (J4). `jobId` is the reporting job (FK-free history ref).
+model ProjectLandingCandidateRefCleanup {
+  candidateId  String   @id @map("candidate_id") @db.Uuid
+  ownerId      String   @map("owner_id") @db.Uuid
+  candidateRef String   @map("candidate_ref")
+  jobId        String?  @map("job_id") @db.Uuid
+  cleanedAt    DateTime @default(now()) @map("cleaned_at") @db.Timestamptz(3)
+
+  @@map("project_landing_candidate_ref_cleanup")
+}
+
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
 /// (docs/design/agent-first-landing.md §10.1, migration 2230).
 model ProjectLandingPlan {

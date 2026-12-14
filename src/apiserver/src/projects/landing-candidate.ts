@@ -113,7 +113,9 @@ export const CANDIDATE_TRANSITIONS: Readonly<
   PLANNING: ['VERIFYING', 'JUDGING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   VERIFYING: ['JUDGING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   JUDGING: ['AWAITING_OWNER', 'LANDING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
-  AWAITING_OWNER: ['LANDING', 'DECLINED', 'CANCELLED', 'SUPERSEDED'],
+  // AWAITING_OWNER -> FAILED: the owner cleared a flagged injection, or the deploy-time reconcile found an
+  // owner-held candidate the owner could not merge (docs/landing-agent-first-design.md §3.4, §9.2).
+  AWAITING_OWNER: ['LANDING', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDING: ['PULL_REQUEST', 'LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   PULL_REQUEST: ['LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDED: [],

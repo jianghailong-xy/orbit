@@ -171,6 +171,7 @@ import {
   assertLandTreePreconditions,
   isCandidateJobKind,
 } from '../projects/landing-candidate';
+import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
 import { writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
 
@@ -728,6 +729,8 @@ async function readCandidateCommandFields(
     select: {
       id: true,
       projectId: true,
+      ownerId: true,
+      codebaseId: true,
       candidateRef: true,
       sourceCommits: true,
       baseSha: true,
@@ -742,6 +745,15 @@ async function readCandidateCommandFields(
   };
   if (row.kind === 'PREPARE_CANDIDATE' && Array.isArray(candidate.sourceCommits)) {
     out.candidateSourceCommits = candidate.sourceCommits as IntegrationJobCommand['candidateSourceCommits'];
+  }
+  if (row.kind === 'PREPARE_CANDIDATE') {
+    // Holding refs of this codebase's candidates that settled without landing (migration 2295).
+    const retired = await retiredCandidateRefsFor(prisma, {
+      ownerId: candidate.ownerId,
+      codebaseId: candidate.codebaseId,
+      excludeCandidateId: candidate.id,
+    });
+    if (retired.length > 0) out.retiredCandidateRefs = retired;
   }
   if (row.kind === 'LANDING_STEP_SHELL' || row.kind === 'LAND_CANDIDATE') {
     if (candidate.candidateCommitSha) out.candidateCommitSha = candidate.candidateCommitSha;
@@ -2899,6 +2911,16 @@ export async function applyIntegrationJobResult(
           where: { id: job.id },
           data: terminalCandidateJobData,
           select: { id: true },
+        });
+      }
+
+      if (job.kind === 'PREPARE_CANDIDATE') {
+        await recordRetiredCandidateRefsDeletedInTx(tx, {
+          ownerId: job.ownerId,
+          codebaseId: job.codebaseId,
+          jobId: job.id,
+          refs: body.retiredCandidateRefsDeleted,
+          now,
         });
       }
 

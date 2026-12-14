@@ -163,6 +163,10 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   // it never reads Task provenance and decides nothing.
   'src/apiserver/src/projects/landing-candidate-dto.ts':
     'reads a candidate\'s source_task_ids to name its replacement; no task provenance, decides nothing',
+  // The same substring: a policy-revision re-gate copies a superseded candidate's `source_task_ids` onto its
+  // replacement, unchanged. It never reads Task provenance and decides nothing by it.
+  'src/apiserver/src/projects/landing-owner-reach.ts':
+    'copies a re-gated candidate\'s source_task_ids to its replacement; no task provenance, decides nothing',
   // The runner's bounded task view copies an evidence revision's `sourceSessionId` (the N10
   // completion-evidence fact above, not Task.sourceSessionId) into its summary; nothing compares it.
   'src/runner-go/bounded_views.go':

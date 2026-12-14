@@ -55,6 +55,7 @@ import {
   readProjectLandingPolicy,
   updateProjectLandingPolicy,
 } from './project-landing-policy';
+import { settleRegatedLandings } from './landing-owner-reach';
 
 /** A handoff a replacement completes (`ProjectsService.coordinator`'s `handoff`). */
 export interface CoordinatorHandoffBinding {
@@ -3288,7 +3289,7 @@ export class ProjectsService {
     dto: unknown,
     actingSessionId?: string,
   ): Promise<ProjectLandingPolicyDto> {
-    const { policy, withdrawnRequestAskers } = await updateProjectLandingPolicy(
+    const { policy, withdrawnRequestAskers, regated } = await updateProjectLandingPolicy(
       this.prisma,
       ownerId,
       id,
@@ -3296,6 +3297,8 @@ export class ProjectsService {
       actingSessionId,
       this.logger,
     );
+    await settleRegatedLandings(this.prisma, regated);
+    for (const runnerId of regated.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
     if (withdrawnRequestAskers.length > 0) {
       this.realtime?.publishOwnerSignalChanged(ownerId, withdrawnRequestAskers);
     }

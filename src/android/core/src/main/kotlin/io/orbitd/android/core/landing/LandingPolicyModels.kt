@@ -254,6 +254,14 @@ data class LandingCandidateSourceCommit(
     val ref: String? = null,
 )
 
+/** `ProjectLandingCandidateDto.ownerActions`: what the owner may do on an `AWAITING_OWNER` candidate. */
+@Serializable
+data class LandingCandidateOwnerActions(
+    val merge: Boolean = true,
+    val decline: Boolean = true,
+    val clearInjection: Boolean = false,
+)
+
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
 @Serializable
 data class ProjectLandingCandidate(
@@ -287,7 +295,11 @@ data class ProjectLandingCandidate(
     val createdAt: String = "",
     val settledAt: String? = null,
     val plan: ProjectLandingPlan? = null,
+    /** The owner's actions on an `AWAITING_OWNER` candidate; null in other states and from an older server. */
+    val ownerActions: LandingCandidateOwnerActions? = null,
 ) {
+    /** Merge is drawn unless the server says the merge door would refuse it (choice 9A); missing reads as allowed. */
+    val ownerMayMerge: Boolean get() = ownerActions?.merge ?: true
     val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
     val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
     val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER

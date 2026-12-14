@@ -55,7 +55,8 @@ struct InlineLandingCandidateCardView: View {
                         acting: acting,
                         actionError: actionError,
                         showStageStrip: true,
-                        onApprove: candidate.state == .awaitingOwner ? { approve(candidate) } : nil,
+                        onApprove: candidate.state == .awaitingOwner && candidate.ownerMayMerge
+                            ? { approve(candidate) } : nil,
                         onDecline: candidate.state == .awaitingOwner ? { decline(candidate) } : nil,
                         onCancel: candidate.state.isCancellable ? { cancel(candidate) } : nil)
                     if candidate.state == .landed {

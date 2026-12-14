@@ -421,6 +421,31 @@ final class LandingPolicyTests: XCTestCase {
                        "Verified Wiki badge must only appear inside the expanded in-place Landing policy editor")
     }
 
+    func testOwnerActionsMergeFalseHidesMergeAndAMissingFieldKeepsIt() throws {
+        let refused = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data("""
+        {"id":"c1","state":"AWAITING_OWNER",
+         "ownerActions":{"merge":false,"decline":true,"clearInjection":true}}
+        """.utf8))
+        XCTAssertEqual(refused.ownerActions,
+                       LandingCandidateOwnerActions(merge: false, decline: true, clearInjection: true))
+        XCTAssertFalse(refused.ownerMayMerge)
+
+        let allowed = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data("""
+        {"id":"c2","state":"AWAITING_OWNER","ownerActions":{"merge":true,"decline":true,"clearInjection":false}}
+        """.utf8))
+        XCTAssertTrue(allowed.ownerMayMerge)
+
+        let olderServer = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data("""
+        {"id":"c3","state":"AWAITING_OWNER"}
+        """.utf8))
+        XCTAssertNil(olderServer.ownerActions)
+        XCTAssertTrue(olderServer.ownerMayMerge, "An older server without ownerActions keeps today's Merge")
+
+        let inlineCard = try appSource("Views/Console/InlineLandingCandidateCardView.swift")
+        XCTAssertTrue(inlineCard.contains("candidate.state == .awaitingOwner && candidate.ownerMayMerge"),
+                      "The inline card passes no approve action, so no Merge button, when ownerActions.merge is false")
+    }
+
     func testInlineCoordinatorChatAndFixCardAreWiredWithoutLegacyLandings() throws {
         let toolCards = try appSource("Views/Console/ToolCards.swift")
         XCTAssertTrue(toolCards.contains("InlineLandingCandidateCardView(call: landingCall)"))

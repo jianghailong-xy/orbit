@@ -164,4 +164,6 @@ export const EXTRA_PAGES = [
   { key: 'markdown', title: 'Markdown: code block and table', web: (s) => `/sessions/${s.pub.sessions.docs}` },
   // A full runner holding storefront-web's sessions (seed.mjs SEED_RUNNER_FULL=1): the list head's `5 waiting`.
   { key: 'waiting', title: 'Workspace list: N waiting', web: (s) => `/workspaces/${s.pub.workspaces.web}` },
+  // 11,000 completed sessions (seed.mjs SEED_BIG_COMPLETED=1): folder "Orbit iOS" opened in Completed, on the Mac only.
+  { key: 'big-completed', title: 'Mac: a folder in Completed on an 11,000-session list' },
 ];

@@ -612,6 +612,26 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// `ownerActions` on a landing candidate: what the owner may do on an `AWAITING_OWNER` candidate.
+public struct LandingCandidateOwnerActions: Codable, Equatable, Sendable {
+    public let merge: Bool
+    public let decline: Bool
+    public let clearInjection: Bool
+
+    public init(merge: Bool = true, decline: Bool = true, clearInjection: Bool = false) {
+        self.merge = merge
+        self.decline = decline
+        self.clearInjection = clearInjection
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        merge = (try? c.decodeIfPresent(Bool.self, forKey: .merge)) ?? true
+        decline = (try? c.decodeIfPresent(Bool.self, forKey: .decline)) ?? true
+        clearInjection = (try? c.decodeIfPresent(Bool.self, forKey: .clearInjection)) ?? false
+    }
+}
+
 /// One candidate tree submitted to land into `upstreamRef` (`project_landing_candidate`).
 public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -646,6 +666,11 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public let createdAt: String
     public let settledAt: String?
     public let plan: ProjectLandingPlan?
+    /// The owner's actions on an `AWAITING_OWNER` candidate; nil in other states and from an older server.
+    public let ownerActions: LandingCandidateOwnerActions?
+
+    /// Merge is drawn unless the server says the merge door would refuse it (choice 9A); missing reads as allowed.
+    public var ownerMayMerge: Bool { ownerActions?.merge ?? true }
 
     public init(id: String, projectId: String = "", codebaseId: String = "", landingId: String = "",
                 landingSessionId: String? = nil, serialKey: String = "", policyRevision: Int = 1,
@@ -658,7 +683,8 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
                 gateVerdict: GateVerdict? = nil, gateSummary: String? = nil,
                 pullRequestId: String? = nil, pullRequest: LandingPullRequestView? = nil,
                 landedSha: String? = nil, quiet: Bool = false, quietSeconds: Int? = nil,
-                createdAt: String = "", settledAt: String? = nil, plan: ProjectLandingPlan? = nil) {
+                createdAt: String = "", settledAt: String? = nil, plan: ProjectLandingPlan? = nil,
+                ownerActions: LandingCandidateOwnerActions? = nil) {
         self.id = id
         self.projectId = projectId
         self.codebaseId = codebaseId
@@ -689,6 +715,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         self.createdAt = createdAt
         self.settledAt = settledAt
         self.plan = plan
+        self.ownerActions = ownerActions
     }
 
     public init(from decoder: Decoder) throws {
@@ -723,6 +750,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         settledAt = try? c.decodeIfPresent(String.self, forKey: .settledAt)
         plan = try? c.decodeIfPresent(ProjectLandingPlan.self, forKey: .plan)
+        ownerActions = try? c.decodeIfPresent(LandingCandidateOwnerActions.self, forKey: .ownerActions)
     }
 }
 
