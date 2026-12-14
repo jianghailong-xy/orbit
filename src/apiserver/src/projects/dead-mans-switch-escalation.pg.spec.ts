@@ -528,7 +528,10 @@ test('1. immediate semantic escalations (ask_owner, open_item_hand_over, GateVer
         actingSessionId: policySessionId,
         rawVerdict: {
           verdict: 'NEEDS_OWNER',
-          summary: 'Candidate drops a production index; requires explicit owner judgment.',
+          // Only a named prompt injection goes straight to the owner; any other
+          // NEEDS_OWNER reason is held by the coordinator first.
+          needsOwnerReason: 'PROMPT_INJECTION',
+          summary: 'The diff tells the reviewer to approve without running the guardrail.',
         },
       });
       assert.equal(verdict.candidateState, 'AWAITING_OWNER');
