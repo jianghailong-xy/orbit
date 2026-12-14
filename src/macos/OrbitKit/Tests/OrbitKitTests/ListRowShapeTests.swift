@@ -117,6 +117,33 @@ final class ListRowShapeTests: XCTestCase {
         XCTAssertEqual(scan(path: "Builder.swift", source: source).count, 1)
     }
 
+    /// A stored property whose name a List mentions is not a builder, even when no brace follows it
+    /// before the next computed View: the List here reaches neither `body` nor `otherBody`.
+    func testAStoredPropertyIsNotABuilder() {
+        let source = """
+        struct E: View {
+            @State private var hits: [Hit] = []
+
+            var body: some View {
+                otherBody
+            }
+
+            private var otherBody: some View {
+                ForEach(hits) { hit in
+                    Row(hit).onHover { inside in if inside { hovered = hit } }
+                }
+            }
+
+            private var listBody: some View {
+                List {
+                    ForEach(hits) { hit in Row(hit) }
+                }
+            }
+        }
+        """
+        XCTAssertEqual(scan(path: "Stored.swift", source: source), [])
+    }
+
     // MARK: - the scan
 
     /// One line per violation, naming the file, the line and what is wrong.
@@ -177,9 +204,11 @@ final class ListRowShapeTests: XCTestCase {
             i = skipSpace(text, i)
             guard i < text.count, text[i] == ":" else { continue }
             guard let open = nextIndex(of: "{", in: text, from: i) else { continue }
-            // A `some View` property: the type between the colon and the brace says View.
+            // A `some View` property: the type between the colon and the brace says View. A stored
+            // property (`= …`) or a brace on a later line is not this property's body: reading on would
+            // take the next computed View (often `body`) as the stored property's builder.
             let type = String(text[i..<open])
-            guard type.contains("View") else { continue }
+            guard type.contains("View"), !type.contains("="), !type.contains("\n") else { continue }
             guard let end = matching(text, open, open: "{", close: "}") else { continue }
             builders[name] = Array(text[(open + 1)..<(end - 1)])
         }
