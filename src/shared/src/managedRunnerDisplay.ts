@@ -344,8 +344,9 @@ function displayKind(status: ManagedRunnerStatus): ManagedRunnerDisplayKind | nu
     case 'STARTING':
       if (status.reason?.code === MODEL_UNAVAILABLE) return 'modelUnavailable';
       // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is
-      // starting again.
-      return status.initialProvider ? 'waking' : 'preparing';
+      // starting again — unless there is no environment to start it in, which only an operator fixes.
+      if (!status.initialProvider) return 'preparing';
+      return status.reason?.code === MANAGED_RUNNER_UNAVAILABLE ? 'waitingOperator' : 'waking';
     case 'WAITING_CAPACITY':
       return 'waitingCapacity';
     case 'READY':
@@ -353,8 +354,9 @@ function displayKind(status: ManagedRunnerStatus): ManagedRunnerDisplayKind | nu
     case 'DRAINING':
       return 'stopping';
     case 'SLEEPING':
-      // Demand sets the desired state back to RUNNING before the manager's next pass moves it.
-      return status.desiredState === 'RUNNING' ? 'waking' : 'sleeping';
+      // Demand sets the desired state back to RUNNING before the manager's next pass moves it. A wake the
+      // server would not perform (no environment, a disabled account) leaves it asleep.
+      return status.desiredState === 'RUNNING' && status.actions.canWake ? 'waking' : 'sleeping';
     case 'FENCING':
       return 'waitingOperator';
     case 'FAILED':
