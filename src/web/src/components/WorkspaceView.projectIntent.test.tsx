@@ -254,13 +254,11 @@ describe('the existing composer control inventory', () => {
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const toolbar = source.slice(start, end);
-    // The menu itself lives in composerModelMenu.tsx, which the session page, the wiki chat and the coordinator picker share.
-    const menuSource = readFileSync(resolve(process.cwd(), 'src/components/composerModelMenu.tsx'), 'utf8');
-    const menuStart = menuSource.indexOf('const modelMenuItems: MenuItem[] = [');
-    const menuEnd = menuSource.indexOf('\n  ];\n', menuStart);
+    const menuStart = source.indexOf('const modelMenuItems: MenuItem[] = [');
+    const menuEnd = source.indexOf('\n  ];\n', menuStart);
     expect(menuStart).toBeGreaterThan(-1);
     expect(menuEnd).toBeGreaterThan(menuStart);
-    const menu = menuSource.slice(menuStart, menuEnd);
+    const menu = source.slice(menuStart, menuEnd);
 
     expect({
       workspace: toolbar.includes('onValueChange={(v) => setWorkspaceId(v ?? undefined)}'),

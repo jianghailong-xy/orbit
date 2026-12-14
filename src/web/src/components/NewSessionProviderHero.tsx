@@ -60,97 +60,6 @@ function MachineName({ name }: { name: string }) {
 }
 
 /** Where a new session will run: its workspace and, where the workspace has folders, its folder. */
-// Naming the runner and the engine, so Infrastructure can unfold that machine's card and point at the
-// row — where its Install and Sign in buttons are — instead of leaving the user to find it among every
-// runner they own. A problem that is not this machine's (an account pool none of whose accounts can
-// run, a DeepSeek key not connected yet) names its own page instead.
-const engineFixLink = (runnerId: string, choice: Pick<EngineChoice, 'slug' | 'fixEngine' | 'fixHref'>) =>
-  choice.fixHref ?? `/settings/machines/${encodeId(runnerId)}?engine=${choice.fixEngine ?? choice.slug}`;
-const onRunner = (choice: Pick<EngineChoice, 'fixHref'>) => (choice.fixHref ? '' : ' on this runner');
-
-/**
- * The engines a session can start on, as the New Session hero lists them: mark, name, and the model a
- * pick lands on. Also where a new coordinator's engine is picked (SuccessorPicker), so the two read alike.
- */
-export function EngineList({
-  engines,
-  current,
-  runnerId,
-  onPick,
-  onLeave,
-  blocked,
-  head,
-}: {
-  engines: readonly EngineChoice[];
-  /** The row drawn as picked. */
-  current?: AgentProvider | null;
-  runnerId: string;
-  onPick: (engine: EngineChoice) => void;
-  /** A row's link is followed: the list's popover closes. */
-  onLeave?: () => void;
-  /** Why a row this runner could run is still out here (a coordinator's model that just failed), drawn
-   *  greyed in place of its model. */
-  blocked?: (engine: EngineChoice) => string | null;
-  /** Rows before the engines (the coordinator's "Same as this one"). */
-  head?: ReactNode;
-}) {
-  // An engine none of whose credentials this runner can run can't start a session, so the row doesn't
-  // pick it — it goes where the fix lives instead. The identity greys out (it isn't usable yet) while
-  // the reason stays lit as the link it now is, so the row states the problem and offers the fix
-  // rather than disappearing and leaving the absence to be explained.
-  const row = (engine: EngineChoice) => {
-    const reason = blocked?.(engine);
-    if (reason) {
-      return (
-        <div key={engine.slug} className="np-row np-unavailable np-blocked" aria-disabled="true">
-          <BrandMark choice={engine} size={20} />
-          <span className="np-row-name">{engine.label}</span>
-          <span className="np-row-model">{reason}</span>
-        </div>
-      );
-    }
-    return engine.unavailable || !engine.provider ? (
-      <Tooltip key={engine.slug} content={`${engine.label}: ${engine.unavailable}${onRunner(engine)}${engine.regionBlocked ? '' : ' — fix it on the Machines & models page'}`}>
-        <Link
-          to={engineFixLink(runnerId, engine)}
-          className="np-row np-unavailable"
-          data-row-focus=""
-          onClick={() => onLeave?.()}
-        >
-          <BrandMark choice={engine} size={20} />
-          <span className="np-row-name">{engine.label}</span>
-          <span className="np-row-model np-fix">{engine.unavailable}</span>
-        </Link>
-      </Tooltip>
-    ) : (
-      <button
-        key={engine.slug}
-        type="button"
-        className={`np-row${engine.slug === current ? ' on' : ''}`}
-        data-row-focus=""
-        onClick={() => onPick(engine)}
-      >
-        <BrandMark choice={engine} size={20} />
-        <span className="np-row-name">{engine.label}</span>
-        <span className="np-row-model" title={engine.provider.modelLabel}>
-          {engine.provider.modelLabel}
-        </span>
-      </button>
-    );
-  };
-  return (
-    <div className="np-list">
-      {head}
-      {engines.map(row)}
-      <div className="np-sep" />
-      <Link to="/settings/providers/new" className="np-row np-connect" data-row-focus="" onClick={() => onLeave?.()}>
-        <span className="np-plus">+</span>
-        <span className="np-row-name">Connect a provider…</span>
-      </Link>
-    </div>
-  );
-}
-
 export interface NewSessionPlace {
   workspace: { id: string; name: string };
   /** Every workspace a session can start in, in sidebar order. */
@@ -332,20 +241,61 @@ export function NewSessionProviderHero({
   const [open, setOpen] = useState(false);
   const displayed = engines.some((engine) => engine.slug === current.slug) ? engines : [current, ...engines];
 
-  const fixLink = (choice: Pick<EngineChoice, 'slug' | 'fixEngine' | 'fixHref'>) => engineFixLink(runnerId, choice);
+  // Naming the runner and the engine, so Infrastructure can unfold that machine's card and
+  // point at the row — where its Install and Sign in buttons are — instead of leaving the user to
+  // find it among every runner they own. A problem that is not this machine's (an account pool none
+  // of whose accounts can run, a DeepSeek key not connected yet) names its own page instead.
+  const fixLink = (choice: Pick<EngineChoice, 'slug' | 'fixEngine' | 'fixHref'>) =>
+    choice.fixHref ?? `/settings/machines/${encodeId(runnerId)}?engine=${choice.fixEngine ?? choice.slug}`;
+  const onRunner = (choice: Pick<EngineChoice, 'fixHref'>) => (choice.fixHref ? '' : ' on this runner');
   const modelLabel = currentModelLabel ?? current.provider?.modelLabel ?? '';
 
+  // An engine none of whose credentials this runner can run can't start a session, so the row doesn't
+  // pick it — it goes where the fix lives instead. The identity greys out (it isn't usable yet) while
+  // the reason stays lit as the link it now is, so the row states the problem and offers the fix
+  // rather than disappearing and leaving the absence to be explained.
+  const row = (engine: EngineChoice) =>
+    engine.unavailable || !engine.provider ? (
+      <Tooltip key={engine.slug} content={`${engine.label}: ${engine.unavailable}${onRunner(engine)}${engine.regionBlocked ? '' : ' — fix it on the Machines & models page'}`}>
+        <Link
+          to={fixLink(engine)}
+          className="np-row np-unavailable"
+          data-row-focus=""
+          onClick={() => setOpen(false)}
+        >
+          <BrandMark choice={engine} size={20} />
+          <span className="np-row-name">{engine.label}</span>
+          <span className="np-row-model np-fix">{engine.unavailable}</span>
+        </Link>
+      </Tooltip>
+    ) : (
+      <button
+        key={engine.slug}
+        type="button"
+        className={`np-row${engine.slug === current.slug ? ' on' : ''}`}
+        data-row-focus=""
+        onClick={() => {
+          setOpen(false);
+          if (engine.slug !== current.slug && engine.provider) onPick(engine.slug, engine.provider.slug);
+        }}
+      >
+        <BrandMark choice={engine} size={20} />
+        <span className="np-row-name">{engine.label}</span>
+        <span className="np-row-model" title={engine.provider.modelLabel}>
+          {engine.provider.modelLabel}
+        </span>
+      </button>
+    );
+
   const list = (
-    <EngineList
-      engines={displayed}
-      current={current.slug}
-      runnerId={runnerId}
-      onLeave={() => setOpen(false)}
-      onPick={(engine) => {
-        setOpen(false);
-        if (engine.slug !== current.slug && engine.provider) onPick(engine.slug, engine.provider.slug);
-      }}
-    />
+    <div className="np-list">
+      {displayed.map(row)}
+      <div className="np-sep" />
+      <Link to="/settings/providers/new" className="np-row np-connect" data-row-focus="" onClick={() => setOpen(false)}>
+        <span className="np-plus">+</span>
+        <span className="np-row-name">Connect a provider…</span>
+      </Link>
+    </div>
   );
 
   const card = (

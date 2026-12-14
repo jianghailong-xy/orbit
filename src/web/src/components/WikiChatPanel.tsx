@@ -68,8 +68,8 @@ import { SessionConversation } from './SessionConversation';
 import { useRunNowInserts } from './ScheduleChatExtras';
 import { ScheduleChatHostContext, type ScheduleChatHost } from '../lib/scheduleChatHost';
 import type { TurnImage } from './Transcript';
-import { composerModelMenuItems } from './composerModelMenu';
 import {
+  composerModelMenuItems,
   composerSlashItems,
   isGenerating,
   lastContextReading,

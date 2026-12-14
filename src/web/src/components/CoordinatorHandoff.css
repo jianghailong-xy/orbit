@@ -30,11 +30,6 @@
 .handoff-successor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 10px; font-size: 12.5px; line-height: 1.6; color: var(--text-1); }
 .handoff-successor b { font-weight: 600; }
 .handoff-successor .sub { color: var(--text-3); font-size: 12px; }
-.handoff-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; margin-left: -8px; }
-.handoff-chip { align-items: center; }
-.handoff-chip:hover:not(:disabled) { background: var(--bg-hover); }
-.handoff-chip .np-mark { flex: none; }
-.handoff-chip-chev { flex: none; font-size: 9px; color: var(--text-3); }
 .handoff-successor-choice { display: inline-flex; align-items: center; gap: 6px; }
 .handoff-successor-choice .np-mark { flex: none; }
 

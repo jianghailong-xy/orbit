@@ -3,7 +3,7 @@ import { ExclamationCircleFilled, PauseCircleFilled } from '@ant-design/icons';
 import type { CoordinatorHandoffSuccessor, ProjectOpenItemRow } from '@orbit/shared';
 import type { EngineChoice } from '../lib/sessionProviderChoices';
 import { AppLink } from './AppLink';
-import { type FailedSuccessorModel, type SuccessorCatalog, SuccessorPicker } from './CoordinatorHandoff';
+import { type FailedSuccessorModel, SuccessorPicker } from './CoordinatorHandoff';
 import type { PendingDecisionRow } from './DecisionRail';
 import { routeId } from '../lib/idCodec';
 import { elapsedLabel } from '../lib/projectAttention';
@@ -131,8 +131,6 @@ export function CoordinatorWaitingStrip({
   onStartNewCoordinator,
   startingCoordinator = false,
   engines,
-  runnerId,
-  catalog,
   failedModel,
   confirmReplace = true,
 }: {
@@ -145,8 +143,6 @@ export function CoordinatorWaitingStrip({
   startingCoordinator?: boolean;
   /** The engines the replace confirm offers for the new coordinator; without them it keeps the last one's. */
   engines?: readonly EngineChoice[];
-  runnerId?: string;
-  catalog?: SuccessorCatalog;
   /** The model this coordinator failed on (quota, sign-in): the confirm then waits for another pick. */
   failedModel?: FailedSuccessorModel | null;
   /** Ask in the strip before replacing; off where the press only opens the New Session page, which ends nothing. */
@@ -236,7 +232,7 @@ export function CoordinatorWaitingStrip({
             <div className="coord-wait-confirm">
               <div className="coord-wait-confirm-text">{COORDINATOR_WAITING_COPY.replaceConfirmText}</div>
               {engines && engines.length > 0 && (
-                <SuccessorPicker engines={engines} runnerId={runnerId} catalog={catalog} successor={successor} failed={failedModel} onChange={setSuccessor} disabled={busy} />
+                <SuccessorPicker engines={engines} successor={successor} failed={failedModel} onChange={setSuccessor} disabled={busy} />
               )}
               <div className="coord-wait-foot">
                 <button

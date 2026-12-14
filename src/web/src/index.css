@@ -11763,7 +11763,7 @@ button.chat-jump-start:hover {
 }
 /* The model picker keeps a field's width instead of the strip's (board coordinator-replace-model ⑨). */
 .coord-wait-confirm .handoff-successor {
-  grid-template-columns: minmax(0, 640px);
+  grid-template-columns: minmax(0, 420px);
 }
 .coord-wait-confirm-text {
   font-size: 12px;
