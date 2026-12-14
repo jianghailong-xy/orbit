@@ -647,6 +647,7 @@ export class PolicyGateService {
               command: step.command,
               ...(step.cwd !== undefined ? { cwd: step.cwd } : {}),
               ...(step.expectedExitCode !== undefined ? { expectedExitCode: step.expectedExitCode } : {}),
+              ...(step.timeoutSeconds !== undefined ? { timeoutSeconds: step.timeoutSeconds } : {}),
               ...(step.sandbox ? { sandbox: step.sandbox } : {}),
               why: step.why,
               ...(fromHardGuardrail ? { fromHardGuardrail: true } : {}),
@@ -798,7 +799,8 @@ export class PolicyGateService {
    * Advance staged `execute_plan` after any `LANDING_STEP_SHELL` or `LANDING_VERIFIER` step
    * finishes (§6.5, §7.2):
    *   - Short-circuits later stages to `SKIPPED_UPSTREAM_FAIL` on failure.
-   *   - Transitions to `FAILED (STEP_OUTPUT_STALLED)` on 30m idle-output kill.
+   *   - Transitions to `FAILED (STEP_OUTPUT_STALLED)` on 30m idle-output kill, and to
+   *     `FAILED (STEP_WALL_TIMEOUT)` when the runner stops a step at its wall-clock ceiling.
    *   - Launches the next stage when the current stage passes cleanly.
    *   - Transitions `VERIFYING -> JUDGING` and invokes mandatory Turn 2 `POLICY_GATE` once all
    *     running steps finish.
@@ -807,7 +809,7 @@ export class PolicyGateService {
     ownerId: string,
     candidateId: string,
     finishedStageIndex: number,
-    options: { stalled?: boolean; stallSummary?: string; sandboxFailed?: boolean } = {},
+    options: { stalled?: boolean; wallTimeout?: boolean; stallSummary?: string; sandboxFailed?: boolean } = {},
   ): Promise<{
     action: 'NOOP' | 'WAIT' | 'LAUNCHED_NEXT_STAGE' | 'JUDGING' | 'FAILED_STALLED';
     nextStageIndex?: number;
@@ -850,15 +852,20 @@ export class PolicyGateService {
 
       // A stalled step, or a sandboxed step whose sandbox never ran it (§6.4.1): the candidate fails on the
       // infrastructure, and the item goes to the Coordinator rather than to a task author (landing-fix-handoff.ts).
-      if (options.stalled || options.sandboxFailed) {
-        const failureCode = options.stalled ? 'STEP_OUTPUT_STALLED' : 'STEP_SANDBOX_FAILED';
+      // A step the runner stopped at its wall-clock ceiling (STEP_WALL_TIMEOUT, §7.3) is the same kind of failure.
+      if (options.stalled || options.wallTimeout || options.sandboxFailed) {
+        const failureCode = options.stalled
+          ? 'STEP_OUTPUT_STALLED'
+          : options.wallTimeout ? 'STEP_WALL_TIMEOUT' : 'STEP_SANDBOX_FAILED';
         await tx.projectLandingPlanStep.updateMany({
           where: { planId: plan.id, status: 'PENDING' },
           data: {
             status: 'SKIPPED_UPSTREAM_FAIL',
             summary: options.stalled
               ? 'Skipped because an earlier step stalled (STEP_OUTPUT_STALLED).'
-              : 'Skipped because an earlier step\'s sandbox could not run it (STEP_SANDBOX_FAILED).',
+              : options.wallTimeout
+                ? 'Skipped because an earlier step hit its wall-clock ceiling (STEP_WALL_TIMEOUT).'
+                : 'Skipped because an earlier step\'s sandbox could not run it (STEP_SANDBOX_FAILED).',
             finishedAt: now,
           },
         });
@@ -875,10 +882,14 @@ export class PolicyGateService {
           failureCode,
           title: options.stalled
             ? 'Landing verification step stalled with no output'
-            : 'Landing verification step\'s sandbox could not run it',
+            : options.wallTimeout
+              ? 'Landing verification step hit its wall-clock ceiling'
+              : 'Landing verification step\'s sandbox could not run it',
           detail: options.stallSummary ?? (options.stalled
             ? 'A landing verification step produced no output past the idle ceiling.'
-            : 'The sandbox for a landing verification step could not be provisioned or seeded.'),
+            : options.wallTimeout
+              ? 'A landing verification step ran past its wall-clock ceiling and the runner stopped it.'
+              : 'The sandbox for a landing verification step could not be provisioned or seeded.'),
           now,
         });
         return {

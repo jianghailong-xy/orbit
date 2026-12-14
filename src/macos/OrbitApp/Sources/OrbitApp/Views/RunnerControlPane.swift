@@ -153,6 +153,7 @@ struct RunnerControlPane: View {
         }
 
         serviceSection
+        LaunchAtLoginMacSection(runnerConnected: control.serviceInstalled)
         proxySection(forConnect: false)
         logSection
         disconnectSection
@@ -493,6 +494,7 @@ struct RunnerControlPane: View {
             }
         }
 
+        LaunchAtLoginMacSection(runnerConnected: false)
         proxySection(forConnect: true)
     }
 
@@ -519,5 +521,82 @@ struct RunnerControlPane: View {
         }
         .padding(12)
         .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// This Mac's "At login" card: what of Orbit starts by itself when the user signs in. The runner row is
+/// read-only (its LaunchAgent starts it at every login while this Mac is connected); the app row is the
+/// `SMAppService.mainApp` switch. Shown together so turning the app off visibly leaves the runner running.
+struct LaunchAtLoginMacSection: View {
+    /// Whether this Mac's runner service is installed (connected); `false` shows "Not connected".
+    let runnerConnected: Bool
+    @Environment(LaunchAtLoginModel.self) private var launchAtLogin
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var toggleBinding: Binding<Bool> {
+        Binding(
+            get: { launchAtLogin.isEnabled },
+            set: { launchAtLogin.setEnabled($0) }
+        )
+    }
+
+    var body: some View {
+        SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle) {
+            SettingsMacCard {
+                SettingsMacRow(
+                    title: LaunchAtLoginCopy.runnerTitle,
+                    description: runnerConnected ? LaunchAtLoginCopy.runnerAlwaysHint : LaunchAtLoginCopy.runnerNotConnectedHint,
+                    first: true
+                ) {
+                    Text(runnerConnected ? LaunchAtLoginCopy.runnerAlways : LaunchAtLoginCopy.runnerNotConnected)
+                        .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                }
+
+                SettingsMacRow(
+                    title: LaunchAtLoginCopy.toggleTitle,
+                    description: launchAtLogin.canToggle ? LaunchAtLoginCopy.toggleHint : LaunchAtLoginCopy.unavailableHint
+                ) {
+                    SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)
+                        .accessibilityIdentifier(LaunchAtLoginCopy.toggleIdentifier)
+                        .disabled(!launchAtLogin.canToggle)
+                }
+
+                if launchAtLogin.showsApprovalNotice {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(LaunchAtLoginCopy.requiresApprovalNotice)
+                            .font(.orbitNote)
+                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(LaunchAtLoginCopy.openLoginItems) {
+                            launchAtLogin.openSystemSettings()
+                        }
+                        .buttonStyle(MacWebButtonStyle(small: true))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
+                    )
+                    .padding(.bottom, 12)
+                }
+
+                if let errorMessage = launchAtLogin.errorMessage {
+                    Text(errorMessage)
+                        .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.errorSolid)
+                        .padding(.bottom, 12)
+                }
+            }
+        }
+        .onAppear { launchAtLogin.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                launchAtLogin.refresh()
+            }
+        }
     }
 }

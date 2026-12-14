@@ -879,6 +879,9 @@ type IntegrationShellStepSpec struct {
 	Command          string `json:"command"`
 	Cwd              string `json:"cwd,omitempty"`
 	ExpectedExitCode *int   `json:"expectedExitCode,omitempty"`
+	// TimeoutSeconds is the step's declared wall-clock ceiling (agent-first-landing.md §7.3): past it the runner stops the
+	// step and reports STEP_WALL_TIMEOUT. Zero means the 3-hour default, which is also the most it may be.
+	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
 	// Sandbox, when set, runs the command in a fresh sandbox for this claim instead of on this host (§6.4.1). The
 	// control plane reads its image and size from the step itself; the runner only needs to know it is one.
 	Sandbox *IntegrationShellStepSandbox `json:"sandbox,omitempty"`

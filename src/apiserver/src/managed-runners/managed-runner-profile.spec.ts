@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import { loadManagedRunnerProfile, parseManagedRunnerProfile } from './managed-runner-profile';
+import { MANAGED_VOLUME_POOL_MAX, loadManagedRunnerProfile, parseManagedRunnerProfile, type ManagedRunnerProfile } from './managed-runner-profile';
 
 // The environment profile is the only door to an enabled manager: one explicit file naming the
 // kubeconfig, context, API server and namespace, and every budget. Anything placeholder-shaped,
@@ -308,4 +308,22 @@ test('the optional sandbox example is the section\'s shape, and is refused as it
   const refused = withChange((p) => (p.sandbox = example));
   assert.equal(refused.ok, false);
   assert.ok(!refused.ok && refused.problems.some((p) => /sandbox\.runtimeClass is still a placeholder/.test(p)));
+});
+
+test('the volume pool is optional and off unless sized: absent or 0 keeps every volume on demand, and a size is bounded', () => {
+  const parsed = parseManagedRunnerProfile(structuredClone(testManagedRunnerProfile()));
+  assert.ok(parsed.ok);
+  assert.equal((parsed.profile as ManagedRunnerProfile).volumePool, undefined, 'absent: no pool');
+  for (const size of [0, 1, MANAGED_VOLUME_POOL_MAX]) {
+    const result = withChange((p) => (p.volumePool = { size }));
+    assert.ok(result.ok, `size ${size}: ${JSON.stringify(result)}`);
+    assert.deepEqual((result.profile as ManagedRunnerProfile).volumePool, { size });
+  }
+  for (const size of [-1, 1.5, MANAGED_VOLUME_POOL_MAX + 1, '2', null]) {
+    const result = withChange((p) => (p.volumePool = { size }));
+    assert.equal(result.ok, false, `size ${JSON.stringify(size)} accepted`);
+    assert.ok(!result.ok && result.problems.some((problem) => /volumePool\.size must be an integer from 0 to \d+/.test(problem)), JSON.stringify(result));
+  }
+  const missing = withChange((p) => (p.volumePool = {}));
+  assert.equal(missing.ok, false, 'a section without a size is a mistake, not a pool of 0');
 });

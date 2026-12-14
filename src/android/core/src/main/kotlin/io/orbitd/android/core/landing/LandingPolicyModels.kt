@@ -585,6 +585,9 @@ object LandingCandidateCopy {
 
     const val intentionallySkippedHead = "INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)"
     const val smartCatchUpPrefix = "Smart Catch-Up"
+    const val noActiveJob = "No active job"
+    const val verificationPending = "Verification pending"
+    const val awaitingJobResult = "Waiting for job result to be applied"
     const val livenessHealthy = "Liveness healthy · no static timeout"
     const val livenessHealthyCompact = "liveness healthy"
     const val readOnlyVerifierLive = "Read-only verifier · live"

@@ -33,6 +33,9 @@ final class RunnersModel {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
     }
 
+    /// The server's address, where a row opens a web form (DeepSeek Harness's + Add key).
+    var baseURL: URL { api.baseURL }
+
     func runner(_ id: String) -> Runner? { runners.first { $0.id == id } }
     func agentName(_ id: String) -> String { agents.first { $0.id == id }?.name ?? id }
     func agents(forRunner id: String) -> [Agent] { agents.filter { $0.attachedRunnerIDs.contains(id) } }

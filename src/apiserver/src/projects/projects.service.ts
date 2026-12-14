@@ -71,7 +71,7 @@ export interface CoordinatorHandoffBinding {
   successor?: CoordinatorHandoffSuccessor | null;
 }
 import { MergeReceiptRow, mergeReceiptRow } from '../sessions/merge-receipt';
-import { readHandoffSuccessor } from './coordinator-handoff';
+import { readHandoffSuccessor, successorEffort } from './coordinator-handoff';
 import {
   DependencyState,
   dependencyStateFromCounts,
@@ -4884,10 +4884,15 @@ export class ProjectsService {
     /** What a plain `replace` opens the replacement on (the owner's pick on the replace card); a
      *  handoff names its own. Unvalidated input: read and checked here before anything ends. */
     successor?: unknown,
+    /** The owner's first instruction to a plain `replace`'s new coordinator (the New Session page's draft): queued as
+     *  their own next turn, after the opening, so the opening stays the platform's words. */
+    firstMessage?: string,
   ): Promise<{
     sessionId: string;
     created: boolean;
     workspaceId: string | null;
+    /** Set when a first message was given: whether it was queued in the new coordinator. */
+    firstMessageQueued?: boolean;
     /** How many of the outgoing coordinator's live (ACTIVE or PAUSED) watches now observe the new one; 0 unless this call swapped. */
     movedWatches: number;
   }> {
@@ -4961,6 +4966,8 @@ export class ProjectsService {
     const pickedSuccessor = intent === 'replace' && !handoff ? readHandoffSuccessor(successor) : undefined;
     if (pickedSuccessor) await this.sessions.assertStartResolves(ownerId, { ...pickedSuccessor, workspaceId: runIn });
     const named = handoff?.successor ?? pickedSuccessor ?? null;
+    // The effort the owner picked on the New Session page, on a plain replace only; '' or none is the model's default.
+    const pickedEffort = intent === 'replace' && !handoff ? successorEffort(successor) : null;
 
     // The conversation being replaced is ENDED, in the same words and by the same method its own
     // Complete button uses. Not a courtesy: `project.coordinator_session_id` is what says who may
@@ -5001,6 +5008,7 @@ export class ProjectsService {
           ...(named?.engine ? { engine: named.engine } : {}),
           ...(named?.provider ? { provider: named.provider } : {}),
           ...(named?.model ? { model: named.model } : {}),
+          ...(pickedEffort ? { effort: pickedEffort } : {}),
           title: coordinatorSessionTitle(project.title),
           prompt: buildCoordinatorOpening(
             project.title,
@@ -5282,7 +5290,31 @@ export class ProjectsService {
     // And the evidence revisions waiting for a coordinator: handed to this one, oldest first
     // (projects/coordinator-evidence-queue.service.ts).
     await this.evidenceQueue?.deliverOwed(id);
-    return { sessionId: session.id, created: true, workspaceId: runIn, movedWatches: claimed.movedWatches.length };
+    // The owner's first instruction, as their own message after the opening. The new coordinator already exists and
+    // the old one is completed, so a refusal here is said in the answer rather than undoing the swap.
+    const owed = intent === 'replace' && !handoff ? firstMessage?.trim() : undefined;
+    let firstMessageQueued: boolean | undefined;
+    if (owed) {
+      try {
+        await this.sessions.createTurn(
+          ownerId,
+          session.id,
+          { clientTurnId: randomUUID(), content: owed, intent: 'NEXT_TURN' },
+          { translate: true, listed: true },
+        );
+        firstMessageQueued = true;
+      } catch (error) {
+        this.logger.warn(`queueing the first message of coordinator ${session.id} failed: ${(error as Error).message}`);
+        firstMessageQueued = false;
+      }
+    }
+    return {
+      sessionId: session.id,
+      created: true,
+      workspaceId: runIn,
+      movedWatches: claimed.movedWatches.length,
+      ...(firstMessageQueued !== undefined ? { firstMessageQueued } : {}),
+    };
   }
 
   /**

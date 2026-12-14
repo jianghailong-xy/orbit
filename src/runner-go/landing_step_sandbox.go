@@ -348,10 +348,7 @@ func runLandingStepCommand(stop context.Context, cmd IntegrationJobCommand, sb l
 	if idleLimit <= 0 {
 		idleLimit = landingStepIdleOutputTimeout
 	}
-	hardCeiling := cmd.hardWallCeiling
-	if hardCeiling <= 0 {
-		hardCeiling = landingStepHardWallCeiling
-	}
+	hardCeiling := landingStepWallCeiling(cmd)
 	started := time.Now()
 	const wireCheckName = "LANDING_CHECK"
 	currentCheck := &IntegrationJobCurrentCheck{

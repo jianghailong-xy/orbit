@@ -1468,7 +1468,8 @@ struct RunnerDetailContent: View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
             RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
-                                 open: RunnerEngineRow.opensPage(health, runner: runner)
+                                 // DeepSeek Harness's row carries its own Install and Add key, as the web's does.
+                                 open: health.engine != "dsh" && RunnerEngineRow.opensPage(health, runner: runner)
                                     ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
                                  show: { show($0) })
             if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
@@ -1767,7 +1768,7 @@ private struct MaxConcurrentSheet: View {
     }
 
     private var sheetBody: some View {
-        let note = RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)
+        let warning = RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)
         return VStack(spacing: 0) {
             ZStack {
                 Text(RunnerPageCopy.RUNNER_MAX_CONCURRENT)
@@ -1800,7 +1801,7 @@ private struct MaxConcurrentSheet: View {
                 Text(verbatim: "\(draft)")
                     .font(.orbitHeroFigure)
                     .monospacedDigit()
-                    .foregroundStyle(note.warn ? RunnerInk.amber : Color.primary)
+                    .foregroundStyle(warning != nil ? RunnerInk.amber : Color.primary)
                     .contentTransition(.numericText(value: Double(draft)))
                     .animation(.snappy(duration: 0.18), value: draft)
                     .frame(minWidth: 84)
@@ -1819,25 +1820,22 @@ private struct MaxConcurrentSheet: View {
                 .multilineTextAlignment(.center)
                 .padding(.top, 10)
 
-            Text(note.text)
-                .font(.orbitLabel)
-                .foregroundStyle(note.warn ? RunnerInk.amber : Color.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    note.warn ? RunnerInk.attentionWash(.warn) : Color.primary.opacity(0.05),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .overlay {
-                    if note.warn {
+            if let warning {
+                Text(warning)
+                    .font(.orbitLabel)
+                    .foregroundStyle(RunnerInk.amber)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RunnerInk.attentionWash(.warn), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(RunnerInk.amber.opacity(0.28), lineWidth: 1)
                     }
-                }
-                .padding(.top, 16)
+                    .padding(.top, 16)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 20)
