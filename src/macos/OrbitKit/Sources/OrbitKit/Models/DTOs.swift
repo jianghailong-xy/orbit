@@ -1785,9 +1785,13 @@ public struct RetryResendRequest: Codable, Sendable {
     public let provider: String?
     /// The account of the engine `provider` names, as SendTurnRequest.account.
     public let account: String?
-    public init(provider: String? = nil, account: String? = nil) {
+    /// The model the re-send runs on — the provider-error card's "Retry on <model>"; the session stays
+    /// on it. Nil, the session's own.
+    public let model: String?
+    public init(provider: String? = nil, account: String? = nil, model: String? = nil) {
         self.provider = provider
         self.account = account
+        self.model = model
     }
 }
 

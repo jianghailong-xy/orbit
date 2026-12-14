@@ -1,7 +1,7 @@
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { PanelResizer } from './ui/PanelResizer';
-import { modelAfterLimit } from '../lib/quotaWindow';
+import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
 import {
   COORDINATOR_HANDOFF_COPY,
   ownerRequestRowWord,
@@ -10787,7 +10787,33 @@ export function WorkspaceView({
   // because that is declared below the card's help.
   const configEditableForCard = !selectedTrashed && !selectedMissing && (!live || runner.online);
   const autoRetryHelp: AutoRetryHelp = useMemo(
-    () => ({
+    () => {
+      const canRetryOnModel = !selectedTrashed && !selectedMissing && !!selectedId && (nothingToResend || !!autoRetryText);
+      // The card's press on another model: the same words, or the continue, sent on it, which moves the session
+      // onto it (a model's own limit, docs/mocks/quota-model-limit; a provider that could not answer on this
+      // model, docs/mocks/agy-output-retries).
+      const retryOn = (next: { value: string; label: string } | null) => {
+        if (!next) return null;
+        return {
+          label: next.label,
+          run: () => {
+            if (retryInFlight) return;
+            if (!live) {
+              modelSeedState.current = dirtyContextSeed(modelContextKey);
+              setModel(next.value);
+            }
+            sendMutate({
+              content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
+              images: [],
+              attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
+              model: next.value,
+              source: 'autoRetry',
+              held: true,
+            });
+          },
+        };
+      };
+      return {
       provider: outageProviderName,
       cursor: cursorQuotaHelp,
       runnerName: runnerShownName,
@@ -10845,31 +10871,10 @@ export function WorkspaceView({
       onNeedRetryText: selectedId ? () => setRetryMessageAskedFor(selectedId) : undefined,
       // A model's own limit (docs/mocks/quota-model-limit): the same words, or the continue, on the model the
       // composer lists after the spent one — the free-model line's Try, which moves the session onto it.
-      retryOnModel:
-        !selectedTrashed && !selectedMissing && selectedId && (nothingToResend || autoRetryText)
-          ? (limited: string) => {
-              const next = modelAfterLimit(limited, catalogModelOptions);
-              if (!next) return null;
-              return {
-                label: next.label,
-                run: () => {
-                  if (retryInFlight) return;
-                  if (!live) {
-                    modelSeedState.current = dirtyContextSeed(modelContextKey);
-                    setModel(next.value);
-                  }
-                  sendMutate({
-                    content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
-                    images: [],
-                    attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
-                    model: next.value,
-                    source: 'autoRetry',
-                    held: true,
-                  });
-                },
-              };
-            }
-          : undefined,
+      retryOnModel: canRetryOnModel ? (limited: string) => retryOn(modelAfterLimit(limited, catalogModelOptions)) : undefined,
+      // A provider that could not answer on this model (docs/mocks/agy-output-retries): the same words on the
+      // composer's next model, which the session then stays on.
+      retryOnNextModel: canRetryOnModel ? retryOn(modelAfterCurrent(shownModel, catalogModelOptions)) : undefined,
       onOtherModel: configEditableForCard ? () => setTimeout(() => setModelMenuOpen(true), 0) : undefined,
       onCancelAuto: selected?.id
         ? () => {
@@ -10885,7 +10890,8 @@ export function WorkspaceView({
               .catch((e: Error) => message.error("Couldn't turn on auto-retry", e.message));
           }
         : undefined,
-    }),
+      };
+    },
     [
       outageProviderName,
       // Rebuilt each render, so compared by what it says; its press only opens a draft.
@@ -10913,6 +10919,7 @@ export function WorkspaceView({
       JSON.stringify(catalogModelOptions),
       live,
       configEditableForCard,
+      shownModel,
     ],
   );
   // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
