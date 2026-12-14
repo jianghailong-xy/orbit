@@ -595,7 +595,7 @@ struct SettingsMacProfilePage: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let note {
                     Text(note)
-                        .font(.system(size: 12))
+                        .font(.orbitSignInNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .padding(.top, 4)
                         .fixedSize(horizontal: false, vertical: true)
