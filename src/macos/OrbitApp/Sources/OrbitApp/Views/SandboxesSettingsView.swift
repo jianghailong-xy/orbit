@@ -24,6 +24,15 @@ struct SandboxesSettingsPage: View {
     @State private var notice: String?
     @State private var savingSwitch = false
 
+    init() {}
+
+    /// Opens with All sandboxes shown, at `now`, and on Stop's question for `asking`: only the shots use it.
+    init(historyOpen: Bool, now: Date, asking: AccountSandbox? = nil) {
+        _historyOpen = State(initialValue: historyOpen)
+        _now = State(initialValue: now)
+        _pendingStop = State(initialValue: asking)
+    }
+
     var body: some View {
         let store = model.sandboxes
         let rows = store?.sandboxes ?? []
@@ -38,8 +47,10 @@ struct SandboxesSettingsPage: View {
         let ordered = AccountSandboxes.orderedHistory(rows)
         let hasLoaded = store?.loadState.hasLoaded == true
         let enabled = model.user?.preferences?.sandboxesOn ?? true
-        let turnOffCount = AccountSandboxes.stoppedByTurningOff(rows).count
-        let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: turnOffCount)
+        let stopping = AccountSandboxes.stoppedByTurningOff(rows)
+        let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
+                                                             android: stopping.filter(\.isAndroid).count,
+                                                             windows: stopping.filter(\.isWindows).count)
 
         Form {
             // Page lead + Enable sandboxes switch (1:1 with web board 05)
@@ -150,8 +161,8 @@ struct SandboxesSettingsPage: View {
                 Task { await stop(row) }
             }
             Button(SharePanelCopy.cancel, role: .cancel) {}
-        } message: { _ in
-            Text(AccountSandboxes.stopDescription)
+        } message: { row in
+            Text(AccountSandboxes.stopDescription(for: row))
         }
         .orbitConfirmation({ AccountSandboxes.deleteQuestion($0).title },
                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -323,6 +334,9 @@ struct SandboxesSettingsPage: View {
             if row.state == "QUEUED" { return AccountSandboxes.queuedPlaceLine(row) }
             return AccountSandboxes.stateLine(row)
         }()
+        // An Android or Windows machine with a purpose says what it is first (web BillRow): "Windows · win11-dev · Running".
+        let machine = AccountSandboxes.purposeLine(row) == nil ? nil : AccountSandboxes.machineLabel(row)
+        let factsText = [machine, stateText].compactMap { $0 }.joined(separator: " · ")
         let busy = model.sandboxes?.busyID == row.id
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -333,7 +347,7 @@ struct SandboxesSettingsPage: View {
                     Text(AccountSandboxes.billName(row))
                         .font(.orbitSubtext.weight(.medium))
                         .lineLimit(2)
-                    sessionFactsLine(stateText: stateText, sessionID: row.runsForSessionId,
+                    sessionFactsLine(stateText: factsText, sessionID: row.runsForSessionId,
                                      sessionTitle: row.runsForSessionTitle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -391,8 +405,11 @@ struct SandboxesSettingsPage: View {
         let isOpen = expandedHistory.contains(row.id)
         let isFailed = row.state == "FAILED"
         let isQueued = row.state == "QUEUED"
-        let image = AccountSandboxes.imageLine(row)
-        let headline = AccountSandboxes.purposeLine(row) ?? AccountSandboxes.imageParts(row).image
+        let machine = AccountSandboxes.machineLabel(row)
+        let purpose = AccountSandboxes.purposeLine(row)
+        // After the facts: the image for Linux; an Android or Windows machine's label, unless it is already the headline.
+        let suffix = machine.map { purpose == nil ? "" : " · \($0)" } ?? " · \(AccountSandboxes.imageLine(row))"
+        let headline = purpose ?? machine ?? AccountSandboxes.imageParts(row).image
         let busy = model.sandboxes?.busyID == row.id
 
         let factsText: String = {
@@ -420,10 +437,10 @@ struct SandboxesSettingsPage: View {
                         .lineLimit(2)
                     if isFailed {
                         (Text(AccountSandboxes.failureLine(row)).foregroundStyle(Color.red)
-                         + Text(" · \(image)").foregroundStyle(Color.secondary))
+                         + Text(suffix).foregroundStyle(Color.secondary))
                             .font(.orbitLabel)
                     } else {
-                        Text("\(factsText) · \(image)")
+                        Text("\(factsText)\(suffix)")
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                     }

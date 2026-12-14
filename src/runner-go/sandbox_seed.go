@@ -127,6 +127,9 @@ type sandboxSeeder struct {
 	scratch  string
 	// state reads the sandbox's state; nil reads it from sandbox_list.
 	state func(ctx context.Context) (string, error)
+	// kind is the sandbox's kind, read with its state from the same row (LINUX when the row names none): a Windows
+	// checkout goes to C:\work, placed by PowerShell (docs/windows-sandbox-design.md §8).
+	kind string
 	// lastProgress is when the server was last told of a byte.
 	lastProgress time.Time
 }
@@ -177,6 +180,9 @@ func (sd *sandboxSeeder) readState(ctx context.Context) (string, error) {
 		row, _ := item.(map[string]interface{})
 		if rowID, _ := row["id"].(string); rowID == sd.id {
 			state, _ := row["state"].(string)
+			if kind, _ := row["kind"].(string); kind != "" {
+				sd.kind = kind
+			}
 			return state, nil
 		}
 	}
@@ -201,19 +207,23 @@ func (sd *sandboxSeeder) seed(ctx context.Context) string {
 	sd.progress()
 	var stderr bytes.Buffer
 	c := newSandboxExecClientFor(sd.caller.t, sd.id, sd.caller.session, nil, io.Discard, &stderr)
-	if err := sd.copy(ctx, c, sandboxSeedStaging, material.writeStaging); err != nil {
+	staging, work, place := sandboxSeedStaging, sandboxJobDir, []string{"sh", "-c", sandboxSeedPlace}
+	if sd.kind == sandboxKindWindows {
+		staging, work, place = windowsSeedStaging, windowsWorkDir, append(append([]string{}, windowsPwsh...), windowsSeedPlace)
+	}
+	if err := sd.copy(ctx, c, staging, material.writeStaging); err != nil {
 		return "copying the checkout's bundle in: " + err.Error()
 	}
 	code := sd.whileWorking(func() int {
-		return runSandboxExec(c, sandboxExecOptions{id: sd.id, argv: []string{"sh", "-c", sandboxSeedPlace}})
+		return runSandboxExec(c, sandboxExecOptions{id: sd.id, argv: place})
 	})
 	if code != 0 {
-		return fmt.Sprintf("cloning the bundle into /work exited %d: %s", code, lastLine(stderr.String()))
+		return fmt.Sprintf("cloning the bundle into %s exited %d: %s", work, code, lastLine(stderr.String()))
 	}
 	sd.progress()
 	if len(material.files) > 0 {
-		if err := sd.copy(ctx, c, sandboxJobDir, material.writeOverlay); err != nil {
-			return "copying the uncommitted changes into /work: " + err.Error()
+		if err := sd.copy(ctx, c, work, material.writeOverlay); err != nil {
+			return "copying the uncommitted changes into " + work + ": " + err.Error()
 		}
 	}
 	return ""
