@@ -560,6 +560,22 @@
   color: #b91c1c;
 }
 
+.candidate-step-note {
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-step-note > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.candidate-step-note-body {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .candidate-step-right {
   flex: none;
   display: inline-flex;
@@ -683,18 +699,6 @@
   background: var(--surface-2, rgba(15, 23, 42, 0.05));
 }
 
-.candidate-evidence-placeholder {
-  width: 100%;
-  height: 72px;
-  border-radius: 6px;
-  background: var(--surface-2, rgba(15, 23, 42, 0.05));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  color: var(--text-2, #6b7280);
-}
-
 .candidate-evidence-name {
   font-size: 12px;
   font-weight: 600;
@@ -753,6 +757,42 @@
 .candidate-settled-summary {
   font-size: 12px;
   color: var(--text-2, #6b7280);
+}
+
+/* The conversation's compact card: the whole card opens its details popup. */
+.candidate-receipt-card.is-compact-card {
+  cursor: pointer;
+}
+
+.candidate-receipt-card.is-compact-card:hover {
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+}
+
+.candidate-compact-line {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-compact-line > .candidate-reused-badge {
+  margin-right: 8px;
+}
+
+.candidate-compact-line .is-error {
+  color: #b91c1c;
+}
+
+.candidate-compact-now {
+  color: var(--accent, #2563eb);
+}
+
+.candidate-details-dialog .candidate-receipt-card {
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 
 /* LandingFixCard agent check screenshots */

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Project column: clicking a session switches only the conversation</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eceef1; font: 15px/1.5 "Nimbus Sans", "DejaVu Sans", sans-serif; color: #1d1d1f; }
+  .b-part { padding: 30px 36px 36px; width: 2240px; }
+  .b-h1 { font-size: 27px; font-weight: 700; margin: 0 0 6px; }
+  .b-lede { color: #444; margin: 0 0 8px; max-width: 1700px; }
+  .b-step { display: flex; align-items: baseline; gap: 12px; margin: 26px 0 12px; }
+  .b-step h2 { font-size: 20px; margin: 0; }
+  .b-step p { margin: 0; color: #666; font-size: 14px; }
+  .b-num { display: inline-flex; width: 26px; height: 26px; border-radius: 13px; background: #e8710a; color: #fff;
+           font-weight: 700; font-size: 14px; align-items: center; justify-content: center; }
+
+  .flow { display: flex; align-items: center; gap: 0; }
+  .arrow { width: 90px; flex: none; display: flex; flex-direction: column; align-items: center; color: #2a5bd7; font-size: 12.5px; text-align: center; }
+  .arrow .a { font-size: 40px; line-height: 1; }
+
+  /* app frame, drawn after the Mac app in the owner's screenshot */
+  .app { width: 1030px; height: 640px; display: flex; gap: 8px; padding: 8px; background: #f4f5f7; border: 1px solid #d6d9de;
+         border-radius: 14px; font-size: 12.5px; position: relative; flex: none; }
+  .pane { background: #fff; border-radius: 10px; display: flex; flex-direction: column; min-width: 0; position: relative; overflow: hidden; }
+  .list { width: 230px; padding: 10px 10px; }
+  .conv { flex: 1; padding: 12px 16px 10px; }
+  .col  { width: 290px; padding: 12px 12px; }
+
+  .ws { font-weight: 700; font-size: 14px; } .ws small { display: block; font-weight: 400; color: #888; font-size: 11px; }
+  .newbtn { margin: 8px 0 6px; border: 1px solid #c9d7f5; background: #f1f5fe; color: #2a5bd7; border-radius: 8px; padding: 5px 9px; }
+  .search { background: #f2f3f5; border-radius: 8px; padding: 5px 9px; color: #999; margin-bottom: 8px; }
+  .grp { color: #888; font-size: 11.5px; margin: 10px 2px 4px; }
+  .r { padding: 6px 8px; border-radius: 8px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r .s { display: block; color: #888; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .r .s.blue { color: #2a5bd7; } .r .s.orange { color: #d4730b; }
+  .r.sel { background: #e8effd; }
+  .r.sel-strong { background: #e3ebfb; box-shadow: inset 3px 0 0 #2a5bd7; }
+  .r .t { font-weight: 500; }
+  .mini { display: inline-block; width: 34px; height: 4px; border-radius: 2px; background: #2e9b4f; vertical-align: middle; margin-right: 4px; }
+
+  .hdr { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px; margin-bottom: 8px; white-space: nowrap; }
+  .hdr > span { flex: none; }
+  .hdr .chip { font-size: 10.5px; font-weight: 600; color: #2a5bd7; border: 1px solid #c9d7f5; background: #f1f5fe; border-radius: 6px; padding: 0 6px; }
+  .hdr .chip.task { color: #555; border-color: #dcdfe4; background: #f5f6f8; }
+  .hdr .btn26 { margin-left: auto; border: 2px solid #9db8f0; background: #eef3fd; color: #2a5bd7; border-radius: 8px; padding: 1px 10px; font-weight: 600; }
+  .hdr .dots { color: #666; font-weight: 400; }
+  .msg { color: #333; margin: 0 0 8px; }
+  .msg.dim { color: #888; }
+  .tool { color: #888; margin: 0 0 8px; font-size: 12px; }
+  .ocard { border: 1px solid #f3d9a4; background: #fffaf0; border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; color: #6b4a10; }
+  .comp { margin-top: auto; border: 1px solid #dedfe3; border-radius: 12px; padding: 8px 10px; color: #aaa; display: flex; justify-content: space-between; }
+  .watch { border: 1px solid #e3e5e9; border-radius: 8px; padding: 5px 9px; margin-bottom: 6px; color: #555; font-size: 12px; }
+
+  .ch { display: flex; align-items: center; font-weight: 700; font-size: 14px; }
+  .ch .x { margin-left: auto; color: #888; font-weight: 400; }
+  .csub { color: #888; font-size: 11.5px; margin-bottom: 8px; }
+  .prog { background: #f2f3f5; border-radius: 8px; padding: 6px 10px; color: #444; margin-bottom: 8px; }
+  .land { border: 1px solid #f3c98a; background: #fffbf3; border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; }
+  .land b { color: #c4620a; } .land .l { color: #2a5bd7; font-size: 11.5px; display: flex; justify-content: space-between; margin-top: 4px; }
+
+  /* annotations */
+  .band { position: absolute; top: 8px; bottom: 8px; border-radius: 10px; pointer-events: none; z-index: 2; }
+  .band.keep { border: 2.5px dashed #2e9b4f; background: rgba(46,155,79,.04); }
+  .band.swap { border: 2.5px solid #2a5bd7; background: rgba(42,91,215,.04); }
+  .bl { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 700;
+        color: #fff; padding: 1px 10px; border-radius: 999px; }
+  .keep .bl { background: #2e9b4f; } .swap .bl { background: #2a5bd7; }
+  .cursor { position: absolute; z-index: 4; font-size: 22px; line-height: 1; filter: drop-shadow(0 1px 1px #0005); }
+  .pin { position: absolute; z-index: 5; width: 22px; height: 22px; border-radius: 11px; background: #e8710a; color: #fff;
+         font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px #0004; }
+  .cap { font-weight: 700; margin: 0 0 8px; font-size: 15px; }
+  .cap span { font-weight: 400; color: #666; font-size: 13.5px; }
+
+  .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 6px; }
+  .tables > div { background: #fff; border-radius: 12px; padding: 14px 18px; }
+  .tables h3 { margin: 0 0 6px; font-size: 16px; }
+  .tables h3.g { color: #1d7a3a; } .tables h3.b { color: #2a5bd7; } .tables h3.o { color: #b35c00; }
+  .tables ul, .tables ol { margin: 4px 0 0; padding-left: 20px; } .tables li { margin: 0 0 5px; }
+  .tables .full { grid-column: 1 / -1; }
+  code { background: #f1f2f4; border-radius: 4px; padding: 0 4px; font-size: 13px; }
+</style></head>
+<body>
+<div class="b-part">
+  <div class="b-h1">Project column: clicking a session in it switches only the conversation</div>
+  <p class="b-lede">Owner, 2026-12-14: “On the right side panel of the coordinator, when clicking a specific task, only the session part needs to switch.”
+  The middle pane is the only thing that changes. The session list on the left and the project column on the right stay exactly as they were:
+  same rows, same scroll, same landing card, same expanded state. The only change in the column is that the selection highlight moves to the clicked row.
+  Frames are drawn after the Mac app screenshot (Orbit Cloud Windows Sandbox (v1)); the rule is the same on web desktop.</p>
+
+  <!-- ① click a task -->
+  <div class="b-step"><span class="b-num">1</span><h2>Click a task in the project column</h2><p>Before → after. Green dashed = does not move. Blue = the only part that switches.</p></div>
+  <div class="flow" id="flow1"></div>
+
+  <!-- ② back -->
+  <div class="b-step"><span class="b-num">2</span><h2>Go to another session, or back to the coordinator, the same way</h2><p>The coordinator row at the top of the column and the <code>Coordinator ›</code> chip in the title both switch only the middle pane.</p></div>
+  <div class="flow" id="flow2"></div>
+
+  <div class="tables" style="margin-top:28px">
+    <div>
+      <h3 class="b">Switches (middle pane only)</h3>
+      <ul>
+        <li>Title bar: the clicked session’s title. A member shows a grey <code>Task</code> chip in place of <code>Coordinator ›</code>; the <code>⊞ 26</code> button stays pressed because the column is still open.</li>
+        <li>Transcript, the Watching / Tasks strips and the composer: the clicked session’s own. A half-written reply in the coordinator’s composer is kept as a draft and comes back when you return.</li>
+        <li>The address: <code>/sessions/&lt;member&gt;?project=&lt;project&gt;</code>, so Back returns to the coordinator and a reload lands on the same three panes.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="g">Stays exactly as it was</h3>
+      <ul>
+        <li><b>Left list:</b> the same rows in the same order and the same scroll. The project row (<i>Orbit Cloud Windows Sandbox (v1)</i>) stays selected: the list does not jump to the member’s own folder or group.</li>
+        <li><b>Project column:</b> no reload, no spinner, no scroll back to the top. The header, the progress bar, the <i>Can’t merge into main yet</i> card and the Coordinator / Working / Today / Yesterday groups do not move or re-render.</li>
+        <li>Only the column’s selection highlight moves to the clicked row (the coordinator row loses it).</li>
+        <li>The column’s width and its folded or unfolded state.</li>
+      </ul>
+    </div>
+    <div class="full">
+      <h3 class="o">Edge cases</h3>
+      <ol>
+        <li><b>Clicking the row that is already open</b> does nothing (no reload, no scroll).</li>
+        <li><b>Arrow keys in the column</b> (↑ ↓ with focus there) step the highlight and switch the middle pane the same way; the left list keeps its selection.</li>
+        <li><b>Links inside the column’s cards</b> (<code>Open coordinator ›</code>, the task named in the landing card) also switch only the middle pane. <code>Details ›</code> still opens its item’s card, as today.</li>
+        <li><b>Narrow window</b>, where the column floats over the conversation: the click switches the conversation and the column stays open over it; the user closes it with <code>✕</code> or the <code>⊞ 26</code> button.</li>
+        <li><b>Phone (iOS, Android, web)</b> is unchanged: the column is a bottom sheet there, so a tap closes the sheet and opens the session.</li>
+        <li><b>A session from another project or in no project</b>, opened from the <i>left</i> list, still switches or closes the column as today. This board changes only clicks made inside the column.</li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<script>
+const LIST = (projSel) => `
+  <div class="pane list">
+    <div class="ws">‹ &nbsp;Orbit Cloud <span style="float:right;font-weight:400;color:#888;font-size:12px">Open ⌄ &nbsp;⋮</span><small>orbit-ws01</small></div>
+    <div class="newbtn">＋ New session</div>
+    <div class="search">⌕ Search in Orbit Cloud</div>
+    <div class="grp">Needs you</div>
+    <div class="r"><span class="t">Orbit Cloud macOS sandboxes v1</span><span class="s orange"><span class="mini" style="background:#ccc"></span>0/14 · Ready to start</span></div>
+    <div class="grp">Working</div>
+    <div class="r ${projSel ? 'sel' : ''}"><span class="t">Orbit Cloud Windows Sandbox (v1)</span><span class="s blue"><span class="mini"></span>20/23 · Resolving a merge conflict · 2h</span></div>
+  </div>`;
+
+const COORD_CONV = `
+  <div class="pane conv">
+    <div class="hdr">Orbit Cloud Windows Sandbox (v1) <span class="chip">Coordinator ›</span><span class="btn26">◟ 26</span><span class="dots">⋯ &nbsp;⇪</span></div>
+    <div class="ocard">○ No merge receipt for this work — Orbit cannot tell whether it has landed.<br><span style="color:#2a5bd7">Go to the item card ↑</span></div>
+    <div class="msg">This is the same conflict the running sync task is already resolving. A skills-task landing tried to sync main and hit it again.</div>
+    <div class="tool">Used 2 tools</div>
+    <div class="msg">Main has moved on to 153cd04, so I’ll tell the sync run to merge the latest main.</div>
+    <div class="tool">Used 1 tool</div>
+    <div class="msg">The new conflict is the same one the running sync task is already fixing, so I didn’t file a second task.</div>
+    <div class="msg">• I pointed <span style="color:#2a5bd7">the sync task</span> at the new sync conflict item.<br>• I told its run to merge the current tip of main before submitting.</div>
+    <div class="msg dim">I’ll be woken when the sync task finishes.</div>
+    <div class="watch">◉ Watching &nbsp;<span style="color:#2a5bd7">Merge project/orbit-cloud-windows-sandbox-v1 → main · #1</span></div>
+    <div class="watch">☑ Tasks · 2 running · Sync main ce5e209 into the Windows sandbox project branch</div>
+    <div class="comp"><span>Reply…</span><span style="color:#444">Opus 5.5 &nbsp;Default</span></div>
+  </div>`;
+
+const TASK_CONV = `
+  <div class="pane conv">
+    <div class="hdr"><span style="overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto">Sync main ce5e209 into the Windows sandbox project branch</span> <span class="chip task">Task</span><span class="btn26">◟ 26</span><span class="dots">⋯ &nbsp;⇪</span></div>
+    <div class="msg dim">From the coordinator: the merge-into-main item conflicts on docs/operation-catalog.md. Merge main ce5e209 into the project branch and regenerate the catalog.</div>
+    <div class="tool">Used 4 tools</div>
+    <div class="msg">Merged main ce5e209 into <code>project/orbit-cloud-windows-sandbox-v1</code>. The only conflict was the generated <code>docs/operation-catalog.md</code>; I regenerated it from the merged tree.</div>
+    <div class="tool">Ran bg job · go test ./... (runner-go)</div>
+    <div class="msg">The coordinator says main moved to 153cd04 — merging that tip too before submitting.</div>
+    <div class="tool">Used 2 tools</div>
+    <div class="msg">Two drive and SubAgent tests in runner-go fail here; checking whether they also fail on plain main.</div>
+    <div class="msg dim" style="margin-top:auto"></div>
+    <div class="watch">◟ Running · go test ./... · 6m</div>
+    <div class="comp"><span>Reply…</span><span style="color:#444">Opus 5.5 &nbsp;Default</span></div>
+  </div>`;
+
+const COLUMN = (sel) => {
+  const row = (key, title, sub) => `<div class="r ${sel === key ? 'sel-strong' : ''}" data-k="${key}"><span class="t">${title}</span><span class="s">${sub}</span></div>`;
+  return `
+  <div class="pane col">
+    <div class="ch">Orbit Cloud Windows Sandbox (v1)<span class="x">⊞ &nbsp;✕</span></div>
+    <div class="csub">Project · 26 sessions</div>
+    <div class="prog"><span class="mini" style="width:60px"></span>20/23 done · 2 running</div>
+    <div class="land"><b>Can’t merge into main yet</b><br><span style="color:#555">1 file conflict with main: docs/operation-catalog.md</span><br><span style="color:#888">◟ Coordinator is resolving it · 2h 43m</span><div class="l"><span>Details ›</span><span>Open coordinator ›</span></div></div>
+    <div class="grp">Coordinator</div>
+    ${row('coord', 'Orbit Cloud Windows Sandbox … <span style="font-size:10px;color:#2a5bd7;border:1px solid #c9d7f5;border-radius:5px;padding:0 4px">Coordinator</span>', 'Pointed the existing sync task at the new…')}
+    <div class="grp">Working</div>
+    ${row('w9', 'Task: W9: Production rollout on .3, live E2E…', 'W9 still on hold: project not on main yet')}
+    ${row('sync', 'Task: Sync main ce5e209 into the Windows sandbo…', 'From the coordinator: the merge-into-main item…')}
+    <div class="grp">Today</div>
+    ${row('skills', 'Task: Release and upgrade skills: remove their…', 'Skill worktree cleanup committed (7fff2bd768…)')}
+    <div class="grp">Yesterday</div>
+    ${row('y1', 'Task: Sync main 30a0a6c into the Windows…', 'Merged main 30a0a6c into the Windows sandbox…')}
+    ${row('y2', 'Task: Bring Windows sandbox create under…', 'win-init gofmt, vet and race tests pass…')}
+  </div>`;
+};
+
+// Pane x-offsets inside .app (8px padding, 8px gaps): list 8..238, conv 246..724, col 732..1022
+const bands = (labels) => `
+  <div class="band keep" style="left:4px;width:238px"><span class="bl">${labels[0]}</span></div>
+  <div class="band ${labels[1].startsWith('Switches') ? 'swap' : 'keep'}" style="left:242px;width:486px"><span class="bl">${labels[1]}</span></div>
+  <div class="band keep" style="left:728px;width:298px"><span class="bl">${labels[2]}</span></div>`;
+
+const frame = (cap, list, conv, col, extra = '') => `
+  <div><div class="cap">${cap}</div><div class="app">${list}${conv}${col}${extra}</div></div>`;
+
+// Row tops in the column (measured below after render); cursors placed by script.
+document.getElementById('flow1').innerHTML =
+  frame('Before <span>— coordinator open, pointer on “Sync main ce5e209…”</span>', LIST(true), COORD_CONV, COLUMN('coord'),
+        '<span class="cursor" id="c1">👆</span><span class="pin" id="p1">1</span>') +
+  `<div class="arrow"><span class="a">→</span>click</div>` +
+  frame('After <span>— only the middle pane switched</span>', LIST(true), TASK_CONV, COLUMN('sync'),
+        bands(['Unchanged · project row still selected', 'Switches to the task session', 'Unchanged · only the highlight moved']));
+
+document.getElementById('flow2').innerHTML =
+  frame('Task open <span>— pointer on the Coordinator row (or the title’s chip)</span>', LIST(true), TASK_CONV, COLUMN('sync'),
+        '<span class="cursor" id="c2">👆</span><span class="pin" id="p2">2</span>') +
+  `<div class="arrow"><span class="a">→</span>click</div>` +
+  frame('Back on the coordinator <span>— same column, same list</span>', LIST(true), COORD_CONV, COLUMN('coord'),
+        bands(['Unchanged', 'Switches back to the coordinator', 'Unchanged · highlight back on Coordinator']));
+
+const place = (cursorId, pinId, key) => {
+  const cur = document.getElementById(cursorId); const app = cur.parentElement;
+  const row = app.querySelector(`.col [data-k="${key}"]`);
+  const a = app.getBoundingClientRect(), r = row.getBoundingClientRect();
+  cur.style.left = (r.left - a.left + 150) + 'px'; cur.style.top = (r.top - a.top + 14) + 'px';
+  const pin = document.getElementById(pinId);
+  pin.style.left = (r.left - a.left - 14) + 'px'; pin.style.top = (r.top - a.top + 6) + 'px';
+  row.style.outline = '2px solid #e8710a'; row.style.outlineOffset = '-2px';
+};
+place('c1', 'p1', 'sync');
+place('c2', 'p2', 'coord');
+</script>
+</body></html>

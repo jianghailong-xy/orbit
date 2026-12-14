@@ -3984,20 +3984,27 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2293 adds two nullable columns to `project_landing_candidate` (decline_reason, and decline_reason_kind with
       // its CHECK). No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2293_landing_candidate_decline_reason',
-      // 2294 restates `project_landing_plan_step_status_chk` with PREEXISTING and AMENDED added and every other
-      // spelling kept, and adds nullable or defaulted, CHECK-constrained columns to `project_landing_plan_step`,
-      // `project_landing_plan` and `project_landing_candidate`. No row is written, and no task, preserved relation,
-      // trigger, function, or DONE fence is named.
-      '2294_landing_agent_first_settle',
-      // 2295 creates `project_landing_candidate_ref_cleanup` (one row per settled, unlanded candidate whose holding
-      // ref a runner reported gone) and a partial index on `project_landing_candidate`. No row is written, and no
-      // task, preserved relation, trigger, function, or DONE fence is named.
-      '2295_landing_candidate_ref_cleanup',
       // 2297 adds three nullable columns to `pool_codex_login` (models, models_plan, models_read_at). No row is
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2297_pool_codex_login_models',
       // 2298 replaces the workspace runner FK. Existing rows and judgment tables are untouched.
-      '2298_workspace_runner_set_null'],
+      '2298_workspace_runner_set_null',
+      // 2303 creates the empty `managed_volume_pool` table (the blank data volumes of Tier 5A) with its enum, indexes,
+      // CHECK and its own forward-only BEFORE UPDATE trigger and function. No row is written, and no task, preserved
+      // relation, preserved trigger or function, or DONE fence is named.
+      '2303_managed_volume_pool',
+      // 2304 adds a nullable session placement record. No existing rows, judgment tables, triggers or DONE fence change.
+      '2304_session_skipped_machines',
+      // 2305 restates `project_landing_plan_step_status_chk` with PREEXISTING and AMENDED added and every other
+      // spelling kept, and adds nullable or defaulted, CHECK-constrained columns to `project_landing_plan_step`,
+      // `project_landing_plan` and `project_landing_candidate`. No row is written, and no task, preserved relation,
+      // trigger, function, or DONE fence is named. Written as 2294, renumbered above main's 2304 when the project
+      // line synced main in.
+      '2305_landing_agent_first_settle',
+      // 2306 creates `project_landing_candidate_ref_cleanup` (one row per settled, unlanded candidate whose holding
+      // ref a runner reported gone) and a partial index on `project_landing_candidate`. No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named. Written as 2295, renumbered with 2305.
+      '2306_landing_candidate_ref_cleanup'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -429,6 +429,13 @@ func (d *mountDaemon) tick() {
 		d.pings[p] = now
 		d.heardSincePing = false
 		d.send(mountMessage{Type: msgTypePing, Body: &pingBody{Clock: p}})
+	// The runner takes no more unanswered PINGs, and its PONGs are still behind what it sends: a TREE that
+	// this sandbox takes slowly can hold them for longer than the runner's 10 s. What it sends still arrives,
+	// so the daemon says it is alive without asking for an answer: a BARRIER the runner never asked for
+	// (its ids start at 1), which every runner reads and drops.
+	case d.stream != nil && d.heardSincePing:
+		d.heardSincePing = false
+		d.send(mountMessage{Type: msgTypeBarrier, Body: &struct{}{}})
 	}
 }
 

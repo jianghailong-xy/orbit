@@ -305,11 +305,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("regularIOSRow"))
         XCTAssertTrue(row.contains("compactRow"))
         let compact = try slice(row, from: "private var compactRow: some View {", to: "\n    }")
-        XCTAssertTrue(compact.contains("spacing: 3"))
-        XCTAssertTrue(compact.contains(".padding(.vertical, 2)"), "the compact row uses the 75pt session layout")
+        XCTAssertTrue(compact.contains("spacing: OrbitTextScale.points(3)"))
+        XCTAssertTrue(compact.contains(".padding(.vertical, OrbitTextScale.points(2))"), "the compact row uses the 75pt session layout scaled with text")
         let regular = try slice(row, from: "private var regularIOSRow: some View {", to: "\n    }")
-        XCTAssertTrue(regular.contains("spacing: 4"))
-        XCTAssertTrue(regular.contains(".padding(.vertical, 5)"))
+        XCTAssertTrue(regular.contains("spacing: OrbitTextScale.points(4)"))
+        XCTAssertTrue(regular.contains(".padding(.vertical, OrbitTextScale.points(5))"))
         XCTAssertFalse(row.contains("square.grid.2x2"))
         XCTAssertTrue(row.contains("Text(row.title)"))
         let firstLine = try slice(row, from: "private var firstLine: some View {", to: "\n    }")
@@ -457,7 +457,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(load.contains("let openRead = Task {"))
         XCTAssertTrue(load.contains("try await api.listSessions(view: .open, projectId: address.projectID)"))
         XCTAssertTrue(load.contains("let completedRead = Task {"))
-        XCTAssertTrue(load.contains("try await api.listSessions(view: .completed, projectId: address.projectID)"))
+        XCTAssertTrue(load.contains("try await api.listSessions(view: .completed, projectId: address.projectID,\n"
+                                    + "                                       limit: SessionListPage.projectCap)"))
         XCTAssertTrue(load.contains("defer {\n                openRead.cancel()\n                completedRead.cancel()\n            }"))
         XCTAssertTrue(load.contains("let rows = try await openRead.value + completedRead.value"))
     }
@@ -466,7 +467,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let app = code(try appSource("AppModel.swift"))
         let load = try slice(app, from: "func loadProjectSessions(_ address: SessionProjectAddress) async {", to: "\n    }")
         XCTAssertTrue(load.contains("api.listSessions(view: .open, projectId: address.projectID)"))
-        XCTAssertTrue(load.contains("api.listSessions(view: .completed, projectId: address.projectID)"))
+        XCTAssertTrue(load.contains("api.listSessions(view: .completed, projectId: address.projectID,"))
         XCTAssertTrue(load.contains("let rows = try await openRead.value + completedRead.value"))
         XCTAssertTrue(load.contains("let kept = SessionFilter.removing(trashingSessions, from: rows)"))
         XCTAssertTrue(load.contains("let members = SessionProjectMembers.members(of: address.projectID, in: kept)")
@@ -489,7 +490,32 @@ final class SessionProjectPageWiringTests: XCTestCase {
                        + "was entered from (owner, 2026-10-06)")
         let selected = try slice(open, from: "} else {", to: "nav.selectConsole(node)")
         XCTAssertTrue(selected.contains("selectedAgentID = agentID"),
-                      "a wide shell's column follows a cross-workspace member into its workspace")
+                      "the iPad's column follows a cross-workspace member into its workspace")
+    }
+
+    /// docs/mocks/project-column-member-switch (owner 2026-12-14): a click in the Mac's right-hand
+    /// project column switches only the conversation — the sidebar and session list keep their
+    /// workspace, even for a member filed in another one, as on web desktop.
+    func testTheMacColumnSwitchesOnlyTheConversation() throws {
+        let app = code(try appSource("AppModel.swift"))
+        let select = try slice(app, from: "func selectProjectColumnMember(_ session: Session) {", to: "\n    }")
+        XCTAssertTrue(select.contains("sessionDetails.store(session)"), "the console reads the member's workspace from its record")
+        XCTAssertTrue(select.contains("nav.selectConsole("))
+        XCTAssertFalse(select.contains("selectedAgentID"), "the list stays on the workspace it shows")
+        XCTAssertFalse(select.contains("ProjectSessions"), "the column stays as it is")
+
+        let source = code(try appSource("Views/SessionProjectPage.swift"))
+        let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
+        let selection = try slice(page, from: "private var selection: Binding<String?>? {", to: "\n    }")
+        XCTAssertTrue(selection.contains("selectMember(session)"))
+        XCTAssertFalse(selection.contains("openProjectMember"))
+        let member = try slice(page, from: "private func selectMember(_ session: Session) {", to: "\n    }")
+        let mac = try slice(member, from: "#if os(macOS)", to: "#else")
+        XCTAssertTrue(mac.contains("app.selectProjectColumnMember(session)"))
+        let open = try slice(page, from: "private func openMember(_ session: Session) {", to: "\n    }")
+        let macOpen = try slice(open, from: "#if os(macOS)", to: "#endif")
+        XCTAssertTrue(macOpen.contains("if rowNavigation == .selection {") && macOpen.contains("selectMember(session)"),
+                      "the landing card's Open coordinator in the column switches only the conversation too")
     }
 
     func testThePageDrawsProgressCoordinatorThenOrdinaryMemberRows() throws {
@@ -797,7 +823,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "a poll that changed nothing redraws nothing")
         XCTAssertFalse(members.contains("view: .open"), "the Open members are the app's Open list's")
         let due = try XCTUnwrap(members.range(of: "guard poll.moved || Date().timeIntervalSince(readAt) >= SessionProjectMembers.completedRefresh else { return }"))
-        let completed = try XCTUnwrap(members.range(of: "try await api.listSessions(view: .completed, projectId: address.projectID)"))
+        let completed = try XCTUnwrap(members.range(of: "try await api.listSessions(view: .completed, projectId: address.projectID,"))
         XCTAssertLessThan(due.lowerBound, completed.lowerBound, "the Completed list is asked for only when it may have moved")
         XCTAssertFalse(members.contains("async let"))
 

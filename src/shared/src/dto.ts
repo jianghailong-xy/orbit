@@ -5476,6 +5476,8 @@ export interface IntegrationJobCommand {
     command: string;
     cwd?: string;
     expectedExitCode?: number;
+    /** The step's wall-clock ceiling in seconds; omitted, the runner's 3-hour default. */
+    timeoutSeconds?: number;
     /**
      * Run in a fresh sandbox per claim instead of on the host (§6.4.1). Handed only to a runner that declared
      * LANDING_STEP_SANDBOX_CAPABILITY, so an older one never runs such a step on its host.
@@ -5981,10 +5983,19 @@ export type HardGuardrailSpec =
       command: string;
       cwd?: string;
       expectedExitCode?: number;
+      /** The step's wall-clock ceiling in seconds (1..LANDING_STEP_MAX_TIMEOUT_SECONDS); omitted, the 3-hour default. */
+      timeoutSeconds?: number;
     }
   | {
       kind: 'REQUIRE_GITHUB_PR';
     };
+
+/**
+ * A landing `SHELL` step's wall-clock ceiling (agent-first-landing.md §7.3): the runner stops the step at its declared
+ * `timeoutSeconds`, or at this default when it declares none, and reports `STEP_WALL_TIMEOUT`. It is also the most a
+ * step may declare.
+ */
+export const LANDING_STEP_MAX_TIMEOUT_SECONDS = 3 * 60 * 60;
 
 /** Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3). */
 export interface ProjectLandingPolicyInput {
@@ -6088,6 +6099,8 @@ export interface ShellInspectionStep {
   command: string;
   cwd?: string;
   expectedExitCode?: number;
+  /** Wall-clock ceiling in seconds (1..LANDING_STEP_MAX_TIMEOUT_SECONDS); omitted, the 3-hour default. */
+  timeoutSeconds?: number;
   /** Omitted: the step runs on the coordinator's runner host, as before. */
   sandbox?: ShellStepSandboxSpec;
   why: string;
@@ -6157,7 +6170,7 @@ export interface ProjectLandingPlanStepDto {
   startedAt: string | null;
   finishedAt: string | null;
   /**
-   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2294:
+   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2305:
    * `SAME` made it PREEXISTING. Null until a failing run reports a comparison, and from an older server.
    */
   baseline?: {
@@ -6168,13 +6181,13 @@ export interface ProjectLandingPlanStepDto {
     /** The problem lines both runs share. */
     summary: string | null;
   } | null;
-  /** The plan revision this step was created under (2294); 1 for every step of an unamended plan. */
+  /** The plan revision this step was created under (2305); 1 for every step of an unamended plan. */
   planRevision?: number;
   /** On an AMENDED step: the step that replaced it, or null when the amendment dropped it. */
   amendedByStepId?: string | null;
 }
 
-/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2294). */
+/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2305). */
 export interface ProjectLandingPlanAmendmentDto {
   round: number;
   reason: string;
@@ -6196,7 +6209,7 @@ export interface ProjectLandingPlanDto {
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
   requiresOwnerNote: string | null;
-  /** Raised by one with each reviewer amendment (2294); 1 for an unamended plan. */
+  /** Raised by one with each reviewer amendment (2305); 1 for an unamended plan. */
   revision?: number;
   amendments?: ProjectLandingPlanAmendmentDto[];
   createdAt: string;
@@ -6219,6 +6232,8 @@ export interface LandingCandidateOwnerActions {
 
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
 export interface ProjectLandingCandidateDto {
+  currentJobId?: string | null;
+  currentJobState?: string | null;
   id: string;
   projectId: string;
   codebaseId: string;
@@ -6290,11 +6305,11 @@ export interface ProjectLandingCandidateDto {
    * `{ merge: true, decline: true, clearInjection: false }`.
    */
   ownerActions?: LandingCandidateOwnerActions | null;
-  /** What changes for the owner once this lands, written by the reviewer for them (2294); null when none. */
+  /** What changes for the owner once this lands, written by the reviewer for them (2305); null when none. */
   ownerBrief?: string | null;
-  /** Reviewer plan amendments used on this candidate (2294). */
+  /** Reviewer plan amendments used on this candidate (2305). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2294). */
+  /** True while an owner approval waits for the serial line to free (2305). */
   approvalQueued?: boolean;
 }
 

@@ -461,10 +461,7 @@ func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 	if idleLimit <= 0 {
 		idleLimit = landingStepIdleOutputTimeout
 	}
-	hardCeiling := cmd.hardWallCeiling
-	if hardCeiling <= 0 {
-		hardCeiling = landingStepHardWallCeiling
-	}
+	hardCeiling := landingStepWallCeiling(cmd)
 
 	started := time.Now()
 	const wireCheckName = "LANDING_CHECK"
@@ -676,6 +673,22 @@ func landingBaselineViewDrift(scratch, candidateCommitSha, baseTree string) stri
 		return "tracked files differ from the base tree: " + clip(strings.TrimSpace(changed), 500)
 	}
 	return ""
+}
+
+// landingStepWallCeiling is the wall-clock ceiling a LANDING_STEP_SHELL runs under (§7.3): the step's declared
+// timeoutSeconds when it has one, never past the 3-hour default, which applies when it declares none. A test's
+// hardWallCeiling still overrides both.
+func landingStepWallCeiling(cmd IntegrationJobCommand) time.Duration {
+	if cmd.hardWallCeiling > 0 {
+		return cmd.hardWallCeiling
+	}
+	if cmd.ShellStep != nil && cmd.ShellStep.TimeoutSeconds > 0 {
+		declared := time.Duration(cmd.ShellStep.TimeoutSeconds) * time.Second
+		if declared < landingStepHardWallCeiling {
+			return declared
+		}
+	}
+	return landingStepHardWallCeiling
 }
 
 // landingStepLimitResult is a step the idle-output kill or the wall-clock ceiling ended (§7.3), wherever it ran: on the

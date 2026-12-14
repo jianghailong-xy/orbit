@@ -132,11 +132,12 @@ describe('C · coordinator handling', () => {
     expect(buttonNamed(`${REVIEW.DECIDE_MYSELF} ›`)).toBeUndefined();
   });
 
-  it('marks step 7 amber with "Needs a decision" and the step behind it as waiting', async () => {
+  it('step 7 is the coordinator\'s, so it draws no "Needs a decision" cue; the step behind it waits', async () => {
     await mount(wikovaCandidate());
     const agent = host.querySelector('[data-step-status="NEEDS_OWNER"]');
-    expect(agent?.className).toContain('is-needs-decision');
-    expect(agent?.textContent).toContain(REVIEW.NEEDS_A_DECISION);
+    expect(agent?.className).not.toContain('is-needs-decision');
+    expect(agent?.textContent).not.toContain(REVIEW.NEEDS_A_DECISION);
+    expect(agent?.textContent).toContain(REVIEW.NO_RESULT_COORDINATOR_HANDLES);
     const waiting = host.querySelector('[data-step-status="SKIPPED_UPSTREAM_FAIL"]');
     expect(waiting?.textContent).toContain(REVIEW.WAITS_FOR_CHECK_ABOVE);
     const stages = [...host.querySelectorAll('[data-stage]')].map((s) => s.textContent);
@@ -319,7 +320,7 @@ describe('G · the declined receipt', () => {
 
 describe('step glyphs: a decision is amber, only a failure is red', () => {
   it.each(['NEEDS_OWNER', 'INCONCLUSIVE'] as const)('%s never draws the red failed glyph', async (status) => {
-    await mount(wikovaCandidate({}, [...WIKOVA_SHELL_STEPS, wikovaAgentStep(status)]));
+    await mount(wikovaCandidate({ reviewHolder: 'OWNER' }, [...WIKOVA_SHELL_STEPS, wikovaAgentStep(status)]));
     const row = host.querySelector(`[data-step-status="${status}"]`);
     expect(row?.querySelector('.candidate-step-glyph.is-failed')).toBeNull();
     expect(row?.querySelector('[aria-label="Failed"]')).toBeNull();

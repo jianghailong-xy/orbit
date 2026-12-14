@@ -159,6 +159,9 @@ export const INLINE_LANDING_COPY = {
   POLICY_AGENT_ESCALATED: 'POLICY AGENT · ESCALATED DEPTH',
   INTENTIONALLY_SKIPPED: 'INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)',
   SMART_CATCH_UP: 'Smart Catch-Up',
+  NO_ACTIVE_JOB: 'No active job',
+  VERIFICATION_PENDING: 'Verification pending',
+  AWAITING_JOB_RESULT: 'Waiting for job result to be applied',
   LIVENESS_HEALTHY_FULL: 'Liveness healthy · no static timeout',
   LIVENESS_HEALTHY: 'liveness healthy',
   QUIET_BADGE: 'QUIET',
@@ -205,6 +208,10 @@ export const OWNER_REVIEW_LANDING_COPY = {
   DECIDE_MYSELF: 'Decide myself',
   NEEDS_A_DECISION: 'Needs a decision',
   WAITS_FOR_CHECK_ABOVE: 'Waits for the check above',
+  NO_RESULT: 'No result',
+  NO_RESULT_YET: 'No result from the verifier yet',
+  NO_RESULT_COORDINATOR_HANDLES: 'No result from the verifier · the coordinator is handling it',
+  VERIFIER_NOTE: "Verifier's note",
   SHELL_CHECKS_PASSED: (count: number): string => `${count} shell ${count === 1 ? 'check' : 'checks'} passed`,
   SHOW: 'Show',
   HIDE: 'Hide',
@@ -444,6 +451,15 @@ export function stepNeedsDecision(step: Pick<ProjectLandingPlanStepDto, 'status'
   return step.status === 'NEEDS_OWNER' || step.status === 'INCONCLUSIVE';
 }
 
+/**
+ * An agent check the verifier left without a result: it reported NEEDS_OWNER (for instance because it
+ * could not run the step — a tool it lacks, a machine it cannot reach) or settled INCONCLUSIVE. The server
+ * records no separate "could not run" status; both read as "no result" here.
+ */
+export function stepLeftWithoutResult(step: Pick<ProjectLandingPlanStepDto, 'kind' | 'status'>): boolean {
+  return step.kind === 'AGENT_CHECK' && stepNeedsDecision(step);
+}
+
 /** A step that never ran because one before it stopped: "Waits for the check above". */
 export function stepWaitsUpstream(step: Pick<ProjectLandingPlanStepDto, 'status'>): boolean {
   return step.status === 'SKIPPED_UPSTREAM_FAIL';
@@ -471,6 +487,16 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
     }
   });
 }
+
+/** The conversation's compact landing card and its details popup (board docs/mocks/landing-card-compact-popup).
+ *  Web only for now, so outside the three-client INLINE_LANDING_COPY lock: move these into it when the Mac and
+ *  Android cards follow. */
+export const COMPACT_LANDING_COPY = {
+  DETAILS: 'Details',
+  ANSWER: 'Answer',
+  LANDING_DETAILS: 'Landing details',
+  MORE_RUNNING: (n: number) => `+ ${n} more running`,
+} as const;
 
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */
 export function candidateStagePills(candidate: ProjectLandingCandidateDto): CandidateStagePill[] {

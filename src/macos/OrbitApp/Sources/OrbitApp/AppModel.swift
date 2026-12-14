@@ -32,6 +32,15 @@ private final class ObservedSessionCell {
     init(_ session: Session? = nil) { self.session = session }
 }
 
+/// Whether one session row is the highlighted one (`AppModel.isHighlightedRow`). A row reading this
+/// redraws when its own highlight flips; reading `selectedAgentSessionID` redrew every row in the list
+/// on each switch, and on every other change to the navigation stack.
+@MainActor
+@Observable
+private final class RowHighlightCell {
+    var on = false
+}
+
 /// Top-level app state: instance + auth + the Open session list. All UI-driving state lives
 /// here; the heavy protocol logic stays in OrbitKit (APIClient, SessionGrouping, ServerURL).
 @MainActor
@@ -109,6 +118,9 @@ final class AppModel {
     /// the whole `sessions` array keeps an open console, transcript, composer and worktree bar from
     /// invalidating whenever an unrelated session updates.
     @ObservationIgnored private var observedSessionCells: [String: ObservedSessionCell] = [:]
+    /// Per-row highlight cells by session storage key, and the key now on (see `RowHighlightCell`).
+    @ObservationIgnored private var rowHighlightCells: [String: RowHighlightCell] = [:]
+    @ObservationIgnored private var highlightedRowKey: String?
     /// Project-affiliated rows from `sessions` only, so workspace lists that need cross-workspace
     /// project coordinators / member summaries do not invalidate when an unrelated non-project
     /// session updates in another workspace.
@@ -141,7 +153,17 @@ final class AppModel {
     // highlighted row, what fills the detail pane, which session streams, whether the section is at
     // its root, where the left screen edge goes — is a read of that stack (see OrbitKit
     // `NavState`). Nothing below keeps a second copy of any of them.
-    var nav = NavState()
+    var nav = NavState() {
+        // Flips the two row cells in the same transaction as the stack change, so a row's highlight
+        // never trails the selection by a frame.
+        didSet {
+            let key = nav.highlightedSessionID.map(PublicID.storageKey)
+            guard key != highlightedRowKey else { return }
+            if let old = highlightedRowKey { rowHighlightCells[old]?.on = false }
+            highlightedRowKey = key
+            if let key { rowHighlightCells[key]?.on = true }
+        }
+    }
     var selectedSection: AppSection {
         get { nav.section }
         set {
@@ -362,6 +384,10 @@ final class AppModel {
     /// The Mac's New project opened the draft on screen to create a project, so the draft says so (the web's
     /// `?intent=project`). One-shot: the draft clears it on send, on dismiss and when it is left. Only the Mac sets it.
     var projectDraftIntent = false
+    /// Start a new coordinator opened the draft on screen as this project's next coordinator (the web's
+    /// `?intent=coordinator`, board coordinator-replace-model ⑦): its Send replaces the coordinator on what the
+    /// draft picked, with the draft as the first instruction. Cleared on send, on ✕ and when the draft is left.
+    var coordinatorDraftIntent: CoordinatorDraftIntent?
     /// True while a new-session draft is showing on the Agents stack: the three-column detail pane
     /// renders it inline, the compact shell pushes it (`NewSessionView` either way). A read of the
     /// stack like every other fact here — the draft is a frame, not a flag beside one. Cleared once a
@@ -400,6 +426,17 @@ final class AppModel {
         // open console, transcript, composer, or worktree bar.
         if let hit = observedSessionCell(for: id).session { return hit }
         return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
+    }
+
+    /// Whether the row of the session with this storage key is the highlighted one, observing that
+    /// row's cell alone: switching sessions redraws the row losing the highlight and the row gaining
+    /// it, not every row in the list.
+    func isHighlightedRow(storageKey: String) -> Bool {
+        if let cell = rowHighlightCells[storageKey] { return cell.on }
+        let cell = RowHighlightCell()
+        cell.on = storageKey == highlightedRowKey
+        rowHighlightCells[storageKey] = cell
+        return cell.on
     }
 
     private func observedSessionCell(for id: String) -> ObservedSessionCell {
@@ -2675,6 +2712,16 @@ final class AppModel {
         newSessionFocusRequests &+= 1
     }
 
+    /// Start a new coordinator: a new-session draft in the workspace the project is coordinated from, framed as the
+    /// project's next coordinator. Nothing ends until its Send.
+    func startNewCoordinatorDraft(projectID: String, title: String, workspaceID: String) {
+        let agent = PublicID.toPublic(workspaceID)
+        show(.compose(agentID: agent, folderID: nil), agent: agent)
+        coordinatorDraftIntent = composingAgentSession
+            ? CoordinatorDraftIntent(projectID: PublicID.toPublic(projectID), title: title) : nil
+        newSessionFocusRequests &+= 1
+    }
+
     /// Bumped by every New session (⌘N included): a draft already on screen moves nothing its
     /// composer watches, so `NewSessionView` hands this to its box to take the caret again.
     var newSessionFocusRequests = 0
@@ -4393,7 +4440,8 @@ final class AppModel {
                 try await api.listSessions(view: .open, projectId: address.projectID)
             }
             let completedRead = Task {
-                try await api.listSessions(view: .completed, projectId: address.projectID)
+                try await api.listSessions(view: .completed, projectId: address.projectID,
+                                       limit: SessionListPage.projectCap)
             }
             defer {
                 openRead.cancel()
@@ -4436,7 +4484,8 @@ final class AppModel {
         if poll.members != projectSessions { projectSessions = poll.members }
         guard poll.moved || Date().timeIntervalSince(readAt) >= SessionProjectMembers.completedRefresh else { return }
         do {
-            let rows = try await api.listSessions(view: .completed, projectId: address.projectID)
+            let rows = try await api.listSessions(view: .completed, projectId: address.projectID,
+                                                 limit: SessionListPage.projectCap)
             guard projectSessionsAddress == address, !Task.isCancelled else { return }
             let kept = SessionFilter.removing(trashingSessions, from: rows)
             let completed = SessionProjectMembers.members(of: address.projectID, in: kept)
@@ -4566,6 +4615,17 @@ final class AppModel {
             nav.selectConsole(node)
         }
     }
+
+    #if os(macOS)
+    /// A row clicked in the Mac's right-hand project column: only the conversation switches. The
+    /// sidebar and the session list stay on the workspace they show, even for a member filed in
+    /// another one, as on web desktop (owner 2026-12-14, docs/mocks/project-column-member-switch).
+    /// The console reads the member's workspace from its stored record (`agentID(for:)`).
+    func selectProjectColumnMember(_ session: Session) {
+        sessionDetails.store(session)
+        nav.selectConsole(.console(sessionID: session.id, origin: .list))
+    }
+    #endif
 
     /// A project row whose line says a member is waiting on you (owner 2026-11-14,
     /// `SessionProjectSheet.RowTap.waitingMember`): that member's conversation, opened at the top of
@@ -6016,4 +6076,10 @@ final class AppModel {
         UNUserNotificationCenter.current().setBadgeCount(Int(badge ?? "") ?? 0)
         #endif
     }
+}
+
+/// The project a new-session draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).
+struct CoordinatorDraftIntent: Equatable {
+    let projectID: String
+    let title: String
 }

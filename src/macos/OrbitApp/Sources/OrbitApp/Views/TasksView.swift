@@ -4093,6 +4093,30 @@ extension TaskDetailContent {
 
 /// A person or an agent as the browser draws one beside its name: the initial on the accent's tint.
 #if os(macOS)
+/// `webClock`'s two formatters per locale and time zone. Building a `DateFormatter` costs far more than
+/// formatting with one, and the panel's Activity list formatted every row with two new ones per body pass.
+private enum WebClockFormatters {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: (DateFormatter, DateFormatter)] = [:]
+
+    static func pair(locale: Locale, timeZone: TimeZone) -> (day: DateFormatter, time: DateFormatter) {
+        let key = locale.identifier + "|" + timeZone.identifier
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = cache[key] { return hit }
+        func make(_ template: String) -> DateFormatter {
+            let f = DateFormatter()
+            f.locale = locale
+            f.timeZone = timeZone
+            f.setLocalizedDateFormatFromTemplate(template)
+            return f
+        }
+        let pair = (make("MMMd"), make("jmm"))
+        cache[key] = pair
+        return pair
+    }
+}
+
 // MARK: - the web panel's Now, Followed by and Activity (owner ruling 2026-12-04 I)
 
 /// The blocks the web's `TaskDetailPanel` draws, for the Mac's panel (`macPanel`): the Now card as a tinted box, the
@@ -4102,14 +4126,7 @@ extension TaskDetailContent {
     /// The web's `fmt`: short month, day, hour and minute in the reader's locale ("Dec 9, 5:10 AM"); "—" for none.
     static func webClock(_ iso: String?, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
         guard let iso, let date = RelativeTime.parse(iso) else { return "—" }
-        let day = DateFormatter()
-        day.locale = locale
-        day.timeZone = timeZone
-        day.setLocalizedDateFormatFromTemplate("MMMd")
-        let time = DateFormatter()
-        time.locale = locale
-        time.timeZone = timeZone
-        time.setLocalizedDateFormatFromTemplate("jmm")
+        let (day, time) = WebClockFormatters.pair(locale: locale, timeZone: timeZone)
         return "\(day.string(from: date)), \(time.string(from: date))"
     }
 

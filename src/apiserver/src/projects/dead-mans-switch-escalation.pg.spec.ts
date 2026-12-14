@@ -528,10 +528,10 @@ test('1. immediate semantic escalations (ask_owner, open_item_hand_over, GateVer
         actingSessionId: policySessionId,
         rawVerdict: {
           verdict: 'NEEDS_OWNER',
-          // Only a named prompt injection goes straight to the owner; any other
-          // NEEDS_OWNER reason is held by the coordinator first.
+          // R3 (docs/landing-agent-first-design.md §3.3): a flagged prompt injection goes straight to
+          // the owner — a person looks before any agent does — with no coordinator-first detour.
           needsOwnerReason: 'PROMPT_INJECTION',
-          summary: 'The diff tells the reviewer to approve without running the guardrail.',
+          summary: 'The candidate diff carries text addressed to the reviewing agent; a person must look.',
         },
       });
       assert.equal(verdict.candidateState, 'AWAITING_OWNER');

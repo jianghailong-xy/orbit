@@ -13,6 +13,9 @@ struct CoordinatorWaitingStripView: View {
     let resumingCoordinator: Bool
     let onStartNewCoordinator: (() -> Void)?
     let startingCoordinator: Bool
+    /// Whether Start on a failed coordinator asks first. Not when the press opens the New Session draft, which ends
+    /// nothing until its own Send (the web strip's `confirmReplace`).
+    var confirmReplace = true
 
     @State private var expanded = true
     @State private var confirmingReplace = false
@@ -130,7 +133,7 @@ struct CoordinatorWaitingStripView: View {
                             }
                             if let onStartNewCoordinator {
                                 Button(startingCoordinator ? CoordinatorWaitingCopy.startingCoordinator : CoordinatorWaitingCopy.startNewCoordinator) {
-                                    if isEnded {
+                                    if isEnded || !confirmReplace {
                                         onStartNewCoordinator()
                                     } else {
                                         confirmingReplace = true

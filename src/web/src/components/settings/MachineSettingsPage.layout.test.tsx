@@ -409,12 +409,12 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(value.getAttribute('aria-label')).toBe('Edit Max Concurrent');
     expect(document.querySelector('.rd-max-concurrent')).toBeNull();
 
-    // The dialog, as the iOS sheet: (−) 12 (+), `sessions at once · 4 running`, the hint card, and no Save.
+    // The dialog, as the iOS sheet: (−) 12 (+), `sessions at once · 4 running`, no hint card, and no Save.
     await click(value);
     const field = () => $<HTMLInputElement>('.rd-max-concurrent input');
     expect(field().value).toBe('12');
     expect(text($('.machine-max-concurrent-caption'))).toBe('sessions at once · 4 running');
-    expect(text($('.machine-max-concurrent-hint'))).toBe('Applies to the next session it picks up — no restart.');
+    expect(document.querySelector('.machine-max-concurrent-hint')).toBeNull();
     expect($$('button').some((b) => text(b) === 'Save' || text(b) === 'Cancel')).toBe(false);
     // It saves itself once the presses stop: one PATCH for + then −, which land where they began, so none.
     await click($('[aria-label="Increase Max Concurrent"]'));
@@ -427,7 +427,7 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(sent).toEqual([]);
     await waitPastSave();
     expect(sent).toEqual([{ method: 'PATCH', path: `/runners/${RUNNER_ID}`, body: { maxConcurrent: 14 } }]);
-    // Below what runs now, the number and the card turn amber and say the running ones carry on.
+    // Below what runs now, the number turns amber and a card appears that says the running ones carry on.
     await typeNumber(field(), '2', 'blur');
     expect($('.rd-max-concurrent').className).toContain('warn');
     expect($('.machine-max-concurrent-hint').className).toContain('warn');
@@ -513,7 +513,7 @@ describe('a runner’s page, laid out as web.png', () => {
     // Capacity keeps the two settings; the disk is a reading, under Resources.
     expect($$('.machine-section-capacity .settings-row-title').map(text)).toEqual(['Max Concurrent', 'Keep Free']);
     expect(text($('.machine-section-capacity .rd-hint'))).toBe(
-      'Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and ' +
+      'Below Keep Free, new sessions and ' +
         'task runs wait until space frees up, and finished worktrees are cleaned up sooner.',
     );
   });

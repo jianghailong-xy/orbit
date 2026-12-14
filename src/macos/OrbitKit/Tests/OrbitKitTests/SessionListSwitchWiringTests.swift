@@ -63,8 +63,8 @@ final class SessionListSwitchWiringTests: XCTestCase {
                              to: "\n    }\n")
 
         let order = try positions(["let isCurrent = { self.lastSessionQuery.map",
-                                   "let read = try await api.listSessions(view: view)",
-                                   "guard isCurrent() else { return }",
+                                   "let read = try await sessionListReads.read(",
+                                   "guard isCurrent(), view == .open || limit == sessionLimit else { return }",
                                    "SessionFilter.forAgent(all, agentID: agentID, view: view)"], in: load)
         XCTAssertEqual(order, order.sorted(),
                        "the currency check exists before the fetch and gates the write after it")

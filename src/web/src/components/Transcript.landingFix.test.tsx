@@ -13,7 +13,11 @@ vi.mock('../api', async (importOriginal) => {
   return {
     ...actual,
     api: vi.fn(),
-    fetchAttachmentObjectUrl: vi.fn().mockRejectedValue(new Error('offline in jsdom')),
+    // The verifier's screenshot is stored; every other file answers 404 (and draws no tile).
+    fetchAttachment: vi.fn(async (id: string) => {
+      if (id !== '4Hk1yFe1Kt1kI1YVMuLJLi') throw new Error('404 Not Found');
+      return { blob: new Blob(['x'], { type: 'image/png' }), mime: 'image/png', fileName: 'mobile-375px-overflow.png' };
+    }),
   };
 });
 
@@ -91,7 +95,7 @@ describe('the landing-fix turn', () => {
     expect(container.querySelector('.landing-fix-card')).toBeNull();
   });
 
-  it('renders AGENT_CHECK failure findings and annotated screenshots inside LandingFixCard', () => {
+  it('renders AGENT_CHECK failure findings and annotated screenshots inside LandingFixCard', async () => {
     const AGENT_FIX_TURN = [
       'Orbit could not land your work for "Web Settings & Start UI" into main (candidate candB62Id123456789012).',
       '',
@@ -124,6 +128,10 @@ describe('the landing-fix turn', () => {
     expect(text).toContain('Browser visual check · Mobile 375px');
     expect(text).toContain('Horizontal overflow on policy box (+28px) in LandingPolicyCard.');
     expect(text).toContain('Nothing was merged.');
+    // The tile appears once the stored image has loaded.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     const tile = card!.querySelector<HTMLElement>('[data-evidence-file="4Hk1yFe1Kt1kI1YVMuLJLi"]');
     expect(tile).not.toBeNull();
     expect(tile!.textContent).toContain('mobile-375px-overflow.png');
@@ -149,6 +157,8 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     candidateCommitSha: '3f1c2a9111111111111111111111111111111111',
     candidateTreeSha: '5e5bfca111111111111111111111111111111111',
     candidateRef: 'refs/heads/orbit/candidate/cand-inline-1',
+    currentJobId: 'job-shell-1',
+    currentJobState: 'RUNNING',
     state: 'VERIFYING',
     failureCode: null,
     catchUpFromId: null,
@@ -303,7 +313,15 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     }
   }
 
-  it('renders live 5-stage strip, Turn 1 plan, SHELL/AGENT rows, QUIET liveness, and session links under landing_submit_candidate', async () => {
+  /** The chat card is compact; its details open in a popup rendered in a portal (board landing-card-compact-popup). */
+  async function openDetails(card: HTMLElement): Promise<HTMLElement> {
+    const details = [...card.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => (b.textContent ?? '').trim() === 'Details ›')!;
+    await act(async () => { details.click(); });
+    return document.body.querySelector<HTMLElement>('.candidate-details-dialog')!;
+  }
+
+  it('renders a compact card with the 5-stage strip and QUIET liveness, and the plan, rows and session links in its popup', async () => {
     vi.mocked(api).mockResolvedValue({ projectId: PROJECT_ID, candidates: [makeCandidate()] } as never);
     mount(submitEvents());
     await flush();
@@ -318,18 +336,22 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     expect(text).toContain('Verify 2/3');
     expect(text).toContain('Judge');
     expect(text).toContain('Land');
-    expect(text).toContain('POLICY AGENT · TURN 1 PLAN');
-    expect(text).toContain('Transcript ›');
-    expect(text).toContain('Web typecheck & affected vitest');
-    expect(text).not.toContain('Log ›');
-    expect(text).toContain('Watch ›');
-    const sessionLinks = [...wrap!.querySelectorAll('a')].map((link) => new URL(link.href).pathname);
+    expect(text).toContain('QUIET · Quiet for 16m');
+    expect(text).not.toContain('Web typecheck & affected vitest');
+
+    const popup = await openDetails(wrap!);
+    const detail = popup.textContent ?? '';
+    expect(detail).toContain('POLICY AGENT');
+    expect(detail).toContain('Transcript ›');
+    expect(detail).toContain('Web typecheck & affected vitest');
+    expect(detail).not.toContain('Log ›');
+    expect(detail).toContain('Watch ›');
+    const sessionLinks = [...popup.querySelectorAll('a')].map((link) => new URL(link.href).pathname);
     expect(sessionLinks).toContain('/sessions/4Hk1yFe1Kt1kI1YVMuLJLj');
     expect(sessionLinks).toContain('/sessions/4Hk1yFe1Kt1kI1YVMuLJLk');
-    expect(text).toContain('QUIET · Quiet for 16m');
   });
 
-  it('renders Turn 2 JUDGING sign-off and inline Not now / Merge into main buttons in AWAITING_OWNER', async () => {
+  it('keeps Merge into main on the compact card in AWAITING_OWNER, and the Turn 2 sign-off in its popup', async () => {
     const writes: Array<{ path: string; body?: unknown }> = [];
     const awaiting = makeCandidate({
       state: 'AWAITING_OWNER',
@@ -350,10 +372,12 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     await flush();
 
     const wrap = container.querySelector<HTMLElement>(`[data-inline-landing-card="${CANDIDATE_ID}"]`)!;
-    expect(wrap.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
-    expect(wrap.textContent).toContain('Verdict: PASS.');
     expect(wrap.textContent).toContain('Approve');
     expect(wrap.textContent).toContain('verified tree 5e5bfca');
+    expect(wrap.textContent).not.toContain('POLICY AGENT · TURN 2 SIGN-OFF');
+    const popup = await openDetails(wrap);
+    expect(popup.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
+    expect(popup.textContent).toContain('Verdict: PASS.');
 
     const mergeBtn = [...wrap.querySelectorAll<HTMLButtonElement>('button')]
       .find((b) => (b.textContent ?? '').trim() === 'Merge into main')!;
@@ -371,7 +395,7 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     ]);
   });
 
-  it('auto-collapses settled LANDED receipt to compact one-block view with Expand and no ledger link', async () => {
+  it('shows a settled LANDED receipt as one compact card, with the full receipt behind Details and no ledger link', async () => {
     const landed = makeCandidate({
       state: 'LANDED',
       quiet: false,
@@ -388,16 +412,11 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     const card = container.querySelector<HTMLElement>(`[data-candidate-id="${CANDIDATE_ID}"]`)!;
     expect(card.getAttribute('data-collapsed')).toBe('true');
     expect(card.textContent).toContain('Landed into main · 3f1c2a9 · 4 tasks');
-    expect(card.textContent).toContain('verified tree 5e5bfca == landed tree 5e5bfca');
-    expect(card.textContent).toContain('Expand ⌄');
+    expect(card.textContent).toContain('Policy Agent signed PASS');
     expect(card.textContent).not.toContain('Landings ›');
 
-    const expandBtn = [...card.querySelectorAll<HTMLButtonElement>('button')]
-      .find((b) => (b.textContent ?? '').trim() === 'Expand ⌄')!;
-    await act(async () => { expandBtn.click(); });
-
-    const expandedCard = container.querySelector<HTMLElement>(`[data-candidate-id="${CANDIDATE_ID}"]`)!;
-    expect(expandedCard.getAttribute('data-collapsed')).toBe('false');
-    expect(expandedCard.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
+    const popup = await openDetails(card);
+    expect(popup.textContent).toContain('verified tree 5e5bfca == landed tree 5e5bfca');
+    expect(popup.textContent).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
   });
 });

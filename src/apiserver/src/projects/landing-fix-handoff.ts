@@ -30,7 +30,7 @@ import { NEEDS_OWNER_FAILURE_CODE, needsOwnerItemDedupeKey } from './landing-own
  *     copied/readable `LANDING_VERIFIER` `evidenceFileIds` (annotated screenshots + findings),
  *     frozen on the item payload so G6 replays are byte-for-byte identical.
  *   - Multi-task batch conflicts, baseline failures, `GATE_SESSION_FAILED`,
- *     `TARGET_MOVED_EXHAUSTED`, `STEP_OUTPUT_STALLED`, and unattributable errors route directly
+ *     `TARGET_MOVED_EXHAUSTED`, `STEP_OUTPUT_STALLED`, `STEP_WALL_TIMEOUT`, and unattributable errors route directly
  *     to the Project Coordinator (or Account Owner if the Coordinator is absent/over) as open
  *     items carrying full frozen step receipts.
  *   - Once the author commits a fix and `/finalize` settles `delivered_sha`, W7 queues check-free
@@ -54,6 +54,7 @@ export type CandidateFailureMode =
   | 'GATE_SESSION_FAILED'
   | 'TARGET_MOVED_EXHAUSTED'
   | 'STEP_OUTPUT_STALLED'
+  | 'STEP_WALL_TIMEOUT'
   | 'ERROR';
 
 export interface FrozenCandidateStepReceipt {
@@ -165,8 +166,12 @@ const COORDINATOR_ONLY_FAILURE_CODES: ReadonlySet<string> = new Set([
   'GATE_SESSION_FAILED',
   'TARGET_MOVED_EXHAUSTED',
   'STEP_OUTPUT_STALLED',
+  // A step the runner stopped at its wall-clock ceiling (§7.3): the time ran out, no check failed.
+  'STEP_WALL_TIMEOUT',
   // A sandboxed SHELL step whose sandbox could not be provisioned or seeded (§6.4.1): infrastructure, never the author's.
   'STEP_SANDBOX_FAILED',
+  'CANDIDATE_JOB_RESULT_INVALID',
+  'CANDIDATE_JOB_MISSING',
   'PREPARE_ERROR',
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',
@@ -198,6 +203,9 @@ export function attributeCandidateFailure(input: {
   }
   if (input.failureCode === 'STEP_OUTPUT_STALLED') {
     return { attributedTaskId: null, failureMode: 'STEP_OUTPUT_STALLED' };
+  }
+  if (input.failureCode === 'STEP_WALL_TIMEOUT') {
+    return { attributedTaskId: null, failureMode: 'STEP_WALL_TIMEOUT' };
   }
   if (COORDINATOR_ONLY_FAILURE_CODES.has(input.failureCode)) {
     return { attributedTaskId: null, failureMode: 'ERROR' };

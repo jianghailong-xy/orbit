@@ -32,6 +32,7 @@ export const CANDIDATE_TERMINAL_STATES: ReadonlySet<ProjectLandingCandidateTermi
 export const CANDIDATE_FAILURE_CODES = [
   'GATE_SESSION_FAILED',
   'STEP_OUTPUT_STALLED',
+  'STEP_WALL_TIMEOUT',
   'STEP_SANDBOX_FAILED',
   'TARGET_MOVED_EXHAUSTED',
   'BASELINE_FAILED',
@@ -39,6 +40,8 @@ export const CANDIDATE_FAILURE_CODES = [
   'CHECK_MUTATED_TREE',
   'VERIFIER_FAILED',
   'VERDICT_FAIL',
+  'CANDIDATE_JOB_RESULT_INVALID',
+  'CANDIDATE_JOB_MISSING',
   'PREPARE_ERROR',
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',
@@ -205,6 +208,33 @@ export function shellStepResultSummary(outputTail: unknown, errorDetail: unknown
   return typeof detail === 'string' && detail.trim() ? detail.trim().slice(0, 500) : null;
 }
 
+/** A whole-second duration as people read it: `45m`, `1h 30m`, `2m 5s`, `0s`. */
+function formatStepDuration(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.round(totalSeconds));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const parts = [h ? `${h}h` : '', m ? `${m}m` : '', s ? `${s}s` : ''].filter(Boolean);
+  return parts.length ? parts.join(' ') : '0s';
+}
+
+/**
+ * The summary of a landing `SHELL` step the runner stopped at its wall-clock ceiling (`STEP_WALL_TIMEOUT`, §7.3): the
+ * step, the ceiling it hit and how long it ran. Either number may be unknown (an older runner, a lost check), and the
+ * sentence says so rather than inventing one.
+ */
+export function stepWallTimeoutSummary(input: {
+  stepName: string;
+  wallCeilingSeconds: number | null;
+  ranMs: number | null;
+}): string {
+  const ceiling = input.wallCeilingSeconds != null ? formatStepDuration(input.wallCeilingSeconds) : 'an unknown length';
+  const ran = input.ranMs != null ? formatStepDuration(input.ranMs / 1000) : 'an unknown time';
+  return `STEP_WALL_TIMEOUT: Step "${input.stepName}" ran for ${ran} and hit its wall-clock ceiling of ${ceiling}, `
+    + 'so the runner stopped it. This is a time limit, not a failing check: look at the host\'s load, or raise the '
+    + 'step\'s timeoutSeconds in the landing policy, before running it again.';
+}
+
 /** Maps a terminal candidate state to `project_landing.settled_as` (`project_landing_settled_as_check`, 0436). */
 export function candidateSettledAs(state: ProjectLandingCandidateTerminalState): LandingSettledAs {
   switch (state) {
@@ -348,8 +378,9 @@ export function computeCandidateQuiet(
         ? { quiet: true, quietSeconds: maxQuietSeconds }
         : { quiet: false, quietSeconds: null };
     }
+    if (!input.activeJob) return { quiet: false, quietSeconds: null };
     const anchor =
-      input.activeJob?.heartbeatAt
+      input.activeJob.heartbeatAt
       ?? input.activeJob?.claimedAt
       ?? input.activeJob?.createdAt
       ?? input.planCreatedAt
@@ -375,8 +406,9 @@ export function computeCandidateQuiet(
   }
 
   if (input.state === 'PREPARING' || input.state === 'LANDING') {
+    if (!input.activeJob) return { quiet: false, quietSeconds: null };
     const anchor =
-      input.activeJob?.heartbeatAt
+      input.activeJob.heartbeatAt
       ?? input.activeJob?.claimedAt
       ?? input.activeJob?.createdAt
       ?? input.createdAt;

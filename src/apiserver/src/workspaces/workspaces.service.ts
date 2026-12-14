@@ -16,7 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import {
-  placementReason, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
+  resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
 } from '../sessions/session-machine-start';
 import { accountDefaultPermissionMode } from '../common/permission-mode';
 import type { AccountWorkspace } from '../providers/plan-usage-accounts';
@@ -314,14 +314,14 @@ export class WorkspacesService {
     };
     const deps = this.sessions.engineProviderDeps();
     if (multiMachineReads()) {
-      const { machineId, runnerId, pass, machines } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
-      return { machineId: machineId ?? null, runnerId, reason: placementReason(pass), machines };
+      const { machineId, runnerId, reason, machines } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
+      return { machineId: machineId ?? null, runnerId, reason, machines };
     }
     // Until the rollout flag flips, session creation still places on the legacy workspace runner.
     if (!workspace.runnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
     const start = await resolveSessionMachineStart(this.prisma, deps, input, workspace.runnerId);
     const machineId = workspace.machines.find(machine => machine.runnerId === start.runnerId)?.id ?? null;
-    const reason = placementReason(start.pass);
+    const { reason } = start;
     return { machineId, runnerId: start.runnerId, reason, machines: explain && machineId
       ? [{ machineId, runnerId: start.runnerId, pass: start.pass, reason }] : [] };
   }

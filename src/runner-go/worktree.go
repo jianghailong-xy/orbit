@@ -1075,6 +1075,10 @@ func (p *sessionPool) setupSupervisorCheckout(job *ClaimedSession, baseDir strin
 // session's branch exists and nothing stands at its checkout's path, so that every refusal, fallback and
 // re-attachment before that place goes on as it does for any other session.
 func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
+	// Not while a managed runner's startup volume check may still repair the repository, or its /tmp is
+	// still being emptied (startup_volume.go): the session would be refused for a branch about to be
+	// restored, or run beside the check.
+	awaitStartupVolume(context.Background(), "session "+job.SessionID+"'s checkout")
 	// A managed runner does not work in a repository its volume brought back broken from an unclean
 	// stop. The fallbacks below would run the session in the workDir without a checkout, or start a
 	// new repository over the broken one, and say nothing (managed_repo_recovery.go).

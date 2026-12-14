@@ -106,6 +106,7 @@ Options:
   --prompt-file -          Read the prompt from stdin; filesystem paths are rejected
   --agent-id ID            Agent to run the session; defaults to ORBIT_AGENT_ID
   --agent-name NAME        Resolve an agent by name
+  --machine-id ID          Run on this machine attached to the agent's workspace
   --title TITLE
   --model MODEL
   --engine ENGINE          The CLI that runs the session, and the session's for life: claude
@@ -595,6 +596,7 @@ func cliSessionCreate(args []string, in io.Reader, out io.Writer, ctx cliOrchest
 	promptFile := fs.String("prompt-file", "", "read prompt from stdin (-)")
 	agentID := fs.String("agent-id", "", "target agent id")
 	agentName := fs.String("agent-name", "", "target agent name")
+	machineID := fs.String("machine-id", "", "attached machine id")
 	title := fs.String("title", "", "session title")
 	model := fs.String("model", "", "session model")
 	engine := fs.String("engine", "", "the CLI that runs the session")
@@ -641,6 +643,12 @@ func cliSessionCreate(args []string, in io.Reader, out io.Writer, ctx cliOrchest
 		body["agentName"] = *agentName
 	} else if currentAgentID := strings.TrimSpace(os.Getenv("ORBIT_AGENT_ID")); currentAgentID != "" {
 		body["agentId"] = currentAgentID
+	}
+	if flagWasSet(fs, "machine-id") {
+		if strings.TrimSpace(*machineID) == "" {
+			return fmt.Errorf("--machine-id cannot be empty")
+		}
+		body["machineId"] = strings.TrimSpace(*machineID)
 	}
 	if flagWasSet(fs, "title") {
 		if strings.TrimSpace(*title) == "" {

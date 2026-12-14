@@ -34,6 +34,8 @@ struct SettingsMacGeneralPage: View {
     @State private var bilingual = false
     /// Settings › Orchestration (`cardFreeTaskCreates`, 0–50; absent = 8).
     @State private var cardFreeTaskCreates = 8
+    /// Updates › Beta updates (docs/runner-beta-updates-design.md, D2). Absent on the server means off.
+    @State private var betaUpdates = false
     @State private var loaded = false
 
     var body: some View {
@@ -48,18 +50,22 @@ struct SettingsMacGeneralPage: View {
             .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
                 cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
             }
+            .onChange(of: betaUpdates) { saveBetaUpdates() }
+            .onChange(of: model.user?.preferences?.acceptBetaUpdates) {
+                betaUpdates = model.user?.preferences?.betaUpdatesOn ?? false
+            }
     }
 
     /// The page and the first half of its saves. Split from `body` so that each chain is short
     /// enough for the release build's type-checker, which timed out on the whole chain.
     private var savingPreferences: some View {
         // The web's three sections in its order, then what only the Mac has: the Model routing row closes
-        // Orchestration, and Launch at login is a Startup card of its own at the end.
+        // Orchestration. Launch at login is per-Mac, not account-wide, so it lives on This Mac.
         SettingsMacPageBody {
             newSessionsSection
             translationSection
             orchestrationSection
-            LaunchAtLoginMacSection()
+            updatesSection
         }
         .settingsAnchorScroll()
         .onAppear(perform: loadPreferences)
@@ -89,6 +95,7 @@ struct SettingsMacGeneralPage: View {
         translationAgentLanguage = SessionTranslation.agentLanguage(p)
         bilingual = p?.translationBilingual == true
         cardFreeTaskCreates = p?.cardFreeTaskAllowance ?? 8
+        betaUpdates = p?.betaUpdatesOn ?? false
     }
 
     /// The web's Select options for the default mode, as `MODE_OPTIONS`.
@@ -276,6 +283,24 @@ struct SettingsMacGeneralPage: View {
         }
     }
 
+    /// Updates (docs/runner-beta-updates-design.md, D2): the account's Beta updates switch, the last section of General as
+    /// on the web. It also decides this Mac app's Sparkle channel (`UpdaterModel`), so the app has no switch of its own.
+    @ViewBuilder
+    private var updatesSection: some View {
+        SettingsMacSection(title: SettingsCopy.updates) {
+            SettingsMacCard {
+                settingRowBlock("acceptBetaUpdates") {
+                    SettingsMacRow(title: SettingsCopy.betaUpdates,
+                                   description: SettingsCopy.betaUpdatesHint,
+                                   first: true) {
+                        SettingsMacSwitch(label: SettingsCopy.betaUpdates, isOn: $betaUpdates)
+                            .accessibilityIdentifier("settings-beta-updates")
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func settingRowBlock<Content: View>(_ key: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -298,6 +323,11 @@ struct SettingsMacGeneralPage: View {
     private func saveOrchestration() {
         guard (model.user?.preferences?.enableOrchestration ?? true) != orchestration else { return }
         Task { await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: orchestration)) }
+    }
+
+    private func saveBetaUpdates() {
+        guard (model.user?.preferences?.betaUpdatesOn ?? false) != betaUpdates else { return }
+        Task { await model.savePreferences(UpdatePreferencesRequest(acceptBetaUpdates: betaUpdates)) }
     }
 
     private func savePromptSuggestions() {
@@ -431,70 +461,6 @@ private struct SettingsMacNumberStepper: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
         .accessibilityValue("\(value)")
-    }
-}
-
-/// macOS-only launch-at-login card backed by `SMAppService.mainApp`.
-private struct LaunchAtLoginMacSection: View {
-    @Environment(LaunchAtLoginModel.self) private var launchAtLogin
-    @Environment(\.scenePhase) private var scenePhase
-
-    private var toggleBinding: Binding<Bool> {
-        Binding(
-            get: { launchAtLogin.isEnabled },
-            set: { launchAtLogin.setEnabled($0) }
-        )
-    }
-
-    var body: some View {
-        SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle) {
-            SettingsMacCard {
-                SettingsMacRow(
-                    title: LaunchAtLoginCopy.toggleTitle,
-                    description: launchAtLogin.canToggle ? LaunchAtLoginCopy.toggleHint : LaunchAtLoginCopy.unavailableHint,
-                    first: true
-                ) {
-                    SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)
-                        .accessibilityIdentifier(LaunchAtLoginCopy.toggleIdentifier)
-                        .disabled(!launchAtLogin.canToggle)
-                }
-
-                if launchAtLogin.showsApprovalNotice {
-                    HStack(alignment: .center, spacing: 12) {
-                        Text(LaunchAtLoginCopy.requiresApprovalNotice)
-                            .font(.orbitNote)
-                            .foregroundStyle(OrbitTokens.Palette.text2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button(LaunchAtLoginCopy.openLoginItems) {
-                            launchAtLogin.openSystemSettings()
-                        }
-                        .buttonStyle(MacWebButtonStyle(small: true))
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(Color.orange.opacity(0.35), lineWidth: 1)
-                    )
-                    .padding(.bottom, 12)
-                }
-
-                if let errorMessage = launchAtLogin.errorMessage {
-                    Text(errorMessage)
-                        .font(.orbitNote)
-                        .foregroundStyle(OrbitTokens.Palette.errorSolid)
-                        .padding(.bottom, 12)
-                }
-            }
-        }
-        .onAppear { launchAtLogin.refresh() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                launchAtLogin.refresh()
-            }
-        }
     }
 }
 
@@ -1351,23 +1317,4 @@ struct SettingsMacAccessTokensPage: View {
     }
 }
 
-// MARK: - Updates
-/// Settings → Updates: the Sparkle update channel on macOS.
-struct SettingsMacUpdatesPage: View {
-    @EnvironmentObject private var updater: UpdaterModel
-
-    var body: some View {
-        SettingsMacPageBody {
-            SettingsMacSection(title: "Release channel") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Receive beta updates",
-                                   description: "Beta releases ship earlier and may be less stable.",
-                                   first: true) {
-                        SettingsMacSwitch(label: "Receive beta updates", isOn: $updater.betaChannel)
-                    }
-                }
-            }
-        }
-    }
-}
 #endif

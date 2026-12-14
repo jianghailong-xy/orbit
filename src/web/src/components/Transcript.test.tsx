@@ -413,6 +413,45 @@ describe('spent quota card', () => {
     expect(html).toContain('Resets');
   });
 
+  // A provider that could not answer on the session's model may on another (docs/mocks/agy-output-retries).
+  const GENERATION_FAILED =
+    'agent executor error: generating and executing: A response attempt was discarded due to a generation error Output retries exhausted after 4 attempts';
+  const withModels = (message: string) =>
+    renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'antigravity',
+          onRetry: () => {},
+          retryText: 'ship it',
+          retryOnNextModel: { label: 'Gemini 3.1 Pro', run: () => {} },
+          onOtherModel: () => {},
+          onArmAuto: () => {},
+        }}
+      >
+        <Transcript events={[{ seq: 1, type: 'error', payload: { message } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+
+  it('offers another model on a provider-error card, beside Retry now', () => {
+    const html = withModels(GENERATION_FAILED);
+
+    expect(html).toContain('Provider unavailable');
+    expect(html).toContain('Retry now');
+    expect(html).toContain('Or another model:');
+    expect(html).toContain('Retry on Gemini 3.1 Pro');
+    expect(html).toContain('Other model…');
+  });
+
+  it('offers no other model for a dropped connection, which no model fixes', () => {
+    const html = withModels(
+      'agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe',
+    );
+
+    expect(html).toContain('Connection dropped');
+    expect(html).not.toContain('Or another model:');
+    expect(html).not.toContain('Retry on Gemini 3.1 Pro');
+  });
+
   it('names the weekly window only when the runtime does', () => {
     const html = render("You've hit your weekly limit · resets Aug 3, 1pm (Europe/Berlin)");
 

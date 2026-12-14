@@ -747,7 +747,7 @@ async function readCandidateCommandFields(
     out.candidateSourceCommits = candidate.sourceCommits as IntegrationJobCommand['candidateSourceCommits'];
   }
   if (row.kind === 'PREPARE_CANDIDATE') {
-    // Holding refs of this codebase's candidates that settled without landing (migration 2295).
+    // Holding refs of this codebase's candidates that settled without landing (migration 2306).
     const retired = await retiredCandidateRefsFor(prisma, {
       ownerId: candidate.ownerId,
       codebaseId: candidate.codebaseId,
@@ -772,6 +772,7 @@ async function readCandidateCommandFields(
         command?: string;
         cwd?: string;
         expectedExitCode?: number;
+        timeoutSeconds?: number;
         sandbox?: ShellStepSandboxSpec | null;
       };
       if (typeof spec.command === 'string') {
@@ -780,6 +781,7 @@ async function readCandidateCommandFields(
           command: spec.command,
           ...(typeof spec.cwd === 'string' ? { cwd: spec.cwd } : {}),
           ...(typeof spec.expectedExitCode === 'number' ? { expectedExitCode: spec.expectedExitCode } : {}),
+          ...(typeof spec.timeoutSeconds === 'number' ? { timeoutSeconds: spec.timeoutSeconds } : {}),
           ...(spec.sandbox && typeof spec.sandbox === 'object' ? { sandbox: spec.sandbox } : {}),
         };
       }
