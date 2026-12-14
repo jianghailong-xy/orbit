@@ -609,6 +609,9 @@ final class ConsoleModel {
     /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
     /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
     var composerRefs: [String: ComposerPickedReference] = [:]
+    /// Draft only: the project this draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).
+    /// Its Send replaces that project's coordinator instead of creating a session.
+    var coordinatorForProjectID: String?
     /// Current caret UTF-16 offset reported by the iOS text view; nil reads the end of `composerText`.
     var composerCaretUTF16: Int? = nil
     /// One-shot caret offset requested after inserting a picked chip; consumed by `GrowingTextEditor`.
@@ -4520,13 +4523,45 @@ final class ConsoleModel {
             // means "re-send this there", and the server moves the session as it would on a send.
             _ = try await api.resendRetryMessage(sessionID: sessionID,
                                                  provider: pendingResumeProvider,
-                                                 account: pendingResumeProvider != nil ? pendingResumeAccount : nil)
+                                                 account: pendingResumeProvider != nil ? pendingResumeAccount : nil,
+                                                 model: retryModel)
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
         } catch {
             statusMessage = ComposerLogic.sendFailureMessage(error)
         }
         // The card reads the retry state off the session detail; the re-send has just changed it.
         await refreshRetryState()
+    }
+
+    /// The model "Retry on <model>" is re-sending on, for the length of that press: the server's re-send
+    /// carries it, as `send` carries `modelID`. Nil for every other Retry, which runs on the session's own.
+    private var retryModel: String?
+
+    /// The model the provider-error card offers: the composer's next one after the session's, as its
+    /// model menu lists them (the composer's provider, which the re-send goes out on) — nil until those
+    /// models are known, or when it lists no other (web `modelAfterCurrent`).
+    var nextRetryModel: ModelOption? {
+        guard providerCapabilitiesResolved else { return nil }
+        return AutoRetryLogic.modelAfterCurrent(
+            modelID, in: AgentDefaults.models(engine: engine, provider: provider,
+                                              catalog: modelCatalog, configured: configuredProviders))
+    }
+
+    /// The provider-error card's "Retry on <model>" (docs/mocks/agy-output-retries, web parity): the
+    /// model picked as the composer's model menu picks it — effort kept to what it allows — then the
+    /// same press as Retry, on it. The session stays on that model afterwards.
+    func retryOnModel(_ model: String) async {
+        guard !sending, !retryInFlight else { return }
+        let nextEffort = AgentDefaults.normalizedEffort(
+            effort, for: engine, provider: provider, model: model,
+            catalog: modelCatalog, configured: configuredProviders)
+        let resetEffort = nextEffort != effort
+        selectModel(model)
+        if resetEffort { effort = nextEffort }
+        await applyConfig(model: model, effort: resetEffort ? nextEffort.rawValue : nil)
+        retryModel = model
+        defer { retryModel = nil }
+        await retryLastMessage()
     }
 
     // MARK: auto-retry (the quota / provider-error card)
@@ -4786,6 +4821,10 @@ final class ConsoleModel {
             if shell { clearComposerDraft() }
             return
         }
+        if let projectID = coordinatorForProjectID, !shell {
+            await replaceCoordinator(projectID, in: agent, firstMessage: materializedText)
+            return
+        }
         let attachmentIds = pendingAttachments.compactMap(\.remoteID)
         // A message is drawn as the bubble it will be and waits there for its session (a `!cmd` does not).
         if !shell {
@@ -4828,6 +4867,32 @@ final class ConsoleModel {
             draftSessionCreated(session)
         } catch {
             statusMessage = "Couldn't start the session — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Start a new coordinator's Send (board coordinator-replace-model ⑦): the server completes the current
+    /// coordinator, starts the next one in this workspace on what the draft shows, and queues the draft after its
+    /// opening. Then the draft goes to the new conversation, as any first message does.
+    private func replaceCoordinator(_ projectID: String, in agent: Agent, firstMessage: String) async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        statusMessage = nil
+        do {
+            let opened = try await api.replaceProjectCoordinator(
+                projectID, workspaceID: agent.id,
+                successor: ReplaceCoordinatorSuccessor(
+                    engine: engine, provider: provider,
+                    model: providerCapabilitiesResolved ? modelID : nil,
+                    effort: effort.rawValue.isEmpty ? nil : effort.rawValue),
+                message: firstMessage)
+            let session = try await api.session(opened.sessionId)
+            coordinatorForProjectID = nil
+            clearComposerDraft()
+            composerHistory.reset()
+            draftSessionCreated(session)
+        } catch {
+            statusMessage = CoordinatorDraftCopy.failed(APIClient.failureReason(error))
         }
     }
 

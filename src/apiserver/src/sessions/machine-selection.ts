@@ -78,10 +78,18 @@ export interface MachineReadiness {
 }
 
 /** Cloning takes precedence over other queued work only when it is the sole hold. */
-export function machineSelectionPass(facts: MachineReadiness): 1 | 2 | 3 {
-  if ((!facts.online && !facts.wakeable) || facts.cloneState === 'FAILED' ||
-      diskBelowFloor(facts.workDirFreeBytes, facts.minFreeDiskMb) || facts.accountDeferred || facts.modelMissing) return 3;
-  return facts.cloneState === 'PENDING' || facts.cloneState === 'CLONING' ? 2 : 1;
+export function assessMachineReadiness(facts: MachineReadiness): { pass: 1 | 2 | 3; reason: string } {
+  if (!facts.online && !facts.wakeable) return { pass: 3, reason: 'The runner is offline.' };
+  if (facts.cloneState === 'FAILED') return { pass: 3, reason: 'The checkout failed to clone.' };
+  if (diskBelowFloor(facts.workDirFreeBytes, facts.minFreeDiskMb)) {
+    return { pass: 3, reason: `The checkout has less free disk space than the runner's Keep Free setting (${facts.minFreeDiskMb} MiB).` };
+  }
+  if (facts.accountDeferred) return { pass: 3, reason: 'Waiting for a provider account or quota to become available.' };
+  if (facts.modelMissing) return { pass: 3, reason: 'The requested model is missing from this runner’s catalog.' };
+  if (facts.cloneState === 'PENDING' || facts.cloneState === 'CLONING') {
+    return { pass: 2, reason: 'Waiting for the checkout to clone' };
+  }
+  return { pass: 1, reason: 'Ready to start' };
 }
 
 export type MachineAssessment<T> =

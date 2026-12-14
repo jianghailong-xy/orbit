@@ -32,7 +32,7 @@ import type { AgentProviderSeed, SeedMachine } from '../workspaces/workspace-pro
 import type { CreateSessionDto } from './dto';
 import { ClaudeRegionConflict, EngineSignedOutConflict, engineSignInAction, signedOutEngineRefusal } from './engine-signin-preflight';
 import {
-  machineManualOnly, machineSelectionPass, refusalDetail, selectWorkspaceMachine, workspaceMachineCandidates,
+  assessMachineReadiness, machineManualOnly, refusalDetail, selectWorkspaceMachine, workspaceMachineCandidates,
   type MachineAssessment, type MachinePlacement,
 } from './machine-selection';
 import { managedRunnerFailedRefusal, spawnRunnerOfflineRefusal, spawnDiskBelowFloorRefusal } from './session-recovery';
@@ -189,13 +189,13 @@ export async function resolveSessionMachineStart(
   }
   const online = runnerIsOnline(runner, now.getTime());
   const catalog = model && online && !ownModelSpace(credential, engine) ? runtimeCatalogModels(runner?.modelCatalog, engine) : undefined;
-  const pass = machineSelectionPass({
+  const readiness = assessMachineReadiness({
     online, wakeable: managed?.comingBack === true, cloneState: machine?.cloneState ?? null,
     workDirFreeBytes: machine?.workDirFreeBytes ?? null, minFreeDiskMb: runner?.minFreeDiskMb ?? null,
     accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
   });
   return {
-    runnerId, machineId: machine?.id, pass, recordTrialConsent, seedMachine, route,
+    runnerId, machineId: machine?.id, ...readiness, recordTrialConsent, seedMachine, route,
     diskShort: diskBelowFloor(machine?.workDirFreeBytes, runner?.minFreeDiskMb),
     columns: {
       engine, provider, providerBuiltin, model, permissionMode,
@@ -234,7 +234,11 @@ export async function resolveWorkspaceMachineStart(
   const excludedManual = placement.machineId || placement.assignedRunnerId || placement.forkRunnerId
     ? [] : active.filter(m => m.schedulingMode === 'MANUAL');
   const start = selectWorkspaceMachine(assessed, excludedManual);
-  const machines = explain ? active.map(machine => {
+  // Only automatic placement passes over higher-priority attachments. Explicit and fork picks
+  // have no fallback. Persist the reasons from this decision, before health or priority can change.
+  const higherPriority = placement.machineId || placement.assignedRunnerId || placement.forkRunnerId
+    ? [] : active.slice(0, active.findIndex(machine => machine.id === start.machineId));
+  const describe = (machine: Machine) => {
     const entry = assessed.find(row => row.machine.id === machine.id);
     if (!entry) return excludedManual.includes(machine)
       ? refusalDetail({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })
@@ -242,12 +246,13 @@ export async function resolveWorkspaceMachineStart(
     if ('refusal' in entry) return refusalDetail(entry);
     return {
       machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
-      pass: entry.pass, reason: placementReason(entry.pass),
+      pass: entry.pass, reason: entry.start.reason,
     };
-  }).filter(row => row !== null) : [];
-  return { ...start, machines };
-}
-
-export function placementReason(pass: 1 | 2 | 3) {
-  return pass === 1 ? 'Ready to start' : pass === 2 ? 'Waiting for the checkout to clone' : 'Waiting for the machine to be ready';
+  };
+  const skippedMachines = higherPriority.map(describe).filter(row => row !== null)
+    .map(({ machineId, runnerId, name, reason }) => ({
+      machineId, runnerId, name,
+      reason: typeof reason === 'string' ? reason : 'This machine could not start the session.',
+    }));
+  return { ...start, machines: explain ? active.map(describe).filter(row => row !== null) : [], skippedMachines };
 }

@@ -79,5 +79,28 @@
   </div>
 </section>
 
+
+<section class="b-part" id="part-4">
+  <h2>④ 新增：重试卡上的「换模型」（同一张卡，重试中和放弃后都有）</h2>
+  <p class="b-sub">真实 web 构建截图（原型 diff：capture/switch-model.patch）。复用额度卡「某个模型额度用完」那一行的做法（docs/mocks/quota-model-limit），不新造外观。</p>
+  <div class="b-row">
+    <figure class="b-fig"><figcaption><span class="b-num">4</span>重试中：自动重试照旧，下面多一行</figcaption>
+      <div class="b-crop" style="height:640px"><img src="shots/4-switch-armed.png"></div>
+      <div class="b-note">"Or another model: <b>Retry on Gemini 3.1 Pro</b> · Other model…"。单独一行，免得 "this could fail again" 被读成换模型也会失败。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">5</span>放弃后：Retry now 仍是主按钮</figcaption>
+      <div class="b-crop" style="height:640px"><img src="shots/5-switch-gaveup.png"></div>
+      <div class="b-note">同一行。按下去和额度卡一样：把同一条消息在那个模型上发出去，会话之后就留在那个模型上。</div></figure>
+    <div class="b-fig b-card" style="align-self:stretch">
+      <b>规则</b>
+      <ul>
+        <li><b>按钮上的模型</b>：输入框模型菜单里当前模型的下一个（到底就绕回第一个，跳过 Default）；菜单里没有别的模型就只显示 "Other model…"。</li>
+        <li><b>Other model…</b>：打开输入框的模型菜单，自己挑。</li>
+        <li><b>哪些卡有</b>：所有 "Provider unavailable" 卡（agy 生成失败、Codex 模型满载、Claude 过载等）。<b>"Connection dropped" 没有</b>：断网换模型也没用。额度卡保持原样（它有自己的那一行）。</li>
+        <li>按了之后，服务器那次排着的自动重试就不再发（和手动 Retry 一样，用户的消息先到先得）。</li>
+      </ul>
+      <p class="b-muted" style="margin:10px 0 0">目前只做了 web；macOS/iOS、Android 的同一张卡你看过没问题再跟上。</p>
+    </div>
+  </div>
+</section>
 </body>
 </html>
