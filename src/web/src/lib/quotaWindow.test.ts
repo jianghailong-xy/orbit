@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelAfterLimit } from './quotaWindow';
+import { modelAfterCurrent, modelAfterLimit } from './quotaWindow';
 
 const claude = [
   { value: 'default', label: 'Default' },
@@ -24,5 +24,18 @@ describe('modelAfterLimit', () => {
       { value: 'claude-opus-5-5', label: 'Opus 5.5' },
     ];
     expect(modelAfterLimit('Fable', two)?.label).toBe('Opus 5.5');
+  });
+});
+
+describe('modelAfterCurrent', () => {
+  it('offers the model listed after the current one', () => {
+    expect(modelAfterCurrent('claude-fable-5-2', claude)?.value).toBe('claude-opus-5-5');
+  });
+  it('wraps round past the end, never offering Default or the current model', () => {
+    expect(modelAfterCurrent('claude-sonnet-5-5', claude)?.value).toBe('claude-fable-5-2');
+  });
+  it('offers nothing when the current model is not listed or is the only one', () => {
+    expect(modelAfterCurrent('gpt-6', claude)).toBeNull();
+    expect(modelAfterCurrent('claude-opus-5-5', [{ value: 'default', label: 'Default' }, { value: 'claude-opus-5-5', label: 'Opus 5.5' }])).toBeNull();
   });
 });

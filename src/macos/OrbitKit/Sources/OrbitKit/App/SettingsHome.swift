@@ -180,21 +180,23 @@ public enum SessionSettings {
         case defaultPermission, orchestration, promptSuggestions, recaps
     }
 
-    /// One group on the page: a row's section, Settings › Translation's, or the Prompt optimizer's.
+    /// One group on the page: a row's section, Settings › Translation's, the Prompt optimizer's, or Updates' Beta updates.
     public enum Group: Hashable, Sendable {
         case row(Row)
         case translation
         case promptOptimizer
+        case updates
     }
 
     /// The page top to bottom: Translation sits right after Default permission and before Session
     /// orchestration, as Android's and the web's pages have it (docs/mocks/session-translation, frame 7);
     /// the Prompt optimizer sits right under Suggested replies (docs/mocks/prompt-optimizer, frame 1);
-    /// the rows keep their own order around them.
+    /// the rows keep their own order around them; Updates' Beta updates is last, as the web's page ends with it
+    /// (docs/runner-beta-updates-design.md).
     public static let groups: [Group] =
         [.row(.defaultPermission), .translation] + Row.allCases.dropFirst().flatMap { row -> [Group] in
             row == .promptSuggestions ? [.row(row), .promptOptimizer] : [.row(row)]
-        }
+        } + [.updates]
 
     public static func title(_ row: Row) -> String {
         switch row {
@@ -374,6 +376,14 @@ public enum SettingsCopy {
     /// the switch and the hint its footer, as its two neighbours'.
     public static let sessionRecaps = "Session recaps"
     public static let sessionRecapsHint = "Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation."
+
+    // MARK: Beta updates (the web General page's Updates section, docs/runner-beta-updates-design.md)
+
+    /// The account's switch for beta releases of its runners, Orbit Cloud included, and of the Mac app: off unless
+    /// turned on. The last section of General, on iOS and on the Mac; the words are `PERSONAL_SETTINGS.acceptBetaUpdates`.
+    public static let updates = "Updates"
+    public static let betaUpdates = "Beta updates"
+    public static let betaUpdatesHint = "Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out."
 
     // MARK: Change password (the web's Profile page)
 
