@@ -1261,7 +1261,8 @@ export class PolicyGateService {
   /**
    * Advance staged `execute_plan` after any `LANDING_STEP_SHELL` or `LANDING_VERIFIER` step
    * finishes (§6.5, §7.2):
-   *   - Short-circuits later stages to `SKIPPED_UPSTREAM_FAIL` on failure.
+   *   - Short-circuits later stages to `SKIPPED_UPSTREAM_FAIL` after a final `FAILED` or `INCONCLUSIVE`;
+   *     `NEEDS_OWNER`, `PREEXISTING` and `AMENDED` never skip anything.
    *   - Transitions to `FAILED (STEP_OUTPUT_STALLED)` on 30m idle-output kill, and to
    *     `FAILED (STEP_WALL_TIMEOUT)` when the runner stops a step at its wall-clock ceiling.
    *   - Launches the next stage when the current stage passes cleanly.
@@ -1362,8 +1363,9 @@ export class PolicyGateService {
         };
       }
 
+      // AMENDED steps were replaced by the reviewer (§5.2): they are not "the steps" any more.
       const steps = await tx.projectLandingPlanStep.findMany({
-        where: { planId: plan.id },
+        where: { planId: plan.id, status: { not: 'AMENDED' } },
         orderBy: [{ stageIndex: 'asc' }, { id: 'asc' }],
         select: {
           id: true,
@@ -1376,6 +1378,7 @@ export class PolicyGateService {
         },
       });
 
+      // A final FAILED skips later stages. PREEXISTING is its own status (the same red is on the base), so it never does.
       const currentStageSteps = steps.filter((s) => s.stageIndex === finishedStageIndex);
       const anyFailedInCurrentStage = currentStageSteps.some((s) => s.status === 'FAILED');
       if (anyFailedInCurrentStage) {
@@ -1397,8 +1400,10 @@ export class PolicyGateService {
         return { action: 'WAIT' as const };
       }
 
+      // Only a final FAILED or INCONCLUSIVE skips later stages (§5.2). NEEDS_OWNER is a question, not a red: the
+      // remaining checks still run, so the candidate reaches the judging turn complete.
       const stageHadProblem = currentStageSteps.some(
-        (s) => s.status === 'FAILED' || s.status === 'INCONCLUSIVE' || s.status === 'NEEDS_OWNER',
+        (s) => s.status === 'FAILED' || s.status === 'INCONCLUSIVE',
       );
       if (stageHadProblem) {
         await tx.projectLandingPlanStep.updateMany({
