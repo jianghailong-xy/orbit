@@ -101,6 +101,7 @@
   <ol class="b-steps">
     <li><b>Built · Field width</b> (⑨): the strip’s select is capped at 420 px.</li>
     <li><b>Built · A</b> (⑦ ⑧): the strip reads the failed turn’s error the way the “Usage limit reached” card does (quota used up, or signed out), drops the default, greys “this one” and keeps the button disabled until a pick. Web only.</li>
+    <li><b>Proposal · Picked like the chat</b> (row ⑥, board-8): the engine chip and the composer’s model chip and menu; replaces ⑤.</li>
     <li><b>Proposal · Picked like a new session</b> (row ⑤, board-7): replaces the dropdown of ③ and ④ everywhere it shows.</li>
     <li><b>Prototype · Project page</b> (row ④, board-6): its “Start a new coordinator” buttons (card menu, progress row) open a dialog with the same picker. On this branch, not merged.</li>
     <li><b>Not built · macOS, iOS, Android</b> show the same strip; the server change already serves them once they send a model.</li>
@@ -117,6 +118,12 @@
   <h2>⑤ Proposal: picked the way a new session picks <span>on the branch, not merged</span></h2>
   <p class="b-sub">Instead of one dropdown, the picker reuses the new session’s own pieces: the <b>engine list is the New Session card’s list</b> (the same component, moved out so both use it), and under it <b>Account</b> and <b>Model</b> come from the same functions as the composer’s model menu. The same rule as A: the failed model is greyed with its reason, and nothing is preselected. The same picker shows in the session’s strip and in the handoff dialog.</p>
   <div class="b-frames" data-row="aligned"></div>
+</section>
+
+<section class="b-part" id="part-8">
+  <h2>⑥ Proposal: picked the way the chat picks <span>on the branch, not merged · replaces ⑤</span></h2>
+  <p class="b-sub">Two chips under “New coordinator runs on”, as in the chat: the <b>engine chip</b> opens the New Session engine list, and the <b>model chip</b> (“Opus 5.5 Default”, the composer’s own chip) opens the composer’s own model menu — the same code, <code>composerModelMenuItems</code>, now in its own module that the session page, the wiki chat and this picker import. Rule A still holds: “Pick an engine…”, the failed one greyed with why.</p>
+  <div class="b-frames" data-row="chat"></div>
 </section>
 
 <script type="module">
@@ -160,6 +167,14 @@ const FRAMES = {
       notes: [[14, '<b>Account</b> (shown when the engine has more than one: its own sign-in, a pool, a key) and <b>Model</b> (“Default · Opus 5.5” unless changed). The failed account is greyed in Account, so Antigravity on another account stays possible.']] },
     { shot: '17-aligned-models', tag: ['rec', 'Model list'], marks: [{ n: 15, x: 569, y: 386, w: 356, h: 36 }],
       notes: [[15, 'The runner’s models for that engine and account, from the same function the composer uses. Not offered here: effort and fast mode (the server would need an effort field).']] },
+  ],
+  chat: [
+    { shot: '19-chat-engines', tag: ['rec', 'Engine chip'], marks: [{ n: 16, x: 17, y: 140, w: 324, h: 320 }],
+      notes: [[16, 'The New Session list, as in ⑤. Nothing picked after a failure on its model: the chip reads “Pick an engine…”.']] },
+    { shot: '21-chat-menu', tag: ['rec', 'Model chip: the composer’s menu'], marks: [{ n: 17, x: 148, y: 140, w: 202, h: 298 }],
+      notes: [[17, 'Exactly the chat’s menu: the engine as its title, Provider, the models with a check, Effort.']] },
+    { shot: '22-chat-provider', tag: ['rec', 'Provider'], marks: [{ n: 18, x: 341, y: 212, w: 177, h: 94 }],
+      notes: [[18, 'The engine’s credentials (its own sign-in, a key, a pool). Under the engine that failed, the credential that ran out is greyed with “(this one) · Quota used up” (not pictured). <span class="b-bad">Effort is offered but the server doesn’t take it yet</span>: a small server change if this is the design.']] },
   ],
 };
 const boxes = await (await fetch('shots/boxes.json')).json();
