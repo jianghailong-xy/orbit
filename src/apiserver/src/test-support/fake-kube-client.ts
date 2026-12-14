@@ -22,7 +22,7 @@ import {
   type Secret,
   type VolumeAttachment,
 } from '../managed-runners/kube-client';
-import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
+import type { PodAdmissionRequest, VolumeAdmissionRequest } from '../managed-runners/managed-runner-admission';
 import type { PolicyAdmissionRequest } from '../managed-runners/sandbox-mount-direct';
 import { quantityUnits } from '../managed-runners/managed-runner-capacity';
 import { podTerminated } from '../managed-runners/managed-runner-resources';
@@ -47,6 +47,14 @@ import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
  * times out, one that times out without committing, a server error, or an API server that cannot be
  * reached — consumed in order by the matching call.
  *
+ * The PV controller, as far as the pool of blank volumes (docs/managed-runner-volume-pool.md) needs it: a claim that
+ * names a PV (`spec.volumeName`) binds to it when the PV is free or reserved for that claim (claimRef name and
+ * namespace, no other UID), and stays Pending otherwise, also after a later patch reserves it; a deleted claim's PV is
+ * Released, its claimRef kept (every PV here is Retained); a patch of a PV's claimRef (`patchPersistentVolume`) that
+ * leaves no UID makes it Available for the claim it names. With `volumeAdmission` installed, the manager's own claim
+ * deletes and PV patches pass through it first, as the guard's second configuration sends only the manager's
+ * (`volumeAdmissionUsername`, its `matchConditions`).
+ *
  * `sandboxClient()` is the sandbox manager's client of the same cluster, with `pods/exec`: each exec
  * is kept in `execs`, and the test plays the command's side (`onExec`). For a stuck or unschedulable
  * Pod (docs/sandbox-design.md §16.11, §16.12) a test also scripts the scheduler (`scheduler`: a new
@@ -66,6 +74,7 @@ export type FakeKubeOp =
   | 'list'
   | 'watch'
   | 'getPersistentVolume'
+  | 'patchPersistentVolume'
   | 'listVolumeAttachments'
   | 'getClusterClass'
   | 'exec'
@@ -90,6 +99,8 @@ export interface FakeExec {
 
 /** The installed admission webhook: refused, it says why. Throwing is the webhook failing. */
 export type FakeAdmissionWebhook = (request: PodAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
+/** The guard's second configuration: the manager's claim deletes and PV updates (docs/managed-runner-volume-pool.md). */
+export type FakeVolumeAdmissionWebhook = (request: VolumeAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
 /** The webhook NetworkPolicy creates and deletes pass through (docs/sandbox-worktree-mount-plan.md §6.13.6). */
 export type FakePolicyAdmissionWebhook = (request: PolicyAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
 
@@ -172,6 +183,10 @@ export class FakeKubeCluster {
   admission?: FakeAdmissionWebhook;
   /** The one NetworkPolicy creates and deletes pass through; none until installed. */
   policyAdmission?: FakePolicyAdmissionWebhook;
+  /** The one the manager's claim deletes and PV updates pass through; none until installed. */
+  volumeAdmission?: FakeVolumeAdmissionWebhook;
+  /** Whose requests `volumeAdmission` is sent: its configuration's `matchConditions` username. */
+  volumeAdmissionUsername = TEST_MANAGER_USERNAME;
   /**
    * A ResourceQuota in the namespace: object counts, and sizes as quantities (`requests.cpu` and
    * `requests.memory` over Pods, `requests.storage` over claims), enforced on every create (dry runs
@@ -228,6 +243,21 @@ export class FakeKubeCluster {
         this.fault('getPersistentVolume');
         const pv = this.persistentVolumes.get(name);
         return pv ? clone(pv) : null;
+      },
+      patchPersistentVolume: async (name, operations) => {
+        await pause();
+        this.calls.push({ op: 'patchPersistentVolume', name });
+        this.fault('patchPersistentVolume');
+        const before = this.persistentVolumes.get(name);
+        if (!before) throw new KubeApiError(404, 'NotFound', `persistentvolumes "${name}" not found`);
+        const after = applyPvPatch(before, operations);
+        await this.admitVolume({ resource: 'persistentvolumes', operation: 'UPDATE', name, object: clone(after), oldObject: clone(before) }, username);
+        after.metadata.resourceVersion = String(this.version++);
+        // Reserved for a claim not yet bound (no UID): the PV controller makes it Available for that claim alone.
+        if (after.spec.claimRef && !after.spec.claimRef.uid) after.status = { phase: 'Available' };
+        this.persistentVolumes.set(name, after);
+        this.bindReserved(after);
+        return clone(after);
       },
       listVolumeAttachments: async () => {
         await pause();
@@ -484,6 +514,15 @@ export class FakeKubeCluster {
     this.emit(kind, 'DELETED', found);
   }
 
+  /** The PV a deleted claim was bound to is Released, its claimRef kept: every PV here is Retained. */
+  private release(claim: PersistentVolumeClaim): void {
+    for (const pv of this.persistentVolumes.values()) {
+      if (pv.spec.claimRef?.uid !== claim.metadata.uid) continue;
+      pv.status = { phase: 'Released' };
+      pv.metadata.resourceVersion = String(this.version++);
+    }
+  }
+
   /** Bind a pending claim to a fresh PV with a CSI volume handle. */
   bind(name: string): PersistentVolume {
     const pvc = this.stores.persistentvolumeclaims.get(name) as PersistentVolumeClaim | undefined;
@@ -514,6 +553,52 @@ export class FakeKubeCluster {
     pvc.spec.volumeName = pvName;
     pvc.status = { phase: 'Bound' };
     return clone(pv);
+  }
+
+  /**
+   * The PV controller's bind of a claim that names `pv` (`spec.volumeName`): when the PV is free, or reserved for that
+   * claim by name and namespace with no other UID. A claim that names a PV held by another stays Pending.
+   */
+  private bindReserved(pv: PersistentVolume): void {
+    for (const object of this.stores.persistentvolumeclaims.values()) {
+      const claim = object as PersistentVolumeClaim;
+      if (claim.spec.volumeName !== pv.metadata.name || claim.status?.phase === 'Bound') continue;
+      const ref = pv.spec.claimRef;
+      const free = !ref || (ref.name === claim.metadata.name && ref.namespace === claim.metadata.namespace && (!ref.uid || ref.uid === claim.metadata.uid));
+      if (!free || claim.spec.storageClassName !== pv.spec.storageClassName) continue;
+      pv.spec.claimRef = { ...(ref ?? {}), kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace: claim.metadata.namespace, name: claim.metadata.name, uid: claim.metadata.uid };
+      pv.status = { phase: 'Bound' };
+      pv.metadata.resourceVersion = String(this.version++);
+      claim.status = { phase: 'Bound' };
+      claim.metadata.resourceVersion = String(this.version++);
+      this.emit('persistentvolumeclaims', 'MODIFIED', claim);
+    }
+  }
+
+  /** The guard's second configuration's answer for the manager's request, as the API server applies it. */
+  private async admitVolume(
+    request: { resource: 'persistentvolumeclaims' | 'persistentvolumes'; operation: 'DELETE' | 'UPDATE'; name: string; object: PersistentVolume | null; oldObject: PersistentVolume | PersistentVolumeClaim },
+    username: string,
+  ): Promise<void> {
+    if (!this.volumeAdmission || username !== this.volumeAdmissionUsername) return;
+    let answer: { allowed: boolean; message?: string };
+    try {
+      answer = await this.volumeAdmission({
+        uid: randomUUID(),
+        resource: { group: '', version: 'v1', resource: request.resource },
+        operation: request.operation,
+        ...(request.resource === 'persistentvolumeclaims' ? { namespace: this.namespace } : {}),
+        name: request.name,
+        userInfo: { username },
+        object: request.object,
+        oldObject: request.oldObject,
+      });
+    } catch (error) {
+      throw new KubeApiError(500, 'InternalError', `Internal error occurred: failed calling webhook "${FAKE_ADMISSION_WEBHOOK_NAME}": ${(error as Error).message}`);
+    }
+    if (!answer.allowed) {
+      throw new KubeApiError(403, 'Forbidden', `admission webhook "${FAKE_ADMISSION_WEBHOOK_NAME}" denied the request: ${answer.message ?? 'without explanation'}`);
+    }
   }
 
   private fault(op: FakeKubeOp, kind?: Kind): FakeKubeFault | undefined {
@@ -586,6 +671,10 @@ export class FakeKubeCluster {
     this.stores[kind].set(object.metadata.name, object);
     if (kind === 'persistentvolumeclaims' && this.autoBind && !(object as unknown as PersistentVolumeClaim).spec.volumeName) {
       this.bind(object.metadata.name);
+    }
+    if (kind === 'persistentvolumeclaims' && (object as unknown as PersistentVolumeClaim).spec.volumeName) {
+      const pv = this.persistentVolumes.get((object as unknown as PersistentVolumeClaim).spec.volumeName!);
+      if (pv) this.bindReserved(pv);
     }
     this.emit(kind, 'ADDED', object);
     return clone(object);
@@ -770,8 +859,13 @@ export class FakeKubeCluster {
           throw new KubeApiError(409, 'Conflict', `Precondition failed: UID in precondition: ${options.uid}, UID in object meta: ${found.metadata.uid}`);
         }
         if (kind === 'networkpolicies') await this.admitPolicy('DELETE', name, null, clone(found) as unknown as NetworkPolicy, username);
+        if (kind === 'persistentvolumeclaims') {
+          await this.admitVolume({ resource: 'persistentvolumeclaims', operation: 'DELETE', name, object: null, oldObject: clone(found) as unknown as PersistentVolumeClaim }, username);
+        }
+        if (options?.dryRun) return;
         objects.delete(name);
         if (kind === 'pods') this.detachUnused();
+        if (kind === 'persistentvolumeclaims') this.release(found as unknown as PersistentVolumeClaim);
         this.emit(kind, 'DELETED', found);
       },
       list: async (options) => {
@@ -834,6 +928,28 @@ function applyJsonPatch(pod: Pod, operations: JsonPatchOperation[]): Pod {
       if (at >= list.length) throw invalid(`${path}: no such element`);
       if (op === 'test' && list[at] !== value) throw invalid(`testing value ${path} failed`);
       if (op === 'remove') after.metadata.finalizers = list.filter((_, i) => i !== at);
+    } else {
+      throw invalid(`${op} ${path} is not a patch this fake applies`);
+    }
+  }
+  return after;
+}
+
+/**
+ * `operations` applied to a copy of `pv`, all or none: the paths a pool PV's reservation uses (`test` of
+ * `/metadata/uid` and `/spec/claimRef/uid`, `replace` of `/spec/claimRef`). Anything else is the API server's 422.
+ */
+function applyPvPatch(pv: PersistentVolume, operations: JsonPatchOperation[]): PersistentVolume {
+  const after = clone(pv);
+  const invalid = (why: string) => new KubeApiError(422, 'Invalid', `the server rejected our request due to an error in our request: ${why}`);
+  for (const { op, path, value } of operations) {
+    if (op === 'test' && path === '/metadata/uid') {
+      if (after.metadata.uid !== value) throw invalid(`testing value ${path} failed`);
+    } else if (op === 'test' && path === '/spec/claimRef/uid') {
+      if (after.spec.claimRef?.uid !== value) throw invalid(`testing value ${path} failed`);
+    } else if (op === 'replace' && path === '/spec/claimRef') {
+      if (!after.spec.claimRef) throw invalid(`${path}: no such element`);
+      after.spec.claimRef = clone(value as NonNullable<PersistentVolume['spec']['claimRef']>);
     } else {
       throw invalid(`${op} ${path} is not a patch this fake applies`);
     }

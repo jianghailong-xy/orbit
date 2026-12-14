@@ -27,15 +27,22 @@ import {
   decidePodAdmission,
   decidePodExecAdmission,
   decideSandboxPodAdmission,
+  decideVolumePoolClaimDelete,
+  decideVolumePoolPvUpdate,
   noSandboxesDecision,
   podImages,
+  volumePoolIdsOf,
   type PodAdmissionDecision,
   type PodAdmissionMapping,
+  type PodAdmissionPolicy,
   type PodAdmissionRequest,
+  type VolumeAdmissionRequest,
+  type VolumePoolAdmissionRow,
 } from './managed-runner-admission';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
 import { SANDBOX_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
+import { volumePoolIdOfClaim } from './managed-runner-resources';
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { sandboxDeploymentId, sandboxPodOfName } from './managed-sandbox-pods';
 import { managedRunnerUnavailableReason } from './managed-runner-status';
@@ -110,8 +117,23 @@ function admissionRequest(review: AdmissionReviewBody | null | undefined): PodAd
  * ownership comes from the mapping, never from the Pod's labels. A failed read throws, which the
  * API server, with `failurePolicy: Fail`, takes as a refusal.
  */
+/** What a pool decision reads of a `managed_volume_pool` row of this environment. */
+const VOLUME_POOL_ADMISSION_SELECT = {
+  id: true, state: true, claimUid: true, pvName: true, pvUid: true, initializedAt: true, runnerId: true,
+} as const;
+
+function podAdmissionPolicy(profile: ManagedRunnerProfile): PodAdmissionPolicy {
+  return {
+    namespace: profile.kubernetes.namespace,
+    managerUsername: profile.admission.managerUsername,
+    image: profile.runner.image,
+    previousImage: profile.runner.previousImage,
+    stableImage: profile.runner.stableImage,
+  };
+}
+
 export async function reviewPodAdmission(
-  prisma: Pick<PrismaService, 'managedRunner'>,
+  prisma: Pick<PrismaService, 'managedRunner' | 'managedVolumePool'>,
   profile: ManagedRunnerProfile,
   request: PodAdmissionRequest,
 ): Promise<PodAdmissionDecision> {
@@ -134,13 +156,42 @@ export async function reviewPodAdmission(
     : [];
   const mappings = new Map<string, PodAdmissionMapping | null>(claims.map((name) => [name, null]));
   for (const row of rows) mappings.set(row.pvcName, row);
-  return decidePodAdmission(request, mappings, {
-    namespace: profile.kubernetes.namespace,
-    managerUsername: profile.admission.managerUsername,
-    image: profile.runner.image,
-    previousImage: profile.runner.previousImage,
-    stableImage: profile.runner.stableImage,
-  });
+  // A pool volume's own claim resolves to its row (docs/managed-runner-volume-pool.md), whether or not the pool is on.
+  const poolIds = request.namespace === profile.kubernetes.namespace ? volumePoolIdsOf(request) : [];
+  const pooled = poolIds.length
+    ? await prisma.managedVolumePool.findMany({
+      where: { id: { in: poolIds }, clusterKey: profile.clusterKey, namespace: profile.kubernetes.namespace },
+      select: VOLUME_POOL_ADMISSION_SELECT,
+    })
+    : [];
+  const pool = new Map<string, VolumePoolAdmissionRow | null>(poolIds.map((id) => [id, null]));
+  for (const row of pooled) pool.set(row.id, row);
+  return decidePodAdmission(request, mappings, podAdmissionPolicy(profile), pool);
+}
+
+/**
+ * The guard's second configuration (deploy/managed-runner/admission/volume-pool-admission-webhook.template.json): the
+ * manager's claim deletes in the runners' namespace and its PV updates, each with the pool row it names resolved in
+ * the database — a claim by the row id in its name, a PV by its own UID — never from the object's labels.
+ */
+export async function reviewVolumePoolAdmission(
+  prisma: Pick<PrismaService, 'managedVolumePool'>,
+  profile: ManagedRunnerProfile,
+  request: VolumeAdmissionRequest,
+): Promise<PodAdmissionDecision> {
+  const policy = podAdmissionPolicy(profile);
+  const location = { clusterKey: profile.clusterKey, namespace: profile.kubernetes.namespace };
+  if (request.resource?.resource === 'persistentvolumeclaims') {
+    const id = request.userInfo?.username === policy.managerUsername ? volumePoolIdOfClaim(request.name) : null;
+    const row = id ? await prisma.managedVolumePool.findFirst({ where: { id, ...location }, select: VOLUME_POOL_ADMISSION_SELECT }) : null;
+    return decideVolumePoolClaimDelete(request, row, policy);
+  }
+  if (request.resource?.resource === 'persistentvolumes') {
+    const uid = request.userInfo?.username === policy.managerUsername ? request.oldObject?.metadata?.uid : undefined;
+    const row = uid ? await prisma.managedVolumePool.findFirst({ where: { pvUid: uid, ...location }, select: VOLUME_POOL_ADMISSION_SELECT }) : null;
+    return decideVolumePoolPvUpdate(request, row, policy);
+  }
+  return { allowed: false, code: 'UNEXPECTED_RESOURCE', message: `the volume guard reviews claims and PVs, not ${request.resource?.resource ?? 'nothing'}` };
 }
 
 /**
@@ -277,6 +328,8 @@ export class ManagedRunnerAdmissionController {
       ? await this.reviewExec(request, profile)
       : request.resource?.resource === 'networkpolicies'
         ? await reviewMountPeerPolicyAdmission(this.prisma, profile, request as unknown as PolicyAdmissionRequest)
+        : request.resource?.resource === 'persistentvolumeclaims' || request.resource?.resource === 'persistentvolumes'
+          ? await reviewVolumePoolAdmission(this.prisma, profile, request as unknown as VolumeAdmissionRequest)
         : profile.sandbox && request.namespace === profile.sandbox.context.namespace
           ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
           : request.namespace === SANDBOX_NAMESPACE
@@ -293,10 +346,10 @@ export class ManagedRunnerAdmissionController {
   private sayRefusal(request: PodAdmissionRequest, decision: { code: string; message: string }, pinned: string): void {
     const pod = request.object ?? request.oldObject;
     const name = request.name || pod?.metadata?.name || '(unnamed)';
-    const policy = request.resource?.resource === 'networkpolicies';
+    const kind = ({ networkpolicies: 'NetworkPolicy', persistentvolumeclaims: 'PersistentVolumeClaim', persistentvolumes: 'PersistentVolume' } as Record<string, string>)[request.resource?.resource ?? ''] ?? 'Pod';
     const line = `refused ${request.operation}${request.subResource ? ` ${request.subResource}` : ''}${request.dryRun ? ' (dry run)' : ''}`
-      + ` of ${policy ? 'NetworkPolicy' : 'Pod'} ${request.namespace}/${name} by ${request.userInfo?.username ?? '(unknown)'}: ${decision.code}: ${decision.message}`
-      + (policy ? '' : ` (images ${podImages(pod).join(', ') || 'none'}; pinned ${pinned})`);
+      + ` of ${kind} ${request.namespace ? `${request.namespace}/` : ''}${name} by ${request.userInfo?.username ?? '(unknown)'}: ${decision.code}: ${decision.message}`
+      + (kind === 'Pod' ? ` (images ${podImages(pod).join(', ') || 'none'}; pinned ${pinned})` : '');
     if (request.dryRun) this.log.log(line);
     else this.log.warn(line);
   }

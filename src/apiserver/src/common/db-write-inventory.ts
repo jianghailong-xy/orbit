@@ -3324,6 +3324,31 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside.',
     answer: 'No request waits on it: the worker logs the exhausted conflict, and its next pass fails the mapping, or puts it to sleep, again.',
   },
+  // ── The pool of blank data volumes (migration 2303, Tier 5A, managed-volume-pool.ts). Two more units: a new
+  //    mapping's claim of a READY volume, and the bind that settles it. Nothing else holds a managed_volume_pool row
+  //    and a managed_runner row in one transaction, and the pool's own fills write only their PREPARING rows.
+  {
+    at: 'managed-runners/managed-runner-manager.ts#claimPooledVolume',
+    shape: 'TX_RETRIED',
+    locks: 'managed_volume_pool by id (ManagedVolumePool.take: one conditional UPDATE, READY to CLAIMED, of the oldest READY volume of the location; its BEFORE UPDATE trigger managed_volume_pool_forward_only reads only the row itself), then managed_runner by id (a compare-and-set on revision and lease holder: CREATE_PVC begun, volume_initialized_at set). Two claims after one volume meet on its row: the second waits for the first to end, re-evaluates `state = READY`, matches nothing and tries the next. recordBacking takes the same two relations the other way round, but only a row CLAIMED by its own mapping, which a claim never takes; nothing else takes a mapping and then a pool row. Neither UPDATE changes a foreign key: the pool row has none.',
+    identity: 'The mapping revision and lease the pass read: a superseded pass matches no row and rolls its claim back (Superseded). The volume is claimed once: the trigger keeps a row\'s mapping once set, and mapping_id is unique.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt claimed and began nothing; the re-run reads the READY volumes again and claims one that is still READY. With none READY it writes nothing and answers null, and the claim is provisioned on demand.',
+    effects: 'None inside. The PV is reserved for the mapping\'s claim (a JSON patch) and the claim created after commit; a pass that stops between the two finds the CLAIMED row (claimOf) and goes on with it.',
+    answer: 'No request waits on it: the worker logs the exhausted conflict, and its next pass claims again, or provisions on demand.',
+  },
+  {
+    at: 'managed-runners/managed-runner-manager.ts#recordBacking',
+    shape: 'TX_RETRIED',
+    locks: 'managed_runner by id (a compare-and-set on revision and lease holder: the PV UID and volume handle recorded), then managed_volume_pool by id (ManagedVolumePool.settle: the row CLAIMED by that mapping, to BOUND or FAILED). Taken only when the mapping holds a CLAIMED pool volume; otherwise it is the ordinary commit. No other unit takes a pool row CLAIMED by a mapping (claimPooledVolume takes READY rows only, the fills PREPARING ones), so the reverse order of claimPooledVolume closes no cycle.',
+    identity: 'The mapping revision and lease the pass read: a superseded pass matches no row and settles nothing. The settle matches only a row still CLAIMED.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt recorded and settled nothing; the re-run records the same PV, read before the closure, and settles the same row the same way.',
+    effects: 'None inside. The claim and its PV were read before the closure.',
+    answer: 'No request waits on it: the worker logs the exhausted conflict, and its next pass reads the PV again and records it then.',
+  },
   // ── An administrator's switch of a managed runner's data volume to a restored one (no migration). One
   //    more unit, in the order fallAsleep keeps: the mapping row first, by a compare-and-set, then the
   //    runner row, then the capacity pool row, and last the audit row, which locks nothing else.
@@ -4327,6 +4352,8 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // transaction that records or clears the mapping's share.
   { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted' },
   { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch' },
+  { at: 'managed-runners/managed-volume-pool.ts#take', under: 'managed-runners/managed-runner-manager.ts#claimPooledVolume' },
+  { at: 'managed-runners/managed-volume-pool.ts#settle', under: 'managed-runners/managed-runner-manager.ts#recordBacking' },
   // Sandbox admission (docs/sandbox-design.md §5): the rows' own reservations, each written only inside the account's
   // unit; no pool row (the totals are the namespace's ResourceQuota).
   { at: 'managed-runners/managed-sandbox-capacity.ts#createSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
@@ -5431,6 +5458,15 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   // A managed runner's volume as its backend measured it (migration 0480).
   { at: 'managed-runners/managed-runner-manager.ts#recordImageOutdated', class: 'ONE_ROW_CAS', statements: 1, note: 'What the READY pass found of the image, kept for the owner\'s status (`update`): `image_outdated_since`, `current_image_sha` and `current_image_version` on the mapping by id, only while this replica holds its lease, and only when they differ from the ones the pass read. A predicate write of its own columns: it leaves `revision` alone, so no step\'s compare-and-set misses for it, and nothing decides on them. A lease lost meanwhile matches nothing, and the next pass records them again.' },
   { at: 'managed-runners/managed-runner-manager.ts#recordVolumeMeasurement', class: 'ONE_ROW_CAS', statements: 1, note: 'What the backend measured of the recorded volume, kept for the runner\'s heartbeat: `volume_measurement` on the mapping by id, only while this replica holds its lease, and only when the figures differ from the ones the pass read. A predicate write of its own column: it leaves `revision` alone, so no step\'s compare-and-set misses for it. A lease lost meanwhile matches nothing, and the next pass reads the volume again.' },
+  // The pool of blank data volumes (migration 2303): a fill's row, its lease and what it observed, each one row by id
+  // under a predicate; and a claimed volume its mapping will not use. None is retried here: a pass that loses one
+  // looks again on the next, within the fill's deadline.
+  { at: 'managed-runners/managed-volume-pool.ts#startFill', class: 'INSERT', statements: 1, note: 'A new PREPARING row of the location, when fewer than the pool\'s size are READY or on their way and the failure budget is not spent. Two replicas starting one at once meet on the partial unique index managed_volume_pool_one_preparing_key: the second\'s INSERT fails P2002 and is let go, so one fill runs per location. No foreign key.' },
+  { at: 'managed-runners/managed-volume-pool.ts#lease', class: 'ONE_ROW_CAS', statements: 1, note: 'Take or keep a fill\'s lease: its row by id, only while PREPARING and the lease free, this replica\'s or expired.' },
+  { at: 'managed-runners/managed-volume-pool.ts#fill', class: 'ONE_ROW_CAS', statements: 1, note: 'Give a fill\'s lease back after its steps: its row by id, only while this replica holds it. One lost expires on its own.' },
+  { at: 'managed-runners/managed-volume-pool.ts#record', class: 'ONE_ROW_CAS', statements: 1, note: 'What a fill observed (its claim, its PV, its init Pod, its initialization; READY at the end): its row by id, only while PREPARING and under this replica\'s lease. The trigger keeps every identity column once set and the state going forward only.' },
+  { at: 'managed-runners/managed-volume-pool.ts#giveUp', class: 'ONE_ROW_CAS', statements: 1, note: 'A fill given up: its row by id to FAILED with its reason, only while PREPARING and under this replica\'s lease; its init Pod and claim are deleted after, outside the database.' },
+  { at: 'managed-runners/managed-volume-pool.ts#drop', class: 'ONE_ROW_CAS', statements: 1, note: 'A claimed volume whose PV could not be reserved for its mapping\'s claim: its row by id, CLAIMED to FAILED. FAILED is final, so the volume is never offered again; its mapping provisions on demand.' },
   { at: 'workspaces/main-checkout.service.ts#read', class: 'INSERT', statements: 1, note: 'A snapshot read queued for the runner: one INSERT of a main_checkout_request row (op snapshot), its workspace FOR KEY SHARE through the foreign key. A read asked twice is two reads; each expires on its own.' },
   { at: 'workspaces/main-checkout.service.ts#dispatch', class: 'MANY_ROWS', statements: 1, note: "The heartbeat's claim: one UPDATE of every pending, unexpired request of the runner to claimed. A row is claimed once — the second replica's UPDATE re-checks state = pending after the first commits and matches nothing." },
   { at: 'workspaces/main-checkout.service.ts#snapshotAnswer', class: 'ONE_ROW_CAS', statements: 1, note: "A runner's snapshot answer: one UPDATE by (id, runner_id, op) predicated on the read not being finished. Twice is once." },
@@ -5489,6 +5525,7 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"executable_runtime_expectation","trigger":"executable_runtime_expectation_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_append_only","event":"BEFORE UPDATE OR DELETE","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":["executable_runtime_expectation LOCK"]},
+  {"table":"managed_volume_pool","trigger":"managed_volume_pool_forward_only","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"2303_managed_volume_pool","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_cursor_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0426_cursor_engine","takes":[]},
