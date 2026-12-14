@@ -1673,6 +1673,16 @@ export interface SubagentProviderEngine {
   prices?: Readonly<Record<string, number>>;
   /** The model it runs when none is named (the provider's own default): what an engine with no tiers routes onto. */
   defaultModel?: string | null;
+  /** On the runner-reported catalogue (no `models`): the only models of it the provider can run — a Codex pool's
+   *  accounts' plans (codex-pool-models.ts). Absent: the whole catalogue. */
+  offered?: readonly string[];
+}
+
+/** The runner-reported catalogue of a provider's engine, kept to what the provider can run (`offered`). */
+function engineCatalog(input: SubagentCatalogInput, engine: SubagentProviderEngine): readonly RunnerModelInfo[] {
+  const catalog = input.modelCatalog?.[engine.engine as AgentProvider] ?? [];
+  const offered = engine.offered;
+  return offered ? catalog.filter((entry) => offered.includes(entry.value)) : catalog;
 }
 
 /** One account of an account pool, as its quota and pause stand. */
@@ -1893,7 +1903,10 @@ function builtinRows(engine: string, input: SubagentCatalogInput): SubagentModel
  * shows (GET /providers/subagent-tiers), so it cannot say a model is routed when the router would skip it.
  */
 export function subagentEngineRows(engine: SubagentProviderEngine, input: SubagentCatalogInput): SubagentModelRow[] {
-  return engine.models ? [...engine.models] : builtinTierRows(engine.engine, input, engine.prices);
+  if (engine.models) return [...engine.models];
+  const rows = builtinTierRows(engine.engine, input, engine.prices);
+  const offered = engine.offered;
+  return offered ? rows.filter((row) => offered.includes(row.model)) : rows;
 }
 
 interface SubagentCandidate extends SubagentModelRow {
@@ -2668,7 +2681,7 @@ export function subagentCandidateRefusal(
 function offersModel(input: SubagentRoutingInput, engine: SubagentProviderEngine, model: string): boolean {
   return engine.models
     ? engine.models.some((entry) => entry.model === model)
-    : (input.modelCatalog?.[engine.engine as AgentProvider] ?? []).some((entry) => entry.value === model);
+    : engineCatalog(input, engine).some((entry) => entry.value === model);
 }
 
 /** One provider × engine as the runner `engines` reports on stands toward it (§4.2 filters 1 to 4). */
@@ -2697,7 +2710,7 @@ export function subagentPairVerdicts(input: SubagentRoutingInput): SubagentPairV
       const verdict = refused ? { reason: refused } : engineVerdict(input, provider, engine.engine);
       const models = [...new Set(engine.models
         ? engine.models.map((entry) => entry.model)
-        : (input.modelCatalog?.[engine.engine as AgentProvider] ?? []).map((entry) => entry.value))];
+        : engineCatalog(input, engine).map((entry) => entry.value))];
       if ('reason' in verdict) {
         out.push({ provider: provider.slug, engine: engine.engine, reason: verdict.reason, models });
         continue;
@@ -2929,7 +2942,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       if (!rows.some((row) => row.level)) {
         // No tiers at all: its default model runs, untiered; the rest of what it lists is reachable by name.
         // A list of the provider's own is its model space, even empty; only an engine on its catalogue reads the runner's.
-        const listed = every.length > 0 || spec.models ? rows : (input.modelCatalog?.[engine as AgentProvider] ?? [])
+        const listed = every.length > 0 || spec.models ? rows : engineCatalog(input, spec)
           .map((row) => ({ model: row.value, effort: null, level: null, outputPricePerMTok: spec.prices?.[row.value] ?? null }));
         if (listed.length === 0) {
           // Nothing listed at all; when every listed model is benched, each has its own line already.

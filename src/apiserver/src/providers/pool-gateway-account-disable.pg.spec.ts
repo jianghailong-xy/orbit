@@ -203,11 +203,18 @@ suite("a disabled account's pool gateway tokens, end to end on real PostgreSQL",
   const runnerGuard = new RunnerAuthGuard(prisma);
 
   // OpenAI's API and ChatGPT's Codex backend, as far as the gateways can tell: every request recorded, and
-  // answered with the stream codex completed its recorded turn on.
+  // answered with the stream codex completed its recorded turn on. The login gateway's own background read of
+  // an account's models (readModels, migration 2297: `GET /codex/models` with no user-agent, where codex always
+  // names itself) is answered 404 and not counted — it is no request of codex's.
   const seen: Seen[] = [];
   const upstream: Server = createServer((req, res) => {
     req.resume();
     req.on('end', () => {
+      if ((req.url ?? '').startsWith('/backend-api/codex/models') && req.headers['user-agent'] === undefined) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end('{"detail":"Not Found"}');
+        return;
+      }
       seen.push({ url: req.url ?? '', headers: req.headers });
       res.writeHead(RECORDING.response.status, Object.fromEntries(RECORDING.response.headers));
       res.end(RECORDED_STREAM);

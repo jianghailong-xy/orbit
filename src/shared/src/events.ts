@@ -206,6 +206,11 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   'exceeded retry limit, last status: 429 too many requests',
   // Antigravity losing the connection to Google before the model answered: DROPPED_CONNECTION_ERROR_PREFIX.
   'agent executor error: generating and executing: request failed: ',
+  // Antigravity (agy) giving up a turn after the model's reply failed to generate on every attempt: "agent executor
+  // error: generating and executing: A response attempt was discarded due to a generation error Output retries
+  // exhausted after 4 attempts" (owner, 2026-12-13). Re-sent like a Claude overload mid-turn: the conversation is
+  // resumed, so the model sees whatever its tools already did.
+  'agent executor error: generating and executing: a response attempt was discarded due to a generation error',
   // Antigravity (agy) refusing to start on the model and effort it was given: `invalid model selection
   // (--model "gemini-4-neon" --effort "high"): --effort is not supported for model "gemini-4-neon"`.
   // agy checks the flags against the model list Google returns at sign-in, not its own; on production

@@ -143,6 +143,11 @@ public struct ProviderPool: Codable, Equatable, Sendable, Identifiable {
     public let logins: [CodexLogin]?
     /// The first of `logins` — the account the pool's sessions run on, or nil before anyone signed in.
     public let login: CodexLogin?
+    /// A Codex pool's: the only models of the runner's Codex catalogue its ChatGPT accounts' plans allow,
+    /// as the backend listed them per account (apiserver codex-pool-models.ts). Nil while the server does
+    /// not know — and from an older server — and the pool offers the whole catalogue (web's
+    /// `ProviderPool.offeredModels`).
+    public var offeredModels: [String]? = nil
 
     public init(id: String, slug: String, label: String, resetsAt: String? = nil,
                 unavailable: String? = nil, members: [PoolMember] = [],
@@ -168,6 +173,7 @@ public struct ProviderPool: Codable, Equatable, Sendable, Identifiable {
         label = try c.decodeIfPresent(String.self, forKey: .label) ?? slug
         engine = ((try? c.decodeIfPresent(String.self, forKey: .engine)) ?? nil) ?? "claude"
         engines = (try? c.decodeIfPresent([String].self, forKey: .engines)) ?? nil
+        offeredModels = (try? c.decodeIfPresent([String].self, forKey: .offeredModels)) ?? nil
         // An account in a shape this build cannot read is left out rather than losing the pool.
         login = (try? c.decodeIfPresent(CodexLogin.self, forKey: .login)) ?? nil
         logins = (try? c.decodeIfPresent([LossyDecodable<CodexLogin>].self, forKey: .logins))?

@@ -60,6 +60,10 @@ final class EngineErrorsTests: XCTestCase {
         let refusedEffort = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
         XCTAssertTrue(EngineErrors.isRetryableApiErrorText(refusedEffort))
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"" + refusedEffort + "\"."))
+        // Antigravity giving up after the model's reply failed to generate (owner, 2026-12-13) is retried.
+        let generation = "agent executor error: generating and executing: A response attempt was discarded due to a generation error Output retries exhausted after 4 attempts"
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(generation))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"" + generation + "\"."))
         XCTAssertFalse(EngineErrors.isConnectionFailureText("API Error: 403 Attention Required!"),
                        "every marker of a group has to appear")
         // Anchored like the other classifications: a reply that merely quotes one is an ordinary
