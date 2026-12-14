@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -35,11 +36,11 @@ func TestLandingStepMountSlowTree(t *testing.T) {
 	}
 	daemonBin := buildW3DaemonBinary(t)
 	h := startW3Harness(t, daemonBin, false)
-	// 48,000 entries in 12,000 directories at 0.15 MB/s. A directory costs the runner's walk far more than a file, so
+	// 48,000 entries in 12,120 directories at 0.15 MB/s. A directory costs the runner's walk far more than a file, so
 	// its 5 ms groups make TREE chunks of tens of KB, as the drill's did (84 messages, 92 KB on average), and the tree
 	// takes the daemon about 20 s, as 7.7 MB at 0.33 MB/s did on the drill.
 	h.rateMBps = "0.15"
-	writeSlowTree(t, h.wt.Path, 12000, 3)
+	writeSlowTree(t, h.wt.Path)
 	sb := transportLandingStepSandbox{t: h.svc.t}
 	for i := 1; i <= runs; i++ {
 		start, before := time.Now(), h.reattaches.Load()
@@ -71,16 +72,17 @@ func answerWithin(d time.Duration, f func() error) error {
 	}
 }
 
-// writeSlowTree makes dirs directories of files files each under root.
-func writeSlowTree(t *testing.T, root string, dirs, files int) {
+// writeSlowTree makes 120 directories of 100 directories of three files each under root: no listing is large, so
+// no one TREE message is slow to cross.
+func writeSlowTree(t *testing.T, root string) {
 	t.Helper()
-	for d := 0; d < dirs; d++ {
-		dir := filepath.Join(root, fmt.Sprintf("pkg-%05d", d))
+	for d := 0; d < 12000; d++ {
+		dir := filepath.Join(root, fmt.Sprintf("pkg-%03d", d/100), fmt.Sprintf("mod-%02d", d%100))
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		for f := 0; f < files; f++ {
-			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("source-file-%05d.go", f)), []byte(fmt.Sprintf("%d/%d\n", d, f)), 0o644); err != nil {
+		for f := 0; f < 3; f++ {
+			if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("source-file-%d.go", f)), []byte(fmt.Sprintf("%d/%d\n", d, f)), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -103,7 +105,7 @@ func runSlowTreeStep(t *testing.T, h *w3Harness, sb transportLandingStepSandbox,
 				if entries, err = os.ReadDir(root); err != nil {
 					return fmt.Errorf("the tree: %w", err)
 				}
-				if got, err = os.ReadFile(filepath.Join(root, "pkg-00007", "source-file-00002.go")); err == nil && string(got) != "7/2\n" {
+				if got, err = os.ReadFile(filepath.Join(root, "pkg-000", "mod-07", "source-file-2.go")); err == nil && string(got) != "7/2\n" {
 					err = fmt.Errorf("a file reads %q", got)
 				}
 				return err
@@ -135,4 +137,64 @@ func runSlowTreeStep(t *testing.T, h *w3Harness, sb transportLandingStepSandbox,
 		t.Fatalf("run %d: the command: %v", run, err)
 	}
 	return out.String(), code, mounted.drain(ctx)
+}
+
+// TestLandingStepMountStoppedDaemonIsLost: a daemon that stops (SIGSTOP) while the slow tree crosses says nothing
+// more, and the runner still takes its stream as lost at its 10 s limit; once it runs again, the mount comes back.
+func TestLandingStepMountStoppedDaemonIsLost(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("a real /dev/fuse mount needs root")
+	}
+	if _, err := os.Stat("/dev/fuse"); err != nil {
+		t.Skip("/dev/fuse is not available:", err)
+	}
+	daemonBin := buildW3DaemonBinary(t)
+	h := startW3Harness(t, daemonBin, false)
+	h.rateMBps = "0.15"
+	writeSlowTree(t, h.wt.Path)
+	sb := transportLandingStepSandbox{t: h.svc.t}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	defer cancel()
+	type result struct {
+		m   landingStepMount
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		m, err := sb.mount(ctx, testSandbox, h.wt.Path)
+		done <- result{m, err}
+	}()
+	time.Sleep(8 * time.Second) // the tree is on its way
+	h.mu.Lock()
+	daemon := h.daemon
+	h.mu.Unlock()
+	if daemon == nil {
+		t.Fatal("no daemon was started")
+	}
+	if err := daemon.Process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	stopped := time.Now()
+	resumed := false
+	resume := func() {
+		if !resumed {
+			resumed = true
+			_ = daemon.Process.Signal(syscall.SIGCONT)
+		}
+	}
+	defer resume()
+	for h.reattaches.Load() == 0 && time.Since(stopped) < 30*time.Second {
+		time.Sleep(50 * time.Millisecond)
+	}
+	took := time.Since(stopped)
+	if h.reattaches.Load() == 0 || took < 8*time.Second || took > 16*time.Second {
+		t.Fatalf("the runner took the stopped daemon's stream as lost after %s (%d reattaches), want about 10 s", took, h.reattaches.Load())
+	}
+	t.Logf("the stopped daemon's stream was taken as lost after %s", took.Round(100*time.Millisecond))
+	resume()
+	r := <-done
+	if r.err != nil {
+		t.Fatalf("the mount did not come back once the daemon ran again: %v", r.err)
+	}
+	r.m.end()
 }
