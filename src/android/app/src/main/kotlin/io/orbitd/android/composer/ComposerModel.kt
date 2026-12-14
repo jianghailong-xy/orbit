@@ -258,7 +258,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 val door = door
                 val endpoint = if (target != null) {
                     check(detail.flag("enabled") != false) { "Workspace is disabled." }
-                    if (target.chat != null && door != null) CHAT_CREATE + door.createPath.joinToString("/") else "create"
+                    if (target.coordinatorFor != null) COORDINATOR_REPLACE + target.coordinatorFor
+                    else if (target.chat != null && door != null) CHAT_CREATE + door.createPath.joinToString("/") else "create"
                 } else sendEndpoint(detail)
                 val raw = draft.text.trim()
                 val shell = raw.startsWith("!")
@@ -274,6 +275,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     val config = state.value.draft.resumeConfig
                     door!!.createBody(content, id, if (config["model"] == null && seedModel != null) JsonObject(config + ("model" to JsonPrimitive(seedModel))) else config,
                         draft.attachments.mapNotNull { it.remoteId })
+                } else if (endpoint.startsWith(COORDINATOR_REPLACE)) {
+                    buildReplaceBody(detail, content, seedModel)
                 } else if (target != null) {
                     buildCreateBody(detail, content, shell, draft.attachments, seedModel, id)
                 } else buildJsonObject {
@@ -436,7 +439,9 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         val sent = accepted.text("turnId")?.takeIf { bubble && accepted.text("routedToSessionId") == null && accepted.text("kind") != "steer" &&
             accepted.text("placement") != "queued" && pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
         val createdSeed = created?.let { id ->
-            val opening = if (bubble && pending.body.flag("shell") != true && (pending.words.isNotBlank() || pending.attachments.isNotEmpty()))
+            // A replaced coordinator opens on the platform's words; the owner's are queued after them, so they are no opening.
+            val opening = if (bubble && !pending.endpoint.startsWith(COORDINATOR_REPLACE) && pending.body.flag("shell") != true &&
+                (pending.words.isNotBlank() || pending.attachments.isNotEmpty()))
                 SentMessage("", pending.words, pending.attachments, afterSeq = 0L, opening = true) else null
             CreatedSessionSeed(id, accepted, opening, state.value.catalog)
         }
@@ -679,6 +684,26 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             )
         }
     } else api.detail()
+
+    /** A coordinator draft's Send (board coordinator-replace-model ⑦): where the next coordinator runs, what the draft shows it
+     *  running on — engine, credential, model and effort — and the owner's words, which the server queues after its opening. */
+    private fun buildReplaceBody(detail: JsonObject, content: String, seedModel: String?): JsonObject {
+        val config = state.value.draft.resumeConfig
+        val effective = JsonObject(detail + config)
+        val engine = state.value.catalog?.engineOf(effective)
+            ?: ProviderEngines.sessionEngine(effective.text("engine") ?: effective.text("lastEngine"), effective.text("provider"), emptyList())
+        val provider = config.text("provider") ?: detail.text("lastProvider") ?: detail.text("provider")
+        return buildJsonObject {
+            put("workspaceId", target!!.workspaceId)
+            putJsonObject("successor") {
+                put("engine", engine)
+                provider?.let { put("provider", it) }
+                (config.text("model") ?: seedModel)?.let { put("model", it) }
+                config.text("effort")?.takeIf { it.isNotEmpty() }?.let { put("effort", it) }
+            }
+            put("message", content)
+        }
+    }
 
     private fun buildCreateBody(
         detail: JsonObject,

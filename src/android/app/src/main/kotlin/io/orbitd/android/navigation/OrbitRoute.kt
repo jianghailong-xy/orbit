@@ -43,6 +43,9 @@ data class OrbitRoute(
     /** Which arrival of a link this frame is, for the Wiki and Watch pages a link opens: each arrival is a page of its
      * own, whose state starts afresh even where an equal page is on the stack already. 0 for every other route. */
     val entry: Long = 0,
+    /** A `DRAFT` that starts this project's next coordinator (board coordinator-replace-model ⑦; web `?intent=coordinator`): its
+     *  Send replaces the project's coordinator in place of creating a session. */
+    val coordinatorFor: String? = null,
 )
 
 @Serializable
