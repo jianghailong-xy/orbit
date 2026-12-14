@@ -106,7 +106,7 @@ public enum WikiCopy {
     public static let supersedeNote = "The replacement keeps this entry’s kind, fields and anchor, and this entry points at it."
     /// Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does, and that it is final
     /// (contract `reviewModes.effect.rule`: no revert or Reject brings a retired lineage back).
-    public static let retireNote = "Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record. This cannot be undone."   // WIKI_RETIRE_NOTE
+    public static let retireNote = "Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record."   // WIKI_RETIRE_NOTE
     public static let titlePlaceholder = "Title"
     public static let summaryPlaceholder = "One line"
     public static let reasonPlaceholder = "Why it no longer holds"          // WIKI_RETIRE_REASON_PLACEHOLDER
