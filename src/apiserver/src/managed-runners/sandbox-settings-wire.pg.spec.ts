@@ -36,6 +36,7 @@ import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { parkedSandboxSession, sandboxWorld } from '../test-support/sandbox-world';
+import { sandboxUnpackPodName } from './managed-sandbox-pods';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -162,16 +163,24 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   await w.lifecycle.stop(user.id, kept.id, 'TTL');
   await w.drive(kept.id, 'STOPPED');
 
-  // Now: two cores for a session since 50 minutes ago, one stopped before it ran, and one core for another since 20.
+  // Now: two cores for a session since 50 minutes ago, one that failed during unpack, one cancelled before it ran, and one core for another since 20.
   at(real.getTime() - 50 * MINUTE);
   await ready();
   // No image named: the deployment's default one, as most creates have it.
   const live = await w.running(user.id, fixing, { purpose: 'Run the apiserver pg specs for the canary fix', imageRef: undefined, cpuMillis: 2000, ttlMinutes: 480 });
-  at(real.getTime() - 30 * MINUTE);
-  const failed = await w.lifecycle.create({ accountId: user.id, createdBySessionId: building, runsForSessionId: building, createdByRunnerId: null, purpose: 'Load the fixture database', imageRef: 'postgres:17' });
-  at(real.getTime() - 29 * MINUTE);
-  await w.lifecycle.stop(user.id, failed.id, 'AGENT');
+  at(real.getTime() - 35 * MINUTE);
+  const failed = await w.lifecycle.create({ accountId: user.id, createdBySessionId: building, runsForSessionId: building, createdByRunnerId: null, purpose: 'Verify the broken base image', imageRef: 'ghcr.io/acme/broken:latest' });
+  await w.drive(failed.id, 'UNPACKING');
+  await w.lifecycle.advance(failed.id);
+  w.cluster.stopPod(sandboxUnpackPodName(failed.id), 1, 'Error');
   await w.drive(failed.id, 'FAILED');
+  for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(failed.id);
+  at(real.getTime() - 30 * MINUTE);
+  const cancelled = await w.lifecycle.create({ accountId: user.id, createdBySessionId: building, runsForSessionId: building, createdByRunnerId: null, purpose: 'Load the fixture database', imageRef: 'postgres:17' });
+  at(real.getTime() - 29 * MINUTE);
+  await w.lifecycle.stop(user.id, cancelled.id, 'AGENT');
+  await w.drive(cancelled.id, 'CANCELLED');
+  for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(cancelled.id);
   at(real.getTime() - 20 * MINUTE);
   const other = await w.running(user.id, building, { purpose: 'Build the web client', imageRef: 'ghcr.io/acme/web-builder:2', ttlMinutes: 480 });
   await prisma.managedSandbox.update({ where: { id: live.id }, data: { diskUsedBytes: 1_288_490_189n } });
@@ -208,6 +217,7 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
     sandboxes.map((row) => [toUuid(row.id), row.state, row.stopReason, row.purgeReason, row.runsForSessionTitle]),
     [
       [other.id, 'RUNNING', null, null, 'Build the web client in a sandbox'],
+      [cancelled.id, 'CANCELLED', 'AGENT', null, 'Build the web client in a sandbox'],
       [failed.id, 'FAILED', null, null, 'Build the web client in a sandbox'],
       [live.id, 'RUNNING', null, null, 'Fix the flaky migration test'],
       [kept.id, 'STOPPED', 'TTL', null, null],
@@ -216,17 +226,18 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
     'every sandbox of the account, newest first, the deleted one included',
   );
   const history: Record<string, Line[]> = {};
-  for (const row of [failed, other, live, kept, purged]) history[pub(row.id)] = await read<Line[]>(`/api/sandboxes/${pub(row.id)}/history`);
+  for (const row of [cancelled, failed, other, live, kept, purged]) history[pub(row.id)] = await read<Line[]>(`/api/sandboxes/${pub(row.id)}/history`);
   captured.history = history;
   assert.deepEqual(history[pub(purged.id)].map((line) => [line.kind, line.stopReason ?? line.purgeReason, line.sessionTitle]), [
     ['CREATED', null, 'Fix the flaky migration test'], ['STOPPED', 'AGENT', null], ['WOKEN', null, 'Fix the flaky migration test'], ['STOPPED', 'IDLE', null], ['PURGED', 'EXPIRED', null],
   ]);
   assert.deepEqual(history[pub(kept.id)].map((line) => [line.kind, line.stopReason]), [['CREATED', null], ['STOPPED', 'TTL']]);
+  assert.deepEqual(history[pub(cancelled.id)].map((line) => [line.kind, line.stopReason]), [['CREATED', null], ['STOPPED', 'AGENT']]);
   assert.deepEqual(history[pub(failed.id)].map((line) => line.kind), ['CREATED', 'FAILED']);
   const usage = await read<Usage>('/api/sandboxes/usage');
   captured.usage = usage;
   const hours = Object.fromEntries(usage.sandboxes.map((row) => [toUuid(row.sandboxId), row.coreHours]));
-  assert.deepEqual([hours[purged.id], hours[kept.id], hours[failed.id]], [2.5, 1.5, undefined], '1 × 2.5 h; 0.5 × 3 h; none for one that never ran');
+  assert.deepEqual([hours[purged.id], hours[kept.id], hours[cancelled.id], hours[failed.id]], [2.5, 1.5, undefined, undefined], '1 × 2.5 h; 0.5 × 3 h; none for those that never ran');
   assert.ok(hours[live.id] >= 1.666 && hours[live.id] < 1.75, `two cores for 50 minutes and counting: ${hours[live.id]}`);
   assert.ok(hours[other.id] >= 0.333 && hours[other.id] < 0.4, `one core for 20 minutes and counting: ${hours[other.id]}`);
   assert.equal(usage.months[0].month, real.toISOString().slice(0, 7), 'the current month first');
@@ -269,7 +280,7 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
     assert.deepEqual(refusal.json.settings, [{ key: 'sandboxesEnabled', title: 'Sandboxes', path: '/settings/sandboxes', link: 'orbit-settings:sandboxesEnabled' }]);
   }
   captured.refusal = refusals[0].json;
-  assert.equal(await prisma.managedSandbox.count({ where: { accountId: user.id } }), 5, 'a refused create writes no row');
+  assert.equal(await prisma.managedSandbox.count({ where: { accountId: user.id } }), 6, 'a refused create writes no row');
   const settings = await call(on, 'GET', '/api/runner/settings', token, undefined, { 'x-orbit-session-id': pub(fixing) });
   assert.equal(settings.status, 200, settings.text);
   assert.equal((settings.json.settings as Array<{ key: string; value: unknown }>).find((row) => row.key === 'sandboxesEnabled')?.value, false, 'settings_get reads it off');

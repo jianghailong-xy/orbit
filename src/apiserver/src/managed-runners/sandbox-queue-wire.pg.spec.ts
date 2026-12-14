@@ -359,12 +359,13 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     await w.lifecycle.stop(user.id, timedOut.id, 'AGENT');
     const legacy = 'SANDBOX_NO_CAPACITY: Orbit Cloud had no room for this sandbox for 30 minutes. Nothing was stopped to make room.';
     await db.managedSandboxEvent.updateMany({ where: { sandboxId: timedOut.id, kind: 'QUEUE_ENDED' }, data: { queueOutcome: 'TIMED_OUT' } });
-    await db.managedSandboxEvent.updateMany({ where: { sandboxId: timedOut.id, kind: 'FAILED' }, data: { detail: legacy } });
-    await db.managedSandbox.update({ where: { id: timedOut.id }, data: { failure: legacy } });
+    await db.managedSandboxEvent.updateMany({ where: { sandboxId: timedOut.id, kind: 'STOPPED' }, data: { kind: 'FAILED', stopReason: null, detail: legacy } });
+    await db.managedSandbox.update({ where: { id: timedOut.id }, data: { state: 'FAILED', stopReason: null, failure: legacy } });
     assert.equal((await w.row(timedOut.id)).state, 'FAILED');
     const cancelled = await w.made(user.id, mine('Reproduce the flaky migration test'));
     w.later(2 * MINUTE);
     await w.lifecycle.stop(user.id, cancelled.id, 'AGENT');
+    assert.equal((await w.row(cancelled.id)).state, 'CANCELLED');
     // One waits 12 minutes, runs for half an hour and is stopped: it has a share of this month.
     const ran = await w.made(user.id, mine('Run the apiserver pg specs for the canary fix'));
     assert.equal(ran.state, 'QUEUED');
@@ -416,10 +417,13 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
     const shares = usage.sandboxes.map((share) => toUuid(share.sandboxId));
     assert.deepEqual([shares.includes(ran.id), shares.includes(waiting.id)], [true, false]);
 
-    // Stop waiting: the owner's stop of a queued create, which fails it with nothing kept.
+    // Stop waiting: the owner's stop of a queued create, which cancels it with nothing kept.
     const stop = await call(on, 'POST', `/api/sandboxes/${uuidToBase62(waiting.id)}/stop`, bearer);
     assert.equal(stop.status, 202, stop.text);
-    assert.equal(stop.json.state, 'FAILED', stop.text);
+    assert.equal(stop.json.state, 'CANCELLED', stop.text);
+    assert.equal(stop.json.stopReason, 'OWNER', stop.text);
+    assert.equal(stop.json.failure, null, stop.text);
+    assert.equal(stop.json.message, 'This sandbox was cancelled before its first run: nothing is kept and it cannot be woken.', stop.text);
     captured.stopWaitingReply = stop.json;
 
     // Room for half a core, which a smaller request may take past the queued wake: one running beside one queued.

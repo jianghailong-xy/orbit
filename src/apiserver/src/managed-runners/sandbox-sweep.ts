@@ -419,8 +419,8 @@ export class SandboxSweep {
     if (!named) return false;
     if (named.kind === 'canary') return false;
     const row = rows.get(named.id);
-    // A stopped or cancelled sandbox has no Pod; a failed or purged one's Pods are the worker's to delete (settle).
-    return row !== undefined && row.state !== 'STOPPED' && row.state !== 'CANCELLED';
+    // A stopped sandbox has no Pod; a cancelled, failed or purged one's Pods are the worker's to delete (settle).
+    return row !== undefined && row.state !== 'STOPPED';
   }
 }
 

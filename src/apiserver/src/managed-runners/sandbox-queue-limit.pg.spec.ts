@@ -223,10 +223,10 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     };
     const waitedBy = (key: keyof typeof accounts) => w.clock.now.getTime() - q[key].queuedAt!.getTime();
 
-    // sandbox_stop: a queued create is FAILED with nothing kept; a queued wake is STOPPED with its volume.
+    // sandbox_stop: a queued create is CANCELLED with nothing kept; a queued wake is STOPPED with its volume.
     await w.lifecycle.stop(accounts.stopCreate, q.stopCreate.id, 'AGENT');
-    let row = await left('stopCreate', [`QUEUE_ENDED CANCELLED ${waitedBy('stopCreate')}`, 'FAILED']);
-    assert.deepEqual([row.state, row.failure], ['FAILED', 'QUEUED: stopped (AGENT) before it first ran.']);
+    let row = await left('stopCreate', [`QUEUE_ENDED CANCELLED ${waitedBy('stopCreate')}`, 'STOPPED']);
+    assert.deepEqual([row.state, row.stopReason, row.failure], ['CANCELLED', 'AGENT', null]);
     await w.settle(row.id);
     await w.lifecycle.advance(row.id);
     assert.deepEqual([pvcOf(w, row.id), (await w.row(row.id)).reservedDiskGiB], [undefined, 0], 'nothing kept');
@@ -256,15 +256,15 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
       swept.map((s) => `${s.id} ${s.reason}`).sort(),
       [`${q.session.id} SESSION_ENDED`, `${q.disabled.id} ACCOUNT_DISABLED`, `${q.settings.id} TURNED_OFF_IN_SETTINGS`].sort());
     for (const [key, reason] of [['session', 'SESSION_ENDED'], ['disabled', 'ACCOUNT_DISABLED'], ['settings', 'TURNED_OFF_IN_SETTINGS']] as const) {
-      row = await left(key, [`QUEUE_ENDED CANCELLED ${waitedBy(key)}`, 'FAILED']);
-      assert.deepEqual([row.state, row.failure], ['FAILED', `QUEUED: stopped (${reason}) before it first ran.`]);
+      row = await left(key, [`QUEUE_ENDED CANCELLED ${waitedBy(key)}`, 'STOPPED']);
+      assert.deepEqual([row.state, row.stopReason, row.failure], ['CANCELLED', reason, null]);
     }
     assert.equal((await w.row(q.deployment.id)).state, 'QUEUED', 'the last one is still queued');
 
     // The deployment's switch off: an apiserver built with it off sweeps.
     assert.deepEqual((await off.sweepNow()).stopped.filter((s) => s.id === q.deployment.id), [{ id: q.deployment.id, reason: 'SWITCHED_OFF' }]);
-    row = await left('deployment', [`QUEUE_ENDED CANCELLED ${waitedBy('deployment')}`, 'FAILED']);
-    assert.deepEqual([row.state, row.failure], ['FAILED', 'QUEUED: stopped (SWITCHED_OFF) before it first ran.']);
+    row = await left('deployment', [`QUEUE_ENDED CANCELLED ${waitedBy('deployment')}`, 'STOPPED']);
+    assert.deepEqual([row.state, row.stopReason, row.failure], ['CANCELLED', 'SWITCHED_OFF', null]);
     assert.equal(await db.managedSandbox.count({ where: { deploymentId: w.deploymentId, state: 'QUEUED' } }), 0);
   });
 
