@@ -15,6 +15,7 @@ import {
   type LandingPlanRiskLevel,
   type ProjectLandingPolicyDto,
   type ShellInspectionStep,
+  SHELL_STEP_SANDBOX_TREES,
   type ShellStepSandboxSpec,
   type WikiTrust,
 } from '@orbit/shared';
@@ -648,8 +649,16 @@ function renderShellPlacementSection(sandbox: PolicyGateContextBundle['shellSand
     '## Where SHELL Steps Run',
     '- Default: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.',
     sandbox.available
-      ? '- With `sandbox: {}` (optional `image`, `cpu` 0.5-4): in a fresh Linux Orbit Sandbox per attempt, holding only the candidate commit\'s bare tree at /work. Nothing is installed and no host cache is there: the command installs what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner. Use it when the host lacks a toolchain, service or root the check needs; otherwise keep the host. Hard guardrails always run on the host.'
+      ? '- With `sandbox: {}` (optional `image`, `cpu` 0.5-4, `tree`): in a fresh Linux Orbit Sandbox per attempt, holding only the candidate commit\'s tree. Nothing is installed and no host cache is there: the command installs what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner. Use it when the host lacks a toolchain, service or root the check needs; otherwise keep the host. Hard guardrails always run on the host.'
       : `- Sandboxes are unavailable for this account (${sandbox.reason}): do not give a SHELL step \`sandbox\`.`,
+    ...(sandbox.available
+      ? [
+        '- How the tree reaches /work, `tree` (choose per step):',
+        '  - `"copy"` (default): the tree is copied to /work before the command starts, at most 4 GiB, and the image needs git. Every read is then at local disk speed: best for a small or medium repository, or a check that reads most files many times (builds, full test suites).',
+        '  - `"mount"`: the runner\'s checkout of the candidate is served read-write at /mnt/worktree over a FUSE mount, and the command runs there. Nothing is copied first; each file is fetched the first time it is opened, so first reads are slower. Best for a large repository (several GiB, or over the copy limit) and a check that reads a small part of it. Files on the mount cannot be mapped into memory, so binaries, shared libraries, caches and build outputs belong in $TMPDIR or the home directory, not on the mount; scripts can run from it.',
+        '- Either way the step fails if the command changes a tracked file.',
+      ]
+      : []),
   ];
 }
 
@@ -1140,8 +1149,8 @@ export function validateShellStepSandbox(raw: unknown, path: string): ShellStepS
     throw new BadRequestException(`${path} must be an object ({} runs the step in the default sandbox)`);
   }
   const obj = raw as Record<string, unknown>;
-  const unknown = Object.keys(obj).filter((k) => k !== 'image' && k !== 'cpu');
-  if (unknown.length > 0) throw new BadRequestException(`${path} accepts only image and cpu, not ${unknown.join(', ')}`);
+  const unknown = Object.keys(obj).filter((k) => k !== 'image' && k !== 'cpu' && k !== 'tree');
+  if (unknown.length > 0) throw new BadRequestException(`${path} accepts only image, cpu and tree, not ${unknown.join(', ')}`);
   const out: ShellStepSandboxSpec = {};
   if (obj.image !== undefined) {
     if (typeof obj.image !== 'string') throw new BadRequestException(`${path}.image must be a string`);
@@ -1163,16 +1172,27 @@ export function validateShellStepSandbox(raw: unknown, path: string): ShellStepS
     }
     out.cpu = cpu;
   }
+  if (obj.tree !== undefined) {
+    if (!(SHELL_STEP_SANDBOX_TREES as readonly unknown[]).includes(obj.tree)) {
+      throw new BadRequestException(`${path}.tree must be "copy" or "mount"`);
+    }
+    // `copy` is the default, so it is not written: a plan that says it and one that does not are the same plan.
+    if (obj.tree === 'mount') out.tree = 'mount';
+  }
   return out;
 }
 
-/** Whether two `SHELL` steps run in the same place: both on the host, or both in a sandbox of the same image and size. */
+/**
+ * Whether two `SHELL` steps run in the same place: both on the host, or both in a sandbox of the same image and size
+ * whose tree arrives the same way.
+ */
 export function sameShellStepPlacement(
   a: ShellStepSandboxSpec | null | undefined,
   b: ShellStepSandboxSpec | null | undefined,
 ): boolean {
   if (!a || !b) return !a && !b;
-  return (a.image ?? null) === (b.image ?? null) && (a.cpu ?? null) === (b.cpu ?? null);
+  return (a.image ?? null) === (b.image ?? null) && (a.cpu ?? null) === (b.cpu ?? null)
+    && (a.tree ?? 'copy') === (b.tree ?? 'copy');
 }
 
 /** The plan's sandboxed `SHELL` steps that name an image of their own: each one puts the plan before the owner (§9.1). */

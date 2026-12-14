@@ -903,3 +903,48 @@ describe('one DeepSeek key on each engine that runs it (contract §2.2)', () => 
     expect(livePinnedModel('deepseek-v4-pro', DSH, 'deepseek', catalog, [deepseekKey])).toBeUndefined();
   });
 });
+
+// Incident 2026-12-13: a Codex pool whose only ChatGPT account had fallen to the free plan was offered
+// gpt-6.3-astra, which the backend then refused. The server now says which models the pool's accounts'
+// plans allow (`offeredModels` on GET /providers/pools, poolsAsProviders), and the picker keeps the
+// runner's Codex catalogue to them; with none said, the catalogue stays whole.
+describe("a Codex pool's models: what its accounts' plans allow", () => {
+  const catalog = {
+    codex: [
+      { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+      { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
+      { value: 'gpt-5.6-mini', label: 'GPT-5.6 Mini' },
+    ],
+  } as RunnerModelCatalog;
+  const pool = (offeredModels?: string[]): ConfiguredProvider => ({
+    slug: 'codex-pool',
+    label: 'Codex pool',
+    runtime: CODEX,
+    models: [],
+    defaultModel: null,
+    presetSlug: 'openai',
+    modelsFromRuntime: true,
+    planUsage: null,
+    ...(offeredModels ? { offeredModels } : {}),
+  });
+  const values = (row: ConfiguredProvider) => modelOptionsFor(CODEX, row.slug, catalog, [row]).map((option) => option.value);
+
+  it('offers only the catalogue models the accounts can run', () => {
+    expect(values(pool(['gpt-5.6-sol', 'gpt-5.6-mini']))).toEqual(['gpt-5.6-sol', 'gpt-5.6-mini']);
+    expect(values(pool(['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini']))).toEqual(['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini']);
+  });
+
+  it('offers the whole catalogue when the server names nothing (never read)', () => {
+    expect(values(pool())).toEqual(['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini']);
+  });
+
+  it('defaults to a model it offers, and a new session leaves a remembered model it no longer offers', () => {
+    const free = pool(['gpt-5.6-sol', 'gpt-5.6-mini']);
+    expect(defaultModelFor(CODEX, free.slug, catalog, [free], { codex: 'gpt-6.3-astra' })).toBe('gpt-5.6-sol');
+    expect(defaultModelFor(CODEX, free.slug, catalog, [free], { codex: 'gpt-5.6-mini' })).toBe('gpt-5.6-mini');
+    const last = { engine: CODEX, provider: free.slug, model: 'gpt-6.3-astra' };
+    expect(newSessionModelFor(CODEX, free.slug, last, catalog, [free], { codex: 'gpt-6.3-astra' })).toBe('gpt-5.6-sol');
+    const paid = pool(['gpt-6.3-astra', 'gpt-5.6-sol']);
+    expect(newSessionModelFor(CODEX, paid.slug, last, catalog, [paid], { codex: 'gpt-6.3-astra' })).toBe('gpt-6.3-astra');
+  });
+});

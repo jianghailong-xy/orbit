@@ -4,7 +4,7 @@ A raised surface that groups one object or one decision. The card frame is share
 
 Group: Wave 3 · containers and feedback. Mockup: `14-card.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Measurements
 
@@ -21,7 +21,7 @@ Group: Wave 3 · containers and feedback. Mockup: `14-card.png` (desktop = web a
 
 - **A card is one thing.** Never nest a card in a card; use a divider or a quiet panel.
 - **A whole-card click** has a hover state and opens the object; buttons inside it keep their own action.
-- **Status cards** tint only for warning or error states that need action.
+- **Status cards** get a quiet tint and an icon, only for states that need action.
 - **Don't** use a card just to add a border around a page section.
 
 ## One implementation per client

@@ -4,7 +4,7 @@ Switch between 2–5 views or filters of the same thing, with short labels. The 
 
 Group: Wave 2 · inputs. Mockup: `12-segmented.png` (desktop = web and macOS, touch = iOS and Android; light and dark).
 
-> Draft, waiting on the owner's rulings in docs/ui-spec/README.md §6: brand #3370FF on every client, iOS sets the touch look, one set of names.
+> Draft. Decided 12-13: B, ink first, and status without hues (S2). iOS sets the touch look; one set of names, no `dashed`. Still open in docs/ui-spec/README.md §6: scope.
 
 ## Measurements
 
@@ -14,7 +14,7 @@ Group: Wave 2 · inputs. Mockup: `12-segmented.png` (desktop = web and macOS, to
 | Segment | 28 high, 11 side, radius 8 | 30 high, 14 side |
 | Small | 20 high, 7 side, radius 4 | — |
 | Selected | raised surface, text-1, soft shadow | same |
-| Motion | slides 200 ms | same |
+| Motion | slides 200 ms; changes at once with reduced motion | same |
 
 ## Rules
 

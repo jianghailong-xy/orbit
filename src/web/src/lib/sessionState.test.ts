@@ -257,6 +257,16 @@ describe('sessionEndedBanner', () => {
     ).toBe('Session ended. Sending a message starts a new session.');
   });
 
+  it('never tells the reader to bring Orbit Cloud online', () => {
+    // Orbit Cloud mid-wake with its environment unusable: the card above the composer reads "Waking", and takes no work.
+    expect(
+      sessionEndedBanner({ runState: 'ENDED', endReason: 'idle' }, false, false, null, true),
+    ).toBe("Session ended automatically after a long idle period. Orbit Cloud can't take messages right now.");
+    expect(
+      sessionEndedBanner({ runState: 'ENDED', endReason: 'idle' }, false, true, null, true),
+    ).toBe('Session ended automatically after a long idle period. Sending a message starts a new session.');
+  });
+
   it('does not call a session failed while the server is about to re-send it', () => {
     const armed = new Date(Date.now() + 30_000).toISOString();
     expect(

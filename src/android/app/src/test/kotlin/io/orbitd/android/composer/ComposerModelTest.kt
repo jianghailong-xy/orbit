@@ -322,6 +322,25 @@ class ComposerModelTest {
 
     // A runner whose catalogue has not answered for a model falls back to the known list, which has to name the current models:
     // without them, a session on one read as having no Auto (shared AUTO_CAPABLE_CLAUDE_MODELS).
+    // Incident 2026-12-13: a Codex pool whose only ChatGPT account had fallen to the free plan was offered gpt-6.3-astra. The
+    // server says what its accounts' plans allow (`offeredModels` on GET /providers/pools), and the picker keeps the runner's Codex
+    // catalogue to it; with none said, the catalogue stays whole (web workspaceDefaults `offeredOf`).
+    @Test fun aCodexPoolOffersOnlyWhatItsAccountsPlansAllow() {
+        fun obj(text: String) = Wire.json.parseToJsonElement(text).jsonObject
+        val runner = obj("""{"modelCatalog":{"codex":[{"value":"gpt-6.3-astra","label":"Astra"},{"value":"gpt-5.6-sol","label":"Sol"}]},
+            "runtimeDefaultModels":{"codex":"gpt-6.3-astra"}}""")
+        fun catalog(pool: String) = ComposerCatalog(runner, listOf(ProviderEngines.poolRow(obj(pool), ProviderEngines.CLAUDE)))
+        val free = catalog("""{"slug":"codex-pool","label":"Codex pool","engine":"codex","members":[],"offeredModels":["gpt-5.6-sol"]}""")
+        assertEquals(listOf("gpt-5.6-sol"), free.models("codex", "codex-pool").map { it.text("value") })
+        assertEquals("gpt-5.6-sol", free.defaultModel("codex", "codex-pool"))
+        val workspace = obj("""{"lastModel":"gpt-6.3-astra","lastEngine":"codex","lastProvider":"codex-pool"}""")
+        assertNull(free.liveLastModel("codex", "codex-pool", workspace))
+        val unread = catalog("""{"slug":"codex-pool","label":"Codex pool","engine":"codex","members":[]}""")
+        assertEquals(listOf("gpt-6.3-astra", "gpt-5.6-sol"), unread.models("codex", "codex-pool").map { it.text("value") })
+        assertEquals("gpt-6.3-astra", unread.defaultModel("codex", "codex-pool"))
+        assertEquals("gpt-6.3-astra", unread.liveLastModel("codex", "codex-pool", workspace))
+    }
+
     @Test fun currentClaudeModelsKeepAutoWhereTheCatalogIsSilent() {
         val silent = ComposerCatalog(Wire.json.parseToJsonElement("""{"modelCatalog":{}}""").jsonObject, emptyList())
         for (model in listOf("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5")) {

@@ -22,6 +22,7 @@ import {
   UpstreamMovedCommitsEnriched,
   INTEGRATION_PULL_REQUEST_CAPABILITY,
   LANDING_STEP_SANDBOX_CAPABILITY,
+  LANDING_STEP_SANDBOX_MOUNT_CAPABILITY,
   PUSH_AS_ME_CAPABILITY,
   type ShellStepSandboxSpec,
 } from '@orbit/shared';
@@ -471,7 +472,8 @@ export async function dispatchIntegrationJobs(
   let runnerName: string | null | undefined;
   for (let i = 0; i < INTEGRATION_JOBS_PER_HEARTBEAT; i += 1) {
     const row = await claimOne(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, landsAutomatically,
-      progressProtocol, heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true)
+      progressProtocol, heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true,
+      heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true)
       .catch((error) => {
         // A lost race against another runner's claim surfaces as the partial unique index. It is
         // the index doing its job, not an incident: the next beat looks again.
@@ -915,6 +917,8 @@ async function claimOne(
   progressProtocol: string | null,
   /** The process declared LANDING_STEP_SANDBOX_CAPABILITY: it may be handed a sandboxed SHELL step (§6.4.1). */
   runsSandboxSteps = false,
+  /** The process declared LANDING_STEP_SANDBOX_MOUNT_CAPABILITY: it may be handed one whose tree is a mount. */
+  mountsSandboxSteps = false,
 ): Promise<ClaimedRow | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
   const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`
@@ -964,6 +968,12 @@ async function claimOne(
               SELECT 1 FROM "project_landing_plan_step" ps
                WHERE ps."integration_job_id" = c."id"
                  AND ps."spec" -> 'sandbox' IS NOT NULL))
+         -- And one whose tree the plan chose to mount (tree "mount") goes only to a process that serves the mount: a
+         -- runner with the first capability alone would copy the tree in, which the plan did not choose.
+         AND (c."kind" <> 'LANDING_STEP_SHELL' OR ${mountsSandboxSteps}::boolean OR NOT EXISTS (
+              SELECT 1 FROM "project_landing_plan_step" ps
+               WHERE ps."integration_job_id" = c."id"
+                 AND ps."spec" -> 'sandbox' ->> 'tree' = 'mount'))
          -- M2: while the item about an unresolved absorb of the upstream is still open, no later
          -- landing on that same repository-and-ref is claimed. The conflict is not one task's — it
          -- is the branch's relationship with the upstream, so the NEXT landing would hit exactly the

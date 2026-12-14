@@ -10,6 +10,7 @@ import {
   type SessionWaitingOn,
 } from '@orbit/shared';
 import { sessionDisplayState, sessionReleasedByMove } from './sessionDisplay';
+import { MANAGED_RUNNER_LABEL } from './runnerCopy';
 
 /**
  * A session has two independent product dimensions:
@@ -503,6 +504,8 @@ export function sessionEndedBanner(
   resumable: boolean,
   runnerOnline: boolean,
   resumeBlockedMessage?: string | null,
+  /** The runner is Orbit Cloud: nobody brings it online by hand, and its card above the composer says why it takes no work. */
+  managedRunner = false,
 ): string {
   const state = sessionRunStateOf(session);
   const lifecycle = sessionLifecycleStateOf(session);
@@ -515,7 +518,9 @@ export function sessionEndedBanner(
           ? ` ${resumeBlockedMessage}${runnerOnline ? ' Sending a message starts a new session.' : ''}`
           : runnerOnline
             ? ' Sending a message starts a new session.'
-            : ' Runner offline — bring it online to resume.';
+            : managedRunner
+              ? ` ${MANAGED_RUNNER_LABEL} can't take messages right now.`
+              : ' Runner offline — bring it online to resume.';
 
   let base: string;
   switch (state) {

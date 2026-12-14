@@ -441,6 +441,9 @@ test('T3 providers: /providers, /providers/mine and /runner/providers carry the 
     user: { findUnique: async () => ({ role: 'USER' }) },
     modelProvider: { findMany: async () => rows },
     providerPool: { findMany: async () => [{ slug: 'team-codex', label: 'Team', shared: true, engine: 'codex' }] },
+    // A Codex pool's accounts and keys, read for the models their plans allow (codex-pool-models.ts): none.
+    poolCodexLogin: { findMany: async () => [] },
+    poolApiKey: { findMany: async () => [] },
     // listMine's last-used read (provider-last-used.ts): nobody has run on these keys.
     session: { groupBy: async () => [] },
   };
