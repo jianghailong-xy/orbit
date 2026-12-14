@@ -80,6 +80,21 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
     expect(INLINE_LANDING_COPY.NOTHING_PUSHED('main')).toBe('nothing pushed to main');
   });
 
+  it('locks the shared no-result and decision literals across Web, OrbitKit, and Android', () => {
+    const shared: Array<keyof typeof OWNER_REVIEW_LANDING_COPY> = [
+      'NO_RESULT',
+      'NO_RESULT_YET',
+      'NO_RESULT_COORDINATOR_HANDLES',
+      'VERIFIER_NOTE',
+      'NEEDS_A_DECISION',
+    ];
+    for (const key of shared) {
+      const value = OWNER_REVIEW_LANDING_COPY[key];
+      expect(swiftSource, `OrbitKit missing OWNER_REVIEW_LANDING_COPY.${key} = "${value}"`).toContain(`"${value}"`);
+      expect(kotlinSource, `Android missing OWNER_REVIEW_LANDING_COPY.${key} = "${value}"`).toContain(`"${value}"`);
+    }
+  });
+
   it('locks the owner-review card literals across Web and Android', () => {
     for (const [key, value] of [
       ...collectStringValues(OWNER_REVIEW_LANDING_COPY, 'OWNER_REVIEW_LANDING_COPY'),
