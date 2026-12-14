@@ -257,11 +257,11 @@ public enum WikiModeCopy {
     public static let amendAnswer = "Amend…"                                      // WIKI_AMEND_ANSWER
     public static let retire = "Retire"                                           // WIKI_RETIRE
     public static let retireAnswer = "Retire…"                                    // WIKI_RETIRE_ANSWER
-    /// The After row above the answers: what each one does to the entry, and that Retire cannot be undone.
-    public static let afterKeep = "Agents get this entry again. You can still retire it later."   // WIKI_CHALLENGE_AFTER_KEEP
-    public static let afterAmend = "Agents get your version, and its anchors are checked again."  // WIKI_CHALLENGE_AFTER_AMEND
-    public static let afterRetire = "Agents stop getting it. This cannot be undone."              // WIKI_CHALLENGE_AFTER_RETIRE
-    public static let challengeWaits = "Agents stop getting this entry until you answer."   // WIKI_CHALLENGE_WAITS
+    /// The After row above the answers: what each one does to the entry.
+    public static let afterKeep = "Clears the challenge and restores normal search visibility. You can still retire it later."   // WIKI_CHALLENGE_AFTER_KEEP
+    public static let afterAmend = "Publishes your version, clears the challenge, and re-checks its anchors."  // WIKI_CHALLENGE_AFTER_AMEND
+    public static let afterRetire = "Removes it from search and active knowledge. It stays in History, struck through."  // WIKI_CHALLENGE_AFTER_RETIRE
+    public static let challengeWaits = "Quarantined in default search until you answer (confirmed entries remain visible with a warning)."   // WIKI_CHALLENGE_WAITS
     public static let challenged = "Challenged"                                   // WIKI_CHALLENGED
     public static let amendNote = "Your version replaces the entry, and its anchors are checked again."
     /// `checked on main at 1588c3b` (`wikiCheckedOnMain`).
@@ -471,9 +471,11 @@ public enum WikiModeLogic {
         public var revertible = false
         public var revertAdds = 0
         public var revertAmends = 0
+        public var revertRetires = 0
+        public var revertSupersedes = 0
 
         /// How many changes the revert undoes, as its dialog says.
-        public var revertTotal: Int { revertAdds + revertAmends }
+        public var revertTotal: Int { revertAdds + revertAmends + revertRetires + revertSupersedes }
     }
 
     /// One run as its read answers it: the server's counts and what Revert would undo, and its entries
@@ -490,6 +492,8 @@ public enum WikiModeLogic {
         summary.revertible = run.revertible
         summary.revertAdds = run.revert?.adds ?? 0
         summary.revertAmends = run.revert?.amends ?? 0
+        summary.revertRetires = run.revert?.retires ?? 0
+        summary.revertSupersedes = run.revert?.supersedes ?? 0
         for op in (run.changeset.ops ?? []).sorted(by: { ($0.seq ?? 0) < ($1.seq ?? 0) }) {
             guard opApplied(op) else { continue }
             let row = runRow(op, byID)
@@ -550,8 +554,23 @@ public enum WikiModeLogic {
         if summary.revertAmends > 0 {
             clauses.append("\(summary.revertAmends) amended \(summary.revertAmends == 1 ? "one goes back to its" : "ones go back to their") previous revision")
         }
+        if summary.revertRetires > 0 {
+            clauses.append("\(summary.revertRetires) retired \(summary.revertRetires == 1 ? "entry is" : "entries are") restored")
+        }
+        if summary.revertSupersedes > 0 {
+            clauses.append("\(summary.revertSupersedes) superseded \(summary.revertSupersedes == 1 ? "entry is" : "entries are") restored")
+        }
         let head = "The \(total) change\(total == 1 ? "" : "s") it applied \(total == 1 ? "is" : "are") undone"
-        let body = clauses.isEmpty ? head : "\(head): \(clauses.joined(separator: " and "))"
+        let joined: String
+        if clauses.count <= 2 {
+            joined = clauses.joined(separator: " and ")
+        } else {
+            joined = clauses.dropLast().joined(separator: ", ") + " and " + clauses.last!
+        }
+        let body = clauses.isEmpty ? head : "\(head): \(joined)"
+        if (summary.revertRetires > 0 || summary.revertSupersedes > 0) && summary.revertAdds == 0 && summary.revertAmends == 0 {
+            return "\(body). Restored \(total == 1 ? "entry returns" : "entries return") as unreviewed."
+        }
         return "\(body). Agents stop getting \(total == 1 ? "it" : "them")."
     }
 

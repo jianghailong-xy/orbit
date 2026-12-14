@@ -873,10 +873,16 @@ public struct WikiRevertPlan: Codable, Equatable, Sendable {
     public let adds: Int
     /// Entries an amend changed that nobody has changed since: each goes back a revision.
     public let amends: Int
+    /// Retired entries this run retired that are still retired: each is restored as unreviewed.
+    public let retires: Int?
+    /// Superseded entries this run superseded that are still superseded: each is restored and its active successor retired.
+    public let supersedes: Int?
 
-    public init(adds: Int, amends: Int) {
+    public init(adds: Int, amends: Int, retires: Int? = nil, supersedes: Int? = nil) {
         self.adds = adds
         self.amends = amends
+        self.retires = retires
+        self.supersedes = supersedes
     }
 }
 
