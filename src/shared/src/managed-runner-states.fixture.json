@@ -1998,6 +1998,66 @@
       }
     },
     {
+      "name": "waiting for an operator: its environment became unusable before its first start",
+      "server": {
+        "enabled": true,
+        "available": false,
+        "mapping": {
+          "managementState": "STARTING",
+          "desiredState": "RUNNING",
+          "revision": 5,
+          "generation": 1
+        },
+        "runner": {
+          "status": "OFFLINE",
+          "lastHeartbeatAt": null
+        }
+      },
+      "display": {
+        "kind": "waitingOperator",
+        "title": "Waiting for an operator",
+        "detail": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+        "retry": false,
+        "ensure": false,
+        "signIn": false,
+        "acceptsWork": false,
+        "startsNewSession": false,
+        "moving": false
+      },
+      "setupState": null,
+      "status": {
+        "contractVersion": 1,
+        "enabled": true,
+        "revision": 5,
+        "managementState": "STARTING",
+        "desiredState": "RUNNING",
+        "runnerId": "2zQeDGWFFAgN2112jNTf7",
+        "workspaceId": null,
+        "heartbeatStatus": "OFFLINE",
+        "lastHeartbeatAt": null,
+        "usable": false,
+        "reason": {
+          "code": "MANAGED_RUNNER_UNAVAILABLE",
+          "message": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+          "retryable": false
+        },
+        "retryAfter": null,
+        "nextAttemptAt": null,
+        "attempt": 0,
+        "initialProvider": null,
+        "firstSessionProvider": null,
+        "actions": {
+          "canEnsure": false,
+          "canWake": false,
+          "canSleep": false,
+          "canRetry": false,
+          "canDelete": false
+        },
+        "workspacePublicId": null,
+        "runnerPublicId": "2zQeDGWFFAgN2112jNTf7"
+      }
+    },
+    {
       "name": "failed: retryable",
       "server": {
         "enabled": true,
