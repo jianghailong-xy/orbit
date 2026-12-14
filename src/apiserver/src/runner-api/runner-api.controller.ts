@@ -50,6 +50,7 @@ import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sess
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
 import { importForkSessionId } from '../sessions/import-fork';
 import { reloadCarriesEnv } from '../sessions/session-settings';
+import { joinStartingTurn } from '../sessions/join-starting-turn';
 import {
   attributeEngineConfirmation,
   causeOfConfigTurn,
@@ -6304,6 +6305,8 @@ export class RunnerApiController {
     let reloadRefused = false;
     // A turn a runner stop cut before its engine spoke, handed out again: its run's wait restarts here.
     let restartRedelivered = false;
+    // Messages queued behind the turn this fetch started went into it (joinStartingTurn).
+    let joinedStartingTurn = false;
     // A reload handed out recorded the mode it carries as the one running: the clients read it off the session.
     let reloadModeRecorded = false;
     // Retried whole. This is the inbox claim: it selects a queued turn under the Session row lock
@@ -6717,6 +6720,11 @@ export class RunnerApiController {
       `;
       if (rows.length === 0) return null;
       const t = rows[0];
+      // A message that starts a turn takes in the messages sent while it was starting: they become
+      // steers aimed at it, handed over on the next fetch as any steer is. Only where an exact-target
+      // steer can be delivered; elsewhere they stay queued, each its own next turn, as before.
+      joinedStartingTurn = resent.length === 0 && t.kind === 'message' && deliverCurrentWorkSteer
+        && (await joinStartingTurn(tx, sessionId, t)) > 0;
       // M4: taking a notice up is its terminal outcome, in the turn delivery transaction.
       if (isRunNotifyTurn(t.clientTurnId)) {
         await tx.sessionRequest.updateMany({
@@ -7147,6 +7155,11 @@ export class RunnerApiController {
     // The run's wait moved (restartRedelivered), or the mode it runs in (reloadModeRecorded): the clients read it off
     // the session.
     if (restartRedelivered || reloadModeRecorded) this.realtime.publishSessionUpdated(sessionId);
+    // The queue changed under the readers (its messages are steers now), and the steers wait to be handed over.
+    if (joinedStartingTurn) {
+      this.realtime.publishQueuedTurnsChanged(sessionId);
+      this.realtime.notifyInbox(sessionId);
+    }
     return outcome ?? null;
   }
 
