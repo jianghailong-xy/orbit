@@ -1,22 +1,49 @@
 import SwiftUI
 import OrbitKit
 
-/// Renders authenticated evidence screenshot thumbnails for `AGENT_CHECK` verification receipts
-/// and `LandingFixCard` failure attachments, with tap-to-inspect preview (macOS, iOS, iPadOS).
+/// Renders authenticated evidence screenshots with tap-to-inspect preview.
 struct LandingEvidenceThumbnailGrid: View {
     struct Item: Identifiable, Equatable {
-        let fileId: String
-        let title: String
+        let id: String
+        let fileIds: [String]
+        let title: String?
         let subtitle: String?
         let isFailure: Bool
 
-        var id: String { fileId }
+        init(fileId: String, title: String, subtitle: String?, isFailure: Bool) {
+            id = fileId
+            fileIds = [fileId]
+            self.title = title
+            self.subtitle = subtitle
+            self.isFailure = isFailure
+        }
+
+        init(_ evidence: InlineLandingCopy.EvidenceItem) {
+            id = evidence.stepId
+            fileIds = evidence.fileIds
+            title = nil
+            subtitle = evidence.caption
+            isFailure = evidence.isFailure
+        }
+    }
+
+    struct Picture {
+        let image: PlatformImage
+        let name: String?
+
+        init?(_ file: FetchedAttachment?) {
+            guard let file, file.mime?.hasPrefix("image/") == true,
+                  let image = PlatformImage(data: file.data) else { return nil }
+            self.image = image
+            let name = file.fileName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.name = name?.isEmpty == false ? name : nil
+        }
     }
 
     let items: [Item]
     @Environment(AppModel.self) private var app
-    @State private var images: [String: PlatformImage] = [:]
-    @State private var failed: Set<String> = []
+    @State private var pictures: [String: Picture] = [:]
+    @State private var resolvedFileIds: Set<String> = []
     @State private var selected: Item?
 
     private var columns: [GridItem] {
@@ -24,84 +51,82 @@ struct LandingEvidenceThumbnailGrid: View {
     }
 
     var body: some View {
-        if !items.isEmpty {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                ForEach(items) { item in
-                    Button {
-                        PlatformHaptics.tap()
-                        selected = item
-                    } label: {
-                        thumbnailCard(item)
+        let visible = items.filter { $0.fileIds.contains { pictures[$0] != nil } }
+        VStack(spacing: 0) {
+            if !visible.isEmpty {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    ForEach(visible) { item in
+                        let images = item.fileIds.compactMap { pictures[$0] }
+                        if let cover = images.first {
+                            Button {
+                                PlatformHaptics.tap()
+                                selected = item
+                            } label: {
+                                thumbnailCard(item, cover: cover, count: images.count)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("landing-evidence-thumb-\(item.id)")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("landing-evidence-thumb-\(item.fileId)")
                 }
             }
-            .task(id: items.map(\.fileId)) {
-                await loadThumbnails()
-            }
-            .sheet(item: $selected) { item in
-                NavigationStack {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if let img = images[item.fileId] {
-                                Image(platformImage: img)
+        }
+        .task(id: items.flatMap(\.fileIds)) {
+            await loadThumbnails()
+        }
+        .sheet(item: $selected) { item in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(item.fileIds, id: \.self) { fileId in
+                            if let picture = pictures[fileId] {
+                                Image(platformImage: picture.image)
                                     .resizable()
                                     .scaledToFit()
                                     .frame(maxWidth: .infinity)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                            } else {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity, minHeight: 200)
-                            }
-                            Text(item.title).font(.orbitSubtext.weight(.semibold))
-                            if let subtitle = item.subtitle, !subtitle.isEmpty {
-                                Text(subtitle).font(.orbitLabel).foregroundStyle(.secondary)
+                                if let name = item.title ?? picture.name {
+                                    Text(name).font(.orbitSubtext.weight(.semibold))
+                                }
                             }
                         }
-                        .padding(16)
+                        if let subtitle = item.subtitle, !subtitle.isEmpty {
+                            Text(subtitle).font(.orbitLabel).foregroundStyle(.secondary)
+                        }
                     }
-                    .navigationTitle(item.title)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { selected = nil }
-                        }
+                    .padding(16)
+                }
+                .navigationTitle(item.title ?? InlineLandingCopy.screenshotLink)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { selected = nil }
                     }
                 }
-                #if os(macOS)
-                .frame(minWidth: 520, minHeight: 420)
-                #endif
             }
+            #if os(macOS)
+            .frame(minWidth: 520, minHeight: 420)
+            #endif
         }
     }
 
-    private func thumbnailCard(_ item: Item) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(item.isFailure ? Color.red.opacity(0.08) : Color.secondary.opacity(0.08))
-                    .frame(height: 84)
-                if let img = images[item.fileId] {
-                    Image(platformImage: img)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 84)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                } else if failed.contains(item.fileId) {
-                    Image(systemName: "photo")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ProgressView().controlSize(.small)
-                }
+    private func thumbnailCard(_ item: Item, cover: Picture, count: Int) -> some View {
+        let name = item.title ?? cover.name
+        let label = count > 1 ? "\(name ?? InlineLandingCopy.screenshotLink) +\(count - 1)" : name
+        return VStack(alignment: .leading, spacing: 6) {
+            Image(platformImage: cover.image)
+                .resizable()
+                .scaledToFill()
+                .frame(maxWidth: .infinity)
+                .frame(height: 84)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            if let label {
+                Text(label)
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(item.isFailure ? Color.red : Color.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            Text(item.title)
-                .font(.orbitMeta.weight(.semibold))
-                .foregroundStyle(item.isFailure ? Color.red : Color.primary)
-                .lineLimit(1)
-                .truncationMode(.middle)
             if let subtitle = item.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.orbitMeta)
@@ -124,17 +149,11 @@ struct LandingEvidenceThumbnailGrid: View {
     private func loadThumbnails() async {
         guard let baseURL = app.baseURL else { return }
         let api = APIClient(baseURL: baseURL, tokenStore: app.tokenStore)
-        for item in items where images[item.fileId] == nil && !failed.contains(item.fileId) {
-            do {
-                let data = try await api.downloadAttachment(item.fileId)
-                if let img = PlatformImage(data: data) {
-                    images[item.fileId] = img
-                } else {
-                    failed.insert(item.fileId)
-                }
-            } catch {
-                failed.insert(item.fileId)
-            }
+        for fileId in items.flatMap(\.fileIds) where !resolvedFileIds.contains(fileId) {
+            let file = try? await api.downloadAttachmentWithMetadata(fileId)
+            guard !Task.isCancelled else { return }
+            pictures[fileId] = Picture(file)
+            resolvedFileIds.insert(fileId)
         }
     }
 }

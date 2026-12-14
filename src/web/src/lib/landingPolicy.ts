@@ -131,6 +131,9 @@ export const INLINE_LANDING_COPY = {
   VIEW_DIFF: 'View diff',
   OPEN_TASK_SESSION: 'Open task session',
   CANCEL: 'Cancel',
+  DETAILS: 'Details',
+  LANDING_DETAILS: 'Landing details',
+  MORE_RUNNING: (n: number) => `+ ${n} more running`,
   CANCEL_LANDING: 'Cancel landing',
   NOT_NOW: 'Not now',
   MERGE_INTO: (branch: string = DEFAULT_MAIN_BRANCH): string => `Merge into ${branch}`,
@@ -488,14 +491,10 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
   });
 }
 
-/** The conversation's compact landing card and its details popup (board docs/mocks/landing-card-compact-popup).
- *  Web only for now, so outside the three-client INLINE_LANDING_COPY lock: move these into it when the Mac and
- *  Android cards follow. */
+/** Web-only copy of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup): the
+ *  native cards have no coordinator question yet, so this stays outside the three-client INLINE_LANDING_COPY lock. */
 export const COMPACT_LANDING_COPY = {
-  DETAILS: 'Details',
   ANSWER: 'Answer',
-  LANDING_DETAILS: 'Landing details',
-  MORE_RUNNING: (n: number) => `+ ${n} more running`,
 } as const;
 
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */
