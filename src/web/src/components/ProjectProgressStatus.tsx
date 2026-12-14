@@ -44,7 +44,7 @@ import {
   workspacesQuery,
 } from '../lib/queries';
 import { CHANGE_COPY, COORDINATOR_FIX_LABEL } from '../lib/coordinatorWorkspace';
-import { CoordinatorChangeDialog } from './CoordinatorChange';
+import { CoordinatorChangeDialog, newCoordinatorPath } from './CoordinatorChange';
 import { ReplaceCoordinatorDialog } from './ReplaceCoordinatorDialog';
 import type { CoordinatorStatus } from './ProjectCoordinatorCard';
 import { pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
@@ -2630,7 +2630,16 @@ function CoordinatorRepairPress({
     case 'START_NEW_COORDINATOR':
       return (
         <>
-          <PressButton label={START_NEW_COORDINATOR} tier="primary" onClick={() => setReplacing(true)} />
+          <PressButton
+            label={START_NEW_COORDINATOR}
+            tier="primary"
+            onClick={() => {
+              // The New Session page, as this project's next coordinator; the dialog only where no workspace is known.
+              const workspaceId = status?.coordination.workspaceId ?? reading.workspaceId ?? null;
+              if (workspaceId) navigate(newCoordinatorPath(workspaceId, projectId));
+              else setReplacing(true);
+            }}
+          />
           {replacing ? (
             // What the new one runs on is asked first: the last one may have stopped on its model.
             <ReplaceCoordinatorDialog

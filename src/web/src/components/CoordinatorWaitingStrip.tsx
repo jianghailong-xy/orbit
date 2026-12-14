@@ -134,6 +134,7 @@ export function CoordinatorWaitingStrip({
   runnerId,
   catalog,
   failedModel,
+  confirmReplace = true,
 }: {
   mode: CoordinatorWaitingMode;
   entries: readonly CoordinatorWaitingEntry[];
@@ -148,6 +149,8 @@ export function CoordinatorWaitingStrip({
   catalog?: SuccessorCatalog;
   /** The model this coordinator failed on (quota, sign-in): the confirm then waits for another pick. */
   failedModel?: FailedSuccessorModel | null;
+  /** Ask in the strip before replacing; off where the press only opens the New Session page, which ends nothing. */
+  confirmReplace?: boolean;
 }) {
   const [expanded, setExpanded] = useState(true);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
@@ -283,7 +286,7 @@ export function CoordinatorWaitingStrip({
                   className="coord-wait-btn"
                   disabled={busy}
                   onClick={() => {
-                    if (mode === 'failed') setConfirmingReplace(true);
+                    if (mode === 'failed' && confirmReplace) setConfirmingReplace(true);
                     else onStartNewCoordinator();
                   }}
                 >

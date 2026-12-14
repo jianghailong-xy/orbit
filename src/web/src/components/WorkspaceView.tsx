@@ -93,7 +93,7 @@ import {
   type ContextActionsProps,
   type CoordinatorHandoffAction,
 } from './CoordinatorHandoff';
-import { replaceProjectCoordinator } from './CoordinatorChange';
+import { newCoordinatorPath, replaceProjectCoordinator } from './CoordinatorChange';
 import {
   CoordinatorWaitingStrip,
   buildCoordinatorWaitingEntries,
@@ -190,6 +190,7 @@ import {
   openProjectsQuery,
   sessionSearchQuery,
   projectDetailsQuery,
+  projectCoordinatorStatusQuery,
   projectSessionsQuery,
   PROJECT_SESSION_REFRESH_MS,
   runnersQuery,
@@ -342,6 +343,7 @@ import {
   currentEngineChoice,
   draftFallback,
   currentProviderChoice,
+  blockEngineChoices,
   engineChoices,
   engineTitleFor,
   keyName,
@@ -5202,6 +5204,39 @@ export function WorkspaceView({
       { replace: true },
     );
   }, [setSearchParams]);
+  // Start a new coordinator lands here too (board coordinator-replace-model ⑦): the ordinary New Session page,
+  // framed as this project's next coordinator. Nothing is completed until Send, which replaces the coordinator
+  // on what the draft picked, with the draft as its first instruction.
+  const coordinatorIntentProjectId =
+    composing && searchParams.get('intent') === 'coordinator' ? routeId(searchParams.get('coordinatorFor')) : null;
+  const coordinatorIntentProject = useQuery({
+    ...projectDetailsQuery(coordinatorIntentProjectId ?? ''),
+    enabled: !!coordinatorIntentProjectId,
+  });
+  const coordinatorIntentStatus = useQuery({
+    ...projectCoordinatorStatusQuery(coordinatorIntentProjectId ?? ''),
+    enabled: !!coordinatorIntentProjectId,
+  });
+  const outgoingCoordinatorId = coordinatorIntentProjectId ? coordinatorIntentStatus.data?.coordination.sessionId ?? null : null;
+  const outgoingCoordinator = useQuery({ ...sessionQuery(outgoingCoordinatorId), enabled: !!outgoingCoordinatorId });
+  // What the outgoing one failed on (a quota, a sign-in): the draft does not open on it.
+  const coordinatorBlocked = useMemo(
+    () => (outgoingCoordinator.data?.lastTurnOutcome === 'FAILED' ? failedSuccessorModelOf(outgoingCoordinator.data) : null),
+    [outgoingCoordinator.data],
+  );
+  const leaveCoordinatorIntent = useCallback(() => {
+    if (coordinatorIntentProjectId) navigate(`/projects/${encodeId(coordinatorIntentProjectId)}`);
+  }, [coordinatorIntentProjectId, navigate]);
+  // The draft opens on a reference to the project, as a `#` pick would put it there, so the first instruction is
+  // written about it; once per project, and never over something already typed.
+  const coordinatorIntentTitle = coordinatorIntentProject.data?.title ?? null;
+  const prefilledCoordinatorFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!coordinatorIntentProjectId || !coordinatorIntentTitle || prefilledCoordinatorFor.current === coordinatorIntentProjectId) return;
+    prefilledCoordinatorFor.current = coordinatorIntentProjectId;
+    setText((draft) => (draft.trim() ? draft : `#${coordinatorIntentTitle} `));
+    setComposerRefs((refs) => ({ ...refs, [coordinatorIntentTitle]: { kind: 'project', id: coordinatorIntentProjectId } }));
+  }, [coordinatorIntentProjectId, coordinatorIntentTitle]);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -5450,15 +5485,18 @@ export function WorkspaceView({
   // provider — drawn as it is even when that provider is no longer on offer (a key since removed).
   const draftEngines = useMemo(
     () =>
-      engineChoices(choiceSources, [
-        { engine: rememberedEngine, provider: rememberedProvider },
-        { engine: lastWorkspaceEngine, provider: lastWorkspaceProvider },
-      ]),
-    [choiceSources, rememberedEngine, rememberedProvider, lastWorkspaceEngine, lastWorkspaceProvider],
+      blockEngineChoices(
+        engineChoices(choiceSources, [
+          { engine: rememberedEngine, provider: rememberedProvider },
+          { engine: lastWorkspaceEngine, provider: lastWorkspaceProvider },
+        ]),
+        coordinatorBlocked,
+      ),
+    [choiceSources, rememberedEngine, rememberedProvider, lastWorkspaceEngine, lastWorkspaceProvider, coordinatorBlocked],
   );
   const rememberedDraftEngine = useMemo(
-    () => currentEngineChoice(rememberedEngine, rememberedProvider, draftEngines, choiceSources),
-    [rememberedEngine, rememberedProvider, draftEngines, choiceSources],
+    () => blockEngineChoices([currentEngineChoice(rememberedEngine, rememberedProvider, draftEngines, choiceSources)], coordinatorBlocked)[0],
+    [rememberedEngine, rememberedProvider, draftEngines, choiceSources, coordinatorBlocked],
   );
   // Nobody picked in this draft and what the workspace last ran on can't run on this machine (the
   // runner's Claude region, a sign-in gone, a CLI missing): the draft lands on what can, and the hero
@@ -7843,6 +7881,17 @@ export function WorkspaceView({
             ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
           }, signal);
           return { id: created.id, assignedRunnerId: created.assignedRunnerId, created: true, clientTurnId: operation.clientTurnId };
+        }
+        // The draft is this project's next coordinator: the server completes the current one, moves the
+        // project's pointer and starts the new one on what was picked, with the draft after its opening.
+        if (coordinatorIntentProjectId) {
+          const result = await replaceProjectCoordinator(
+            coordinatorIntentProjectId,
+            workspaceId,
+            { engine: pickedEngine, provider: pickedProvider, model: createModel ?? null, effort: wireEffort || null },
+            content,
+          );
+          return { id: result.sessionId, created: true, clientTurnId: operation.clientTurnId };
         }
         const created = await createInteractiveSession({
           prompt: content,
@@ -14113,11 +14162,18 @@ export function WorkspaceView({
                 : undefined
             }
             resumingCoordinator={retryInFlight || send.isPending}
+            // The New Session page, as the project's next coordinator, in this coordinator's workspace; it ends
+            // nothing until its Send, so the strip asks nothing first.
             onStartNewCoordinator={
               coordinatedProjectId
-                ? (successor) => replaceCoordinatorMutation.mutate({ projectId: coordinatedProjectId, successor })
+                ? (successor) => {
+                    const workspaceId = handoffRow?.workspace?.id ?? selected?.workspace?.id;
+                    if (workspaceId) navigate(newCoordinatorPath(workspaceId, coordinatedProjectId));
+                    else replaceCoordinatorMutation.mutate({ projectId: coordinatedProjectId, successor });
+                  }
                 : undefined
             }
+            confirmReplace={!(handoffRow?.workspace?.id ?? selected?.workspace?.id)}
             startingCoordinator={replaceCoordinatorMutation.isPending}
             engines={handoffEngines}
             runnerId={runner.id}
@@ -14293,6 +14349,20 @@ export function WorkspaceView({
               aria-label="Cancel reply"
             >
               <CloseOutlined />
+            </button>
+          </div>
+        )}
+        {coordinatorIntentProjectId && (
+          <div className="composer-project-intent" role="status">
+            <b>◧ This starts a new coordinator for {coordinatorIntentProject.data?.title ?? 'this project'}</b>
+            <span>— the current one is completed when you send. Pick what it runs on above, and say what it should pick up first</span>
+            <button
+              type="button"
+              className="composer-project-intent-close"
+              onClick={leaveCoordinatorIntent}
+              aria-label="Keep the current coordinator"
+            >
+              ✕
             </button>
           </div>
         )}

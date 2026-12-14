@@ -87,6 +87,10 @@ const SCENES = [
   { name: '21-chat-menu', open: 'chat-menu' },
   { name: '22-chat-provider', open: 'chat-provider' },
   { name: '23-chat-effort', open: 'chat-effort' },
+  // 24-26: the press opens the New Session page as the project's next coordinator.
+  { name: '24-page', open: 'page' },
+  { name: '25-page-engines', open: 'page-engines' },
+  { name: '26-page-model', open: 'page-model' },
 ].filter((s) => !process.env.SCENES || process.env.SCENES.split(',').includes(s.name.split('-')[0]));
 // SCENES=14,15 shoots only those.
 
@@ -125,7 +129,16 @@ async function shoot(browser, s) {
   await page.locator('.project-coordinator-caret').click();
   const item = page.locator('[role="menuitem"]', { hasText: 'Start a new coordinator' });
   await item.waitFor();
-  if (s.open !== 'menu') {
+  if (s.open.startsWith('page')) {
+    await item.click();
+    await page.locator('.composer-project-intent').waitFor({ timeout: 30_000 });
+    // The hero moves off the failed engine once the outgoing coordinator's read lands.
+    await page.locator('.np-card', { hasNotText: 'Antigravity' }).waitFor({ timeout: 15_000 }).catch(() => console.log('hero still on the failed engine'));
+    await page.waitForTimeout(800);
+    if (s.open === 'page-engines') { await page.locator('.np-card').click(); await page.locator('.np-pop .np-list').waitFor(); }
+    if (s.open === 'page-model') { await page.locator('.composer-model-chip').first().click(); await page.locator('.composer-model-menu').waitFor(); }
+    await page.waitForTimeout(500);
+  } else if (s.open !== 'menu') {
     await item.click();
     await page.locator('.handoff-confirm').first().waitFor();
     await page.waitForTimeout(600);

@@ -95,6 +95,7 @@ import { CHANGE_COPY } from '../lib/coordinatorWorkspace';
 import {
   CoordinatorChangeDialog,
   coordinatorSessionPath,
+  newCoordinatorPath,
   replaceProjectCoordinator,
   type CoordinatorResult,
 } from '../components/CoordinatorChange';
@@ -1558,7 +1559,10 @@ export function ProjectCoordinatorSection({
       // For an OPEN one it also says, in the words of what it does rather than "are you sure", that
       // the server completes it on the way, so the press ENDS a conversation that may be mid-turn.
       case 'replace':
-        setReplacing(true);
+        // The New Session page, as this project's next coordinator: every choice a new session has, and
+        // nothing ends until its Send. The dialog stays for a project with no workspace to land in.
+        if (boundWorkspaceId) navigate(newCoordinatorPath(boundWorkspaceId, projectId));
+        else setReplacing(true);
         return;
       // Where the project is coordinated from. It also stands in for rebinding: a project whose
       // workspace broke starts its next coordinator somewhere that works, in one step.
