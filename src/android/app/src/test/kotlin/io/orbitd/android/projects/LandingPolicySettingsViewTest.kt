@@ -191,7 +191,8 @@ class LandingPolicySettingsViewTest {
         api.updateLandingPolicy("p1", UpdateProjectLandingPolicyBody(authority = LandingAuthorities.ASK_OWNER, policyText = "Strict"), "r1")
         api.landings("p1", candidateId = "c1")
         api.approveLandingCandidate("p1", "c1", "tree1234", 2)
-        api.declineLandingCandidate("p1", "c1", "Wait for release")
+        api.declineLandingCandidate("p1", "c1", "Needs changes: Wait for release", LandingDeclineKind.NEEDS_CHANGES)
+        api.answerOpenItem("p1", "item1", 2)
         api.cancelLandingCandidate("p1", "c1", "Superseded")
 
         val ownerApi = OwnerRequestsApi(auth, handle)
@@ -205,6 +206,7 @@ class LandingPolicySettingsViewTest {
                 HttpMethod.GET to "projects/p1/landings",
                 HttpMethod.POST to "projects/p1/landings/c1/approve",
                 HttpMethod.POST to "projects/p1/landings/c1/decline",
+                HttpMethod.POST to "projects/p1/open-items/item1/answer",
                 HttpMethod.POST to "projects/p1/landings/c1/cancel",
                 HttpMethod.POST to "owner-requests/req-1/apply-landing-policy",
             ),
@@ -212,6 +214,8 @@ class LandingPolicySettingsViewTest {
         )
         assertTrue(hits[3].third.contains("\"candidateTreeSha\":\"tree1234\""))
         assertTrue(hits[3].third.contains("\"policyRevision\":2"))
+        assertEquals("""{"reason":"Needs changes: Wait for release","reasonKind":"NEEDS_CHANGES"}""", hits[4].third)
+        assertEquals("""{"option":2}""", hits[5].third)
     }
 
     @Test fun landingPolicyChangeCardShowsDiffAndAppliesViaDedicatedDoor() = runTest {

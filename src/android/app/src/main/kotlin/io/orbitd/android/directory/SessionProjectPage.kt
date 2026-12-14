@@ -54,6 +54,7 @@ import io.orbitd.android.projects.StartProjectCopy
 import io.orbitd.android.projects.StartSheetLoad
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.reader.InlineLandingCandidateCard
+import io.orbitd.android.reader.landingReviewContext
 import io.orbitd.android.reader.LandingSessionCopy
 import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
@@ -700,11 +701,15 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                                 candidate = mergeSlot.candidate,
                                 onOpenSession = { sessionId -> pick(OrbitRoute(Destination.SESSION, sessionId, route.workspaceId, origin = Origin.LIST)) },
                                 onApprove = { merge.approveCandidate(it) },
-                                onDecline = { merge.declineCandidate(it) },
+                                onDecline = merge::declineCandidate,
                                 onCancel = { merge.cancelCandidate(it) },
                                 now = now,
                                 hasCoordinator = project?.text("coordinatorSessionId") != null,
                                 loadEvidence = projects::evidencePicture,
+                                review = landingReviewContext(projects, projectId, project, state.openItems) {
+                                    state.openItems = projects.openItems(projectId)
+                                    merge.load(force = true)
+                                },
                             )
                         }
                     }

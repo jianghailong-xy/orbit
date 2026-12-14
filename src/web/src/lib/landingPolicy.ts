@@ -197,9 +197,10 @@ export const INLINE_LANDING_COPY = {
 
 /**
  * The landing card's words for a NEEDS_OWNER review and a decline (board
- * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Web only for now (Q5):
- * kept apart from `INLINE_LANDING_COPY`, whose every literal `landingPolicy.parity.test.ts` locks across
- * OrbitKit and Android, until iPhone/Mac and Android port these states with their own boards.
+ * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Shared now: NO_RESULT,
+ * NO_RESULT_YET, NO_RESULT_COORDINATOR_HANDLES, VERIFIER_NOTE and NEEDS_A_DECISION are locked verbatim
+ * across Web, OrbitKit and Android by `landingPolicy.parity.test.ts`. The rest (frames C–G) is on Android
+ * only for now and follows on Apple in step 2.
  */
 export const OWNER_REVIEW_LANDING_COPY = {
   COORDINATOR_SORTING: 'Coordinator is sorting out one check',
@@ -586,8 +587,9 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
   });
 }
 
-/** Web-only copy of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup): the
- *  native cards have no coordinator question yet, so this stays outside the three-client INLINE_LANDING_COPY lock. */
+/** Copy of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup) that only the
+ *  cards with a coordinator question carry (Web and Android, not yet Mac), so it stays outside the three-client
+ *  INLINE_LANDING_COPY lock; the Web–Android owner-review lock checks it. */
 export const COMPACT_LANDING_COPY = {
   ANSWER: 'Answer',
 } as const;
