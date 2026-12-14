@@ -735,6 +735,8 @@ if [ "$GIT_PULL" -eq 1 ]; then
   if [ "$(git hash-object "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")" != "$SCRIPT_BEFORE_PULL" ]; then
     echo "==> The pull changed this script; running the new one"
     exec 9>&-
+    rm -rf "$LOCK_DIR"
+    trap - EXIT
     exec "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" "${ORIGINAL_ARGS[@]+"${ORIGINAL_ARGS[@]}"}" --no-pull
   fi
 fi
