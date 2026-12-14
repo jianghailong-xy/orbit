@@ -344,12 +344,22 @@ export interface ManagedRunnerBackend {
 
   // ── the data volume: ensured, read, retained ──
   readVolume(mapping: ManagedRunner): Promise<ManagedVolume | null>;
-  /** Create the mapping's volume (create once, see above). */
-  createVolume(mapping: ManagedRunner): Promise<ManagedVolume>;
+  /**
+   * Create the mapping's volume (create once, see above). `volumeName`: the blank pool volume reserved for it
+   * (managed-volume-pool.ts), which the claim names, instead of one provisioned for it; a backend without a pool never
+   * receives one.
+   */
+  createVolume(mapping: ManagedRunner, options?: { volumeName?: string }): Promise<ManagedVolume>;
   /** Why the volume found under the mapping's name is not its data volume, or null when it is. A recorded UID must match. */
   volumeProblem(volume: ManagedVolume, mapping: ManagedRunner): string | null;
   /** The storage a bound volume names, or null when it is not there (yet). */
   readBacking(volume: ManagedVolume): Promise<ManagedVolumeBacking | null>;
+  /**
+   * Whether the mapping's volume is bound and its backing can be read: what a PVC_UNBOUND or PV_UNREADABLE wait waits
+   * for, as a cheap read the worker repeats between passes so the pass that goes on is started as soon as it holds
+   * (managed-runner-worker.ts, "clearance probes"). Reads only; absent where a volume is ready when created.
+   */
+  volumeReady?(mapping: ManagedRunner): Promise<boolean>;
   /** Why that storage is not the recorded one, or null when it is. */
   backingProblem(backing: ManagedVolumeBacking, mapping: ManagedRunner): string | null;
   /** What still holds a verified volume on a machine (Kubernetes: its VolumeAttachments). Empty: released. */

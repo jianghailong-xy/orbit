@@ -24,8 +24,9 @@ import (
 // Only where /tmp is the volume's own directory for it, home/.orbit-tmp: a runner whose /tmp is a tmpfs or an
 // emptyDir (an earlier template), or any self-managed machine, is never swept.
 
-// managedTmpDir is the temporary directory a managed runner's template mounts.
-const managedTmpDir = "/tmp"
+// managedTmpDir is the temporary directory a managed runner's template mounts. A variable so a test can point it
+// elsewhere.
+var managedTmpDir = "/tmp"
 
 // tmpSweepQuiet is how long an entry must have gone unwritten before the idle sweep takes it: what the daemon
 // itself is writing in /tmp at that moment (a temporary index, a commit message) is kept.
@@ -48,6 +49,10 @@ func (r tmpSweepResult) String() string {
 	return line
 }
 
+// removeTmpEntry removes one entry of a temporary directory, a directory with everything in it. A variable so a test
+// can make it fail.
+var removeTmpEntry = os.RemoveAll
+
 // sweepTmp removes each entry of dir that keep does not keep, a directory with everything in it. It never
 // follows a symlink: a link is removed as a link.
 func sweepTmp(dir string, keep func(name string, path string, info fs.FileInfo) bool) (tmpSweepResult, error) {
@@ -66,7 +71,7 @@ func sweepTmp(dir string, keep func(name string, path string, info fs.FileInfo) 
 			result.kept++
 			continue
 		}
-		if err := os.RemoveAll(path); err != nil {
+		if err := removeTmpEntry(path); err != nil {
 			result.failed++
 			if result.firstErr == nil {
 				result.firstErr = err
@@ -131,19 +136,81 @@ func sweepManagedTmpWhenIdle(pool *sessionPool) {
 	}
 }
 
+// tmpEmptiedAtStartPrefix names the directory the start's emptying moves dir's entries into (sweepTmpAtStart). An
+// orbit- name, which the idle sweep keeps: the background removal is still at work in it. One a stop interrupted is
+// moved, with everything else, into the next start's.
+const tmpEmptiedAtStartPrefix = "orbit-emptied-at-start-"
+
 // sweepTmpAtStart empties dir, unless a job handed on from the process before is still running here
 // (pool.adoptRecordedJobs), whose files may be in it.
+//
+// In two steps, so that the start does not wait for the removal: every entry is renamed into one directory of dir at
+// once, which leaves dir empty before anything here writes there (milliseconds), and that directory is removed on the
+// startup volume gate (startupVolume), which a session's checkout waits for, as it waits for the volume check. An
+// entry that cannot be moved is removed in place, at once, as before. On a volume of many checkouts the removal took
+// 2.3–5.4 s of the start (production, 2026-12-13).
 func sweepTmpAtStart(pool *sessionPool, dir string) {
 	if pool.backgroundJobTotal() > 0 {
 		logln("temporary directory: not emptied at start, a background job from the process before is still running")
 		return
 	}
-	result, err := sweepTmp(dir, nil)
+	began := time.Now()
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		logln("temporary directory: could not read", dir+":", err)
 		return
 	}
-	logln("temporary directory", dir, "emptied at start:", result.String())
+	aside, err := os.MkdirTemp(dir, tmpEmptiedAtStartPrefix)
+	if err != nil {
+		// Nowhere to move them: removed in place, as the start always did.
+		result, err := sweepTmp(dir, nil)
+		if err != nil {
+			logln("temporary directory: could not read", dir+":", err)
+			return
+		}
+		logln("temporary directory", dir, "emptied at start:", result.String())
+		return
+	}
+	var inPlace tmpSweepResult
+	moved := 0
+	for _, entry := range entries {
+		from := filepath.Join(dir, entry.Name())
+		if err := os.Rename(from, filepath.Join(aside, entry.Name())); err == nil {
+			moved++
+			continue
+		} else if _, statErr := os.Lstat(from); statErr != nil {
+			continue // gone already
+		}
+		if err := removeTmpEntry(from); err != nil {
+			inPlace.failed++
+			if inPlace.firstErr == nil {
+				inPlace.firstErr = err
+			}
+			continue
+		}
+		inPlace.removed++
+	}
+	movedIn := time.Since(began)
+	startupVolume.start(func() {
+		removing := time.Now()
+		result, err := sweepTmp(aside, nil)
+		if err == nil && result.failed == 0 {
+			err = os.Remove(aside)
+		}
+		result.removed += inPlace.removed
+		result.failed += inPlace.failed
+		if result.firstErr == nil {
+			result.firstErr = inPlace.firstErr
+		}
+		if err != nil {
+			result.failed++
+			if result.firstErr == nil {
+				result.firstErr = err
+			}
+		}
+		logln(fmt.Sprintf("temporary directory %s emptied at start: %s (%d moved aside in %s, then removed in the background in %s)",
+			dir, result.String(), moved, roundedDuration(movedIn), roundedDuration(time.Since(removing))))
+	})
 }
 
 // sweepTmpWhenIdle removes what the work before left in dir (keepWhileRunning), when nothing runs here now.

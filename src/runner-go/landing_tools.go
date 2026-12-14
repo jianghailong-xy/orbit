@@ -219,13 +219,22 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	str := func(description string) map[string]interface{} {
 		return map[string]interface{}{"type": "string", "description": description}
 	}
+	// A SHELL step's wall-clock ceiling (agent-first-landing.md §7.3), the same field on a hard guardrail and a planned step.
+	landingStepTimeoutSchema := map[string]interface{}{
+		"type": "integer", "minimum": 1, "maximum": maxLandingStepTimeoutSeconds,
+		"description": "SHELL only: how long the step may run, in seconds (at most 10800, the 3-hour default when left out). " +
+			"Orbit stops it there and reports STEP_WALL_TIMEOUT to the coordinator as an infrastructure failure, not a failing check. " +
+			"Declare a long step's limit here rather than as a timeout flag inside the command, which ends as an ordinary failure. " +
+			"A step that runs a hard guardrail carries the guardrail's timeoutSeconds as written.",
+	}
 	guardrailSchema := map[string]interface{}{
 		"type":        "object",
-		"description": "One hard guardrail: {kind: \"SHELL\", command, name} or {kind: \"REQUIRE_GITHUB_PR\"}.",
+		"description": "One hard guardrail: {kind: \"SHELL\", command, name, timeoutSeconds?} or {kind: \"REQUIRE_GITHUB_PR\"}.",
 		"properties": map[string]interface{}{
-			"kind":    map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
-			"name":    str("Display name for a SHELL guardrail."),
-			"command": str("Shell command for a SHELL guardrail."),
+			"kind":           map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
+			"name":           str("Display name for a SHELL guardrail."),
+			"command":        str("Shell command for a SHELL guardrail."),
+			"timeoutSeconds": landingStepTimeoutSchema,
 		},
 		"required": []string{"kind"},
 	}
@@ -234,7 +243,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	// Every kind needs kind, id, name and why; SHELL also needs command, AGENT_CHECK mode and instructions.
 	inspectionStepSchema := map[string]interface{}{
 		"type": "object",
-		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, sandbox?, fromHardGuardrail?}. " +
+		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, timeoutSeconds?, sandbox?, fromHardGuardrail?}. " +
 			"AGENT_CHECK: {kind, id, name, why, mode, instructions, expectedEvidence?, focusPaths?}.",
 		"properties": map[string]interface{}{
 			"kind": map[string]interface{}{
@@ -254,6 +263,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"type": "integer", "minimum": 0, "maximum": 255,
 				"description": "SHELL only: the exit code that passes (default 0).",
 			},
+			"timeoutSeconds": landingStepTimeoutSchema,
 			"sandbox": map[string]interface{}{
 				"type": "object",
 				"description": "SHELL only: run the command in a fresh Linux Orbit Sandbox instead of on the runner host, " +

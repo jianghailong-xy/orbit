@@ -38,7 +38,10 @@
 #                            ORBIT_MANAGED_RUNNER_STABLE_REVISION (40 hex) and ORBIT_MANAGED_RUNNER_STABLE_VERSION (0.2.1)
 #                            as runner.stableImageRevision and runner.stableImageVersion. "none" takes all three away: no
 #                            stable release has such an image yet, or runner.image is the stable release's own. Empty
-#                            leaves them alone
+#                            leaves them alone. A profile that says "stableImagePinned": true in its runner section keeps
+#                            the three it has instead, whatever these say, and the deploy refuses it unless that
+#                            runner.stableImage is in its registry (deploy/managed-runner/README.md, "Pinning the stable
+#                            image")
 #   ORBIT_DEPLOY_PULL_BASE   1 lets a running postgres whose configuration changed be recreated (upgrade.sh --pull-base)
 #   ORBIT_DEPLOY_PRUNE       1 also prunes dangling images once the release runs (upgrade.sh --prune); earlier releases'
 #                            images beyond the last 3 are removed on every deploy
@@ -546,13 +549,33 @@ if [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
     K8S_PROFILE="$mr_dir/profile.json"
   fi
 fi
+# The stable image the operator pinned by hand (runner.stableImagePinned: true, deploy/managed-runner/README.md, "Pinning
+# the stable image"): runner.stableImage, with its revision and version, is then kept as the profile has it, and this
+# release's own stable image (above) is neither written nor taken away. Empty while nothing is pinned.
+MR_STABLE_PINNED=""
+if [ -n "$K8S_PROFILE" ] && grep -qE '"stableImagePinned"[[:space:]]*:' "$K8S_PROFILE"; then
+  pin="$(sed -nE 's/.*"stableImagePinned"[[:space:]]*:[[:space:]]*([^],}[:space:]]*).*/\1/p' "$K8S_PROFILE")"
+  case "$pin" in
+    true)
+      MR_STABLE_PINNED="$(json_at "$K8S_PROFILE" runner.stableImage)"
+      if ! [[ "$MR_STABLE_PINNED" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
+        refuse "error: $K8S_PROFILE says runner.stableImagePinned, but its runner.stableImage is ${MR_STABLE_PINNED:-missing}, not" \
+          "       one image pinned by digest (<repository>@sha256:<64 hex>). Write the pinned image there, or remove" \
+          "       runner.stableImagePinned."
+      fi ;;
+    false) ;;
+    *)
+      refuse "error: $K8S_PROFILE's runner.stableImagePinned is ${pin:-not one value}, not true or false, which the apiserver" \
+        "       would refuse as it starts. Write true or false, or remove it." ;;
+  esac
+fi
 MR_PROFILE=""
 MR_FROM=""
 # Each of the six fields beside runner.image: the value this deploy gives it (empty leaves it alone), the one the
 # profile has, and whether this deploy changes it. previousImage's is known once the profile is read.
 declare -A MR_WANT=([imageRevision]="$MR_REV" [imageVersion]="$MR_VER" [previousImage]="" \
   [stableImage]="" [stableImageRevision]="" [stableImageVersion]="") MR_HAS=() MR_CHANGES=()
-if [ -n "$MR_STABLE_REV" ]; then
+if [ -n "$MR_STABLE_REV" ] && [ -z "$MR_STABLE_PINNED" ]; then
   MR_WANT[stableImage]="$MR_STABLE_IMAGE"
   MR_WANT[stableImageRevision]="$MR_STABLE_REV"
   MR_WANT[stableImageVersion]="$MR_STABLE_VER"
@@ -588,7 +611,7 @@ if [ -n "$MR_IMAGE" ] && [ -n "$K8S_PROFILE" ]; then
     MR_CHANGES[$field]=0
     if [ -n "${MR_WANT[$field]}" ] && [ "${MR_HAS[$field]}" != "${MR_WANT[$field]}" ]; then MR_CHANGES[$field]=1; MR_ANY_CHANGE=1; fi
   done
-  if [ "$MR_STABLE_IMAGE" = none ]; then
+  if [ "$MR_STABLE_IMAGE" = none ] && [ -z "$MR_STABLE_PINNED" ]; then
     for field in stableImage stableImageRevision stableImageVersion; do
       if grep -qE "\"$field\"[[:space:]]*:" "$MR_PROFILE"; then MR_DROP_STABLE+=("$field"); MR_ANY_CHANGE=1; fi
     done
@@ -618,6 +641,30 @@ if [ -n "$MR_IMAGE" ] && [ -n "$K8S_PROFILE" ]; then
   if [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; then
     echo "    The profile is changed before the apiserver is replaced, which reads it as it starts. Each hosted runner"
     echo "    moves onto it once it is idle: drained, and woken at once on the new image, on the same volume."
+  fi
+fi
+
+# A pinned stable image is the operator's, so this deploy never writes it, but an apiserver started on a profile whose
+# stable image the registry does not serve would make every account without Beta updates a runner that cannot start. It
+# is refused before anything changes, as a missing sandbox image is (below).
+if [ -n "$MR_STABLE_PINNED" ]; then
+  echo "==> The hosted runners' stable image, pinned in $K8S_PROFILE (runner.stableImagePinned)"
+  if ! out="$(docker manifest inspect --insecure "$MR_STABLE_PINNED" 2>&1 >/dev/null)"; then
+    case "$out" in
+      *"no such manifest"*|*"manifest unknown"*|*"not found"*)
+        refuse "error: $K8S_PROFILE pins runner.stableImage $MR_STABLE_PINNED (runner.stableImagePinned)," \
+          "       which is not in its registry. Publish that release's hosted runners' image (ORBIT_REGISTRY=<registry>" \
+          "       deploy/two-stage/publish-managed-runner.sh <tag>, on the build host) and write the digest it prints," \
+          "       or remove runner.stableImagePinned to have the deploy write the newest stable release's image." ;;
+      *)
+        refuse "error: could not ask the registry whether $K8S_PROFILE's pinned runner.stableImage, $MR_STABLE_PINNED, is there: $out" ;;
+    esac
+  fi
+  printf '    %-16s %s: in the registry, kept as the profile has it\n' stableImage "$MR_STABLE_PINNED"
+  if [ -n "$MR_STABLE_REV" ]; then
+    echo "    This release's stable image, $MR_STABLE_IMAGE (version $MR_STABLE_VER), is not written while the pin is there"
+  elif [ "$MR_STABLE_IMAGE" = none ]; then
+    echo "    This release pins no stable image of its own; the pinned one is not taken away while the pin is there"
   fi
 fi
 

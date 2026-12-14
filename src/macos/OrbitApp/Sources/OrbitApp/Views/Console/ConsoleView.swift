@@ -592,6 +592,15 @@ struct ConsoleView: View {
                     },
                     resumingCoordinator: console.sending || console.retryInFlight,
                     onStartNewCoordinator: {
+                        // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦):
+                        // the owner picks what the next one runs on there, and its Send replaces this one.
+                        if let projectID = console.projectID, let workspaceID = console.agentID {
+                            appModel.startNewCoordinatorDraft(
+                                projectID: projectID,
+                                title: appModel.projects?.project(projectID)?.title ?? console.projectTitle,
+                                workspaceID: workspaceID)
+                            return
+                        }
                         guard !startingReplacementCoordinator else { return }
                         startingReplacementCoordinator = true
                         Task {
@@ -602,7 +611,8 @@ struct ConsoleView: View {
                             }
                         }
                     },
-                    startingCoordinator: startingReplacementCoordinator
+                    startingCoordinator: startingReplacementCoordinator,
+                    confirmReplace: console.projectID == nil || console.agentID == nil
                 )
                 .id("coord-wait:\(console.sessionID):\(waitingMode)")
                 .padding(.bottom, .composerBandGap)
@@ -1080,7 +1090,7 @@ struct ConsoleView: View {
                         let view: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open
                         if let baseURL = appModel.baseURL {
                             let api = APIClient(baseURL: baseURL, tokenStore: appModel.tokenStore)
-                            if let listed = try? await api.listSessions(view: view), !Task.isCancelled {
+                            if let listed = try? await api.listSessions(view: view, workspaceId: workspace.id), !Task.isCancelled {
                                 moveListed = listed.filter { ($0.agent?.id ?? $0.agentId) == workspace.id }
                             }
                         }
@@ -2372,9 +2382,9 @@ struct TranscriptView: View {
     /// The web's gutters (board docs/mocks/macos-web-alignment, session row "Transcript width"): its replies start
     /// 32 from the panel's column edge and its bubbles end 20 short of the other, where the table's own cell inset
     /// (`OrbitTokens.Space.listInset`) already gives 8 of each.
-    private static let rowLeading = OrbitTokens.Space.paneGutter + 12 - OrbitTokens.Space.listInset
-    private static let rowTrailing = OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset
-    private static let panelGutter = 14 - OrbitTokens.Space.listInset
+    private static var rowLeading: CGFloat { OrbitTokens.Space.paneGutter + OrbitTextScale.points(12) - OrbitTokens.Space.listInset }
+    private static var rowTrailing: CGFloat { OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset }
+    private static var panelGutter: CGFloat { OrbitTextScale.points(14) - OrbitTokens.Space.listInset }
     #else
     private static let rowLeading: CGFloat = 16
     private static let rowTrailing: CGFloat = 16

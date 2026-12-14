@@ -62,7 +62,7 @@ final class SessionDeleteWiringTests: XCTestCase {
         let refused = try slice(delete, from: "catch {", to: "return\n")
         let moved = String(delete[try XCTUnwrap(delete.range(of: refused)).upperBound...])
 
-        let tap = try positions(["let name = toastSessionTitle(id)", "hideTrashedSession(id)", "dropIfOpen(id)",
+        let tap = try positions(["let name = toastSessionTitle(id)", "hideTrashedSession(id)", "leaveIfOpen(id)",
                                  "try await api.deleteSession(id)"], in: delete)
         XCTAssertEqual(tap, tap.sorted(), "the title is read before the row goes, and the row goes before the request")
 
@@ -74,8 +74,8 @@ final class SessionDeleteWiringTests: XCTestCase {
                                      "await reloadSessionLists()", "revealTrashedSession(id)"], in: moved)
         XCTAssertEqual(settled, settled.sorted(),
                        "the toast doesn't wait for the re-read, and the row stays out until that has landed")
-        XCTAssertEqual(delete.components(separatedBy: "dropIfOpen(id)").count - 1, 1,
-                       "the console closes once, on the tap")
+        XCTAssertEqual(delete.components(separatedBy: "leaveIfOpen(id)").count - 1, 1,
+                       "the console leaves once, on the tap")
     }
 
     /// Complete answers the tap the same way (iOS and macOS share this code): the row and its console
@@ -91,15 +91,15 @@ final class SessionDeleteWiringTests: XCTestCase {
             let refused = try slice(complete, from: "catch {", to: "return\n")
             let done = String(complete[try XCTUnwrap(complete.range(of: refused)).upperBound...])
 
-            let tap = try positions(["hideTrashedSession(id)", "dropIfOpen(id)",
+            let tap = try positions(["hideTrashedSession(id)", "leaveIfOpen(id)",
                                      "try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions)"], in: complete)
             XCTAssertEqual(tap, tap.sorted(), "\(start): the row goes before the request")
             let undo = try positions(["revealTrashedSession(id)", "await reload"], in: refused)
             XCTAssertEqual(undo, undo.sorted(), "\(start): a refusal lets the row back before the read that brings it")
             let settled = try positions((toast.map { [$0] } ?? []) + ["await ", "revealTrashedSession(id)"], in: done)
             XCTAssertEqual(settled, settled.sorted(), "\(start): the row stays out until the re-read has landed")
-            XCTAssertEqual(complete.components(separatedBy: "dropIfOpen(id)").count - 1, 1,
-                           "\(start): the console closes once, on the tap")
+            XCTAssertEqual(complete.components(separatedBy: "leaveIfOpen(id)").count - 1, 1,
+                           "\(start): the console leaves once, on the tap")
         }
     }
 
@@ -148,9 +148,9 @@ final class SessionDeleteWiringTests: XCTestCase {
         let agents = code(try appSource("AgentsModel.swift"))
         let load = try slice(agents, from: "func loadSessions(agentID: String, view: SessionView, reset: Bool = false) async {",
                              to: "\n    }\n")
-        let read = try positions(["let read = try await api.listSessions(view: view)",
+        let read = try positions(["let read = try await sessionListReads.read(",
                                   "let all = SessionFilter.removing(trashing, from: read)",
-                                  "assignIfChanged(\\.allSessions, all)",
+                                  "assignIfChanged(\\.allSessions, all + projectRows)",
                                   "SessionFilter.forAgent(all, agentID: agentID, view: view)"], in: load)
         XCTAssertEqual(read, read.sorted())
 

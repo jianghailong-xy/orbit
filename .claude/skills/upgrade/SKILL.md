@@ -250,7 +250,10 @@ is. Beside a beta, the deploy also pins the image of the newest stable `vX.Y.Z` 
 `runner.stableImage` (with its revision and version), which accounts without Beta updates have their hosted runners made
 from; none while no stable tag has a release-built image, or when the release is that stable tag itself. A stable image
 that is not in the registry stops nothing: the deploy warns, names the command that publishes it, and leaves
-`runner.stableImage` as it is. For each other image that is not there yet:
+`runner.stableImage` as it is. A profile with `"stableImagePinned": true` in its runner section keeps the stable image,
+revision and version it has instead, and a plan or deploy stops before changing anything when that pinned image is not in
+the registry ([Pinning the stable image](../../../deploy/managed-runner/README.md#pinning-the-stable-image), which also
+says how to retire the pin). For each other image that is not there yet:
 
 0. Room first. A build needs `ORBIT_BUILD_MIN_FREE_GB` (15 unless set) free on the disk that holds Docker's data.
    Below that, before anything is built, it removes this registry's earlier release images on this host

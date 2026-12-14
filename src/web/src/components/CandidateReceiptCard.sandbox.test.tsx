@@ -144,3 +144,49 @@ describe('CandidateReceiptCard Sandbox badge (agent-first-landing.md §6.4.1)', 
     expect(shellFailed.querySelector('.candidate-receipt-title')?.textContent).toContain('Landing blocked · Shell check failed');
   });
 });
+
+it('distinguishes a stranded prepare from a quiet runner job', () => {
+  const prepare = candidate([], { state: 'PREPARING', quiet: true, quietSeconds: 1200 });
+  const stranded = render(prepare);
+  expect(stranded.textContent).toContain('No active job');
+  const cancel = [...stranded.querySelectorAll('button')].find(button => button.textContent === 'Cancel');
+  expect(cancel?.disabled).toBe(false);
+  expect(stranded.querySelector('.anticon-loading')).toBeNull();
+  expect(stranded.textContent).not.toContain('QUIET');
+  const running = render({ ...prepare, currentJobId: 'prepare-job', currentJobState: 'RUNNING' });
+  expect(running.textContent).toContain('QUIET');
+  expect(running.querySelector('.anticon-loading')).not.toBeNull();
+});
+
+it('does not animate a running shell step whose job already finished', () => {
+  const stranded = render(candidate([shellStep('old', { status: 'RUNNING', quiet: true })], {
+    currentJobId: 'job-old', currentJobState: 'READY',
+  }));
+  expect(stranded.textContent).toContain('Waiting for job result to be applied');
+  expect(stranded.querySelector('.anticon-loading')).toBeNull();
+  expect(stranded.textContent).not.toContain('QUIET');
+});
+
+it('describes a newly created prepare without diagnosing a stall during the grace period', () => {
+  const fresh = render(candidate([], { state: 'PREPARING', createdAt: new Date(NOW - 1000).toISOString() }));
+  expect(fresh.querySelector('.candidate-status-pill')?.textContent).toBe('No active job');
+  expect(fresh.textContent).not.toContain('Not progressing');
+});
+
+it.each([
+  ['between stages', [shellStep('done'), shellStep('next', { stageIndex: 1, status: 'PENDING', integrationJobId: null })]],
+  ['before dispatching an agent check', [shellStep('agent', { kind: 'AGENT_CHECK', status: 'PENDING', integrationJobId: null })]],
+  ['after the last shell step finishes', [shellStep('done')]],
+] as const)('shows verification pending %s', (_scenario, steps) => {
+  const card = render(candidate([...steps]));
+  expect(card.querySelector('.candidate-status-pill')?.textContent).toBe('Verification pending');
+  expect(card.querySelector('.anticon-loading')).toBeNull();
+  expect(card.textContent).not.toContain('Not progressing');
+});
+
+it('shows verification while the agent session is being spawned', () => {
+  const agent = shellStep('agent', { kind: 'AGENT_CHECK', status: 'RUNNING', integrationJobId: null, verifierSessionId: '00000000-0000-4000-8000-000000000001' });
+  const card = render(candidate([agent]));
+  expect(card.querySelector('.candidate-status-pill')?.textContent).toContain('Verifying');
+  expect(card.textContent).not.toContain('Not progressing');
+});

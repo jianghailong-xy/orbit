@@ -262,7 +262,9 @@ export function managedRunnerStatus(input: ManagedRunnerStatusInput): ManagedRun
     heartbeatStatus: runner?.status ?? null,
     lastHeartbeatAt: beat?.toISOString() ?? null,
     usable: mapping.managementState === 'READY' && fresh && runner?.status !== 'OFFLINE' && !disabled,
-    reason: !enabled ? switchReason : (accountReason ?? reason ?? switchReason),
+    // With no environment to act in, a stored cause is not what holds it: nothing is retried or started
+    // until an operator fixes the environment (managed-runner-demand.ts queues nothing for it either).
+    reason: accountReason ?? switchReason ?? reason,
     retryAfter: mapping.nextAttemptAt && mapping.nextAttemptAt > now ? mapping.nextAttemptAt.toISOString() : null,
     // Nothing is tried for a disabled account, nor with the switch off or no environment to try it in.
     nextAttemptAt: operable ? (mapping.nextAttemptAt?.toISOString() ?? null) : null,

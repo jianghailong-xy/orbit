@@ -55,7 +55,7 @@ final class AccessTokensWiringTests: XCTestCase {
 
     private func macSection() throws -> String {
         code(try slice(try appSource("Views/SettingsMacCorePages.swift"),
-                       from: "struct SettingsMacAccessTokensPage: View {", to: "// MARK: - Updates"))
+                       from: "struct SettingsMacAccessTokensPage: View {", to: "\n#endif"))
     }
 
     /// Settings' Account group opens the page from its own row, which says how many tokens work.

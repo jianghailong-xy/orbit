@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -386,6 +387,7 @@ func (s *forkRefSweeper) post(open *[]string, dirs []AgentDirTarget) {
 	shas := append([]string(nil), (*open)...)
 	go func() {
 		defer s.running.Store(false)
+		awaitStartupVolume(context.Background(), "the fork snapshot ref sweep")
 		for _, ref := range s.gc.sweep(repoDirs, shas, time.Now()) {
 			logln("fork snapshot ref " + ref + " deleted: no open task starts from it")
 		}

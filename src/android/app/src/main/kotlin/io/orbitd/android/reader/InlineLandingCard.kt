@@ -377,6 +377,9 @@ internal data class LandingCandidateHost(
     val onDecline: (suspend (ProjectLandingCandidate) -> String?)? = null,
     val onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
     val onOpenSession: (String) -> Unit = {},
+    /** Whether the project has a coordinator (`coordinatorSessionId`), for a check left without a result. */
+    val hasCoordinator: Boolean = false,
+    val loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
 ) {
     /** Look up [candidateId], following Smart Catch-Up lineage to its active/latest descendant when superseded. */
     fun find(candidateId: String): ProjectLandingCandidate? =

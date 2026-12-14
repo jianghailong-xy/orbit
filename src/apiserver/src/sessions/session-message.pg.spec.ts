@@ -1190,4 +1190,17 @@ test('one session’s message to another is signed, delivered as such, and bound
       'the pick the composer had did not reach the resume',
     );
   });
+  await t.test('a Retry on another model re-sends on it, and the session stays on it', async () => {
+    const recipient = await session('the conversation retried on another model');
+    await ownerSend(recipient, 'retry this on another model?');
+    await failAndArm(recipient, RunStatus.FAILED);
+    const door = new SessionsController(
+      sessions, prisma as unknown as PrismaService, realtime as never, {} as never, {} as never, autoRetry,
+    );
+    // The provider-unavailable card's "Retry on <model>" (docs/mocks/agy-output-retries): the native
+    // clients re-send through this door, so the model has to travel on it as it does on a send.
+    await door.resendRetryMessage({ userId: ownerId } as never, recipient, { model: 'claude-haiku-4-5' });
+    const after = await prisma.session.findUniqueOrThrow({ where: { id: recipient }, select: { model: true } });
+    assert.equal(after.model, 'claude-haiku-4-5');
+  });
 });

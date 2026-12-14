@@ -43,6 +43,12 @@ object LandingCandidateStates {
     val live = inFlight + AWAITING_OWNER
 }
 
+/** Who works a candidate's `AWAITING_OWNER` review first (`reviewHolder`); null in every other state. */
+object LandingReviewHolders {
+    const val COORDINATOR = "COORDINATOR"
+    const val OWNER = "OWNER"
+}
+
 object LandingPlanStepKinds {
     const val SHELL = "SHELL"
     const val AGENT_CHECK = "AGENT_CHECK"
@@ -225,6 +231,13 @@ data class ProjectLandingPlanStep(
     val isFailed: Boolean get() = status == LandingPlanStepStatuses.FAILED || status == LandingPlanStepStatuses.INCONCLUSIVE
     val isRunning: Boolean get() = status == LandingPlanStepStatuses.RUNNING
     val isQuiet: Boolean get() = quiet == true
+    /** A rule that needs a person's judgment (web `stepNeedsDecision`): NEEDS_OWNER or INCONCLUSIVE, never a failure. */
+    val needsDecision: Boolean get() = status == LandingPlanStepStatuses.NEEDS_OWNER || status == LandingPlanStepStatuses.INCONCLUSIVE
+    /**
+     * An agent check the verifier left without a result (web `stepLeftWithoutResult`): it reported NEEDS_OWNER (it could not run
+     * the step — a tool it lacks, a machine it cannot reach) or settled INCONCLUSIVE. The server records no separate status for it.
+     */
+    val isLeftWithoutResult: Boolean get() = isAgentCheck && needsDecision
 }
 
 /** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
@@ -279,6 +292,8 @@ data class ProjectLandingCandidate(
     val policyRetryCount: Int = 0,
     val gateVerdict: String? = null,
     val gateSummary: String? = null,
+    /** Who works an `AWAITING_OWNER` review first ([LandingReviewHolders]); null in every other state and from an older server. */
+    val reviewHolder: String? = null,
     val pullRequestId: String? = null,
     val pullRequest: JsonObject? = null,
     val landedSha: String? = null,
@@ -306,6 +321,48 @@ data class ProjectLandingCandidate(
         }
     }
 }
+
+/**
+ * A check the verifier left without a result, read by who holds it (web `noResultLine`, board
+ * docs/mocks/landing-card-needs-owner-native step 1), and the evidence a candidate's card draws.
+ */
+object LandingNoResult {
+    /**
+     * The one line such a check reads in place of its note, or null when it keeps the full note and "Needs a decision": while the
+     * candidate verifies in a project with a coordinator, "No result from the verifier yet"; once the coordinator holds the review,
+     * that the coordinator is handling it. The owner holding it, or a project with no coordinator, gets null.
+     */
+    fun line(candidate: ProjectLandingCandidate, step: ProjectLandingPlanStep, hasCoordinator: Boolean): String? {
+        if (candidate.isTerminal || !step.isLeftWithoutResult) return null
+        if (candidate.isAwaitingOwner) {
+            return if (candidate.reviewHolder == LandingReviewHolders.COORDINATOR) LandingCandidateCopy.noResultCoordinatorHandles else null
+        }
+        return if (hasCoordinator) LandingCandidateCopy.noResultYet else null
+    }
+
+    /**
+     * The evidence tiles of a candidate's steps: one per step and text, so entries of one step that carry the same text draw once.
+     * A step left to the coordinator ([line] not null) draws none: its verifier note is not evidence for the owner.
+     */
+    fun evidence(candidate: ProjectLandingCandidate, hasCoordinator: Boolean): List<LandingEvidenceTile> =
+        candidate.plan?.steps.orEmpty().mapNotNull { step ->
+            if (step.evidenceFileIds.isEmpty() || line(candidate, step, hasCoordinator) != null) return@mapNotNull null
+            val failed = step.status == LandingPlanStepStatuses.FAILED || step.status == LandingPlanStepStatuses.INCONCLUSIVE
+            val caption = step.summary?.takeIf { it.isNotBlank() }
+                ?: if (failed) LandingCandidateCopy.evidenceFailingElement else LandingCandidateCopy.evidenceVerified
+            LandingEvidenceTile(step.id, step.evidenceFileIds.filter { it.isNotBlank() }.distinct(), caption, failed)
+        }.filter { it.fileIds.isNotEmpty() }
+
+    /** A tile's name: its first picture's stored name, and "+N" for the others behind it (web `EvidenceThumbnailStrip`). */
+    fun tileLabel(names: List<String>): String? = when {
+        names.isEmpty() -> null
+        names.size == 1 -> names[0].trim().ifEmpty { null }
+        else -> "${names[0].trim().ifEmpty { LandingCandidateCopy.screenshot }} +${names.size - 1}"
+    }
+}
+
+/** One evidence tile: every file of one step whose entries carry this same text. Drawn only once one of them is a stored image. */
+data class LandingEvidenceTile(val stepId: String, val fileIds: List<String>, val caption: String, val failed: Boolean)
 
 /** Response of `GET /projects/:id/landings` (§10.3, Phase 1 read-model parity). */
 @Serializable
@@ -573,9 +630,22 @@ object LandingCandidateCopy {
 
     const val intentionallySkippedHead = "INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)"
     const val smartCatchUpPrefix = "Smart Catch-Up"
+    const val noActiveJob = "No active job"
+    const val verificationPending = "Verification pending"
+    const val awaitingJobResult = "Waiting for job result to be applied"
     const val livenessHealthy = "Liveness healthy · no static timeout"
     const val livenessHealthyCompact = "liveness healthy"
     const val readOnlyVerifierLive = "Read-only verifier · live"
+
+    // A check the verifier left without a result (web OWNER_REVIEW_LANDING_COPY).
+    const val noResult = "No result"
+    const val noResultYet = "No result from the verifier yet"
+    const val noResultCoordinatorHandles = "No result from the verifier · the coordinator is handling it"
+    const val verifierNote = "Verifier's note"
+    const val needsADecision = "Needs a decision"
+    // An evidence tile's text when its step has no summary (web `candidateEvidenceItems`).
+    const val evidenceFailingElement = "Annotated failing element"
+    const val evidenceVerified = "Verified evidence"
 
     fun landingInto(branch: String, taskCount: Int, batched: Boolean = taskCount > 1): String = when {
         taskCount <= 0 -> "Landing into $branch"
