@@ -260,8 +260,12 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Run the runner-go tests on Windows").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Windows · win11-dev · Running", substring = true).assertExists()
-        // The queued one has no core-hours this month, so Running and pending leaves it to History (web `activeRows`).
-        compose.onNodeWithText("Queued · position 2", substring = true).assertDoesNotExist()
+        // The queued one has no core-hours this month yet, and Running and pending still lists it, with no Stop (web `active`, 7a5451d20b).
+        val queued = AccountSandboxes.decodeSandboxes((scene["all"] as JsonObject)["items"]!!).single { it.state == "QUEUED" }
+        compose.onNode(hasText("Windows · win11-dev · Queued · position 2", substring = true) and hasAnyAncestor(hasTestTag("sandbox-active:${queued.id}")))
+            .assertExists()
+        compose.onAllNodes(hasText(AccountSandboxes.STOP_BUTTON) and hasClickAction() and hasAnyAncestor(hasTestTag("sandbox-active:${queued.id}")))
+            .assertCountEquals(0)
         compose.onAllNodesWithText("Disk").assertCountEquals(0)
 
         // Turning off: both are Windows, so no Linux disk is promised.
