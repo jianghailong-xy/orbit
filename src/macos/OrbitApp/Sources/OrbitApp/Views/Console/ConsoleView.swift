@@ -1090,7 +1090,7 @@ struct ConsoleView: View {
                         let view: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open
                         if let baseURL = appModel.baseURL {
                             let api = APIClient(baseURL: baseURL, tokenStore: appModel.tokenStore)
-                            if let listed = try? await api.listSessions(view: view), !Task.isCancelled {
+                            if let listed = try? await api.listSessions(view: view, workspaceId: workspace.id), !Task.isCancelled {
                                 moveListed = listed.filter { ($0.agent?.id ?? $0.agentId) == workspace.id }
                             }
                         }

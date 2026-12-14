@@ -626,6 +626,9 @@ struct AgentPanes: View {
                                 projectRows: projectRows, projectMarks: projectMarks)
             }
             #endif
+            if view != .open && !isSearching && agents.hasMoreSessions {
+                SessionListShowMoreRow(agents: agents)
+            }
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
@@ -758,15 +761,16 @@ struct AgentPanes: View {
         // the list was busiest: with several sessions running, the two cadences interleaved into a
         // near-continuous stream of whole-list decodes and list diffs.
         //
-        // Completed / Trash read the whole account's list, so their poll follows the control stream
-        // (`ViewPoll`): a row joining or moving in them is read a second later, otherwise once a
-        // minute while the stream is live; every 4 s while it is down; never while the app cannot be
-        // seen (docs/list-freshness-design.md §4 R6).
+        // Completed / Trash read a page of a list the server builds whole on every read, so their
+        // poll follows the control stream (`ViewPoll`): a row joining or moving in them is read a
+        // second later, otherwise once a minute while the stream is live; while it is down, after
+        // 15 s, then 30, 60 and every 120 s (`SessionListPage.streamDown`), and once when it is back;
+        // never while the app cannot be seen (docs/list-freshness-design.md §4 R6).
         .task(id: "\(agent.id)|\(view.rawValue)") {
             await agents.loadSessions(agentID: agent.id, view: view, reset: true)
             await app.projects?.load()
             guard view != .open else { return }
-            await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {
+            await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await agents.loadSessions(agentID: agent.id, view: view)
             }
         }
@@ -1951,6 +1955,28 @@ struct AgentPanes: View {
         case "Needs you": return $needsYouCollapsed
         default: return nil
         }
+    }
+}
+
+/// The last row of a Completed / Trash list that answered a full page: reads the list a page longer,
+/// as the web's list does when it is scrolled to its end. Those lists are read a page at a time
+/// because the server builds them whole on every read (`SessionListPage`).
+struct SessionListShowMoreRow: View {
+    let agents: AgentsModel
+
+    var body: some View {
+        Button {
+            Task { await agents.loadMoreSessions() }
+        } label: {
+            HStack {
+                Spacer()
+                if agents.loadingMoreSessions { ProgressView().controlSize(.small) }
+                Text(agents.loadingMoreSessions ? "Loading…" : "Show more")
+                Spacer()
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(agents.loadingMoreSessions)
     }
 }
 

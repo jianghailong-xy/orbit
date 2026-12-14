@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { Agent } from 'node:https';
 import { createServer as createTcpServer, type AddressInfo, type Server as TcpServer, type Socket } from 'node:net';
 import { test } from 'node:test';
 import { createServer as createTlsServer, type TLSSocket } from 'node:tls';
 
 import { KubeAmbiguousError, KubeUnreachableError } from './kube-client';
-import { httpsTransport, type KubeTls, type KubeTransportRequest } from './kube-http-client';
+import { httpsTransport, kubeHttpsTransport, type KubeTls, type KubeTransportRequest } from './kube-http-client';
 
 // The real HTTPS transport against servers on 127.0.0.1, for the one thing the scripted transport of
 // kube-http-client.spec.ts cannot show: whether a failed request ever reached the API server. Before
@@ -103,6 +104,73 @@ test('an answer comes back as it was sent', async () => {
   try {
     assert.deepEqual(await httpsTransport.request(request(server.port)), { status: 404, body: '{"kind":"Status"}' });
   } finally {
+    await server.close();
+  }
+});
+
+/**
+ * A TLS server that answers each request on a connection in turn with `answer(n)` — the nth request on that
+ * connection, from 1 — and counts the connections made to it. `answer` returning null hangs the connection up
+ * without answering, as a server that closed it while it sat idle does to the next request.
+ */
+async function keepAliveServer(answer: (n: number) => string | null) {
+  let connections = 0;
+  const server = createTlsServer(
+    { pskCallback: (_socket, identity) => (identity === 'orbit-transport-test' ? KEY : null), ciphers: 'PSK-AES128-GCM-SHA256', minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2' },
+    (socket) => {
+      connections += 1;
+      let n = 0;
+      socket.on('data', () => {
+        n += 1;
+        const text = answer(n);
+        if (text === null) socket.destroy();
+        else socket.write(text);
+      });
+    },
+  );
+  const handle = await listening(server);
+  return { ...handle, connections: () => connections };
+}
+
+const KEPT_ANSWER = 'HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: keep-alive\r\n\r\n{}';
+
+/**
+ * The transport over a keep-alive agent of the spec's own. A PSK server has no certificate, so its requests bring their
+ * own `checkServerIdentity`, and node:https keeps no connection such a request opened; the agent carries the same check
+ * instead, as production's agent needs none (its requests carry a CA, a certificate and a key).
+ */
+function keptTransport() {
+  const agent = new Agent({ keepAlive: true, checkServerIdentity: (PSK as { checkServerIdentity: () => undefined }).checkServerIdentity });
+  return { transport: kubeHttpsTransport(agent), agent };
+}
+
+test('requests to one API server go over one kept connection, not a TLS handshake each', async () => {
+  const server = await keepAliveServer(() => KEPT_ANSWER);
+  const { transport, agent } = keptTransport();
+  try {
+    for (let i = 0; i < 4; i += 1) assert.deepEqual(await transport.request(request(server.port)), { status: 200, body: '{}' });
+    assert.equal(server.connections(), 1, 'four requests, one connection');
+  } finally {
+    agent.destroy();
+    await server.close();
+  }
+});
+
+test('a kept connection the server hung up: a GET is sent again on a new one; a write is ambiguous, never unreachable', async () => {
+  // Each connection answers its first request and hangs up on the second, as one closed while it sat idle.
+  const server = await keepAliveServer((n) => (n === 1 ? KEPT_ANSWER : null));
+  const { transport, agent } = keptTransport();
+  try {
+    assert.equal((await transport.request(request(server.port))).status, 200);
+    // The new connection the GET was sent again on is kept in turn, and answers the write's first request.
+    assert.equal((await transport.request(request(server.port))).status, 200, 'the GET was answered on a new connection');
+    assert.equal(server.connections(), 2);
+    const write: KubeTransportRequest = { ...request(server.port), method: 'POST', body: '{}' };
+    const error = await transport.request(write).catch((e: unknown) => e);
+    assert.ok(error instanceof KubeAmbiguousError && !(error instanceof KubeUnreachableError), String(error));
+    assert.equal(server.connections(), 2, 'the write was not sent again');
+  } finally {
+    agent.destroy();
     await server.close();
   }
 });

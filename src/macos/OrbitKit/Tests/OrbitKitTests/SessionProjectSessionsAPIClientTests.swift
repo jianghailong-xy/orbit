@@ -90,12 +90,12 @@ final class SessionProjectSessionsAPIClientTests: XCTestCase {
             return (200, Data(#"[{"id":"done","status":"SUCCEEDED","archivedAt":"2026-08-01T00:00:00Z"}]"#.utf8))
         }
 
-        let rows = try await client().listSessions(view: .completed, projectId: "p1")
+        let rows = try await client().listSessions(view: .completed, projectId: "p1", limit: SessionListPage.projectCap)
 
         XCTAssertEqual(rows.map(\.id), ["done"])
         XCTAssertEqual(rows.first?.effectiveLifecycleState, .completed)
-        XCTAssertEqual(recorder.sent.map(\.query), [["view": "completed", "projectId": "p1"],
-                                                   ["view": "archived", "projectId": "p1"]])
+        XCTAssertEqual(recorder.sent.map(\.query), [["view": "completed", "projectId": "p1", "limit": "500"],
+                                                   ["view": "archived", "projectId": "p1", "limit": "500"]])
     }
 
     /// A project with nothing completed is common: its empty Completed list is the answer, asked
@@ -107,11 +107,11 @@ final class SessionProjectSessionsAPIClientTests: XCTestCase {
             return (200, Data("[]".utf8))
         }
 
-        let rows = try await client().listSessions(view: .completed, projectId: "p1")
+        let rows = try await client().listSessions(view: .completed, projectId: "p1", limit: SessionListPage.projectCap)
 
         XCTAssertTrue(rows.isEmpty)
         XCTAssertEqual(recorder.sent, [.init(method: "GET", path: "/api/sessions",
-                                            query: ["view": "completed", "projectId": "p1"])])
+                                            query: ["view": "completed", "projectId": "p1", "limit": "500"])])
     }
 
     func testCompletedProjectListPreservesTheFilterWhenCanonicalViewIsRejected() async throws {
@@ -122,10 +122,11 @@ final class SessionProjectSessionsAPIClientTests: XCTestCase {
             return (200, Data(#"[{"id":"done","status":"SUCCEEDED","archivedAt":"2026-08-01T00:00:00Z"}]"#.utf8))
         }
 
-        let rows = try await client().listSessions(view: .completed, runnerId: "r1", projectId: "p1")
+        let rows = try await client().listSessions(view: .completed, runnerId: "r1", projectId: "p1",
+                                                  limit: SessionListPage.projectCap)
 
         XCTAssertEqual(rows.map(\.id), ["done"])
-        XCTAssertEqual(recorder.sent.map(\.query), [["view": "completed", "runnerId": "r1", "projectId": "p1"],
-                                                   ["view": "archived", "runnerId": "r1", "projectId": "p1"]])
+        XCTAssertEqual(recorder.sent.map(\.query), [["view": "completed", "runnerId": "r1", "projectId": "p1", "limit": "500"],
+                                                   ["view": "archived", "runnerId": "r1", "projectId": "p1", "limit": "500"]])
     }
 }
