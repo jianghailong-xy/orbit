@@ -4,7 +4,7 @@ import { AppModule } from '../app.module';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 /**
- * The route census's shared walk (pat-route-coverage.spec.ts): the controllers the
+ * The PAT and tenant-isolation censuses' shared walk: the controllers the
  * production app mounts, read the way Nest mounts them — AppModule's imports followed all the way down — and each
  * controller's handlers as Nest's route explorer finds them. Test-only; nothing in the app imports it.
  */

@@ -13,6 +13,7 @@ import OrbitKit
 final class PlanUsageIndicatorClickTests: XCTestCase {
 
     override func tearDown() {
+        OrbitHoverPopoverController.shared.mouseLocationProvider = { NSEvent.mouseLocation }
         OrbitHoverPopoverController.shared.dismiss()
         OrbitTooltipController.shared.hide()
         super.tearDown()
@@ -212,6 +213,80 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
         XCTAssertNotNil(OrbitHoverPopoverController.shared.activePanel, "Clicking the bar area from closed opens the popover")
         XCTAssertTrue(OrbitHoverPopoverController.shared.pinned)
+    }
+
+    func testSpuriousAnchorExitWhilePointerStaysOnPillDoesNotFlickerOrDismiss() throws {
+        _ = NSApplication.shared
+        let usage = try sampleUsage()
+        let plan = FooterPlanUsage(
+            usage: usage,
+            model: "gemini-4-neon",
+            account: PlanUsageAccount(label: "work@example.com", note: nil),
+            resetConsole: nil
+        )
+        let winSize = CGSize(width: 420, height: 480)
+        let root = VStack {
+            Spacer()
+            HStack {
+                Spacer()
+                PlanUsageIndicator(plan: plan)
+                Spacer()
+            }
+            .padding(.bottom, 20)
+        }
+        .frame(width: winSize.width, height: winSize.height)
+
+        let windowHost = NSHostingView(rootView: root)
+        windowHost.frame = NSRect(origin: .zero, size: winSize)
+        let window = NSWindow(
+            contentRect: NSRect(x: 200, y: 200, width: winSize.width, height: winSize.height),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = windowHost
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            OrbitHoverPopoverController.shared.mouseLocationProvider = { NSEvent.mouseLocation }
+            OrbitHoverPopoverController.shared.dismiss()
+            window.orderOut(nil)
+        }
+        windowHost.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        let planAnchor = try XCTUnwrap(findAnchorViews(in: windowHost).first)
+        let anchorScreen = window.convertToScreen(planAnchor.convert(planAnchor.visibleRect, to: nil))
+        let pillCenter = NSPoint(x: anchorScreen.midX, y: anchorScreen.midY)
+
+        // Pin pointer inside the pill, hover-open the popover, then simulate AppKit's spurious
+        // anchor mouseExited caused by the child panel's overlapping shadow margin.
+        OrbitHoverPopoverController.shared.mouseLocationProvider = { pillCenter }
+        OrbitHoverPopoverController.shared.showImmediately(id: planAnchor.popoverID, pinned: false, animated: false)
+        XCTAssertNotNil(OrbitHoverPopoverController.shared.activePanel)
+
+        let exitEvent = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseExited,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            trackingNumber: 1,
+            userData: nil
+        ))
+        planAnchor.mouseExited(with: exitEvent)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        XCTAssertNotNil(OrbitHoverPopoverController.shared.activePanel,
+                        "Spurious anchor mouseExited while pointer is still on the pill must not dismiss or flicker the popover")
+
+        // Once the pointer genuinely leaves both the pill and popover, mouseExited closes it after closeDelay.
+        OrbitHoverPopoverController.shared.mouseLocationProvider = { NSPoint(x: 10, y: 10) }
+        planAnchor.mouseExited(with: exitEvent)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        XCTAssertNil(OrbitHoverPopoverController.shared.activePanel,
+                     "Popover should dismiss once the pointer leaves the pill and popover hover zone")
     }
 
     func testVisualHoverPopoverShotsLightAndDark() throws {

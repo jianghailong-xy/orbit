@@ -61,6 +61,7 @@ function heartbeatWorld(options: { minFreeDiskMb?: number | null; mapping?: Retu
     runnerPresence: { upsert: async () => ({}) },
     session: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     workspace: { findMany: async () => [] },
+    workspaceMachine: { findMany: async () => [] },
     managedRunner: {
       findUnique: async (args: { where: Record<string, unknown> }) => {
         mappingReads.push(args.where);

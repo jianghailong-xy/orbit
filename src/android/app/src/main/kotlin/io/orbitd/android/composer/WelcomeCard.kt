@@ -322,7 +322,7 @@ internal fun ManagedRunnerNotice(reader: ManagedRunnerReader, shown: ManagedRunn
 @Composable
 internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: () -> Unit, onArrived: () -> Unit) {
     val context = LocalContext.current
-    var platform by rememberSaveable { mutableStateOf("macOS") }
+    var platform by rememberSaveable { mutableStateOf("Linux") }
     var copied by remember { mutableStateOf(false) }
     val origin = RunnerPage.origin(api.handle.account.server)
     val command = RunnerPage.installCommand(platform, origin)
@@ -345,7 +345,7 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
             AgentSetupPromptBox(origin, Modifier.padding(top = 8.dp))
             StepHelp(WelcomeCopy.WELCOME_RUN_YOURSELF, Modifier.padding(top = 12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
+                listOf("Linux", "macOS", "Windows").forEachIndexed { index, choice ->
                     SegmentedButton(selected = platform == choice, onClick = { platform = choice },
                         shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
                 }

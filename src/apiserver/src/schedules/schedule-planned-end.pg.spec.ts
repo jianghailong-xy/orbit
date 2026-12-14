@@ -25,6 +25,7 @@ import { PermissionMode } from '@orbit/shared';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import {
@@ -120,6 +121,7 @@ async function world(label: string): Promise<World> {
       engine: 'claude', providerBuiltin: true, dispatchOrigin: SessionDispatchOrigin.USER, permissionMode: PermissionMode.DEFAULT,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { ownerId, workspaceId, owner: { kind: 'OWNER', ownerId }, session: { kind: 'SESSION', ownerId, sessionId } };
 }
 

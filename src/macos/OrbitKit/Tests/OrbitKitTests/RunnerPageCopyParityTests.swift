@@ -129,7 +129,6 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_RESOURCES_MEMORY_FULL", RunnerPageCopy.RUNNER_RESOURCES_MEMORY_FULL),
         ("RUNNER_CPU_ONE_CORE", RunnerPageCopy.RUNNER_CPU_ONE_CORE),
         ("RUNNER_MAX_CONCURRENT", RunnerPageCopy.RUNNER_MAX_CONCURRENT),
-        ("RUNNER_MAX_CONCURRENT_HINT", RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT),
         ("RUNNER_MAX_CONCURRENT_UNIT", RunnerPageCopy.RUNNER_MAX_CONCURRENT_UNIT),
         ("RUNNER_MAX_CONCURRENT_DECREASE", RunnerPageCopy.RUNNER_MAX_CONCURRENT_DECREASE),
         ("RUNNER_MAX_CONCURRENT_INCREASE", RunnerPageCopy.RUNNER_MAX_CONCURRENT_INCREASE),
@@ -159,6 +158,12 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("AGENT_FIX_FAILED", RunnerPageCopy.AGENT_FIX_FAILED),
         ("RUNNER_REFRESH_MODEL_LISTS", RunnerPageCopy.RUNNER_REFRESH_MODEL_LISTS),
         ("RUNNER_ENGINES_FOOTER", RunnerPageCopy.RUNNER_ENGINES_FOOTER),
+        ("ENGINE_KEYS_OR", RunnerPageCopy.ENGINE_KEYS_OR),
+        ("ENGINE_KEYS_LEAD", RunnerPageCopy.ENGINE_KEYS_LEAD),
+        ("ENGINE_KEYS_REST", RunnerPageCopy.ENGINE_KEYS_REST),
+        ("ENGINE_KEYS_CONNECT", RunnerPageCopy.ENGINE_KEYS_CONNECT),
+        ("ENGINE_KEYS_TAG", RunnerPageCopy.ENGINE_KEYS_TAG),
+        ("ENGINE_KEYS_MANAGE", RunnerPageCopy.ENGINE_KEYS_MANAGE),
         ("RUNNER_ENGINES_MANAGED_FOOTER", RunnerPageCopy.RUNNER_ENGINES_MANAGED_FOOTER),
         ("RUNNER_ENGINES_OFFLINE_FOOTER", RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER),
         ("RUNNER_ENGINE_RENEW", RunnerPageCopy.RUNNER_ENGINE_RENEW),
@@ -403,9 +408,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("managedUpdateAvailableTitle", RunnerPageCopy.managedUpdateAvailableTitle(build: "${build}")),
         ("managedUpdateRestartingTitle", RunnerPageCopy.managedUpdateRestartingTitle(build: "${build}")),
         ("managedUpdateUpdatedTitle", RunnerPageCopy.managedUpdateUpdatedTitle(build: "${build}")),
-        // The web interpolates the separator by its name; put the name back where this end wrote the constant.
-        ("runnerBetaHeldTitle", RunnerPageCopy.runnerBetaHeldTitle(latest: "${latest}")
-            .replacingOccurrences(of: RunnerPageCopy.RUNNER_LINE_SEPARATOR, with: "${RUNNER_LINE_SEPARATOR}")),
+        ("runnerBetaHeldTitle", RunnerPageCopy.runnerBetaHeldTitle(latest: "${latest}")),
         ("managedUpdateNowBodyNone", RunnerPageCopy.managedUpdateNowBodyNone(build: "${build}")),
         ("managedUpdateNowBodyOne", RunnerPageCopy.managedUpdateNowBodyOne(build: "${build}")),
         ("managedUpdateNowBodyMany", RunnerPageCopy.managedUpdateNowBodyMany(build: "${build}")),
@@ -472,6 +475,12 @@ final class RunnerPageCopyParityTests: XCTestCase {
     func testEveryConstantIsTheWebDeclarationOfTheSameName() throws {
         let web = try flatWebCopy()
         for (name, value) in Self.constants {
+            // The Web machine page now owns the source-aware delete confirmation.
+            if name == "RUNNER_REMOVE_FOOTER" {
+                let page = try source("src/web/src/components/settings/MachineSettingsPage.tsx")
+                XCTAssertTrue(page.contains("const DELETE_MACHINE_NOTE =\n  '\(value)';"))
+                continue
+            }
             XCTAssertTrue(web.contains("export const \(name) = '\(value)';"),
                           "\(name) drifted: runnerCopy.ts no longer declares it as \(value.debugDescription)")
         }

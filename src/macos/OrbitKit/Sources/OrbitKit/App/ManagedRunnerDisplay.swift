@@ -266,6 +266,8 @@ public enum ManagedRunnerLogic {
             return status.actions.canEnsure ? .setup : .notOffered
         case "REQUESTED", "PROVISIONING", "STARTING":
             if status.reason?.code == modelUnavailable { return .modelUnavailable }
+            // No environment to start it in: only an operator fixes that, first start or not.
+            if status.reason?.code == environmentUnavailable { return .waitingOperator }
             // `initialProvider` is recorded when the runner becomes READY and kept: starting with
             // one is starting again.
             return status.initialProvider == nil ? .preparing : .waking
@@ -276,8 +278,9 @@ public enum ManagedRunnerLogic {
         case "DRAINING":
             return .stopping
         case "SLEEPING":
-            // Demand sets the desired state back to RUNNING before the manager's next pass moves it.
-            return status.desiredState == "RUNNING" ? .waking : .sleeping
+            // Demand sets the desired state back to RUNNING before the manager's next pass moves it. A wake
+            // the server would not perform (no environment, a disabled account) leaves it asleep.
+            return status.desiredState == "RUNNING" && status.actions.canWake ? .waking : .sleeping
         case "FENCING":
             return .waitingOperator
         case "FAILED":

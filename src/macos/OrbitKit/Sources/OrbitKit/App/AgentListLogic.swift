@@ -195,7 +195,7 @@ public enum AgentListLogic {
     /// Machines with no workspace, Orbit Cloud first: online machines and managed runners
     /// whose setup card accepts a folder while preparing or asleep.
     public static func machinesToSetUp(runners: [Runner], agents: [Agent], managedStatus: ManagedRunnerStatus? = nil) -> [MachineToSetUp] {
-        let taken = Set(agents.compactMap(\.runnerId))
+        let taken = Set(agents.flatMap(\.attachedRunnerIDs))
         let managedID = ManagedRunnerLogic.display(managedStatus) == nil ? nil : managedStatus?.runnerId
         let available = runners.filter { !taken.contains($0.id) && (isOnline($0) || ManagedRunnerLogic.managedSetupState(runnerID: $0.id, status: managedStatus) != nil) }
         return RunnerPageFormat.managedFirst(available, managedRunnerID: managedID).map {
@@ -243,7 +243,7 @@ extension AgentListLogic {
         let managedID = ManagedRunnerLogic.display(managedStatus) == nil ? nil : managedStatus?.runnerId
         return RunnerPageFormat.managedFirst(runners, managedRunnerID: managedID).map { runner in
             NewWorkspaceMachine(id: runner.id, name: RunnerPageFormat.displayName(runner, managedRunnerID: managedID),
-                                online: isOnline(runner), workspaces: agents.filter { $0.runnerId == runner.id }.count)
+                                online: isOnline(runner), workspaces: agents.filter { $0.attachedRunnerIDs.contains(runner.id) }.count)
         }
     }
 }

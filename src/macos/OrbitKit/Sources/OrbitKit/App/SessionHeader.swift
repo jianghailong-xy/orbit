@@ -28,7 +28,11 @@ extension Session {
         return effectiveRunState
     }
 
-    var queueWord: String { waitingOn == .hold ? "On hold" : "Queued" }
+    /// A held queued turn says On hold — or Account paused, where the server says its paused account holds it.
+    var queueWord: String {
+        guard waitingOn == .hold else { return "Queued" }
+        return holdReason == .accountPaused ? SessionMark.accountPaused.word : "On hold"
+    }
 }
 
 /// The session console's header text — a 1:1 port of the web Agent console header (`AgentView.tsx`):

@@ -1,3 +1,4 @@
+import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, TaskStatus } from '@prisma/client';
 import { toUuid, uuidToBase62 } from '@orbit/shared';
@@ -17,6 +18,7 @@ import {
   type LandingFixReturnReason,
 } from './project-open-item';
 import { runLastWords } from './run-last-words';
+import { NEEDS_OWNER_FAILURE_CODE, needsOwnerItemDedupeKey } from './landing-owner-review';
 
 /**
  * Phase 2 Attribution-Based Candidate Failure Routing & W7 Author Re-Entry
@@ -28,7 +30,7 @@ import { runLastWords } from './run-last-words';
  *     copied/readable `LANDING_VERIFIER` `evidenceFileIds` (annotated screenshots + findings),
  *     frozen on the item payload so G6 replays are byte-for-byte identical.
  *   - Multi-task batch conflicts, baseline failures, `GATE_SESSION_FAILED`,
- *     `TARGET_MOVED_EXHAUSTED`, `STEP_OUTPUT_STALLED`, and unattributable errors route directly
+ *     `TARGET_MOVED_EXHAUSTED`, `STEP_OUTPUT_STALLED`, `STEP_WALL_TIMEOUT`, and unattributable errors route directly
  *     to the Project Coordinator (or Account Owner if the Coordinator is absent/over) as open
  *     items carrying full frozen step receipts.
  *   - Once the author commits a fix and `/finalize` settles `delivered_sha`, W7 queues check-free
@@ -52,6 +54,7 @@ export type CandidateFailureMode =
   | 'GATE_SESSION_FAILED'
   | 'TARGET_MOVED_EXHAUSTED'
   | 'STEP_OUTPUT_STALLED'
+  | 'STEP_WALL_TIMEOUT'
   | 'ERROR';
 
 export interface FrozenCandidateStepReceipt {
@@ -163,6 +166,12 @@ const COORDINATOR_ONLY_FAILURE_CODES: ReadonlySet<string> = new Set([
   'GATE_SESSION_FAILED',
   'TARGET_MOVED_EXHAUSTED',
   'STEP_OUTPUT_STALLED',
+  // A step the runner stopped at its wall-clock ceiling (§7.3): the time ran out, no check failed.
+  'STEP_WALL_TIMEOUT',
+  // A sandboxed SHELL step whose sandbox could not be provisioned or seeded (§6.4.1): infrastructure, never the author's.
+  'STEP_SANDBOX_FAILED',
+  'CANDIDATE_JOB_RESULT_INVALID',
+  'CANDIDATE_JOB_MISSING',
   'PREPARE_ERROR',
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',
@@ -194,6 +203,9 @@ export function attributeCandidateFailure(input: {
   }
   if (input.failureCode === 'STEP_OUTPUT_STALLED') {
     return { attributedTaskId: null, failureMode: 'STEP_OUTPUT_STALLED' };
+  }
+  if (input.failureCode === 'STEP_WALL_TIMEOUT') {
+    return { attributedTaskId: null, failureMode: 'STEP_WALL_TIMEOUT' };
   }
   if (COORDINATOR_ONLY_FAILURE_CODES.has(input.failureCode)) {
     return { attributedTaskId: null, failureMode: 'ERROR' };
@@ -699,6 +711,93 @@ export async function openCandidateFailureItemInTx(
 }
 
 /**
+ * Open the coordinator's NEEDS_OWNER item for one candidate, in the verdict's transaction.
+ *
+ * The payload is a `CandidateFailureOpenItemPayload`, so every reader of candidate items (cards, facts,
+ * the coordinator message) reads it, and `failureCode: NEEDS_OWNER` is what tells the message to say
+ * "waiting on a decision" rather than "failed". `taskId` stays NULL: the item is about the candidate, not
+ * one task, so no task fact closes it — the candidate's own transitions do (`settleOwnerReviewItemsInTx`).
+ * No work session is offered and no `escalate_at` is set: the hold's clock is the candidate's own
+ * `owner_review_escalate_at`, because the item-level automatic escalation is retired.
+ */
+export async function openCandidateNeedsOwnerItemInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    ownerId: string;
+    projectId: string;
+    candidateId: string;
+    summary: string;
+    now: Date;
+  },
+): Promise<{ itemId: string }> {
+  const dedupeKey = needsOwnerItemDedupeKey(input.candidateId);
+  const existing = await tx.projectOpenItem.findFirst({
+    where: { projectId: input.projectId, dedupeKey, state: 'OPEN' },
+    select: { id: true },
+  });
+  if (existing) return { itemId: existing.id };
+
+  const [candidate, stepReceipts] = await Promise.all([
+    tx.projectLandingCandidate.findUniqueOrThrow({
+      where: { id: input.candidateId },
+      select: {
+        landingId: true,
+        upstreamRef: true,
+        baseSha: true,
+        candidateCommitSha: true,
+        candidateTreeSha: true,
+        catchUpAttempt: true,
+        sourceTaskIds: true,
+      },
+    }),
+    freezeCandidateStepReceiptsInTx(tx, input.candidateId),
+  ]);
+  const landing = await tx.projectLanding.findUnique({
+    where: { id: candidate.landingId },
+    select: { sessionId: true },
+  });
+  const evidenceFiles = await freezeVerifierEvidenceFilesInTx(tx, input.ownerId, stepReceipts);
+  const payload: CandidateFailureOpenItemPayload = {
+    candidateId: input.candidateId,
+    landingId: candidate.landingId,
+    landingSessionId: landing?.sessionId ?? null,
+    failureCode: NEEDS_OWNER_FAILURE_CODE,
+    failureMode: 'ERROR',
+    detail: input.summary,
+    upstreamRef: candidate.upstreamRef,
+    baseSha: candidate.baseSha,
+    candidateCommitSha: candidate.candidateCommitSha,
+    candidateTreeSha: candidate.candidateTreeSha,
+    catchUpAttempt: candidate.catchUpAttempt,
+    sourceTaskIds: candidate.sourceTaskIds,
+    conflicts: [],
+    stepReceipts,
+    evidenceFiles,
+  };
+  const created = await tx.projectOpenItem.create({
+    data: {
+      projectId: input.projectId,
+      ownerId: input.ownerId,
+      kind: 'INTEGRATION_CHECK_FAILED',
+      state: 'OPEN',
+      assignee: 'COORDINATOR',
+      assigneeReason: 'DEFAULT',
+      taskId: null,
+      sessionId: null,
+      integrationJobId: null,
+      dedupeKey,
+      title: 'Landing candidate needs a decision',
+      payload: payload as unknown as Prisma.InputJsonValue,
+      waitingSince: input.now,
+      assignedAt: input.now,
+      escalateAt: null,
+    },
+    select: { id: true },
+  });
+  return { itemId: created.id };
+}
+
+/**
  * Deterministic, immutable W6 landing-fix turn message for a failed `ProjectLandingCandidate`
  * (`landing-fix:v1:<candidateId>`, §8.1).
  *
@@ -861,7 +960,6 @@ export async function createNextCandidateGenerationAfterStageInTx(
       where: { id: input.projectId, ownerId: input.ownerId },
       select: {
         coordinatorSessionId: true,
-        coordinatorWorkspace: { select: { runnerId: true } },
       },
     }),
     tx.task.findFirst({
@@ -965,7 +1063,7 @@ export async function createNextCandidateGenerationAfterStageInTx(
     candidateId: nextCandidateId,
     landingId: openedLanding.id,
     prepareJobId,
-    wakeRunnerId: project.coordinatorWorkspace?.runnerId ?? null,
+    wakeRunnerId: (await sessionMachineCheckout(tx, input.hostSessionId ?? project.coordinatorSessionId))?.runnerId ?? null,
     replayed: false,
   };
 }

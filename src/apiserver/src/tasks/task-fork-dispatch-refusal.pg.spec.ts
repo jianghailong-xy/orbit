@@ -6,7 +6,7 @@
  *
  * The task's own writes refuse both placements (task-session-fork.pg.spec.ts). Two changes made
  * elsewhere still reach an existing forked task: (1) a code binding added to its project, and (2) its
- * workspace moved to another machine. Its next automatic start is then refused with a 409
+ * fork runner detached from the workspace. Its next automatic start is then refused with a 409
  * (FORK_IN_BOUND_PROJECT / FORK_SOURCE_NOT_REACHABLE), and the sweep used to log that and try again on
  * every pass with nothing on the task saying so. For each case this asserts, through the production
  * sweep (`reconcileReadyTasks`) and the real `SessionsService.create`:
@@ -102,6 +102,9 @@ test('a forked task refused at dispatch is recorded and not re-dispatched', { sk
        VALUES ($1,$2,$3,$4,$5,false,true,true)`,
       [w.workspaceA, w.ownerId, `${label}-ws-a`, w.runnerA, `/tmp/${label}-a`],
     );
+    await prisma.workspaceMachine.create({
+      data: { workspaceId: w.workspaceA, ownerId: w.ownerId, runnerId: w.runnerA, workDir: `/tmp/${label}-a` },
+    });
     // A started project with room, so the sweep's independent scan offers its tasks.
     await admin.query(
       `INSERT INTO "project" ("id","owner_id","title","started_at","max_concurrent_tasks","updated_at")
@@ -224,18 +227,36 @@ test('a forked task refused at dispatch is recorded and not re-dispatched', { sk
     await assertDispatchable(w, taskId);
   });
 
-  await t.test('case 2: the forked task’s workspace moved to another runner', async () => {
-    const w = await seed('moved');
-    const taskId = await forkedTask(w);
-    await admin.query('UPDATE "workspace" SET "runner_id" = $2 WHERE "id" = $1', [w.workspaceA, w.runnerB]);
+  await t.test('case 2: a lower-priority fork runner is selected until detached, then reattachment clears the refusal', async () => {
+    const w = await seed('detached');
+    const forkMachine = await prisma.workspaceMachine.findFirstOrThrow({
+      where: { workspaceId: w.workspaceA, runnerId: w.runnerA },
+    });
+    await prisma.workspaceMachine.update({ where: { id: forkMachine.id }, data: { position: 1 } });
+    await prisma.workspaceMachine.create({
+      data: { workspaceId: w.workspaceA, ownerId: w.ownerId, runnerId: w.runnerB, workDir: '/tmp/detached-b' },
+    });
+    await admin.query(
+      'UPDATE "workspace" SET "runner_id" = $2, "work_dir" = $3 WHERE "id" = $1',
+      [w.workspaceA, w.runnerB, '/tmp/detached-b'],
+    );
 
+    const taskId = await forkedTask(w);
+    const run = await sessions.create(w.ownerId, { workspaceId: w.workspaceA, taskId, prompt: 'Run the fork' } as never);
+    const queued = await prisma.session.findUniqueOrThrow({ where: { id: run.id } });
+    assert.equal(queued.assignedRunnerId, w.runnerA);
+    assert.equal(queued.workspaceMachineId, forkMachine.id);
+    await prisma.session.delete({ where: { id: run.id } });
+
+    await prisma.workspaceMachine.update({ where: { id: forkMachine.id }, data: { deletedAt: new Date() } });
+    await assert.rejects(() => forkedTask(w), (error: { status?: number; response?: { code?: string } }) =>
+      error.status === 409 && error.response?.code === 'FORK_SOURCE_NOT_REACHABLE');
     const refusal = await assertRefusedTwice(taskId, 'FORK_SOURCE_NOT_REACHABLE', 'ASSIGN_ON_FORK_RUNNER');
     assert.deepEqual(refusal.placement, {
-      assigneeId: w.workspaceA, runnerId: w.runnerB, projectId: w.projectId, codebaseId: null,
+      assigneeId: w.workspaceA, runnerId: null, projectId: w.projectId, codebaseId: null,
     });
 
-    // Control: the workspace is moved back to the forking session's machine.
-    await admin.query('UPDATE "workspace" SET "runner_id" = $2 WHERE "id" = $1', [w.workspaceA, w.runnerA]);
+    await prisma.workspaceMachine.update({ where: { id: forkMachine.id }, data: { deletedAt: null } });
     await assertDispatchable(w, taskId);
   });
 });

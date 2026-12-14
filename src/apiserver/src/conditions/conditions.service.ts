@@ -17,9 +17,10 @@ import {
   type ConditionUnknownReason,
   type ConditionView,
 } from '@orbit/shared';
-import type { Condition, Prisma } from '@prisma/client';
+import { Prisma, type Condition } from '@prisma/client';
 import { createHash } from 'node:crypto';
 
+import { primaryAutoMachine, primaryAutoMachineSql } from '../workspaces/workspace-machine';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
@@ -257,15 +258,15 @@ export class ConditionsService {
   async wakeWorkspaceRunner(workspaceId: string | null | undefined): Promise<void> {
     if (!this.gate?.enabled || !this.demand || !workspaceId) return;
     try {
-      const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { runnerId: true } });
-      if (workspace?.runnerId) await this.demand.requested(workspace.runnerId, 'condition');
+      const machine = await primaryAutoMachine(this.prisma, workspaceId);
+      if (machine) await this.demand.requested(machine.runnerId, 'condition');
     } catch (error) {
       this.log.warn(`runner of workspace ${workspaceId} not woken for its condition: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
   /** The workspaces of `workspaceIds` on an Orbit Cloud runner: a condition there keeps it awake (§4.2, §6). */
-  async keepsAwake(workspaceIds: Iterable<string>, db: Pick<PrismaService, 'workspace'> = this.prisma): Promise<Set<string>> {
+  async keepsAwake(workspaceIds: Iterable<string>, db: Pick<PrismaService, '$queryRaw'> = this.prisma): Promise<Set<string>> {
     return cloudWorkspaceIds(db, this.gate, workspaceIds);
   }
 
@@ -292,10 +293,11 @@ export class ConditionsService {
       work_dir: string; env: unknown;
     }>>`
       SELECT c."id", c."probe_command", c."approved_command_hash", c."probe_timeout_seconds", c."interval_seconds",
-             w."work_dir", w."env"
+             m."work_dir", w."env"
         FROM "condition" c
         JOIN "workspace" w ON w."id" = c."workspace_id" AND w."owner_id" = c."owner_id"
-       WHERE w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL AND w."work_dir" IS NOT NULL
+        JOIN LATERAL (${primaryAutoMachineSql(Prisma.sql`w."id"`)}) m ON true
+       WHERE m."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL AND m."work_dir" <> ''
          AND c."state" <> 'ENDED'
        ORDER BY c."id"
        LIMIT 200
@@ -331,8 +333,9 @@ export class ConditionsService {
     const served = new Set((await this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT c."id" FROM "condition" c
         JOIN "workspace" w ON w."id" = c."workspace_id" AND w."owner_id" = c."owner_id"
+        JOIN LATERAL (${primaryAutoMachineSql(Prisma.sql`w."id"`)}) m ON true
        WHERE c."id" = ANY(${ids}::uuid[]) AND c."owner_id" = ${runner.ownerId}::uuid AND c."state" <> 'ENDED'
-         AND w."runner_id" = ${runner.id}::uuid AND w."deleted_at" IS NULL
+         AND m."runner_id" = ${runner.id}::uuid AND w."deleted_at" IS NULL
     `).map((r) => r.id));
     const alerts: ConditionAlert[] = [];
     for (const id of ids) {
@@ -354,11 +357,13 @@ export class ConditionsService {
     return withTransactionRetry(this.prisma, async (tx) => {
       const condition = await this.lock(tx, conditionId);
       // Served is checked again under the lock: the workspace may have moved to another runner since.
+      if (!condition || condition.state === 'ENDED') return { stored: 0, alert: null };
       const workspace = await tx.workspace.findFirst({
-        where: { id: condition?.workspaceId, ownerId: condition?.ownerId, runnerId, deletedAt: null },
+        where: { id: condition.workspaceId, ownerId: condition.ownerId, deletedAt: null },
         select: { id: true },
       });
-      if (!condition || condition.state === 'ENDED' || !workspace) return { stored: 0, alert: null };
+      const primary = workspace && await primaryAutoMachine(tx, workspace.id);
+      if (primary?.runnerId !== runnerId) return { stored: 0, alert: null };
       const inserted = await tx.conditionSample.createMany({
         data: samples.map((s) => ({
           conditionId, at: s.at, outcome: s.outcome, value: s.value, exitCode: s.exitCode, stderrTail: s.stderrTail,
@@ -532,13 +537,15 @@ export class ConditionsService {
    */
   private async runnerAsleep(tx: Prisma.TransactionClient, condition: Condition): Promise<boolean> {
     if (!this.gate?.enabled) return false;
+    const machine = await primaryAutoMachine(tx, condition.workspaceId);
+    if (!machine) return false;
     const rows = await tx.$queryRaw<Array<{ asleep: boolean }>>`
       SELECT (m."desired_state" <> 'DELETED'
               AND m."management_state" IN ('REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'DRAINING', 'SLEEPING')
               AND u."disabled_at" IS NULL) AS "asleep"
-        FROM "workspace" w JOIN "managed_runner" m ON m."runner_id" = w."runner_id"
+        FROM "managed_runner" m
         JOIN "user" u ON u."id" = m."owner_id"
-       WHERE w."id" = ${condition.workspaceId}::uuid
+       WHERE m."runner_id" = ${machine.runnerId}::uuid
     `;
     return rows[0]?.asleep === true;
   }

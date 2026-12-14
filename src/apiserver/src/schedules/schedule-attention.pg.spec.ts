@@ -26,6 +26,7 @@ import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import { firstValueFrom, take, timeout, toArray } from 'rxjs';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { ALWAYS_ALLOWED_TOOLS } from '../common/permission-mode';
 import { dispatchAllowedTools } from '../common/permission-rules';
 import { OwnerRequestsService } from '../owner-requests/owner-requests.service';
@@ -141,6 +142,7 @@ async function world(label: string): Promise<World> {
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId, name: `${label}-ws`, enabled: true, repoUrl: 'https://github.com/example/repo.git' },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   return { ownerId, runnerId, workspaceId, owner: { kind: 'OWNER', ownerId } };
 }
 

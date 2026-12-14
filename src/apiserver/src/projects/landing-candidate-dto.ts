@@ -1,5 +1,6 @@
 import type {
   GateVerdict,
+  LandingDeclineReasonKind,
   LandingPlanRiskLevel,
   LandingPlanStepKind,
   LandingPlanStepStatus,
@@ -8,10 +9,11 @@ import type {
   ProjectLandingPlanDto,
   ProjectLandingPlanStepDto,
 } from '@orbit/shared';
+import { ownerReviewHolderOf } from './landing-owner-review';
 import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
-import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { isInFlightJobState } from './in-flight-job-states';
 import { computeCandidateQuiet, computeStepQuiet, isPolicySessionEnded } from './landing-candidate';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
@@ -37,6 +39,10 @@ export interface LandingCandidateHydrationRow {
   policyRetryCount: number;
   gateVerdict: string | null;
   gateSummary: string | null;
+  ownerReviewHolder?: string | null;
+  needsOwnerReason?: string | null;
+  declineReason?: string | null;
+  declineReasonKind?: string | null;
   pullRequestId: string | null;
   landedSha: string | null;
   createdAt: Date;
@@ -57,6 +63,7 @@ type HydrationPrisma = Pick<
   | 'githubPullRequest'
   | 'session'
   | 'projectIntegrationJob'
+  | '$queryRaw'
 >;
 
 function pickActiveJobForCandidate<
@@ -77,6 +84,49 @@ function pickActiveJobForCandidate<
     if (jobAt > bestAt) best = job;
   }
   return best;
+}
+
+/** The recorded NEEDS_OWNER reason kind (2287); null for every other verdict and for an unknown spelling. */
+function needsOwnerReasonOf(
+  gateVerdict: string | null,
+  raw: string | null | undefined,
+): ProjectLandingCandidateDto['needsOwnerReason'] {
+  if (gateVerdict !== 'NEEDS_OWNER') return null;
+  return raw === 'PROMPT_INJECTION' || raw === 'OWNER_JUDGMENT' ? raw : null;
+}
+
+/** The recorded decline reason kind (2293); null when none was recorded (a decline before 2293). */
+function declineReasonKindOf(raw: string | null | undefined): LandingDeclineReasonKind | null {
+  return raw === 'DO_NOT_LAND' || raw === 'NEEDS_CHANGES' ? raw : null;
+}
+
+/**
+ * For each DECLINED candidate: the newest candidate created after it in the same project, under the
+ * same owner and for the same target (`upstream_ref`), whose `source_task_ids` overlap its own — the
+ * work resubmitted in its place. One query, one indexed lookup per declined candidate; no column.
+ */
+async function replacementsOf(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  ownerId: string,
+  declinedIds: readonly string[],
+): Promise<Map<string, string>> {
+  const rows = await prisma.$queryRaw<Array<{ declinedId: string; replacementId: string }>>`
+    SELECT d."id" AS "declinedId", r."id" AS "replacementId"
+      FROM "project_landing_candidate" d
+      CROSS JOIN LATERAL (
+        SELECT c."id"
+          FROM "project_landing_candidate" c
+         WHERE c."project_id" = d."project_id"
+           AND c."owner_id" = d."owner_id"
+           AND c."upstream_ref" = d."upstream_ref"
+           AND c."source_task_ids" && d."source_task_ids"
+           AND (c."created_at", c."id") > (d."created_at", d."id")
+         ORDER BY c."created_at" DESC, c."id" DESC
+         LIMIT 1
+      ) r
+     WHERE d."id" = ANY(${[...declinedIds]}::uuid[])
+       AND d."owner_id" = ${ownerId}::uuid`;
+  return new Map(rows.map((row) => [row.declinedId, row.replacementId]));
 }
 
 /**
@@ -113,12 +163,14 @@ export async function hydrateLandingCandidateDtos(
   const jobCheckLandingIds = [
     ...new Set(
       candidates
-        .filter((c) => c.state === 'PREPARING' || c.state === 'VERIFYING' || c.state === 'LANDING')
+        .filter((c) => c.state === 'PREPARING' || c.state === 'VERIFYING' || c.state === 'LANDING' || c.state === 'PULL_REQUEST')
         .map((c) => c.landingId),
     ),
   ];
 
-  const [plans, steps, landings, prs, policySessions, activeJobs] = await Promise.all([
+  const declinedIds = candidates.filter((c) => c.state === 'DECLINED').map((c) => c.id);
+
+  const [plans, steps, landings, prs, policySessions, activeJobs, replacements] = await Promise.all([
     prisma.projectLandingPlan.findMany({
       where: { candidateId: { in: candidateIds }, ownerId },
     }),
@@ -156,11 +208,13 @@ export async function hydrateLandingCandidateDtos(
           where: {
             landingId: { in: jobCheckLandingIds },
             ownerId,
-            state: { in: [...IN_FLIGHT_JOB_STATES] },
-            kind: { not: 'OBSERVE_LANDING' },
+            kind: { in: ['PREPARE_CANDIDATE', 'LANDING_STEP_SHELL', 'LAND_CANDIDATE'] },
           },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: {
             landingId: true,
+            kind: true,
+            id: true,
             state: true,
             heartbeatAt: true,
             claimedAt: true,
@@ -168,6 +222,7 @@ export async function hydrateLandingCandidateDtos(
           },
         })
       : Promise.resolve([]),
+    declinedIds.length > 0 ? replacementsOf(prisma, ownerId, declinedIds) : Promise.resolve(new Map<string, string>()),
   ]);
 
   const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
@@ -273,7 +328,15 @@ export async function hydrateLandingCandidateDtos(
             }
         : null;
 
-    const activeJob = pickActiveJobForCandidate(jobsByLandingId.get(c.landingId) ?? []);
+    const stageJobs = (jobsByLandingId.get(c.landingId) ?? []).filter(job => {
+      if (c.state === 'PREPARING') return job.kind === 'PREPARE_CANDIDATE';
+      if (c.state === 'LANDING' || c.state === 'PULL_REQUEST') return job.kind === 'LAND_CANDIDATE';
+      return c.state === 'VERIFYING' && planStepsRows.some(step =>
+        step.status === 'RUNNING' && step.integrationJobId === job.id);
+    });
+    const currentJobs = c.state === 'VERIFYING' ? stageJobs : stageJobs.slice(0, 1);
+    const activeJob = pickActiveJobForCandidate(currentJobs.filter(job => isInFlightJobState(job.state)));
+    const currentJob = activeJob ?? currentJobs[0];
     const { quiet, quietSeconds } = computeCandidateQuiet(
       {
         state: c.state,
@@ -292,6 +355,8 @@ export async function hydrateLandingCandidateDtos(
       projectId: c.projectId,
       codebaseId: c.codebaseId,
       landingId: c.landingId,
+      currentJobId: currentJob?.id ?? null,
+      currentJobState: currentJob?.state ?? null,
       landingSessionId: landingSessionById.get(c.landingId) ?? null,
       serialKey: c.serialKey,
       policyRevision: c.policyRevision,
@@ -312,6 +377,11 @@ export async function hydrateLandingCandidateDtos(
       policyRetryCount: c.policyRetryCount,
       gateVerdict: (c.gateVerdict as GateVerdict | null) ?? null,
       gateSummary: c.gateSummary,
+      reviewHolder: c.state === 'AWAITING_OWNER' ? ownerReviewHolderOf(c.ownerReviewHolder) : null,
+      needsOwnerReason: needsOwnerReasonOf(c.gateVerdict, c.needsOwnerReason),
+      declineReason: c.state === 'DECLINED' ? (c.declineReason ?? null) : null,
+      declineReasonKind: c.state === 'DECLINED' ? declineReasonKindOf(c.declineReasonKind) : null,
+      replacedByCandidateId: c.state === 'DECLINED' ? (replacements.get(c.id) ?? null) : null,
       pullRequestId: c.pullRequestId,
       pullRequest: c.pullRequestId ? (prById.get(c.pullRequestId) ?? null) : null,
       landedSha: c.landedSha,

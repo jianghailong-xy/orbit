@@ -50,6 +50,8 @@ function makeService(opts: { accountEffort?: string; workspaceEffort?: string | 
       }),
     },
     modelProvider: { findFirst: async () => null },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         creates.push(data);

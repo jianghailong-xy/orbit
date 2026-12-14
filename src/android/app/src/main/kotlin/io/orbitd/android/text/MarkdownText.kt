@@ -225,7 +225,8 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedStr
     val color = MaterialTheme.colorScheme.primary
     val background = MaterialTheme.colorScheme.surfaceVariant
     val resources = LocalReaderResources.current
-    return remember(nodes, color, background, open, resources) { buildAnnotatedString {
+    val findHighlight = LocalFindHighlight.current
+    val base = remember(nodes, color, background, open, resources) { buildAnnotatedString {
         fun appendNode(n: Node) {
             fun children() { n.children().forEach { appendNode(it) } }
             when (n) {
@@ -252,6 +253,7 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedStr
         }
         nodes.forEach { appendNode(it) }
     } }
+    return remember(base, findHighlight) { applyFindHighlight(base, findHighlight) }
 }
 
 private val inlineOnlyParser: Parser = Parser.builder()
@@ -325,7 +327,8 @@ private fun codeSpans(source: String, language: String): AnnotatedString {
     val added = io.orbitd.android.ui.LocalOrbitColors.current.success
     val removed = MaterialTheme.colorScheme.error
     val keyword = MaterialTheme.colorScheme.primary
-    return remember(source, language, added, removed, keyword) { buildAnnotatedString {
+    val findHighlight = LocalFindHighlight.current
+    val base = remember(source, language, added, removed, keyword) { buildAnnotatedString {
         if (language in setOf("diff", "patch")) source.splitToSequence('\n').forEachIndexed { i, line ->
             if (i > 0) append("\n")
             withStyle(SpanStyle(color = when { line.startsWith('+') -> added; line.startsWith('-') -> removed; line.startsWith("@@") -> keyword; else -> Color.Unspecified })) { append(line) }
@@ -335,6 +338,7 @@ private fun codeSpans(source: String, language: String): AnnotatedString {
                 .forEach { addStyle(SpanStyle(color = keyword, fontWeight = FontWeight.SemiBold), it.range.first, it.range.last + 1) }
         }
     } }
+    return remember(base, findHighlight) { applyFindHighlight(base, findHighlight) }
 }
 
 @Composable

@@ -26,6 +26,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/integration-job-release.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -105,6 +106,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
         workDir: `/srv/${name}`,
       },
     });
+    await reconcileMachineFromWorkspace(prisma, workspaceId);
     return { runnerId, workspaceId };
   }
 

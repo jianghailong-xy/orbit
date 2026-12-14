@@ -145,6 +145,11 @@ export const COORDINATOR_WAKE_EVENTS = [
    * wakes to decide whether to wait for parallel siblings or call `landing_submit_candidate`.
    */
   'LANDING_WORK_READY',
+  /**
+   * The account owner declined a landing candidate that was waiting for them. `DECLINED` is terminal,
+   * and nothing else re-derives the staged work it carried (`landing-candidate-coordinator.producer.ts`).
+   */
+  'LANDING_CANDIDATE_DECLINED',
 ] as const;
 
 export type CoordinatorWakeEvent = (typeof COORDINATOR_WAKE_EVENTS)[number];
@@ -1039,3 +1044,46 @@ export function landingWorkReadyFact(
     },
   };
 }
+
+/** The candidate a `LANDING_CANDIDATE_DECLINED` fact is about, as committed. */
+export interface LandingCandidateWakeSubject {
+  projectId: string;
+  candidateId: string;
+  upstreamRef: string;
+  gateVerdict: string | null;
+  gateSummary: string | null;
+  taskCount: number;
+}
+
+/**
+ * `LANDING_CANDIDATE_DECLINED` — the account owner declined a candidate that was `AWAITING_OWNER`.
+ *
+ * Keyed on the candidate, as `PROJECT_MERGED_INTO_UPSTREAM` is: `DECLINED` is terminal, so a
+ * candidate is declined once, and a redelivery or a second press of Decline is the same fact. The
+ * owner's reason rides in `detail` verbatim (null when none was typed), beside the explicit reason kind
+ * the owner chose (`DO_NOT_LAND` | `NEEDS_CHANGES`); both are display, not identity.
+ */
+export function landingCandidateDeclinedFact(
+  declined: LandingCandidateWakeSubject & {
+    declineReason: string | null;
+    declineReasonKind: 'DO_NOT_LAND' | 'NEEDS_CHANGES';
+  },
+): WakeFact {
+  return {
+    event: 'LANDING_CANDIDATE_DECLINED',
+    projectId: declined.projectId,
+    subjectType: 'PROJECT',
+    subjectId: declined.projectId,
+    subjectVersion: declined.candidateId,
+    detail: {
+      candidateId: declined.candidateId,
+      upstreamRef: declined.upstreamRef,
+      gateVerdict: declined.gateVerdict,
+      gateSummary: declined.gateSummary,
+      declineReason: declined.declineReason,
+      declineReasonKind: declined.declineReasonKind,
+      taskCount: declined.taskCount,
+    },
+  };
+}
+

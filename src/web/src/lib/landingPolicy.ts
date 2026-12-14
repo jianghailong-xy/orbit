@@ -11,10 +11,13 @@ import {
   type ProjectLandingPlanStepDto,
   type ProjectLandingPolicyDto,
   type ProjectLandingsResponse,
+  type ProjectListActiveCandidate,
+  type ProjectOpenItemRow,
   type SubmitLandingCandidateResponse,
   type UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
 import { api } from '../api';
+import { elapsedLabel } from './projectAttention';
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from './projectStart';
 
 /**
@@ -97,9 +100,13 @@ export const LANDING_POLICY_CHANGE_COPY = {
   KEEP: 'Keep it',
   CHAT: 'Chat about this',
   DECLINE_PLACEHOLDER: 'Why? The coordinator reads this.',
-  CURRENT_POLICY: 'Current policy',
   PROPOSED_POLICY: 'Proposed policy',
-  PROPOSED_AUTHORITY: 'Into main',
+  VIEW_CHANGES: 'Changes',
+  VIEW_PROPOSED: 'Proposed',
+  VIEW_PREVIOUS: 'Previous',
+  TEXT_UNCHANGED: 'Policy text unchanged',
+  REASON_LEAD: 'Coordinator says',
+  PROPOSED_AUTHORITY: 'Proposed merge setting for main',
   PROPOSED_GUARDRAILS: 'Hard guardrails',
   NO_PREVIOUS_POLICY: 'No policy sealed yet.',
   FOOT: 'Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates.',
@@ -140,6 +147,7 @@ export const INLINE_LANDING_COPY = {
   LANDING_BLOCKED_AGENT: 'Landing blocked · Agent check failed',
   LANDING_BLOCKED_SHELL: 'Landing blocked · Shell check failed',
   LANDING_BLOCKED_CONFLICT: 'Landing blocked · Conflict',
+  LANDING_BLOCKED_SANDBOX: "Landing blocked · Sandbox couldn't run a check",
   AWAITING_APPROVAL: 'Awaiting your approval',
   GATE_PASSED: 'Gate Passed',
   HIGH_RISK_DIFF: 'High-risk diff',
@@ -151,6 +159,9 @@ export const INLINE_LANDING_COPY = {
   POLICY_AGENT_ESCALATED: 'POLICY AGENT · ESCALATED DEPTH',
   INTENTIONALLY_SKIPPED: 'INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)',
   SMART_CATCH_UP: 'Smart Catch-Up',
+  NO_ACTIVE_JOB: 'No active job',
+  VERIFICATION_PENDING: 'Verification pending',
+  AWAITING_JOB_RESULT: 'Waiting for job result to be applied',
   LIVENESS_HEALTHY_FULL: 'Liveness healthy · no static timeout',
   LIVENESS_HEALTHY: 'liveness healthy',
   QUIET_BADGE: 'QUIET',
@@ -165,6 +176,10 @@ export const INLINE_LANDING_COPY = {
   AGENT_BADGE: 'AGENT',
   GITHUB_BADGE: 'GITHUB',
   REUSED_BADGE: 'REUSED',
+  SANDBOX_BADGE: 'Sandbox',
+  SANDBOX_CPU: (cpu: number): string => `${cpu} CPU`,
+  SANDBOX_TITLE_DEFAULT: 'Runs in a fresh Orbit sandbox (default image).',
+  SANDBOX_TITLE: (detail: string): string => `Runs in a fresh Orbit sandbox: ${detail}`,
   VERIFIER_LIVE: 'Read-only verifier · live',
   STAGES: {
     PREPARE: 'Prepare',
@@ -176,12 +191,154 @@ export const INLINE_LANDING_COPY = {
   },
 } as const;
 
+/**
+ * The landing card's words for a NEEDS_OWNER review and a decline (board
+ * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Web only for now (Q5):
+ * kept apart from `INLINE_LANDING_COPY`, whose every literal `landingPolicy.parity.test.ts` locks across
+ * OrbitKit and Android, until iPhone/Mac and Android port these states with their own boards.
+ */
+export const OWNER_REVIEW_LANDING_COPY = {
+  COORDINATOR_SORTING: 'Coordinator is sorting out one check',
+  COORDINATOR_HANDLING: 'Coordinator handling',
+  WHY_IT_STOPPED: 'Why it stopped:',
+  COORDINATOR: 'Coordinator',
+  COORDINATOR_WORKING: "Reading the reviewer's report · will fix the plan or ask you one question",
+  OPEN_CONVERSATION: 'Open conversation',
+  NOTHING_TO_DO_YET: 'Nothing for you to do yet',
+  DECIDE_MYSELF: 'Decide myself',
+  NEEDS_A_DECISION: 'Needs a decision',
+  WAITS_FOR_CHECK_ABOVE: 'Waits for the check above',
+  NO_RESULT: 'No result',
+  NO_RESULT_YET: 'No result from the verifier yet',
+  NO_RESULT_COORDINATOR_HANDLES: 'No result from the verifier · the coordinator is handling it',
+  VERIFIER_NOTE: "Verifier's note",
+  SHELL_CHECKS_PASSED: (count: number): string => `${count} shell ${count === 1 ? 'check' : 'checks'} passed`,
+  SHOW: 'Show',
+  HIDE: 'Hide',
+  REVIEWER_PLAN_AND_SIGN_OFF: "Reviewer's plan and sign-off",
+  ONE_QUESTION_BEFORE_LANDING: (branch: string = DEFAULT_MAIN_BRANCH): string => `One question before landing into ${branch}`,
+  NEEDS_YOU: 'Needs you',
+  COORDINATOR_ASKS: 'Coordinator asks',
+  RECOMMENDED: 'Recommended',
+  APPLIES_TO_TREE: (sha7: string): string => `Applies to tree ${sha7} only`,
+  ANSWER: 'Answer',
+  YOUR_ANSWER_STAGE: 'Your answer',
+  YOUR_DECISION_STAGE: 'Your decision',
+  REVIEW_YOURSELF: 'Review this landing yourself',
+  UNTRUSTED_LEAD: 'The diff tried to steer the reviewer.',
+  UNTRUSTED_TAIL: "Agents don't handle this one; only you decide.",
+  DECLINE_ELLIPSIS: 'Decline…',
+  DECLINE_TITLE: 'Decline this landing?',
+  DECLINE_LEAD: (branch: string = DEFAULT_MAIN_BRANCH): string => `Nothing is pushed to ${branch}. The coordinator is told your reason.`,
+  DECLINE_NEEDS_CHANGES: 'Needs changes',
+  DECLINE_NEEDS_CHANGES_HINT: 'The coordinator revises it and submits a new landing.',
+  DECLINE_DO_NOT_LAND: "Don't land this work",
+  DECLINE_DO_NOT_LAND_HINT: "The coordinator stops and won't resubmit.",
+  DECLINE_NOTE: 'Add a note (optional)',
+  DECLINE: 'Decline',
+  YOU_DECLINED: 'You declined this landing',
+  DECLINED: 'Declined',
+  COORDINATOR_STOPPED: 'Coordinator stopped.',
+  COORDINATOR_STOPPED_TAIL: "It won't resubmit this work.",
+  COORDINATOR_REVISING: 'Coordinator is revising',
+  COORDINATOR_REVISING_TAIL: 'the plan after your “Needs changes”.',
+  NEW_LANDING: 'New landing',
+  COORDINATOR_NOTIFIED: 'Coordinator notified.',
+  COORDINATOR_NOTIFIED_TAIL: 'It has your reason and decides what to do next.',
+  SHOW_CHECKS: 'Show checks',
+  HIDE_CHECKS: 'Hide checks',
+  TREE_NOTHING_PUSHED: (sha7: string, branch: string = DEFAULT_MAIN_BRANCH): string => `tree ${sha7} · nothing pushed to ${branch}`,
+} as const;
+
 // ── Pure helpers ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The Sandbox badge on a SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1): `detail` is the
+ * custom image's last path segment and a set CPU (null for the default image), `title` the full reference.
+ */
+export function shellStepSandboxBadge(step: ProjectLandingPlanStepDto): { detail: string | null; title: string } | null {
+  const sandbox = step.spec.kind === 'SHELL' ? step.spec.sandbox : undefined;
+  if (!sandbox) return null;
+  const cpu = sandbox.cpu != null ? INLINE_LANDING_COPY.SANDBOX_CPU(sandbox.cpu) : null;
+  const shortImage = sandbox.image ? sandbox.image.split('/').pop() ?? sandbox.image : null;
+  const detail = [shortImage, cpu].filter(Boolean).join(' · ') || null;
+  const full = [sandbox.image, cpu].filter(Boolean).join(' · ');
+  return {
+    detail,
+    title: full ? INLINE_LANDING_COPY.SANDBOX_TITLE(full) : INLINE_LANDING_COPY.SANDBOX_TITLE_DEFAULT,
+  };
+}
 
 const TERMINAL_CANDIDATE_STATES: ReadonlySet<string> = new Set(PROJECT_LANDING_CANDIDATE_TERMINAL_STATES);
 
 export function isCandidateTerminal(state: ProjectLandingCandidateState): boolean {
   return TERMINAL_CANDIDATE_STATES.has(state);
+}
+
+/** True when a candidate is actively progressing through a pipeline stage (not terminal and not awaiting owner). */
+export function isCandidateMoving(state: ProjectLandingCandidateState): boolean {
+  return !TERMINAL_CANDIDATE_STATES.has(state) && state !== 'AWAITING_OWNER';
+}
+
+/**
+ * Compact stage summary for `ProjectIntegrationLine` when an Agent-First candidate is in a moving state
+ * (e.g. "Landing candidate · Verifying (1/2) · 3m" or "Landing candidate · No progress for 16m").
+ */
+export function activeCandidateStageSummary(
+  candidate: ProjectListActiveCandidate,
+  now: number,
+  prNumber?: number | null,
+): { text: string; quiet: boolean } | null {
+  if (!isCandidateMoving(candidate.state)) return null;
+  if (candidate.quiet) {
+    const minutes = candidate.quietSeconds != null && Number.isFinite(candidate.quietSeconds)
+      ? Math.max(1, Math.floor(candidate.quietSeconds / 60))
+      : Math.max(1, Math.floor((now - Date.parse(candidate.startedAt)) / 60_000) || 1);
+    return { text: `Landing candidate · No progress for ${minutes}m`, quiet: true };
+  }
+  const elapsed = elapsedLabel(candidate.startedAt, now);
+  let stage: string;
+  switch (candidate.state) {
+    case 'PREPARING':
+      stage = 'Preparing';
+      break;
+    case 'PLANNING':
+      stage = 'Planning';
+      break;
+    case 'VERIFYING':
+      stage = candidate.stepProgress && candidate.stepProgress.total > 0
+        ? `Verifying (${candidate.stepProgress.completed}/${candidate.stepProgress.total})`
+        : 'Verifying';
+      break;
+    case 'JUDGING':
+      stage = 'Reviewing results';
+      break;
+    case 'LANDING':
+      stage = 'Landing';
+      break;
+    case 'PULL_REQUEST':
+      stage = prNumber != null ? `Awaiting PR #${prNumber}` : 'Awaiting PR';
+      break;
+    default:
+      return null;
+  }
+  return {
+    text: ['Landing candidate', stage, elapsed].filter(Boolean).join(' · '),
+    quiet: false,
+  };
+}
+
+/**
+ * Resolves the candidate an inline card anchored on `candidateId` should display:
+ * follows Smart Catch-Up `latestInLineage` when C1 is superseded by a catch-up descendant C2
+ * instead of freezing on `SUPERSEDED`.
+ */
+export function resolveLineageCandidate(
+  data: ProjectLandingsResponse | null | undefined,
+): ProjectLandingCandidateDto | null {
+  if (!data) return null;
+  if (data.latestInLineage) return data.latestInLineage;
+  return data.candidates?.[0] ?? null;
 }
 
 /** True when a project has an Agent-First landing policy row (sealed or drafted). */
@@ -244,12 +401,91 @@ export function shortSha(sha: string | null | undefined): string | null {
   return trimmed.length >= 7 ? trimmed.slice(0, 7) : trimmed || null;
 }
 
-export type StagePillState = 'done' | 'active' | 'pending' | 'failed' | 'awaiting';
+/** `decision` is the amber ◆ of a step or stage that needs a person's judgment, never a failure;
+ *  `decision-urgent` is the red one of untrusted content the owner has to review themselves (frame E). */
+export type StagePillState = 'done' | 'active' | 'pending' | 'failed' | 'awaiting' | 'decision' | 'decision-urgent';
 
 export interface CandidateStagePill {
   key: 'prepare' | 'plan' | 'verify' | 'judge' | 'land';
   label: string;
   state: StagePillState;
+}
+
+/**
+ * Who an `AWAITING_OWNER` candidate is in front of, as the card draws it (board
+ * `docs/mocks/landing-card-needs-owner`, "Who handles what"):
+ *
+ *   * `coordinator` (C) — the server's `reviewHolder` is COORDINATOR and it has asked nothing yet;
+ *   * `question` (D) — the coordinator holds it and a question bound to it (`landingApproval`) is open;
+ *   * `untrusted` (E) — the owner holds it because the gate saw untrusted content (`PROMPT_INJECTION`);
+ *   * `owner-review` — the owner holds a NEEDS_OWNER verdict for any other reason (the coordinator's
+ *     hold ran out, or the gate named no reason): E's doors without its red banner;
+ *   * null — anything else, including a PASS that waits on the owner's approval as before.
+ */
+export type OwnerReviewMode = 'coordinator' | 'question' | 'untrusted' | 'owner-review';
+
+export function ownerReviewMode(
+  candidate: ProjectLandingCandidateDto,
+  boundQuestion: ProjectOpenItemRow | null,
+): OwnerReviewMode | null {
+  if (candidate.state !== 'AWAITING_OWNER') return null;
+  if (candidate.reviewHolder === 'COORDINATOR') return boundQuestion ? 'question' : 'coordinator';
+  if (candidate.needsOwnerReason === 'PROMPT_INJECTION') return 'untrusted';
+  if (candidate.gateVerdict === 'NEEDS_OWNER') return 'owner-review';
+  return null;
+}
+
+/** The open coordinator question bound to this candidate (`landingApproval.candidateId`), if any. */
+export function boundLandingQuestion(
+  rows: readonly ProjectOpenItemRow[] | null | undefined,
+  candidateId: string,
+): ProjectOpenItemRow | null {
+  return (rows ?? []).find((row) =>
+    row.kind === 'COORDINATOR_QUESTION'
+    && row.question != null
+    && row.landingApproval?.candidateId === candidateId) ?? null;
+}
+
+/** A step that stopped for a person's judgment rather than failing: drawn amber, never red. */
+export function stepNeedsDecision(step: Pick<ProjectLandingPlanStepDto, 'status'>): boolean {
+  return step.status === 'NEEDS_OWNER' || step.status === 'INCONCLUSIVE';
+}
+
+/**
+ * An agent check the verifier left without a result: it reported NEEDS_OWNER (for instance because it
+ * could not run the step — a tool it lacks, a machine it cannot reach) or settled INCONCLUSIVE. The server
+ * records no separate "could not run" status; both read as "no result" here.
+ */
+export function stepLeftWithoutResult(step: Pick<ProjectLandingPlanStepDto, 'kind' | 'status'>): boolean {
+  return step.kind === 'AGENT_CHECK' && stepNeedsDecision(step);
+}
+
+/** A step that never ran because one before it stopped: "Waits for the check above". */
+export function stepWaitsUpstream(step: Pick<ProjectLandingPlanStepDto, 'status'>): boolean {
+  return step.status === 'SKIPPED_UPSTREAM_FAIL';
+}
+
+/**
+ * The stage strip of a NEEDS_OWNER candidate in one of the owner-review modes: Judge is the amber ◆
+ * that stopped it, and the last stage says what it waits on — nothing yet (C), your answer (D), or
+ * your decision (E, red for untrusted content).
+ */
+export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mode: OwnerReviewMode): CandidateStagePill[] {
+  const pills = candidateStagePills(candidate);
+  return pills.map((pill) => {
+    if (pill.key === 'judge') return { ...pill, label: INLINE_LANDING_COPY.STAGES.JUDGE, state: 'decision' };
+    if (pill.key !== 'land') return pill;
+    switch (mode) {
+      case 'coordinator':
+        return { ...pill, label: INLINE_LANDING_COPY.STAGES.LAND, state: 'pending' };
+      case 'question':
+        return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_ANSWER_STAGE, state: 'decision' };
+      case 'untrusted':
+        return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_DECISION_STAGE, state: 'decision-urgent' };
+      case 'owner-review':
+        return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_DECISION_STAGE, state: 'decision' };
+    }
+  });
 }
 
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */
@@ -429,10 +665,12 @@ function tryParseJsonObject(raw: unknown): Record<string, unknown> | null {
   return null;
 }
 
-/** Extracts candidate metadata from a `landing_submit_candidate` tool_use input + tool_result content. */
+/** Extracts candidate metadata from a `landing_submit_candidate` tool_use input + tool_result content.
+ *  Prefers `projectId` from `SubmitLandingCandidateResponse` so clipped tool inputs still poll cleanly. */
 export function parseLandingSubmitCandidateCall(
   input: unknown,
   resultContent: unknown,
+  fallbackProjectId?: string | null,
 ): ParsedLandingSubmitCall {
   const inp = (input && typeof input === 'object' && !Array.isArray(input)
     ? input
@@ -444,8 +682,9 @@ export function parseLandingSubmitCandidateCall(
   const data = res?.candidateId ? res : (res?.entity?.candidateId ? res.entity : res);
 
   const projectId =
-    (typeof inp.projectId === 'string' && inp.projectId.trim()) ||
     (typeof data?.projectId === 'string' && data.projectId.trim()) ||
+    (typeof inp.projectId === 'string' && inp.projectId.trim()) ||
+    (typeof fallbackProjectId === 'string' && fallbackProjectId.trim()) ||
     null;
   const candidateId = typeof data?.candidateId === 'string' && data.candidateId.trim() ? data.candidateId.trim() : null;
   const landingId = typeof data?.landingId === 'string' && data.landingId.trim() ? data.landingId.trim() : null;
@@ -468,6 +707,65 @@ export function parseLandingSubmitCandidateCall(
     upstreamRef,
     taskCount,
   };
+}
+
+/**
+ * Extracts candidate IDs claimed by mounted `landing_submit_candidate` tool calls
+ * in the currently loaded transcript events so Coordinator chat avoids rendering
+ * a duplicate live tail card when the candidate (or its Smart Catch-Up ancestor)
+ * is already mounted inline.
+ */
+export function mountedLandingCandidateIds(
+  events: ReadonlyArray<{ type: string; payload?: unknown }>,
+): Set<string> {
+  interface TrackedSubmitCall {
+    input: unknown;
+    resolved: boolean;
+  }
+  const claimed = new Set<string>();
+  const callsById = new Map<string, TrackedSubmitCall>();
+  let lastOpenCall: TrackedSubmitCall | null = null;
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (ev.type === 'tool_use') {
+      const p = ev.payload as { id?: unknown; name?: unknown; input?: unknown } | undefined;
+      if (typeof p?.name === 'string' && isLandingSubmitCandidateTool(p.name)) {
+        const entry: TrackedSubmitCall = { input: p.input, resolved: false };
+        const id = typeof p.id === 'string' && p.id ? p.id : '';
+        if (id) callsById.set(id, entry);
+        lastOpenCall = entry;
+      }
+    } else if (ev.type === 'tool_result') {
+      const p = ev.payload as { toolUseId?: unknown; content?: unknown; isError?: unknown } | undefined;
+      const toolUseId = typeof p?.toolUseId === 'string' ? p.toolUseId : '';
+      const call: TrackedSubmitCall | undefined = toolUseId
+        ? callsById.get(toolUseId)
+        : (lastOpenCall && !lastOpenCall.resolved ? lastOpenCall : undefined);
+      if (!call) continue;
+      call.resolved = true;
+      if (call === lastOpenCall) lastOpenCall = null;
+      if (p?.isError) continue;
+      const parsed = parseLandingSubmitCandidateCall(call.input, p?.content);
+      if (parsed.candidateId) claimed.add(parsed.candidateId);
+    }
+  }
+  return claimed;
+}
+
+/**
+ * True when an active candidate is already represented by a mounted inline
+ * `landing_submit_candidate` card (direct ID match, `catchUpFromId` ancestor match,
+ * or multi-hop lineage resolution tracked in `resolvedLineageIds`).
+ */
+export function isActiveCandidateClaimed(
+  candidate: Pick<ProjectLandingCandidateDto, 'id' | 'catchUpFromId'>,
+  claimedIds: ReadonlySet<string>,
+  resolvedLineageIds?: ReadonlySet<string>,
+): boolean {
+  if (claimedIds.has(candidate.id)) return true;
+  if (candidate.catchUpFromId && claimedIds.has(candidate.catchUpFromId)) return true;
+  if (resolvedLineageIds?.has(candidate.id)) return true;
+  return false;
 }
 
 /** Safely parses a `LANDING_POLICY_CHANGE` owner request payload. */
@@ -519,6 +817,33 @@ export function projectLandingsQuery(projectId: string, candidateId?: string | n
     queryFn: () => api<ProjectLandingsResponse>(`/projects/${encodeURIComponent(projectId)}/landings${qs}`),
     retry: false,
   };
+}
+
+export function projectActiveLandingsQuery(projectId: string) {
+  return {
+    queryKey: ['project-landings', projectId, 'active'] as const,
+    meta: { entities: ['project'] as const },
+    queryFn: () => api<ProjectLandingsResponse>(`/projects/${encodeURIComponent(projectId)}/landings?state=active`),
+    retry: false,
+  };
+}
+
+/** 4s polling interval ONLY while integration jobs or an active landing candidate exist; event-driven otherwise. */
+export function activeLandingsPollInterval(
+  integration: {
+    activeJobCount?: number | null;
+    integratingCount?: number | null;
+    queuedCount?: number | null;
+    activeCandidate?: { state: ProjectLandingCandidateState } | null;
+  } | null | undefined,
+  data: ProjectLandingsResponse | null | undefined,
+): number | false {
+  const integrationActive =
+    (integration?.activeJobCount ?? 0) > 0
+    || (integration?.integratingCount ?? 0) + (integration?.queuedCount ?? 0) > 0
+    || integration?.activeCandidate != null;
+  const hasLiveCandidate = (data?.candidates ?? []).some((c) => !isCandidateTerminal(c.state));
+  return integrationActive || hasLiveCandidate ? 4_000 : false;
 }
 
 export function approveLandingCandidate(

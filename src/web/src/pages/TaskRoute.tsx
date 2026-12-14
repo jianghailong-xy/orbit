@@ -54,7 +54,7 @@ export function TaskRoute() {
   if (arriving && !settled) {
     return (
       <main className="app-main">
-        <div className="app-view app-view--doc" style={{ display: 'grid', placeItems: 'center' }}>
+        <div className="app-view app-view--doc panel" style={{ display: 'grid', placeItems: 'center' }}>
           <Spinner aria-busy="true" />
         </div>
       </main>

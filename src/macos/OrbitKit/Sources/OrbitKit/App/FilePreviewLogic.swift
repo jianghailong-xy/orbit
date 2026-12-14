@@ -1,12 +1,42 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
-/// How a non-image file in a conversation is previewed in-app on desktop (mirrors web `HtmlFileView.tsx`
-/// `FilePreviewKind`). Images continue to use the inline thumbnail + full-screen image viewer.
+/// Attachment bytes together with server-sent `Content-Type` and `Content-Disposition` filename
+/// headers (mirrors web `FetchedAttachment`).
+public struct FetchedAttachment: Equatable, Sendable {
+    public let data: Data
+    public let mime: String?
+    public let fileName: String?
+
+    public init(data: Data, mime: String? = nil, fileName: String? = nil) {
+        self.data = data
+        self.mime = mime
+        self.fileName = fileName
+    }
+
+    public init(data: Data, response: HTTPURLResponse) {
+        let rawMime = response.value(forHTTPHeaderField: "Content-Type")?
+            .split(separator: ";", maxSplits: 1).first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let mime = (rawMime?.isEmpty == false) ? rawMime : nil
+        let fileName = FilePreviewLogic.contentDispositionFileName(
+            response.value(forHTTPHeaderField: "Content-Disposition")
+        )
+        self.init(data: data, mime: mime, fileName: fileName)
+    }
+}
+
+/// How a file in a conversation or question card is previewed in-app on desktop (mirrors web `HtmlFileView.tsx`
+/// `FilePreviewKind`). Covers HTML, Markdown, PDF, text/code, and raster images (never SVG).
 public enum FilePreviewKind: String, Equatable, Sendable {
     case html
     case markdown
     case pdf
     case text
+    case image
 }
 
 /// HTML preview zoom mode (mirrors web `HtmlFileView.tsx` `Zoom`):
@@ -62,6 +92,8 @@ public enum FilePreviewLogic {
     public static let textPreviewBytes = 1024 * 1024
     /// A PDF preview is rendered up to this size; larger files offer Download (web `PDF_PREVIEW_BYTES`).
     public static let pdfPreviewBytes = 30 * 1024 * 1024
+    /// A raster image preview is rendered up to this size; larger files offer Download (web `PICTURE_PREVIEW_BYTES`).
+    public static let imagePreviewBytes = 30 * 1024 * 1024
     /// Code longer than this is shown uncoloured so highlighting never stalls the UI (web `COLOUR_CHARS`).
     public static let colourCharLimit = 200_000
     /// Desktop viewport width HTML pages lay out at before `fit` scales them down (web `FIT_PAGE_WIDTH`).
@@ -88,8 +120,17 @@ public enum FilePreviewLogic {
 
     private static let htmlExtensions: Set<String> = ["html", "htm"]
     private static let markdownExtensions: Set<String> = ["md", "markdown", "mdown", "mkd", "mkdn"]
+    private static let rasterImageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"]
+    private static let rasterImageMimes: Set<String> = [
+        "image/avif", "image/bmp", "image/gif", "image/heic", "image/heif",
+        "image/jpeg", "image/png", "image/tiff", "image/vnd.microsoft.icon",
+        "image/webp", "image/x-icon",
+    ]
+    private static let genericAttachmentNames: Set<String> = [
+        "attached file", "file", "untitled file", "attachment", "download",
+    ]
 
-    /// How a non-image file is previewed in-app, or `nil` when it is download-only (mirrors web `previewFileKind`).
+    /// How a file is previewed in-app, or `nil` when it is download-only (mirrors web `previewFileKind`).
     public static func previewKind(name: String, mime: String? = nil) -> FilePreviewKind? {
         let stripped = name.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? name
         let clean = stripped.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
@@ -99,6 +140,7 @@ public enum FilePreviewLogic {
         if markdownExtensions.contains(ext) { return .markdown }
         if ext == "pdf" { return .pdf }
         if textExtensions.contains(ext) { return .text }
+        if rasterImageExtensions.contains(ext) { return .image }
 
         let dotStripped = clean.drop(while: { $0 == "." }).lowercased()
         if !dotStripped.isEmpty, textExtensions.contains(dotStripped) { return .text }
@@ -112,7 +154,57 @@ public enum FilePreviewLogic {
         if bareMime.hasPrefix("text/") || bareMime == "application/json" || bareMime == "application/xml" {
             return .text
         }
+        if rasterImageMimes.contains(bareMime) { return .image }
         return nil
+    }
+
+    /// True when `name` carries a plausible file extension (1–8 ASCII alphanumerics after a non-leading dot).
+    public static func hasFileExtension(_ name: String?) -> Bool {
+        guard let name, !name.isEmpty else { return false }
+        let stripped = name.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? name
+        let clean = stripped.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        let ext = fileExtension(clean)
+        guard !ext.isEmpty, ext.count <= 8 else { return false }
+        return ext.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) && $0.isASCII }
+    }
+
+    public static func isGenericAttachmentName(_ name: String) -> Bool {
+        genericAttachmentNames.contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    /// Parse `filename*=UTF-8''…` or `filename="…"` from a `Content-Disposition` header (mirrors web `contentDispositionFileName`).
+    public static func contentDispositionFileName(_ header: String?) -> String? {
+        guard let header, !header.isEmpty else { return nil }
+        let ns = header as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        if let starRegex = try? NSRegularExpression(pattern: #"filename\*\s*=\s*utf-8''([^;\s]+)"#, options: .caseInsensitive),
+           let match = starRegex.firstMatch(in: header, range: range),
+           match.range(at: 1).location != NSNotFound {
+            let encoded = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let decoded = encoded.removingPercentEncoding, !decoded.isEmpty {
+                return decoded
+            }
+        }
+        if let plainRegex = try? NSRegularExpression(pattern: #"filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\s]+)"#, options: .caseInsensitive),
+           let match = plainRegex.firstMatch(in: header, range: range) {
+            let captureRange = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
+            if captureRange.location != NSNotFound {
+                let raw = ns.substring(with: captureRange).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !raw.isEmpty { return raw }
+            }
+        }
+        return nil
+    }
+
+    /// Prefer the server's real filename when the chip had a generic fallback or lacked an extension (mirrors web `resolveAttachmentName`).
+    public static func resolveAttachmentName(label: String, headerFileName: String?) -> String {
+        guard let cleanHeader = headerFileName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !cleanHeader.isEmpty,
+              !isGenericAttachmentName(cleanHeader) else { return label }
+        if isGenericAttachmentName(label) || hasFileExtension(cleanHeader) {
+            return cleanHeader
+        }
+        return label
     }
 
     private static func fileExtension(_ baseName: String) -> String {
@@ -122,7 +214,8 @@ public enum FilePreviewLogic {
 
     /// Second line in the panel header: `<Kind> · <path>` or `<Kind> · Attached to this conversation`.
     public static func subtitle(name: String, path: String?, mime: String? = nil) -> String {
-        let kindLabel = FileKind(name: name, mime: mime).kind
+        let detected = FileKind(name: name, mime: mime).kind
+        let kindLabel = (previewKind(name: name, mime: mime) == .image && detected == "File") ? "Image" : detected
         if let path, !path.isEmpty {
             return "\(kindLabel) · \(path)"
         }

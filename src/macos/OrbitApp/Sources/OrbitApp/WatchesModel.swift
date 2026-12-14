@@ -138,4 +138,46 @@ final class WatchesModel {
         watches = list
         summaries = WatchIndex.summariesByObserver(list)
     }
+
+    #if os(macOS)
+    /// What a target's own row says, the web's `useTargetName`: its name, its status now, or that it is gone
+    /// (404). The Following card's details read it for each target ("now running") and the Then row for the
+    /// session a watch resumes, which need not be among the open sessions the app holds.
+    struct TargetRow: Equatable {
+        let name: String?
+        let status: String?
+        let missing: Bool
+    }
+
+    /// By `PublicID.storageKey`, so either spelling of an id finds one row.
+    private(set) var targetRows: [String: TargetRow] = [:]
+    @ObservationIgnored private var targetRowReads: Set<String> = []
+
+    func targetRow(_ id: String) -> TargetRow? { targetRows[PublicID.storageKey(id)] }
+
+    /// Reads a target's row once per run of the app; a read that failed for any reason but 404 is tried again
+    /// the next time a card asks.
+    func loadTargetRow(_ kind: WatchTargetKind, _ id: String) async {
+        let key = PublicID.storageKey(id)
+        guard kind != .unknown, !targetRowReads.contains(key) else { return }
+        targetRowReads.insert(key)
+        do {
+            switch kind {
+            case .session:
+                let session = try await api.session(id)
+                targetRows[key] = TargetRow(name: session.title, status: session.runState?.rawValue ?? session.status.rawValue,
+                                            missing: false)
+            case .task:
+                let task = try await api.taskRow(id)
+                targetRows[key] = TargetRow(name: task.title, status: task.status.rawValue, missing: false)
+            case .unknown:
+                return
+            }
+        } catch APIError.http(let status, _) where status == 404 {
+            targetRows[key] = TargetRow(name: nil, status: nil, missing: true)
+        } catch {
+            targetRowReads.remove(key)
+        }
+    }
+    #endif
 }

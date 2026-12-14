@@ -223,7 +223,8 @@ final class MachineSetupTests: XCTestCase {
     func testCreateMakesTheWorkspaceInAFolderThatIsThereByItsPath() throws {
         let sent = try body(MachineSetup.createRequest(
             folder: .existing(path: "/home/orbit/app", note: "git repository · main"), name: "  My app  ", runnerID: "r1"))
-        XCTAssertEqual(Set(sent.keys), ["name", "runnerId", "workDir"])
+        XCTAssertEqual(Set(sent.keys), ["source", "name", "runnerId", "workDir"])
+        XCTAssertEqual(sent["source"] as? String, "MACHINE")
         XCTAssertEqual(sent["name"] as? String, "My app")
         XCTAssertEqual(sent["runnerId"] as? String, "r1")
         XCTAssertEqual(sent["workDir"] as? String, "/home/orbit/app")
@@ -233,7 +234,8 @@ final class MachineSetupTests: XCTestCase {
     func testCreateMakesANewFolderByItsName() throws {
         let sent = try body(MachineSetup.createRequest(folder: .new(name: "app", path: "/home/orbit/app"),
                                                        name: "app", runnerID: "r1"))
-        XCTAssertEqual(Set(sent.keys), ["name", "runnerId", "newFolder"])
+        XCTAssertEqual(Set(sent.keys), ["source", "name", "runnerId", "newFolder"])
+        XCTAssertEqual(sent["source"] as? String, "MACHINE")
         XCTAssertEqual(sent["name"] as? String, "app")
         XCTAssertEqual(sent["newFolder"] as? String, "app")
     }

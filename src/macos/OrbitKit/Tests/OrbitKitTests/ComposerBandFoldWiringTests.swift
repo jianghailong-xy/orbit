@@ -214,5 +214,17 @@ final class ComposerBandFoldWiringTests: XCTestCase {
         XCTAssertTrue(marks.contains(".truncationMode(.tail)"), "the landing chip is what gives way")
         let mark = try slice(try bar, from: "private func mark(", to: "\n    }\n")
         XCTAssertTrue(mark.contains(".fixedSize()"), "a count never shrinks")
+        // The line count is the row's last give: five fixed marks and a fixed "+117,261 −29,155"
+        // still outgrew a phone (2026-12-13).
+        let changes = try slice(marks, from: "case .changes(", to: "}\n")
+        XCTAssertFalse(changes.contains(".fixedSize()"), "the line count gives way")
+    }
+
+    /// The pill's 72-point margins are a preference, not a floor: when the pill can't keep them it
+    /// takes 16, so a margin is never what pushes the band past the screen (2026-12-13).
+    func testThePillsMarginsNeverWidenTheBand() throws {
+        let pill = try slice(try console, from: "private func foldedPill(", to: "private func bandGlass(")
+        XCTAssertTrue(pill.contains("ViewThatFits(in: .horizontal) {"))
+        XCTAssertTrue(pill.contains(".padding(.horizontal, 72)\n            pill(console, drawsGlass: drawsGlass).padding(.horizontal, 16)"))
     }
 }

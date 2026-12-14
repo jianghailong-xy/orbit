@@ -1340,7 +1340,7 @@ export function TaskListView() {
   return (
     <>
       <main className="app-main">
-        <div className="app-view app-view--doc app-view--tasks">
+        <div className="app-view app-view--doc app-view--tasks panel">
           {/* Title · progress · filters stay put; only the rows below them scroll. */}
           <div className="tasks-header">
             {/* Title and console share one line: `.page-title` is a block-level h1, so the

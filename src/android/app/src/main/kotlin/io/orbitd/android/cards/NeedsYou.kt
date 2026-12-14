@@ -1,6 +1,7 @@
 package io.orbitd.android.cards
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.ProjectOpenItemLandings
 import io.orbitd.android.directory.SessionHeader
 import io.orbitd.android.core.realtime.SessionSnapshot
 import io.orbitd.android.navigation.ObjectId
@@ -15,7 +16,7 @@ import java.time.Instant
 /** `mainBranch` is the project's main branch, short — what a merge approval merges into — null with no repository bound. `need` is
  * the short reason an escalated item carries, which the session row says after "Escalated to you" (A08-17). */
 data class OwnerItem(val itemId: String, val kind: String, val title: String, val since: String, val mainBranch: String? = null,
-    val need: String? = null)
+    val need: String? = null, val landingCandidateId: String? = null)
 
 /** What the cross-session bar says, and where its press goes (OrbitKit `NeedsYouBanner`): the session that has
  * waited longest, or — when one of the five owner items is waiting — the card that item is. Two lines (the owner,
@@ -123,7 +124,13 @@ object NeedsYouLogic {
             val slot = ProjectDone.slot(doc, live, snapshot.detail.text("waitingKind"), null)
             if (slot is ProjectDone.Slot.Done && !ProjectDone.recorded(doc, null)) doneKey(project) else null
         }
-        return belowRows(CardCatalog.session(sessionId, snapshot, answered = answered), asking)
+        val openItems = snapshot.standing["openItems"] as? JsonObject
+        val rows = belowRows(CardCatalog.session(sessionId, snapshot, answered = answered), asking).toMutableList()
+        val awaitingCandidate = ProjectOpenItemLandings.awaitingLandingCandidate(openItems)?.takeIf { it.isAwaitingOwner }
+        if (awaitingCandidate != null && rows.none { it.rowId.startsWith("promotion:") || it.rowId.startsWith(CardFocus.LANDING) }) {
+            rows += BelowRow(CardFocus.landing(awaitingCandidate.id), isQuestion = false)
+        }
+        return rows
     }
 
     /** This conversation's own approvals still asking, at its tail (`approval:<id>` cards): the capsule in its header counts them
@@ -161,7 +168,8 @@ object NeedsYouLogic {
 
     fun ownerItems(items: List<JsonObject>): List<OwnerItem> = items.mapNotNull { item ->
         OwnerItem(item.text("itemId") ?: return@mapNotNull null, item.text("kind") ?: "UNKNOWN",
-            item.text("title").orEmpty(), item.text("since").orEmpty(), item.text("mainBranch"), item.text("need"))
+            item.text("title").orEmpty(), item.text("since").orEmpty(), item.text("mainBranch"), item.text("need"),
+            ProjectOpenItemLandings.landingCandidateId(item))
     }
 
     /** The cross-session bar for a screen showing [focused], or null when nothing elsewhere is waiting. An owner item wins
@@ -287,7 +295,9 @@ object NeedsYouLogic {
     private fun word(item: OwnerItem) = kindWord(item.kind, RunSettings.mainBranchName(item.mainBranch))
 
     /** The card an owner item is drawn as in its coordinator conversation (`CardFocus` addresses). */
-    fun cardKey(item: OwnerItem): String = if (item.kind == "PROMOTION_APPROVAL") "promotion:" else "item:${item.itemId}"
+    fun cardKey(item: OwnerItem): String = if (item.kind == "PROMOTION_APPROVAL") {
+        item.landingCandidateId?.let(CardFocus::landing) ?: "promotion:"
+    } else "item:${item.itemId}"
 
     private fun oldestOwnerItem(sessions: List<JsonObject>): Pair<JsonObject, OwnerItem>? {
         var oldest: Triple<JsonObject, OwnerItem, Instant>? = null

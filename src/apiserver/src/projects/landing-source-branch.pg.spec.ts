@@ -44,6 +44,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-source-branch.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -145,6 +146,7 @@ async function harness(t: { after(fn: () => Promise<void> | void): void }) {
       workDir: '/srv/landing-source-branch',
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   /**
    * One project with a line of its own, started before any of this work finished: the ordinary

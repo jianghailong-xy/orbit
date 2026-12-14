@@ -4,8 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ProjectOpenItemRow } from '@orbit/shared';
+import type { ProjectLandingCandidateDto, ProjectOpenItemRow } from '@orbit/shared';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CandidateReceiptCard } from './CandidateReceiptCard';
 import {
   DecisionStrip,
   GO_TO_NEXT_CARD_HINT,
@@ -405,5 +406,123 @@ describe('the strip drawn in halves', () => {
     const fold = half('fold');
     expect(fold).toContain('aria-expanded');
     expect(fold).not.toContain(ESCALATED.title);
+  });
+});
+
+describe('Agent-First Landing AWAITING_OWNER candidate on DecisionRail', () => {
+  const candidateDto = (over: Partial<ProjectLandingCandidateDto> = {}): ProjectLandingCandidateDto => ({
+    id: '35CandAwait0000000001',
+    projectId: PROJECT_ID,
+    landingId: '35LandAwait0000000001',
+    landingSessionId: '35LsessAwait000000001',
+    serialKey: 'main',
+    upstreamRef: 'refs/heads/main',
+    baseSha: '11111112222222',
+    sourceTaskIds: ['task-1', 'task-2'],
+    sourceCommits: [],
+    candidateCommitSha: 'aaaaaaa1111111',
+    candidateTreeSha: 'bbbbbbb2222222',
+    state: 'AWAITING_OWNER',
+    policyRevision: 1,
+    policySessionId: '35PsessAwait000000001',
+    plan: null,
+    gateVerdict: 'NEEDS_OWNER',
+    gateSummary: 'Policy Gate requested owner review before landing.',
+    landedSha: null,
+    landedAt: null,
+    catchUpAttempt: 0,
+    catchUpFromId: null,
+    failureCode: null,
+    failureDetail: null,
+    pullRequest: null,
+    quiet: false,
+    quietSeconds: null,
+    createdAt: '2026-10-02T00:40:00.000Z',
+    settledAt: null,
+    ...over,
+  });
+
+  it('stamps data-owner-item-id on CandidateReceiptCard only when state === AWAITING_OWNER', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const awaitingHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <QueryClientProvider client={qc}>
+          <CandidateReceiptCard candidate={candidateDto()} projectId={PROJECT_ID} variant="inline" />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(awaitingHtml).toContain('data-owner-item-id="35CandAwait0000000001"');
+
+    const verifyingHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <QueryClientProvider client={qc}>
+          <CandidateReceiptCard candidate={candidateDto({ state: 'VERIFYING' })} projectId={PROJECT_ID} variant="inline" />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(verifyingHtml).not.toContain('data-owner-item-id=');
+  });
+
+  it('includes synthesized AWAITING_OWNER PROMOTION_APPROVAL in needsYou and scrolls straight to [data-owner-item-id]', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const node = document.createElement('div');
+    document.body.appendChild(node);
+    container = node;
+    root = createRoot(node);
+
+    const cand = candidateDto();
+    const awaitingRow = item({
+      itemId: cand.id,
+      kind: 'PROMOTION_APPROVAL',
+      title: 'Ready to merge into main · 2 tasks',
+      assignee: 'OWNER',
+      assigneeReason: 'DEFAULT',
+      escalatedAt: null,
+      waitingSince: '2026-10-02T00:40:00.000Z',
+      landingCandidateId: cand.id,
+      actions: ['REVIEW'],
+      requiredAction: 'Review and approve the merge to main.',
+    });
+    const legacyRow = item({
+      itemId: 'legacy-promo',
+      kind: 'PROMOTION_APPROVAL',
+      title: 'Legacy promotion approval',
+      assignee: 'OWNER',
+      assigneeReason: 'DEFAULT',
+      escalatedAt: null,
+      waitingSince: '2026-10-02T00:30:00.000Z',
+      landingCandidateId: null,
+    });
+
+    await act(async () =>
+      root!.render(
+        <MemoryRouter>
+          <QueryClientProvider client={qc}>
+            <DecisionStrip
+              queue={queue()}
+              open={false}
+              hasCard={() => true}
+              onToggle={() => {}}
+              needsYou={[pointer(legacyRow, false), pointer(awaitingRow, false)]}
+              onRevealException={(row) => revealOwnerItemCard(row.itemId)}
+            />
+            <CandidateReceiptCard candidate={cand} projectId={PROJECT_ID} variant="inline" />
+          </QueryClientProvider>
+        </MemoryRouter>,
+      ),
+    );
+
+    const btn = line(node);
+    expect(btn).not.toBeNull();
+    expect(btn.getAttribute('aria-label')).toBe('1 waiting: Ready to merge into main · 2 tasks');
+    expect(btn.textContent).toContain('Ready to merge into main · 2 tasks');
+
+    const card = node.querySelector(`[data-owner-item-id="${cand.id}"]`);
+    expect(card).not.toBeNull();
+
+    await press(node);
+    expect(scrolled).toEqual([card]);
+    expect(marked).toEqual([card]);
   });
 });

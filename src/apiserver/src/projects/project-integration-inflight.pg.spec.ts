@@ -40,6 +40,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/project-integration-inflight.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -256,6 +257,7 @@ async function workspaceOn(db: PrismaClient, f: Fixture, runnerId: string, label
       repoUrl: `https://git.invalid/${label}.git`, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, id);
   return id;
 }
 
@@ -270,6 +272,7 @@ async function sessionOf(
   await db.session.create({
     data: {
       id, ownerId: f.ownerId, creatorId: f.ownerId, workspaceId,
+      workspaceMachineId: (await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId } })).id,
       taskId: opts.taskId ?? null, title: 'landing fixture', prompt: 'landing fixture',
       provider: 'claude', turnState: turnStateOfWord(opts.finished ? RunStatus.SUCCEEDED : RunStatus.RUNNING),
       startsTaskWork: opts.startsTaskWork ?? false,

@@ -56,6 +56,7 @@ import {
   RUNNER_ORCHESTRATION_JWT,
   RunnerOrchestrationAuthorizer,
 } from './runner-orchestration-authorizer';
+import { WorkspaceMachinesService } from '../workspaces/workspace-machines.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { PushModule } from '../push/push.module';
 import { ProvidersModule } from '../providers/providers.module';
@@ -197,6 +198,7 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     },
     ServiceTokenAuthorizer,
     WorkspacesService,
+    WorkspaceMachinesService,
     IntegrationJobRelay,
     WikiRepoOps,
     MainCheckoutService,

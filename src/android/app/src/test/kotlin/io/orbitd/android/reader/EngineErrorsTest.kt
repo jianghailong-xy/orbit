@@ -117,6 +117,13 @@ class EngineErrorsTest {
         assertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"$refused\"."))
     }
 
+    /** Antigravity giving up after the model's reply failed to generate (owner, 2026-12-13) is retried. */
+    @Test fun anAntigravityGenerationFailureIsRetried() {
+        val error = "agent executor error: generating and executing: A response attempt was discarded due to a generation error Output retries exhausted after 4 attempts"
+        assertTrue(EngineErrors.isRetryableApiErrorText(error))
+        assertFalse(EngineErrors.isRetryableApiErrorText("The run failed with \"$error\"."))
+    }
+
     @Test fun autoRetryRowsAreTitledAsTheCardIs() {
         assertEquals("Provider unavailable", EngineErrors.autoRetryTitle(false, "API Error: 529"))
         assertEquals("Connection dropped", EngineErrors.autoRetryTitle(false, "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe"))

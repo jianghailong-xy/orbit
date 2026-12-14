@@ -38,6 +38,10 @@ const operationCatalogVersion = "1.13.0"
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
 const sessionStateFieldsNote = " Beside `status` it carries `phase` (PENDING, RUNNING, IDLE), `released` (true: the session is over), `lastTurnOutcome` (ANSWERED, FAILED, INTERRUPTED, CANCELLED or null) and `waitingOn` (PERSON, HOLD, WAKE or null: what stands between it and its next turn). It failed when released with lastTurnOutcome FAILED and no endReason; it is working when phase is RUNNING. A server that does not send them leaves them out: then read `status`."
 
+const delegatePlacementGuide = "For an attached GitHub workspace machine, use machine (name or id) or needs (capabilities such as os:darwin). " +
+	"If placement crosses machines, Orbit checkpoints vetted uncommitted changes to a temporary Git ref and brings back vetted edits. " +
+	"Explicit workspace and legacy needs routing to another workspace use that workspace's own HEAD and return results without file edits."
+
 // operationObject is the Orbit object an operation acts on (docs/orbit-agent-contract.md §1.1),
 // plus the auxiliary resources (watch, wiki, file) and the two doors that are not writes at all
 // (an owner decision, an engine permission bridge).
@@ -221,14 +225,14 @@ type operationMeta struct {
 // reason. Four are the person's own account commands and one acts on a transcript on this
 // machine's disk; the rest run a model or move a file where an MCP caller has no equivalent door.
 var catalogMCPExemptions = map[string]string{
-	"session_import": "imports a Claude Code transcript from this machine's disk as a session: a runner's local work, not a control-plane call",
-	"wiki_import":    "imports a file or directory tree from this machine into the wiki: a runner's local read, not a control-plane call",
-	"wiki_verify":    "runs a model over a wiki entry on this runner: a runner's work, not a tool call",
+	"session_import":             "imports a Claude Code transcript from this machine's disk as a session: a runner's local work, not a control-plane call",
+	"wiki_import":                "imports a file or directory tree from this machine into the wiki: a runner's local read, not a control-plane call",
+	"wiki_verify":                "runs a model over a wiki entry on this runner: a runner's work, not a tool call",
 	"project_landing_policy_get": "the full policy view a person reads at a terminal; an agent reads the same policy as landingPolicy on project_get",
-	"login":          "signs this machine's account in; a person's own terminal act",
-	"logout":         "signs this machine's account out; a person's own terminal act",
-	"whoami":         "tells the person who this process acts as; there is no agent-session equivalent",
-	"api":            "calls any user REST route with the person's own token; a general escape hatch, not an agent operation",
+	"login":                      "signs this machine's account in; a person's own terminal act",
+	"logout":                     "signs this machine's account out; a person's own terminal act",
+	"whoami":                     "tells the person who this process acts as; there is no agent-session equivalent",
+	"api":                        "calls any user REST route with the person's own token; a general escape hatch, not an agent operation",
 }
 
 // catalogCLIExemptions records the MCP tools that deliberately have no CLI command, with the
@@ -969,11 +973,11 @@ func buildOperationCatalog() []*operation {
 					"The item must be in the same project and assigned to the owner or coordinating session; " +
 					"an item may have multiple fixing tasks.",
 			},
-			"handoff":                  handoffProp,
-			"parentTaskId":             parentTaskIDProp,
-			"acceptanceCriteria":       acceptanceCriteriaProp,
-			"criterionKey":             criterionKeyProp,
-			"codeless":                 createCodelessProp,
+			"handoff":            handoffProp,
+			"parentTaskId":       parentTaskIDProp,
+			"acceptanceCriteria": acceptanceCriteriaProp,
+			"criterionKey":       criterionKeyProp,
+			"codeless":           createCodelessProp,
 			"completionCriterion": map[string]interface{}{
 				"type":        "string",
 				"enum":        []string{"EXECUTABLE", "VERIFICATION", "EVIDENCE_JUDGMENT", "OWNER_CONFIRMED"},
@@ -1654,6 +1658,17 @@ func buildOperationCatalog() []*operation {
 						"owner can decide how urgent this is.",
 				},
 				"forRunQuestion": map[string]interface{}{"type": "string", "description": "The request-id of the run question you cannot answer without the owner."},
+				"landingCandidateId": map[string]interface{}{
+					"type": "string",
+					"description": "Only for a landing candidate whose Policy Gate verdict NEEDS_OWNER and " +
+						"which you hold: bind the question to it. Give options and approveOption too. If the " +
+						"owner picks approveOption, Orbit lands exactly this candidate, and only while its tree " +
+						"and the landing policy revision are the ones you asked about.",
+				},
+				"approveOption": map[string]interface{}{
+					"type":        "integer",
+					"description": "With landingCandidateId: the index into options of the option that means \"land it\".",
+				},
 				"clientQuestionId": map[string]interface{}{
 					"type": "string",
 					"description": "Your own key for this question. A call retried under the same key " +
@@ -1923,6 +1938,13 @@ func buildOperationCatalog() []*operation {
 									"kind":    map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
 									"name":    map[string]interface{}{"type": "string", "description": "SHELL: its display name."},
 									"command": map[string]interface{}{"type": "string", "description": "SHELL: the command to run."},
+									"timeoutSeconds": map[string]interface{}{
+										"type": "integer", "minimum": 1, "maximum": maxLandingStepTimeoutSeconds,
+										"description": "SHELL: how long the check may run, in seconds; leave it out for the " +
+											"3-hour default, which is also the most. Orbit stops it there and tells the " +
+											"coordinator it ran out of time rather than failed, which a timeout flag inside " +
+											"the command cannot do.",
+									},
 								},
 								"required": []string{"kind"},
 							},
@@ -2540,20 +2562,20 @@ func buildOperationCatalog() []*operation {
 					"type":        []string{"string", "null"},
 					"description": "Attach this task to an OPEN integration or TASK_FAILED item as its concrete fix. Omit to preserve the current link; pass null to detach it. The item must be in the same project and assigned to the owner or coordinating session.",
 				},
-				"handoff":                  updateHandoffProp,
-				"assigneeId":               map[string]interface{}{"type": []string{"string", "null"}},
-				"parentTaskId":             updateParentTaskIDProp,
-				"dueDate":                  map[string]interface{}{"type": []string{"string", "null"}},
-				"runAt":                    updateRunAtProp,
-				"engine":                   engineProp,
-				"provider":                 providerProp,
-				"model":                    modelProp,
-				"modelHint":                modelHintProp,
-				"modelHintReason":          modelHintReasonProp,
-				"acceptanceCriteria":       updateAcceptanceCriteriaProp,
-				"criterionKey":             updateCriterionKeyProp,
-				"codeless":                 updateCodelessProp,
-				"codelessReason":           codelessReasonProp,
+				"handoff":            updateHandoffProp,
+				"assigneeId":         map[string]interface{}{"type": []string{"string", "null"}},
+				"parentTaskId":       updateParentTaskIDProp,
+				"dueDate":            map[string]interface{}{"type": []string{"string", "null"}},
+				"runAt":              updateRunAtProp,
+				"engine":             engineProp,
+				"provider":           providerProp,
+				"model":              modelProp,
+				"modelHint":          modelHintProp,
+				"modelHintReason":    modelHintReasonProp,
+				"acceptanceCriteria": updateAcceptanceCriteriaProp,
+				"criterionKey":       updateCriterionKeyProp,
+				"codeless":           updateCodelessProp,
+				"codelessReason":     codelessReasonProp,
 				"completionCriterion": map[string]interface{}{
 					"type":        "string",
 					"enum":        []string{"EXECUTABLE", "VERIFICATION", "EVIDENCE_JUDGMENT", "OWNER_CONFIRMED"},
@@ -2952,6 +2974,7 @@ func buildOperationCatalog() []*operation {
 					"prompt":    promptDesc,
 					"agentId":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Which agent runs it (by id); defaults to the current agent."},
 					"agentName": map[string]interface{}{"type": "string", "description": "Route to an agent by name (e.g. from an @mention). Resolved to that owner's agent; ignored if agentId is set."},
+					"machineId": map[string]interface{}{"type": "string", "description": "Choose an attached machine by its id from agent_machine_list. Defaults to automatic placement when omitted. An unavailable or manual-only choice is refused without falling back to another machine."},
 					"title":     str,
 					"model":     str,
 					"engine": map[string]interface{}{
@@ -3091,7 +3114,7 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "agent_update",
-				"description": "Update an existing agent's fields (name, runtime instructions, workDir, etc.). An agent has no engine or provider to set — those are per session. Cannot change the orchestration permission (human-only, web UI)." + agentCardNote,
+				"description": "Update an existing agent's fields (name, runtime instructions, workDir, etc.). An agent has no engine or provider to set — those are per session. Cannot change the orchestration permission or schedulingMode (human-only). For GitHub workspaces with multiple machines, use agent_machine_update or the machine pool tools instead of runnerId or workDir." + agentCardNote,
 				"inputSchema": obj(map[string]interface{}{
 					"agentId":            map[string]interface{}{"type": "string", "description": "Agent id to update."},
 					"name":               str,
@@ -3104,6 +3127,31 @@ func buildOperationCatalog() []*operation {
 					"env":                envProp,
 					"defaultMergeTarget": mergeTargetProp,
 				}, "agentId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_list",
+				"description": "List active workspace machines in priority order, without environment values.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str}, "agentId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_attach",
+				"description": "Attach a runner to a GitHub workspace after the owner approves the exact change.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "runnerId": str, "folder": str, "workDir": str, "env": envProp}, "agentId", "runnerId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_update",
+				"description": "Change one machine’s workDir or replace its environment after owner approval. Scheduling mode is human-only.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "machineId": str, "workDir": str, "env": envProp}, "agentId", "machineId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_detach",
+				"description": "Detach a machine after owner approval without deleting files. Cannot detach the last machine.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "machineId": str}, "agentId", "machineId"),
+			},
+			map[string]interface{}{
+				"name":        "agent_machine_reorder",
+				"description": "Reorder all active workspace machines. List each machine once. No approval card.",
+				"inputSchema": obj(map[string]interface{}{"agentId": str, "machineIds": map[string]interface{}{"type": "array", "items": str}}, "agentId", "machineIds"),
 			},
 			map[string]interface{}{
 				"name": "agent_delete",
@@ -3930,7 +3978,9 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 		{
 			"name": "bg_run",
 			"description": "Run a command in the background, hosted by the Orbit runner rather than by this" +
-				" coding-engine process. Use this instead of Bash with run_in_background: a shell started that" +
+				" coding-engine process. A command that finishes in seconds — a quick read, a single check, a" +
+				" version probe — belongs in the shell tool, not a background job. Use this instead of Bash with" +
+				" run_in_background: a shell started that" +
 				" way is a child of the engine, so recycling the engine (idle TTL, memory pressure) kills it" +
 				" mid-build. A job started here ends only when it exits, when the session ends, or when you" +
 				" kill it. A merge of this session neither waits for it nor stops it: a merge lands only what" +
@@ -3944,7 +3994,9 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				" accepts a message mid-turn; new output and silence always wait for your next turn. Whether a job" +
 				" may start follows this session's permission mode: Plan and Don't Ask refuse it, Default and Accept" +
 				" Edits show the owner a card first, in which case this may answer that the job is waiting for them" +
-				" (status waiting_for_owner), and Auto and Bypass start it.",
+				" (status waiting_for_owner), Bypass starts it, and Auto starts it — except on DeepSeek Harness," +
+				" Cursor, Grok and Antigravity, where Auto starts a routine command and puts anything else to the" +
+				" owner on a card.",
 			"inputSchema": obj(map[string]interface{}{
 				"command": map[string]interface{}{
 					"type":        "string",
@@ -4225,6 +4277,11 @@ var agentCLICapabilities = []cliCapabilitySpec{
 	{Tool: "agent_list", Argv: []string{"orbit", "agent", "list"}, Usage: "orbit agent list [--json]", Arguments: []string{"--json"}},
 	{Tool: "agent_create", Argv: []string{"orbit", "agent", "create"}, Usage: "orbit agent create --name NAME [options]", Arguments: []string{"--name <text> (required)", "--description <text>", "--system-prompt <text>", "--append-system-prompt <text>", "--work-dir <path>", "--runner-id <id>", "--enable-worktree[=true|false]", "--env <KEY=VALUE> (repeatable; replaces all)", "--default-merge-target <branch>", "--json"}, Mutates: true},
 	{Tool: "agent_update", Argv: []string{"orbit", "agent", "update"}, Usage: "orbit agent update AGENT_ID [options]", Arguments: []string{"[agent-id] (required)", "--name <text>", "--description <text>", "--system-prompt <text>", "--append-system-prompt <text>", "--work-dir <path>", "--runner-id <id>", "--enable-worktree[=true|false]", "--env <KEY=VALUE> (repeatable; replaces all)", "--default-merge-target <branch>", "--json"}, Mutates: true},
+	{Tool: "agent_machine_list", Argv: []string{"orbit", "agent", "machine-list"}, Usage: "orbit agent machine-list AGENT_ID [options]", Arguments: []string{"[agent-id]", "--json"}},
+	{Tool: "agent_machine_attach", Argv: []string{"orbit", "agent", "machine-attach"}, Usage: "orbit agent machine-attach AGENT_ID [options]", Arguments: []string{"[agent-id]", "--runner-id ID", "--folder NAME", "--work-dir PATH", "--env KEY=VALUE (repeatable)", "--json"}, Mutates: true},
+	{Tool: "agent_machine_update", Argv: []string{"orbit", "agent", "machine-update"}, Usage: "orbit agent machine-update AGENT_ID [options]", Arguments: []string{"[agent-id]", "--machine-id ID", "--work-dir PATH", "--env KEY=VALUE (repeatable)", "--json"}, Mutates: true},
+	{Tool: "agent_machine_detach", Argv: []string{"orbit", "agent", "machine-detach"}, Usage: "orbit agent machine-detach AGENT_ID [options]", Arguments: []string{"[agent-id]", "--machine-id ID", "--json"}, Mutates: true},
+	{Tool: "agent_machine_reorder", Argv: []string{"orbit", "agent", "machine-reorder"}, Usage: "orbit agent machine-reorder AGENT_ID [options]", Arguments: []string{"[agent-id]", "--machine-id ID (repeatable)", "--json"}, Mutates: true},
 	{Tool: "agent_delete", Argv: []string{"orbit", "agent", "delete"}, Usage: "orbit agent delete AGENT_ID [--json]", Arguments: []string{"[agent-id] (required)", "--json"}, Mutates: true},
 }
 
@@ -4293,7 +4350,7 @@ var ownerRequestCLICapabilities = []cliCapabilitySpec{
 }
 
 var sessionCLICapabilities = []cliCapabilitySpec{
-	{Tool: "session_create", Argv: []string{"orbit", "session", "create"}, Usage: "orbit session create (--prompt TEXT | --prompt-file -) [options]", Arguments: []string{"--prompt <text> | --prompt-file - (required)", "--agent-id <id> | --agent-name <name>", "--title <text>", "--model <model>", engineArgument(), "--provider <slug> (the credential: an engine's own sign-in, opencode, an account pool or an API key; orbit provider list names each with the engines it runs)", canonicalPermissionModeFlagSpec(), "--no-worktree (run in the agent's own checkout with no branch or worktree; for work that changes no code)", "--wait[=true|false]", "--request-id <id> (only to repeat a create whose answer you never saw: the id its failure named)", "--json"}, Mutates: true},
+	{Tool: "session_create", Argv: []string{"orbit", "session", "create"}, Usage: "orbit session create (--prompt TEXT | --prompt-file -) [options]", Arguments: []string{"--prompt <text> | --prompt-file - (required)", "--agent-id <id> | --agent-name <name>", "--machine-id <id> (choose an attached machine)", "--title <text>", "--model <model>", engineArgument(), "--provider <slug> (the credential: an engine's own sign-in, opencode, an account pool or an API key; orbit provider list names each with the engines it runs)", canonicalPermissionModeFlagSpec(), "--no-worktree (run in the agent's own checkout with no branch or worktree; for work that changes no code)", "--wait[=true|false]", "--request-id <id> (only to repeat a create whose answer you never saw: the id its failure named)", "--json"}, Mutates: true},
 	// No MCP tool stands behind this one, so its description is its own: the transcript it imports
 	// is on this machine's disk, which the CLI here reads, and an agent asked to bring a terminal's
 	// conversation into Orbit runs it as itself. The headless door below describes it for the
@@ -5463,6 +5520,11 @@ var catalogMetadata = map[string]operationMeta{
 		ApprovalKey:    "orbit_agent_update",
 		ApprovalDetail: "The same card rule as agent_create, asked only when one of the fields that decides the next run's start changes.",
 	},
+	"agent_machine_list":    {Object: objectAgent, Intent: "List active workspace machines in priority order, without environment values."},
+	"agent_machine_attach":  {Object: objectAgent, Intent: "Attach a runner to a GitHub workspace after the owner approves the exact change.", Approval: approvalKindCard, ApprovalKey: "orbit_agent_update"},
+	"agent_machine_update":  {Object: objectAgent, Intent: "Change one machine’s workDir or replace its environment after owner approval. Scheduling mode is human-only.", Approval: approvalKindCard, ApprovalKey: "orbit_agent_update"},
+	"agent_machine_detach":  {Object: objectAgent, Intent: "Detach a machine after owner approval without deleting files. Cannot detach the last machine.", Approval: approvalKindCard, ApprovalKey: "orbit_agent_update", Destructive: true},
+	"agent_machine_reorder": {Object: objectAgent, Intent: "Reorder all active workspace machines. List each machine once. No approval card."},
 	"agent_delete": {
 		Object:      objectAgent,
 		Intent:      "Delete an agent.",

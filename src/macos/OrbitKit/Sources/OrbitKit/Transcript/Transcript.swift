@@ -272,6 +272,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
         var translation: TurnTranslation?
         var opening: Bool = false
         var notSentReason: String? = nil
+        var seq: Int? = nil
 
         // Tolerant decode so transcript snapshots written before `attachments`/`ts` existed still
         // rehydrate (those keys just default) instead of discarding the whole cached session.
@@ -281,7 +282,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
             case sessionMessage, externalSender, sessionReplies
             case authoredByOrbit, reviewRequest, reviewReturn, reviewAnswers, withdrawable, shell
             case evidenceReview, evidenceSendBack, runQuestion, runNotice, taskFailure, sessionOpening, scheduledRun
-            case receipt, deliveryCode, deliveryReason, opensTurn, translation, opening, notSentReason
+            case receipt, deliveryCode, deliveryReason, opensTurn, translation, opening, notSentReason, seq
         }
 
         init(id: String, text: String, attachments: [TurnAttachment], ts: String?,
@@ -394,6 +395,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
             translation = try? c.decodeIfPresent(TurnTranslation.self, forKey: .translation)
             opening = (try? c.decodeIfPresent(Bool.self, forKey: .opening)) ?? false
             notSentReason = try? c.decodeIfPresent(String.self, forKey: .notSentReason)
+            seq = try? c.decodeIfPresent(Int.self, forKey: .seq)
         }
     }
 
@@ -420,6 +422,12 @@ public struct UserBubble: Equatable, Sendable, Codable {
     public var ts: String? {
         get { storage.fields.ts }
         set { ensureUnique(); storage.fields.ts = newValue }
+    }
+    /// Durable `run_event.seq` of the source `user` event, used to anchor in-session search hits
+    /// directly onto this bubble. Nil on optimistic/queued bubbles and pre-existing snapshots.
+    public var seq: Int? {
+        get { storage.fields.seq }
+        set { ensureUnique(); storage.fields.seq = newValue }
     }
     public var clientTurnId: String? {
         get { storage.fields.clientTurnId }

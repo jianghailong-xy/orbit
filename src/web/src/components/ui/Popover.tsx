@@ -36,10 +36,13 @@ export function Popover({ trigger, title, children, openOnHover = false, disable
   const anchor = useRef<HTMLButtonElement>(null);
   const pointAt = pointAtCenter && align !== 'center' ? align : undefined;
   const { positionerRef, ...offsets } = useWholePixelOffsets(anchor, arrow ? 12 : 4, collisionPadding, pointAt);
+  // Above or below its trigger, it stays above or below: too tall for either side, Base UI would move it beside the
+  // trigger, over the composer's next pill, whose hover then opened that pill's popover over this one.
+  const vertical = side === 'top' || side === 'bottom';
   return <BasePopover.Root open={layer.open} onOpenChange={layer.setOpen} modal={false}>
     <BasePopover.Trigger ref={anchor} render={trigger} disabled={disabled} openOnHover={openOnHover} delay={100} closeDelay={100} nativeButton={nativeButton} />
     <BasePopover.Portal container={layer.container()}>
-      <BasePopover.Positioner ref={positionerRef} side={side} align={align} {...offsets} collisionPadding={pointAt ? 0 : collisionPadding} positionMethod={layer.positionMethod} className="orbit-floating-positioner" style={{ zIndex: layer.zIndex }}>
+      <BasePopover.Positioner ref={positionerRef} side={side} align={align} {...offsets} collisionPadding={pointAt ? 0 : collisionPadding} positionMethod={layer.positionMethod} collisionAvoidance={vertical ? { fallbackAxisSide: 'none' } : undefined} className="orbit-floating-positioner" style={{ zIndex: layer.zIndex }}>
         <BasePopover.Popup ref={popup} initialFocus={initialFocus ?? popup} finalFocus={returnFocus ?? keyboardCloseOnly}
           className={`orbit-popover${popupClassName ? ` ${popupClassName}` : ''}`} style={popupStyle}>
           {arrow && <BasePopover.Arrow className="orbit-floating-arrow" style={calloutArrowStyle} />}

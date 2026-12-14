@@ -8,7 +8,7 @@ import { resolvedCredentialEngines } from '../providers/engine-provider';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
 import { visibleWorkspaceSql } from './visible-workspace';
-import type { AgentProviderSeed } from './workspace-provider';
+import type { AgentProviderSeed, SeedMachine } from './workspace-provider';
 
 /**
  * The free-model trial's part of the workspace default (project 357kd689yOprR7VGEPNiP, "Default resolution"):
@@ -35,7 +35,8 @@ export interface ConsentedWorkspace {
 }
 
 /** Which of these workspaces belong to an owner who accepted the trial, with what the two rules read. */
-export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: string[]): Promise<ConsentedWorkspace[]> {
+export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: string[], machine?: SeedMachine): Promise<ConsentedWorkspace[]> {
+  const runner = machine ? Prisma.sql`${machine.runnerId}::uuid` : Prisma.sql`w.runner_id`;
   const rows = await db.$queryRaw<Array<{
     workspace_id: string;
     consented_owner_id: string;
@@ -45,8 +46,8 @@ export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: str
     last_trial: boolean | null;
   }>>(Prisma.sql`
     WITH a(id) AS (SELECT unnest(ARRAY[${Prisma.join(ids)}]::uuid[]))
-    SELECT a.id AS workspace_id, w.owner_id::text AS consented_owner_id, w.runner_id::text AS runner_id, w.env,
-           EXISTS (SELECT 1 FROM managed_runner m WHERE m.runner_id = w.runner_id) AS managed, s.free_trial AS last_trial
+    SELECT a.id AS workspace_id, w.owner_id::text AS consented_owner_id, (${runner})::text AS runner_id, w.env,
+           EXISTS (SELECT 1 FROM managed_runner m WHERE m.runner_id = ${runner}) AS managed, s.free_trial AS last_trial
     FROM a
     JOIN workspace w ON w.id = a.id AND ${visibleWorkspaceSql('w')}
     JOIN "user" u ON u.id = w.owner_id AND u.free_model_trial_consented_at IS NOT NULL
@@ -64,7 +65,7 @@ export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: str
     workspaceId: r.workspace_id,
     ownerId: r.consented_owner_id,
     runnerId: r.runner_id,
-    env: r.env,
+    env: machine ? machine.env : r.env,
     managed: r.managed,
     lastTrial: r.last_trial === true,
   }));

@@ -34,6 +34,7 @@ import {
   ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Image } from './ui/Image';
+import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
@@ -318,6 +319,14 @@ export interface TurnImage {
 // provides a navigator; the shared/public page and static export leave it null so the card
 // renders non-clickable there (a logged-out or offline viewer can't open another session).
 export const SessionNavCtx = createContext<((rawId: string) => void) | null>(null);
+
+// Session's bound project id, used as fallback for `landing_submit_candidate` inline cards when
+// the tool input was clipped and an older response did not carry `projectId`.
+export const SessionProjectIdCtx = createContext<string | null>(null);
+
+// Notifies Coordinator chat when a mounted inline landing card follows Smart Catch-Up lineage
+// to a descendant candidate id so the unanchored tail fallback never duplicates it.
+export const LandingCandidateClaimCtx = createContext<((candidateId: string) => void) | null>(null);
 
 // Refetch one event's untrimmed payload by seq. WorkspaceView provides it, and so does the shared
 // page, over the share's own route (its pages are clipped the same way).
@@ -2590,14 +2599,17 @@ function orbitTurnOf(
   return null;
 }
 
-/** A turn that asks the reader something, or went wrong, stays in view whatever opened it. */
-function turnNeedsReader(items: NodeListItem[]): boolean {
+/** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
+export function turnNeedsReader(items: NodeListItem[]): boolean {
   return items.some((item) =>
     (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
         node.kind === 'error'
         || node.kind === 'authError'
-        || (node.kind === 'tool' && /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)),
+        || (node.kind === 'tool' && (
+          /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)
+          || isLandingSubmitCandidateTool(node.name)
+        )),
     ),
   );
 }
@@ -3582,6 +3594,13 @@ export interface AutoRetryHelp {
    * the composer lists nothing after the spent model.
    */
   retryOnModel?: (limited: string) => { label: string; run: () => void } | null;
+  /**
+   * A provider that could not answer on the session's model (an overloaded model, Antigravity's
+   * "Output retries exhausted") may answer on another: the composer's next model and the press that
+   * sends the same words as Retry on it, which the session then stays on (docs/mocks/agy-output-retries).
+   * Null when the composer lists no other model. Not offered for a dropped connection, which no model fixes.
+   */
+  retryOnNextModel?: { label: string; run: () => void } | null;
   /** Open the composer's model menu, for a model other than the one `retryOnModel` names. */
   onOtherModel?: () => void;
   /** Turn the pending auto-retry off. */
@@ -3739,6 +3758,7 @@ function AutoRetryCard({
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
   const runner = help?.runnerName ? `“${help.runnerName}”` : null;
+  const onNextModel = !quota && !dropped ? (help?.retryOnNextModel ?? null) : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3927,6 +3947,24 @@ function AutoRetryCard({
               <span className="chat-quota-note">Sends “{CONTINUE_MESSAGE}”</span>
             ) : null}
           </div>
+          )}
+          {(onNextModel || (!quota && !dropped && help.onOtherModel)) && (
+            // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). The
+            // same words go out on it, and the session stays on that model. A row of its own, so the note
+            // beside Retry ("this could fail again") is not read as said of the other model.
+            <div className="chat-quota-actions">
+              <span className="chat-quota-note">Or another model:</span>
+              {onNextModel && (
+                <button className="chat-quota-retry" onClick={onNextModel.run} disabled={help.retryDisabled} type="button">
+                  {continues ? 'Continue' : 'Retry'} on {onNextModel.label}
+                </button>
+              )}
+              {help.onOtherModel && (
+                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                  Other model…
+                </button>
+              )}
+            </div>
           )}
         </>
       )}
@@ -4161,6 +4199,13 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   );
 }
 
+function sentImageGridClass(count: number): string {
+  if (count <= 1) return 'chat-images';
+  return count === 2 || count === 4
+    ? 'chat-images chat-images-grid chat-images-grid-2'
+    : 'chat-images chat-images-grid chat-images-grid-3';
+}
+
 // A user turn's images and files: the instant local previews when present, else the durable refs
 // (fetched on demand); non-image files always render as a downloadable chip. Shared by the bubble and
 // by the task-start card, which carries the task's inputs the same turn was delivered with.
@@ -4172,14 +4217,14 @@ function TurnAttachments({ node }: { node: TextNode }) {
   return (
     <>
       {localImgs && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(localImgs.length)}>
           {localImgs.map((im, i) => (
             <ChatImage key={i} src={im.url} />
           ))}
         </div>
       )}
       {imgRefs.length > 0 && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
             <AttachmentImage key={r.id} id={r.id} />
           ))}
@@ -5898,9 +5943,12 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     const syncId = driveSyncIdOf(resultText(resultContent));
     if (syncId) return <DriveSyncCard syncId={syncId} />;
   }
+  const sessionProjectId = useContext(SessionProjectIdCtx);
+  const onOpenSessionNav = useContext(SessionNavCtx);
+  const onClaimLandingCandidate = useContext(LandingCandidateClaimCtx);
   if (landingSubmitCall && !node.result?.isError) {
     if (node.result?.truncated && !fullResult) return null;
-    const parsed = parseLandingSubmitCandidateCall(input, resultContent);
+    const parsed = parseLandingSubmitCandidateCall(input, resultContent, sessionProjectId);
     if (!node.result || (parsed.candidateId && parsed.projectId)) {
       return (
         <InlineLandingCard
@@ -5908,6 +5956,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
           candidateId={parsed.candidateId}
           initialTaskCount={parsed.taskCount}
           initialUpstreamRef={parsed.upstreamRef}
+          onOpenSession={onOpenSessionNav ?? undefined}
+          onResolvedCandidate={onClaimLandingCandidate ?? undefined}
         />
       );
     }
@@ -5987,6 +6037,12 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             </>
           )}
         </div>
+        {isDelegate && run?.syncBaseSha && (
+          <div className="chat-subagent-sync">
+            <Badge tone="info" title={run.syncBaseSha}>{run.targetMachineName ?? 'Removed machine'} · synced <code>{run.syncBaseSha.slice(0, 7)}</code></Badge>
+            {run.syncResultSha && <Badge tone="success" title={run.syncResultSha}>returned <code>{run.syncResultSha.slice(0, 7)}</code></Badge>}
+          </div>
+        )}
         {isBackgroundTask &&
           !(hasDetail && open) &&
           (waitingLine ??

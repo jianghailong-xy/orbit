@@ -50,6 +50,11 @@ describe('reorderedWorkspaceIds', () => {
 });
 
 describe('firstOpenableWorkspace', () => {
+  it('keeps a GitHub workspace openable after its last machine is deleted', () => {
+    const empty = { ...a('repo', null, 0), source: 'GITHUB', machines: [] };
+    expect(firstOpenableWorkspace([a('local', 'runner', 1), empty])).toBe(empty);
+  });
+
   it('lands on the first workspace in the arranged order that has a runner', () => {
     const workspaces = [a('workstation', 'workstation', 1), a('shared', null, 0), a('wikova', 'wikova', 2)];
     expect(firstOpenableWorkspace(workspaces)?.id).toBe('workstation');

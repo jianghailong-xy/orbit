@@ -10,6 +10,7 @@ import {
   LANDING_AUTHORITIES,
   LANDING_POLICY_CHANGE_NOTES,
   LANDING_POLICY_OWNER_CHANNEL_ONLY,
+  LANDING_STEP_MAX_TIMEOUT_SECONDS,
   MAX_LANDING_POLICY_TEXT,
   type HardGuardrailSpec,
   type LandingAuthority,
@@ -123,18 +124,35 @@ export function validateHardGuardrails(raw: unknown): HardGuardrailSpec[] {
         }
         expectedExitCode = obj.expectedExitCode;
       }
+      const timeoutSeconds = landingStepTimeoutSeconds(obj.timeoutSeconds, `hardGuardrails[${i}]`);
       out.push({
         kind: 'SHELL',
         name,
         command,
         ...(cwd !== undefined ? { cwd } : {}),
         ...(expectedExitCode !== undefined ? { expectedExitCode } : {}),
+        ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
       });
       continue;
     }
     throw new BadRequestException(`hardGuardrails[${i}].kind must be SHELL or REQUIRE_GITHUB_PR`);
   }
   return out;
+}
+
+/**
+ * A landing `SHELL` step's declared wall-clock ceiling (§7.3): a whole number of seconds up to the 3-hour default, or
+ * undefined when it declares none. The runner owns the limit, so a timeout is reported as `STEP_WALL_TIMEOUT` rather than
+ * as a failed command, which a `-timeout` flag inside the command cannot be told apart from.
+ */
+export function landingStepTimeoutSeconds(raw: unknown, path: string): number | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > LANDING_STEP_MAX_TIMEOUT_SECONDS) {
+    throw new BadRequestException(
+      `${path}.timeoutSeconds must be a whole number of seconds from 1 to ${LANDING_STEP_MAX_TIMEOUT_SECONDS}`,
+    );
+  }
+  return raw;
 }
 
 export function validateLandingPolicyInput(raw: unknown): ProjectLandingPolicyInput {

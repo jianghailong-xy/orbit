@@ -526,3 +526,136 @@ func TestManagedStartupEngineProbeTimingUnder500ms(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedLinuxEngineRunnableFastPathAndLiveProbeFallbacks(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux managed image engineRunnable fast-path test")
+	}
+	resetOpenCodeVersionCache(t)
+	clearManagedEnvKeys(t)
+
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "runnable.log")
+	ocExe := "orbit-test-opencode"
+	claudeExe := "orbit-test-claude"
+	codexExe := "orbit-test-codex"
+	ocBin := writeProbeRecordingBin(t, dir, ocExe, logPath, `
+if [ "$1" = "--version" ]; then
+  echo "opencode v2.5.1"
+  exit 0
+fi
+exit 1
+`)
+	claudeBin := writeProbeRecordingBin(t, dir, claudeExe, logPath, `
+if [ "$1" = "--version" ]; then
+  echo "2.1.337 (Claude Code)"
+  exit 0
+fi
+exit 1
+`)
+	deadBin := writeProbeRecordingBin(t, dir, codexExe, logPath, `
+exit 1
+`)
+	savedSpecs := engineSpecs
+	engineSpecs = []engineSpec{
+		{name: "OpenCode", bin: providerOpenCode, exe: ocExe, installCmd: "true", installAlt: "-"},
+		{name: "Claude Code", bin: providerClaude, exe: claudeExe, installCmd: "true", installAlt: "-"},
+		{name: "Codex", bin: providerCodex, exe: codexExe, installCmd: "true", installAlt: "-"},
+	}
+	t.Cleanup(func() { engineSpecs = savedSpecs })
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	setupTestManifest(t, "managed-runnable", "1111111111111111111111111111111111111111", map[string]string{
+		providerOpenCode: "opencode v2.5.1",
+		providerClaude:   "2.1.337 (Claude Code)",
+	})
+	version = "managed-runnable"
+	sourceSHA = "1111111111111111111111111111111111111111"
+	t.Setenv("ORBIT_NO_ENGINE_UPDATE", "1")
+
+	// 1. Managed Linux manifest hit: ensureEngine / engineRunnable skips --version
+	// for baked engines and seeds openCodeVersionCache for OpenCode.
+	if msg := ensureEngine(context.Background(), providerOpenCode, func(string) { t.Error("unexpected notify") }); msg != "" {
+		t.Fatalf("managed ensureEngine(opencode) = %q, want empty", msg)
+	}
+	if !engineRunnable(providerClaude) {
+		t.Fatal("managed engineRunnable(claude) = false, want true")
+	}
+	if calls, _ := os.ReadFile(logPath); len(calls) != 0 {
+		t.Fatalf("managed engineRunnable/ensureEngine spawned CLI:\n%s", calls)
+	}
+	// Verify openCodeVersionCache was seeded by engineRunnable: even if the manifest
+	// disappears now, openCodeMajorVersion hits the in-memory cache without spawning.
+	prevManifest := toolVersionsManifestPath
+	toolVersionsManifestPath = filepath.Join(dir, "gone.json")
+	if major := openCodeMajorVersion(context.Background(), ocBin); major != 2 {
+		t.Fatalf("openCodeMajorVersion after engineRunnable seed = %d, want 2", major)
+	}
+	if calls, _ := os.ReadFile(logPath); len(calls) != 0 {
+		t.Fatalf("openCodeMajorVersion spawned CLI despite engineRunnable cache seed:\n%s", calls)
+	}
+	toolVersionsManifestPath = prevManifest
+
+	// 2. Engine not listed in manifest (codex) falls back to live probe and detects failure.
+	if engineRunnable(providerCodex) {
+		t.Fatal("unlisted broken codex returned true from engineRunnable")
+	}
+	if calls, _ := os.ReadFile(logPath); !strings.Contains(string(calls), codexExe+" --version") {
+		t.Fatalf("unlisted engine did not run live probe:\n%s", calls)
+	}
+
+	// 3. engineRunnableAt ALWAYS runs the live probe even on managed Linux with matching manifest.
+	_ = os.Remove(logPath)
+	if !engineRunnableAt(claudeBin) {
+		t.Fatal("engineRunnableAt(claude) = false, want true")
+	}
+	if calls, _ := os.ReadFile(logPath); !strings.Contains(string(calls), claudeExe+" --version") {
+		t.Fatalf("engineRunnableAt bypassed live probe on managed Linux:\n%s", calls)
+	}
+	if engineRunnableAt(deadBin) {
+		t.Fatal("engineRunnableAt(dead codex) = true, want false")
+	}
+
+	// 4. installEngineNow repair verification still uses the live engineRunnableAt probe.
+	_ = os.Remove(logPath)
+	if err := os.WriteFile(ocBin, []byte("#!/bin/sh\nprintf '%s %s\\n' "+ocExe+" \"$*\" >> \""+logPath+"\"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ocSpec, _ := specFor(providerOpenCode)
+	res := installEngineNow(ocSpec)
+	if res.Status != installFailed {
+		t.Fatalf("installEngineNow on broken opencode = %+v, want installFailed via live probe", res)
+	}
+	if calls, _ := os.ReadFile(logPath); !strings.Contains(string(calls), ocExe+" --version") {
+		t.Fatalf("installEngineNow did not run live probe:\n%s", calls)
+	}
+	// Restore healthy opencode binary for fallback checks below.
+	writeProbeRecordingBin(t, dir, ocExe, logPath, `
+if [ "$1" = "--version" ]; then
+  echo "opencode v2.5.1"
+  exit 0
+fi
+exit 1
+`)
+
+	// 5. Manifest SHA mismatch falls back to live probe.
+	_ = os.Remove(logPath)
+	sourceSHA = "2222222222222222222222222222222222222222"
+	if !engineRunnable(providerOpenCode) {
+		t.Fatal("engineRunnable(opencode) with manifest mismatch = false, want true via live probe")
+	}
+	if calls, _ := os.ReadFile(logPath); !strings.Contains(string(calls), ocExe+" --version") {
+		t.Fatalf("manifest mismatch did not fall back to live probe:\n%s", calls)
+	}
+
+	// 6. Non-managed runner (ORBIT_NO_ENGINE_UPDATE unset) always runs live probe.
+	_ = os.Remove(logPath)
+	sourceSHA = "1111111111111111111111111111111111111111"
+	t.Setenv("ORBIT_NO_ENGINE_UPDATE", "")
+	if !engineRunnable(providerOpenCode) {
+		t.Fatal("non-managed engineRunnable(opencode) = false, want true via live probe")
+	}
+	if calls, _ := os.ReadFile(logPath); !strings.Contains(string(calls), ocExe+" --version") {
+		t.Fatalf("non-managed runner did not run live probe:\n%s", calls)
+	}
+}

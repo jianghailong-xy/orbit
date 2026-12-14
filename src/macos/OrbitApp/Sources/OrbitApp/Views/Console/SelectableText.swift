@@ -18,6 +18,24 @@ import AppKit
 //   under the selection highlight so a reader can drag-select across headings, paragraphs, nested
 //   lists, quotes, and bilingual originals in one gesture.
 
+/// In-session find highlight context propagated via SwiftUI environment so `SelectableText`
+/// paints matching words without mutating Markdown source strings. Nil when find is closed.
+struct SessionFindHighlightContext: Equatable, Hashable {
+    let query: String
+    let isCurrentRow: Bool
+}
+
+private struct SessionFindHighlightKey: EnvironmentKey {
+    static let defaultValue: SessionFindHighlightContext? = nil
+}
+
+extension EnvironmentValues {
+    var sessionFindHighlight: SessionFindHighlightContext? {
+        get { self[SessionFindHighlightKey.self] }
+        set { self[SessionFindHighlightKey.self] = newValue }
+    }
+}
+
 /// The base type role for a selectable prose leaf — picks the concrete `UIFont` / `NSFont`. Mirrors
 /// the `Font.orbit*` tokens.
 enum ProseRole: Hashable {
@@ -121,6 +139,7 @@ struct SelectableText: UIViewRepresentable {
     /// by its path needs: the artifact route fetches it from that session's runner.
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
+    @Environment(\.sessionFindHighlight) private var findHighlight
 
     /// Remembers what a text view was last built from, so `updateUIView` can no-op when nothing
     /// changed. That matters twice over: the transcript re-evaluates its rows on every stream publish
@@ -135,6 +154,7 @@ struct SelectableText: UIViewRepresentable {
         hasher.combine(ink)
         hasher.combine(tail)
         hasher.combine(dynamicTypeSize)
+        hasher.combine(findHighlight)
         return hasher.finalize()
     }
 
@@ -176,7 +196,27 @@ struct SelectableText: UIViewRepresentable {
         context.coordinator.key = key
         // Links take the tint from their own runs (`append`), so the tail's can stay grey.
         tv.linkTextAttributes = [:]
-        tv.attributedText = build()
+        let built = NSMutableAttributedString(attributedString: build())
+        Self.applyFindHighlight(to: built, context: findHighlight)
+        tv.attributedText = built
+    }
+
+    private static func applyFindHighlight(to attr: NSMutableAttributedString, context: SessionFindHighlightContext?) {
+        guard let context, !context.query.isEmpty, attr.length > 0 else { return }
+        let ranges = SessionFindLogic.matchUTF16Ranges(in: attr.string, query: context.query)
+        guard !ranges.isEmpty else { return }
+        let allBg = UIColor(red: 250 / 255, green: 204 / 255, blue: 21 / 255, alpha: 0.42)
+        let curBg = UIColor(red: 245 / 255, green: 166 / 255, blue: 35 / 255, alpha: 1)
+        let curFg = UIColor(red: 31 / 255, green: 35 / 255, blue: 41 / 255, alpha: 1)
+        for (idx, range) in ranges.enumerated() {
+            guard NSMaxRange(range) <= attr.length else { continue }
+            if context.isCurrentRow && idx == 0 {
+                attr.addAttribute(.backgroundColor, value: curBg, range: range)
+                attr.addAttribute(.foregroundColor, value: curFg, range: range)
+            } else {
+                attr.addAttribute(.backgroundColor, value: allBg, range: range)
+            }
+        }
     }
 
     // iOS 16+: report the fitted size for the proposed width so the List row is exactly the text's
@@ -1608,11 +1648,14 @@ struct SelectableText: NSViewRepresentable {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    /// ⌘+ / ⌘−: read so the view is updated, and its baked fonts rebuilt, when the text size changes.
+    @Environment(\.orbitTextScale) private var textScale
     @Environment(\.openURL) private var openURL
     @Environment(AttachmentImageStore.self) private var attachments: AttachmentImageStore?
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.openTextFilePreview) private var openFilePreview
+    @Environment(\.sessionFindHighlight) private var findHighlight
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1622,7 +1665,9 @@ struct SelectableText: NSViewRepresentable {
         hasher.combine(ink)
         hasher.combine(tail)
         hasher.combine(colorScheme)
+        hasher.combine(textScale)   // the fonts are baked at the text size of the build
         hasher.combine(sessionPreview?.sessionID)
+        hasher.combine(findHighlight)
         return hasher.finalize()
     }
 
@@ -1656,13 +1701,14 @@ struct SelectableText: NSViewRepresentable {
         context.coordinator.measuredKey = nil
         context.coordinator.measured = [:]
 
-        let built = Self.buildAttributedString(
+        let built = NSMutableAttributedString(attributedString: Self.buildAttributedString(
             segments: segments,
             defaultInk: ink,
             tail: tail,
             sessionID: sessionPreview?.sessionID,
             dark: colorScheme == .dark
-        )
+        ))
+        Self.applyFindHighlight(to: built, context: findHighlight)
         let priorSelection = tv.selectedRange()
         let sameString = tv.textStorage?.string == built.string
         tv.textStorage?.setAttributedString(built)
@@ -1670,6 +1716,24 @@ struct SelectableText: NSViewRepresentable {
         // preserve any live selection so leaving the bubble before ⌘C never clears what was selected.
         if sameString, priorSelection.length > 0, NSMaxRange(priorSelection) <= built.length {
             tv.setSelectedRange(priorSelection)
+        }
+    }
+
+    private static func applyFindHighlight(to attr: NSMutableAttributedString, context: SessionFindHighlightContext?) {
+        guard let context, !context.query.isEmpty, attr.length > 0 else { return }
+        let ranges = SessionFindLogic.matchUTF16Ranges(in: attr.string, query: context.query)
+        guard !ranges.isEmpty else { return }
+        let allBg = NSColor(srgbRed: 250 / 255, green: 204 / 255, blue: 21 / 255, alpha: 0.42)
+        let curBg = NSColor(srgbRed: 245 / 255, green: 166 / 255, blue: 35 / 255, alpha: 1)
+        let curFg = NSColor(srgbRed: 31 / 255, green: 35 / 255, blue: 41 / 255, alpha: 1)
+        for (idx, range) in ranges.enumerated() {
+            guard NSMaxRange(range) <= attr.length else { continue }
+            if context.isCurrentRow && idx == 0 {
+                attr.addAttribute(.backgroundColor, value: curBg, range: range)
+                attr.addAttribute(.foregroundColor, value: curFg, range: range)
+            } else {
+                attr.addAttribute(.backgroundColor, value: allBg, range: range)
+            }
         }
     }
 
@@ -1719,6 +1783,7 @@ struct SelectableText: NSViewRepresentable {
     // MARK: - Attributed string builder (macOS)
 
     private static let markerGap: CGFloat = 6
+    private static let listGutter: CGFloat = 22
     private static let quoteBarInset: CGFloat = 11   // 3pt bar + 8pt gap
 
     /// Builds the unified `NSAttributedString` for a list of `ProseSegment`s. Exposed internally so
@@ -1793,8 +1858,11 @@ struct SelectableText: NSViewRepresentable {
         }
 
         if let markerRun = markerRun(for: seg, font: base, ink: color, dark: dark) {
+            // Web's `.md ol, .md ul { padding-left: 22px }`: an item's text starts 22pt in whatever its
+            // marker, and the marker hangs right-aligned in that gutter like a browser's outside marker.
             let markerWidth = ceil(markerRun.size().width) + markerGap
-            let tabLocation = textIndentBase + markerWidth
+            let tabLocation = textIndentBase + max(markerWidth, listGutter)
+            para.firstLineHeadIndent = tabLocation - markerWidth
             para.headIndent = tabLocation
             lastMarkerIndent = tabLocation
             para.tabStops = [NSTextTab(textAlignment: .left, location: tabLocation, options: [:])]
@@ -2022,6 +2090,61 @@ struct SelectableText: NSViewRepresentable {
         return clip
     }
 
+    /// Thread-safe cache of configured SF Symbol `NSImage` glyphs keyed by resolved sRGB color,
+    /// point size, and appearance so repeated inline paperclip and checkbox attachments skip
+    /// `NSImageSymbolRepProvider` work on the main thread while still creating a fresh
+    /// `NSTextAttachment` per range.
+    private final class MacSymbolGlyphCache: @unchecked Sendable {
+        static let shared = MacSymbolGlyphCache()
+        private struct Key: Hashable {
+            let name: String
+            let pointSizeMilli: Int
+            let dark: Bool
+            let red: UInt16
+            let green: UInt16
+            let blue: UInt16
+            let alpha: UInt16
+        }
+        private let lock = NSLock()
+        private var cache: [Key: NSImage] = [:]
+
+        func glyph(name: String, pointSize: CGFloat, resolved: NSColor, dark: Bool) -> NSImage? {
+            let key: Key?
+            if let srgb = resolved.usingColorSpace(.sRGB) {
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                srgb.getRed(&r, green: &g, blue: &b, alpha: &a)
+                key = Key(
+                    name: name,
+                    pointSizeMilli: Int((pointSize * 1000).rounded()),
+                    dark: dark,
+                    red: UInt16((min(max(r, 0), 1) * 65535).rounded()),
+                    green: UInt16((min(max(g, 0), 1) * 65535).rounded()),
+                    blue: UInt16((min(max(b, 0), 1) * 65535).rounded()),
+                    alpha: UInt16((min(max(a, 0), 1) * 65535).rounded())
+                )
+            } else {
+                key = nil
+            }
+            if let key {
+                lock.lock()
+                let hit = cache[key]
+                lock.unlock()
+                if let hit { return hit }
+            }
+            let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [resolved]))
+            guard let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(cfg) else { return nil }
+            if let key {
+                lock.lock()
+                if cache.count >= 128 { cache.removeAll(keepingCapacity: true) }
+                cache[key] = glyph
+                lock.unlock()
+            }
+            return glyph
+        }
+    }
+
     private static func symbolAttachment(name: String, font: NSFont, tint: NSColor, dark: Bool) -> NSTextAttachment {
         let attachment = NSTextAttachment()
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -2029,9 +2152,12 @@ struct SelectableText: NSViewRepresentable {
         appearance?.performAsCurrentDrawingAppearance {
             resolved = tint.usingColorSpace(.sRGB) ?? tint
         }
-        let cfg = NSImage.SymbolConfiguration(pointSize: font.pointSize, weight: .regular)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [resolved]))
-        if let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+        if let glyph = MacSymbolGlyphCache.shared.glyph(
+            name: name,
+            pointSize: font.pointSize,
+            resolved: resolved,
+            dark: dark
+        ) {
             attachment.image = glyph
             let y = round((font.capHeight - glyph.size.height) / 2)
             attachment.bounds = CGRect(x: 0, y: y, width: glyph.size.width, height: glyph.size.height)

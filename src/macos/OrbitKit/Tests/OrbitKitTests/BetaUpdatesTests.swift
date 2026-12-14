@@ -90,7 +90,7 @@ final class BetaUpdatesTests: XCTestCase {
         XCTAssertEqual(RunnerPageCopy.runnerBetaHeldTitle(latest: "0.2.2-beta.7"), "Beta 0.2.2-beta.7 available · Beta updates are off")
         XCTAssertEqual(RunnerPageCopy.RUNNER_BETA_HELD_ACTION, "Beta updates…")
         let web = try source("src/web/src/lib/runnerCopy.ts")
-        XCTAssertTrue(web.contains("return `Beta ${latest} available${RUNNER_LINE_SEPARATOR}Beta updates are off`;"))
+        XCTAssertTrue(web.contains("return `Beta ${latest} available · Beta updates are off`;"))
         XCTAssertTrue(web.contains("export const RUNNER_BETA_HELD_ACTION = '\(RunnerPageCopy.RUNNER_BETA_HELD_ACTION)';"))
     }
 

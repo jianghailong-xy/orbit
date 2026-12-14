@@ -409,6 +409,8 @@ struct ProjectDetailView: View {
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @State private var macPanelWidth: CGFloat = 0
+    /// Work overview's tile grid width, for its column count (the web's `minmax(132px, 1fr)` auto-fit).
+    @State private var overviewGridWidth: CGFloat = 600
     #endif
     let projectID: String
 
@@ -772,14 +774,20 @@ struct ProjectDetailView: View {
                     .foregroundStyle(OrbitTokens.Palette.brand)
                     .contentShape(Rectangle())
             }
+            // The 44pt band centred on the 17pt Back row, 5 under the web's page top so the whole button sits under
+            // the title bar's band (owner ruling E, 2026-12-03); 14 under it puts the title on the web's line (the
+            // web's grows from 33 to 34px between 1100 and 1600, so it is within 1pt at both).
             .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
+            .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 17))
             .padding(.leading, extraLeading)
+            .padding(.top, MacChromeLayout.webPageTop + 5)
+            .padding(.bottom, 14)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .padding(.bottom, 8)
+                .padding(.bottom, 6)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 9) {
                     macFacts(store, document)
@@ -787,7 +795,8 @@ struct ProjectDetailView: View {
                     Spacer(minLength: 9)
                     macDelete(document)
                 }
-                VStack(alignment: .trailing, spacing: 6) {
+                // Wrapped, Delete project follows the row as closely as the web's wrapped meta line.
+                VStack(alignment: .trailing, spacing: 0) {
                     HStack(spacing: 9) {
                         macFacts(store, document)
                         macPresses(store, document)
@@ -800,13 +809,15 @@ struct ProjectDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     headerLines(store, document, now: now)
                 }
+                // The web's `.project-integration` box: 35pt tall for one line, 12 under the meta row.
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.top, 10)
+                .padding(.bottom, 11)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                     .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
-                .padding(.top, 10)
+                .padding(.top, 12)
             }
         }
     }
@@ -967,7 +978,9 @@ struct ProjectDetailView: View {
 
             Button {
                 showingCoordinatorMenu = false
-                if finished {
+                if store.coordinator?.coordination.workspaceId != nil {
+                    startNewCoordinator(store, finished: finished)
+                } else if finished {
                     replaceCoordinator(store)
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -1130,10 +1143,30 @@ struct ProjectDetailView: View {
                                                       derivedDone: document.derivedDone, items: store.openItems) {
             pageSection {
                 if section.drawsNeedsYou {
+                    #if os(macOS)
+                    // The web's rows (`.project-open-item-row`): the group's 10 over the first, a rule between rows
+                    // with 10 over and under it, and the card's 12 under the last, measured by ink.
+                    groupLabel(ProjectPage.needsYouGroup).padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let start = section.start { startItem(start, store: store, now: now) }
+                        if let done = section.done {
+                            if section.start != nil { openItemRule }
+                            doneItem(done, store: store, now: now)
+                        }
+                        ForEach(section.needsYou) { row in
+                            if section.start != nil || section.done != nil || row.id != section.needsYou.first?.id {
+                                openItemRule
+                            }
+                            openItem(row, store: store, now: now)
+                        }
+                    }
+                    .padding(.bottom, 7)
+                    #else
                     groupLabel(ProjectPage.needsYouGroup)
                     if let start = section.start { startItem(start, store: store, now: now) }
                     if let done = section.done { doneItem(done, store: store, now: now) }
                     ForEach(section.needsYou) { row in openItem(row, store: store, now: now) }
+                    #endif
                 }
                 beingFixedGroup(section.beingFixed, store: store, now: now)
             } header: {
@@ -1149,6 +1182,14 @@ struct ProjectDetailView: View {
             .id(ProjectPage.openItemsHeading)
         }
     }
+
+    #if os(macOS)
+    /// The 1pt rule between two open items, as the web's row border, with the room around it the web's rows have.
+    private var openItemRule: some View {
+        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+            .padding(.top, 14).padding(.bottom, 11)
+    }
+    #endif
 
     private func openItemsSheet(_ store: ProjectDetailModel) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -1469,6 +1510,21 @@ struct ProjectDetailView: View {
         }
     }
 
+    /// Start a new coordinator (board coordinator-replace-model ⑦): the New Session draft in the workspace the
+    /// project is coordinated from, where the owner picks what the next one runs on and its first instruction, and
+    /// whose Send replaces it. A project bound to no workspace keeps the replace here, asked first when open.
+    private func startNewCoordinator(_ store: ProjectDetailModel, finished: Bool) {
+        if let workspaceID = store.coordinator?.coordination.workspaceId {
+            model.startNewCoordinatorDraft(projectID: projectID,
+                                           title: store.document?.title ?? model.projects?.project(projectID)?.title ?? "",
+                                           workspaceID: workspaceID)
+        } else if finished {
+            replaceCoordinator(store)
+        } else {
+            confirmingReplace = true
+        }
+    }
+
     /// Start the next coordinator and go to it, empty — where the project is coordinated now, or in
     /// the workspace Change workspace picked.
     private func replaceCoordinator(_ store: ProjectDetailModel, inWorkspace workspaceID: String? = nil) {
@@ -1542,17 +1598,26 @@ struct ProjectDetailView: View {
                 }
                 .padding(.vertical, 6)
                 #else
-                // The web's bordered tiles: four across on the wide card, two on the default window's.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 0, alignment: .topLeading)],
-                          alignment: .leading, spacing: 0) {
-                    ForEach(cells) { cell in
-                        overviewCell(cell)
-                            .padding(14)
-                            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
-                            .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                // The web's bordered tiles: four across on the wide card, two on the default window's. As in the web's
+                // CSS grid, a row is as tall as its tallest tile (103 with one-line notes, 118 with two) and every
+                // tile in it reaches its bottom, so the rules between them stay straight.
+                let columns = max(1, Int(overviewGridWidth / 140))
+                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    ForEach(Array(stride(from: 0, to: cells.count, by: columns)), id: \.self) { start in
+                        GridRow {
+                            ForEach(cells[start..<min(start + columns, cells.count)]) { cell in
+                                overviewCell(cell)
+                                    .padding(.top, 16).padding(.horizontal, 14).padding(.bottom, 16)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                    .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                            }
+                        }
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { overviewGridWidth = $0 }
                 .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                // The web's grid starts 6 pt further under the card's title.
+                .padding(.top, 6)
                 #endif
                 ProjectMeter(segments: cells.map { (value: $0.value, color: overviewColor($0)) },
                              height: 8)
@@ -1592,6 +1657,10 @@ struct ProjectDetailView: View {
                 }
             } header: {
                 sectionHeader("Work overview", detail: ProjectPage.overviewSubtitle(panorama.shape))
+                    #if os(macOS)
+                    // The web's command-centre cards set their head 5pt lower in the card than Open items'.
+                    .padding(.top, 5)
+                    #endif
             }
         }
     }
@@ -1609,6 +1678,10 @@ struct ProjectDetailView: View {
             }
             .font(.orbitLabel)
             .foregroundStyle(Color.primary)
+            #if os(macOS)
+            // The web's Kpi: 3 under the label, 2 above the footnote.
+            .padding(.bottom, 3)
+            #endif
             Text(cell.value.formatted())
                 #if os(iOS)
                 .font(.title2.weight(.bold))
@@ -1616,10 +1689,21 @@ struct ProjectDetailView: View {
                 .font(.orbitFigure)
                 #endif
                 .monospacedDigit()
+            #if os(macOS)
+            // The web's 11.5 on its 1.4 line height, so it wraps where the web's does: a one-line note's tile 103 tall
+            // and a two-line one's 118, as the web's.
+            Text(cell.footnote)
+                .font(.orbitFine)
+                .lineSpacing(1.4)
+                .padding(.vertical, 1.2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             Text(cell.footnote)
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1773,7 +1857,7 @@ struct ProjectDetailView: View {
                                     subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
                                     systemImage: "arrow.triangle.2.circlepath"
                                 ) {
-                                    if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                                    startNewCoordinator(store, finished: finished)
                                 }
                             } label: { isOpen in
                                 Image(systemName: "chevron.down")
@@ -1860,6 +1944,10 @@ struct ProjectDetailView: View {
                         .background(color(pill.tone).opacity(0.13), in: Capsule())
                 }
                 .textCase(nil)
+                #if os(macOS)
+                // As Work overview's head beside it.
+                .padding(.top, 5)
+                #endif
             }
         }
     }

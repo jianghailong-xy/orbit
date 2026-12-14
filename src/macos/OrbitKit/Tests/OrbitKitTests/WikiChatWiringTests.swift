@@ -215,6 +215,9 @@ final class WikiChatWiringTests: XCTestCase {
         let transcript = code(try source("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(transcript.contains("init(wikiChat console: ConsoleModel) {\n        self.console = console\n        self.hidesStickyQuestion = true"))
         let conversation = try slice(views, from: "struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
+        // No "Idle · Open · date" band in any panel: the init turns it off and nothing after it turns it back on.
+        XCTAssertTrue(transcript.contains("self.showsStatusBar = false\n        self.panelGutters = true"))
+        XCTAssertFalse(conversation.contains("showsStatusBar"), "the panel's transcript draws no state band")
         assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".environment(registry.attachments)",
                                    ".environment(console.createdTasks)", ".environment(approvalReviewDrafts)",
                                    ".environment(\\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })",
@@ -287,7 +290,7 @@ final class WikiChatWiringTests: XCTestCase {
                              "let made = await create(WikiChatLogic.FirstMessage(",
                              "words: composerText, attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
                              "permissionMode: permissionMode.rawValue,",
-                             "effort: effort.rawValue, fastMode: fastMode))", "guard made else { return }",
+                             "effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))", "guard made else { return }",
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")
         XCTAssertTrue(console.contains("&& !pendingAttachments.isEmpty && wikiChat?.create == nil"),
                       "a new chat's files never go without words")

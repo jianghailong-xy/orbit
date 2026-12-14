@@ -1292,7 +1292,7 @@ describe('the task page led by the run', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(html).toContain('class="task-detail-panel is-docked"');
+    expect(html).toContain('class="task-detail-panel is-docked panel"');
     expect(html).not.toContain('tdp-resizer');
     expect(html).toContain('<div class="tdp-session-title">This conversation</div>');
     expect(html).not.toContain('<div class="tdp-session-title">Builder</div>');

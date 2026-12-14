@@ -37,3 +37,19 @@ export function modelAfterLimit<T extends { value: string; label: string }>(
   if (at < 0) return null;
   return options.slice(at + 1).find((option) => !isLimited(option) && option.value !== 'default') ?? null;
 }
+
+/**
+ * The model a provider-error card offers to carry on with when the provider could not answer on the
+ * session's model (an overloaded model, Antigravity's "Output retries exhausted"): the composer's next
+ * option after the current one, wrapping round to the first, so the button names something the model
+ * menu offers too. Null when the current model is not listed or nothing else is.
+ */
+export function modelAfterCurrent<T extends { value: string; label: string }>(
+  current: string,
+  options: readonly T[],
+): T | null {
+  const at = options.findIndex((option) => option.value === current);
+  if (at < 0) return null;
+  const others = (option: T): boolean => option.value !== current && option.value !== 'default';
+  return options.slice(at + 1).find(others) ?? options.slice(0, at).find(others) ?? null;
+}

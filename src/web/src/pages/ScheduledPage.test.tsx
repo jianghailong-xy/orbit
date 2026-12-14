@@ -507,7 +507,7 @@ describe('a run’s row opens its session beside the list (docs/mocks/schedule-r
 
   it('where the inspector stacks under the list, opens the session as its own page', async () => {
     const matchMedia = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 900px)' })) as typeof window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 900px)', addEventListener() {}, removeEventListener() {} })) as typeof window.matchMedia;
     try {
       serve();
       await open();
@@ -573,14 +573,14 @@ describe('the inspector (board 1/2 ②)', () => {
     expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('');
     vi.spyOn(inspector(), 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect);
     vi.spyOn(handle.previousElementSibling!, 'getBoundingClientRect').mockReturnValue({ width: 700 } as DOMRect);
-    const mouse = (type: string, clientX: number) =>
-      act(() => { (type === 'mousedown' ? handle : document).dispatchEvent(new MouseEvent(type, { bubbles: true, clientX })); });
-    mouse('mousedown', 1000);
-    mouse('mousemove', 850);
+    const pointer = (type: string, clientX: number) =>
+      act(() => { handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX })); });
+    pointer('pointerdown', 1000);
+    pointer('pointermove', 850);
     expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('550px');
-    mouse('mousemove', 0);
+    pointer('pointermove', 0);
     expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('740px');
-    mouse('mouseup', 0);
+    pointer('pointerup', 0);
     expect(localStorage.getItem('orbit.scheduleInspectorWidth')).toBe('740');
   });
 
@@ -590,14 +590,14 @@ describe('the inspector (board 1/2 ②)', () => {
     const handle = document.querySelector<HTMLElement>('[data-schedule-resizer]')!;
     vi.spyOn(inspector(), 'getBoundingClientRect').mockReturnValue({ width: 400 } as DOMRect);
     vi.spyOn(handle.previousElementSibling!, 'getBoundingClientRect').mockReturnValue({ width: 2000 } as DOMRect);
-    const mouse = (type: string, clientX: number) =>
-      act(() => { (type === 'mousedown' ? handle : document).dispatchEvent(new MouseEvent(type, { bubbles: true, clientX })); });
-    mouse('mousedown', 2400);
-    mouse('mousemove', 1400);
+    const pointer = (type: string, clientX: number) =>
+      act(() => { handle.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX })); });
+    pointer('pointerdown', 2400);
+    pointer('pointermove', 1400);
     expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('1400px');
-    mouse('mousemove', 0);
+    pointer('pointermove', 0);
     expect(page.style.getPropertyValue('--sched-inspector-width')).toBe('1400px');
-    mouse('mouseup', 0);
+    pointer('pointerup', 0);
     expect(localStorage.getItem('orbit.scheduleInspectorWidth')).toBe('1400');
   });
 

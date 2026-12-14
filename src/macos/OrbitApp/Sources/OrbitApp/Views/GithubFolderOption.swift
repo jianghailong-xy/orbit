@@ -11,6 +11,7 @@ struct GithubFolderOption: View {
     @Environment(\.openURL) private var openURL
     let runner: Runner
     let integration: GithubIntegration
+    let queued: Bool
     let disabled: Bool
     let onCandidate: (PickedFolder?) -> Void
     let onEnter: () -> Void
@@ -33,17 +34,17 @@ struct GithubFolderOption: View {
     @State private var branch = ""
     @State private var branches: [String] = []
     /// What the machine said about `<cloneRoot>/<folder>`, and Check again.
-    @State private var answer: DirProbeRelay.Outcome?
+    @State private var answer: (question: Question, outcome: DirProbeRelay.Outcome)?
     @State private var attempt = 0
 
     private var machine: String { RunnerPageFormat.displayName(runner) }
-    private var clones: Bool { MachineSetup.clonesRepositories(runner) }
+    private var clones: Bool { !cloneRoot.isEmpty }
     /// Where the server clones it (MachineSetup.cloneRootFor): home on a clone-workdir/v2 runner.
-    private var cloneRoot: String { MachineSetup.cloneRoot(runner) ?? "" }
+    private var cloneRoot: String { queued ? ManagedRunnerCopy.Setup.home : MachineSetup.cloneRoot(runner) ?? "" }
     private var name: String { folder.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var probed: DirProbe? {
-        guard case .answered(let probe)? = answer else { return nil }
+        guard answer?.question == question, case .answered(let probe)? = answer?.outcome else { return nil }
         return probe
     }
 
@@ -51,16 +52,19 @@ struct GithubFolderOption: View {
         guard let repo, clones else { return nil }
         return MachineSetup.githubPick(repo, name: name,
                                        ref: branchOpen ? MachineSetup.cloneRef(typed: branch, defaultBranch: repo.defaultBranch) : nil,
-                                       reposRoot: cloneRoot, probe: probed)
+                                       reposRoot: cloneRoot, probe: probed, queued: queued)
     }
 
+    private var question: Question { Question(runnerID: runner.id, path: folderQuestion, attempt: attempt) }
+
     private struct Question: Equatable {
+        let runnerID: String
         let path: String?
         let attempt: Int
     }
 
     private var folderQuestion: String? {
-        guard repo != nil, !disabled, MachineSetup.isValidNewFolder(name) else { return nil }
+        guard repo != nil, !queued, !disabled, MachineSetup.isValidNewFolder(name) else { return nil }
         return MachineSetup.newFolderPath(root: cloneRoot, name: name)
     }
 
@@ -95,13 +99,14 @@ struct GithubFolderOption: View {
             guard branchOpen, let repo else { return }
             branches = (try? await app.githubBranches(repoID: repo.id))?.branches ?? []
         }
-        .task(id: Question(path: folderQuestion, attempt: attempt)) {
+        .task(id: question) {
+            let askedQuestion = question
             answer = nil
             guard let asked = folderQuestion else { return }
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             let outcome = await app.probeDir(runnerID: runner.id, path: asked, ask: true)
-            if !Task.isCancelled { answer = outcome }
+            if !Task.isCancelled { answer = (askedQuestion, outcome) }
         }
     }
 
@@ -295,7 +300,7 @@ struct GithubFolderOption: View {
                 .accessibilityLabel(MachineSetupCopy.SETUP_NEW_FOLDER_NAME)
         }
         .padding(.top, 4)
-        folderVerdict
+        if !queued { folderVerdict }
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             SetupMeta(MachineSetupCopy.SETUP_GITHUB_CLONED_META)
             if !branchOpen {
@@ -319,7 +324,7 @@ struct GithubFolderOption: View {
             } else if probed.exists {
                 SetupVerdict(MachineSetupCopy.setupGithubFolderExists(machine: machine), tone: .bad)
             }
-        } else if answer != nil {
+        } else if answer?.question == question {
             HStack(spacing: 6) {
                 SetupVerdict(MachineSetupCopy.setupNoAnswer(machine: machine), tone: .bad)
                 Button(MachineSetupCopy.SETUP_CHECK_AGAIN) { attempt += 1 }

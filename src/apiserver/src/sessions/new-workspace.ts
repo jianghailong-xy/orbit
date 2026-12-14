@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { CREATE_WORKDIR_CAPABILITY, newFolderPath, newFolderRootFor } from '@orbit/shared';
+import { CLONE_WORKDIR_CAPABILITY, cloneRootFor, CREATE_WORKDIR_CAPABILITY, newFolderPath, newFolderRootFor } from '@orbit/shared';
 import { runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
 
 /**
@@ -138,6 +138,14 @@ export function isNewFolderName(value: unknown): value is string {
   return typeof value === 'string' && NEW_FOLDER.test(value) && value !== '.' && value !== '..';
 }
 
+export type NewWorkspaceRunner = {
+  reposRoot: string | null;
+  capabilities: readonly string[];
+  capabilitiesReportedAt: Date | null;
+  managedRunner?: { id: string } | null;
+  status: string;
+} & RunnerBeats;
+
 /**
  * Where a new folder goes on this runner: @orbit/shared newFolderRootFor, the rule every client's setup card shows, with
  * `capabilities` read as [] until the runner has reported (a runner that declares nothing reads as unreported, as clients see it). A managed runner that has not reported yet makes it in its
@@ -146,13 +154,7 @@ export function isNewFolderName(value: unknown): value is string {
  * `create-workdir/v1`, or without a reported reposRoot. Shared by POST /sessions and POST /workspaces.
  */
 export function newFolderWorkDirOn(
-  runner: {
-    reposRoot: string | null;
-    capabilities: readonly string[];
-    capabilitiesReportedAt: Date | null;
-    managedRunner?: { id: string } | null;
-    status: string;
-  } & RunnerBeats,
+  runner: NewWorkspaceRunner,
   folder: string,
 ): string {
   const capabilities = runner.capabilitiesReportedAt ? runner.capabilities : [];
@@ -166,6 +168,21 @@ export function newFolderWorkDirOn(
     });
   }
   return newFolderPath(root, folder);
+}
+
+/** The clone counterpart of newFolderWorkDirOn, shared by POST /sessions and POST /workspaces. */
+export function cloneRootOn(runner: NewWorkspaceRunner): string {
+  const capabilities = runner.capabilitiesReportedAt ? runner.capabilities : [];
+  const root = cloneRootFor({ managed: !!runner.managedRunner, up: runnerIsOnline(runner), reposRoot: runner.reposRoot, capabilities });
+  if (root === null) {
+    throw new ConflictException({
+      code: 'CLONE_UNSUPPORTED',
+      message: capabilities.includes(CLONE_WORKDIR_CAPABILITY)
+        ? 'This runner has not reported its Repos Folder, so it cannot clone a repository. Choose an existing folder.'
+        : 'This runner is too old to clone a repository — update it, or choose an existing folder.',
+    });
+  }
+  return root;
 }
 
 /** A workspace's name from its folder: the path's last segment, trailing separators aside; the path itself for `/`. */

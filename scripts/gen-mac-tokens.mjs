@@ -73,7 +73,7 @@ const toneExec = (theme) => parseColor(
 const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgRaised', '--bg-raised', 'a raised surface: a card, a popover, the wiki chat\'s panel'],
-  ['bgSubtle', '--bg-subtle', 'a card standing in the composer band (web `.bg-tray`, `.wt-bar`)'],
+  ['bgSubtle', '--bg-subtle', 'a card standing in the composer band (web `.bg-tray`, `.wt-bar`); a table\'s day heading, a quiet tag; a pane\'s quiet head and a card that sits in it (Scheduled\'s right column)'],
   ['bgHover', '--bg-hover', 'a row under the pointer'],
   ['bgHoverStrong', '--bg-hover-strong', 'the collapsed rail\'s workspace monogram circle'],
   ['fillMuted', '--fill-muted', 'a quiet pill\'s fill'],
@@ -87,10 +87,12 @@ const COLORS = [
   ['brandBorder', '--brand-border', 'the edge of a brand-tinted strip'],
   ['brandTintHover', '--brand-tint-hover', ''],
   ['warningSolid', '--warning-solid', 'the sidebar\'s waiting counts'],
-  ['warningBg', '--warning-bg', 'a warning note\'s fill (the wiki chat\'s offline note)'],
-  ['warningBorder', '--warning-border', 'a warning note\'s edge'],
+  ['warningBg', '--warning-bg', 'a warning note\'s or pill\'s fill (the wiki chat\'s offline note, Drive\'s quota pill)'],
+  ['warningBorder', '--warning-border', 'a warning note\'s or pill\'s edge'],
   ['errorSolid', '--error-solid', 'a failed count, a cancelled prerequisite\'s lock'],
   ['successSolid', '--success-solid', 'an online dot'],
+  ['warning', '--warning', 'words that warn: the Drive near its quota'],
+  ['error', '--error', 'words that refuse: the Drive full'],
   ['dotIdle', '--dot-idle', 'an idle project or status dot'],
   ['toneExec', '--tone', 'of `.chat-tone-exec`: a shell or job card\'s rail, icon and kind chip', toneExec],
   ['canvas', '--canvas', 'the window behind the panel, which the sidebar sits on', canvas],
@@ -101,6 +103,8 @@ const SCALARS = [
   ['TypeSize', 'listTitle', '.session-title', 'font-size', 0, 'A list row\'s title (session rows).'],
   ['TypeSize', 'listSubtitle', '.session-preview', 'font-size', 0, 'A list row\'s second line, grey.'],
   ['TypeSize', 'pageTitle', '.page-title', 'font-size', 0, 'A page\'s title in its header: semibold.'],
+  ['TypeSize', 'meta', '.session-time', 'font-size', 0, 'Glance metadata: a session row\'s time.'],
+  ['TypeSize', 'header', '.session-col-title', 'font-size', 0, 'A column\'s or a session\'s header, semibold.'],
   ['TypeSize', 'composer', '.composer-field textarea.orbit-textarea', 'font-size', 0, 'The composer\'s field.'],
   ['TypeSize', 'shortcutHint', '.tp-nav-shortcut', 'font-size', 0, 'A sidebar row\'s shortcut hint (⌘P, ⌘1).'],
   ['TypeSize', 'sidebarLabel', '.tp-item', 'font-size', 0, '`.tp-item`: a sidebar row\'s label.'],
@@ -110,6 +114,7 @@ const SCALARS = [
   ['TypeSize', 'sidebarIcon', '.tp-ico', 'font-size', 0, '`.tp-ico`: a sidebar row\'s icon.'],
   ['Space', 'panelGap', '.app-shell', '--panel-gap', 0, '`--panel-gap`: the canvas between the window\'s edge and the panel.'],
   ['Space', 'paneGutter', '.workspace-split', '--pane-gutter', 0, null],
+  ['Space', 'sessionColGutter', '.workspace-split', '--session-col-gutter', 0, 'Session column side padding.'],
   ['Space', 'listRowV', '.session-row', 'padding', 0, 'A list row\'s vertical padding.'],
   ['Space', 'listRowH', '.session-row', 'padding', 1, 'A list row\'s side padding.'],
   ['Space', 'pageSide', '.app-view--doc', 'padding', 1, 'A page\'s side padding (Projects, a project, Tasks).'],
@@ -121,11 +126,13 @@ const SCALARS = [
   ['Radius', 'panel', '.app-shell', '--panel-radius', 0, '`--panel-radius`.'],
   ['Radius', 'composer', '.composer-box', 'border-radius', 0, 'The composer\'s box.'],
   ['Radius', 'inlineCode', '.md code', 'border-radius', 0, 'An inline code chip.'],
+  ['Radius', 'pill', '.status-pill', 'border-radius', 0, 'A status pill: fully round.'],
   ['Radius', 'row', '.tp-item', 'border-radius', 0, '`.tp-item`: a sidebar row\'s selection.'],
   ['Radius', 'railItem', '.tp-rail-item', 'border-radius', 0, '`.tp-rail-item`: a collapsed rail icon button.'],
   ['ListRow', 'sessionHeight', '.session-row', 'min-height', 0, 'A session row: title and preview.'],
   ['ListRow', 'folderHeight', '.session-folder-row', 'height', 0, 'A session folder row.'],
   ['ListRow', 'taskHeight', '.task-row', 'height', 0, 'A task row (one line in the web\'s table).'],
+  ['Sidebar', 'width', '.app-nav', 'width', 0, 'The rail\'s width.'],
   ['Sidebar', 'rowHeight', '.tp-item', 'height', 0, '`.tp-item`.'],
   ['Sidebar', 'groupHeadHeight', '.tp-group-head', 'height', 0, '`.tp-group-head`.'],
   ['Sidebar', 'brandHeight', '.tp-brand', 'height', 0, '`.tp-brand`.'],
@@ -160,6 +167,7 @@ const genTokens = () => {
   for (const s of SCALARS) out[`${s[0]}.${s[1]}`] = `CGFloat = ${num(scalar(s))}`;
   return out;
 };
+const ACTUAL_SIZE = new Set(['Sidebar.width', 'Radius.pill']);
 const entries = []; // { key, line }: one generated token and its exact Swift line
 const render = () => {
   const t = genTokens();
@@ -177,7 +185,13 @@ const render = () => {
       const desc = (s[5] ?? '').replace(/^`[^`]*`:?\s*/, '').replace(/\.$/, '');
       const src = `\`${s[2]}\` \`${s[3]}\`${s[4] ? ` (value ${s[4] + 1} of the shorthand)` : ''}`;
       L.push(`        /// ${src}${desc ? `: ${desc}.` : '.'}`);
-      add(`${e}.${s[1]}`, `        static let ${s[1]}: ${t[`${e}.${s[1]}`]}`);
+      // Layout follows the Mac's text size (OrbitTextScale, View ▸ Bigger/Smaller); type sizes do not here,
+      // because the font tokens built on them already scale.
+      // Sidebar.width is stored at actual size and scaled where MainView draws it; Radius.pill is "fully round".
+      const v = t[`${e}.${s[1]}`];
+      add(`${e}.${s[1]}`, e === 'TypeSize' || ACTUAL_SIZE.has(`${e}.${s[1]}`)
+        ? `        static let ${s[1]}: ${v}`
+        : `        static var ${s[1]}: CGFloat { OrbitTextScale.points(${v.replace(/^CGFloat = /, '')}) }`);
     }
     L.push('    }');
   }
@@ -201,7 +215,7 @@ for (const { key, line } of entries) {
   const [enumName, name] = key.split('.');
   const start = region.indexOf(`enum ${enumName} {`);
   const body = region.slice(start, region.indexOf('\n    }', start));
-  const m = body.match(new RegExp(`^ +static let ${name}\\b.*$`, 'm'));
+  const m = body.match(new RegExp(`^ +static (?:let|var) ${name}\\b.*$`, 'm'));
   if (!m) stale.push(`${key}: missing from the Swift file`);
   else if (m[0] !== line) stale.push(`${key}: Swift has \`${m[0].trim()}\`, index.css gives \`${line.trim()}\``);
 }

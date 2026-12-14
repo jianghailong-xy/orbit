@@ -106,9 +106,6 @@ export function runnerDiskFree(free: string): string {
 // MARK: Capacity
 
 export const RUNNER_MAX_CONCURRENT = 'Max Concurrent';
-/** Max Concurrent's dialog, opened from its `3/16`: when a change takes effect. The unit after the field says
- *  what the number is. */
-export const RUNNER_MAX_CONCURRENT_HINT = 'Applies to the next session it picks up — no restart.';
 /** After the dialog's field: what the number counts. */
 export const RUNNER_MAX_CONCURRENT_UNIT = 'sessions at once';
 /** The dialog's − and + beside its field. */
@@ -131,7 +128,7 @@ export const RUNNER_KEEP_FREE_10_GB = '10 GB';
 export const RUNNER_KEEP_FREE_20_GB = '20 GB';
 export const RUNNER_KEEP_FREE_50_GB = '50 GB';
 export const RUNNER_CAPACITY_FOOTER =
-  'Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and ' +
+  'Below Keep Free, new sessions and ' +
   'task runs wait until space frees up, and finished worktrees are cleaned up sooner.';
 
 /** An amount of disk, already formatted by runnerAttention's formatDiskGb (`9.4`, `197`). */
@@ -298,7 +295,7 @@ export function managedUpdateAvailableTitle(build: string): string {
 /** A runner the account's Beta updates holds back from a newer beta (`betaHeld`, docs/runner-beta-updates-design.md): the line
  *  in its Update card's place, and the button that opens the Beta updates row. */
 export function runnerBetaHeldTitle(latest: string): string {
-  return `Beta ${latest} available${RUNNER_LINE_SEPARATOR}Beta updates are off`;
+  return `Beta ${latest} available · Beta updates are off`;
 }
 export const RUNNER_BETA_HELD_ACTION = 'Beta updates…';
 /** Orbit Cloud's machine row while a newer build waits: the update dot's word and its tooltip. */

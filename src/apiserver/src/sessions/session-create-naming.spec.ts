@@ -67,6 +67,8 @@ function makeService(
     // create() reads the owner's account-level permission default when the caller names none.
     user: { findUnique: async () => ({ preferences: {} }) },
     task: { findFirst: async () => ({ id: 'task-1' }) },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         creates.push(data);

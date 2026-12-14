@@ -1,3 +1,4 @@
+import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -601,7 +602,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
   });
   const settings = storedMaintenance(space.settings);
   const workspace = settings.workspaceId
-    ? await prisma.workspace.findFirst({ where: { id: settings.workspaceId, ownerId }, select: { id: true, workDir: true } })
+    ? await prisma.workspace.findFirst({ where: { id: settings.workspaceId, ownerId }, select: { id: true } })
     : null;
   const redact = (text: string) => redactSecrets(text).text;
   const projectIds = await spaceProjectIds(prisma, ownerId, spaceId);
@@ -680,7 +681,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
     title: space.title,
     asOf: now.toISOString(),
     repo: { urlNorm: space.repoUrlNorm, rootCommitSha: space.rootCommitSha },
-    workspace: workspace ? { id: workspace.id, workDir: workspace.workDir } : null,
+    workspace: workspace ? { id: workspace.id, workDir: (await primaryAutoMachine(prisma, workspace.id))?.workDir ?? null } : null,
     projects: projects.map((project) => ({
       id: project.id,
       title: redact(project.title),

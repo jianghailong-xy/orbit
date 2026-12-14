@@ -1,3 +1,4 @@
+import { rightSlot, useRightSlot } from './rightSlot';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 /** The help drawer's two tabs (board docs/mocks/help-center/01-web.png ①). */
@@ -77,21 +78,25 @@ const OVERLAY = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [ro
  */
 export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
   const [state, setState] = useState<HelpDrawerState>(CLOSED);
-  const openRef = useRef(false);
-  openRef.current = state.open;
+  const { top } = useRightSlot();
+  const open = enabled && top?.id === 'help';
+  const openRef = useRef(open);
+  openRef.current = open;
 
   const openHelp = useCallback((at?: HelpDrawerAt) => {
+    if (!enabled) return;
+    rightSlot.open({ id: 'help', backLabel: 'Help', onEvict: noop }, 'push');
     setState((prev) => {
-      if (at?.slug) return { ...prev, open: true, tab: 'articles', slug: at.slug };
+      if (at?.slug) return { ...prev, tab: 'articles', slug: at.slug };
       if (at?.tab === 'ask') {
         // A question or an article handed over starts a new Ask; a session named continues that one.
         const askSession = at.askSession !== undefined ? at.askSession : at.query ? null : prev.askSession;
-        return { ...prev, open: true, tab: 'ask', query: at.query ?? null, askSession };
+        return { ...prev, tab: 'ask', query: at.query ?? null, askSession };
       }
-      if (at?.tab === 'articles') return { ...prev, open: true, tab: 'articles', slug: null };
-      return { ...prev, open: true };
+      if (at?.tab === 'articles') return { ...prev, tab: 'articles', slug: null };
+      return prev;
     });
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -99,8 +104,12 @@ export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boo
     window.addEventListener(HELP_DRAWER_EVENT, onOpen);
     return () => window.removeEventListener(HELP_DRAWER_EVENT, onOpen);
   }, [openHelp, enabled]);
-  const closeHelp = useCallback(() => setState((prev) => (prev.open ? { ...prev, open: false } : prev)), []);
-  const toggleHelp = useCallback(() => setState((prev) => ({ ...prev, open: !prev.open })), []);
+  const closeHelp = useCallback(() => { if (openRef.current) rightSlot.back(); }, []);
+  const toggleHelp = useCallback(() => {
+    if (openRef.current) closeHelp();
+    else openHelp();
+  }, [closeHelp, openHelp]);
+  useEffect(() => () => rightSlot.release('help'), [enabled]);
   const setTab = useCallback((tab: HelpTab) => setState((prev) => ({ ...prev, tab })), []);
   const setAskSession = useCallback((askSession: string | null) => setState((prev) => ({ ...prev, askSession })), []);
 
@@ -130,8 +139,8 @@ export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boo
   }, [enabled]);
 
   const api = useMemo<HelpDrawerApi>(
-    () => ({ ...state, open: enabled && state.open, openHelp, toggleHelp, closeHelp, setTab, setAskSession }),
-    [state, enabled, openHelp, toggleHelp, closeHelp, setTab, setAskSession],
+    () => ({ ...state, open, openHelp, toggleHelp, closeHelp, setTab, setAskSession }),
+    [state, open, openHelp, toggleHelp, closeHelp, setTab, setAskSession],
   );
   return <HelpDrawerCtx.Provider value={api}>{children}</HelpDrawerCtx.Provider>;
 }

@@ -52,6 +52,8 @@ export interface CreateSessionDto {
   /** The runner this session is pinned to. Optional when `workspaceId` is given —
    *  the runner is then derived from the workspace's machine. */
   assignedRunnerId?: string;
+  /** The active attachment to use in workspaceId. Omitted for automatic selection. */
+  machineId?: string;
   workspaceId?: string;
   /** Instead of `workspaceId`, with `assignedRunnerId`: a workspace on that machine made in the same transaction as
    *  the session and its first message — `{ workDir }` for a folder already there, `{ newFolder }` for one the runner
@@ -276,6 +278,10 @@ export interface RetryIdentityDto {
   /** With `provider` naming the built-in Codex or Claude engine: which of the runner's accounts of
    *  it, as SessionResumeDto.account. Ignored without a provider, as it is there. */
   account?: string;
+  /** The model the re-send runs on, as SessionResumeDto.model — the retry card's "Retry on <model>"
+   *  when the provider could not answer on the session's own (docs/mocks/agy-output-retries). The
+   *  session stays on it. Omitted, the session's model. */
+  model?: string;
 }
 
 export interface SessionRenameDto {

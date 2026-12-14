@@ -50,6 +50,7 @@ import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -351,6 +352,7 @@ async function importer(h: Harness, mode: Mode): Promise<Importer> {
   await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id","env","runner_id","work_dir") VALUES ($1,'spec',$2,$3,$4,'/tmp/import-spec')`, [
     workspaceId, ownerId, JSON.stringify({ VAULT_KEY: SECRET }), runnerId,
   ]);
+  await reconcileMachineFromWorkspace(h.prisma, workspaceId);
   const made = await call(h, { bearer }, 'POST', '/wiki/spaces', { title: `An ${mode} import` });
   expectStatus(made, 201, 'the owner creates a space');
   const spaceId = toUuid(made.body.id as string);

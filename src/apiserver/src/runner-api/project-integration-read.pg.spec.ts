@@ -27,6 +27,7 @@
  *
  * Not destructive: every row belongs to a user this run creates.
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -110,6 +111,7 @@ async function account(db: PrismaClient, label: string): Promise<Account> {
       repoUrl: 'ssh://git@example.invalid/agent-read',
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
 
   const session = async (
     id: string,

@@ -85,7 +85,7 @@ export function WikiChatHost({ space, route, children }: { space: WikiSpaceRow; 
     fab: wikiChatFab(list.data?.fab),
     toOpen: wikiChatToOpen,
   });
-  const { open, go, openChat, closeHelp, chats, shownChat } = host;
+  const { open, openChat, chats, shownChat } = host;
 
   const [attachments, dispatch] = useReducer(wikiChatAttach, WIKI_CHAT_NO_ATTACHMENTS);
   const page = useWikiChatPage(space, route);
@@ -106,14 +106,13 @@ export function WikiChatHost({ space, route, children }: { space: WikiSpaceRow; 
     () => ({
       ask: (quote) => {
         dispatch({ type: 'quote', quote });
-        closeHelp();
-        if (!open) go(wikiChatToOpen(chats));
+        if (!open) openChat(wikiChatToOpen(chats));
       },
       quoted: new Set(attachments.quote?.sentenceIds ?? []),
       wouldRewrite,
       open: openChat,
     }),
-    [attachments.quote, open, go, chats, wouldRewrite, closeHelp, openChat],
+    [attachments.quote, open, chats, wouldRewrite, openChat],
   );
   const origin = useMemo<ChatOrigin>(
     () => ({

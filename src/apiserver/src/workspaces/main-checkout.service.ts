@@ -42,6 +42,7 @@ import {
   type MainCheckoutView,
   type NormalizedRunEvent,
 } from '@orbit/shared';
+import { primaryAutoMachine } from './workspace-machine';
 import { readRunnerRepoHealth, repoHealthForWorkspace } from '../common/runner-repo-health';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { isHeldPastClaim } from '../common/session-release';
@@ -132,12 +133,11 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
 
   /** GET /workspaces/:id/main-checkout: a fresh snapshot from the runner, with the patches of `diffPaths` — taken
    *  from `commit` when one is named, which the runner holds to `upstream..HEAD`. */
-  async read(ownerId: string, workspaceId: string, diffPaths: string[] = [], commit?: unknown): Promise<MainCheckoutView> {
+  async read(ownerId: string, workspaceId: string, diffPaths: string[] = [], commit?: unknown, machineId?: string): Promise<MainCheckoutView> {
     const paths = validDiffPaths(diffPaths);
     const sha = validCommit(commit);
-    const { workspace, health, actionsSupported, discardSupported } = await this.checkout(ownerId, workspaceId);
+    const { runner, health, actionsSupported, discardSupported } = await this.checkout(ownerId, workspaceId, machineId);
     if (!health) throw new NotFoundException(NOT_REPORTED);
-    const runner = workspace.runner!;
     const managedBranch = await this.managedBranch(ownerId, workspaceId, health.branch);
     await this.expire({ runnerId: runner.id });
     const inFlight = await this.inFlight(runner.id, health.root);
@@ -180,7 +180,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** POST /workspaces/:id/main-checkout/actions. */
-  async act(ownerId: string, workspaceId: string, body: MainCheckoutActionPost): Promise<MainCheckoutActionAnswer> {
+  async act(ownerId: string, workspaceId: string, body: MainCheckoutActionPost, machineId?: string): Promise<MainCheckoutActionAnswer> {
     const request = validAction(body);
     // A repeat of a requestId is answered with the first request, whatever has changed since.
     const first = await this.prisma.mainCheckoutRequest.findUnique({
@@ -190,8 +190,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
 
     // A checkout the runner has not reported yet is not a 404 here: the card that asked comes from a turn that just
     // ended, so the person gets a refusal line in the conversation (board 03), not a toast.
-    const { workspace, health, actionsSupported, discardSupported, identitySupported } = await this.checkout(ownerId, workspaceId);
-    const runner = workspace.runner!;
+    const { runner, health, actionsSupported, discardSupported, identitySupported } = await this.checkout(ownerId, workspaceId, machineId);
     if (!actionsSupported) {
       throw new ConflictException({
         code: MAIN_CHECKOUT_UNSUPPORTED_CODE,
@@ -314,11 +313,16 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** POST /workspaces/:id/main-checkout/actions/:requestId/cancel: only before the runner was handed it. */
-  async cancel(ownerId: string, workspaceId: string, requestId: string): Promise<MainCheckoutActionAnswer> {
+  async cancel(ownerId: string, workspaceId: string, requestId: string, machineId?: string): Promise<MainCheckoutActionAnswer> {
     const row = await this.prisma.mainCheckoutRequest.findUnique({
       where: { ownerId_requestId: { ownerId, requestId } },
     });
     if (!row || row.workspaceId !== workspaceId) throw new NotFoundException('main checkout request not found');
+    // An unqualified cancel follows the request even if the workspace's primary machine changed.
+    if (machineId !== undefined) {
+      const machine = await this.checkoutMachine(ownerId, workspaceId, machineId);
+      if (row.runnerId !== machine.runnerId) throw new NotFoundException('main checkout request not found');
+    }
     if (row.state === 'claimed') {
       throw new ConflictException('The runner has already started this action; its result will appear when it finishes.');
     }
@@ -587,25 +591,33 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
 
   // ── reads ─────────────────────────────────────────────────────────────────────────────────────────
 
-  /** The workspace (the owner's), its runner and the checkout the runner reported for it: null until it has. */
-  private async checkout(ownerId: string, workspaceId: string) {
+  private async checkoutMachine(ownerId: string, workspaceId: string, machineId?: string) {
     const workspace = await this.prisma.workspace.findFirst({
       where: { id: workspaceId, ownerId, deletedAt: null },
-      select: {
-        id: true,
-        runnerId: true,
-        runner: {
-          select: { id: true, name: true, displayName: true, status: true, capabilities: true, repoHealth: true, ...RUNNER_BEATS },
-        },
-      },
+      select: { id: true },
     });
     if (!workspace) throw new NotFoundException('workspace not found');
-    if (!workspace.runner) throw new BadRequestException('this workspace is not bound to a runner');
-    const health = repoHealthForWorkspace(readRunnerRepoHealth(workspace.runner.repoHealth), workspace.id);
-    const actionsSupported = workspace.runner.capabilities.includes(MAIN_CHECKOUT_GIT_CAPABILITY);
-    const discardSupported = actionsSupported && workspace.runner.capabilities.includes(MAIN_CHECKOUT_DISCARD_CAPABILITY);
-    const identitySupported = actionsSupported && workspace.runner.capabilities.includes(MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY);
-    return { workspace, health, actionsSupported, discardSupported, identitySupported };
+    const machine = machineId
+      ? await this.prisma.workspaceMachine.findFirst({ where: { id: machineId, workspaceId, deletedAt: null } })
+      : await primaryAutoMachine(this.prisma, workspaceId);
+    if (!machine) {
+      if (machineId) throw new NotFoundException('workspace machine not found');
+      throw new BadRequestException('this workspace has no automatic machine');
+    }
+    return machine;
+  }
+
+  private async checkout(ownerId: string, workspaceId: string, machineId?: string) {
+    const machine = await this.checkoutMachine(ownerId, workspaceId, machineId);
+    const runner = await this.prisma.runner.findFirstOrThrow({
+      where: { id: machine.runnerId, ownerId },
+      select: { id: true, name: true, displayName: true, status: true, capabilities: true, repoHealth: true, ...RUNNER_BEATS },
+    });
+    const health = repoHealthForWorkspace(readRunnerRepoHealth(runner.repoHealth), workspaceId);
+    const actionsSupported = runner.capabilities.includes(MAIN_CHECKOUT_GIT_CAPABILITY);
+    const discardSupported = actionsSupported && runner.capabilities.includes(MAIN_CHECKOUT_DISCARD_CAPABILITY);
+    const identitySupported = actionsSupported && runner.capabilities.includes(MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY);
+    return { runner, health, actionsSupported, discardSupported, identitySupported };
   }
 
   /** A session of the owner's in this workspace, or a 400 naming the field. */

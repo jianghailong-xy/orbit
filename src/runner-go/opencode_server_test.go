@@ -30,19 +30,21 @@ type fakeOpenCodeServerRecord struct {
 	SessionID            string   `json:"sessionId"`
 	Username             string   `json:"username"`
 	Password             string   `json:"password"`
+	OpenCodePassword     string   `json:"openCodePassword"`
 	Args                 []string `json:"args"`
 }
 
 type fakeOpenCodeRunRecord struct {
-	Mode          string   `json:"mode"`
-	AttachURL     string   `json:"attachUrl"`
-	Agent         string   `json:"agent"`
-	Session       string   `json:"session"`
-	Args          []string `json:"args"`
-	PWD           string   `json:"pwd"`
-	XDGConfigHome string   `json:"xdgConfigHome"`
-	Prompt        string   `json:"prompt"`
-	Password      string   `json:"password"`
+	Mode             string   `json:"mode"`
+	AttachURL        string   `json:"attachUrl"`
+	Agent            string   `json:"agent"`
+	Session          string   `json:"session"`
+	Args             []string `json:"args"`
+	PWD              string   `json:"pwd"`
+	XDGConfigHome    string   `json:"xdgConfigHome"`
+	Prompt           string   `json:"prompt"`
+	Password         string   `json:"password"`
+	OpenCodePassword string   `json:"openCodePassword"`
 }
 
 // TestOpenCode2FakeHelper acts as a realistic fake OpenCode 2 binary when invoked
@@ -111,7 +113,11 @@ func runFakeOpenCode2Serve(args []string, stateDir string) int {
 	if wantUser == "" {
 		wantUser = openCodeServerUsername
 	}
-	wantPass := os.Getenv("OPENCODE_SERVER_PASSWORD")
+	// OpenCode 2.5+ resolves OPENCODE_PASSWORD before OPENCODE_SERVER_PASSWORD.
+	wantPass := os.Getenv("OPENCODE_PASSWORD")
+	if wantPass == "" {
+		wantPass = os.Getenv("OPENCODE_SERVER_PASSWORD")
+	}
 	pwd, _ := os.Getwd()
 
 	rec := fakeOpenCodeServerRecord{
@@ -123,7 +129,8 @@ func runFakeOpenCode2Serve(args []string, stateDir string) int {
 		DisableProjectConfig: os.Getenv("OPENCODE_DISABLE_PROJECT_CONFIG"),
 		SessionID:            os.Getenv("ORBIT_SESSION_ID"),
 		Username:             wantUser,
-		Password:             wantPass,
+		Password:             os.Getenv("OPENCODE_SERVER_PASSWORD"),
+		OpenCodePassword:     os.Getenv("OPENCODE_PASSWORD"),
 		Args:                 args,
 	}
 	if stateDir != "" {
@@ -182,9 +189,12 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 		switch {
 		case arg == "--standalone":
 			standalone = true
-		case strings.HasPrefix(arg, "--attach="):
-			attachURL = strings.TrimPrefix(arg, "--attach=")
-		case arg == "--attach" && i+1 < len(args):
+		case arg == "--attach" || strings.HasPrefix(arg, "--attach="):
+			fmt.Fprintln(os.Stderr, "ERROR\n  Unrecognized flag: --attach in command opencode run")
+			return 1
+		case strings.HasPrefix(arg, "--server="):
+			attachURL = strings.TrimPrefix(arg, "--server=")
+		case arg == "--server" && i+1 < len(args):
 			i++
 			attachURL = args[i]
 		case strings.HasPrefix(arg, "--agent="):
@@ -199,7 +209,7 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 
 	mode := "unknown"
 	if attachURL != "" && standalone {
-		fmt.Fprintln(os.Stderr, "cannot combine --attach and --standalone")
+		fmt.Fprintln(os.Stderr, "--server and --standalone cannot be combined")
 		return 2
 	}
 	if attachURL != "" {
@@ -210,15 +220,16 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 
 	if stateDir != "" {
 		rec := fakeOpenCodeRunRecord{
-			Mode:          mode,
-			AttachURL:     attachURL,
-			Agent:         agentName,
-			Session:       sessionID,
-			Args:          args,
-			PWD:           pwd,
-			XDGConfigHome: os.Getenv("XDG_CONFIG_HOME"),
-			Prompt:        prompt,
-			Password:      os.Getenv("OPENCODE_SERVER_PASSWORD"),
+			Mode:             mode,
+			AttachURL:        attachURL,
+			Agent:            agentName,
+			Session:          sessionID,
+			Args:             args,
+			PWD:              pwd,
+			XDGConfigHome:    os.Getenv("XDG_CONFIG_HOME"),
+			Prompt:           prompt,
+			Password:         os.Getenv("OPENCODE_SERVER_PASSWORD"),
+			OpenCodePassword: os.Getenv("OPENCODE_PASSWORD"),
 		}
 		if raw, err := json.Marshal(rec); err == nil {
 			_ = appendLine(filepath.Join(stateDir, "runs.jsonl"), string(raw))
@@ -247,7 +258,11 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 		if user == "" {
 			user = openCodeServerUsername
 		}
-		req.SetBasicAuth(user, os.Getenv("OPENCODE_SERVER_PASSWORD"))
+		pass := os.Getenv("OPENCODE_PASSWORD")
+		if pass == "" {
+			pass = os.Getenv("OPENCODE_SERVER_PASSWORD")
+		}
+		req.SetBasicAuth(user, pass)
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 		if err != nil {
@@ -287,7 +302,7 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 		return 0
 	}
 
-	fmt.Fprintln(os.Stderr, "missing --attach or --standalone")
+	fmt.Fprintln(os.Stderr, "missing --server or --standalone")
 	return 2
 }
 
@@ -431,11 +446,11 @@ func TestOpenCode2CommandArgsWithAttach(t *testing.T) {
 		Agent: AgentExecConfig{Model: "opencode/flash", Effort: "high", PermissionMode: "auto"},
 	}
 	args := openCodeCommandArgsWithAttach(job, "/repo", []string{"/tmp/a.png"}, "orbit-abc", 2, "http://127.0.0.1:43210")
-	if args[0] != "run" || !hasArgValue(args, "--attach", "http://127.0.0.1:43210") {
+	if args[0] != "run" || !hasArgValue(args, "--server", "http://127.0.0.1:43210") {
 		t.Fatalf("attached args = %v", args)
 	}
-	if hasOption(args, "--standalone") {
-		t.Fatalf("attached args must not include --standalone: %v", args)
+	if hasOption(args, "--attach") || hasOption(args, "--standalone") {
+		t.Fatalf("attached args must not include --attach or --standalone: %v", args)
 	}
 	if !hasArgValue(args, "--format", "json") || !hasArg(args, "--thinking") || !hasArgValue(args, "--agent", "orbit-abc") || !hasArg(args, "--dangerously-skip-permissions") || !hasArgValue(args, "--file", "/tmp/a.png") {
 		t.Fatalf("attached args missing expected options: %v", args)
@@ -443,7 +458,7 @@ func TestOpenCode2CommandArgsWithAttach(t *testing.T) {
 
 	// OpenCode 1 ignores attachURL and keeps --pure and --dir.
 	v1Args := openCodeCommandArgsWithAttach(job, "/repo", nil, "orbit-abc", 1, "http://127.0.0.1:43210")
-	if !hasArg(v1Args, "--pure") || !hasArgValue(v1Args, "--dir", "/repo") || hasOption(v1Args, "--attach") {
+	if !hasArg(v1Args, "--pure") || !hasArgValue(v1Args, "--dir", "/repo") || hasOption(v1Args, "--server") || hasOption(v1Args, "--attach") {
 		t.Fatalf("OpenCode 1 args = %v", v1Args)
 	}
 }
@@ -544,8 +559,8 @@ func TestOpenCode2MultiTurnReusesPerSessionLoopbackServer(t *testing.T) {
 	if srvRec.SessionID != "sess-reuse" {
 		t.Errorf("server ORBIT_SESSION_ID = %q, want sess-reuse", srvRec.SessionID)
 	}
-	if srvRec.Password == "" || srvRec.Username != openCodeServerUsername {
-		t.Errorf("server auth = (%q, %q), want non-empty password for %q", srvRec.Username, srvRec.Password, openCodeServerUsername)
+	if srvRec.Password == "" || srvRec.OpenCodePassword != srvRec.Password || srvRec.Username != openCodeServerUsername {
+		t.Errorf("server auth = (%q, %q, %q), want matching non-empty OPENCODE_PASSWORD and OPENCODE_SERVER_PASSWORD for %q", srvRec.Username, srvRec.Password, srvRec.OpenCodePassword, openCodeServerUsername)
 	}
 	if !strings.Contains(srvRec.ConfigContent, `"theme":"reuse-theme"`) || !strings.Contains(srvRec.ConfigContent, `"share":"disabled"`) {
 		t.Errorf("server OPENCODE_CONFIG_CONTENT missing expected config: %s", srvRec.ConfigContent)
@@ -572,8 +587,8 @@ func TestOpenCode2MultiTurnReusesPerSessionLoopbackServer(t *testing.T) {
 		if r.Agent == "" || r.Agent != runs[0].Agent {
 			t.Errorf("turn %d agent = %q, want reused server agent %q", i+1, r.Agent, runs[0].Agent)
 		}
-		if r.Password != srvRec.Password {
-			t.Errorf("turn %d attach password did not match server password", i+1)
+		if r.Password != srvRec.Password || r.OpenCodePassword != srvRec.Password {
+			t.Errorf("turn %d attach passwords (%q, %q) did not match server password", i+1, r.Password, r.OpenCodePassword)
 		}
 	}
 	if runs[1].Session == "" || runs[2].Session == "" {
@@ -1235,6 +1250,126 @@ func TestOpenCode2DoesNotFallbackAfterTurnErrorEvent(t *testing.T) {
 	runs := readFakeRunRecords(t, stateDir)
 	if len(runs) != 1 || runs[0].Mode != "attach" {
 		t.Fatalf("runs = %#v, want exactly 1 attach run (no fallback after JSON error event)", runs)
+	}
+}
+
+func TestOpenCode2ServerAuthOverridesAmbientPasswordAndIsolatesStandaloneFallback(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("OPENCODE_PASSWORD", "ambient-host-secret")
+
+	// Part A: ambient OPENCODE_PASSWORD in both host and agent env must be overridden
+	// by the private server's per-session password on both serve and run --server=.
+	execDir, scratchDir, stateDir := t.TempDir(), t.TempDir(), t.TempDir()
+	api, inbox := startScriptedInboxServer(t, "sess-ambient-pw")
+	completed := make(chan TurnCompleteRequest, 4)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	shutdownCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+
+	job := &ClaimedSession{
+		SessionID: "sess-ambient-pw",
+		Agent: AgentExecConfig{
+			Env: map[string]string{
+				"FAKE_STATE_DIR":    stateDir,
+				"OPENCODE_PASSWORD": "ambient-agent-secret",
+			},
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(api.URL, "token"),
+			job, "", execDir, scratchDir,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { completed <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "first"}
+	c1 := <-completed
+	inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "second"}
+	c2 := <-completed
+	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-done
+
+	if c1.Status != stSucceeded || c2.Status != stSucceeded {
+		t.Fatalf("turns failed with ambient OPENCODE_PASSWORD: c1=%#v c2=%#v", c1, c2)
+	}
+	pids := readFakeServePIDs(t, stateDir)
+	if len(pids) != 1 {
+		t.Fatalf("serve pids = %v, want 1", pids)
+	}
+	srvRec := readFakeServerRecord(t, stateDir, pids[0])
+	if srvRec.Password == "" || srvRec.Password == "ambient-host-secret" || srvRec.Password == "ambient-agent-secret" {
+		t.Fatalf("server password was not freshly generated: %q", srvRec.Password)
+	}
+	if srvRec.OpenCodePassword != srvRec.Password {
+		t.Fatalf("server OPENCODE_PASSWORD=%q != OPENCODE_SERVER_PASSWORD=%q", srvRec.OpenCodePassword, srvRec.Password)
+	}
+	for i, r := range readFakeRunRecords(t, stateDir) {
+		if r.Mode != "attach" || r.OpenCodePassword != srvRec.Password || r.Password != srvRec.Password {
+			t.Fatalf("turn %d run record did not use generated server password: %#v", i+1, r)
+		}
+	}
+
+	// Part B: when attach fails and falls back to --standalone, baseEnv must not have
+	// been mutated in place with the private server's generated password.
+	fbExecDir, fbScratchDir, fbStateDir := t.TempDir(), t.TempDir(), t.TempDir()
+	fbAPI, fbInbox := startScriptedInboxServer(t, "sess-fb-no-pw-leak")
+	fbCompleted := make(chan TurnCompleteRequest, 4)
+
+	fbJob := &ClaimedSession{
+		SessionID: "sess-fb-no-pw-leak",
+		Agent: AgentExecConfig{
+			Env: map[string]string{
+				"FAKE_STATE_DIR":   fbStateDir,
+				"FAKE_ATTACH_MODE": "fail",
+			},
+		},
+	}
+	fbDone := make(chan struct{})
+	go func() {
+		defer close(fbDone)
+		runOpenCodeSessionProcess(
+			ctx, shutdownCtx, NewTransport(fbAPI.URL, "token"),
+			fbJob, "", fbExecDir, fbScratchDir,
+			func(string, map[string]interface{}) {},
+			func(string, string, map[string]interface{}) {},
+			func(string) {}, false, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error { fbCompleted <- req; return nil },
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+
+	fbInbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "fallback"}
+	fb1 := <-fbCompleted
+	fbInbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
+	<-fbDone
+
+	if fb1.Status != stSucceeded {
+		t.Fatalf("fallback turn failed: %#v", fb1)
+	}
+	fbPIDs := readFakeServePIDs(t, fbStateDir)
+	if len(fbPIDs) != 1 {
+		t.Fatalf("fallback serve pids = %v, want 1", fbPIDs)
+	}
+	fbSrvRec := readFakeServerRecord(t, fbStateDir, fbPIDs[0])
+	fbRuns := readFakeRunRecords(t, fbStateDir)
+	if len(fbRuns) != 2 || fbRuns[0].Mode != "attach" || fbRuns[1].Mode != "standalone" {
+		t.Fatalf("fallback runs = %#v, want [attach, standalone]", fbRuns)
+	}
+	if fbRuns[1].Password == fbSrvRec.Password || fbRuns[1].OpenCodePassword == fbSrvRec.Password {
+		t.Fatalf("standalone fallback leaked private server password: %#v", fbRuns[1])
 	}
 }
 

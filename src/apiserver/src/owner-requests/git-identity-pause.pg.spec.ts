@@ -157,6 +157,7 @@ async function world(db: PrismaClient, label: string): Promise<World> {
       repoUrl: `https://git.invalid/orbit/${label}.git`, workDir: `/srv/${label}`,
     },
   });
+  await db.workspaceMachine.create({ data: { workspaceId, ownerId, runnerId, workDir: `/srv/${label}` } });
   return { label, ownerId, runnerId, workspaceId, runnerName };
 }
 

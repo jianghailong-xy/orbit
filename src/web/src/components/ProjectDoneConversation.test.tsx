@@ -221,7 +221,7 @@ describe('the coordinator conversation', () => {
     for (let n = 0; n < 10; n += 1) await turn();
   }
 
-  async function mount(waitingKind: SessionWaitingKind | null = null): Promise<HTMLElement> {
+  async function mount(waitingKind: SessionWaitingKind | null = null, placement: 'tail' | 'record' = 'tail'): Promise<HTMLElement> {
     vi.mocked(api).mockImplementation((async (path: string, init?: { method?: string }) => {
       if (init?.method && init.method !== 'GET') {
         server.writes.push(`${init.method} ${path}`);
@@ -251,7 +251,7 @@ describe('the coordinator conversation', () => {
     await act(async () => {
       tree.render(
         <QueryClientProvider client={client}>
-          <SessionProjectSettlementCard projectId={PROJECT} waitingKind={waitingKind} />
+          <SessionProjectSettlementCard projectId={PROJECT} waitingKind={waitingKind} placement={placement} />
         </QueryClientProvider>,
       );
     });
@@ -396,10 +396,17 @@ describe('the coordinator conversation', () => {
         doneAt: '2026-10-06T09:00:00.000Z',
         acceptedGaps: [{ criterionKey: 'a1', title: 'criterion 1', whyNotProven: 'No receipt.' }],
       });
-      await mount();
+      // Drawn in the transcript at its doneAt, not under the conversation's last message.
+      await mount(null, 'record');
       expect(text()).toContain(PROJECT_DONE_COPY.receiptPrefix);
       expect(text()).toContain(`${PROJECT_DONE_COPY.recordedByYou} · 1 ${PROJECT_DONE_COPY.gapsAccepted}`);
       expect(node!.querySelector('.project-why-not-done')).toBeNull();
+      // …and the card under the conversation draws nothing for it.
+      const first = root!;
+      await act(async () => first.unmount());
+      node!.remove();
+      await mount();
+      expect(node!.querySelector('.project-settlement')).toBeNull();
     });
   });
 });

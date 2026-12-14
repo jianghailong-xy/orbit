@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { matchPath, useLocation } from 'react-router-dom';
@@ -5,9 +6,9 @@ import { deleteTask } from '../lib/taskDeletion';
 import { encodeId } from '../lib/idCodec';
 import { rememberTaskRunSidebar } from '../lib/taskRunSidebar';
 import { useCloseTaskOverPage, useOpenTaskOverPage } from '../lib/taskInPlace';
-import { useTaskColumnProject } from '../lib/taskColumnProject';
+import { useRightSlot, useSlotOccupant } from '../lib/rightSlot';
 import { useToast } from '../lib/toast';
-import { TASK_COLUMN_QUERY, useMediaQuery } from '../lib/useMediaQuery';
+import { useTaskColumnFit } from '../lib/useMediaQuery';
 import { TaskDetailPanel } from './TaskDetailPanel';
 
 /**
@@ -22,7 +23,7 @@ import { TaskDetailPanel } from './TaskDetailPanel';
  *
  * Docked, it takes the project column's slot (docs/mocks/right-panel-stack): its head reads "‹ project",
  * which closes the task and the project column comes back; ✕ closes both. It draws inside that
- * column (lib/taskColumnProject `host`), at the column's width, so nothing beside the conversation moves.
+ * column, at the column's width, so nothing beside the conversation moves.
  */
 export function TaskOverPagePanel({ taskId }: { taskId: string }) {
   const qc = useQueryClient();
@@ -31,10 +32,11 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
   const close = useCloseTaskOverPage();
   const { pathname } = useLocation();
   const hereSessionId = matchPath('/sessions/:id', pathname)?.params.id ?? null;
-  const roomy = useMediaQuery(TASK_COLUMN_QUERY);
+  const [shell, setShell] = useState<HTMLElement | null>(null);
+  const attach = useCallback((el: HTMLDivElement | null) => setShell(el?.closest<HTMLElement>('.app-shell') ?? null), []);
+  const roomy = useTaskColumnFit(shell);
   const docked = hereSessionId != null && roomy;
-  const underProject = useTaskColumnProject();
-  const projectBelow = docked ? underProject : null;
+  const slot = useRightSlot();
   // ✕ in one of the task's own runs is that conversation's choice: it stays closed there until opened again.
   const closePanel = () => {
     const runs = qc.getQueryData<{ sessions?: Array<{ id: string }> }>(['task', taskId])?.sessions ?? [];
@@ -56,20 +58,30 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
     },
     onError: (e: Error) => message.error(e.message),
   });
+  const [helpHost, setHelpHost] = useState<HTMLDivElement | null>(null);
+  useSlotOccupant('task', hereSessionId !== null, closePanel, 'Task', helpHost ?? undefined);
+  if (hereSessionId && slot.top?.id !== 'task') {
+    if (docked && slot.below?.id === 'task' && (!slot.top?.host || slot.top.host === helpHost)) {
+      return <div ref={setHelpHost} style={{ width: 420, flex: 'none' }} />;
+    }
+    return null;
+  }
+  const host = docked && slot.below ? slot.top?.host : undefined;
   const panel = (
-    <div className={`project-task-panel${docked ? ' is-docked' : ''}${projectBelow ? ' is-in-column' : ''}`}>
+    <div ref={attach} className={`project-task-panel${docked ? ' is-docked' : ''}${host ? ' is-in-column' : ''}`}>
       <TaskDetailPanel
         docked={docked}
+        floating={!docked}
         compact={docked}
         hereSessionId={hereSessionId}
         taskId={taskId}
         onOpenTask={openTask}
-        onClose={projectBelow ? () => { closePanel(); projectBelow.fold(); } : closePanel}
-        backTo={projectBelow ? { label: projectBelow.title, onBack: closePanel } : null}
+        onClose={docked ? slot.closeAll : closePanel}
+        backTo={docked && slot.below?.backLabel ? { label: slot.below.backLabel, onBack: slot.back } : null}
         onDelete={() => remove.mutate(taskId)}
         deleting={remove.isPending}
       />
     </div>
   );
-  return projectBelow ? createPortal(panel, projectBelow.host) : panel;
+  return host ? createPortal(panel, host) : panel;
 }

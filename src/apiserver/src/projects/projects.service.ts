@@ -1,3 +1,4 @@
+import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
 import { previousCoordinatorAnchor } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -69,6 +70,7 @@ export interface CoordinatorHandoffBinding {
   successor?: CoordinatorHandoffSuccessor | null;
 }
 import { MergeReceiptRow, mergeReceiptRow } from '../sessions/merge-receipt';
+import { readHandoffSuccessor, successorEffort } from './coordinator-handoff';
 import {
   DependencyState,
   dependencyStateFromCounts,
@@ -4876,10 +4878,18 @@ export class ProjectsService {
      * the one the handoff started from. Only with `replace`.
      */
     handoff?: CoordinatorHandoffBinding,
+    /** What a plain `replace` opens the replacement on (the owner's pick on the replace card); a
+     *  handoff names its own. Unvalidated input: read and checked here before anything ends. */
+    successor?: unknown,
+    /** The owner's first instruction to a plain `replace`'s new coordinator (the New Session page's draft): queued as
+     *  their own next turn, after the opening, so the opening stays the platform's words. */
+    firstMessage?: string,
   ): Promise<{
     sessionId: string;
     created: boolean;
     workspaceId: string | null;
+    /** Set when a first message was given: whether it was queued in the new coordinator. */
+    firstMessageQueued?: boolean;
     /** How many of the outgoing coordinator's live (ACTIVE or PAUSED) watches now observe the new one; 0 unless this call swapped. */
     movedWatches: number;
   }> {
@@ -4897,7 +4907,7 @@ export class ProjectsService {
         // of either: `archived_at` is the legacy mirror of `completed_at`, and a row written by an
         // older binary carries only that one.
         coordinatorSession: {
-          select: { id: true, deletedAt: true, completedAt: true, archivedAt: true },
+          select: { id: true, deletedAt: true, completedAt: true, archivedAt: true, workspaceId: true, folderId: true },
         },
       },
     });
@@ -4947,6 +4957,14 @@ export class ProjectsService {
       intent === 'replace' && workspaceId
         ? { workspaceId: await this.namedReplacementLanding(ownerId, workspaceId), fixed: false }
         : await this.coordinatorLanding(ownerId, project, workspaceId);
+    // The replacement's model, when the owner named one — the last coordinator's may be the reason
+    // for replacing it (its quota ran out). Checked here, before the completion below, for the same
+    // reason as the landing: a pick that cannot start must not cost the project its coordinator.
+    const pickedSuccessor = intent === 'replace' && !handoff ? readHandoffSuccessor(successor) : undefined;
+    if (pickedSuccessor) await this.sessions.assertStartResolves(ownerId, { ...pickedSuccessor, workspaceId: runIn });
+    const named = handoff?.successor ?? pickedSuccessor ?? null;
+    // The effort the owner picked on the New Session page, on a plain replace only; '' or none is the model's default.
+    const pickedEffort = intent === 'replace' && !handoff ? successorEffort(successor) : null;
 
     // The conversation being replaced is ENDED, in the same words and by the same method its own
     // Complete button uses. Not a courtesy: `project.coordinator_session_id` is what says who may
@@ -4976,17 +4994,23 @@ export class ProjectsService {
     const openingHandoff = handoff || project.coordinatorSessionId
       ? { note: handoff?.note ?? null, digest: await readStateDigest(this.prisma, ownerId, project.id) }
       : null;
+    const previous = project.coordinatorSession;
+    const keptFolderId = previous?.folderId && previous.workspaceId === runIn ? previous.folderId : null;
     let session: { id: string };
     try {
       session = await this.sessions.create(
         ownerId,
         {
           workspaceId: runIn,
-          // A handoff's successor on what the owner named, when they named something: the previous
+          // A successor on what the owner named (on a handoff or the replace card), when they named something: the previous
           // coordinator's model may be the very reason for handing over. Otherwise the anchor below.
-          ...(handoff?.successor?.engine ? { engine: handoff.successor.engine } : {}),
-          ...(handoff?.successor?.provider ? { provider: handoff.successor.provider } : {}),
-          ...(handoff?.successor?.model ? { model: handoff.successor.model } : {}),
+          ...(named?.engine ? { engine: named.engine } : {}),
+          ...(named?.provider ? { provider: named.provider } : {}),
+          ...(named?.model ? { model: named.model } : {}),
+          ...(pickedEffort ? { effort: pickedEffort } : {}),
+          // The folder the previous coordinator was filed in, when the next one runs in the same workspace: starting a new
+          // coordinator does not move the project's conversation out of the folder its owner put it in.
+          ...(keptFolderId ? { folderId: keptFolderId } : {}),
           title: coordinatorSessionTitle(project.title),
           prompt: buildCoordinatorOpening(
             project.title,
@@ -5268,7 +5292,31 @@ export class ProjectsService {
     // And the evidence revisions waiting for a coordinator: handed to this one, oldest first
     // (projects/coordinator-evidence-queue.service.ts).
     await this.evidenceQueue?.deliverOwed(id);
-    return { sessionId: session.id, created: true, workspaceId: runIn, movedWatches: claimed.movedWatches.length };
+    // The owner's first instruction, as their own message after the opening. The new coordinator already exists and
+    // the old one is completed, so a refusal here is said in the answer rather than undoing the swap.
+    const owed = intent === 'replace' && !handoff ? firstMessage?.trim() : undefined;
+    let firstMessageQueued: boolean | undefined;
+    if (owed) {
+      try {
+        await this.sessions.createTurn(
+          ownerId,
+          session.id,
+          { clientTurnId: randomUUID(), content: owed, intent: 'NEXT_TURN' },
+          { translate: true, listed: true },
+        );
+        firstMessageQueued = true;
+      } catch (error) {
+        this.logger.warn(`queueing the first message of coordinator ${session.id} failed: ${(error as Error).message}`);
+        firstMessageQueued = false;
+      }
+    }
+    return {
+      sessionId: session.id,
+      created: true,
+      workspaceId: runIn,
+      movedWatches: claimed.movedWatches.length,
+      ...(firstMessageQueued !== undefined ? { firstMessageQueued } : {}),
+    };
   }
 
   /**
@@ -5403,7 +5451,7 @@ export class ProjectsService {
           select: { enabled: true, runnerId: true },
         })
       : null;
-    if (workspace?.enabled && workspace.runnerId) return;
+    if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!) : workspace.runnerId)) return;
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
@@ -6013,6 +6061,9 @@ export class ProjectsService {
     // is `sessions.create` refusing an unbound workspace, which `coordinator` translates on the
     // fixed branch — it is here so this read can say WHICH refusal rather than merely that there
     // is one. Evaluated in the order `coordinatorLanding` reaches them.
+    const boundRunner = workspace && (multiMachineReads()
+      ? (await primaryAutoMachine(this.prisma, project.coordinatorWorkspaceId!))?.runnerId
+      : workspace.runnerId);
     const landingRefusal: CoordinatorRefusalDetail =
       workspace == null
         ? null
@@ -6020,7 +6071,7 @@ export class ProjectsService {
           ? 'WORKSPACE_TRASHED'
           : !workspace.enabled
             ? 'WORKSPACE_DISABLED'
-            : workspace.runnerId == null
+            : boundRunner == null
               ? 'WORKSPACE_UNBOUND'
               : null;
     const landingUsable = workspace != null && landingRefusal == null;

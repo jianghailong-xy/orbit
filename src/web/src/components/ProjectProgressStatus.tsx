@@ -44,7 +44,8 @@ import {
   workspacesQuery,
 } from '../lib/queries';
 import { CHANGE_COPY, COORDINATOR_FIX_LABEL } from '../lib/coordinatorWorkspace';
-import { CoordinatorChangeDialog, replaceProjectCoordinator } from './CoordinatorChange';
+import { CoordinatorChangeDialog, newCoordinatorPath } from './CoordinatorChange';
+import { ReplaceCoordinatorDialog } from './ReplaceCoordinatorDialog';
 import type { CoordinatorStatus } from './ProjectCoordinatorCard';
 import { pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
 import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
@@ -426,6 +427,10 @@ function actionHref(
       // 1110: undecided evidence is reviewed on its task, whose Evidence section shows the revision.
       if (row.kind === 'EVIDENCE_UNDECIDED') {
         return row.taskId ? `/tasks/${encodeURIComponent(encodeId(row.taskId))}` : null;
+      }
+      // Agent-First Landing AWAITING_OWNER candidate: jump straight to the single-slot #promotion card.
+      if (row.landingCandidateId != null) {
+        return '#promotion';
       }
       // The merge card, mounted beside this list by both hosts — the same anchor the question's
       // press uses, and for the same reason: one merge, confirmed in one place (§7.5).
@@ -2612,11 +2617,7 @@ function CoordinatorRepairPress({
   const qc = useQueryClient();
   const project = useQuery({ ...projectDetailsQuery(projectId), enabled: false });
   const [changing, setChanging] = useState(false);
-  const replace = useMutation({
-    mutationKey: ['project', projectId, 'coordinator', 'replace'],
-    mutationFn: () => replaceProjectCoordinator(projectId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['project', projectId] }),
-  });
+  const [replacing, setReplacing] = useState(false);
   switch (press.kind) {
     case 'FIX':
       return reading.workspaceId ? (
@@ -2632,11 +2633,34 @@ function CoordinatorRepairPress({
           <PressButton
             label={START_NEW_COORDINATOR}
             tier="primary"
-            pending={replace.isPending}
-            onClick={() => replace.mutate()}
+            onClick={() => {
+              // The New Session page, as this project's next coordinator; the dialog only where no workspace is known.
+              const workspaceId = status?.coordination.workspaceId ?? reading.workspaceId ?? null;
+              if (workspaceId) navigate(newCoordinatorPath(workspaceId, projectId));
+              else setReplacing(true);
+            }}
           />
-          {replace.isError ? (
-            <PressError headline="No new coordinator was started" error={replace.error as Error} />
+          {replacing ? (
+            // What the new one runs on is asked first: the last one may have stopped on its model.
+            <ReplaceCoordinatorDialog
+              projectId={projectId}
+              workspaceId={status?.coordination.workspaceId ?? reading.workspaceId ?? null}
+              sessionId={
+                status?.coordination.session && !status.coordination.session.deletedAt
+                  ? status.coordination.session.id
+                  : null
+              }
+              outgoingOpen={
+                !!status?.coordination.session
+                && !status.coordination.session.deletedAt
+                && status.coordination.session.lifecycleState !== SessionLifecycleState.COMPLETED
+              }
+              onClose={() => setReplacing(false)}
+              onReplaced={() => {
+                setReplacing(false);
+                qc.invalidateQueries({ queryKey: ['project', projectId] });
+              }}
+            />
           ) : null}
         </>
       );

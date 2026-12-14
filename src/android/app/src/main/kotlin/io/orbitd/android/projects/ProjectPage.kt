@@ -193,7 +193,35 @@ object ProjectPage {
     /** Whether the line ([view], its integration read) has a landing or a merge into main in flight. No event announces one (§2.9 LS6:
      * a LANDING session publishes nothing), so a page that draws it keeps a bounded poll of its own while this holds. */
     fun landingInFlight(view: JsonObject?): Boolean = view != null && (view.obj("inFlight") != null ||
-        (view.number("integratingCount") ?: 0) > 0 || (view.number("queuedCount") ?: 0) > 0)
+        (view.number("integratingCount") ?: 0) > 0 || (view.number("queuedCount") ?: 0) > 0 ||
+        ProjectListActiveCandidate.fromIntegration(view)?.isMoving == true)
+
+    /** Whether [view] carries a live (non-terminal) Agent-First Landing candidate. */
+    fun hasActiveCandidate(view: JsonObject?): Boolean =
+        ProjectListActiveCandidate.fromIntegration(view)?.let { !it.isTerminal } == true
+
+    /** Compact stage summary for a moving Agent-First Landing candidate on the project header integration line. */
+    fun activeCandidateSummary(view: JsonObject?, now: Instant): String? {
+        val candidate = ProjectListActiveCandidate.fromIntegration(view)?.takeIf { it.isMoving } ?: return null
+        if (candidate.quiet) {
+            val minutes = candidate.quietSeconds?.let { (it / 60).coerceAtLeast(1) }
+                ?: ProjectTime.parse(candidate.startedAt)?.let { (max(0.0, seconds(it, now)) / 60).toInt().coerceAtLeast(1) }
+                ?: 1
+            return "Landing candidate · No progress for ${minutes}m"
+        }
+        val stage = when (candidate.state) {
+            LandingCandidateStates.PREPARING -> "Preparing"
+            LandingCandidateStates.PLANNING -> "Planning"
+            LandingCandidateStates.VERIFYING -> candidate.stepProgress?.takeIf { it.total > 0 }
+                ?.let { "Verifying (${it.completed}/${it.total})" } ?: "Verifying"
+            LandingCandidateStates.JUDGING -> "Reviewing results"
+            LandingCandidateStates.LANDING -> "Landing"
+            LandingCandidateStates.PULL_REQUEST -> "Awaiting PR"
+            else -> return null
+        }
+        val elapsed = ProjectAttention.elapsedLabel(candidate.startedAt, now)
+        return listOfNotNull("Landing candidate", stage, elapsed).joinToString(" · ")
+    }
 
     /** The landing in flight, or null when nothing is (`landingLine`). "Update unavailable" is only ever this app unable to read the
      * server — its last read failed or is more than 90 s old — and it outranks what the last read said. A server that lists its jobs
@@ -586,8 +614,13 @@ object ProjectPage {
         val facts = mutableListOf(if (branch) view.text("ref") ?: "project branch" else main)
         if (branch) view.number("commitsAheadOfUpstream")?.let { facts += "$it commit${if (it == 1) "" else "s"} ahead of $main at last measurement" }
         if (branch) view.text("lastUpstreamSyncAt")?.let { SharePanelCopy.ago(it, now) }?.let { facts += "synced with $main $it" }
-        facts += "Running jobs ${view.n("integratingCount")} · Queued ${view.n("queuedCount")}"
-        facts += "Last landing check ${when (view.text("mergeCheckOnTip")) { "PASSING" -> "✓ passing"; "FAILING" -> "✕ failing"; else -> "not checked" }}"
+        val candidateLine = activeCandidateSummary(view, now)
+        if (candidateLine != null) {
+            facts += candidateLine
+        } else {
+            facts += "Running jobs ${view.n("integratingCount")} · Queued ${view.n("queuedCount")}"
+            facts += "Last landing check ${when (view.text("mergeCheckOnTip")) { "PASSING" -> "✓ passing"; "FAILING" -> "✕ failing"; else -> "not checked" }}"
+        }
         return facts
     }
 

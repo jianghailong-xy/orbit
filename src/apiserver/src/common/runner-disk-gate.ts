@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
+import { sessionWorkspaceMachineIdSql } from './session-workspace-machine';
 
 /**
- * Keep Free's hold on a session that has not started yet: while its workspace's filesystem has less free than its
+ * Keep Free's hold on a session that has not started yet: while its machine's filesystem has less free than its
  * runner's floor (Runner.minFreeDiskMb), it stays queued, whether started by hand or by a task's Run Now. A spawn
  * (session_create) is refused before it is written instead, with the reason, since the agent that asked would wait on a
  * child that never starts (spawnFromSession). The auto-run sweep holds a task's run before it is a session
@@ -17,19 +18,20 @@ import { Prisma } from '@prisma/client';
  */
 export const RUNNER_DISK_BELOW_FLOOR = 'disk_below_floor';
 
-/** True while the session `alias` names has never run, was not waived, and its workspace is below its runner's floor. */
+/** True while the session `alias` names has never run, was not waived, and its machine is below its runner's floor. */
 export function sessionDiskHoldSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
   return Prisma.sql`(${s}."started_at" IS NULL AND ${s}."disk_floor_waived_at" IS NULL AND EXISTS (
-    SELECT 1 FROM "workspace" disk_gate_w
+    SELECT 1 FROM "workspace_machine" disk_gate_m
+      JOIN "workspace" disk_gate_w ON disk_gate_w."id" = disk_gate_m."workspace_id"
       JOIN "runner" disk_gate_r ON disk_gate_r."id" = ${s}."assigned_runner_id"
-     WHERE disk_gate_w."id" = ${s}."workspace_id"
+     WHERE disk_gate_m."id" = ${sessionWorkspaceMachineIdSql(s)}
        -- Never the owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d): its directory is the mounted
        -- drive, whose quota is no free disk; the heartbeat writes no reading for it, and this says so outright.
        AND disk_gate_w."system_purpose" IS NULL
-       AND disk_gate_w."work_dir_free_bytes" IS NOT NULL
+       AND disk_gate_m."work_dir_free_bytes" IS NOT NULL
        AND disk_gate_r."min_free_disk_mb" > 0
-       AND disk_gate_w."work_dir_free_bytes" < disk_gate_r."min_free_disk_mb"::bigint * 1048576
+       AND disk_gate_m."work_dir_free_bytes" < disk_gate_r."min_free_disk_mb"::bigint * 1048576
   ))`;
 }
 

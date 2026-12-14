@@ -535,7 +535,7 @@ function signingOutDefault(runner: Runner, engine: RowEngine): boolean {
  * state, so a press that is waiting on it asks again and resends with `force`. `available` is false
  * unless Default is signed in and the runner declares `<engine>-default-sign-out/v1`.
  */
-function useDefaultSignOut(runner: Runner, engine: RowEngine, name: string, signedIn: boolean, anchor: RefObject<Element | null>, returnFocus: RefObject<HTMLButtonElement | null>) {
+function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean, name: string, signedIn: boolean, anchor: RefObject<Element | null>, returnFocus: RefObject<HTMLButtonElement | null>) {
   const machineNameOf = useMachineName();
   const message = useToast();
   const qc = useQueryClient();
@@ -561,7 +561,8 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, name: string, sign
     else message.error(runnerDefaultSignOutFailed(name), outcome.message ?? undefined);
   }, [awaiting, outcome, message, name]);
   const available = signedIn && !!runner.capabilities?.includes(`${engine}-default-sign-out/v1`);
-  const pending = send.isPending || signingOutDefault(runner, engine);
+  // The relayed sign-out is Default's alone: an added account's row on the same engine is not signing out.
+  const pending = send.isPending || (isDefault && signingOutDefault(runner, engine));
   const machine = machineNameOf(runner);
   const command = engine === 'claude' || engine === 'codex' ? engine : null;
   const common = { anchor, returnFocus, popupClassName: 're-confirm', danger: true, confirmText: RUNNER_DEFAULT_SIGN_OUT_CONFIRM } as const;
@@ -837,7 +838,7 @@ function EngineRow({
   // The engine's one account, which this row is when it stands alone — not when it heads a group of
   // one, as it does while Default is removed from Orbit (accountRowsOf).
   const single = !grouped && engineKeepsAccounts(engine) && health?.accounts?.length === 1 ? health.accounts[0] : undefined;
-  const signOut = useDefaultSignOut(runner, engine, single ? accountNameOf(single) : '', single?.id === 'default' && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
+  const signOut = useDefaultSignOut(runner, engine, single?.id === 'default', single ? accountNameOf(single) : '', single?.id === 'default' && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
   // What the head says for its group: how many of its accounts could take a session now, out of
   // those staying — one being removed is counted as gone already.
   const kept = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
@@ -1585,7 +1586,7 @@ function AccountRow({
   const swapForeign = swapMine?.status === 'pending' ? swapMine.foreignProcesses.length : 0;
   const menuAnchor = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
-  const signOut = useDefaultSignOut(runner, engine, accountNameOf(account), isDefault && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
+  const signOut = useDefaultSignOut(runner, engine, isDefault, accountNameOf(account), isDefault && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
   const menu = (
     <RunnerAccountMenu
       offline={!runner.online}

@@ -513,7 +513,7 @@ What each mode means for Orbit's own calls; the authority, per engine and surfac
 | Default | Orbit's reads and waits run unasked. A create, a batch, a project, a provider or an agent change puts a card in front of you first, and a background job asks before it starts. |
 | Accept Edits | As Default for Orbit's calls: a create, a batch or a project still puts a card in front of you, and a background job asks before it starts. |
 | Don't Ask | Orbit's reads and writes run unasked, except a write that needs your card, which still asks. Background jobs are refused. |
-| Auto | Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking. |
+| Auto | Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking, except on Cursor, DeepSeek Harness, Grok and Antigravity, where a routine background job starts unasked and any other asks first. |
 | Bypass | Orbit's calls run, and a write that needs your card still asks. Background jobs start without asking. |
 
 **Session orchestration.** Session orchestration is on for this account: the agent may open and steer sessions, and manage this account's agents and runners. A sub-session never gets a wider permission mode than this one. Session orchestration is off for this account, so the agent has no session, agent or runner tools and records a hand-off as a task instead. Turn it on in Settings → Session orchestration.
@@ -539,7 +539,7 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Providers (6) | `model_tier_add`, `model_tier_list`, `provider_create`, `provider_delete`, `provider_list`, `provider_update` |
 | Merge receipts (3) | `merge_receipt`, `merge_receipts`, `project_merge_evidence` |
 | Guide (1) | `guide` |
-| Sessions, agents and runners (24) | `agent_create`, `agent_delete`, `agent_list`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_move`, `session_reply`, `session_search`, `session_send`, `session_turns` |
+| Sessions, agents and runners (29) | `agent_create`, `agent_delete`, `agent_list`, `agent_machine_attach`, `agent_machine_detach`, `agent_machine_list`, `agent_machine_reorder`, `agent_machine_update`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_move`, `session_reply`, `session_search`, `session_send`, `session_turns` |
 
 ## The playbooks skill
 

@@ -46,6 +46,7 @@ import {
   type ScheduleState,
 } from '@prisma/client';
 
+import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { PatRefusal, patForbiddenBody } from '../auth/pat-scope.decorator';
 import { isWiderThanStarter, resolvePermissionMode, runningPermissionMode, widerModeRefusal } from '../common/permission-mode';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -497,11 +498,11 @@ export class SchedulesService {
     const wake = schedule.state === 'ACTIVE' && !!this.managedDemand;
     if (!this.realtime && !wake) return;
     try {
-      const workspace = await this.prisma.workspace.findUnique({ where: { id: schedule.workspaceId }, select: { runnerId: true } });
-      if (workspace?.runnerId) {
-        this.realtime?.markRunnerChanged(workspace.runnerId);
+      const machine = await primaryAutoMachine(this.prisma, schedule.workspaceId);
+      if (machine) {
+        this.realtime?.markRunnerChanged(machine.runnerId);
         // Paused, held or ended, nothing is asked: the condition no longer holds the runner, which sleeps by the idle rule.
-        if (wake) await this.managedDemand!.requested(workspace.runnerId, 'condition');
+        if (wake) await this.managedDemand!.requested(machine.runnerId, 'condition');
       }
     } catch (error) {
       this.logger.warn(`runner of schedule ${schedule.id} not marked: ${error instanceof Error ? error.message : String(error)}`);

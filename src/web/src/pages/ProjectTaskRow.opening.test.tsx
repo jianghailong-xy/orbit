@@ -200,6 +200,6 @@ describe('how an openable row and the open task are drawn', () => {
     expect(at, 'the panel’s rule on the project page').toBeGreaterThan(-1);
     // Inside the desktop block: at ≤960px the panel's own full-screen rule stands for both pages.
     expect(css.lastIndexOf('@media', at)).toBe(css.lastIndexOf('@media (min-width: 961px)', at));
-    expect(css.slice(at, css.indexOf('}', at))).toMatch(/position:\s*fixed/);
+    expect(css.slice(at, css.indexOf('}', at))).toMatch(/--side-panel-position:\s*fixed/);
   });
 });

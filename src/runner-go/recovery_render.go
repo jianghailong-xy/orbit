@@ -500,6 +500,9 @@ func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 		if schema, ok := tool["outputSchema"]; ok {
 			tool["outputSchema"] = map[string]interface{}{"type": "object", "anyOf": []interface{}{schema, recoveryReportSchema()}}
 		}
+		if s.engine == providerAntigravity && tool["name"] == "task_create_batch" {
+			tool["_meta"] = map[string]interface{}{"antigravity/alwaysLoad": true}
+		}
 	}
 	return tools
 }

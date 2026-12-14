@@ -75,7 +75,7 @@ import { WelcomeHead } from './WelcomeCard';
 import { Segmented } from './ui/Segmented';
 
 type OS = 'macOS' | 'Linux' | 'Windows';
-const OS_OPTIONS = (['macOS', 'Linux', 'Windows'] as const).map((value) => ({ value, label: value }));
+const OS_OPTIONS = (['Linux', 'macOS', 'Windows'] as const).map((value) => ({ value, label: value }));
 
 // install.sh, the runner binaries (/dl) and the API are all served from the deployment's own
 // origin, and both the binary's defaultServer and install.sh's BASE_URL are baked to that
@@ -173,7 +173,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
   // Settings' Add a machine points at the managed runner's Set up page while the server offers one.
   const { managed } = useManagedRunner(inSettings);
   const navigate = useNavigate();
-  const [os, setOs] = useState<OS>('macOS');
+  const [os, setOs] = useState<OS>('Linux');
   // Which Copy shows “Copied”: the command, the agent's prompt, or a trouble prompt.
   const [copied, setCopied] = useState<string | null>(null);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.

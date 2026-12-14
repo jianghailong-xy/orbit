@@ -641,8 +641,14 @@ describe('the suggestion card (frame 4)', () => {
   it('Esc dismisses and keeps the draft', async () => {
     await ready();
     await openCard();
+    box().focus();
     await key(box(), { key: 'Escape' });
     expect(card()).toBeNull();
+    expect(box().value).toBe(DRAFT);
+    // That Esc was the card's: the box keeps focus, and the next one lets go of it.
+    expect(document.activeElement).toBe(box());
+    await key(box(), { key: 'Escape' });
+    expect(document.activeElement).not.toBe(box());
     expect(box().value).toBe(DRAFT);
   });
 

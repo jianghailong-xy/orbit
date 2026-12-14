@@ -194,12 +194,6 @@ public final class APIClient: @unchecked Sendable {
         _ = try? await rawResponse(req, cancellationAware: false)
     }
 
-    // MARK: admin (role-gated; non-admins get 403)
-    public func adminUsers() async throws -> [User] { try await get("admin/users") }
-    public func createUser(_ req: CreateUserRequest) async throws -> CreateUserResult { try await post("admin/users", body: req) }
-    public func setUserRole(_ id: String, role: String) async throws -> User { try await patch("admin/users/\(id)/role", body: UpdateRoleRequest(role: role)) }
-    public func deleteUser(_ id: String) async throws { try await deleteRaw("admin/users/\(id)") }
-
     // MARK: sessions
 
     /// List one canonical lifecycle scope. During a rolling upgrade, retry the legacy query spelling
@@ -344,6 +338,15 @@ public final class APIClient: @unchecked Sendable {
     /// `listSessions` can do. An empty `q` is a real request, answered with recents.
     public func searchSessions(q: String, limit: Int = 20) async throws -> SessionSearchResponse {
         try await get("sessions/search", query: [
+            URLQueryItem(name: "q", value: q),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
+    /// Find within one session's entire persisted history (`GET /sessions/:id/events/search`, web
+    /// parity: `sessionEventSearchQuery`). Returns hits newest-first with collapsed snippets.
+    public func searchSessionEvents(sessionID: String, q: String, limit: Int = 200) async throws -> EventSearchResponse {
+        try await get("sessions/\(sessionID)/events/search", query: [
             URLQueryItem(name: "q", value: q),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
@@ -638,9 +641,9 @@ public final class APIClient: @unchecked Sendable {
     /// derives one from the failed message, so a second press — a double tap, a response lost and sent
     /// again — is the turn already queued (criterion 19). Web parity: `resendSessionRetryMessage`.
     public func resendRetryMessage(sessionID: String, provider: String? = nil,
-                                   account: String? = nil) async throws -> TurnAccepted {
+                                   account: String? = nil, model: String? = nil) async throws -> TurnAccepted {
         try await post("sessions/\(sessionID)/retry-message",
-                       body: RetryResendRequest(provider: provider, account: account))
+                       body: RetryResendRequest(provider: provider, account: account, model: model))
     }
 
     /// Turn off / put back the retry a spent quota or a transient provider error armed on this
@@ -673,6 +676,10 @@ public final class APIClient: @unchecked Sendable {
     /// Rename a folder; returns it as renamed. A name its workspace already has is a 409.
     public func renameSessionFolder(_ id: String, name: String) async throws -> SessionFolder {
         try await patch("session-folders/\(id)", body: RenameSessionFolderRequest(name: name))
+    }
+    /// Pin or unpin a folder at the top of its workspace's list; returns the updated folder.
+    public func setSessionFolderPinned(_ id: String, pinned: Bool) async throws -> SessionFolder {
+        try await patch("session-folders/\(id)", body: PinSessionFolderRequest(pinned: pinned))
     }
     /// Delete the folder and nothing else: the sessions in it go back to their workspace's list.
     public func deleteSessionFolder(_ id: String) async throws { try await deleteRaw("session-folders/\(id)") }
@@ -818,6 +825,14 @@ public final class APIClient: @unchecked Sendable {
     public func guestAttachment(_ sessionID: String, id: String) async throws -> Data {
         try await send(makeRequest("guest-sessions/\(sessionID)/attachments/\(id)", method: "GET",
                                    body: Optional<Empty>.none))
+    }
+
+    /// Guest attachment bytes along with `Content-Type` and `Content-Disposition` filename headers.
+    public func guestAttachmentWithMetadata(_ sessionID: String, id: String) async throws -> FetchedAttachment {
+        let (data, response) = try await sendResponse(
+            makeRequest("guest-sessions/\(sessionID)/attachments/\(id)", method: "GET", body: Optional<Empty>.none)
+        )
+        return FetchedAttachment(data: data, response: response)
     }
 
     /// Upload one image for a guest's next message (`POST /guest-sessions/:id/attachments`): PNG,
@@ -1669,11 +1684,18 @@ public final class APIClient: @unchecked Sendable {
     /// still open the server completes it first — the caller asks before pressing this. A workspace
     /// named opens the new one there, and the project is coordinated from it afterwards; none keeps
     /// the one the project is coordinated in, with no body, as before.
+    /// The New Session draft's Send also names what the new one runs on (`successor`) and the owner's first
+    /// instruction (`message`), queued after the coordinator's opening.
     public func replaceProjectCoordinator(_ projectID: String,
-                                          workspaceID: String? = nil) async throws -> ProjectCoordinatorOpened {
-        guard let workspaceID else { return try await postEmpty("projects/\(projectID)/coordinator/replace") }
+                                          workspaceID: String? = nil,
+                                          successor: ReplaceCoordinatorSuccessor? = nil,
+                                          message: String? = nil) async throws -> ProjectCoordinatorOpened {
+        guard workspaceID != nil || successor != nil || message != nil else {
+            return try await postEmpty("projects/\(projectID)/coordinator/replace")
+        }
         return try await post("projects/\(projectID)/coordinator/replace",
-                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID))
+                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID, successor: successor,
+                                                                     message: message))
     }
 
     /// The waits the project's coordinator would hand over — the confirm's "N pending waits move
@@ -1705,7 +1727,46 @@ public final class APIClient: @unchecked Sendable {
     public func createAgent(_ req: CreateAgentRequest) async throws -> Agent { try await post("agents", body: req) }
     public func updateAgent(_ id: String, _ req: UpdateAgentRequest) async throws -> Agent { try await patch("agents/\(id)", body: req) }
     public func deleteAgent(_ id: String) async throws { try await deleteRaw("agents/\(id)") }
+    /// What a workspace's sessions no longer ask about: the "always allow" answers that outlived the session they
+    /// were given in (GET /agents/:id/permission-rules).
+    public func workspacePermissionRules(_ id: String) async throws -> [WorkspacePermissionRule] {
+        try await get("agents/\(id)/permission-rules")
+    }
+    /// Revoke one standing grant: the workspace's sessions ask about that call again.
+    public func removeWorkspacePermissionRule(_ id: String, ruleID: String) async throws {
+        try await deleteRaw("agents/\(id)/permission-rules/\(ruleID)")
+    }
     public func reorderAgents(_ ids: [String]) async throws { try await postRaw("agents/reorder", body: ReorderAgentsRequest(ids: ids)) }
+
+    public func previewMachine(in workspaceID: String, parameters: [String: String]) async throws -> WorkspaceMachinePreview {
+        do {
+            return try await post("workspaces/\(workspaceID)/resolve-machine", body: parameters)
+        } catch APIError.http(let status, let body) where status == 400 || status == 409 {
+            if let body, let refusal = try? decoder.decode(WorkspaceMachinePreview.self, from: Data(body.utf8)),
+               refusal.message != nil { return refusal }
+            throw APIError.http(status: status, body: body)
+        }
+    }
+
+    public func changeMachine(in workspaceID: String, _ change: WorkspaceMachineChange) async throws {
+        let path = "workspaces/\(workspaceID)/machines"
+        switch change {
+        case let .attach(runnerID, workDir):
+            var body = ["runnerId": runnerID]
+            body["workDir"] = workDir
+            try await postRaw(path, body: body)
+        case let .detach(machineID):
+            try await deleteRaw("\(path)/\(machineID)")
+        case let .reorder(machineIDs):
+            try await postRaw("\(path)/reorder", body: ["machineIds": machineIDs])
+        case let .scheduling(machineID, automatic):
+            _ = try await send(makeRequest("\(path)/\(machineID)", method: "PATCH",
+                                           body: ["schedulingMode": automatic ? "AUTO" : "MANUAL"]))
+        case let .retryClone(machineID):
+            try await postRaw("\(path)/\(machineID)/clone/retry", body: Optional<Empty>.none)
+        }
+    }
+
 
     // MARK: tasks
     public func tasks() async throws -> [TaskItem] { try await get("tasks") }
@@ -2167,9 +2228,20 @@ public final class APIClient: @unchecked Sendable {
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
     /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
     /// page's runs beside each model's tier. Nil `since` is All time.
-    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
-        try await get("tasks/model-routing/report/subagents",
-                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    /// `agentId` narrows the runs to one workspace's (the web's Agent filter); nil reads every workspace's.
+    public func subagentRoutingReport(since: String?, agentId: String? = nil) async throws -> SubagentRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report/subagents", query: query)
+    }
+    /// The task runs' report for the same period and workspace (GET /tasks/model-routing/report): the Model routing
+    /// page's count of runs sent to a subscription behind pace.
+    public func taskRoutingReport(since: String?, agentId: String? = nil) async throws -> TaskRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report", query: query)
     }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.
@@ -2783,6 +2855,15 @@ public final class APIClient: @unchecked Sendable {
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.
     public func downloadAttachment(_ id: String) async throws -> Data {
         try await send(makeRequest("attachments/\(id)", method: "GET", body: Optional<Empty>.none))
+    }
+
+    /// Fetch an attachment's bytes along with `Content-Type` and `Content-Disposition` filename headers
+    /// in a single request (mirrors web `fetchAttachment`).
+    public func downloadAttachmentWithMetadata(_ id: String) async throws -> FetchedAttachment {
+        let (data, response) = try await sendResponse(
+            makeRequest("attachments/\(id)", method: "GET", body: Optional<Empty>.none)
+        )
+        return FetchedAttachment(data: data, response: response)
     }
 
     /// Fetch the bytes of a file a session's transcript named by its path — a reply that linked the

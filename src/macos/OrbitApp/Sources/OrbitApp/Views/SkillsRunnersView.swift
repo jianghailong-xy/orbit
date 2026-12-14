@@ -1,6 +1,30 @@
 import SwiftUI
 import OrbitKit
 
+/// A grouped row's minimum width (A26): the machine page's cards take the Settings pages' web column, where a macOS
+/// grouped Form otherwise caps its card at about 600 pt. Zero (iOS, or before the form is measured) changes nothing.
+struct MachineFormColumn: ViewModifier {
+    let minWidth: CGFloat
+
+    @ViewBuilder func body(content: Content) -> some View {
+        #if os(macOS)
+        content.frame(minWidth: minWidth, alignment: .leading)
+        #else
+        content
+        #endif
+    }
+}
+
+/// The machine form's rows' minimum width, set on the Form so a Section drawn by another view takes it too.
+private struct MachineFormMinWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    var machineFormMinWidth: CGFloat {
+        get { self[MachineFormMinWidthKey.self] }
+        set { self[MachineFormMinWidthKey.self] = newValue }
+    }
+}
+
 // Batch E (1/2): the Skills directory + the Runners list/detail, both reading the shared
 // `RunnersModel` off `AppModel`. Skills grouping comes from the verified OrbitKit `SkillsLogic`.
 // SwiftUI is parse-checked only — verify on a Mac.
@@ -684,6 +708,8 @@ struct RunnerDetailContent: View {
     /// The token a rotation just minted: shown on this page once, and gone with it.
     @State private var rotatedToken: String?
     @State private var notice: String?
+    /// The form's drawn width, so its grouped cards take the Settings pages' web column (A26).
+    @State private var formWidth: CGFloat = 0
 
     var body: some View {
         let now = Date()
@@ -708,6 +734,7 @@ struct RunnerDetailContent: View {
                 Section {
                     ManagedRunnerBanner(display: managedDisplay, runnerID: runner.id)
                 }
+                .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
             }
             // A managed runner that has not reported yet has no release, readings or engines to show:
             // no Update card, and one quiet line where Resources and Engines would be.
@@ -756,6 +783,12 @@ struct RunnerDetailContent: View {
         }
         .formStyle(.grouped)
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
+        #if os(macOS)
+        // A26: the grouped Form's card is centred in its column; the rows take the Settings pages' web column, so the
+        // card's edges land on the web's (305–1067 at 1100, 521–1351 at 1600).
+        .environment(\.machineFormMinWidth, machineColumnMinWidth)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { formWidth = $0 }
+        #endif
         .navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -801,6 +834,16 @@ struct RunnerDetailContent: View {
 
     // MARK: sections, in the page's order
 
+    /// The minimum width each grouped row takes so the form's card is the web's settings-column card (831 pt at a
+    /// 1600-wide window, 763 at 1100; the grouped style draws 20 pt wider than a row's minimum).
+    private var machineColumnMinWidth: CGFloat {
+        #if os(macOS)
+        formWidth >= 870 ? 811 : 743
+        #else
+        0
+        #endif
+    }
+
     /// The machine, where it stands and what it is — the Codex pool page's head, with a machine for
     /// its mark. The managed runner's state is the shared short label (Asleep, never Offline), in its
     /// tone's colour.
@@ -837,10 +880,12 @@ struct RunnerDetailContent: View {
                     Spacer(minLength: 0)
                 }
                 if !host.isEmpty {
+                    // The web's host line is 14pt further down than the name's line (owner ruling F, 2026-12-03).
                     Text(host).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                        .padding(.top, 8)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.leading, -11)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             #else
@@ -872,6 +917,7 @@ struct RunnerDetailContent: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             #endif
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// This machine as the managed runner's row, when it is the account's managed runner (D4): nil for
@@ -897,6 +943,7 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader(title)
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// The Update card (board 4): a release this runner is behind, in the phase it reports — amber
@@ -985,6 +1032,7 @@ struct RunnerDetailContent: View {
                 }
             }
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// A turn the Update card names: its conversation, after the Settings sheet comes down.
@@ -1005,6 +1053,7 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_NEEDS_ATTENTION)
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// The machine's CPU, memory and disk, each with its last hour (docs/mocks/runner-resource-monitor):
@@ -1029,7 +1078,12 @@ struct RunnerDetailContent: View {
             #endif
         } header: {
             RunnerResourcesHeader(note: section.note, dot: section.dot)
+                #if os(macOS)
+                // Resources on the web's line, 2pt over where the form's own header gap puts it (owner ruling F).
+                .padding(.top, -2)
+                #endif
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     private func resourceTilesInARow(_ section: MachineResources.Section,
@@ -1040,7 +1094,13 @@ struct RunnerDetailContent: View {
                 draw(tile)
             }
         }
+        #if os(macOS)
+        // The web's tiles have their name 6pt further down from the card's top (owner ruling F, 2026-12-03).
+        .padding(.top, 12)
+        .padding(.bottom, 6)
+        #else
         .padding(.vertical, 6)
+        #endif
     }
 
     /// How much it is given: slots, saved when the stepper lets go; and the reserve under which task
@@ -1082,6 +1142,7 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(RunnerPageCopy.RUNNER_CAPACITY_FOOTER)
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// Max Concurrent's sheet (docs/mocks/ios-max-concurrent-sheet/02-board.png A1): content-fitted
@@ -1089,6 +1150,7 @@ struct RunnerDetailContent: View {
     private var maxConcurrentSheet: some View {
         MaxConcurrentSheet(
             initialLimit: runner.maxConcurrent ?? 1,
+            range: RunnerPageFormat.maxConcurrentRange(ceiling: runner.maxConcurrentCeiling),
             activeRunning: RunnerPageFormat.slots(runner, now: Date())?.active
         ) { value in
             saveMaxConcurrent(value)
@@ -1135,6 +1197,10 @@ struct RunnerDetailContent: View {
                 }
                 Button(RunnerPageCopy.RUNNER_REFRESH_MODEL_LISTS) { refreshModels() }
             }
+            #if os(macOS)
+            // The web's card foot: the account's API keys as the other way to run the engines above.
+            EngineKeysFootView(runner: runner)
+            #endif
         } header: {
             RunnerSectionHeader(RunnerPageCopy.RUNNER_ENGINES,
                                 trailing: RunnerPageFormat.enginesNote(runner, now: now))
@@ -1148,6 +1214,7 @@ struct RunnerDetailContent: View {
                 Text(RunnerPageFormat.enginesFooter(runner, fleet: runners.runners, offline: offline))
             }
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// Where it runs: each workspace and how many of its sessions are running. A row opens the
@@ -1188,6 +1255,7 @@ struct RunnerDetailContent: View {
                 Text(MachineSetupCopy.RUNNER_WORKSPACES_TAP)
             }
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     #if os(macOS)
@@ -1217,6 +1285,7 @@ struct RunnerDetailContent: View {
         } header: {
             RunnerSectionHeader("This Mac")
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
     #endif
 
@@ -1258,6 +1327,7 @@ struct RunnerDetailContent: View {
                 Text(RunnerPageCopy.RUNNER_ROOT_NO_BYPASS)
             }
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// A new credential for the machine — asked first, and shown here once.
@@ -1280,6 +1350,7 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(runnerStyledText(RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER, code: ["~/.orbit/config.json"]))
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     /// Off the account, with its workspaces — asked first.
@@ -1299,6 +1370,7 @@ struct RunnerDetailContent: View {
         } footer: {
             Text(RunnerPageCopy.RUNNER_REMOVE_FOOTER)
         }
+        .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
 
     // MARK: rows
@@ -1399,9 +1471,11 @@ struct RunnerDetailContent: View {
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
-            RunnerEngineTableRow(health: health, runner: runner, offline: offline, now: now,
-                                 open: RunnerEngineRow.opensPage(health, runner: runner)
-                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil)
+            RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
+                                 // DeepSeek Harness's row carries its own Install and Add key, as the web's does.
+                                 open: health.engine != "dsh" && RunnerEngineRow.opensPage(health, runner: runner)
+                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
+                                 show: { show($0) })
             if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
                 Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
                     .buttonStyle(RunnerCapsuleButtonStyle())
@@ -1608,10 +1682,47 @@ struct RunnerDetailContent: View {
     }
 }
 
+#if os(macOS)
+/// The foot of a machine's Engines card (web's `EngineKeysFooter`): a tag, one sentence about the account's
+/// API keys, and a press to Connect a provider (the web's form) or Manage the keys.
+private struct EngineKeysFootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    let runner: Runner
+
+    var body: some View {
+        let foot = EngineKeysFooter.make(keys: model.agents?.ownKeys ?? [], runner: runner)
+        HStack(alignment: .center, spacing: 14) {
+            Text(foot.tag)
+                .font(.orbitCaps)
+                .textCase(.uppercase)
+                .tracking(0.66)
+                .foregroundStyle(Color.secondary)
+            (Text(foot.lead).fontWeight(.semibold).foregroundStyle(Color.primary) + Text(" " + foot.rest))
+                .font(.orbitLabel)
+                .foregroundStyle(Color.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(foot.button) { press(foot) }
+                .controlSize(.small)
+        }
+        .task { await model.agents?.loadOwnKeys() }
+    }
+
+    private func press(_ foot: EngineKeysFooter) {
+        if foot.hasKeys {
+            model.push(.settingsPage(.providers))
+        } else if let base = model.baseURL {
+            openURL(base.appendingPathComponent("providers/new"))
+        }
+    }
+}
+#endif
+
 /// Max Concurrent's sheet (docs/mocks/ios-max-concurrent-sheet/02-board.png, A1): a content-fitted
 /// sheet with the adjustable numeral as the centerpiece between circular −/+ buttons. Changes save
 /// automatically after a short settle (and flush on dismiss so a fast swipe never drops a press).
 private struct MaxConcurrentSheet: View {
+    let range: ClosedRange<Int>
     let activeRunning: Int?
     let onCommit: (Int) -> Void
 
@@ -1628,9 +1739,9 @@ private struct MaxConcurrentSheet: View {
     }
     #endif
 
-    init(initialLimit: Int, activeRunning: Int?, onCommit: @escaping (Int) -> Void) {
-        let range = RunnerPageFormat.maxConcurrentRange
+    init(initialLimit: Int, range: ClosedRange<Int>, activeRunning: Int?, onCommit: @escaping (Int) -> Void) {
         let clamped = min(range.upperBound, max(range.lowerBound, initialLimit))
+        self.range = range
         self.activeRunning = activeRunning
         self.onCommit = onCommit
         _draft = State(initialValue: clamped)
@@ -1661,8 +1772,7 @@ private struct MaxConcurrentSheet: View {
     }
 
     private var sheetBody: some View {
-        let range = RunnerPageFormat.maxConcurrentRange
-        let note = RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)
+        let warning = RunnerPageFormat.maxConcurrentNote(limit: draft, active: activeRunning)
         return VStack(spacing: 0) {
             ZStack {
                 Text(RunnerPageCopy.RUNNER_MAX_CONCURRENT)
@@ -1695,7 +1805,7 @@ private struct MaxConcurrentSheet: View {
                 Text(verbatim: "\(draft)")
                     .font(.orbitHeroFigure)
                     .monospacedDigit()
-                    .foregroundStyle(note.warn ? RunnerInk.amber : Color.primary)
+                    .foregroundStyle(warning != nil ? RunnerInk.amber : Color.primary)
                     .contentTransition(.numericText(value: Double(draft)))
                     .animation(.snappy(duration: 0.18), value: draft)
                     .frame(minWidth: 84)
@@ -1714,25 +1824,22 @@ private struct MaxConcurrentSheet: View {
                 .multilineTextAlignment(.center)
                 .padding(.top, 10)
 
-            Text(note.text)
-                .font(.orbitLabel)
-                .foregroundStyle(note.warn ? RunnerInk.amber : Color.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    note.warn ? RunnerInk.attentionWash(.warn) : Color.primary.opacity(0.05),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .overlay {
-                    if note.warn {
+            if let warning {
+                Text(warning)
+                    .font(.orbitLabel)
+                    .foregroundStyle(RunnerInk.amber)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RunnerInk.attentionWash(.warn), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(RunnerInk.amber.opacity(0.28), lineWidth: 1)
                     }
-                }
-                .padding(.top, 16)
+                    .padding(.top, 16)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 20)
@@ -1756,7 +1863,6 @@ private struct MaxConcurrentSheet: View {
     }
 
     private func step(_ delta: Int) {
-        let range = RunnerPageFormat.maxConcurrentRange
         let next = min(range.upperBound, max(range.lowerBound, draft + delta))
         guard next != draft else { return }
         draft = next

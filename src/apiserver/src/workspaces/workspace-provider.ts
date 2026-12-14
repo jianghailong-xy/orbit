@@ -51,6 +51,12 @@ export const SESSION_OPENED_BY_PERSON: SessionOpenedBy = 'PERSON';
 /** Internal Agent-First Landing sessions (`kind = 'CONVERSATION'`) excluded from flat session lists and Wiki ingestion. */
 export const LANDING_INTERNAL_OPENED_BY: readonly SessionOpenedBy[] = ['POLICY_GATE', 'LANDING_VERIFIER'];
 
+export interface SeedMachine {
+  runnerId: string;
+  /** The workspace environment with this attachment's overrides. */
+  env: Record<string, string>;
+}
+
 export interface AgentProviderSeed {
   /** The engine that session ran on: its recorded one, else derived by the old rules (§5.4). Null when
    *  nobody can tell — its key is gone — which a new session started from it is refused on anyway. */
@@ -130,10 +136,12 @@ export async function lastProviderByWorkspace(
   // A caller inside a transaction can hand over its own client.
   prisma: Prisma.TransactionClient,
   workspaceIds: Array<string | null | undefined>,
+  machine?: SeedMachine,
 ): Promise<Map<string, AgentProviderSeed>> {
   const ids = [...new Set(workspaceIds.filter((id): id is string => !!id))];
   if (ids.length === 0) return new Map();
-  const consented = await consentedWorkspaces(prisma, ids);
+  const consented = await consentedWorkspaces(prisma, ids, machine);
+  const runner = machine ? Prisma.sql`${machine.runnerId}::uuid` : Prisma.sql`w.runner_id`;
   const rows = await prisma.$queryRaw<Array<{
     workspace_id: string;
     engine: string | null;
@@ -161,7 +169,7 @@ export async function lastProviderByWorkspace(
     SELECT a.id, m.initial_provider, m.initial_provider, NULL, true, NULL, false, m.owner_id::text
     FROM a
     JOIN workspace w ON w.id = a.id
-    JOIN managed_runner m ON m.runner_id = w.runner_id AND m.initial_provider IS NOT NULL
+    JOIN managed_runner m ON m.runner_id = ${runner} AND m.initial_provider IS NOT NULL
     WHERE NOT EXISTS (
       SELECT 1 FROM "session"
       WHERE workspace_id = a.id AND task_id IS NULL AND parent_session_id IS NULL
@@ -171,7 +179,7 @@ export async function lastProviderByWorkspace(
     SELECT a.id, NULL, NULL, NULL, false, NULL, true, m.owner_id::text
     FROM a
     JOIN workspace w ON w.id = a.id
-    JOIN managed_runner m ON m.runner_id = w.runner_id AND m.initial_provider IS NULL
+    JOIN managed_runner m ON m.runner_id = ${runner} AND m.initial_provider IS NULL
     WHERE NOT EXISTS (
       SELECT 1 FROM "session"
       WHERE workspace_id = a.id AND task_id IS NULL AND parent_session_id IS NULL
@@ -299,8 +307,9 @@ export async function managedRunnerSeed(
 export async function agentProviderSeed(
   prisma: Prisma.TransactionClient,
   workspaceId: string,
+  machine?: SeedMachine,
 ): Promise<AgentProviderSeed> {
-  const seeds = await lastProviderByWorkspace(prisma, [workspaceId]);
+  const seeds = await lastProviderByWorkspace(prisma, [workspaceId], machine);
   return seeds.get(workspaceId) ?? DEFAULT_AGENT_PROVIDER;
 }
 

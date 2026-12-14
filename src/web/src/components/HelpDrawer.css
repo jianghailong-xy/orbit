@@ -288,9 +288,9 @@
 /* A phone has no room for a column: the drawer lies over the page, the full width. */
 @media (max-width: 767.98px) {
   .help-drawer {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
+    --side-panel-position: fixed;
+    --side-panel-inset: 0;
+    --side-panel-z: 1000;
     width: auto;
     border-left: 0;
   }

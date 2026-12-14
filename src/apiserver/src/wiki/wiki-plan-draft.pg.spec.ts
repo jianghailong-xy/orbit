@@ -534,6 +534,10 @@ test('what a draft reads of Orbit besides the repository is the owner\'s, redact
   const h = await boot();
   const w = await world(h, 'materials');
   const { spaceId } = await plannedSpace(h, w);
+  // The old workspace says ~/orbit. Materials must describe the primary AUTO checkout.
+  await h.prisma.workspaceMachine.create({
+    data: { workspaceId: w.ws, ownerId: w.owner.id, runnerId: w.machine.id, workDir: '~/primary-orbit' },
+  });
   // What the materials count: a project with a task and its session, sessions of the bound workspace (one
   // whose title carries a secret), a topic and its entry.
   const projectId = randomUUID();
@@ -558,7 +562,7 @@ test('what a draft reads of Orbit besides the repository is the owner\'s, redact
   const materials = await wikiPlanMaterials(h.prisma as unknown as PrismaService, w.owner.id, spaceId);
   assert.equal(materials.title, 'A planned space');
   assert.equal(materials.workspace?.id, w.ws);
-  assert.equal(materials.workspace?.workDir, '~/orbit');
+  assert.equal(materials.workspace?.workDir, '~/primary-orbit');
   const project = materials.projects.find((p) => p.title === 'Orbit Wiki · 阶段 2')!;
   assert.deepEqual([project.tasks, project.sessions], [1, 1]);
   assert.equal(materials.sessions.days, 90);

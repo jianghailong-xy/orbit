@@ -387,7 +387,7 @@ func TestRemoteSubagentInterruptedOnRunnerStopAndRestart(t *testing.T) {
 		r := newRemoteRig(t)
 		// What a process that died mid-run leaves: the record and the worktree.
 		tree := filepath.Join(remoteSubagentDir("run-9"), "tree")
-		if err := addRemoteSubagentTree("run-9", r.workDir, tree); err != nil {
+		if err := addRemoteSubagentTree("run-9", r.workDir, tree, "HEAD"); err != nil {
 			t.Fatal(err)
 		}
 		_ = writeJSONFile(filepath.Join(remoteSubagentDir("run-9"), "run.json"), remoteSubagentRecord{RunID: "run-9", WorkDir: r.workDir, Tree: tree})
@@ -1190,7 +1190,7 @@ func TestRemoteSubagentTreeClonesWhenFilesystemSupportsIt(t *testing.T) {
 
 	rec := useFakeClones(t)
 	tree1 := filepath.Join(remoteSubagentDir("clone-1"), "tree")
-	if err := addRemoteSubagentTree("clone-1", r.workDir, tree1); err != nil {
+	if err := addRemoteSubagentTree("clone-1", r.workDir, tree1, "HEAD"); err != nil {
 		t.Fatalf("addRemoteSubagentTree: %v", err)
 	}
 	defer removeRemoteSubagentTree(r.workDir, tree1)
@@ -1223,7 +1223,7 @@ func TestRemoteSubagentTreeClonesWhenFilesystemSupportsIt(t *testing.T) {
 	rec.mu.Unlock()
 
 	tree2 := filepath.Join(remoteSubagentDir("clone-2"), "tree")
-	if err := addRemoteSubagentTree("clone-2", r.workDir, tree2); err != nil {
+	if err := addRemoteSubagentTree("clone-2", r.workDir, tree2, "HEAD"); err != nil {
 		t.Fatalf("addRemoteSubagentTree fallback failed: %v", err)
 	}
 	defer removeRemoteSubagentTree(r.workDir, tree2)
@@ -1232,5 +1232,109 @@ func TestRemoteSubagentTreeClonesWhenFilesystemSupportsIt(t *testing.T) {
 	}
 	if status := gitLines(t, tree2, "status", "--porcelain"); len(status) != 0 {
 		t.Fatalf("fallback tree is not clean: %v", status)
+	}
+}
+
+func TestRemoteSubagentMachineSync(t *testing.T) {
+	for _, scenario := range []string{"write", "readonly", "lease", "resume", "wrong-base"} {
+		t.Run(scenario, func(t *testing.T) {
+			r := newRemoteRig(t)
+			t.Setenv("REMOTE_WAIT", "1")
+			remote := t.TempDir()
+			mustGit(t, remote, "init", "--bare")
+			parent := initRepo(t)
+			mustGit(t, parent, "remote", "add", "origin", remote)
+			mustGit(t, r.workDir, "remote", "add", "origin", remote)
+			prepare := func(id string) (string, string) {
+				ref := "refs/orbit/sync/" + publicID(r.stub.claim["sessionId"].(string)) + "/" + id
+				base := mustGit(t, parent, "rev-parse", "HEAD")
+				mustGit(t, parent, "push", "origin", "HEAD:"+ref)
+				r.stub.claim["syncRef"], r.stub.claim["syncBaseSha"], r.stub.claim["targetWorkspaceMachineId"] = ref, base, "machine-2"
+				r.stub.claim["runId"] = id
+				return ref, base
+			}
+			ref, base := prepare("run-1")
+			if scenario == "wrong-base" {
+				r.stub.claim["syncBaseSha"] = mustGit(t, r.workDir, "rev-parse", "HEAD")
+			}
+			if scenario == "readonly" {
+				r.stub.claim["readonly"] = true
+			}
+			remoteSubagents.onHeartbeat(r.t, []string{"run-1"}, nil, false)
+			if scenario == "wrong-base" {
+				end := r.stub.awaitEnd(t)
+				if end["status"] != subagentStatusFailed || r.marked("started") {
+					t.Fatalf("unexpected end: %v", end)
+				}
+				return
+			}
+			waitUntil(t, func() bool { return r.marked("started") }, "child did not start")
+			tree := filepath.Join(remoteSubagentDir("run-1"), "tree")
+			if got := mustGit(t, tree, "rev-parse", "HEAD"); got != base {
+				t.Fatalf("child HEAD %s, want %s", got, base)
+			}
+			switch scenario {
+			case "write":
+				writeTestFile(t, filepath.Join(tree, ".env"), "private")
+				writeTestFile(t, filepath.Join(tree, "*"), "literal")
+				big := filepath.Join(tree, "large.bin")
+				writeTestFile(t, big, "")
+				if err := os.Truncate(big, 51<<20); err != nil {
+					t.Fatal(err)
+				}
+			case "lease":
+				commitFile(t, parent, "other", "moved", "move ref")
+				mustGit(t, parent, "push", "origin", "HEAD:"+ref)
+			}
+			writeTestFile(t, filepath.Join(r.marks, "finish"), "")
+			end := r.stub.awaitEnd(t)
+			tip := mustGit(t, remote, "rev-parse", ref)
+			if scenario == "lease" {
+				if end["status"] != subagentStatusFailed || end["syncResultSha"] != nil || tip != mustGit(t, parent, "rev-parse", "HEAD") {
+					t.Fatalf("lease conflict: %v, ref %s", end, tip)
+				}
+				return
+			}
+			if end["status"] != subagentStatusDone {
+				t.Fatalf("end: %v", end)
+			}
+			if scenario == "readonly" {
+				if tip != base || end["syncResultSha"] != nil || !strings.Contains(end["resultSummary"].(string), "Discarded changes:") {
+					t.Fatalf("read-only end: %v, ref %s", end, tip)
+				}
+				return
+			}
+			if tip == base || tip != end["syncResultSha"] || mustGit(t, remote, "show", tip+":src/new.swift") != "x" {
+				t.Fatalf("write-back: %v, ref %s", end, tip)
+			}
+			if scenario == "write" {
+				summary := end["resultSummary"].(string)
+				if !strings.Contains(summary, "Withheld paths:") || !strings.Contains(summary, ".env") || !strings.Contains(summary, "large.bin") {
+					t.Fatal(summary)
+				}
+				if files := mustGit(t, remote, "ls-tree", "-r", "--name-only", tip); strings.Contains(files, ".env") || strings.Contains(files, "large.bin") || !strings.Contains(files, "*") {
+					t.Fatal(files)
+				}
+				return
+			}
+			waitUntil(t, func() bool { rec, _ := readRemoteSubagentRecord("run-1"); return rec.Ended }, "first conversation not retained")
+			commitFile(t, parent, "fresh", "fresh", "new checkpoint")
+			_, fresh := prepare("run-2")
+			r.stub.claim["resumeOf"] = "run-1"
+			for _, name := range []string{"started", "finish"} {
+				if err := os.Remove(filepath.Join(r.marks, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			remoteSubagents.onHeartbeat(r.t, []string{"run-2"}, nil, false)
+			waitUntil(t, func() bool { return r.marked("started") }, "resume did not start")
+			if got := mustGit(t, tree, "rev-parse", "HEAD"); got != fresh {
+				t.Fatalf("resume HEAD %s, want %s at %s", got, fresh, tree)
+			}
+			writeTestFile(t, filepath.Join(r.marks, "finish"), "")
+			if end := r.stub.awaitEnd(t); end["status"] != subagentStatusDone {
+				t.Fatal(end)
+			}
+		})
 	}
 }

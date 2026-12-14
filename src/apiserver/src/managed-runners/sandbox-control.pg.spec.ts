@@ -531,7 +531,7 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.equal(after.state, 'SEEDING');
     assert.ok(after.state_deadline_at.getTime() - Date.now() > 60_000, `progress gave the stall allowance again: ${after.state_deadline_at.toISOString()}`);
 
-    const failure = 'the checkout is 3.1 GB as a seed, over the 2 GiB a seed copies; copy what you need with orbit sandbox cp';
+    const failure = 'the checkout is 3.1 GB as a seed, over the 4 GiB a seed copies; copy what you need with orbit sandbox cp';
     const ended = await rcall(on, r1, 'POST', `/${spelled(failing)}/seed/end`, spelled(sAuto), { failure });
     assert.equal(ended.status, 200, ended.text);
     assert.deepEqual([ended.json.state, ended.json.seedFailure], ['RUNNING', failure]);

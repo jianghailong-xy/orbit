@@ -84,7 +84,7 @@ final class BetaUpdatesChannelTests: XCTestCase {
     }
 
     func testTheMacsOwnSwitchIsGone() throws {
-        for file in ["Views/SettingsAdminView.swift", "Views/SettingsMacCorePages.swift", "Views/SettingsMacShell.swift"] {
+        for file in ["Views/SettingsMacPage.swift", "Views/SettingsMacCorePages.swift", "Views/SettingsMacShell.swift"] {
             let text = try appSource(file)
             XCTAssertFalse(text.contains("Receive beta updates"), "\(file) still draws the Mac's own switch")
             XCTAssertFalse(text.contains("betaChannel"), "\(file) still binds the Mac's own switch")
