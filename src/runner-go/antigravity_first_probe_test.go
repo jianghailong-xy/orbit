@@ -29,7 +29,7 @@ for arg in "$@"; do
 done
 exit 1
 `
-	must(t, os.WriteFile(filepath.Join(dir, exe), []byte(script), 0o755))
+	firstProbeMust(t, os.WriteFile(filepath.Join(dir, exe), []byte(script), 0o755))
 	return dir, exe
 }
 
@@ -38,8 +38,8 @@ func signInAntigravity(t *testing.T, accountDirs ...string) {
 	t.Helper()
 	for _, dir := range append([]string{antigravityGoogleDir()}, accountDirs...) {
 		token := antigravityTokenFile(dir)
-		must(t, os.MkdirAll(filepath.Dir(token), 0o700))
-		must(t, os.WriteFile(token, []byte(`{"refresh_token":"orbit-test"}`), 0o600))
+		firstProbeMust(t, os.MkdirAll(filepath.Dir(token), 0o700))
+		firstProbeMust(t, os.WriteFile(token, []byte(`{"refresh_token":"orbit-test"}`), 0o600))
 	}
 }
 
@@ -109,7 +109,7 @@ func TestProbeEnginesFirstReadsAntigravityAccountsFromTheirStoredSignIns(t *test
 	}
 	spec.exe = exe
 	slot, err := antigravityAccountKind.create("Work")
-	must(t, err)
+	firstProbeMust(t, err)
 	signInAntigravity(t, slot.Dir)
 
 	began := time.Now()
@@ -158,13 +158,20 @@ func TestAntigravityStoredAuth(t *testing.T) {
 		t.Fatalf("an API key: %s %q", authWord(auth), source)
 	}
 	token := antigravityGoogleTokenPath()
-	must(t, os.MkdirAll(filepath.Dir(token), 0o700))
-	must(t, os.WriteFile(token, nil, 0o600))
+	firstProbeMust(t, os.MkdirAll(filepath.Dir(token), 0o700))
+	firstProbeMust(t, os.WriteFile(token, nil, 0o600))
 	if auth, source := antigravityStoredAuth(nil); auth != authUnknown || source != "google" {
 		t.Fatalf("an empty token: %s %q", authWord(auth), source)
 	}
 	signInAntigravity(t)
 	if auth, source := antigravityStoredAuth(nil); auth != authYes || source != "google" {
 		t.Fatalf("a saved sign-in: %s %q", authWord(auth), source)
+	}
+}
+
+func firstProbeMust(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }
