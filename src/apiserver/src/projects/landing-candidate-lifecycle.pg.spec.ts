@@ -394,6 +394,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     commitSha?: string;
     treeSha?: string;
     planTreeSha?: string;
+    serialKey?: string;
     gateVerdict?: string | null;
     requiresOwnerNote?: string | null;
     stepStatus?: string;
@@ -427,7 +428,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
         codebaseId: targetCodebaseId,
         ownerId,
         landingId,
-        serialKey,
+        serialKey: opts.serialKey ?? serialKey,
         policyRevision: opts.policyRevision ?? 1,
         upstreamRef: 'refs/heads/main',
         sourceTaskIds: opts.sourceTaskIds ?? [task1Id, task2Id],
@@ -1585,5 +1586,56 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     const j3After = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: j3Id } });
     assert.equal(j3After.state, 'FAILED');
     assert.equal(j3After.failureCode, 'GATE_SESSION_FAILED');
+  });
+
+  await t.test('recover committed job results and route stranded candidates to the coordinator', async () => {
+    const afterGrace = new Date(Date.now() + 120_000);
+    for (const scenario of ['running', 'missing', 'invalid', 'prepare', 'verify', 'land'] as const) {
+      const state = scenario === 'verify' ? 'VERIFYING' : scenario === 'land' ? 'LANDING' : 'PREPARING';
+      const key = `recovery-${randomUUID()}`;
+      const c = await seedCandidate({ state, serialKey: key, stepStatus: 'RUNNING' });
+      const where = { id: c.candidateId };
+      const kind = state === 'VERIFYING' ? 'LANDING_STEP_SHELL' : state === 'LANDING' ? 'LAND_CANDIDATE' : 'PREPARE_CANDIDATE';
+      if (state === 'PREPARING') {
+        await prisma.projectLandingCandidate.update({ where, data: { baseSha: null, candidateTreeSha: null } });
+      }
+      const job = scenario === 'missing' ? null : await prisma.projectIntegrationJob.create({
+        data: {
+          projectId, codebaseId, ownerId, landingId: c.landingId, serialKey: key, kind,
+          targetRef: 'refs/heads/main', upstreamRef: 'refs/heads/main', sourceRef: 'refs/heads/work',
+          idempotencyKey: key, state: scenario === 'running' ? 'RUNNING' : scenario === 'land' ? 'LANDED' : 'READY',
+          upstreamSha: SHA('a'), testedSha: SHA('b'), testedTreeSha: scenario === 'invalid' ? null : SHA('c'),
+          landedTreeSha: scenario === 'land' ? SHA('c') : null, landedSha: scenario === 'land' ? SHA('b') : null,
+          finishedAt: scenario === 'running' ? null : new Date(),
+        },
+      });
+      if (scenario === 'verify') {
+        await prisma.projectLandingPlanStep.update({ where: { id: c.stepId }, data: { integrationJobId: job!.id } });
+      }
+      const read = await candidates.listLandings({ ownerId, projectId, candidateId: c.candidateId });
+      assert.equal(read.candidates[0].currentJobId, job?.id ?? null);
+      assert.equal(read.candidates[0].currentJobState, job?.state ?? null);
+      await candidates.reconcileCandidateJobs(afterGrace);
+      const result = await prisma.projectLandingCandidate.findUniqueOrThrow({ where });
+      if (scenario === 'missing' || scenario === 'invalid') {
+        assert.equal(result.state, 'FAILED');
+        assert.equal(result.failureCode, scenario === 'missing' ? 'CANDIDATE_JOB_MISSING' : 'CANDIDATE_JOB_RESULT_INVALID');
+        assert.equal(await prisma.projectOpenItem.count({
+          where: { projectId, assignee: 'COORDINATOR', state: 'OPEN', dedupeKey: `IE:candidate:${c.candidateId}:${result.failureCode}` },
+        }), 1);
+      } else if (scenario === 'prepare') {
+        assert.equal(result.state, 'PLANNING');
+        assert.equal(result.baseSha, SHA('a'));
+        assert.equal(result.candidateTreeSha, SHA('c'));
+        await candidates.onIntegrationJobSettled({ ...job!, jobId: job!.id, kind });
+        await candidates.reconcileCandidateJobs(afterGrace);
+        assert.deepEqual(await prisma.projectLandingCandidate.findUniqueOrThrow({ where }), result);
+      } else if (scenario === 'verify') {
+        assert.equal(result.state, 'JUDGING');
+        assert.equal((await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id: c.stepId } })).status, 'PASSED');
+      } else {
+        assert.equal(result.state, scenario === 'running' ? 'PREPARING' : 'LANDED');
+      }
+    }
   });
 });

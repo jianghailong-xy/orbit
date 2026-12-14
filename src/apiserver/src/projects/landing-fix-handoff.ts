@@ -167,6 +167,8 @@ const COORDINATOR_ONLY_FAILURE_CODES: ReadonlySet<string> = new Set([
   'STEP_OUTPUT_STALLED',
   // A sandboxed SHELL step whose sandbox could not be provisioned or seeded (§6.4.1): infrastructure, never the author's.
   'STEP_SANDBOX_FAILED',
+  'CANDIDATE_JOB_RESULT_INVALID',
+  'CANDIDATE_JOB_MISSING',
   'PREPARE_ERROR',
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',

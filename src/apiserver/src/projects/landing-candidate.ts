@@ -39,6 +39,8 @@ export const CANDIDATE_FAILURE_CODES = [
   'CHECK_MUTATED_TREE',
   'VERIFIER_FAILED',
   'VERDICT_FAIL',
+  'CANDIDATE_JOB_RESULT_INVALID',
+  'CANDIDATE_JOB_MISSING',
   'PREPARE_ERROR',
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',
@@ -338,8 +340,9 @@ export function computeCandidateQuiet(
         ? { quiet: true, quietSeconds: maxQuietSeconds }
         : { quiet: false, quietSeconds: null };
     }
+    if (!input.activeJob) return { quiet: false, quietSeconds: null };
     const anchor =
-      input.activeJob?.heartbeatAt
+      input.activeJob.heartbeatAt
       ?? input.activeJob?.claimedAt
       ?? input.activeJob?.createdAt
       ?? input.planCreatedAt
@@ -365,8 +368,9 @@ export function computeCandidateQuiet(
   }
 
   if (input.state === 'PREPARING' || input.state === 'LANDING') {
+    if (!input.activeJob) return { quiet: false, quietSeconds: null };
     const anchor =
-      input.activeJob?.heartbeatAt
+      input.activeJob.heartbeatAt
       ?? input.activeJob?.claimedAt
       ?? input.activeJob?.createdAt
       ?? input.createdAt;

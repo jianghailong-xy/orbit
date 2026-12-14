@@ -204,11 +204,12 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
-      void this.reapOrphanedPolicyGateCandidates()
+      void this.reconcileCandidateJobs()
+        .then(() => this.reapOrphanedPolicyGateCandidates())
         .then(() => this.surfaceOwnerReviewsDue())
         .catch((error) => {
           this.logger.warn(
-            `orphaned Policy Gate candidate reaper failed: ${(error as Error)?.message ?? error}`,
+            `landing candidate reaper failed: ${(error as Error)?.message ?? error}`,
           );
         })
         .finally(() => {
@@ -973,7 +974,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate) throw new NotFoundException('landing candidate not found');
-      if (isTerminalCandidateState(candidate.state)) {
+      if (candidate.state !== 'PREPARING') {
         return {
           alreadyTerminal: true,
           candidate,
@@ -1162,6 +1163,12 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     stepStatus: string | null;
   }> {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{ state: string }>>`
+        SELECT c.state FROM project_landing_candidate c
+        JOIN project_landing_plan_step s ON s.candidate_id = c.id
+        WHERE s.integration_job_id = ${input.integrationJobId}::uuid AND c.owner_id = ${input.ownerId}::uuid
+        FOR UPDATE OF c`;
+      if (candidate?.state !== 'VERIFYING') return null;
       const step = await tx.projectLandingPlanStep.findFirst({
         where: { integrationJobId: input.integrationJobId, ownerId: input.ownerId },
         select: { id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true },
@@ -1783,6 +1790,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate) throw new NotFoundException('landing candidate not found');
+      if (candidate.state === input.to) {
+        return { candidate, from: input.to, to: input.to, terminal: false, receiptIds: [], alreadyApplied: true };
+      }
       assertValidCandidateTransition(candidate.state, input.to);
 
       const terminal = isTerminalCandidateState(input.to);
@@ -1831,7 +1841,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     if (committed.terminal) {
       await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `transition:${committed.to}`);
     }
-    if (committed.to === 'LANDED') {
+    if (!committed.alreadyApplied && committed.to === 'LANDED') {
       await this.deliverLandedPostCommit(committed.candidate.ownerId, committed.candidate.projectId, committed.candidate.id);
     }
 
@@ -2308,6 +2318,80 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Select the stage's job, including each parallel shell step. Agent checks run in sessions. */
+  private strandedJobs(db: Pick<PrismaService, '$queryRaw'>, cutoff: Date, candidateId?: string) {
+    return db.$queryRaw<Array<CandidateJobSettledEvent & {
+      candidateId: string; candidateState: ProjectLandingCandidateState; stepId: string | null;
+      stepStatus: string | null; stageIndex: number;
+    }>>`
+      SELECT c.id AS "candidateId", c.state AS "candidateState", c.owner_id AS "ownerId",
+             c.project_id AS "projectId", c.landing_id AS "landingId", s.id AS "stepId",
+             s.status AS "stepStatus", s.stage_index AS "stageIndex",
+             j.id AS "jobId", j.kind, j.state, j.upstream_sha AS "upstreamSha", j.tested_sha AS "testedSha",
+             j.tested_tree_sha AS "testedTreeSha", j.landed_sha AS "landedSha", j.pull_request_id AS "pullRequestId",
+             j.error_code AS "errorCode", j.error_detail AS "errorDetail", j.checks, j.conflicts
+        FROM project_landing_candidate c
+        LEFT JOIN project_landing_plan_step s ON c.state = 'VERIFYING' AND s.candidate_id = c.id
+          AND (s.status = 'RUNNING' OR (s.status = 'INCONCLUSIVE' AND s.finished_at IS NULL)
+               OR (s.id = (SELECT last.id FROM project_landing_plan_step last WHERE last.candidate_id = c.id
+                            AND last.finished_at IS NOT NULL ORDER BY last.stage_index DESC, last.finished_at DESC LIMIT 1)
+                   AND NOT EXISTS (SELECT 1 FROM project_landing_plan_step live WHERE live.candidate_id = c.id
+                                    AND (live.status = 'RUNNING' OR (live.status = 'INCONCLUSIVE' AND live.finished_at IS NULL)))))
+        LEFT JOIN LATERAL (
+          SELECT j.* FROM project_integration_job j
+           WHERE j.landing_id = c.landing_id AND j.owner_id = c.owner_id
+             AND j.kind = CASE c.state WHEN 'PREPARING' THEN 'PREPARE_CANDIDATE'
+                                       WHEN 'VERIFYING' THEN 'LANDING_STEP_SHELL' ELSE 'LAND_CANDIDATE' END
+             AND (c.state <> 'VERIFYING' OR j.id = s.integration_job_id)
+           ORDER BY j.created_at DESC, j.id DESC LIMIT 1
+        ) j ON true
+       WHERE c.state IN ('PREPARING', 'VERIFYING', 'LANDING')
+         AND (s.kind IS NULL OR s.kind = 'SHELL')
+         AND GREATEST(s.finished_at, COALESCE(j.finished_at, j.updated_at, s.started_at, c.created_at)) <= ${cutoff}
+         AND (j.id IS NULL OR j.state NOT IN ('RUNNING', 'QUEUED'))
+         ${candidateId ? Prisma.sql`AND c.id = ${candidateId}::uuid` : Prisma.empty}`;
+  }
+
+  async reconcileCandidateJobs(now = new Date()): Promise<void> {
+    const cutoff = new Date(now.getTime() - 60_000);
+    for (const job of await this.strandedJobs(this.prisma, cutoff)) {
+      try {
+        const invalidPrepare = job.kind === 'PREPARE_CANDIDATE' && job.state === 'READY'
+          && (!job.testedTreeSha || !job.testedSha);
+        const invalidLand = job.kind === 'LAND_CANDIDATE' && (
+          !['LANDED', 'ALREADY_LANDED', 'PULL_REQUEST', 'ERROR', 'CHECK_FAILED', 'CONFLICT', 'CANCELLED'].includes(job.state)
+          || (job.state === 'LANDED' && !job.landedSha)
+          || (job.state === 'PULL_REQUEST' && !job.pullRequestId)
+        );
+        if (job.jobId && !invalidPrepare && !invalidLand) {
+          if (job.kind === 'LANDING_STEP_SHELL' && job.stepStatus !== 'RUNNING') {
+            // A crash can also fall between the step commit and advancing its stage.
+            await this.policyGate.advanceAfterStepFinished(job.ownerId, job.candidateId, job.stageIndex, {
+              stalled: job.errorCode === 'STEP_OUTPUT_STALLED',
+              sandboxFailed: job.errorCode === 'SANDBOX_PROVISION_FAILED' || job.errorCode === 'SANDBOX_SEED_FAILED',
+            });
+          } else {
+            await this.onIntegrationJobSettled(job);
+          }
+          continue;
+        }
+        await this.failCandidateWithRouting({
+          candidateId: job.candidateId, ownerId: job.ownerId,
+          onlyIf: { state: job.candidateState }, kind: 'INTEGRATION_ERROR',
+          failureCode: job.jobId ? 'CANDIDATE_JOB_RESULT_INVALID' : 'CANDIDATE_JOB_MISSING',
+          title: 'Landing candidate cannot progress',
+          detail: job.jobId
+            ? `Cannot apply ${job.kind} result ${job.state} from job ${job.jobId}.`
+            : `No job exists for the candidate in ${job.candidateState}.`,
+          confirmInTx: async tx => (await this.strandedJobs(tx, cutoff, job.candidateId))
+            .some(row => row.stepId === job.stepId && row.jobId === job.jobId && row.state === job.state),
+        });
+      } catch (error) {
+        this.logger.warn(`Candidate ${job.candidateId} reconciliation failed: ${error}`);
+      }
+    }
+  }
+
   /**
    * Post-commit hook invoked by `IntegrationJobRelay` / `deliverIntegrationAftermath` whenever
    * a `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, or `LAND_CANDIDATE` job commits a result.
@@ -2533,6 +2617,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     conflicts?: readonly string[];
     retryAnchorJobId?: string | null;
     extraCheckOutputTail?: string | null;
+    confirmInTx?: (tx: Prisma.TransactionClient) => Promise<boolean>;
     /** Fail the candidate only while it is still in this state (and on this POLICY_GATE session). */
     onlyIf?: { state: ProjectLandingCandidateState; policySessionId?: string };
   }): Promise<{ openItemId: string } | null> {
@@ -2561,6 +2646,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       )) {
         return null;
       }
+      if (input.confirmInTx && !await input.confirmInTx(tx)) return null;
       assertValidCandidateTransition(candidate.state, 'FAILED');
       const now = new Date();
       await tx.projectLandingCandidate.update({
