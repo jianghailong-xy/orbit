@@ -368,6 +368,7 @@ services:
       # --managed-runners (scripts/install-server.sh) writes that line and an upgrade never does, so a deployment that predates managed
       # runners keeps them off. The profile read here, the Docker channel's token and its socket are the files in
       # ORBIT_MANAGED_RUNNERS_DIR, mounted below.
+      ORBIT_MULTI_MACHINE_READS: "${ORBIT_MULTI_MACHINE_READS:-false}"
       ORBIT_MANAGED_RUNNERS_ENABLED: "${ORBIT_MANAGED_RUNNERS_ENABLED:-false}"
       # The drive (src/apiserver/src/drive/drive-switch.ts): off unless the host's .env says true, under ORBIT_DRIVE_ENABLED
       # or its older names ORBIT_DOCUMENTS_ENABLED and ORBIT_FILES_ENABLED. A fresh install writes false, and an upgrade

@@ -3986,7 +3986,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2293_landing_candidate_decline_reason',
       // 2297 adds three nullable columns to `pool_codex_login` (models, models_plan, models_read_at). No row is
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2297_pool_codex_login_models'],
+      '2297_pool_codex_login_models',
+      // 2298 replaces the workspace runner FK. Existing rows and judgment tables are untouched.
+      '2298_workspace_runner_set_null'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

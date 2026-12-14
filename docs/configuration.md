@@ -269,6 +269,12 @@ The drive every account keeps files in and its agents read and write: see
 | `ORBIT_DOCUMENTS_ENABLED` | as `ORBIT_DRIVE_ENABLED` | Deprecated; read only while `ORBIT_DRIVE_ENABLED` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_ENABLED`. | No | Recreate API |
 | `ORBIT_FILES_ENABLED` | as `ORBIT_DRIVE_ENABLED` | Deprecated; read only while `ORBIT_DRIVE_ENABLED` and `ORBIT_DOCUMENTS_ENABLED` are unset or empty | The oldest name. Use `ORBIT_DRIVE_ENABLED`. | No | Recreate API |
 
+### Workspace machine routing
+
+| Variable | Type | Required / default | Purpose | Secret? | Apply change |
+| --- | --- | --- | --- | --- | --- |
+| `ORBIT_MULTI_MACHINE_READS` | `boolean` (`true` or `1`) | Optional. Defaults to `false`. | Use workspace machine rows for routing reads. Enable after the [Release N+1 FK cutover](workspace-machines-plan.md#release-n1-rollout). | No | Recreate API |
+
 ### Managed runners
 
 Every account's own runner, a container on this host's Docker, given at sign-in: see

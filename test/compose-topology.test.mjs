@@ -672,6 +672,10 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_BASE_BACKUP_INTERVAL: "${ORBIT_BASE_BACKUP_INTERVAL:-86400}"',
     '      ORBIT_BASE_BACKUP_KEEP: "${ORBIT_BASE_BACKUP_KEEP:-2}"',
   ],
+  // Multi-machine workspaces (project 35CjAc5RKiCV02rda8jNh, T7 35Cjbpk6Cgyelk3wW51QX): owner Gate G1 ruling
+  // 35D6Sy6QkfVwt1gUT3ulL (2026-12-11T23:55:51Z). The switch stays false unless the host's .env sets it.
+  // No service, mount, or port is added.
+  ['      ORBIT_MULTI_MACHINE_READS: "${ORBIT_MULTI_MACHINE_READS:-false}"'],
   // Managed runners on this host's Docker (2026-10-17, the top of this file): the switch, off unless the
   // host's .env says true; the profile's fixed path; and the directory holding the profile and the Docker
   // channel's token and socket, read-only, with /dev/null standing in where .env names none, so that an

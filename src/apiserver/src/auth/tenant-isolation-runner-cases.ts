@@ -952,7 +952,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'on the read and on the write (runner-api/subagent-rating.ts:52, runner-api/subagent-rating.ts:60); subagent-rating.pg.spec.ts sends '
     + 'another session of the same runner and another account\'s runner, and finds the rating unchanged',
   'GET /runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId':
-    'a read only: the run is found by (id, the session, the workspace, the runner\'s owner) together '
+    'a read that answers only { eligible }: the run is found by (id, the session, the workspace, the runner\'s owner) and its sync ref together '
     + '(runner-api/runner-subagents.controller.ts:260), so another account\'s workspace, session or run answers '
     + '{ eligible: false }, as for ids that name nothing, and nothing is written',
   'POST /runner/subagent-runs/:runId/claim':
