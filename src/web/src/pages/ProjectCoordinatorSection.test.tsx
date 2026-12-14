@@ -387,9 +387,11 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
     await openCoordinatorMenu();
     await pressAny(/Start a new coordinator/);
 
-    // Nothing to ask about — this conversation was already over, and the menu said what the press
-    // costs. The confirm is for the press that ENDS something.
+    // A dialog first, but not the one that ENDS something: this conversation was already over. It
+    // asks what the new one runs on (board coordinator-replace-model), and sends nothing yet.
     expect(document.body.textContent).not.toMatch(/Complete this conversation/i);
+    expect(posts).toEqual([]);
+    await pressAny(/^Start a new coordinator$/);
 
     // The distinction this endpoint exists for: `/coordinator` would have RESOLVED, handing back
     // the completed conversation the reader is trying to leave, and reported `created: false`.
@@ -417,7 +419,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
     expect(landedOn).toBe(`/sessions/${POINTER}`);
   });
 
-  it('says which press failed, and retries THAT one', async () => {
+  it('says which press failed, and a second press retries THAT one', async () => {
     const posts: string[] = [];
     serve(completedStatus(), (path) => {
       posts.push(path);
@@ -432,17 +434,18 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
     await openCoordinatorMenu();
     await pressAny(/Start a new coordinator/);
+    await pressAny(/^Start a new coordinator$/);
 
-    // Named for the press that was made. "Coordinator could not be opened" would send the reader
-    // looking for a problem with a conversation that opens perfectly well.
-    expect(container.textContent).toContain('A new coordinator could not be started');
-    expect(container.textContent).toContain('try again');
+    // Named for the press that was made, in the dialog that made it. "Coordinator could not be
+    // opened" would send the reader looking for a problem with a conversation that opens perfectly well.
+    expect(document.body.textContent).toContain('A new coordinator could not be started');
+    expect(document.body.textContent).toContain('try again');
     // Not the landing repair: nothing is wrong with the workspace here.
     expect(buttonLabels()).not.toContain('Rebind workspace…');
 
-    // ...and Retry re-presses the REPLACEMENT. Sending it to the resolve-or-create door would
-    // answer a failed replacement by opening the conversation it was trying to leave.
-    await press(/Retry/);
+    // ...and pressing again re-presses the REPLACEMENT. Sending it to the resolve-or-create door
+    // would answer a failed replacement by opening the conversation it was trying to leave.
+    await pressAny(/^Start a new coordinator$/);
     expect(posts).toEqual([
       `/projects/${PROJECT}/coordinator/replace`,
       `/projects/${PROJECT}/coordinator/replace`,

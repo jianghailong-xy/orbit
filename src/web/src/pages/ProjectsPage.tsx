@@ -91,7 +91,6 @@ import { ProjectReopenRow } from '../components/ProjectReopenCard';
 import { Alert } from '../components/ui/Alert';
 import { Badge, type BadgeProps } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { useConfirm } from '../components/ui/ConfirmDialog';
 import { CHANGE_COPY } from '../lib/coordinatorWorkspace';
 import {
   CoordinatorChangeDialog,
@@ -100,6 +99,7 @@ import {
   type CoordinatorResult,
 } from '../components/CoordinatorChange';
 import { Dialog } from '../components/ui/Dialog';
+import { ReplaceCoordinatorDialog } from '../components/ReplaceCoordinatorDialog';
 import { Empty } from '../components/ui/Empty';
 import { Popconfirm } from '../components/ui/Popconfirm';
 import { Select } from '../components/ui/Select';
@@ -1504,7 +1504,8 @@ export function ProjectCoordinatorSection({
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [confirm, confirmation] = useConfirm();
+  // Start a new coordinator: what it does and what the new one runs on (ReplaceCoordinatorDialog).
+  const [replacing, setReplacing] = useState(false);
   // Change (docs/mocks/coordinator-move-workspace/04-change): where this project is coordinated
   // from — the conversation moves along, or a new one opens there.
   const [changing, setChanging] = useState(false);
@@ -1517,19 +1518,16 @@ export function ProjectCoordinatorSection({
   // add work to the project are two different arrivals, and only the second says so in the URL.
   const { open, status } = useOpenProjectCoordinator(projectId);
 
-  const replace = useMutation({
-    mutationKey: ['project', projectId, 'coordinator', 'replace'],
-    mutationFn: () => replaceProjectCoordinator(projectId),
-    onSuccess: (result) => {
-      // The card is read from the project document, and the pointer it draws just moved.
-      qc.invalidateQueries({ queryKey: ['project', projectId] });
-      // No warning toast, unlike the open above: landing in an empty conversation is what this
-      // press asked for, and the card said so before it was pressed.
-      navigate(coordinatorSessionPath(result.sessionId));
-    },
-  });
+  const replaced = (result: CoordinatorResult): void => {
+    setReplacing(false);
+    // The card is read from the project document, and the pointer it draws just moved.
+    qc.invalidateQueries({ queryKey: ['project', projectId] });
+    // No warning toast, unlike the open above: landing in an empty conversation is what this
+    // press asked for, and the dialog said so before it was pressed.
+    navigate(coordinatorSessionPath(result.sessionId));
+  };
 
-  const failure = open.error ?? replace.error;
+  const failure = open.error;
   const unavailable = isCoordinatorUnavailable(failure);
   // Where the reader is sent to repair a landing. The BOUND workspace, not the landing the status
   // proposed: `COORDINATOR_UNAVAILABLE` is a refusal ABOUT the workspace this project is tied to,
@@ -1556,29 +1554,11 @@ export function ProjectCoordinatorSection({
       // Not `open` with a flag: the conversation this card is drawn from is still reachable, so the
       // resolve-or-create press would hand it straight back rather than replace it.
       //
-      // A conversation that is already finished is replaced on the press — the menu said what that
-      // costs and the answer cannot surprise anyone. One that is still OPEN is different in kind:
+      // Both a finished and an OPEN conversation get the dialog now: it asks what the new one runs on.
+      // For an OPEN one it also says, in the words of what it does rather than "are you sure", that
       // the server completes it on the way, so the press ENDS a conversation that may be mid-turn.
-      // That is asked about first, in the words of what it does rather than "are you sure".
       case 'replace':
-        if (status.data?.coordination.session?.lifecycleState === SessionLifecycleState.COMPLETED) {
-          replace.mutate();
-          return;
-        }
-        void confirm({
-          // Wider than the 416 default so the two answers stay on one line: stacked, the safe one
-          // sits above the destructive one, which is the reading order nobody expects. Focus
-          // starts on the safe one.
-          width: 480,
-          title: 'Complete this conversation and start a new coordinator?',
-          description:
-            'The current conversation is completed — a turn in flight finishes first — and this ' +
-            'project starts coordinating from a new, empty one. Nothing is deleted: the completed ' +
-            'conversation stays readable.',
-          confirmText: 'Complete and start a new one',
-          cancelText: 'Keep this coordinator',
-          onConfirm: () => replace.mutate(),
-        });
+        setReplacing(true);
         return;
       // Where the project is coordinated from. It also stands in for rebinding: a project whose
       // workspace broke starts its next coordinator somewhere that works, in one step.
@@ -1657,9 +1637,7 @@ export function ProjectCoordinatorSection({
               title={
                 unavailable
                   ? 'The coordinator cannot be opened'
-                  : replace.error
-                    ? 'A new coordinator could not be started'
-                    : 'Coordinator could not be opened'
+                  : 'Coordinator could not be opened'
               }
               description={failure.message}
               action={
@@ -1675,7 +1653,7 @@ export function ProjectCoordinatorSection({
                   <Button
                     size="small"
                     danger
-                    onClick={() => (replace.error ? replace.mutate() : open.mutate(landing))}
+                    onClick={() => open.mutate(landing)}
                   >
                     Retry
                   </Button>
@@ -1722,7 +1700,20 @@ export function ProjectCoordinatorSection({
           onClose={() => setChoosingLanding(false)}
         />
       ) : null}
-      {confirmation}
+      {replacing && status.data ? (
+        <ReplaceCoordinatorDialog
+          projectId={projectId}
+          workspaceId={boundWorkspaceId}
+          sessionId={
+            status.data.coordination.session && !status.data.coordination.session.deletedAt
+              ? status.data.coordination.session.id
+              : null
+          }
+          outgoingOpen={status.data.coordination.session?.lifecycleState !== SessionLifecycleState.COMPLETED}
+          onClose={() => setReplacing(false)}
+          onReplaced={replaced}
+        />
+      ) : null}
     </div>
   );
 }

@@ -44,7 +44,8 @@ import {
   workspacesQuery,
 } from '../lib/queries';
 import { CHANGE_COPY, COORDINATOR_FIX_LABEL } from '../lib/coordinatorWorkspace';
-import { CoordinatorChangeDialog, replaceProjectCoordinator } from './CoordinatorChange';
+import { CoordinatorChangeDialog } from './CoordinatorChange';
+import { ReplaceCoordinatorDialog } from './ReplaceCoordinatorDialog';
 import type { CoordinatorStatus } from './ProjectCoordinatorCard';
 import { pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
 import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
@@ -2616,11 +2617,7 @@ function CoordinatorRepairPress({
   const qc = useQueryClient();
   const project = useQuery({ ...projectDetailsQuery(projectId), enabled: false });
   const [changing, setChanging] = useState(false);
-  const replace = useMutation({
-    mutationKey: ['project', projectId, 'coordinator', 'replace'],
-    mutationFn: () => replaceProjectCoordinator(projectId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['project', projectId] }),
-  });
+  const [replacing, setReplacing] = useState(false);
   switch (press.kind) {
     case 'FIX':
       return reading.workspaceId ? (
@@ -2633,14 +2630,28 @@ function CoordinatorRepairPress({
     case 'START_NEW_COORDINATOR':
       return (
         <>
-          <PressButton
-            label={START_NEW_COORDINATOR}
-            tier="primary"
-            pending={replace.isPending}
-            onClick={() => replace.mutate()}
-          />
-          {replace.isError ? (
-            <PressError headline="No new coordinator was started" error={replace.error as Error} />
+          <PressButton label={START_NEW_COORDINATOR} tier="primary" onClick={() => setReplacing(true)} />
+          {replacing ? (
+            // What the new one runs on is asked first: the last one may have stopped on its model.
+            <ReplaceCoordinatorDialog
+              projectId={projectId}
+              workspaceId={status?.coordination.workspaceId ?? reading.workspaceId ?? null}
+              sessionId={
+                status?.coordination.session && !status.coordination.session.deletedAt
+                  ? status.coordination.session.id
+                  : null
+              }
+              outgoingOpen={
+                !!status?.coordination.session
+                && !status.coordination.session.deletedAt
+                && status.coordination.session.lifecycleState !== SessionLifecycleState.COMPLETED
+              }
+              onClose={() => setReplacing(false)}
+              onReplaced={() => {
+                setReplacing(false);
+                qc.invalidateQueries({ queryKey: ['project', projectId] });
+              }}
+            />
           ) : null}
         </>
       );
