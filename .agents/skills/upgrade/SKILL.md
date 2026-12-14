@@ -138,13 +138,16 @@ Production spans two workspaces, each a git checkout of this repository at `/roo
 2. calls `delegate({ workspace: "orbit-ws03", background: true, model: "deepseek-flash", size: "M", ... })` with the orbit-ws03 brief and ends its turn until Orbit wakes it with the result (a session on orbit-ws03 deploys itself instead);
 3. on `✓ Release <commit> runs on root@10.66.0.4`, calls `delegate({ workspace: "orbit-prod", size: "S", ... })` with the orbit-prod brief, which checks production on the host and moves its checkout to the release.
 
-Before the release makes its worktree W, clear stale ones on orbit-ws03: of the `/dev/shm/wkdir-*` older than a day, remove those that no process holds open (`lsof +D` empty), and no others. If lsof is missing, remove none.
+Before the release makes its worktree W, clear stale ones on orbit-ws03: of the `/dev/shm/wkdir-*` older than a day, remove those that no process holds open (`lsof` names nothing under them), and no others. Take one `lsof -b` listing, not `lsof +D`, which stats every mount and hangs on a dead FUSE one. If lsof is missing or fails, remove none.
 
 ```bash
-if command -v lsof >/dev/null; then
+if open="$(timeout 120 lsof -b -w -nP -Fn)"; then
   find /dev/shm -maxdepth 1 -type d -name 'wkdir-*' -mmin +1440 | while read -r d; do
-    if [ -z "$(lsof +D "$d" 2>/dev/null)" ]; then echo "removing $d"; git -C /root/orbit worktree remove --force "$d"; else echo "in use: $d"; fi
+    if grep -qxF "n$d" <<<"$open" || grep -qF "n$d/" <<<"$open"; then echo "in use: $d"
+    else echo "removing $d"; git -C /root/orbit worktree remove --force "$d"; fi
   done
+else
+  echo "lsof failed: removing none"
 fi
 git -C /root/orbit worktree prune
 ```

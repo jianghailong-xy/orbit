@@ -568,11 +568,15 @@ out, merge, reset or stash anything there; read it, add your own worktree to it,
    /tmp/orbit-upgrade.lock/pid` there must name no live process, and `systemctl list-units 'orbit-build-*'
    'orbit-deploy-*' --no-legend` must list none running.
    Before this release makes its worktree, clear stale ones: of the /dev/shm/wkdir-* older than a day, remove those
-   that no process holds open (`lsof +D` empty), and no others. If lsof is missing, remove none.
-     if command -v lsof >/dev/null; then
+   that no process holds open (`lsof` names nothing under them), and no others. Take one `lsof -b` listing, not
+   `lsof +D`, which stats every mount and hangs on a dead FUSE one. If lsof is missing or fails, remove none.
+     if open="$(timeout 120 lsof -b -w -nP -Fn)"; then
        find /dev/shm -maxdepth 1 -type d -name 'wkdir-*' -mmin +1440 | while read -r d; do
-         if [ -z "$(lsof +D "$d" 2>/dev/null)" ]; then echo "removing $d"; git -C /root/orbit worktree remove --force "$d"; else echo "in use: $d"; fi
+         if grep -qxF "n$d" <<<"$open" || grep -qF "n$d/" <<<"$open"; then echo "in use: $d"
+         else echo "removing $d"; git -C /root/orbit worktree remove --force "$d"; fi
        done
+     else
+       echo "lsof failed: removing none"
      fi
      git -C /root/orbit worktree prune
    Then `df -h / /dev/shm`: at least 1.5G free on /dev/shm.
