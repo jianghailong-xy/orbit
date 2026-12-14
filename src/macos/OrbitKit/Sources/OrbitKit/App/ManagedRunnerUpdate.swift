@@ -70,9 +70,10 @@ public enum ManagedRunnerUpdateLogic {
         return ManagedRunnerBuild(sha: sha)
     }
 
-    /// Whether the machine row draws the update dot: an older build is running and nothing is moving it yet.
+    /// Whether the machine row draws the update dot: an older build is running and nothing is moving it yet. Never for a
+    /// beta the account's Beta updates holds back (docs/runner-beta-updates-design.md): that is the account's choice.
     public static func showsDot(_ status: ManagedRunnerStatus?) -> Bool {
-        status?.update?.phase == "available"
+        status?.update?.phase == "available" && RunnerBetaHeld.held(status?.betaHeld) == nil
     }
 
     /// The card's phases: `available`, `updating` (Restarting) and `updated`.
