@@ -488,7 +488,8 @@ test('LANDING_WORK_READY is null when empty, dedupes by (taskId, sha), and ignor
   );
 });
 
-// Pointed at the newest migration — 2235 since `LANDING_WORK_READY` joined the set. This
+// Pointed at the newest migration — 2287 since `LANDING_CANDIDATE_DECLINED` joined the set
+// (2235 before, for `LANDING_WORK_READY`). This
 // assertion went red on purpose the moment the constant grew: the CHECK before
 // it did not list the new live event, and a wake the database refuses is a delivery that throws —
 // and it is repointed rather than loosened, because each migration restates the whole list, so the
@@ -497,12 +498,12 @@ test('the events this unit knows about are exactly those the latest migration ac
   const sql = readFileSync(
     path.resolve(
       __dirname,
-      '../../prisma/migrations/2235_agent_first_landing_phase2/migration.sql',
+      '../../prisma/migrations/2287_landing_candidate_coordinator_first/migration.sql',
     ),
     'utf8',
   );
   const check = /"event" IN \(([\s\S]*?)\)\)/.exec(sql);
-  assert.ok(check, 'migration 2235 no longer constrains the event column');
+  assert.ok(check, 'migration 2287 no longer constrains the event column');
   const accepted = [...check[1].matchAll(/'([A-Z_]+)'/g)].map((hit) => hit[1]).sort();
   assert.deepEqual(
     accepted,

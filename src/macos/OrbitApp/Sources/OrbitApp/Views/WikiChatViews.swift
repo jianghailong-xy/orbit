@@ -782,6 +782,7 @@ struct WikiChatHistoryList: View {
 /// gone once the first message makes the chat (board 43 ②) — the empty panel's two sentences, and the composer whose
 /// first message makes the chat.
 private struct WikiChatNewBody: View {
+    @Environment(AppModel.self) private var app
     let chat: WikiChatModel
     let scope: String
 
@@ -849,7 +850,11 @@ private struct WikiChatNewBody: View {
 
     /// `Runs in  orbit-develop · HPC ▾`: the remembered workspace, or the one picked here.
     private func runsInLine(_ workspace: WikiChatWorkspace, choices: [WikiChatWorkspace]) -> some View {
-        HStack(spacing: runsInGap) {
+        // The workspace alone when its machine is the composer's to say (a picker for several, the add-a-machine
+        // line for none), as the web's `shown` does since b18565e61a.
+        let row = app.agents?.agent(workspace.id)
+        let nameAlone = (row?.machines?.count ?? 0) > 1 || row?.hasNoMachines == true
+        return HStack(spacing: runsInGap) {
             Text(WikiChatCopy.runsIn)
                 .foregroundStyle(runsInKey)
             OrbitMenu(align: .leading, minWidth: 200) {
@@ -860,7 +865,7 @@ private struct WikiChatNewBody: View {
                 }
             } label: { _ in
                 HStack(spacing: 4) {
-                    Text(WikiChatLogic.workspaceName(workspace))
+                    Text(nameAlone ? workspace.name : WikiChatLogic.workspaceName(workspace))
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     Image(systemName: "chevron.down")

@@ -44,6 +44,21 @@ final class SessionUpsertTests: XCTestCase {
         XCTAssertNil(active.applying(cleared).createdTasksActive)
     }
 
+    /// The row's globe and two-person icon read `shared` and `hasGuests` off the list; no event carries
+    /// them, so a turn ticking or a rename must not take the icons away.
+    func testKeepsSharedAndGuestsThroughEvents() throws {
+        let row = try session(#"{"id":"s1","status":"RUNNING","shared":true,"hasGuests":true}"#)
+        XCTAssertEqual(row.shared, true)
+        XCTAssertEqual(row.hasGuests, true)
+        let ticked = row.applying(try summary(#"{"id":"s1","status":"RUNNING","pendingApprovals":0}"#))
+        XCTAssertEqual(ticked.shared, true)
+        XCTAssertEqual(ticked.hasGuests, true)
+        XCTAssertEqual(row.settingTitle("New title").hasGuests, true)
+        let older = try session(#"{"id":"s1","status":"RUNNING"}"#)
+        XCTAssertNil(older.shared)
+        XCTAssertNil(older.hasGuests)
+    }
+
     /// A fully-populated list row: everything the `GET /sessions` payload carries, including the
     /// fields the control summary does not.
     private func loadedRow() throws -> Session {

@@ -5458,6 +5458,11 @@ export interface IntegrationJobCommand {
     command: string;
     cwd?: string;
     expectedExitCode?: number;
+    /**
+     * Run in a fresh sandbox per claim instead of on the host (§6.4.1). Handed only to a runner that declared
+     * LANDING_STEP_SANDBOX_CAPABILITY, so an older one never runs such a step on its host.
+     */
+    sandbox?: ShellStepSandboxSpec;
   };
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
@@ -6008,6 +6013,50 @@ export interface ProjectLandingPolicySummary {
   updatedAt: string;
 }
 
+/**
+ * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Linux Orbit Sandbox per
+ * attempt, seeded with the candidate commit's bare tree at `/work` (no host overlay, no installed
+ * dependencies), and deleted when the step ends.
+ */
+export interface ShellStepSandboxSpec {
+  /** A Linux image reference. Omitted: the server's default sandbox image. A custom image puts the plan before the owner. */
+  image?: string;
+  /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
+  cpu?: number;
+  /**
+   * How the candidate's tree reaches `/work`, chosen by the Policy Agent. `copy` (the default): its bare tree is
+   * copied in before the command runs (at most 4 GiB, and the image needs git). `mount`: the runner serves its own
+   * checkout of the candidate read-write over a FUSE mount, nothing is copied up front and files are read as the
+   * command opens them.
+   */
+  tree?: ShellStepSandboxTree;
+}
+
+export type ShellStepSandboxTree = 'copy' | 'mount';
+export const SHELL_STEP_SANDBOX_TREES: readonly ShellStepSandboxTree[] = ['copy', 'mount'];
+
+/** A runner that runs a sandboxed `SHELL` step in its sandbox declares this (agent-first-landing.md §6.4.1). */
+export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
+
+/** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
+export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
+
+/** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
+export interface LandingStepSandboxRequest {
+  leaseOwner: string;
+  claimGeneration: string;
+  /** Delete this claim's sandbox and make another: the first one failed to start (one retry, §6.4.1). */
+  fresh?: boolean;
+}
+
+/** Its answer: the claim's sandbox as it stands. The runner asks again until it is RUNNING, or FAILED. */
+export interface LandingStepSandboxResponse {
+  sandboxId: string;
+  state: string;
+  /** Why it FAILED, in English; null otherwise. */
+  failure: string | null;
+}
+
 /** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
 export interface ShellInspectionStep {
   kind: 'SHELL';
@@ -6016,6 +6065,8 @@ export interface ShellInspectionStep {
   command: string;
   cwd?: string;
   expectedExitCode?: number;
+  /** Omitted: the step runs on the coordinator's runner host, as before. */
+  sandbox?: ShellStepSandboxSpec;
   why: string;
   fromHardGuardrail?: boolean;
 }
@@ -6124,6 +6175,33 @@ export interface ProjectLandingCandidateDto {
   policyRetryCount: number;
   gateVerdict: import('./enums').GateVerdict | null;
   gateSummary: string | null;
+  /**
+   * Who holds an `AWAITING_OWNER` candidate now (2287): `COORDINATOR` while the project's coordinator
+   * works on a NEEDS_OWNER verdict first, `OWNER` when it waits on the owner's approval card; null in
+   * every other state.
+   */
+  reviewHolder?: 'COORDINATOR' | 'OWNER' | null;
+  /**
+   * The reason kind the Policy Gate recorded with a `NEEDS_OWNER` verdict (2287): `PROMPT_INJECTION`
+   * when untrusted content tried to steer the gate (the owner reviews it; the coordinator never
+   * handles it), `OWNER_JUDGMENT` for a decision the coordinator may work on first. Null for every
+   * other verdict, for a NEEDS_OWNER that named no kind, and from a server that predates it.
+   */
+  needsOwnerReason?: 'PROMPT_INJECTION' | 'OWNER_JUDGMENT' | null;
+  /** The owner's decline reason as recorded with the decline (2293): trimmed, null when none was given or not DECLINED. */
+  declineReason?: string | null;
+  /**
+   * What the owner's decline means for the work (2293): `DO_NOT_LAND` (the coordinator stops) or
+   * `NEEDS_CHANGES` (it may revise and resubmit; also what "Not now", no kind or an unknown kind is
+   * recorded as). Null on a candidate that is not DECLINED, and on one declined before 2293.
+   */
+  declineReasonKind?: LandingDeclineReasonKind | null;
+  /**
+   * On a DECLINED candidate: the newest candidate submitted after it for the same project and target
+   * (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the coordinator's resubmission of
+   * that work. Derived at read time. Null when there is none, and in every state but DECLINED.
+   */
+  replacedByCandidateId?: string | null;
   pullRequestId: string | null;
   pullRequest?: import('./pull-request-landing').LandingPullRequestView | null;
   landedSha: string | null;
@@ -6145,7 +6223,16 @@ export interface ApproveLandingCandidateBody {
 /** Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3). */
 export interface DeclineOrCancelLandingCandidateBody {
   reason?: string;
+  /**
+   * Decline only: what the owner's decline means for the work. `DO_NOT_LAND` tells the coordinator not
+   * to submit this work again; `NEEDS_CHANGES` (the default, and what any other value reads as) lets
+   * it revise and resubmit. Never inferred from `reason`.
+   */
+  reasonKind?: LandingDeclineReasonKind;
 }
+
+/** What an owner's decline of a landing candidate means for the work (see `DeclineOrCancelLandingCandidateBody`). */
+export type LandingDeclineReasonKind = 'DO_NOT_LAND' | 'NEEDS_CHANGES';
 
 /** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
 export interface ProjectLandingsResponse {

@@ -399,7 +399,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             val time = if (row.steer == null) RelativeTime.format(event.ts) else null
             UserTurnColumn {
                 if (title != ExternalSender.you) UserTurnSender(title)
-                UserTurnAttachments(atts, open)
+                UserTurnAttachments(atts, open, hasFollowingText = words.isNotBlank())
                 if (words.isNotBlank()) UserWordsBubble(words, BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open)
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }

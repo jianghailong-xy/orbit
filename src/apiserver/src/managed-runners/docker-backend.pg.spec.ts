@@ -40,6 +40,8 @@
  *  (14) the channel's measurement of the volume, read by every pass already, is kept on the mapping
  *       when its figures change, with the time they were first read and the revision left alone, and
  *       is the storage budget the runner's heartbeat relays (managed-runner-storage.ts).
+ *  (15) an account with a size of its own (managed-runner-size.ts) gets a container of that CPU and
+ *       memory, and its compute share reserves that size; one without keeps the profile's.
  *
  * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own.
  */
@@ -584,5 +586,25 @@ test('the manager drives a mapping on DockerBackend, through the restricted chan
       storageBudget: { limitBytes: 10 * GiB, usageBytes: 4 * GiB, measuredAt: later, floorBytes: 2.5 * GiB },
     });
     assert.equal((await readManagedRunnerStorage(prisma, instance, 1024))?.storageBudget?.floorBytes, GiB);
+  });
+
+  await t.test('(15) a sized account\'s container carries its own CPU and memory, and reserves them; an unsized one keeps the profile\'s', async () => {
+    const w = world();
+    const ownerId = await w.owner('sized');
+    await w.service.ensure(ownerId, 'ensure-sized');
+    const intent = await w.mappingOf(ownerId);
+    await db.managedRunner.update({ where: { id: intent.id }, data: { sizeCpuMillis: 3000, sizeMemoryMiB: 4096, sizeSetBy: randomUUID(), sizeSetAt: w.now() } });
+    const outcomes = await w.drive(ownerId);
+    assert.equal(outcomes.at(-1), 'READY', outcomes.join(' → '));
+    const sized = await w.mappingOf(ownerId);
+    assert.deepEqual(w.channel.containers.get(`mr-${sized.runnerId}`)!.request.resources, { cpuMillis: 3000, memoryBytes: 4 * GiB, pids: 1024, tmpBytes: 512 * 2 ** 20 });
+    const sizedHeld = { ...computeHeld, cpu_millis_reserved: 3000, memory_bytes_reserved: 4 * GiB };
+    assert.deepEqual(pick(await w.reserved(), COMPUTE_KEYS), sizedHeld, 'the pool holds its own size');
+    assert.deepEqual((sized.reservation as { compute: Record<string, unknown> }).compute.cpuMillis, 3000);
+
+    const { mapping: plain } = await w.readyRunner('unsized');
+    assert.deepEqual(w.channel.containers.get(`mr-${plain.runnerId}`)!.request.resources, { cpuMillis: 1000, memoryBytes: 2 * GiB, pids: 1024, tmpBytes: 512 * 2 ** 20 });
+    const both = pick(await w.reserved(), COMPUTE_KEYS);
+    assert.deepEqual(both, Object.fromEntries(COMPUTE_KEYS.map((k) => [k, sizedHeld[k as keyof typeof sizedHeld] + computeHeld[k as keyof typeof computeHeld]])), 'the unsized one adds the profile\'s share');
   });
 });

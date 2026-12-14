@@ -1,0 +1,294 @@
+{
+  "about": [
+    "What a LANDING_POLICY_CHANGE proposal changes, as the card shows it (docs/mocks/landing-policy-diff).",
+    "The web `landingPolicyDiff.ts`, OrbitKit `LandingPolicyDiff` and Android `LandingPolicyDiff` each read this",
+    "file and must produce `expected` from `previous` and `proposed` exactly: the state, the summary line, and",
+    "each changed clause as runs of `=` (kept), `+` (inserted) and `-` (removed) text.",
+    "The rule is written at the top of src/web/src/lib/landingPolicyDiff.ts."
+  ],
+  "cases": [
+    {
+      "name": "A real proposal: one exclusion inserted in the middle of clause (2) of a seven-clause policy",
+      "previous": "Verify all PI and shared Auto sandbox changes without being blocked by verified pre-existing baseline failures on origin/main (3df5597f1c): (1) Linux audit, client-audits, and agent-eval pass (bash scripts/local-ci.sh audit client-audits agent-eval); (2) @orbit/shared build & tests, @orbit/web build & tests (including English-only copyLanguage.test.ts), docs/api-reference.md parity (api-reference.spec.ts), and all PI/provider/runner/queue/session/migration-ledger apiserver unit specs pass (excluding pre-existing origin/main baseline failures common/public-id-body-coverage.spec.ts on untouched wiki-chat.controller.ts, task-delete.spec.ts, and task-hierarchy.spec.ts); (3) clean-env Go runner tests for PI, shared Auto sandbox, Cursor Auto sandbox (zero regressions), SubAgents, and operation catalog pass; (4) all 8 PI and modified PostgreSQL specs pass with 0 skips; (5) static security review confirms orbit-gate.ts blocks both inside-hidden and ancestor-of-hidden paths for grep/find/ls and subagent_pi.go wires Auto OS sandboxing for non-readonly PI SubAgents; (6) macOS/iOS changes pass on orbit-ws05 (OrbitKit PI/engine/cursor/tray suites with 0 failures and no new full-suite failures beyond origin/main's pre-existing DriveChatCopyParityTests, RunnerPageCopyParityTests, WikiReviewModeCopyParityTests, and sparse-checkout SessionDisplayTests; OrbitApp swift build; iOS xcodegen + Simulator xcodebuild + OrbitShare.appex group.io.orbitd.app entitlement check); (7) Android :core:test, :app:compileDebugKotlin, and :app:testDebugUnitTest pass (explicitly confirming PiEngineTest, ProviderEnginesTest, and CursorEngineTest; excluding pre-existing origin/main baseline failure MachinesAndModelsCopyParityTest against untouched SettingsHome.swift:65). Require owner confirmation before merging to main.",
+      "proposed": "Verify all PI and shared Auto sandbox changes without being blocked by verified pre-existing baseline failures on origin/main (3df5597f1c): (1) Linux audit, client-audits, and agent-eval pass (bash scripts/local-ci.sh audit client-audits agent-eval); (2) @orbit/shared build & tests, @orbit/web build & tests (including English-only copyLanguage.test.ts), docs/api-reference.md parity (api-reference.spec.ts), and all PI/provider/runner/queue/session/migration-ledger apiserver unit specs pass (excluding pre-existing origin/main baseline failures common/public-id-body-coverage.spec.ts on untouched wiki-chat.controller.ts, auth/tenant-isolation-census.spec.ts on untouched WikiChatController.create assignedRunnerId and RunnerSubagentsController.syncRefSweepEligibility, task-delete.spec.ts, and task-hierarchy.spec.ts); (3) clean-env Go runner tests for PI, shared Auto sandbox, Cursor Auto sandbox (zero regressions), SubAgents, and operation catalog pass; (4) all 8 PI and modified PostgreSQL specs pass with 0 skips; (5) static security review confirms orbit-gate.ts blocks both inside-hidden and ancestor-of-hidden paths for grep/find/ls and subagent_pi.go wires Auto OS sandboxing for non-readonly PI SubAgents; (6) macOS/iOS changes pass on orbit-ws05 (OrbitKit PI/engine/cursor/tray suites with 0 failures and no new full-suite failures beyond origin/main's pre-existing DriveChatCopyParityTests, RunnerPageCopyParityTests, WikiReviewModeCopyParityTests, and sparse-checkout SessionDisplayTests; OrbitApp swift build; iOS xcodegen + Simulator xcodebuild + OrbitShare.appex group.io.orbitd.app entitlement check); (7) Android :core:test, :app:compileDebugKotlin, and :app:testDebugUnitTest pass (explicitly confirming PiEngineTest, ProviderEnginesTest, and CursorEngineTest; excluding pre-existing origin/main baseline failure MachinesAndModelsCopyParityTest against untouched SettingsHome.swift:65). Require owner confirmation before merging to main.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 insertion in clause (2)",
+        "clauses": [
+          {
+            "label": "(2)",
+            "runs": [
+              {
+                "op": "=",
+                "text": "(2) @orbit/shared build & tests, @orbit/web build & tests (including English-only copyLanguage.test.ts), docs/api-reference.md parity (api-reference.spec.ts), and all PI/provider/runner/queue/session/migration-ledger apiserver unit specs pass (excluding pre-existing origin/main baseline failures common/public-id-body-coverage.spec.ts on untouched wiki-chat.controller.ts, "
+              },
+              {
+                "op": "+",
+                "text": "auth/tenant-isolation-census.spec.ts on untouched WikiChatController.create assignedRunnerId and RunnerSubagentsController.syncRefSweepEligibility, "
+              },
+              {
+                "op": "=",
+                "text": "task-delete.spec.ts, and task-hierarchy.spec.ts);"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A removal inside one clause",
+      "previous": "Verify: (1) lint passes; (2) unit tests pass with 0 skips; (3) e2e passes.",
+      "proposed": "Verify: (1) lint passes; (2) unit tests pass; (3) e2e passes.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 removal in clause (2)",
+        "clauses": [
+          {
+            "label": "(2)",
+            "runs": [
+              {
+                "op": "=",
+                "text": "(2) unit tests pass "
+              },
+              {
+                "op": "-",
+                "text": "with 0 skips"
+              },
+              {
+                "op": "=",
+                "text": ";"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "One word replaced",
+      "previous": "Verify: (1) lint passes; (2) unit tests pass; (3) e2e passes on Linux.",
+      "proposed": "Verify: (1) lint passes; (2) unit tests pass; (3) e2e passes on macOS.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 replacement in clause (3)",
+        "clauses": [
+          {
+            "label": "(3)",
+            "runs": [
+              {
+                "op": "=",
+                "text": "(3) e2e passes on "
+              },
+              {
+                "op": "-",
+                "text": "Linux "
+              },
+              {
+                "op": "+",
+                "text": "macOS"
+              },
+              {
+                "op": "=",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Changes in the opening and two clauses count separately",
+      "previous": "Verify all web changes: (1) lint passes; (2) unit tests pass; (3) e2e passes.",
+      "proposed": "Verify all web and shared changes: (1) lint passes; (2) unit tests pass with 0 skips; (3) e2e passes twice.",
+      "expected": {
+        "state": "changed",
+        "summary": "3 changes in the opening and clauses (2), (3)",
+        "clauses": [
+          {
+            "label": null,
+            "runs": [
+              {
+                "op": "=",
+                "text": "Verify all web "
+              },
+              {
+                "op": "+",
+                "text": "and shared "
+              },
+              {
+                "op": "=",
+                "text": "changes:"
+              }
+            ]
+          },
+          {
+            "label": "(2)",
+            "runs": [
+              {
+                "op": "=",
+                "text": "(2) unit tests pass "
+              },
+              {
+                "op": "+",
+                "text": "with 0 skips"
+              },
+              {
+                "op": "=",
+                "text": ";"
+              }
+            ]
+          },
+          {
+            "label": "(3)",
+            "runs": [
+              {
+                "op": "=",
+                "text": "(3) e2e passes "
+              },
+              {
+                "op": "+",
+                "text": "twice"
+              },
+              {
+                "op": "=",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A new clause appended: its marker opens a clause of its own",
+      "previous": "Verify: (1) lint passes; (2) unit tests pass.",
+      "proposed": "Verify: (1) lint passes; (2) unit tests pass; (3) Android unit tests pass.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 insertion in clauses (2), (3)",
+        "clauses": [
+          {
+            "label": "(2)",
+            "runs": [
+              {
+                "op": "=",
+                "text": "(2) unit tests pass"
+              },
+              {
+                "op": "+",
+                "text": ";"
+              }
+            ]
+          },
+          {
+            "label": "(3)",
+            "runs": [
+              {
+                "op": "+",
+                "text": "(3) Android unit tests pass"
+              },
+              {
+                "op": "=",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A policy with no clause markers names no place",
+      "previous": "Run the unit tests and the e2e suite before merging.",
+      "proposed": "Run the unit tests, the e2e suite and lint before merging.",
+      "expected": {
+        "state": "changed",
+        "summary": "2 changes",
+        "clauses": [
+          {
+            "label": null,
+            "runs": [
+              {
+                "op": "=",
+                "text": "Run the unit tests "
+              },
+              {
+                "op": "-",
+                "text": "and "
+              },
+              {
+                "op": "+",
+                "text": ", "
+              },
+              {
+                "op": "=",
+                "text": "the e2e suite "
+              },
+              {
+                "op": "+",
+                "text": "and lint "
+              },
+              {
+                "op": "=",
+                "text": "before merging."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "Re-wrapping changes nothing: blanks are not compared",
+      "previous": "Verify: (1) lint passes;\n(2) unit tests pass.",
+      "proposed": "Verify:\n  (1) lint passes; (2) unit\ttests pass.\n",
+      "expected": {
+        "state": "unchanged"
+      }
+    },
+    {
+      "name": "CRLF line ends and blanks before the first word",
+      "previous": "  Verify:\r\n(1) lint passes;\r\n(2) tests pass.",
+      "proposed": "  Verify:\r\n(1) lint and typecheck pass;\r\n(2) tests pass.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 replacement in clause (1)",
+        "clauses": [
+          {
+            "label": "(1)",
+            "runs": [
+              {
+                "op": "=",
+                "text": "(1) lint "
+              },
+              {
+                "op": "-",
+                "text": "passes "
+              },
+              {
+                "op": "+",
+                "text": "and typecheck pass"
+              },
+              {
+                "op": "=",
+                "text": ";"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "No policy sealed yet: nothing to compare",
+      "previous": "",
+      "proposed": "Verify: (1) lint passes.",
+      "expected": {
+        "state": "first"
+      }
+    },
+    {
+      "name": "A blank-only previous policy counts as none",
+      "previous": " \n ",
+      "proposed": "Verify: (1) lint passes.",
+      "expected": {
+        "state": "first"
+      }
+    }
+  ]
+}

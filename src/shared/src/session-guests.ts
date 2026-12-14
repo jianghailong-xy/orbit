@@ -3,7 +3,7 @@
  * reply in it, and each guest's messages are turns of the owner's own session, sent as external sender ORBIT_GUEST.
  */
 
-import type { SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
+import type { SessionHoldReason, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
 import type { SessionActivity } from './task-run-reason';
 import type { TurnTranslation } from './translation';
 
@@ -58,6 +58,7 @@ export interface GuestSessionSummary {
   released?: boolean;
   lastTurnOutcome?: SessionTurnOutcome | null;
   waitingOn?: SessionWaitingOn | null;
+  holdReason?: SessionHoldReason | null;
   endReason?: string | null;
   workFinished?: boolean;
   /** Runner-hosted jobs and shells still running, the other input of the Background mark (SessionBackgroundFields);

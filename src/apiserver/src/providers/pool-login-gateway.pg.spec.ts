@@ -41,6 +41,14 @@
  *      token — and taking the account it was minted on out of the pool leaves it working. A session whose
  *      account the pool no longer holds, or which has none, is answered as a pool holding no account, and
  *      nothing goes out.
+ * (11) What the accounts' plans allow (migration 2297; incident 2026-12-13): a turn on an account with no
+ *      model list for its plan has `GET /codex/models` read on that account, and the pool then offers only
+ *      what its accounts' lists name — GET /providers/pools, provider_list (listUsable) and the door that
+ *      starts a session; a paid account added brings gpt-6.3-astra back, and a refresh that changes the
+ *      plan has the list read again. A pool whose lists were never read offers the runner catalogue.
+ * (12) The backend refusing the turn's model for the account's plan: the turn is answered 400 in English —
+ *      the account, its plan, the model, what the pool runs, what to do — instead of the backend's text,
+ *      and the session is owed the same line.
  *
  * It only adds rows, and refuses to run anywhere but the disposable server `coordinator-pg-test-safety`
  * identifies.
@@ -83,7 +91,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { SessionsService } from '../sessions/sessions.service';
 import { maskedAccount } from './codex-login';
-import { CODEX_OAUTH_CLIENT_ID, loginMissingReason } from './codex-login-gateway';
+import { CODEX_OAUTH_CLIENT_ID, codexVersionFromUserAgent, loginMissingReason } from './codex-login-gateway';
 import { CodexLoginService } from './codex-login.service';
 import { responseCostMicros } from './openai-prices';
 import { ProviderPlanUsageService } from './plan-usage.service';
@@ -275,14 +283,28 @@ suite("a login pool's gateway, end to end on real PostgreSQL", { timeout: 600_00
   const tokenScript: Scripted[] = [];
   /** When set, answers every backend request instead of the script (a refusal keyed on the credential). */
   let backend: ((request: Seen) => Scripted | undefined) | null = null;
+  /** What `GET /codex/models` lists for each account, by its ChatGPT-Account-ID; any other account is 404 —
+   *  the answer the recorded backend gave (codex-chatgpt-startup-recording.json). Only the gateway's own
+   *  reads (readModels, which sends no user-agent, where codex always names itself) are answered here and kept in `modelReads`, apart
+   *  from `seen`: it makes them in the background, beside the turns (11). The CLI's own call, forwarded as
+   *  it came (2b), goes to the script like any other. */
+  const listed = new Map<string, string[]>();
+  const modelReads: Seen[] = [];
   const upstream: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       const request = { method: req.method ?? '', url: req.url ?? '', headers: req.headers, body: Buffer.concat(chunks) };
-      seen.push(request);
+      const models = request.url.startsWith('/backend-api/codex/models') && request.headers['user-agent'] === undefined;
+      if (models) modelReads.push(request);
+      else seen.push(request);
       let answer: Scripted;
-      if (request.url === '/oauth/token') {
+      if (models) {
+        const slugs = listed.get(String(request.headers['chatgpt-account-id']));
+        answer = slugs
+          ? jsonAnswer(200, { models: slugs.map((slug) => ({ slug, display_name: slug, visibility: 'list' })) })
+          : jsonAnswer(404, { detail: 'Not Found' });
+      } else if (request.url === '/oauth/token') {
         answer = tokenScript.shift() ?? jsonAnswer(500, { error: 'no refresh was scripted' });
       } else {
         answer = backend?.(request) ?? script.shift() ?? {
@@ -1118,5 +1140,112 @@ exit 0
     });
     assert.equal(seen.length, 0, 'a refused request reached the backend');
     assert.equal(await db.poolLoginToken.count({ where: { sessionId: session } }), 1, 'the token went with the account');
+  });
+  const FREE = ['gpt-5.6-sol', 'gpt-5.6-mini'];
+  const PRO = ['gpt-6.3-astra', 'gpt-5.6-sol', 'gpt-5.6-mini'];
+  const CODEX_VERSION = codexVersionFromUserAgent(Object.fromEntries(SESSION.request.headers)['user-agent']);
+  const readsOf = (accountId: string) => modelReads.filter((request) => request.headers['chatgpt-account-id'] === accountId);
+  /** A session started on `slug` naming `model` — through the door every start takes — then parked, so the
+   *  runner's next claim is still the one a test asks for. */
+  const start = async (slug: string, model: string) => {
+    const { id } = await sessions.create(owner.id, { prompt: 'hi', title: model, workspaceId: owner.workspaceId, provider: slug, model });
+    await db.session.update({ where: { id }, data: { turnState: null, deletedAt: new Date() } });
+  };
+  const offeredOn = async (slug: string) => {
+    const pool = (await providers.listPools(owner.id)).find((view) => view.slug === slug)!;
+    const usable = (await providers.listUsable(owner.id)).find((row) => row.slug === slug)!;
+    // What the pickers read (GET /providers/pools) and what provider_list names say the same.
+    assert.deepEqual(usable.offeredModels, (pool as { offeredModels?: string[] }).offeredModels);
+    return (pool as { offeredModels?: string[] }).offeredModels;
+  };
+
+  await t.test("(11) a pool offers only what its accounts' plans allow, read off the backend per account and plan", async () => {
+    const pool = await world('Plans');
+    await db.poolCodexLogin.update({ where: { poolId_accountId: { poolId: pool.id, accountId: pool.accountId } }, data: { plan: 'free' } });
+    // Never read: the runner catalogue, as before — nothing is withheld, and the door lets any model through.
+    assert.equal(await offeredOn(pool.slug), undefined);
+    await start(pool.slug, 'gpt-6.3-astra');
+
+    listed.set(pool.accountId, FREE);
+    const session = await pool.sessionOf();
+    const token = tokenOf(await claim(owner, session));
+    assert.equal((await ask(token)).status, 200);
+    await eventually(async () => (await loginRow(pool.id, pool.accountId)).modelsPlan === 'free', 'the free account\'s models were read');
+    const [read] = readsOf(pool.accountId);
+    assert.equal(read.method, 'GET');
+    assert.equal(read.url, `/backend-api/codex/models?client_version=${CODEX_VERSION}`);
+    assert.equal(read.headers.authorization, `Bearer ${pool.login.access}`);
+    assert.deepEqual((await loginRow(pool.id, pool.accountId)).models, FREE);
+
+    // The free plan's list: no gpt-6.3-astra, on the pickers' read and on provider_list.
+    assert.deepEqual(await offeredOn(pool.slug), FREE);
+    // A start naming it is refused with why; one the pool runs is not.
+    await assert.rejects(
+      start(pool.slug, 'gpt-6.3-astra'),
+      (e: Error & { getResponse?: () => unknown }) => {
+        const body = e.getResponse?.() as { code?: string; message?: string };
+        assert.equal(body.code, 'POOL_MODEL_NOT_IN_PLAN');
+        assert.equal(body.message,
+          `gpt-6.3-astra is not included in the plans of the ChatGPT accounts on "Plans" (${pool.email} is on the free plan).` +
+          ' Models it can run: gpt-5.6-sol, gpt-5.6-mini.' +
+          " Pick one of those, upgrade an account's plan, or sign in a paid ChatGPT account on the pool's page.");
+        return true;
+      },
+    );
+    await start(pool.slug, 'gpt-5.6-sol');
+    // Another turn on the same plan reads nothing more.
+    assert.equal((await ask(token)).status, 200);
+    assert.equal(readsOf(pool.accountId).length, 1);
+
+    // A paid account added: unread, the pool withholds nothing; read, it offers gpt-6.3-astra again.
+    const paid = await addAccount(pool.id);
+    await db.poolCodexLogin.update({ where: { poolId_accountId: { poolId: pool.id, accountId: paid.accountId } }, data: { plan: 'pro' } });
+    assert.equal(await offeredOn(pool.slug), undefined);
+    listed.set(paid.accountId, PRO);
+    assert.deepEqual(await gateway.readModels(pool.id, paid.accountId, CODEX_VERSION), PRO);
+    const both = await offeredOn(pool.slug);
+    assert.ok(both?.includes('gpt-6.3-astra'), 'the paid account brings gpt-6.3-astra back');
+    assert.deepEqual(new Set(both), new Set(PRO));
+    await start(pool.slug, 'gpt-6.3-astra');
+    await logins.signOut(owner.id, pool.id, maskedAccount(paid.accountId));
+    assert.deepEqual(await offeredOn(pool.slug), FREE);
+
+    // A refresh that rewrites the plan (free → plus here) leaves the list read under free behind: the pool
+    // withholds nothing until the next turn on the account has it read again, under the new plan.
+    await db.poolCodexLogin.update({ where: { poolId_accountId: { poolId: pool.id, accountId: pool.accountId } }, data: { plan: 'plus' } });
+    assert.equal(await offeredOn(pool.slug), undefined);
+    listed.set(pool.accountId, PRO);
+    assert.equal((await ask(token)).status, 200);
+    await eventually(async () => (await loginRow(pool.id, pool.accountId)).modelsPlan === 'plus', 'the models were read again under the new plan');
+    assert.equal(readsOf(pool.accountId).length, 2);
+    assert.deepEqual(await offeredOn(pool.slug), PRO);
+  });
+
+  await t.test("(12) the backend refusing the model for the account's plan: an English error that says so, and the line owed", async () => {
+    const pool = await world('Refused');
+    await db.poolCodexLogin.update({
+      where: { poolId_accountId: { poolId: pool.id, accountId: pool.accountId } },
+      data: { plan: 'free', models: PRO, modelsPlan: 'free' },
+    });
+    // The list stored above still names gpt-6.3-astra (read before the plan changed hands, say); what the
+    // backend lists for the free plan now is read again when it refuses the model.
+    listed.set(pool.accountId, FREE);
+    const session = await pool.sessionOf();
+    const token = tokenOf(await claim(owner, session));
+    const said = "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account.";
+    script.push(jsonAnswer(400, { detail: said }));
+    seen.length = 0;
+    const answer = await ask(token);
+    assert.equal(answer.status, 400);
+    const expected =
+      `The ChatGPT account ${pool.email} on "Refused" is on the free plan, which does not include gpt-6.3-astra.` +
+      ' Models "Refused" can run: gpt-5.6-sol, gpt-5.6-mini.' +
+      " Upgrade that account's plan, or sign in a paid ChatGPT account on the pool's page.";
+    assert.deepEqual(errorOf(answer), { message: expected, type: 'orbit_gateway', param: null, code: 'orbit_pool_model_not_in_plan' });
+    assert.ok(!answer.body.toString('utf8').includes(said), "the backend's own words went back");
+    assert.equal(backendRequests().length, 1, 'the turn was sent once');
+    // The list was read again, and the session is owed the same line its transcript shows.
+    assert.deepEqual((await loginRow(pool.id, pool.accountId)).models, FREE);
+    assert.equal((await sessionRow(session)).poolSwitchNotice, expected);
   });
 });

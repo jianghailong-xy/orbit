@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { OWNER_HELD_CANDIDATE_WHERE } from './landing-owner-review';
 import type {
   SessionOwnerItem,
   SessionOwnerRequest,
@@ -463,6 +464,8 @@ async function readOwnerItemSignals(
         where: {
           ownerId,
           state: 'AWAITING_OWNER',
+          // A candidate its coordinator holds (NEEDS_OWNER, coordinator first) is not the owner's yet.
+          ...OWNER_HELD_CANDIDATE_WHERE,
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: {
@@ -694,21 +697,11 @@ async function readMoveRequestSignals(
   ownerId: string,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
+  // Every pending move of the owner — a handful — narrowed to `sessionIds` by `openSessionsAmong`
+  // below, not in the query: naming the page's ids three times there exceeded Postgres's 32,767
+  // bind parameters on a Completed list of ~11k sessions, and the whole list read failed (P2029).
   const rows = await tx.projectHandoffApproval.findMany({
-    where: {
-      ownerId,
-      kind: 'MOVE_TASK',
-      state: 'PENDING',
-      ...(sessionIds
-        ? {
-          OR: [
-            { requestedBySessionId: { in: [...sessionIds] } },
-            { toProject: { coordinatorSessionId: { in: [...sessionIds] } } },
-            { toProjectId: null, fromProject: { coordinatorSessionId: { in: [...sessionIds] } } },
-          ],
-        }
-        : {}),
-    },
+    where: { ownerId, kind: 'MOVE_TASK', state: 'PENDING' },
     orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
     select: {
       id: true,

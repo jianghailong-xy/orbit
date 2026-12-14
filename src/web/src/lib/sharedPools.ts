@@ -79,6 +79,9 @@ export interface SharedPool {
    * whose account each one is. Empty until somebody signs one in.
    */
   logins: SharedPoolLogin[];
+  /** The only models of the runner's Codex catalogue its accounts' plans allow, when the server knows
+   *  them (codex-pool-models.ts); absent: the whole catalogue. */
+  offeredModels?: string[];
   /** Rule: anyone in the pool may put a key in. Off, only admins can. */
   membersCanAdd: boolean;
   /** Rule: a member may sign a ChatGPT account of their own in (migration 0371). Off, only admins can. */
@@ -330,6 +333,7 @@ function keysPool(pool: SharedPool, members: PoolMember[]): ProviderPool {
           : 'No key can run',
     members,
     shared: pool,
+    ...(pool.offeredModels ? { offeredModels: pool.offeredModels } : {}),
   };
 }
 

@@ -191,7 +191,14 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    /// The section the task over the page was opened on. The shell's section-switch close reads it, so a
+    /// panel opened together with its own section (a task's address rehomed to its project's page,
+    /// owner ruling 2026-12-04 J) stays up while one left behind by a switch goes down.
+    private(set) var taskOverPageSection: AppSection?
     #if os(macOS)
+    /// A workspace's Environment variables or Instructions drawer, open over the window as the web's are (Settings ›
+    /// workspace; `WorkspaceDrawerHost`). Nil when none is open.
+    var workspaceDrawer: WorkspaceDrawer?
     /// The file currently open in the Mac's right-hand preview column beside a conversation
     /// (mirrors web `lib/htmlFilePanel.ts` / `WorkspaceView.tsx`). Takes priority in the right
     /// column slot over a docked task or project sessions column.
@@ -370,20 +377,6 @@ final class AppModel {
         if case .compose(_, let folderID) = nav.path.last { return folderID }
         return nil
     }
-    /// The account whose record fills the Admin pane. Compact had nowhere to put this: the section
-    /// was a bare `NavigationStack` with no detail column and no push, so a selected user went
-    /// nowhere and `sectionAtRoot` had to claim the section was always at its root. The record is a
-    /// page of the section's stack now, so the shell can push it and the edge follows.
-    var selectedUserID: String? {
-        get { nav.selectedUserID }
-        set {
-            if let id = newValue {
-                nav.replaceTop(with: .userDetail(userID: id))
-            } else if case .userDetail = nav.path.last {
-                nav.pop()
-            }
-        }
-    }
     var menuSummary: MenuBarSummary = .empty
     /// Menu-bar badge count tracked separately from `menuSummary` so `MenuBarExtra`'s label only
     /// invalidates when the badge string changes, not on every `menuSummary.items` update.
@@ -453,6 +446,9 @@ final class AppModel {
     private(set) var runningWorkspaceIDs: Set<String> = []
     /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
     private(set) var diskHeldWorkspaceIDs: Set<String> = []
+    /// How many of each workspace's sessions a full runner holds: the row's waiting clock while nothing
+    /// there runs, and the list header's `N waiting` chip (board docs/mocks/queue-on-folder-and-workspace).
+    private(set) var capacityHeldByWorkspace: [String: Int] = [:]
     /// Each project's coordinator conversation as the Open list shows it, by project — what the
     /// drawer's project rows read beside their fetched summaries (`ProjectCoordinatorPulse`).
     private(set) var projectCoordinators: [String: ProjectCoordinatorPulse] = [:]
@@ -697,7 +693,6 @@ final class AppModel {
     private(set) var managedRunner: ManagedRunnerModel?
     private(set) var agents: AgentsModel?
     private(set) var runners: RunnersModel?
-    private(set) var admin: AdminModel?
     /// Every public link the account has made: Settings → Shared links, and the count on its row.
     private(set) var sharedLinks: SharedLinksModel?
     /// Every personal access token the account has issued: Settings → Access tokens, and the count
@@ -827,7 +822,6 @@ final class AppModel {
         // not one each.
         runnersModel.onRead = { [weak self] rows in self?.adoptRunnerRows(rows) }
         runners = runnersModel
-        admin = AdminModel(baseURL: url, tokenStore: tokenStore)
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
@@ -1014,23 +1008,32 @@ final class AppModel {
     /// that fails is tried again by the next `user`.
     private func refreshAvatar() {
         guard let user, let version = user.avatarUpdatedAt else {
-            avatarImage = nil
+            if avatarImage != nil { avatarImage = nil }
             avatarImageKey = nil
             return
         }
         let key = "\(user.id)|\(version)"
         guard key != avatarImageKey, let api else { return }
         // Never another account's photo under this one's name while the new one loads.
-        if avatarImageKey?.hasPrefix("\(user.id)|") != true { avatarImage = nil }
+        if avatarImageKey?.hasPrefix("\(user.id)|") != true, avatarImage != nil { avatarImage = nil }
         avatarImageKey = key
         Task {
             do {
                 let data = try await api.avatar()
-                if avatarImageKey == key { avatarImage = PlatformImage(data: data) }
+                // Decode image bytes off `@MainActor` so ImageIO reader initialization
+                // (`IIO_ReaderHandler::GetReaderHandler`) never stalls startup on the main thread.
+                let decoded = await Task.detached(priority: .utility) {
+                    DecodedPlatformImage(image: PlatformImage(data: data))
+                }.value
+                if avatarImageKey == key { avatarImage = decoded.image }
             } catch {
                 if avatarImageKey == key { avatarImageKey = nil }
             }
         }
+    }
+
+    private struct DecodedPlatformImage: @unchecked Sendable {
+        let image: PlatformImage?
     }
 
     /// Returns nil on success, else a message. Wrong current password is a 400 (not a 401, so it
@@ -1283,6 +1286,7 @@ final class AppModel {
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
         diskHeldWorkspaceIDs = []
+        capacityHeldByWorkspace = [:]
         projectCoordinators = [:]
         projectSessions = []
         projectSessionsAddress = nil
@@ -1509,8 +1513,13 @@ final class AppModel {
     /// schedule opens beside the chat; in a sheet the chat folds and the schedule's own sheet opens with ‹ Chat.
     func openScheduleFromChat(_ id: String) {
         let chat = scheduledChat
+        #if os(macOS)
+        // One right-hand column (design D2, owner 2026-12-13): the schedule takes the chat's place, as over the page.
+        let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet : .overlay
+        #else
         let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet
             : chat?.scheduledOverlay == true ? .overlay : .column
+        #endif
         runScheduledChatSteps(ScheduledChatLogic.nameTapped(id, presentation: presentation))
     }
 
@@ -2466,6 +2475,7 @@ final class AppModel {
 
         let activity = OpenListDerived.Activity(runningWorkspaceIDs: runningWorkspaceIDs,
                                                 diskHeldWorkspaceIDs: diskHeldWorkspaceIDs,
+                                                capacityHeldByWorkspace: capacityHeldByWorkspace,
                                                 coordinatorPulses: projectCoordinators)
         var derived = OpenListDerived(needsYou: needsYouSessions, agentNeedsYou: agentNeedsYou,
                                       menu: menuSummary, activity: activity)
@@ -2479,6 +2489,7 @@ final class AppModel {
         if let marks = derived.activity {
             if marks.runningWorkspaceIDs != runningWorkspaceIDs { runningWorkspaceIDs = marks.runningWorkspaceIDs }
             if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
+            if marks.capacityHeldByWorkspace != capacityHeldByWorkspace { capacityHeldByWorkspace = marks.capacityHeldByWorkspace }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
         agents?.applyOpenRow(sessions, old: old, new: row,
@@ -2521,11 +2532,13 @@ final class AppModel {
         let nextAgentNeedsYou = NeedsYouLogic.byAgent(list)
         let nextRunning = WorkspaceActivityLogic.runningWorkspaceIDs(list)
         let nextDiskHeld = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
+        let nextCapacityHeld = WorkspaceActivityLogic.capacityHeldByWorkspace(list)
         let nextCoordinators = ProjectAttention.coordinatorPulses(list)
         if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }
         if nextAgentNeedsYou != agentNeedsYou { agentNeedsYou = nextAgentNeedsYou }
         if nextRunning != runningWorkspaceIDs { runningWorkspaceIDs = nextRunning }
         if nextDiskHeld != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = nextDiskHeld }
+        if nextCapacityHeld != capacityHeldByWorkspace { capacityHeldByWorkspace = nextCapacityHeld }
         if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
@@ -3318,7 +3331,7 @@ final class AppModel {
     /// compact shell uses this to yield the left screen edge to its drawer-open gesture only where
     /// no pushed page needs the edge for the system back-swipe. Every section that pushes reads its
     /// own stack — Tasks (a detail, then the list directory), Agents (a draft, then a console),
-    /// Machines & models, Following, Admin, and Settings (a page, then what that page pushes).
+    /// Machines & models, Following, and Settings (a page, then what that page pushes).
     var sectionAtRoot: Bool {
         switch selectedSection {
         // Nothing pushed on the Tasks stack: not a task's detail, not the list directory — one
@@ -3329,11 +3342,10 @@ final class AppModel {
         // ask two fields that the stack could disagree with.
         case .agents:  return nav.sectionAtRoot
         // The sections whose pages are frames of their own stack: one read covers both the
-        // three-column selection and the compact push. Skills pushes nothing (always at root); Admin
-        // pushes a user's record now, which is what replaced the unconditional `true` this used to
-        // answer with; Settings pushes its pages and what they push in turn (Machines & models, then a
+        // three-column selection and the compact push. Skills pushes nothing (always at root);
+        // Settings pushes its pages and what they push in turn (Machines & models, then a
         // machine's record).
-        case .skills, .runners, .following, .admin, .settings: return nav.sectionAtRoot
+        case .skills, .runners, .following, .settings: return nav.sectionAtRoot
         // A project's page over the index: the same one read.
         case .projects: return nav.sectionAtRoot
         // An entry's page, or Review, over the Wiki's home: the same one read.
@@ -3363,7 +3375,7 @@ final class AppModel {
         }
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do {
@@ -3418,6 +3430,21 @@ final class AppModel {
     /// completed/trashed session can't linger in the detail view. Used by ⌘D and row actions.
     private func dropIfOpen(_ id: String) {
         nav.removeConsole(id)
+    }
+
+    /// The Agents list's sessions in on-screen order, published by the three-column list
+    /// (`AgentPanes.leaveOrder`); empty in the compact shape.
+    @ObservationIgnored var listedSessionOrder: [String] = []
+
+    /// A session leaving the list (completed or moved to Trash) while its console is open opens the
+    /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
+    /// pane fall back to the new session page.
+    private func leaveIfOpen(_ id: String) {
+        if currentSessionID == id,
+           let next = KeyboardStepLogic.sessionAfterLeaving(id, orderedIDs: listedSessionOrder) {
+            selectedAgentSessionID = next
+        }
+        dropIfOpen(id)
     }
 
     /// Remove every local fallback for an authoritative detail 404, then close the ghost console.
@@ -3475,7 +3502,7 @@ final class AppModel {
 
     /// Refresh whichever session lists are on screen (Open always; the agent list if
     /// one has been opened) so a row action reflects immediately instead of waiting for the poll.
-    private func reloadSessionLists() async {
+    func reloadSessionLists() async {
         await loadSessions()
         await agents?.reloadCurrentSessions()
         sessionDetails.reconcile(with: agents?.agentSessions ?? [])
@@ -3655,7 +3682,7 @@ final class AppModel {
         let name = toastSessionTitle(id)
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
@@ -3781,7 +3808,7 @@ final class AppModel {
         let name = toastSessionTitle(id)
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do { try await api.deleteSession(id) }
@@ -5432,10 +5459,18 @@ final class AppModel {
             guard let row = try? await api.taskRow(id), let project = row.projectId else { return }
             guard let self, self.selectedSection == .tasks,
                   self.selectedTaskID.map(PublicID.storageKey) == PublicID.storageKey(id) else { return }
+            #if os(macOS)
+            // The web's `/tasks/<id>` of a project's task (owner ruling 2026-12-04 J): the project's page, with the
+            // task's panel over it. ✕ takes the panel down and leaves the project's page, as the web's does.
+            self.selectedTaskID = nil
+            self.openProject(PublicID.toPublic(project))
+            self.openTaskOverPage(id)
+            #else
             self.nav.moveTaskOverProject(id, project: PublicID.toPublic(project))
             // The section's setter re-points the detail store at the task now on screen — the same
             // task, so its page does not load again.
             self.selectedSection = .projects
+            #endif
         }
     }
 
@@ -5546,6 +5581,7 @@ final class AppModel {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
         if taskOverPageID != id { taskOverPageID = id }
+        if taskOverPageSection != selectedSection { taskOverPageSection = selectedSection }
         tasks?.setSelectedDetailID(id)
     }
 

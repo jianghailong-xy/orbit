@@ -696,6 +696,27 @@ const agyEntityNotFound = "NOT_FOUND (code 404): Requested entity was not found.
 const agyEntityNotFoundText = "Google's server stopped this turn partway, answering a model request with " +
 	agyEntityNotFound + " It has been a passing fault on Google's side: send a message to carry on."
 
+// agyOutputRetriesExhausted is agy giving up on a turn after the model's reply failed to generate on every attempt
+// ("agent executor error: generating and executing: A response attempt was discarded due to a generation error
+// Output retries exhausted after 4 attempts", seen by the owner 2026-12-13). Both sentences are agy's own (its
+// binary carries "Output retries exhausted after %d attempts"). agy prints the short one on stderr as well, so
+// the ACP stderr writer holds that line back: the turn's error says it once.
+const agyOutputRetriesExhausted = "Output retries exhausted after "
+
+// agyGenerationFailurePrefix is the start of agy's whole sentence for it. The server re-sends the turn on it, as it
+// does a Claude overload mid-turn, and shows the auto-retry card: RETRYABLE_ENGINE_ERROR_PREFIXES in @orbit/shared
+// (lowercase there).
+const agyGenerationFailurePrefix = "agent executor error: generating and executing: A response attempt was discarded due to a generation error"
+
+// agyOutputRetriesExhaustedText is the error the turn reports for it: agy's whole sentence, the prefix supplied
+// when only the bare "Output retries exhausted …" reached the runner, so the server knows it to retry.
+func agyOutputRetriesExhaustedText(said string) string {
+	if strings.HasPrefix(said, agyGenerationFailurePrefix) {
+		return said
+	}
+	return agyGenerationFailurePrefix + " " + strings.TrimSpace(said[strings.Index(said, agyOutputRetriesExhausted):])
+}
+
 // antigravityErrorText is the reason a turn failed with, in the shape the clients key on: a rejected
 // key reads as the sign-in failure it is (isAuthErrorText in @orbit/shared).
 func antigravityErrorText(report *agyErrorReport, resultError string) string {
@@ -708,6 +729,9 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 	}
 	if text == agyEntityNotFound {
 		return agyEntityNotFoundText
+	}
+	if strings.Contains(text, agyOutputRetriesExhausted) {
+		return agyOutputRetriesExhaustedText(text)
 	}
 	if strings.Contains(text, "API_KEY_INVALID") || strings.Contains(text, "API key not valid") ||
 		(report != nil && (report.ErrorCode == 401 || report.Status == "UNAUTHENTICATED")) {

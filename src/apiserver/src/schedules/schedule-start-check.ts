@@ -9,7 +9,8 @@
  *     than the account's default mode; a run its condition started on Codex or DeepSeek Harness also needs a runner
  *     that holds it to its diagnostic commands (CONDITION_RUN_HELD_CAPABILITY), else it is ACCESS_NOT_ENFORCEABLE too,
  *     and one on DeepSeek Harness at OPEN_PR or LAND always is (conditionRunUnenforceable);
- *   * for OPEN_PR, the workspace still has a repository.
+ *   * for LAND, the workspace still has a repository (an OPEN_PR run needs none: like a task, it edits in the
+ *     workspace's folder when there is no git checkout).
  *
  * The first that fails is the reason the run and its schedule are HELD with. Resuming a HELD schedule runs the same
  * checks first (SchedulesService.resume).
@@ -140,7 +141,7 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
     return { ok: false, reason: 'MODE_WIDER_THAN_ACCOUNT_DEFAULT' };
   }
 
-  if (schedule.accessLevel !== 'CHECK_ONLY' && !workspace.repoUrl && machine && machine.workDirIsGit !== true) {
+  if (schedule.accessLevel === 'LAND' && !workspace.repoUrl && machine && machine.workDirIsGit !== true) {
     return { ok: false, reason: 'NO_REPOSITORY' };
   }
   if (schedule.accessLevel === 'LAND' && !workspace.enableWorktree) {

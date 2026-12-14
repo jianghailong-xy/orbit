@@ -68,6 +68,14 @@ done
 echo "==> apiserver on $PORT (pid $API_PID)"
 
 if [ "${SKIP_SEED:-}" != 1 ]; then
+  # SEED_CLOCK (UTC, `date` format MMDDhhmmCCYY.ss): the host's clock is set to it just before the seed, so the
+  # seeded dates and times read the same in every run (the parity check, ../parity). Needs sudo; run.sh puts the
+  # clock back when it ends.
+  if [ -n "${SEED_CLOCK:-}" ]; then
+    sudo systemsetup -setusingnetworktime off > /dev/null 2>&1 || true
+    sudo date -u "$SEED_CLOCK" > /dev/null || { echo "could not set the clock to $SEED_CLOCK"; exit 1; }
+    echo "==> clock set to $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  fi
   DATABASE_URL="$DATABASE_URL" API="http://127.0.0.1:$PORT" OUT="$OUT" node "$HERE/seed.mjs" \
     || { echo "seed failed"; exit 1; }
   echo "==> seeded: $OUT/seed.json"

@@ -82,6 +82,7 @@ const html = `<!doctype html>
   .diff-h { margin-top: 8px; }
 </style></head>
 <body>
+<p><strong><a href="final.html">Final sign-off: web and Mac shots of every page, with the remaining differences</a></strong></p>
 <header>
   <h1>Mac vs web: gap inventory board</h1>
   ${INTRO}

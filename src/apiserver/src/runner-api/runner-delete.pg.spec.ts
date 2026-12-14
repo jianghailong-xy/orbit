@@ -222,7 +222,7 @@ test('a session deletes a runner or a workspace only on the owner\'s card, and t
         runner_id = $2, work_dir = '/legacy' WHERE id = $1`, [workspaceId, target.id]);
       const snapshot = (await sql.query('SELECT * FROM workspace WHERE id = $1', [workspaceId])).rows;
       const migration = readFileSync(path.resolve(__dirname,
-        '../../prisma/migrations/2281_workspace_runner_set_null/migration.sql'), 'utf8');
+        '../../prisma/migrations/2298_workspace_runner_set_null/migration.sql'), 'utf8');
       await sql.query(migration);
       assert.deepEqual((await sql.query('SELECT * FROM workspace WHERE id = $1', [workspaceId])).rows, snapshot);
 

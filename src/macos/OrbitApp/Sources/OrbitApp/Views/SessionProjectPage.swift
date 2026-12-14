@@ -704,7 +704,7 @@ struct SessionProjectPage: View {
         #if os(macOS)
         .orbitRevealSurface()
         .orbitListSelectionByRows()
-        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
+        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let onClose { macColumnHeader(onClose: onClose) }
@@ -762,7 +762,8 @@ struct SessionProjectPage: View {
             if let baseURL = app.baseURL {
                 ShareSheet(kind: .session, rootID: session.id, baseURL: baseURL, tokenStore: app.tokenStore,
                            guests: .of(session, agents: app.agents,
-                                       accountDefault: app.user?.preferences?.defaultPermissionMode))
+                                       accountDefault: app.user?.preferences?.defaultPermissionMode),
+                           onAccessChange: { Task { await app.reloadSessionLists() } })
             }
         }
         .sheet(item: $movingSession) { session in
@@ -1113,7 +1114,7 @@ struct SessionProjectPage: View {
                 .padding(.trailing, -6)
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
     }
     #endif

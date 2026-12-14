@@ -389,6 +389,66 @@ export const isText = (name: string): boolean => {
   return TEXT.has(extension(base)) || TEXT.has(base.replace(/^\.+/, '').toLowerCase());
 };
 
+/**
+ * The words a text preview shows: a whole JSON file laid out one value per line, indented two spaces, its keys in their
+ * own order (a minified file is otherwise one line too wide to read); any other text, or JSON that doesn't parse (one
+ * cut at the preview's limit), as it is written.
+ */
+export const previewText = (name: string, text: string): string => {
+  if (extension(name) !== 'json') return text;
+  try {
+    JSON.parse(text);
+  } catch {
+    return text;
+  }
+  return indentedJson(text);
+};
+
+/** Re-lays valid JSON out; strings, numbers and key order stay exactly as written, and `{}` / `[]` stay empty. */
+const indentedJson = (text: string): string => {
+  const out: string[] = [];
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  const newline = () => out.push('\n' + '  '.repeat(depth));
+  const blank = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      out.push(c);
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (blank(c)) continue;
+    if (c === '"') {
+      inString = true;
+      out.push(c);
+    } else if (c === '{' || c === '[') {
+      out.push(c);
+      let j = i + 1;
+      while (j < text.length && blank(text[j])) j++;
+      if (text[j] === (c === '{' ? '}' : ']')) {
+        out.push(text[j]);
+        i = j;
+      } else {
+        depth++;
+        newline();
+      }
+    } else if (c === '}' || c === ']') {
+      depth--;
+      newline();
+      out.push(c);
+    } else if (c === ',') {
+      out.push(c);
+      newline();
+    } else if (c === ':') out.push(': ');
+    else out.push(c);
+  }
+  return out.join('');
+};
+
 /** A web page, drawn in a frame that runs nothing it carries. */
 export const isHtml = (name: string): boolean => ['html', 'htm'].includes(extension(name));
 

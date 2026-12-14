@@ -69,17 +69,36 @@ internal fun UserWordsBubble(words: String, english: String?, open: (String) -> 
 /** Something sent with a message: where a tap opens it, what it was called (null when nobody said), and its MIME type. */
 internal data class SentFile(val source: String, val name: String?, val mime: String?)
 
-/** A sent image is a fitted thumbnail a tap opens; two or more wrap as square thumbnails. Files are cards a tap opens. */
+/** A sent image is a fitted thumbnail a tap opens; two or more wrap as a trailing-aligned square grid
+ * (2×2 for four images, up to 3 columns otherwise, matching iOS `SentImageGrid`). Files are cards a tap opens. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit) {
+internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit, hasFollowingText: Boolean = false) {
     val (pictures, files) = sent.partition { it.mime?.startsWith("image/") == true }
     val images = pictures.map { it.source to (it.name ?: "Attachment") }
-    if (images.size == 1) TranscriptImage(images[0].first, images[0].second, inBubble = true)
-    else if (images.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        images.forEach { (source, name) -> TranscriptImage(source, name, inBubble = true, square = true) }
+    val gapBelowImages = if (hasFollowingText || files.isNotEmpty()) (SentImageGrid.BUBBLE_GAP_DP - 3).dp else 0.dp
+    if (images.size == 1) {
+        Box(Modifier.padding(bottom = gapBelowImages)) {
+            TranscriptImage(images[0].first, images[0].second, inBubble = true)
+        }
+    } else if (images.isNotEmpty()) {
+        val cols = SentImageGrid.columns(images.size)
+        val sideDp = SentImageGrid.tileSideDp(images.size)
+        FlowRow(
+            modifier = Modifier.padding(bottom = gapBelowImages).testTag("user-turn-image-grid"),
+            horizontalArrangement = Arrangement.spacedBy(SentImageGrid.SPACING_DP.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(SentImageGrid.SPACING_DP.dp),
+            maxItemsInEachRow = cols,
+        ) {
+            images.forEach { (source, name) ->
+                TranscriptImage(source, name, inBubble = true, square = true, squareSizeDp = sideDp)
+            }
+        }
     }
-    if (files.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (files.isNotEmpty()) FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(SentImageGrid.SPACING_DP.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(SentImageGrid.SPACING_DP.dp),
+    ) {
         files.forEach { SentFileCard(it, open) }
     }
 }

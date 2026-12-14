@@ -62,3 +62,25 @@ struct SessionRowIconsView: View {
         }
     }
 }
+
+/// Who else can open this session, beside the row's time as on the web's `SessionTitleRow`: a globe while
+/// a public link opens it, two people while people the owner invited can reply.
+struct SessionAccessIconsView: View {
+    let session: Session
+
+    static let sharedTip = "Shared · anyone with the link"
+    static let guestsTip = "People you invited can reply"
+
+    var body: some View {
+        if session.shared == true { icon("globe", Self.sharedTip) }
+        if session.hasGuests == true { icon("person.2", Self.guestsTip) }
+    }
+
+    private func icon(_ symbol: String, _ tip: String) -> some View {
+        Image(systemName: symbol)
+            .font(.orbitMeta)
+            .foregroundStyle(Color.secondary)
+            .orbitTooltip(tip, delay: OrbitTooltipDefaults.textDelay)
+            .accessibilityLabel(tip)
+    }
+}
