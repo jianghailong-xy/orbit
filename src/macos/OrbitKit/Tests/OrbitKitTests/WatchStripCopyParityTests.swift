@@ -102,6 +102,7 @@ final class WatchStripCopyParityTests: XCTestCase {
             ("the way to the Following page", "STRIP_MANAGE", WatchProjection.stripManage),
             ("the way to a lone task", "STRIP_OPEN_TASK", WatchProjection.stripOpenTask),
             ("the way to a lone session", "STRIP_OPEN_SESSION", WatchProjection.stripOpenSession),
+            ("the way to a lone landing's coordinator", "STRIP_OPEN_COORDINATOR", WatchProjection.stripOpenCoordinator),
             ("the sentence's opening", "STRIP_RESUMES", WatchProjection.stripResumes),
             ("a paused watch's opening", "STRIP_PAUSED", WatchProjection.stripPaused),
             ("a condition neither end reads", "STRIP_UNREAD", WatchProjection.stripUnread),
@@ -230,6 +231,9 @@ final class WatchStripCopyParityTests: XCTestCase {
         let rows: [Row]
         let fold: [Fold]
         let sessionWords: [String: String]
+        let landingWords: [String: String]
+        let landingSuccess: [String]
+        let openCoordinator: String
     }
 
     /// Any JSON value, kept as the Foundation object the watch fixture is built from.
@@ -384,6 +388,28 @@ final class WatchStripCopyParityTests: XCTestCase {
                 return object
             }()]).targets[0]
             XCTAssertEqual(WatchProjection.stripGlyph(target)?.label, word, state)
+        }
+    }
+
+    /// A landing target says how its landing stands, never "Waiting for your reply": its run state
+    /// is AWAITING_INPUT for as long as it is open (board docs/mocks/watch-target-landing-word).
+    func testALandingTargetsWordIsItsLandings() throws {
+        let f = try fixture()
+        XCTAssertEqual(WatchProjection.landingWords, f.landingWords)
+        XCTAssertEqual(WatchProjection.landingSuccess, Set(f.landingSuccess))
+        XCTAssertEqual(WatchProjection.stripOpenCoordinator, f.openCoordinator)
+        for (settled, word) in f.landingWords {
+            let target = WatchFixture.watch(targets: [{
+                var object = WatchFixture.target("S0", kind: "SESSION")
+                object["targetStatus"] = ["status": "AWAITING_INPUT", "running": false, "queued": false]
+                object["targetLanding"] = ["settledAs": settled == "OPEN" ? NSNull() : settled,
+                                           "coordinatorSessionId": "C0"] as [String: Any]
+                return object
+            }()]).targets[0]
+            let glyph = WatchProjection.stripGlyph(target)
+            XCTAssertEqual(glyph?.label, word, settled)
+            XCTAssertEqual(glyph?.tone, f.landingSuccess.contains(settled) ? .success : .neutral, settled)
+            XCTAssertEqual(target.targetLanding?.coordinatorSessionId, "C0")
         }
     }
 
