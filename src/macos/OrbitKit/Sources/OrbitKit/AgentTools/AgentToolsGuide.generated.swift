@@ -694,6 +694,7 @@ let agentToolsGuideJSON = #"""
         "landing_policy_propose_change",
         "landing_submit_candidate",
         "open_item_resolve",
+        "policy_gate_amend_plan",
         "policy_gate_record_verdict",
         "policy_gate_submit_plan",
         "project_blocker_resolve",

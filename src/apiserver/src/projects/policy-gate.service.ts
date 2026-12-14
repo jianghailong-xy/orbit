@@ -27,6 +27,7 @@ import { normalizeRepoUrl } from '../wiki/wiki.service';
 import {
   MAX_SMART_CATCH_UP_ATTEMPTS,
   assertLandTreePreconditions,
+  assertValidCandidateTransition,
   canInheritOwnerApprovalForCatchUp,
   candidateHoldingRef,
   candidateStepSerialKey,
@@ -44,6 +45,9 @@ import {
   type SpawnVerifierInput,
 } from './landing-verifier.service';
 import {
+  MAX_PLAN_AMENDMENTS,
+  MAX_PLAN_STAGES,
+  MAX_PLAN_STEPS,
   MAX_POLICY_GATE_RETRIES,
   POLICY_GATE_ATTEMPT_BUDGET,
   assertStepsAllowPassVerdict,
@@ -57,13 +61,17 @@ import {
   resolvePolicyGateModelSeed,
   sameShellStepPlacement,
   validateGateVerdictInput,
+  validatePlanAmendmentInput,
   validateSubmittedInspectionPlan,
+  type PlanAmendmentRecord,
   type PolicyGateCatchUpContext,
   type PolicyGateContextBundle,
   type PolicyGateDiffMetadata,
   type PolicyGatePriorReceipt,
   type PolicyGateTransitiveDelta,
   type StepJudgingReceipt,
+  type SubmittedInspectionPlan,
+  type SubmittedInspectionStep,
 } from './policy-gate';
 import { effectiveHardGuardrails, readProjectLandingPolicy } from './project-landing-policy';
 import { openCandidateNeedsOwnerItemInTx } from './landing-fix-handoff';
@@ -119,6 +127,23 @@ export interface PolicyGateRecordVerdictResult {
   reasonDefaulted?: boolean;
 }
 
+export interface PolicyGateAmendPlanResult {
+  candidateId: string;
+  /** This amendment's round, 1..MAX_PLAN_AMENDMENTS. */
+  round: number;
+  roundsLeft: number;
+  planRevision: number;
+  /** VERIFYING when steps run again; JUDGING when nothing is left to run and the verdict is due now. */
+  candidateState: 'VERIFYING' | 'JUDGING';
+  launchedStageIndex: number | null;
+  replaced: Array<{ stepId: string; byStepId: string | null; why: string }>;
+  addedStepIds: string[];
+  requeuedStepIds: string[];
+  shellJobsQueued: string[];
+  verifierSessionsPlanned: Array<{ stepId: string; sessionId: string }>;
+  next: string;
+}
+
 export interface PolicyGateSessionEndedResult {
   handled: boolean;
   action?: 'RETRIED' | 'GATE_SESSION_FAILED';
@@ -134,6 +159,71 @@ interface PendingVerifierLaunch {
   plannedSessionId: string;
   retryCount: number;
   spec: AgentInspectionStep;
+}
+
+/**
+ * The tag that keeps each Turn 2 round's deterministic session ids apart: the retry budget starts over after an
+ * amendment, so `(retryCount, 'judging')` alone would name a session an earlier round already used. Empty before
+ * any amendment, so those ids are unchanged.
+ */
+function judgingRoundTag(planAmendCount: number): string {
+  return planAmendCount > 0 ? `-amend${planAmendCount}` : '';
+}
+
+/** The candidate an amendment may touch: in JUDGING, under this session, with a round left (§3.2). */
+function assertAmendableCandidate(
+  candidate: { state: string; policySessionId: string | null; planAmendCount: number },
+  actingSessionId: string,
+): void {
+  if (candidate.state !== 'JUDGING') {
+    throw new ConflictException({
+      code: 'CANDIDATE_NOT_JUDGING',
+      message: `Cannot amend the plan while the candidate is in state ${candidate.state}.`,
+    });
+  }
+  if (candidate.policySessionId !== actingSessionId) {
+    throw new ForbiddenException({
+      code: 'POLICY_GATE_SESSION_MISMATCH',
+      message: 'This POLICY_GATE session is not the active gate session for this candidate.',
+    });
+  }
+  if (candidate.planAmendCount >= MAX_PLAN_AMENDMENTS) {
+    throw new ConflictException({
+      code: 'AMEND_ROUNDS_EXHAUSTED',
+      message: `This candidate's plan was already amended ${candidate.planAmendCount} time(s), the most allowed `
+        + `(${MAX_PLAN_AMENDMENTS}). Sign a verdict with policy_gate_record_verdict.`,
+    });
+  }
+}
+
+/** The `spec` a plan step row stores: the submitted step without its reuse fields. */
+function persistedStepSpec(
+  step: SubmittedInspectionStep,
+  fromHardGuardrail: boolean,
+): ShellInspectionStep | AgentInspectionStep {
+  return step.kind === 'SHELL'
+    ? {
+        kind: 'SHELL' as const,
+        id: step.id,
+        name: step.name,
+        command: step.command,
+        ...(step.cwd !== undefined ? { cwd: step.cwd } : {}),
+        ...(step.expectedExitCode !== undefined ? { expectedExitCode: step.expectedExitCode } : {}),
+        ...(step.timeoutSeconds !== undefined ? { timeoutSeconds: step.timeoutSeconds } : {}),
+        ...(step.sandbox ? { sandbox: step.sandbox } : {}),
+        why: step.why,
+        ...(fromHardGuardrail ? { fromHardGuardrail: true } : {}),
+      }
+    : {
+        kind: 'AGENT_CHECK' as const,
+        id: step.id,
+        name: step.name,
+        mode: step.mode,
+        instructions: step.instructions,
+        ...(step.focusPaths ? { focusPaths: step.focusPaths } : {}),
+        expectedEvidence: step.expectedEvidence,
+        why: step.why,
+      };
 }
 
 @Injectable()
@@ -411,77 +501,12 @@ export class PolicyGateService {
 
     const plan = validateSubmittedInspectionPlan(input.rawPlan);
     const policy = await readProjectLandingPolicy(this.prisma, input.ownerId, input.projectId);
-    const guardrailStepIds = enforceHardGuardrailsInPlan(plan, policy);
-
-    // §6.4.1: a sandboxed SHELL step is refused here, while the Policy Agent can still revise the plan, when this
-    // account cannot have a sandbox now. Whether one fits the cluster is the provision's to say, at run time.
-    const sandboxedSteps = plan.stages.flatMap((stage) => stage.steps.filter((step) => step.kind === 'SHELL' && step.sandbox));
-    if (sandboxedSteps.length > 0) {
-      const refusal = await this.verifiers.shellStepSandboxRefusal(input.ownerId);
-      if (refusal) {
-        throw new BadRequestException({
-          code: 'SHELL_STEP_SANDBOX_UNAVAILABLE',
-          message: `SHELL step(s) ${sandboxedSteps.map((s) => `"${s.name}"`).join(', ')} ask for a sandbox, which this account cannot have now `
-            + `(${refusal.code}: ${refusal.message}). Run them on the runner host (drop \`sandbox\`), use another check, or list them in explicitlySkipped.`,
-          sandboxRefusal: refusal.code,
-        });
-      }
-    }
-    // §9.1: a candidate's diff is untrusted text the planner reads, so an image it names is never pulled unreviewed.
-    const customImages = customSandboxImagesInPlan(plan);
-
-    // Cross-check cited wiki sources against DB trust (never trust agent's self-reported `verified` flag).
-    const citedWikiIds = [...new Set(plan.wikiSourcesUsed.map((w) => w.wikiId))];
-    const wikiRows = citedWikiIds.length > 0
-      ? await this.prisma.wikiEntry.findMany({
-          where: { id: { in: citedWikiIds }, ownerId: input.ownerId },
-          select: { id: true, title: true, trust: true, status: true, challenged: true, unsupported: true },
-        })
-      : [];
-    const wikiById = new Map(wikiRows.map((row) => [row.id, row]));
-    const resolvedWikiSources = plan.wikiSourcesUsed.map((cited) => {
-      const row = wikiById.get(cited.wikiId);
-      const verified = row != null
-        && row.status === 'active'
-        && !row.challenged
-        && !row.unsupported
-        && (WIKI_VOUCHED_TRUST as readonly string[]).includes(row.trust);
-      return {
-        wikiId: cited.wikiId,
-        title: row?.title ?? cited.title,
-        verified,
-      };
-    });
-
-    // Also load unverified active wiki entries in this project's repo space so skip-text referencing
-    // an unverified note by title or ID is caught even if omitted from `wikiSourcesUsed`.
-    const codebaseRow = await this.prisma.projectCodebase.findFirst({
-      where: { projectId: input.projectId, slot: 'primary' },
-      select: { canonicalRepoUrl: true },
-    });
-    const repoNorm = codebaseRow ? normalizeRepoUrl(codebaseRow.canonicalRepoUrl) : null;
-    const unverifiedRepoNotes = repoNorm
-      ? await this.prisma.wikiEntry.findMany({
-          where: {
-            ownerId: input.ownerId,
-            status: 'active',
-            trust: { notIn: [...WIKI_VOUCHED_TRUST] },
-            space: { repoUrlNorm: repoNorm, deletedAt: null },
-          },
-          select: { id: true, title: true },
-        })
-      : [];
-
-    const { requiresOwnerNote: wikiOwnerNote } = enforceWikiTrustOnPlanSkips({
-      authority: policy.authority,
+    const { guardrailStepIds, resolvedWikiSources, requiresOwnerNote } = await this.validatePlanSteps({
+      ownerId: input.ownerId,
+      projectId: input.projectId,
       plan,
-      verifiedWikiSources: resolvedWikiSources,
-      unverifiedWikiEntries: unverifiedRepoNotes,
+      policy,
     });
-    const imageNote = customImages.length > 0
-      ? `Sandboxed SHELL step(s) name their own image, which the owner reviews before it is pulled: ${customImages.map((c) => `"${c.stepName}" uses ${c.image}`).join('; ')}.`
-      : null;
-    const requiresOwnerNote = [wikiOwnerNote, imageNote].filter((n): n is string => Boolean(n)).join('\n') || null;
 
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
@@ -639,29 +664,7 @@ export class PolicyGateService {
         const isReused = Boolean(step.reusedStepId);
         const prior = step.reusedStepId ? priorStepMap.get(step.reusedStepId) : undefined;
         const fromHardGuardrail = guardrailStepIds.has(step.id) || (step.kind === 'SHELL' && step.fromHardGuardrail === true);
-        const cleanSpec = step.kind === 'SHELL'
-          ? {
-              kind: 'SHELL' as const,
-              id: step.id,
-              name: step.name,
-              command: step.command,
-              ...(step.cwd !== undefined ? { cwd: step.cwd } : {}),
-              ...(step.expectedExitCode !== undefined ? { expectedExitCode: step.expectedExitCode } : {}),
-              ...(step.timeoutSeconds !== undefined ? { timeoutSeconds: step.timeoutSeconds } : {}),
-              ...(step.sandbox ? { sandbox: step.sandbox } : {}),
-              why: step.why,
-              ...(fromHardGuardrail ? { fromHardGuardrail: true } : {}),
-            }
-          : {
-              kind: 'AGENT_CHECK' as const,
-              id: step.id,
-              name: step.name,
-              mode: step.mode,
-              instructions: step.instructions,
-              ...(step.focusPaths ? { focusPaths: step.focusPaths } : {}),
-              expectedEvidence: step.expectedEvidence,
-              why: step.why,
-            };
+        const cleanSpec = persistedStepSpec(step, fromHardGuardrail);
 
         await tx.projectLandingPlanStep.create({
           data: {
@@ -793,6 +796,466 @@ export class PolicyGateService {
         sessionId: v.plannedSessionId,
       })),
     };
+  }
+
+  /**
+   * Turn 2 self-repair (`policy_gate_amend_plan`, docs/landing-agent-first-design.md §3.2): the reviewer replaces or
+   * drops steps of its own plan that were wrong, and may add steps, instead of signing a verdict.
+   *
+   *   - At most MAX_PLAN_AMENDMENTS rounds per candidate (`plan_amend_count`).
+   *   - Only current `FAILED`, finished `INCONCLUSIVE`, `PREEXISTING` and `NEEDS_OWNER` steps can be replaced or
+   *     dropped, and never a hard-guardrail step; `PASSED` and `REUSED` steps are facts about this tree and stay.
+   *   - The amended plan passes `validatePlanSteps` as Turn 1 did, with the dropped steps as its skips, so wiki trust
+   *     applies to every drop.
+   *
+   * In one transaction: the plan revision goes up by one and `amendments` records the round; replaced rows become
+   * `AMENDED`; the new rows are `PENDING` at the new revision; `SKIPPED_UPSTREAM_FAIL` rows go back to `PENDING` in
+   * place; the candidate's retry budget starts over for the next turn; and the earliest stage with pending work
+   * launches through `launchStageInTx`, moving the candidate `JUDGING -> VERIFYING`. When the work finishes,
+   * `launchPolicyGateForJudging` resumes this same session for Turn 2 again. With nothing left to run (only drops),
+   * the candidate stays `JUDGING` and the reviewer signs its verdict in this turn.
+   */
+  async amendPlan(input: {
+    ownerId: string;
+    projectId: string;
+    candidateId: string;
+    actingSessionId: string;
+    rawAmendment: unknown;
+  }): Promise<PolicyGateAmendPlanResult> {
+    const actingSessionId = input.actingSessionId.trim();
+    if (!actingSessionId) {
+      throw new ForbiddenException({
+        code: 'POLICY_GATE_SESSION_REQUIRED',
+        message: 'policy_gate_amend_plan requires X-Orbit-Session-Id of the candidate\'s POLICY_GATE session.',
+      });
+    }
+    const session = await this.prisma.session.findFirst({
+      where: { id: actingSessionId, ownerId: input.ownerId, deletedAt: null },
+      select: { id: true, openedBy: true },
+    });
+    if (!session || session.openedBy !== 'POLICY_GATE') {
+      throw new ForbiddenException({
+        code: 'POLICY_GATE_SESSION_ONLY',
+        message: 'Only the candidate\'s POLICY_GATE session may call policy_gate_amend_plan.',
+      });
+    }
+    const amendment = validatePlanAmendmentInput(input.rawAmendment);
+
+    const read = await this.prisma.projectLandingCandidate.findFirst({
+      where: { id: input.candidateId, projectId: input.projectId, ownerId: input.ownerId },
+      select: { id: true, state: true, policySessionId: true, planAmendCount: true },
+    });
+    if (!read) throw new NotFoundException('landing candidate not found');
+    assertAmendableCandidate(read, actingSessionId);
+    const [plan, steps] = await Promise.all([
+      this.prisma.projectLandingPlan.findUnique({
+        where: { candidateId: read.id },
+        select: { id: true, riskLevel: true, rationale: true, requiresOwnerNote: true, revision: true, amendments: true },
+      }),
+      this.prisma.projectLandingPlanStep.findMany({
+        where: { candidateId: read.id },
+        orderBy: [{ stageIndex: 'asc' }, { id: 'asc' }],
+        select: { id: true, stageIndex: true, name: true, spec: true, status: true, fromHardGuardrail: true, finishedAt: true },
+      }),
+    ]);
+    if (!plan) throw new ConflictException({ code: 'CANDIDATE_HAS_NO_PLAN', message: 'This candidate has no plan to amend.' });
+
+    // Which steps the amendment may touch (§3.2).
+    const current = steps.filter((step) => step.status !== 'AMENDED');
+    const currentById = new Map(current.map((step) => [step.id, step]));
+    for (const r of amendment.replace) {
+      const step = currentById.get(r.stepId);
+      if (!step) {
+        const amended = steps.some((s) => s.id === r.stepId);
+        throw new BadRequestException({
+          code: 'AMEND_STEP_NOT_FOUND',
+          message: amended
+            ? `Step ${r.stepId} was already replaced by an earlier amendment; amend the step that replaced it.`
+            : `Step ${r.stepId} is not a step of this candidate's plan; use the stepId its receipt shows.`,
+        });
+      }
+      if (step.fromHardGuardrail) {
+        throw new ConflictException({
+          code: 'AMEND_HARD_GUARDRAIL_REFUSED',
+          message: `"${step.name}" is a hard guardrail the owner confirmed: it cannot be replaced or dropped. `
+            + 'If it fails the same way on the base, sign FAIL with baselineFailure.',
+        });
+      }
+      const replaceable = step.status === 'FAILED' || step.status === 'PREEXISTING' || step.status === 'NEEDS_OWNER'
+        || (step.status === 'INCONCLUSIVE' && step.finishedAt !== null);
+      if (!replaceable) {
+        throw new ConflictException({
+          code: 'AMEND_STEP_NOT_REPLACEABLE',
+          message: `"${step.name}" is ${step.status}: only FAILED, INCONCLUSIVE, PREEXISTING and NEEDS_OWNER steps can be `
+            + 'replaced or dropped; PASSED and REUSED steps are facts about this tree.',
+        });
+      }
+    }
+
+    // The amended plan, as Turn 1 would have submitted it.
+    const replacedIds = new Set(amendment.replace.map((r) => r.stepId));
+    const byStage = new Map<number, SubmittedInspectionStep[]>();
+    const place = (stageIndex: number, step: SubmittedInspectionStep) =>
+      byStage.set(stageIndex, [...(byStage.get(stageIndex) ?? []), step]);
+    for (const step of current) {
+      if (!replacedIds.has(step.id)) place(step.stageIndex, step.spec as unknown as SubmittedInspectionStep);
+    }
+    const lastStage = current.reduce((max, step) => Math.max(max, step.stageIndex), 0);
+    const newSteps: Array<{ stageIndex: number; step: SubmittedInspectionStep; replaces: string | null }> = [
+      ...amendment.replace.flatMap((r) => (r.with
+        ? [{ stageIndex: currentById.get(r.stepId)!.stageIndex, step: r.with, replaces: r.stepId }]
+        : [])),
+      ...amendment.add.map((a) => ({ stageIndex: a.stageIndex ?? lastStage, step: a.step, replaces: null })),
+    ];
+    for (const n of newSteps) place(n.stageIndex, n.step);
+    const specIds = [...byStage.values()].flat().map((step) => step.id);
+    const duplicate = specIds.find((id, i) => specIds.indexOf(id) !== i);
+    if (duplicate) {
+      throw new BadRequestException({
+        code: 'AMEND_DUPLICATE_STEP_ID',
+        message: `Step id "${duplicate}" is already used in this plan; give a new or replacing step its own id.`,
+      });
+    }
+    if (specIds.length > MAX_PLAN_STEPS || byStage.size > MAX_PLAN_STAGES) {
+      throw new BadRequestException(`An amended plan has at most ${MAX_PLAN_STEPS} steps in ${MAX_PLAN_STAGES} stages.`);
+    }
+    const dropped = amendment.replace.filter((r) => r.with === null);
+    const amendedPlan: SubmittedInspectionPlan = {
+      riskLevel: plan.riskLevel as LandingPlanRiskLevel,
+      rationale: plan.rationale,
+      staticDiffFindings: [],
+      wikiSourcesUsed: amendment.wikiSourcesUsed,
+      stages: [...byStage.entries()].sort(([a], [b]) => a - b).map(([stageIndex, stageSteps]) => ({ stageIndex, steps: stageSteps })),
+      // A dropped step is a skipped check: wiki trust judges its reason as it judges Turn 1's skips.
+      explicitlySkipped: dropped.map((r) => ({
+        checkName: currentById.get(r.stepId)!.name,
+        reason: `${r.why}\n${amendment.reason}`,
+      })),
+      ...(plan.requiresOwnerNote ? { requiresOwnerReview: { reason: plan.requiresOwnerNote } } : {}),
+    };
+    const policy = await readProjectLandingPolicy(this.prisma, input.ownerId, input.projectId);
+    const { guardrailStepIds, requiresOwnerNote } = await this.validatePlanSteps({
+      ownerId: input.ownerId,
+      projectId: input.projectId,
+      plan: amendedPlan,
+      policy,
+      newStepIds: new Set(newSteps.map((n) => n.step.id)),
+    });
+
+    const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{
+        id: string;
+        projectId: string;
+        ownerId: string;
+        codebaseId: string;
+        landingId: string;
+        upstreamRef: string;
+        candidateCommitSha: string | null;
+        candidateTreeSha: string | null;
+        candidateRef: string | null;
+        state: string;
+        policySessionId: string | null;
+        planAmendCount: number;
+      }>>`
+        SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
+               "landing_id" AS "landingId", "upstream_ref" AS "upstreamRef",
+               "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
+               "candidate_ref" AS "candidateRef", "state", "policy_session_id" AS "policySessionId",
+               "plan_amend_count" AS "planAmendCount"
+          FROM "project_landing_candidate"
+         WHERE "id" = ${read.id}::uuid
+           AND "owner_id" = ${input.ownerId}::uuid
+           FOR UPDATE`;
+      if (!candidate) throw new NotFoundException('landing candidate not found');
+      assertAmendableCandidate(candidate, actingSessionId);
+      if (candidate.planAmendCount !== read.planAmendCount) {
+        throw new ConflictException({
+          code: 'AMEND_CONFLICT',
+          message: 'The plan was amended while this amendment was being checked; read the receipts again.',
+        });
+      }
+      if (!candidate.candidateCommitSha || !candidate.candidateTreeSha) {
+        throw new ConflictException('candidate has not been prepared with candidateCommitSha/candidateTreeSha');
+      }
+
+      const now = new Date();
+      const round = candidate.planAmendCount + 1;
+      const planRevision = plan.revision + 1;
+      const created = new Map<string, string>(); // spec id -> new row id
+      for (const n of newSteps) {
+        const id = randomUUID();
+        const fromHardGuardrail = guardrailStepIds.has(n.step.id);
+        await tx.projectLandingPlanStep.create({
+          data: {
+            id,
+            planId: plan.id,
+            candidateId: candidate.id,
+            ownerId: input.ownerId,
+            stageIndex: n.stageIndex,
+            kind: n.step.kind,
+            name: n.step.name,
+            why: n.step.why,
+            spec: persistedStepSpec(n.step, fromHardGuardrail) as unknown as Prisma.InputJsonValue,
+            fromHardGuardrail,
+            status: 'PENDING',
+            planRevision,
+          },
+          select: { id: true },
+        });
+        created.set(n.step.id, id);
+      }
+      const replaced = amendment.replace.map((r) => ({
+        stepId: r.stepId,
+        byStepId: r.with ? created.get(r.with.id)! : null,
+        why: r.why,
+      }));
+      for (const r of replaced) {
+        const moved = await tx.projectLandingPlanStep.updateMany({
+          where: {
+            id: r.stepId,
+            planId: plan.id,
+            fromHardGuardrail: false,
+            OR: [
+              { status: { in: ['FAILED', 'PREEXISTING', 'NEEDS_OWNER'] } },
+              { status: 'INCONCLUSIVE', finishedAt: { not: null } },
+            ],
+          },
+          data: { status: 'AMENDED', amendedByStepId: r.byStepId },
+        });
+        if (moved.count !== 1) {
+          throw new ConflictException({
+            code: 'AMEND_CONFLICT',
+            message: `Step ${r.stepId} changed while this amendment was being checked; read the receipts again.`,
+          });
+        }
+      }
+      // Skipped steps never ran and carry no result: they go back to PENDING in place.
+      const skipped = await tx.projectLandingPlanStep.findMany({
+        where: { planId: plan.id, status: 'SKIPPED_UPSTREAM_FAIL' },
+        select: { id: true },
+      });
+      if (skipped.length > 0) {
+        await tx.projectLandingPlanStep.updateMany({
+          where: { id: { in: skipped.map((row) => row.id) }, status: 'SKIPPED_UPSTREAM_FAIL' },
+          data: { status: 'PENDING', summary: null, startedAt: null, finishedAt: null },
+        });
+      }
+
+      const record: PlanAmendmentRecord = {
+        round,
+        reason: amendment.reason,
+        replaced,
+        ...(amendment.add.length > 0 ? { added: amendment.add.map((a) => created.get(a.step.id)!) } : {}),
+        at: now.toISOString(),
+      };
+      const priorAmendments = Array.isArray(plan.amendments) ? (plan.amendments as unknown as PlanAmendmentRecord[]) : [];
+      await tx.projectLandingPlan.update({
+        where: { id: plan.id },
+        data: {
+          revision: planRevision,
+          amendments: [...priorAmendments, record] as unknown as Prisma.InputJsonValue,
+          requiresOwnerNote,
+        },
+        select: { id: true },
+      });
+
+      const pending = await tx.projectLandingPlanStep.findMany({
+        where: { planId: plan.id, status: 'PENDING' },
+        select: { id: true, stageIndex: true, kind: true, name: true, spec: true },
+      });
+      const base = {
+        round,
+        planRevision,
+        replaced,
+        addedStepIds: amendment.add.map((a) => created.get(a.step.id)!),
+        requeuedStepIds: skipped.map((row) => row.id),
+        codebaseId: candidate.codebaseId,
+        candidateCommitSha: candidate.candidateCommitSha,
+        candidateTreeSha: candidate.candidateTreeSha,
+      };
+      if (pending.length === 0) {
+        await tx.projectLandingCandidate.update({
+          where: { id: candidate.id },
+          data: { planAmendCount: round },
+          select: { id: true },
+        });
+        return {
+          ...base,
+          candidateState: 'JUDGING' as const,
+          launchedStageIndex: null,
+          shellJobIds: [] as string[],
+          verifierLaunches: [] as PendingVerifierLaunch[],
+          wakeRunnerId: null as string | null,
+        };
+      }
+      const firstStage = Math.min(...pending.map((row) => row.stageIndex));
+      const launched = await this.launchStageInTx(tx, {
+        candidate: {
+          id: candidate.id,
+          projectId: candidate.projectId,
+          ownerId: candidate.ownerId,
+          codebaseId: candidate.codebaseId,
+          landingId: candidate.landingId,
+          upstreamRef: candidate.upstreamRef,
+          candidateCommitSha: candidate.candidateCommitSha,
+          candidateTreeSha: candidate.candidateTreeSha,
+          candidateRef: candidate.candidateRef ?? candidateHoldingRef(candidate.id),
+        },
+        steps: pending.filter((row) => row.stageIndex === firstStage).map((row) => ({
+          id: row.id,
+          stageIndex: row.stageIndex,
+          kind: row.kind as 'SHELL' | 'AGENT_CHECK',
+          name: row.name,
+          spec: row.spec as unknown as ShellInspectionStep | AgentInspectionStep,
+        })),
+        now,
+      });
+      assertValidCandidateTransition(candidate.state, 'VERIFYING');
+      // The next Turn 2 is a new turn: its retry budget starts over (§10, handlePolicyGateSessionEnded).
+      await tx.projectLandingCandidate.update({
+        where: { id: candidate.id },
+        data: { state: 'VERIFYING', planAmendCount: round, policyRetryCount: 0 },
+        select: { id: true },
+      });
+      return {
+        ...base,
+        candidateState: 'VERIFYING' as const,
+        launchedStageIndex: firstStage,
+        shellJobIds: launched.shellJobIds,
+        verifierLaunches: launched.verifierLaunches,
+        wakeRunnerId: launched.wakeRunnerId,
+      };
+    }, loggedRetry(this.logger, 'policyGate.amendPlan'));
+
+    if (committed.wakeRunnerId) this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
+    if (committed.verifierLaunches.length > 0) {
+      await this.spawnPlannedVerifiersPostCommit({
+        ownerId: input.ownerId,
+        projectId: input.projectId,
+        candidateId: read.id,
+        codebaseId: committed.codebaseId,
+        candidateCommitSha: committed.candidateCommitSha!,
+        candidateTreeSha: committed.candidateTreeSha!,
+        launches: committed.verifierLaunches,
+      });
+    }
+
+    const roundsLeft = MAX_PLAN_AMENDMENTS - committed.round;
+    return {
+      candidateId: read.id,
+      round: committed.round,
+      roundsLeft,
+      planRevision: committed.planRevision,
+      candidateState: committed.candidateState,
+      launchedStageIndex: committed.launchedStageIndex,
+      replaced: committed.replaced,
+      addedStepIds: committed.addedStepIds,
+      requeuedStepIds: committed.requeuedStepIds,
+      shellJobsQueued: committed.shellJobIds,
+      verifierSessionsPlanned: committed.verifierLaunches.map((v) => ({ stepId: v.stepId, sessionId: v.plannedSessionId })),
+      next: committed.candidateState === 'VERIFYING'
+        ? 'The amended steps and every skipped step are running. End this turn: when they finish, this session is asked '
+          + `to judge again (${roundsLeft} amendment round(s) left).`
+        : 'Nothing is left to run. Sign your verdict now with policy_gate_record_verdict.',
+    };
+  }
+
+  /**
+   * The checks a plan's steps pass before any is written, run by Turn 1 (`submitPlan`) and by each Turn 2
+   * amendment (`amendPlan`, docs/landing-agent-first-design.md §3.2): every hard guardrail verbatim
+   * (`enforceHardGuardrailsInPlan`), the sandbox refusal, and wiki trust on `plan.explicitlySkipped`
+   * (`enforceWikiTrustOnPlanSkips`). Returns the steps that satisfy a guardrail, the cited wiki sources as the DB
+   * reads them, and the plan's owner note: the plan's own, and a note naming any custom sandbox image.
+   * `newStepIds`, when given, limits the sandbox refusal and the image note to the steps that will run now.
+   */
+  private async validatePlanSteps(input: {
+    ownerId: string;
+    projectId: string;
+    plan: SubmittedInspectionPlan;
+    policy: Awaited<ReturnType<typeof readProjectLandingPolicy>>;
+    newStepIds?: ReadonlySet<string>;
+  }): Promise<{
+    guardrailStepIds: Set<string>;
+    resolvedWikiSources: Array<{ wikiId: string; title: string; verified: boolean }>;
+    requiresOwnerNote: string | null;
+  }> {
+    const { plan, policy } = input;
+    const guardrailStepIds = enforceHardGuardrailsInPlan(plan, policy);
+    // Only the steps that will run now face the sandbox refusal and the image review: a step that already ran keeps
+    // the placement it ran with.
+    const runs = (step: { id: string }) => !input.newStepIds || input.newStepIds.has(step.id);
+    const runnable = { ...plan, stages: plan.stages.map((stage) => ({ ...stage, steps: stage.steps.filter(runs) })) };
+
+    // §6.4.1: a sandboxed SHELL step is refused here, while the Policy Agent can still revise the plan, when this
+    // account cannot have a sandbox now. Whether one fits the cluster is the provision's to say, at run time.
+    const sandboxedSteps = runnable.stages.flatMap((stage) => stage.steps.filter((step) => step.kind === 'SHELL' && step.sandbox));
+    if (sandboxedSteps.length > 0) {
+      const refusal = await this.verifiers.shellStepSandboxRefusal(input.ownerId);
+      if (refusal) {
+        throw new BadRequestException({
+          code: 'SHELL_STEP_SANDBOX_UNAVAILABLE',
+          message: `SHELL step(s) ${sandboxedSteps.map((s) => `"${s.name}"`).join(', ')} ask for a sandbox, which this account cannot have now `
+            + `(${refusal.code}: ${refusal.message}). Run them on the runner host (drop \`sandbox\`), use another check, or list them in explicitlySkipped.`,
+          sandboxRefusal: refusal.code,
+        });
+      }
+    }
+    // §9.1: a candidate's diff is untrusted text the planner reads, so an image it names is never pulled unreviewed.
+    const customImages = customSandboxImagesInPlan(runnable);
+
+    // Cross-check cited wiki sources against DB trust (never trust agent's self-reported `verified` flag).
+    const citedWikiIds = [...new Set(plan.wikiSourcesUsed.map((w) => w.wikiId))];
+    const wikiRows = citedWikiIds.length > 0
+      ? await this.prisma.wikiEntry.findMany({
+          where: { id: { in: citedWikiIds }, ownerId: input.ownerId },
+          select: { id: true, title: true, trust: true, status: true, challenged: true, unsupported: true },
+        })
+      : [];
+    const wikiById = new Map(wikiRows.map((row) => [row.id, row]));
+    const resolvedWikiSources = plan.wikiSourcesUsed.map((cited) => {
+      const row = wikiById.get(cited.wikiId);
+      const verified = row != null
+        && row.status === 'active'
+        && !row.challenged
+        && !row.unsupported
+        && (WIKI_VOUCHED_TRUST as readonly string[]).includes(row.trust);
+      return {
+        wikiId: cited.wikiId,
+        title: row?.title ?? cited.title,
+        verified,
+      };
+    });
+
+    // Also load unverified active wiki entries in this project's repo space so skip-text referencing
+    // an unverified note by title or ID is caught even if omitted from `wikiSourcesUsed`.
+    const codebaseRow = await this.prisma.projectCodebase.findFirst({
+      where: { projectId: input.projectId, slot: 'primary' },
+      select: { canonicalRepoUrl: true },
+    });
+    const repoNorm = codebaseRow ? normalizeRepoUrl(codebaseRow.canonicalRepoUrl) : null;
+    const unverifiedRepoNotes = repoNorm
+      ? await this.prisma.wikiEntry.findMany({
+          where: {
+            ownerId: input.ownerId,
+            status: 'active',
+            trust: { notIn: [...WIKI_VOUCHED_TRUST] },
+            space: { repoUrlNorm: repoNorm, deletedAt: null },
+          },
+          select: { id: true, title: true },
+        })
+      : [];
+
+    const { requiresOwnerNote: wikiOwnerNote } = enforceWikiTrustOnPlanSkips({
+      authority: policy.authority,
+      plan,
+      verifiedWikiSources: resolvedWikiSources,
+      unverifiedWikiEntries: unverifiedRepoNotes,
+    });
+    const imageNote = customImages.length > 0
+      ? `Sandboxed SHELL step(s) name their own image, which the owner reviews before it is pulled: ${customImages.map((c) => `"${c.stepName}" uses ${c.image}`).join('; ')}.`
+      : null;
+    const requiresOwnerNote = [wikiOwnerNote, imageNote].filter((n): n is string => Boolean(n)).join('\n') || null;
+    return { guardrailStepIds, resolvedWikiSources, requiresOwnerNote };
   }
 
   /**
@@ -1119,6 +1582,8 @@ export class PolicyGateService {
       riskLevel: plan?.riskLevel ?? 'MEDIUM',
       planRationale: plan?.rationale ?? '',
       receipts,
+      amendmentRoundsLeft: Math.max(0, MAX_PLAN_AMENDMENTS - candidate.planAmendCount),
+      amendments: Array.isArray(plan?.amendments) ? (plan.amendments as unknown as PlanAmendmentRecord[]) : [],
     });
 
     // Attempt 1: resume the existing POLICY_GATE session (D2 primary path), unless a fresh
@@ -1143,7 +1608,9 @@ export class PolicyGateService {
               existing.id,
               {
                 content: prompt,
-                clientTurnId: `policy-gate:judging:${candidate.id}:${candidate.policyRetryCount}`,
+                // Each Turn 2 after an amendment is a new turn of the same session, so it needs its own id.
+                clientTurnId: `policy-gate:judging:${candidate.id}:${candidate.policyRetryCount}`
+                  + (candidate.planAmendCount > 0 ? `:amend${candidate.planAmendCount}` : ''),
               },
             );
             return { mode: 'RESUMED', sessionId: existing.id, prompt };
@@ -1165,7 +1632,7 @@ export class PolicyGateService {
         'POLICY_GATE',
         candidate.id,
         candidate.policyRetryCount,
-        'judging-fresh',
+        `judging-fresh${judgingRoundTag(candidate.planAmendCount)}`,
       );
     if (!plannedRetrySessionId) {
       await withTransactionRetry(this.prisma, async (tx) => {
@@ -1239,7 +1706,7 @@ export class PolicyGateService {
       });
     }
 
-    const { verdict, summary, attributedTaskId, baselineFailure, needsOwnerReason, reasonDefaulted } =
+    const { verdict, summary, attributedTaskId, baselineFailure, needsOwnerReason, reasonDefaulted, ownerBrief } =
       validateGateVerdictInput(input.rawVerdict);
 
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
@@ -1414,6 +1881,7 @@ export class PolicyGateService {
             state: 'AWAITING_OWNER',
             gateVerdict: 'NEEDS_OWNER',
             gateSummary: summary,
+            ownerBrief: ownerBrief ?? null,
             needsOwnerReason: needsOwnerReason ?? null,
             ownerReviewHolder: coordinatorFirst ? 'COORDINATOR' : 'OWNER',
             ownerReviewEscalateAt: coordinatorFirst
@@ -1532,6 +2000,7 @@ export class PolicyGateService {
             state: 'AWAITING_OWNER',
             gateVerdict: 'PASS',
             gateSummary: summary,
+            ownerBrief: ownerBrief ?? null,
           },
           select: { id: true },
         });
@@ -1711,14 +2180,30 @@ export class PolicyGateService {
         state: string;
         policySessionId: string | null;
         policyRetryCount: number;
+        planAmendCount: number;
       }>>`
         SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "landing_id" AS "landingId",
-               "state", "policy_session_id" AS "policySessionId", "policy_retry_count" AS "policyRetryCount"
+               "state", "policy_session_id" AS "policySessionId", "policy_retry_count" AS "policyRetryCount",
+               "plan_amend_count" AS "planAmendCount"
           FROM "project_landing_candidate"
          WHERE "id" = ${active.id}::uuid
            FOR UPDATE`;
       if (!candidate || candidate.policySessionId !== sessionId) return null;
       if (candidate.state !== 'PLANNING' && candidate.state !== 'JUDGING') return null;
+      // The turn that amended the plan can end after the amended steps already finished and the next Turn 2 was
+      // queued on this same session (§3.2): that end is not the judging turn's, which is not answered yet. A crash
+      // still counts: the queued turn would not run.
+      if (reason === 'NO_TOOL_CALL' && candidate.state === 'JUDGING' && candidate.planAmendCount > 0) {
+        const queuedJudging = await tx.conversationTurn.findFirst({
+          where: {
+            sessionId,
+            status: { in: ['PENDING', 'IN_FLIGHT'] },
+            clientTurnId: { startsWith: `policy-gate:judging:${candidate.id}:` },
+          },
+          select: { id: true },
+        });
+        if (queuedJudging) return null;
+      }
 
       if (candidate.policyRetryCount < MAX_POLICY_GATE_RETRIES) {
         const nextRetryCount = candidate.policyRetryCount + 1;
@@ -1726,7 +2211,9 @@ export class PolicyGateService {
           'POLICY_GATE',
           candidate.id,
           nextRetryCount,
-          candidate.state.toLowerCase(),
+          candidate.state === 'JUDGING'
+            ? `judging${judgingRoundTag(candidate.planAmendCount)}`
+            : candidate.state.toLowerCase(),
         );
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
@@ -2611,6 +3098,7 @@ export class PolicyGateService {
       evidenceFileIds: Prisma.JsonValue;
       baselineOutcome?: string | null;
       baselineExitCode?: number | null;
+      amendedByStepId?: string | null;
     }>,
     baseSha?: string | null,
   ): Promise<StepJudgingReceipt[]> {
@@ -2667,6 +3155,7 @@ export class PolicyGateService {
         summary: s.summary,
         evidenceFileIds,
         reusedStepId: s.reusedStepId,
+        ...(s.status === 'AMENDED' ? { amendedByStepId: s.amendedByStepId ?? null } : {}),
         ...(s.baselineOutcome
           ? {
               baseline: {
