@@ -13,7 +13,11 @@ vi.mock('../api', async (importOriginal) => {
   return {
     ...actual,
     api: vi.fn(),
-    fetchAttachmentObjectUrl: vi.fn().mockRejectedValue(new Error('offline in jsdom')),
+    // The verifier's screenshot is stored; every other file answers 404 (and draws no tile).
+    fetchAttachment: vi.fn(async (id: string) => {
+      if (id !== '4Hk1yFe1Kt1kI1YVMuLJLi') throw new Error('404 Not Found');
+      return { blob: new Blob(['x'], { type: 'image/png' }), mime: 'image/png', fileName: 'mobile-375px-overflow.png' };
+    }),
   };
 });
 
@@ -91,7 +95,7 @@ describe('the landing-fix turn', () => {
     expect(container.querySelector('.landing-fix-card')).toBeNull();
   });
 
-  it('renders AGENT_CHECK failure findings and annotated screenshots inside LandingFixCard', () => {
+  it('renders AGENT_CHECK failure findings and annotated screenshots inside LandingFixCard', async () => {
     const AGENT_FIX_TURN = [
       'Orbit could not land your work for "Web Settings & Start UI" into main (candidate candB62Id123456789012).',
       '',
@@ -124,6 +128,10 @@ describe('the landing-fix turn', () => {
     expect(text).toContain('Browser visual check · Mobile 375px');
     expect(text).toContain('Horizontal overflow on policy box (+28px) in LandingPolicyCard.');
     expect(text).toContain('Nothing was merged.');
+    // The tile appears once the stored image has loaded.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     const tile = card!.querySelector<HTMLElement>('[data-evidence-file="4Hk1yFe1Kt1kI1YVMuLJLi"]');
     expect(tile).not.toBeNull();
     expect(tile!.textContent).toContain('mobile-375px-overflow.png');

@@ -208,6 +208,10 @@ export const OWNER_REVIEW_LANDING_COPY = {
   DECIDE_MYSELF: 'Decide myself',
   NEEDS_A_DECISION: 'Needs a decision',
   WAITS_FOR_CHECK_ABOVE: 'Waits for the check above',
+  NO_RESULT: 'No result',
+  NO_RESULT_YET: 'No result from the verifier yet',
+  NO_RESULT_COORDINATOR_HANDLES: 'No result from the verifier · the coordinator is handling it',
+  VERIFIER_NOTE: "Verifier's note",
   SHELL_CHECKS_PASSED: (count: number): string => `${count} shell ${count === 1 ? 'check' : 'checks'} passed`,
   SHOW: 'Show',
   HIDE: 'Hide',
@@ -445,6 +449,15 @@ export function boundLandingQuestion(
 /** A step that stopped for a person's judgment rather than failing: drawn amber, never red. */
 export function stepNeedsDecision(step: Pick<ProjectLandingPlanStepDto, 'status'>): boolean {
   return step.status === 'NEEDS_OWNER' || step.status === 'INCONCLUSIVE';
+}
+
+/**
+ * An agent check the verifier left without a result: it reported NEEDS_OWNER (for instance because it
+ * could not run the step — a tool it lacks, a machine it cannot reach) or settled INCONCLUSIVE. The server
+ * records no separate "could not run" status; both read as "no result" here.
+ */
+export function stepLeftWithoutResult(step: Pick<ProjectLandingPlanStepDto, 'kind' | 'status'>): boolean {
+  return step.kind === 'AGENT_CHECK' && stepNeedsDecision(step);
 }
 
 /** A step that never ran because one before it stopped: "Waits for the check above". */
