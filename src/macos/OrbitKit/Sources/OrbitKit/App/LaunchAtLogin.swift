@@ -42,10 +42,17 @@ public enum LaunchAtLoginStatus: Equatable, Sendable {
     }
 }
 
-/// Copy and presentation helpers for macOS Settings › General › Startup.
+/// Copy and presentation helpers for macOS Settings › This Mac › At login, which shows what of Orbit
+/// starts by itself when the user signs in: the background runner (read-only) and the Orbitd app (a switch).
 public enum LaunchAtLoginCopy {
-    public static let sectionTitle = "Startup"
-    public static let toggleTitle = "Launch at login"
+    public static let sectionTitle = "At login"
+    public static let runnerTitle = "Runner"
+    /// The runner's LaunchAgent has RunAtLoad, and Stop only unloads it, so an installed runner starts at every login.
+    public static let runnerAlways = "Always"
+    public static let runnerAlwaysHint = "Starts on its own while this Mac is connected. Agents run even when Orbitd is closed."
+    public static let runnerNotConnected = "Not connected"
+    public static let runnerNotConnectedHint = "Connect this Mac to run agents here."
+    public static let toggleTitle = "Open Orbitd at login"
     public static let toggleIdentifier = "settings.launchAtLogin.toggle"
     public static let toggleHint = "Open Orbitd automatically when you sign in to this Mac."
     public static let requiresApprovalNotice =

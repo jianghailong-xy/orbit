@@ -157,7 +157,6 @@ struct SettingsMacSidebar: View {
     @ViewBuilder private func group(_ title: String, pages: [SettingsMacPage]) -> some View {
         let shown = pages.filter {
             matches($0.title)
-                || ($0 == .updates && (matches(LaunchAtLoginCopy.sectionTitle) || matches(LaunchAtLoginCopy.toggleTitle)))
         }
         if !shown.isEmpty {
             head(title)
@@ -181,6 +180,9 @@ struct SettingsMacSidebar: View {
         let thisMacMatches = matches(SettingsMacPage.thisMac.title)
             || matches("proxy")
             || matches("local runner")
+            || matches(LaunchAtLoginCopy.sectionTitle)
+            || matches(LaunchAtLoginCopy.toggleTitle)
+            || matches("launch at login")
         if cloud != nil || thisMacMatches || !own.isEmpty {
             // Orbit Cloud leads the Machines group (main c8f511c6b6), as on the web. "This Mac" (the Mac's own runner,
             // main 92dbaa018a) has no web row: it follows Orbit Cloud, so the machines under it sit one row lower than
