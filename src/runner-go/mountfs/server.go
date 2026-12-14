@@ -201,6 +201,7 @@ type Server struct {
 	outCond *sync.Cond
 
 	cur       *stream
+	lossWhy   string // why the last stream was lost, for whoever reports a lost mount
 	accepted  uint64 // the last attach epoch accepted
 	badProofs int
 	ended     bool
@@ -855,6 +856,7 @@ func (s *Server) writer(st *stream) {
 func (s *Server) reader(st *stream) {
 	live := time.AfterFunc(s.tune.liveness, func() {
 		s.logf("[mount] %x: nothing from the daemon for %s; the stream is taken as lost", s.cfg.MountID, s.tune.liveness)
+		s.lost(st, fmt.Sprintf("nothing came from the sandbox for %s", s.tune.liveness))
 		s.detach(st)
 	})
 	defer live.Stop()
@@ -883,10 +885,27 @@ func (s *Server) reader(st *stream) {
 				s.protocolError(err) // the reader reads on, so END goes out before the stream is closed
 			}
 		default:
+			s.lost(st, "the link to the sandbox closed ("+err.Error()+")")
 			s.detach(st)
 			return
 		}
 	}
+}
+
+// lost records why the stream st went, unless it was already replaced or why was recorded.
+func (s *Server) lost(st *stream, why string) {
+	s.mu.Lock()
+	if s.cur == st {
+		s.lossWhy = why
+	}
+	s.mu.Unlock()
+}
+
+// LossReason says why the mount's last stream was lost, or "" if none was.
+func (s *Server) LossReason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lossWhy
 }
 
 func mutating(m *Message) bool {
