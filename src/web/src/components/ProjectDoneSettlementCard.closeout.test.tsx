@@ -226,6 +226,7 @@ describe('the coordinator conversation’s closeout card', () => {
     document: ProjectDoneDocument,
     openItems: Record<string, unknown>,
     waitingKind: SessionWaitingKind | null = null,
+    placement: 'tail' | 'record' = 'tail',
   ): Promise<HTMLElement> {
     vi.mocked(api).mockImplementation((async (path: string) => {
       if (path.endsWith('/open-items')) return openItems;
@@ -244,7 +245,7 @@ describe('the coordinator conversation’s closeout card', () => {
     await act(async () => {
       tree.render(
         <QueryClientProvider client={client}>
-          <SessionProjectSettlementCard projectId={PROJECT} waitingKind={waitingKind} />
+          <SessionProjectSettlementCard projectId={PROJECT} waitingKind={waitingKind} placement={placement} />
         </QueryClientProvider>,
       );
     });
@@ -257,9 +258,24 @@ describe('the coordinator conversation’s closeout card', () => {
   }
 
   it('keeps the owner’s DONE receipt after a refresh, with no request and no local receipt', async () => {
-    const view = await mount(ownerDone(), { needsYou: [], withCoordinator: [], doneRequest: null });
+    const view = await mount(ownerDone(), { needsYou: [], withCoordinator: [], doneRequest: null }, null, 'record');
     expect(view.textContent).toContain(PROJECT_DONE_COPY.receiptPrefix);
     expect(view.textContent).not.toContain(PROJECT_DONE_COPY.whyHeading);
+  });
+
+  it('draws the owner’s DONE at the tail, not in the transcript, when the record carries no doneAt', async () => {
+    const tail = await mount({ ...ownerDone(), doneAt: null }, { needsYou: [], withCoordinator: [], doneRequest: null });
+    expect(tail.textContent).toContain(PROJECT_DONE_COPY.receiptPrefix);
+  });
+
+  it('draws nothing in the transcript for an owner’s DONE that carries no doneAt', async () => {
+    const record = await mount({ ...ownerDone(), doneAt: null }, { needsYou: [], withCoordinator: [], doneRequest: null }, null, 'record');
+    expect(record.querySelector('.project-settlement')).toBeNull();
+  });
+
+  it('draws nothing at the tail for an owner’s DONE the transcript places at its doneAt', async () => {
+    const tail = await mount(ownerDone(), { needsYou: [], withCoordinator: [], doneRequest: null });
+    expect(tail.querySelector('.project-settlement')).toBeNull();
   });
 
   it('draws nothing for a started OPEN project whose criteria are all met and nobody asked about', async () => {

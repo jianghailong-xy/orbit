@@ -6881,6 +6881,14 @@ export function WorkspaceView({
   // §4), so a new coordinator starts clean rather than with the project's whole history at its head.
   // Open items take no part in this — an open question asked before it still needs an answer.
   const conversationCreatedAt = selectedSession?.createdAt ?? null;
+  // The project this conversation coordinates, for the owner's DONE record drawn below at the moment
+  // it was recorded. The same key the settlement card reads, so it is one request between them.
+  const settlementCoordinator = selectedSession?.projectMembership?.role === undefined
+    || selectedSession?.projectMembership?.role === 'COORDINATOR';
+  const coordinatedDocument = useQuery({
+    ...projectDetailsQuery(coordinatedProjectId ?? ''),
+    enabled: Boolean(coordinatedProjectId) && settlementCoordinator && !selectedTrashed,
+  });
   // When a `CONFIRMATION` project-start turn is present in this conversation (echoed or queued),
   // its `ProjectStartedCard` folds in the confirmed criteria itself, so we don't draw a second
   // `Decision recorded` start receipt beside it. Later re-confirmations (`startedWith == null`)
@@ -6985,6 +6993,22 @@ export function WorkspaceView({
               ),
             }];
       }),
+      // The owner's DONE, at the moment it was recorded. Held by the settlement card at the bottom
+      // of the pane, it sat under every message sent after it for as long as the project stayed
+      // done (owner, 2026-12-14); the native clients place it at `doneAt` too. The card at the
+      // tail still asks "Is this project done?" while that question is open.
+      ...[coordinatedDocument.data as { status?: string; doneBy?: string | null; doneAt?: string | null } | undefined].flatMap((doc) => {
+        if (!coordinatedProjectId || doc?.status !== 'DONE' || doc.doneBy !== 'OWNER' || !doc.doneAt) return [];
+        const anchor = decisionReceiptAnchor(transcriptEvents, doc.doneAt, conversationCreatedAt);
+        return anchor === null
+          ? []
+          : [{
+              anchor,
+              moment: doc.doneAt,
+              key: `project-done-receipt:${coordinatedProjectId}`,
+              element: <SessionProjectSettlementCard placement="record" projectId={coordinatedProjectId} />,
+            }];
+      }),
       // And the merges this project has made, each at the moment it made it. The strip draws only
       // the candidate that is asking NOW (`drawRecords={false}` below): held there as well,
       // this record sat under every later message for the life of the project — in conversations
@@ -7010,6 +7034,8 @@ export function WorkspaceView({
     [
       acceptanceConfirmation.data,
       conversationCreatedAt,
+      coordinatedDocument.data,
+      coordinatedProjectId,
       criteriaDecisions.data,
       criteriaReplies,
       mergedPromotions.data,
@@ -13825,7 +13851,8 @@ export function WorkspaceView({
               {/* The owner's end of the close-out, and the only card this slot draws since the
                   owner's ruling of 2026-10-07 04:20Z took "Why is this project not done?" out of
                   the conversation: "Is this project done?" while the coordinator has asked (or the
-                  row says Record as done…), and the receipt in its place once it is recorded. A
+                  row says Record as done…), and this press's receipt until the project reads DONE —
+                  from then on the record is drawn in the transcript at its `doneAt`. A
                   project nobody has asked about draws nothing here — its gaps and the entries that
                   act on them are the project page's Open items row and the Needs you hint — and
                   nor does a DONE Orbit recorded itself (owner, 2026-10-25): the project page draws
@@ -13837,10 +13864,7 @@ export function WorkspaceView({
                 <SessionProjectSettlementCard
                   key={`settlement:${selectedId}`}
                   projectId={selectedSession?.projectId ?? null}
-                  coordinator={
-                    selectedSession?.projectMembership?.role === undefined
-                      || selectedSession?.projectMembership?.role === 'COORDINATOR'
-                  }
+                  coordinator={settlementCoordinator}
                   waitingKind={selectedSession?.waitingKind ?? null}
                 />
               )}
