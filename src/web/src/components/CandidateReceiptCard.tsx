@@ -598,8 +598,17 @@ export function CandidateReceiptCard({
   const isLanded = candidate.state === 'LANDED';
   const isFailed = candidate.state === 'FAILED' || candidate.state === 'CONFLICT' || candidate.state === 'DECLINED';
   const hasActiveJob = Boolean(candidate.currentJobId && ['QUEUED', 'RUNNING', 'PULL_REQUEST'].includes(candidate.currentJobState ?? ''));
-  const missingJob = !hasActiveJob && (candidate.state === 'PREPARING' || candidate.state === 'LANDING'
-    || (candidate.state === 'VERIFYING' && !steps.some(s => s.kind === 'AGENT_CHECK' && s.status === 'RUNNING')));
+  const verifierRunning = candidate.state === 'VERIFYING' && steps.some(step => step.kind === 'AGENT_CHECK' && step.status === 'RUNNING');
+  let waitingLabel: string | null = null;
+  if (!hasActiveJob && !verifierRunning && (candidate.state === 'PREPARING' || candidate.state === 'LANDING' || candidate.state === 'VERIFYING')) {
+    if (candidate.currentJobId && candidate.currentJobState) {
+      waitingLabel = COPY.AWAITING_JOB_RESULT;
+    } else if (candidate.state !== 'VERIFYING') {
+      waitingLabel = COPY.NO_ACTIVE_JOB;
+    } else {
+      waitingLabel = COPY.VERIFICATION_PENDING;
+    }
+  }
   const isRunning = !terminal && !isAwaiting;
   const hasAgentFailure = steps.some((s) => s.kind === 'AGENT_CHECK' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
   const hasShellFailure = steps.some((s) => s.kind === 'SHELL' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
@@ -670,8 +679,8 @@ export function CandidateReceiptCard({
       >
         {waits ? (
           <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.WAITS_FOR_CHECK_ABOVE}>○</span>
-        ) : missingJob && step.status === 'RUNNING' ? (
-          <span className="candidate-step-glyph" aria-label="No active job">○</span>
+        ) : !hasActiveJob && step.kind === 'SHELL' && step.status === 'RUNNING' ? (
+          <span className="candidate-step-glyph" aria-label={COPY.NO_ACTIVE_JOB}>○</span>
         ) : (
           <StepStatusGlyph status={step.status} />
         )}
@@ -1101,7 +1110,7 @@ export function CandidateReceiptCard({
       ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
       : isFailed
         ? (candidate.failureCode ?? candidate.state)
-        : missingJob ? 'Not progressing: no active job' : `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
+        : waitingLabel ?? `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
 
   const pillClass = isLanded
     ? 'is-landed'
@@ -1126,7 +1135,7 @@ export function CandidateReceiptCard({
               <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
             ) : isFailed ? (
               <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
-            ) : isRunning && !missingJob ? (
+            ) : isRunning && !waitingLabel ? (
               <LoadingOutlined className="candidate-step-glyph is-running" spin aria-hidden="true" />
             ) : (
               <span aria-hidden="true">◆</span>
@@ -1202,10 +1211,10 @@ export function CandidateReceiptCard({
             </span>
             {ownerButtons}
           </>
-        ) : missingJob ? null : isRunning ? (
+        ) : isRunning ? (
           <>
             <span>
-              {hasActiveJob && candidate.quiet ? (
+              {waitingLabel ? null : hasActiveJob && candidate.quiet ? (
                 <span className="candidate-quiet-badge" data-quiet="true">
                   {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds)}`}
                 </span>
