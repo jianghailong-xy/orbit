@@ -4,9 +4,10 @@ import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { encodeId } from '../lib/idCodec';
+import { encodeId, routeId } from '../lib/idCodec';
+import { projectDetailsQuery } from '../lib/queries';
 import type { Runner } from './TasksSidePanel';
 
 vi.mock('../api', async (importOriginal) => {
@@ -49,8 +50,11 @@ async function waitForUi(assertion: () => void): Promise<void> {
   });
 }
 
+let navigateTo: NavigateFunction | null = null;
+
 function LocationProbe() {
   const location = useLocation();
+  navigateTo = useNavigate();
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
 
@@ -101,6 +105,18 @@ beforeEach(() => {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   }));
+  // A /sessions/<id> mount opens the session's event stream; jsdom has no EventSource.
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    },
+  );
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -259,22 +275,29 @@ describe('New Session coordinator intent (board coordinator-replace-model ⑦)',
   }
 
   const entry = `${NEW_SESSION_PATH}?intent=coordinator&coordinatorFor=${PROJECT_ID}`;
+  const READY = '#Website Revamp Take over coordinating this project: read where it stands, report it, and carry on from there.';
 
-  it('names the project in the banner and references it in the draft', async () => {
+  it('names the project in the banner and opens on a draft ready to send', async () => {
     serveProject([]);
     await mount(entry, 'Start a new session');
 
     await waitForUi(() =>
       expect(one('.composer-project-intent b').textContent).toBe('◧ This starts a new coordinator for Website Revamp'),
     );
-    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe('#Website Revamp '));
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
+    // The caret waits in the composer, after the prefill: pick a model, then Enter.
+    await waitForUi(() => {
+      const textarea = one('textarea') as HTMLTextAreaElement;
+      expect(document.activeElement).toBe(textarea);
+      expect(textarea.selectionStart).toBe(READY.length);
+    });
   });
 
   it('sends the draft through the replace door, with the pick, and opens the new coordinator', async () => {
     const writes: Array<[string, unknown]> = [];
     serveProject(writes);
     await mount(entry, 'Start a new session');
-    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe('#Website Revamp '));
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
 
     const textarea = one('textarea') as HTMLTextAreaElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -293,6 +316,25 @@ describe('New Session coordinator intent (board coordinator-replace-model ⑦)',
     // No ordinary session is created beside it.
     expect(apiMock.mock.calls.some(([path, init]) => path === '/sessions' && init)).toBe(false);
     await waitForUi(() => expect(one('[data-testid="location"]').textContent).toBe(`/sessions/${encodeId(OPENED_ID)}`));
+  });
+
+  it('keeps the ready draft when the page is reached from a conversation', async () => {
+    // The strip's Start is pressed inside a session: the draft target switches from it to the new
+    // draft in the same commit the project's title can arrive in, and the switch restores the empty
+    // draft it switches to. The prefill has to land after it.
+    serveProject([]);
+    await mount(`/sessions/${encodeId(OPENED_ID)}`, 'Start a new session').catch(() => {});
+    // Read already, as the project page it was pressed from has it: the title is there on the first
+    // render of the draft, in the same commit as the switch.
+    client!.setQueryData(projectDetailsQuery(routeId(PROJECT_ID)!).queryKey, {
+      id: PROJECT_ID,
+      title: 'Website Revamp',
+      coordinatorWorkspaceId: WORKSPACE_ID,
+    });
+    await act(async () => navigateTo!(entry));
+
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
+    await waitForUi(() => expect(document.activeElement).toBe(one('textarea')));
   });
 
   it('leaves for the project page when the reader keeps the current coordinator', async () => {

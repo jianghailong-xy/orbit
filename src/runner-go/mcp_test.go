@@ -2195,6 +2195,17 @@ func TestMCPReadsNameTheLandingSession(t *testing.T) {
 	}
 }
 
+func TestSessionCreateForwardsMachineChoice(t *testing.T) {
+	_, body := callEngineDoor(t, engineDoorCall{
+		tool: "session_create", request: "POST /api/runner/sessions",
+		args: map[string]interface{}{"prompt": "read the logs", "machineId": "c2"},
+		body: func(b map[string]interface{}) map[string]interface{} { return b },
+	})
+	if body["machineId"] != "c2" {
+		t.Fatalf("session_create forwarded machineId = %v, want c2", body["machineId"])
+	}
+}
+
 // session_create forwards worktree only as false: it can turn a session's isolation off, never on.
 func TestSessionCreateForwardsOnlyWorktreeFalse(t *testing.T) {
 	for _, tc := range []struct {

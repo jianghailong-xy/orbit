@@ -580,13 +580,19 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                             catch (err: Exception) { failureReason(err) }
                         },
                         now = now,
+                        hasCoordinator = doc.text("coordinatorSessionId") != null,
+                        loadEvidence = api::evidencePicture,
                     )
                 }
             }
         }
         overviewSection(state, doc, openTask)
         coordinatorSection(state, doc, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
-            if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
+            // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦): what the next one runs on and its
+            // first instruction are picked there, and its Send replaces it. A project bound to no workspace keeps the replace here.
+            val workspace = state.coordinator?.obj("coordination")?.text("workspaceId")
+            if (workspace != null) open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, coordinatorFor = id))
+            else if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
         if (started != false) item(key = "runs") {
             RunSettingsSection(state, doc, now, enabled,
                 integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },

@@ -42,6 +42,8 @@ interface SessionRow {
   completedAt: Date | null;
   /** The legacy mirror of `completedAt`. A row written by an older binary carries only this one. */
   archivedAt: Date | null;
+  /** The session folder it is filed in, of its workspace. */
+  folderId?: string | null;
 }
 
 const COMPLETED_AT = new Date('2026-09-07T09:00:00.000Z');
@@ -92,6 +94,8 @@ function store(
                 deletedAt: session.deletedAt,
                 completedAt: session.completedAt,
                 archivedAt: session.archivedAt,
+                workspaceId: session.workspaceId,
+                folderId: session.folderId ?? null,
               }
             : null,
         };
@@ -171,6 +175,8 @@ function store(
 
   /** The engine, provider and model each created session was asked for (absent: the anchor's). */
   const picks: Array<{ engine?: string; provider?: string; model?: string; effort?: string }> = [];
+  /** The folder each created session was filed in (`sessions.create`'s `folderId`), null for none. */
+  const filedIn: Array<string | null> = [];
   /** Turns queued in a session after its opening: the owner's first message. */
   const turns: Array<{ sessionId: string; content: string; intent?: string; openedFirst: boolean }> = [];
   const refusesTurn = { on: false };
@@ -198,10 +204,11 @@ function store(
     },
     create: async (
       _owner: string,
-      dto: { workspaceId: string; title: string; engine?: string; provider?: string; model?: string; effort?: string },
+      dto: { workspaceId: string; title: string; engine?: string; provider?: string; model?: string; effort?: string; folderId?: string },
       opts?: { titleManagedByProject?: boolean },
     ) => {
       created.push({ workspaceId: dto.workspaceId, title: dto.title });
+      filedIn.push(dto.folderId ?? null);
       picks.push({
         ...(dto.engine ? { engine: dto.engine } : {}),
         ...(dto.provider ? { provider: dto.provider } : {}),
@@ -228,7 +235,7 @@ function store(
 
   const acceptance = { criteriaSummary: async () => ({ total: 0, passed: 0, lastRunAt: null, criteria: [] }) };
   const service = new ProjectsService(prisma as never, acceptance as never, sessionsService as never);
-  return { service, project, sessions, writes, created, completed, completeOpts, watches, picks, refusesStart, turns, refusesTurn };
+  return { service, project, sessions, writes, created, completed, completeOpts, watches, picks, refusesStart, turns, refusesTurn, filedIn };
 }
 
 async function thrown(work: () => Promise<unknown>): Promise<unknown> {
@@ -309,6 +316,35 @@ test('an effort that is not a string refuses before anything ends', async () => 
   assert.ok(refusal instanceof BadRequestException);
   assert.deepEqual(completed, []);
   assert.equal(project.coordinatorSessionId, STANDING);
+});
+
+// ── Where it is filed ───────────────────────────────────────────────────────────────────────
+
+test('a new coordinator in the same workspace is filed in the folder the last one was in', async () => {
+  // Starting a new coordinator is not a reason to move the project's conversation out of the
+  // folder its owner put it in.
+  const FOLDER = '00000000-0000-7000-8000-0000000000d1';
+  const { service, filedIn } = store(sessionRow({ folderId: FOLDER }));
+
+  await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, { engine: 'claude' }, 'Go on.');
+
+  assert.deepEqual(filedIn, [FOLDER]);
+});
+
+test('a new coordinator in another workspace is filed in none: a folder belongs to its workspace', async () => {
+  const { service, filedIn } = store(sessionRow({ folderId: '00000000-0000-7000-8000-0000000000d1' }));
+
+  await service.coordinator(OWNER, PROJECT, ELSEWHERE, 'replace');
+
+  assert.deepEqual(filedIn, [null]);
+});
+
+test('a last coordinator in no folder leaves the next one in none', async () => {
+  const { service, filedIn } = store(sessionRow());
+
+  await service.coordinator(OWNER, PROJECT, undefined, 'replace');
+
+  assert.deepEqual(filedIn, [null]);
 });
 
 // ── The owner's first instruction ───────────────────────────────────────────────────────────

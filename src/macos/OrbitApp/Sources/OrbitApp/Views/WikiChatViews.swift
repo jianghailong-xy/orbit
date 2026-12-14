@@ -1155,19 +1155,10 @@ struct WikiChatConversation: View {
     let registry: ConsoleRegistry?
     @State private var approvalReview: ApprovalReviewTarget?
     @State private var approvalReviewDrafts = ApprovalReviewDrafts()
-    /// macOS: the "state · lifecycle" band over the transcript. A column with its own head (the Scheduled page's run
-    /// pane, whose facts line already says the run's state) turns it off, as a session's console does.
-    var showsStatusBar = true
-
-    private var transcript: TranscriptView {
-        var view = TranscriptView(wikiChat: console)
-        view.showsStatusBar = showsStatusBar
-        return view
-    }
 
     var body: some View {
         if let registry {
-            transcript
+            TranscriptView(wikiChat: console)
                 .environment(registry.attachments)
                 .environment(console.createdTasks)
                 .environment(approvalReviewDrafts)

@@ -1,5 +1,7 @@
 package io.orbitd.android.reader
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -26,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
@@ -71,6 +76,15 @@ internal fun rememberLandingCandidateHost(
     val openItemsAwaiting = remember(openItems) { ProjectOpenItemLandings.awaitingLandingCandidate(openItems) }
     val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     val currentEvents by rememberUpdatedState(events)
+    // A coordinator's own conversation is the project's coordinator; any other reads the project once to learn whether it has one.
+    var projectHasCoordinator by remember(handle, projectId) { mutableStateOf(false) }
+    LaunchedEffect(handle, projectId, isCoordinator, signature.isEmpty()) {
+        if (isCoordinator || signature.isEmpty() || projectId.isNullOrBlank()) return@LaunchedEffect
+        projectHasCoordinator = try {
+            projectApi.document(projectId).text("coordinatorSessionId") != null
+        } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { false }
+    }
+    val hasCoordinator = isCoordinator || projectHasCoordinator
     LaunchedEffect(handle, projectId, signature, isCoordinator, snapshotReads) {
         if ((!isCoordinator && signature.isEmpty()) || projectId.isNullOrBlank()) {
             candidates = emptyMap()
@@ -129,8 +143,10 @@ internal fun rememberLandingCandidateHost(
         else candidates + (openItemsAwaiting.id to openItemsAwaiting)
     }
     val effectiveActive = polledActive ?: openItemsAwaiting
-    return remember(effectiveCandidates, lineageByAncestor, effectiveActive, projectId, projectApi) {
+    return remember(effectiveCandidates, lineageByAncestor, effectiveActive, projectId, projectApi, hasCoordinator) {
         LandingCandidateHost(
+            hasCoordinator = hasCoordinator,
+            loadEvidence = projectApi::evidencePicture,
             candidates = effectiveCandidates,
             lineageByAncestor = lineageByAncestor,
             activeCandidate = effectiveActive,
@@ -225,6 +241,8 @@ internal fun InlineLandingToolRowView(
             onApprove = host.onApprove,
             onDecline = host.onDecline,
             onCancel = host.onCancel,
+            hasCoordinator = host.hasCoordinator,
+            loadEvidence = host.loadEvidence,
         )
     }
 }
@@ -245,9 +263,14 @@ internal fun InlineLandingCandidateCard(
     onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
     now: Instant = Instant.now(),
     modifier: Modifier = Modifier,
+    /** Whether the candidate's project has a coordinator: a check left without a result is its to take over while verifying. */
+    hasCoordinator: Boolean = false,
+    /** Reads one evidence file as a stored picture, or null when it is not one; no reader draws no evidence. */
+    loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val tag = "inline-landing:${candidate.id}"
+    val evidence = remember(candidate, hasCoordinator) { LandingNoResult.evidence(candidate, hasCoordinator) }
     val accent = MaterialTheme.colorScheme.primary
     val success = LocalOrbitColors.current.success
     val warning = LocalOrbitColors.current.needsYou
@@ -351,7 +374,8 @@ internal fun InlineLandingCandidateCard(
                 if (expanded) {
                     HorizontalDivider(color = success.copy(alpha = 0.2f))
                     CandidatePolicyAgentBox(candidate, isTurn2 = true, onOpenSession = onOpenSession, tag = "$tag:turn2")
-                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps")
+                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
+                    LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
                 }
             }
             return
@@ -416,15 +440,20 @@ internal fun InlineLandingCandidateCard(
                 tag = "$tag:policy-agent",
             )
 
-            // Step rows (in-flight / failed) or compact summary (approval)
+            // Step rows (in-flight / failed) or compact summary (approval); an approval with a check that needs a decision keeps
+            // its rows too, so the owner sees which check and who holds it.
             if (isApproval) {
                 val summary = InlineLandingCalls.compactReceiptSummary(candidate)
                 if (summary.isNotEmpty()) {
                     Text(summary, Modifier.testTag("$tag:summary"), style = MaterialTheme.typography.bodySmall, color = muted)
                 }
+                if (candidate.plan?.steps.orEmpty().any { it.needsDecision }) {
+                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
+                }
             } else {
-                CandidateStepsList(candidate, onOpenSession, now, "$tag:steps")
+                CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
             }
+            LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
 
             // Smart Catch-Up badge if child candidate
             if (candidate.isCatchUp) {
@@ -624,6 +653,7 @@ internal fun CandidateStepsList(
     onOpenSession: (String) -> Unit,
     now: Instant,
     tag: String,
+    hasCoordinator: Boolean = false,
 ) {
     val steps = candidate.plan?.steps.orEmpty()
     if (steps.isEmpty()) return
@@ -642,6 +672,7 @@ internal fun CandidateStepsList(
                 onOpenSession = onOpenSession,
                 now = now,
                 tag = "$tag:${step.id.ifEmpty { idx.toString() }}",
+                noResultLine = LandingNoResult.line(candidate, step, hasCoordinator),
             )
         }
     }
@@ -653,14 +684,22 @@ internal fun CandidateStepRow(
     onOpenSession: (String) -> Unit,
     now: Instant,
     tag: String,
+    /** [LandingNoResult.line]: set, the check is not the owner's to decide yet — one neutral line, the note folded, no pill. */
+    noResultLine: String? = null,
 ) {
     val success = LocalOrbitColors.current.success
     val warning = LocalOrbitColors.current.needsYou
     val danger = MaterialTheme.colorScheme.error
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val handedOver = noResultLine != null
+    // A rule that needs a person's judgment is not a failure: amber ◆ and the full note, never the red ✕ (board frame ⑥).
+    val needsDecision = step.needsDecision && !handedOver
+    var noteOpen by rememberSaveable(tag) { mutableStateOf(false) }
 
     val (mark, markColor) = when {
+        handedOver -> "◇" to muted
+        needsDecision -> "◆" to warning
         step.isPassed -> "✓" to success
         step.isFailed -> "✕" to danger
         step.isRunning -> "↻" to accent
@@ -673,12 +712,14 @@ internal fun CandidateStepRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (needsDecision) Modifier.background(warning.copy(alpha = 0.07f)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(mark, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = markColor)
+        Text(mark, Modifier.testTag("$tag:mark"), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = markColor)
         Text(
             if (step.isAgentCheck) LandingCandidateCopy.badgeAgent else LandingCandidateCopy.badgeShell,
             Modifier
@@ -705,29 +746,52 @@ internal fun CandidateStepRow(
                 if (step.isShell && sandbox != null) {
                     SandboxBadge(sandbox, Modifier.align(Alignment.CenterVertically).testTag("$tag:sandbox"))
                 }
+                if (needsDecision) {
+                    Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(LandingCandidateCopy.needsADecision, warning, "$tag:needs-decision") }
+                }
             }
-            val sub = when {
-                step.isQuiet -> LandingCandidateCopy.quietFor(((step.quietSeconds ?: 900) / 60).coerceAtLeast(1))
-                !step.summary.isNullOrBlank() -> step.summary
-                step.isShell && !step.spec?.command.isNullOrBlank() -> step.spec!!.command
-                step.isAgentCheck && step.isRunning -> LandingCandidateCopy.readOnlyVerifierLive
-                else -> step.why.takeIf { it.isNotBlank() }
-            }
-            sub?.let {
-                Text(
-                    it,
-                    Modifier.testTag("$tag:sub"),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = if (step.isShell && step.summary.isNullOrBlank()) FontFamily.Monospace else FontFamily.Default,
-                    ),
-                    color = when {
-                        step.isFailed -> danger
-                        step.isQuiet -> warning
-                        else -> muted
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (noResultLine != null) {
+                Text(noResultLine, Modifier.testTag("$tag:no-result"), style = MaterialTheme.typography.labelSmall, color = muted)
+                step.summary?.takeIf { it.isNotBlank() }?.let { note ->
+                    Text(
+                        "${LandingCandidateCopy.verifierNote} ${if (noteOpen) "⌃" else "⌄"}",
+                        Modifier.clickable(role = Role.Button) { noteOpen = !noteOpen }.padding(vertical = 2.dp).testTag("$tag:verifier-note"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                    )
+                    AnimatedVisibility(noteOpen) {
+                        Text(note, Modifier.testTag("$tag:verifier-note:body"), style = MaterialTheme.typography.labelSmall, color = muted)
+                    }
+                }
+            } else if (needsDecision) {
+                // The owner decides: the whole note, untruncated.
+                (step.summary?.takeIf { it.isNotBlank() } ?: step.why.takeIf { it.isNotBlank() })?.let {
+                    Text(it, Modifier.testTag("$tag:sub"), style = MaterialTheme.typography.labelSmall, color = muted)
+                }
+            } else {
+                val sub = when {
+                    step.isQuiet -> LandingCandidateCopy.quietFor(((step.quietSeconds ?: 900) / 60).coerceAtLeast(1))
+                    !step.summary.isNullOrBlank() -> step.summary
+                    step.isShell && !step.spec?.command.isNullOrBlank() -> step.spec!!.command
+                    step.isAgentCheck && step.isRunning -> LandingCandidateCopy.readOnlyVerifierLive
+                    else -> step.why.takeIf { it.isNotBlank() }
+                }
+                sub?.let {
+                    Text(
+                        it,
+                        Modifier.testTag("$tag:sub"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = if (step.isShell && step.summary.isNullOrBlank()) FontFamily.Monospace else FontFamily.Default,
+                        ),
+                        color = when {
+                            step.isFailed -> danger
+                            step.isQuiet -> warning
+                            else -> muted
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -742,6 +806,77 @@ internal fun CandidateStepRow(
                     Modifier.clickable(role = Role.Button) { onOpenSession(verifierId) }.testTag("$tag:action"),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = accent,
+                )
+            }
+        }
+    }
+}
+
+/** One stored evidence picture and the name it was stored under. */
+internal class LandingEvidencePicture(val image: ImageBitmap, val name: String)
+
+/**
+ * The card's evidence row ([LandingNoResult.evidence]): a tile per step and text, drawn only once one of its files has loaded as a
+ * stored picture — a name with no stored file, or a file that is not a picture, draws nothing. "+N" counts the pictures behind it.
+ */
+@Composable
+internal fun LandingEvidenceRow(
+    tiles: List<LandingEvidenceTile>,
+    load: (suspend (String) -> LandingEvidencePicture?)?,
+    tag: String,
+) {
+    if (load == null || tiles.isEmpty()) return
+    val fileIds = remember(tiles) { tiles.flatMap { it.fileIds }.distinct() }
+    var loaded by remember(fileIds, load) { mutableStateOf<Map<String, LandingEvidencePicture?>>(emptyMap()) }
+    LaunchedEffect(fileIds, load) {
+        for (fileId in fileIds) {
+            val picture = try { load(fileId) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+            loaded = loaded + (fileId to picture)
+        }
+    }
+    val drawn = tiles.mapNotNull { tile -> tile.fileIds.mapNotNull { loaded[it] }.takeIf { it.isNotEmpty() }?.let { tile to it } }
+    if (drawn.isEmpty()) return
+    val success = LocalOrbitColors.current.success
+    val danger = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        drawn.forEach { (tile, pictures) ->
+            val tint = if (tile.failed) danger else success
+            Column(
+                Modifier
+                    .width(172.dp)
+                    .background(tint.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+                    .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                    .padding(8.dp)
+                    .testTag("$tag:${tile.stepId}"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val cover = pictures.first()
+                Image(
+                    bitmap = cover.image,
+                    contentDescription = cover.name.ifEmpty { tile.caption },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)),
+                )
+                LandingNoResult.tileLabel(pictures.map { it.name })?.let {
+                    Text(
+                        it,
+                        Modifier.testTag("$tag:${tile.stepId}:name"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    tile.caption,
+                    Modifier.testTag("$tag:${tile.stepId}:caption"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (tile.failed) danger else muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

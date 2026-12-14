@@ -2553,11 +2553,18 @@ struct NewSessionView: View {
                 #if os(macOS)
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
+                if let intent = app.coordinatorDraftIntent { coordinatorIntentStrip(intent) }
                 if let agents = app.agents {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
                 ComposerView(console: draft, autoFocus: focusesComposer)
             }
+        }
+        // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
+        // send — the project referenced and an instruction to take over — unless something is typed already.
+        .task(id: app.coordinatorDraftIntent) { adoptCoordinatorIntent() }
+        .onDisappear {
+            if !app.composingAgentSession, let intent = app.coordinatorDraftIntent { leaveCoordinatorIntent(intent) }
         }
         #if os(macOS)
         // The project intent is one-shot: gone once the first message is sent, and when the draft is left (a rebuild of
@@ -2723,6 +2730,60 @@ struct NewSessionView: View {
             .background(fill, in: Capsule())
             .overlay(Capsule().strokeBorder(stroke, lineWidth: 1))
             .accessibilityIdentifier("engine-switch-note")
+    }
+
+    /// The web's coordinator framing (`?intent=coordinator`, `.composer-project-intent`): which project's coordinator
+    /// the Send replaces, and ✕ to keep the current one, which goes back to the project's page.
+    private func coordinatorIntentStrip(_ intent: CoordinatorDraftIntent) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            (Text(CoordinatorDraftCopy.banner(project: intent.title))
+                .fontWeight(.semibold)
+                .foregroundStyle(CoordinatorIntentStyle.text1)
+             + Text(" " + CoordinatorDraftCopy.detail)
+                .foregroundStyle(CoordinatorIntentStyle.text2))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                leaveCoordinatorIntent(intent)
+                app.openProject(intent.projectID)
+            } label: { Text("✕") }
+                .buttonStyle(.plain)
+                .foregroundStyle(CoordinatorIntentStyle.text3)
+                .help(CoordinatorDraftCopy.keep)
+                .accessibilityLabel(CoordinatorDraftCopy.keep)
+                .accessibilityIdentifier("coordinator-intent-keep")
+        }
+        .font(CoordinatorIntentStyle.font)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(CoordinatorIntentStyle.tint,
+                    in: RoundedRectangle(cornerRadius: CoordinatorIntentStyle.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: CoordinatorIntentStyle.radius, style: .continuous)
+            .strokeBorder(CoordinatorIntentStyle.border, lineWidth: 1))
+        .padding(.bottom, 8)
+        .accessibilityIdentifier("coordinator-intent")
+    }
+
+    private func adoptCoordinatorIntent() {
+        guard let intent = app.coordinatorDraftIntent else {
+            draft.coordinatorForProjectID = nil
+            return
+        }
+        draft.coordinatorForProjectID = intent.projectID
+        guard draft.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        draft.composerText = CoordinatorDraftCopy.takeOverPrompt(project: intent.title)
+        draft.composerRefs[intent.title] = ComposerPickedReference(kind: .project, id: intent.projectID)
+    }
+
+    /// The intent goes, and so does the prefill if it is still untouched: a later plain draft here must not open on
+    /// an instruction meant for a coordinator.
+    private func leaveCoordinatorIntent(_ intent: CoordinatorDraftIntent) {
+        app.coordinatorDraftIntent = nil
+        draft.coordinatorForProjectID = nil
+        if draft.composerText == CoordinatorDraftCopy.takeOverPrompt(project: intent.title) {
+            draft.composerText = ""
+            draft.composerRefs[intent.title] = nil
+        }
     }
 
     #if os(macOS)
@@ -3887,3 +3948,25 @@ private struct MacWaitingChip: View {
     }
 }
 #endif
+
+/// The coordinator strip's look: the Mac's tokens, and the system's own colours and Dynamic Type on iOS, which
+/// compiles these views without `OrbitTokens`.
+private enum CoordinatorIntentStyle {
+    #if os(macOS)
+    static let text1 = OrbitTokens.Palette.text1
+    static let text2 = OrbitTokens.Palette.text2
+    static let text3 = OrbitTokens.Palette.text3
+    static let tint = OrbitTokens.Palette.brandTint
+    static let border = OrbitTokens.Palette.brandBorder
+    static let radius = OrbitTokens.Radius.field
+    static let font: Font = .orbitNote
+    #else
+    static let text1 = Color.primary
+    static let text2 = Color.secondary
+    static let text3 = Color.secondary.opacity(0.7)
+    static let tint = Color.accentColor.opacity(0.08)
+    static let border = Color.accentColor.opacity(0.25)
+    static let radius: CGFloat = 10
+    static let font: Font = .footnote
+    #endif
+}
