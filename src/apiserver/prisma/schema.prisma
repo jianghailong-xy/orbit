@@ -1971,6 +1971,60 @@ model ManagedRunner {
   @@map("managed_runner")
 }
 
+/// One blank data volume made ahead of any signup (Tier 5A, migration 2303, docs/managed-runner-volume-pool.md):
+/// created under its own claim `mr-pool-<id>`, formatted and initialized by an init Pod (`mr-pool-init-<id>`, the
+/// runner image's `init-volume`) with no user data, its claim deleted so the Retained PV is Released, then claimed
+/// once — by one mapping, for good — and reserved for that mapping's fixed-name claim `mr-data-<runner uuid>`, which
+/// binds to it through `spec.volumeName`. A trigger keeps a volume's identity and its mapping, once recorded, and lets
+/// the state only go forward (PREPARING → READY → CLAIMED → BOUND, or FAILED), so no volume a mapping was given ever
+/// returns to the pool. Written only by the manager (managed-volume-pool.ts); never exposed.
+model ManagedVolumePool {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  /// The environment and the volume shape it was made for: a claim takes only a volume of the profile's current
+  /// storage class and capacity, which the PV controller would otherwise refuse to bind.
+  clusterKey     String                 @map("cluster_key")
+  namespace      String
+  storageClass   String                 @map("storage_class")
+  capacity       String
+  state          ManagedVolumePoolState @default(PREPARING)
+  /// The pool claim `mr-pool-<id>` and the PV it was provisioned, as first observed.
+  claimUid       String?                @unique @map("claim_uid")
+  pvName         String?                @unique @map("pv_name")
+  pvUid          String?                @unique @map("pv_uid")
+  volumeHandle   String?                @unique @map("volume_handle")
+  /// The init Pod, and when it ended Succeeded: the volume is formatted and holds the runner's empty home.
+  initPodUid     String?                @map("init_pod_uid")
+  initializedAt  DateTime?              @map("initialized_at") @db.Timestamptz(3)
+  /// When its claim was gone and its PV Released: ready to be claimed.
+  readyAt        DateTime?              @map("ready_at") @db.Timestamptz(3)
+  /// The one mapping that claimed it, and that mapping's runner, whose claim name the PV is reserved for.
+  mappingId      String?                @unique @map("mapping_id") @db.Uuid
+  runnerId       String?                @map("runner_id") @db.Uuid
+  claimedAt      DateTime?              @map("claimed_at") @db.Timestamptz(3)
+  /// When the mapping recorded the PV as its own: the PVC was bound to exactly this PV.
+  boundAt        DateTime?              @map("bound_at") @db.Timestamptz(3)
+  lastError      String?                @map("last_error")
+  /// The manager replica filling it until `leaseExpiresAt` (PREPARING only).
+  leaseHolder    String?                @map("lease_holder")
+  leaseExpiresAt DateTime?              @map("lease_expires_at") @db.Timestamptz(3)
+  stateEnteredAt DateTime               @default(now()) @map("state_entered_at") @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([clusterKey, namespace, state, readyAt], map: "managed_volume_pool_location_state_idx")
+  @@map("managed_volume_pool")
+}
+
+enum ManagedVolumePoolState {
+  PREPARING
+  READY
+  CLAIMED
+  BOUND
+  FAILED
+
+  @@map("managed_volume_pool_state")
+}
+
 /// The fixed capacity budget of one managed runner environment and what is reserved from it now
 /// (migration 0413, docs/managed-runner-design.md "Resource admission model supply and isolation";
 /// managed-runner-capacity.ts). One row per cluster key and namespace. The totals are the profile's,
@@ -2148,6 +2202,8 @@ model Session {
   /// sessions and backfilled for all non-ended sessions; nulled if the attachment row is deleted.
   workspaceMachineId   String?           @map("workspace_machine_id") @db.Uuid
   workspaceMachine     WorkspaceMachine? @relation(fields: [workspaceMachineId], references: [id], onDelete: SetNull)
+  /// Higher-priority attachments passed over when this session was placed, with their reasons at the time.
+  skippedMachines      Json?             @map("skipped_machines")
   // Optional parent work item; deleting the Task detaches but keeps the session.
   taskId               String?   @map("task_id") @db.Uuid
   task                 Task?     @relation("SessionTask", fields: [taskId], references: [id], onDelete: SetNull)

@@ -189,7 +189,7 @@ final class SessionLifecycleAPIClientTests: XCTestCase {
         let recorder = RequestPathRecorder()
         SessionLifecycleURLProtocol.handler = { request in
             recorder.append(request)
-            if request.url?.query == "view=completed" {
+            if request.url?.query == "view=completed&limit=40" {
                 return (200, Data(#"[{"id":"open","status":"RUNNING","filingState":"OPEN"}]"#.utf8))
             }
             return (200, Data(#"[{"id":"done","status":"SUCCEEDED","archivedAt":"2026-08-01T00:00:00Z"}]"#.utf8))
@@ -200,8 +200,8 @@ final class SessionLifecycleAPIClientTests: XCTestCase {
         XCTAssertEqual(sessions.map(\.id), ["done"])
         XCTAssertEqual(sessions.first?.effectiveLifecycleState, .completed)
         XCTAssertEqual(recorder.paths, [
-            "/api/sessions?view=completed",
-            "/api/sessions?view=archived",
+            "/api/sessions?view=completed&limit=40",
+            "/api/sessions?view=archived&limit=40",
         ])
     }
 
@@ -218,7 +218,7 @@ final class SessionLifecycleAPIClientTests: XCTestCase {
             let sessions = try await client().listSessions(view: view)
 
             XCTAssertTrue(sessions.isEmpty, "\(view)")
-            XCTAssertEqual(recorder.paths, ["/api/sessions?view=\(view.queryValue)"], "\(view)")
+            XCTAssertEqual(recorder.paths, ["/api/sessions?view=\(view.queryValue)&limit=40"], "\(view)")
         }
     }
 
@@ -229,14 +229,14 @@ final class SessionLifecycleAPIClientTests: XCTestCase {
             let recorder = RequestPathRecorder()
             SessionLifecycleURLProtocol.handler = { request in
                 recorder.append(request)
-                if request.url?.query == "view=trash" { return (status, Data()) }
+                if request.url?.query == "view=trash&limit=40" { return (status, Data()) }
                 return (200, Data(#"[{"id":"gone","status":"SUCCEEDED","deletedAt":"2026-08-01T00:00:00Z"}]"#.utf8))
             }
 
             let sessions = try await client().listSessions(view: .trash)
 
             XCTAssertEqual(sessions.map(\.id), ["gone"], "\(status)")
-            XCTAssertEqual(recorder.paths, ["/api/sessions?view=trash", "/api/sessions?view=deleted"], "\(status)")
+            XCTAssertEqual(recorder.paths, ["/api/sessions?view=trash&limit=40", "/api/sessions?view=deleted&limit=40"], "\(status)")
         }
 
         let recorder = RequestPathRecorder()
@@ -250,7 +250,7 @@ final class SessionLifecycleAPIClientTests: XCTestCase {
         } catch APIError.http(let status, _) {
             XCTAssertEqual(status, 500)
         }
-        XCTAssertEqual(recorder.paths, ["/api/sessions?view=completed"])
+        XCTAssertEqual(recorder.paths, ["/api/sessions?view=completed&limit=40"])
     }
 
     /// The composer's Stop, on the wire: the same POST an interrupt has always been, carrying the

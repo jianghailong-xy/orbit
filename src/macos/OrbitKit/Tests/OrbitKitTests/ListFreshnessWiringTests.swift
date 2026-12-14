@@ -175,18 +175,19 @@ final class ListFreshnessWiringTests: XCTestCase {
     /// Every page poll is `ViewPoll`, which reads only what `PollSchedule` says is due.
     func testPagePollsAreTheTestedSchedule() throws {
         let poll = try source("ViewPoll.swift")
-        XCTAssertTrue(poll.contains("var schedule = PollSchedule(interval: interval, lastReadAt: Date())"))
+        XCTAssertTrue(poll.contains("var schedule = PollSchedule(interval: interval, streamDown: streamDown, lastReadAt: Date())"))
         XCTAssertTrue(poll.contains("schedule.hint(at: now)"))
-        XCTAssertTrue(poll.contains("guard schedule.isDue(at: now, live: app.controlPlaneLive, visible: app.appVisible,\n"
-                                    + "                                 failures: app.pollFailures, inFlight: inFlight()) else { continue }"))
+        XCTAssertTrue(poll.contains("guard schedule.step(at: now, live: app.controlPlaneLive, visible: app.appVisible,\n"
+                                    + "                                failures: app.pollFailures, inFlight: inFlight(),\n"
+                                    + "                                jitter: Double.random(in: 0..<1)) else { continue }"))
 
         let agents = try source("Views/AgentsView.swift")
-        XCTAssertTrue(agents.contains("await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {\n"
+        XCTAssertTrue(agents.contains("await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {\n"
                                       + "                await agents.loadSessions(agentID: agent.id, view: view)"),
-                      "Completed / Trash: the stream's hints, a minute's safety read, 4 s without the stream")
+                      "Completed / Trash: the stream's hints, a minute's safety read, a backoff without the stream")
         XCTAssertFalse(agents.contains("try? await Task.sleep(nanoseconds: 4_000_000_000)"))
         let folder = try source("Views/SessionFolderPage.swift")
-        XCTAssertTrue(folder.contains("await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {"))
+        XCTAssertTrue(folder.contains("await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {"))
         XCTAssertFalse(folder.contains("try? await Task.sleep(nanoseconds: 4_000_000_000)"))
 
         let page = try source("Views/SessionProjectPage.swift")

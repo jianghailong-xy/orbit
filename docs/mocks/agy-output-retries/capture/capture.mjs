@@ -1,4 +1,4 @@
-// Real-build shots for the agy output-retries board: today's two raw lines vs the auto-retry card it gets now.
+// Real-build shots for the agy output-retries board: today's two raw lines, the auto-retry card, and its model switch.
 //   node capture.mjs <dist> <outDir> <scene,...>
 // Run with cwd = a tree's src/web, so @playwright/test and @orbit/shared resolve from that tree.
 import { chromium } from '@playwright/test';
@@ -24,7 +24,10 @@ const uid = (n) => uuidToBase62(`0196e000-0000-7000-8000-0000000009${String(n).p
 const runner = {
   id: uid(1), name: 'studio-mac', online: true, maxConcurrent: 4, activeSessions: 1, runsAsRoot: false,
   engines: [{ engine: 'antigravity', installed: true, auth: 'yes' }],
-  modelCatalog: { antigravity: [{ value: 'gemini-4-neon', label: 'Gemini 4 Neon', permissionModes: ['default', 'acceptEdits', 'bypassPermissions'] }] },
+  modelCatalog: { antigravity: [
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon', permissionModes: ['default', 'acceptEdits', 'bypassPermissions'] },
+    { value: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', permissionModes: ['default', 'acceptEdits', 'bypassPermissions'] },
+  ] },
 };
 const workspace = {
   id: uid(2), name: 'courseware', runnerId: runner.id, createdAt: before(600),

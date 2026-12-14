@@ -190,21 +190,11 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 1, active: nil), "session at once")
         XCTAssertEqual(RunnerPageFormat.maxConcurrentCaption(count: 16, active: nil), "sessions at once")
 
-        let below = RunnerPageFormat.maxConcurrentNote(limit: 1, active: 2)
-        XCTAssertTrue(below.warn)
-        XCTAssertEqual(below.text, "The 2 running now carry on; new ones wait until fewer than 1 are running.")
-
-        let equal = RunnerPageFormat.maxConcurrentNote(limit: 2, active: 2)
-        XCTAssertFalse(equal.warn)
-        XCTAssertEqual(equal.text, RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT)
-
-        let above = RunnerPageFormat.maxConcurrentNote(limit: 4, active: 2)
-        XCTAssertFalse(above.warn)
-        XCTAssertEqual(above.text, RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT)
-
-        let offline = RunnerPageFormat.maxConcurrentNote(limit: 1, active: nil)
-        XCTAssertFalse(offline.warn)
-        XCTAssertEqual(offline.text, RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT)
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentNote(limit: 1, active: 2),
+                       "The 2 running now carry on; new ones wait until fewer than 1 are running.")
+        XCTAssertNil(RunnerPageFormat.maxConcurrentNote(limit: 2, active: 2))
+        XCTAssertNil(RunnerPageFormat.maxConcurrentNote(limit: 4, active: 2))
+        XCTAssertNil(RunnerPageFormat.maxConcurrentNote(limit: 1, active: nil))
     }
 
     func testTheLocationIsTheCountryItsIPIsIn() throws {

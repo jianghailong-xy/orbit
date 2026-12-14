@@ -140,6 +140,8 @@ extension Font {
     static var orbitSidebarGroup: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.sidebarGroup), weight: .semibold) }
     static var orbitBrandName: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.brandName), weight: .semibold) }
     static var orbitBrandLogo: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.brandLogo)) }
+    /// The sidebar's `[🔍] [◧]` beside the traffic lights: window chrome, so it keeps its size at every text size.
+    static let orbitChromeGlyph: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
     static var orbitSidebarIcon: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.sidebarIcon)) }
     static var orbitShortcutHint: Font { .system(size: OrbitTextScale.points(OrbitTokens.TypeSize.shortcutHint)) }
     /// A page's large head inside the panel (Scheduled's title and count): 30 bold.

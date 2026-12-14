@@ -133,6 +133,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'resolvedBySessionId',
   'supersededByItemId',
   'integrationJobId',
+  'currentJobId',
   'promotionId',
   'fuseEpisodeId',
   // A landing run again on purpose (`integration_retry`, migration 0344): the failed generation the
@@ -904,4 +905,9 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // docs/push-login-session-design.md). No row of its own and in no request or response: the access
   // JWT carries it, and the push path compares the two columns byte-for-byte.
   'loginSessionId',
+  // The managed runner a pooled volume went to (`managed_volume_pool.mapping_id`, migration 2303). The same name carries
+  // a mapping's id in a managed runner instance, compared to `managed_runner.id` byte-for-byte and cast `::uuid` in raw
+  // SQL (managed-runner-instance.ts, drive-mount-credential.ts), and in activity payloads. No route takes it, and it was
+  // never translated; this keeps it so.
+  'mappingId',
 ]);

@@ -38,14 +38,15 @@ export function LandingFixCard({
       : LANDING_FIX_COPY.CHECKS_FAILED;
   const agentFailures = turn.agentFailures ?? [];
   const evidenceFiles = turn.evidenceFiles ?? [];
-  const evidenceItems = evidenceFiles.map((file) => ({
-    fileId: file.fileId,
-    fileName: file.fileName,
-    caption: file.label
+  // Files whose text is the same draw as one card; only stored images draw at all (EvidenceThumbnailStrip).
+  const byCaption = new Map<string, string[]>();
+  for (const file of evidenceFiles) {
+    const caption = file.label
       ? `${file.label} · ${file.stepName}`
-      : `Annotated failing element attached to fix turn · ${file.stepName}`,
-    failed: true,
-  }));
+      : `Annotated failing element attached to fix turn · ${file.stepName}`;
+    byCaption.set(caption, [...(byCaption.get(caption) ?? []), file.fileId]);
+  }
+  const evidenceItems = [...byCaption].map(([caption, fileIds]) => ({ fileIds, caption, failed: true }));
   return (
     <div className="landing-fix-card" data-seq={seq} data-landing-fix={turn.state}>
       <div className="landing-fix-card-eyebrow">

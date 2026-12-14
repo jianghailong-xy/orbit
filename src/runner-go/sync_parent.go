@@ -33,12 +33,9 @@ func (p *parentSync) checkpoint(dir, description string) error {
 		return err
 	}
 	if staged != "" {
-		args := []string{"-c", "commit.gpgsign=false"}
-		for _, field := range []struct{ key, fallback string }{{"user.name", "Orbit"}, {"user.email", "orbit@local"}} {
-			if value, _ := git(dir, "config", "--get", field.key); value == "" {
-				args = append(args, "-c", field.key+"="+field.fallback)
-			}
-		}
+		// Orbit's own sync commit always carries Orbit's identity; a machine's
+		// configured identity is the owner's, and can be private.
+		args := []string{"-c", "commit.gpgsign=false", "-c", "user.name=Orbit", "-c", "user.email=orbit@local"}
 		message := fmt.Sprintf("chore(orbit): checkpoint before %s run (%s)", p.machine, description)
 		if _, err := git(dir, append(args, "commit", "--no-verify", "-m", message)...); err != nil {
 			return err

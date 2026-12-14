@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // project_request_start, and its CLI twin `orbit project request-start`: a project's coordinator
@@ -155,6 +156,8 @@ const (
 	maxGuardrailName       = 120
 	maxGuardrailCommand    = 4_000
 	maxGuardrailWorkingDir = 256
+	// maxLandingStepTimeoutSeconds is the most a guardrail's timeoutSeconds may be: the runner's own 3-hour ceiling.
+	maxLandingStepTimeoutSeconds = int(landingStepHardWallCeiling / time.Second)
 )
 
 var landingPolicyBranchRef = regexp.MustCompile(`^refs/heads/[^\s~^:?*[\]\\]+$`)
@@ -262,6 +265,14 @@ func landingPolicyGuardrails(raw interface{}) ([]interface{}, error) {
 						"an integer between 0 and 255", i)
 				}
 				guardrail["expectedExitCode"] = int(code)
+			}
+			if value, present := item["timeoutSeconds"]; present && value != nil {
+				seconds, isNumber := value.(float64)
+				if !isNumber || seconds != float64(int(seconds)) || seconds < 1 || seconds > float64(maxLandingStepTimeoutSeconds) {
+					return nil, fmt.Errorf("landingPolicy.hardGuardrails[%d].timeoutSeconds must be a whole number "+
+						"of seconds from 1 to %d", i, maxLandingStepTimeoutSeconds)
+				}
+				guardrail["timeoutSeconds"] = int(seconds)
 			}
 			out = append(out, guardrail)
 		default:
