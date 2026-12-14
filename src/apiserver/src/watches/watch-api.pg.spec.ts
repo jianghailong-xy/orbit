@@ -1102,10 +1102,12 @@ test('a landing target says how its landing settled and names its project\'s coo
   const landing = async (settledAs: string | null): Promise<string> => {
     const id = await session(h, owner.id, { status: 'AWAITING_INPUT' });
     await h.sql.query(`UPDATE "session" SET "kind" = 'LANDING' WHERE "id" = $1`, [id]);
+    // A TASK segment: a PROMOTION round needs a promotion row, and the words do not depend on the subject.
+    const landed = await task(h, owner.id, 'DONE');
     await h.sql.query(
-      `INSERT INTO "project_landing" ("id", "project_id", "owner_id", "codebase_id", "subject", "session_id", "settled_at", "settled_as")
-       VALUES (gen_random_uuid(), $1, $2, $3, 'PROMOTION', $4, $5, $6)`,
-      [project, owner.id, codebase, id, settledAs == null ? null : new Date(), settledAs],
+      `INSERT INTO "project_landing" ("id", "project_id", "owner_id", "codebase_id", "subject", "task_id", "session_id", "settled_at", "settled_as")
+       VALUES (gen_random_uuid(), $1, $2, $3, 'TASK', $4, $5, $6, $7)`,
+      [project, owner.id, codebase, landed, id, settledAs == null ? null : new Date(), settledAs],
     );
     if (settledAs != null) await h.sql.query(`UPDATE "session" SET "finished_at" = now() WHERE "id" = $1`, [id]);
     return id;
