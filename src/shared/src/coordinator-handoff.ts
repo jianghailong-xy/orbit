@@ -134,6 +134,8 @@ export interface CoordinatorHandoffSuccessor {
   engine?: string | null;
   provider?: string | null;
   model?: string | null;
+  /** Read on a plain replace only (the New Session page's pick); a handoff keeps engine, provider and model. */
+  effort?: string | null;
 }
 
 /** The body of `POST …/handoff`, `…/handoff/skip` and `…/handoff/retry`. A successor named here replaces the

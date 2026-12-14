@@ -328,7 +328,7 @@ describe('ProjectsPage', () => {
     ]);
     const startSource = readFileSync(fileURLToPath(new URL('../components/CoordinatorChange.tsx', import.meta.url)), 'utf8');
     expect([...startSource.matchAll(API_CALL)].map((m) => m[1].trim().replace(/,$/, ''))).toEqual([
-      "`/projects/${encodeURIComponent(projectId)}/coordinator/replace`, { method: 'POST', body: { ...(workspaceId ? { workspaceId } : {}), ...(successor ? { successor } : {}) } }",
+      "`/projects/${encodeURIComponent(projectId)}/coordinator/replace`, { method: 'POST', body: { ...(workspaceId ? { workspaceId } : {}), ...(successor ? { successor } : {}), ...(message ? { message } : {}) } }",
     ]);
     // The status write that moved to lib/projectDone.ts keeps its exact shape there: PATCH, with a
     // body carrying nothing but the status being claimed.

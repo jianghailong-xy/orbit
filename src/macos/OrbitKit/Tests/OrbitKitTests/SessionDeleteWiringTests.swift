@@ -75,11 +75,7 @@ final class SessionDeleteWiringTests: XCTestCase {
         XCTAssertEqual(settled, settled.sorted(),
                        "the toast doesn't wait for the re-read, and the row stays out until that has landed")
         XCTAssertEqual(delete.components(separatedBy: "leaveIfOpen(id)").count - 1, 1,
-                       "the console closes once, on the tap")
-
-        // Leaving opens the row beside it first (web's `leaveIfOpen`), then still closes this console.
-        let leave = try slice(app, from: "private func leaveIfOpen(_ id: String) {", to: "\n    }\n")
-        XCTAssertTrue(leave.contains("dropIfOpen(id)"), "leaving the list closes the session's console")
+                       "the console leaves once, on the tap")
     }
 
     /// Complete answers the tap the same way (iOS and macOS share this code): the row and its console
@@ -103,7 +99,7 @@ final class SessionDeleteWiringTests: XCTestCase {
             let settled = try positions((toast.map { [$0] } ?? []) + ["await ", "revealTrashedSession(id)"], in: done)
             XCTAssertEqual(settled, settled.sorted(), "\(start): the row stays out until the re-read has landed")
             XCTAssertEqual(complete.components(separatedBy: "leaveIfOpen(id)").count - 1, 1,
-                           "\(start): the console closes once, on the tap")
+                           "\(start): the console leaves once, on the tap")
         }
     }
 

@@ -1,5 +1,7 @@
 package io.orbitd.android.projects
 
+import androidx.compose.ui.graphics.asImageBitmap
+import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
@@ -8,7 +10,11 @@ import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.taskprojects.FeatureWriteRefused
+import io.orbitd.android.reader.LandingEvidencePicture
 import io.orbitd.android.taskprojects.FeatureWrites
+import java.io.ByteArrayInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -138,6 +144,13 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     }
     /** An attachment's bytes, for a confirmation's screenshot thumbnail. */
     suspend fun attachmentBytes(attachmentId: String): ByteArray = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).body
+    /** A landing step's evidence file as a stored picture with its stored name; null when the stored file is not an image. */
+    internal suspend fun evidencePicture(attachmentId: String): LandingEvidencePicture? {
+        val response = auth.request(handle, ApiRequest(listOf("attachments", attachmentId), maxResponseBytes = 25L * 1024 * 1024)).requireSuccess()
+        if (response.header("content-type")?.trim()?.lowercase()?.startsWith("image/") != true) return null
+        val bitmap = withContext(Dispatchers.Default) { decodeAttachmentImage({ ByteArrayInputStream(response.body) }, maxDimension = 640) }
+        return LandingEvidencePicture(bitmap.asImageBitmap(), AttachmentHeaders.contentDispositionFileName(response.header("content-disposition")).orEmpty())
+    }
     suspend fun updateIntegration(id: String, body: JsonObject, revision: String) = send(revision, listOf("projects", id, "integration"), HttpMethod.PATCH, body)
     suspend fun pause(id: String, paused: Boolean, revision: String) = send(revision, listOf("projects", id, if (paused) "pause" else "resume"))
     /** One answer to a crossing, from its row's second press: the crossing key travels with it, so an answer given on a list that

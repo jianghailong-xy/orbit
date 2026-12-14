@@ -1,0 +1,677 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Landing card · coordinator first · iPhone / Mac / Android</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2400px;background:#f4f4f7}
+.b-part{padding:40px 52px 44px;background:#f4f4f7;font:15px/1.6 Inter,'Noto Sans SC',sans-serif}
+.b-part+.b-part{border-top:2px solid #d6d6dc}
+h1{font-size:32px;font-weight:700;margin-bottom:10px}
+.b-lede{font-size:16.5px;color:#55555c;line-height:1.65;margin-bottom:22px;max-width:2100px}
+h2{font-size:25px;font-weight:700;margin:0 0 18px}
+h2 small{font-size:15px;font-weight:500;color:#6b6b72;margin-left:10px}
+code{font-family:'JetBrains Mono',monospace;font-size:.84em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.b-row{display:flex;gap:22px;align-items:flex-start;margin-bottom:26px;flex-wrap:wrap}
+.b-fr{display:flex;flex-direction:column}
+.b-fh{font-size:17px;font-weight:650;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.b-n{display:inline-flex;height:24px;padding:0 9px;border-radius:12px;border:2px solid #1c1c1e;font-size:13px;align-items:center;flex:none}
+.b-n.new{background:#0e7490;border-color:#0e7490;color:#fff}
+.b-cap{font-size:14px;line-height:1.6;color:#3a3a40;margin-top:10px}
+.b-notes{background:#fff;border-radius:14px;padding:14px 20px;font-size:14.5px;line-height:1.7;margin:4px 0 8px}
+.b-notes p{display:flex;gap:10px;margin:3px 0}
+.b-notes b.mk{margin-top:3px}
+b.mk{display:inline-flex;width:20px;height:20px;border-radius:10px;background:#e5372b;color:#fff;font:700 12px/20px Inter,sans-serif;justify-content:center;flex:none;vertical-align:middle;margin:0 3px;font-style:normal;letter-spacing:0}
+.ghost{outline:2.5px dashed #e5372b;outline-offset:2px;border-radius:6px}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+table{border-collapse:collapse;font-size:14px;background:#fff;border-radius:12px;overflow:hidden;width:100%}
+td,th{border-bottom:1px solid #e5e5ea;padding:9px 13px;text-align:left;vertical-align:top;line-height:1.55}
+th{background:#f8f8fa;font-weight:650}
+.b-panel{background:#fff;border-radius:14px;padding:18px 22px;font-size:14.5px;line-height:1.75}
+.b-panel h3{font-size:17px;margin-bottom:8px}
+.b-q{background:#fff;border-radius:14px;padding:16px 20px;font-size:14.5px;line-height:1.7}
+.b-q h3{font-size:16.5px;color:#0e7490;margin-bottom:6px}
+.b-q .b-rec{color:#0e7490;font-weight:650}
+.b-grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+
+/* ───────── Apple (OrbitApp SwiftUI) ───────── */
+.iph{width:393px;min-height:720px;border-radius:46px;background:#fff;box-shadow:0 0 0 10px #1c1c1e,0 18px 40px rgba(0,0,0,.22);overflow:hidden;position:relative;margin:10px;font-family:Inter,'Noto Sans SC',sans-serif}
+.iph .sb{height:50px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 32px 6px;font-weight:600;font-size:15px}
+.iph .nav{height:44px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;border-bottom:.5px solid rgba(60,60,67,.18)}
+.iph .chat{padding:12px 12px 24px}
+.bub{font-size:15px;line-height:1.42;margin-bottom:10px;color:#3a3a40}
+.toolbar{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:600;margin:0 0 6px 2px;color:#1c1c1e}
+.toolbar span{font-family:Inter,sans-serif;font-weight:400;color:#8a8a8e;margin-left:4px}
+.mac{width:740px;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);position:relative}
+.mbar{height:38px;background:#f6f6f8;border-bottom:1px solid #e5e5ea;display:flex;align-items:center;gap:8px;padding:0 14px;color:#6b6b72;font-size:12.5px}
+.mbar i{width:12px;height:12px;border-radius:6px;background:#ff5f57;display:inline-block}.mbar i:nth-child(2){background:#febc2e}.mbar i:nth-child(3){background:#28c840}
+.mbar span{margin-left:10px;font-weight:600;color:#3a3a40}
+.mbody{padding:16px 22px 20px}
+
+.ac{border-radius:12px;border:1px solid;padding:14px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.iph .ac{padding:12px;gap:9px}
+.ac.t-run{background:rgba(120,120,128,.04);border-color:rgba(0,122,255,.28)}
+.ac.t-purple{background:rgba(175,82,222,.04);border-color:rgba(175,82,222,.35)}
+.ac.t-amber{background:rgba(255,149,0,.05);border-color:rgba(255,149,0,.40)}
+.ac.t-red{background:rgba(255,59,48,.04);border-color:rgba(255,59,48,.34)}
+.ac.t-grey{background:rgba(120,120,128,.05);border-color:rgba(120,120,128,.30)}
+.ah{display:flex;align-items:center;gap:7px}
+.ag{width:16px;display:inline-flex;justify-content:center;flex:none;font-weight:700}
+.at{font-weight:600;font-size:13.5px;flex:1;min-width:0}
+.iph .at{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iph .at.wrap{white-space:normal}
+.apill{font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap;flex:none}
+.iph .apill{font-size:12px}
+.p-blue{color:#007aff;background:rgba(0,122,255,.13)}.p-purple{color:#af52de;background:rgba(175,82,222,.13)}
+.p-amber{color:#c27400;background:rgba(255,149,0,.16)}.p-red{color:#e5372b;background:rgba(255,59,48,.13)}.p-grey{color:#6b6b72;background:rgba(120,120,128,.14)}
+.ameta{font-size:11px;color:#8a8a8e;display:flex;align-items:center;gap:6px;margin-top:-6px}
+.ameta .mono{font-size:11px}
+.iph .ameta{font-size:12px}.iph .ameta .mono{font-size:11.5px}
+.ameta a{margin-left:auto;color:#007aff;font-weight:600;font-size:12px}
+.strip{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.sp{font-size:11px;font-weight:600;padding:2.5px 7px;border-radius:6px;border:1px solid;white-space:nowrap}
+.iph .sp{font-size:10.5px;padding:2px 6px}
+.sp.done{color:#28a745;background:rgba(52,199,89,.11);border-color:rgba(52,199,89,.28)}
+.sp.active{color:#007aff;background:rgba(0,122,255,.12);border-color:rgba(0,122,255,.35)}
+.sp.pending{color:#8a8a8e;background:rgba(120,120,128,.07);border-color:rgba(120,120,128,.20);font-weight:500}
+.sp.purple{color:#af52de;background:rgba(175,82,222,.14);border-color:rgba(175,82,222,.38)}
+.sp.amber{color:#c27400;background:rgba(255,149,0,.14);border-color:rgba(255,149,0,.40)}
+.sp.red{color:#e5372b;background:rgba(255,59,48,.12);border-color:rgba(255,59,48,.35)}
+.arr{color:#c7c7cc;font-size:10px}
+.box{border:1px solid rgba(120,120,128,.18);border-radius:8px;background:rgba(0,0,0,.02);overflow:hidden}
+.st{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-top:1px solid rgba(120,120,128,.15)}
+.st:first-child{border-top:0}
+.st.hl{background:rgba(0,122,255,.04)}
+.st.amberbg{background:rgba(255,149,0,.05)}
+.sm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.nm{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;flex-wrap:wrap}
+.iph .nm{font-size:14.5px}
+.sub{font-size:12px;color:#8a8a8e;line-height:1.4}
+.sub.clip1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sub.clip2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sub.mono{font-family:'JetBrains Mono',monospace;font-size:11.5px}
+.sub.red{color:#e5372b}
+.rt{display:flex;gap:6px;align-items:baseline;flex:none;font-size:11px;color:#8a8a8e}
+.rt a{color:#007aff;font-weight:600}
+.rt .run{color:#007aff}
+.kind{font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;flex:none;letter-spacing:.02em}
+.kind.S{color:#6b6b72;background:rgba(120,120,128,.14)}.kind.A{color:#af52de;background:rgba(175,82,222,.12)}
+.l2{display:flex;align-items:center;gap:5px;min-width:0;margin-top:2px}
+.chipd{font-size:10.5px;font-weight:600;padding:1.5px 6px;border-radius:999px;color:#c27400;background:rgba(255,149,0,.16)}
+.note{font-size:12px;color:#8a8a8e;margin-top:3px;display:flex;align-items:center;gap:4px}
+.note.nt-mac::before{content:'▸';font-size:10px;color:#8a8a8e}
+.note.nt-ios::after{content:'›';font-size:14px;color:#c7c7cc;margin-left:2px}
+.g-ok{color:#28a745}.g-red{color:#e5372b}.g-purple{color:#af52de;font-size:10px}.g-amber{color:#ff9500;font-size:11px}.g-grey{color:#8a8a8e}
+.g-nr{color:#8a8a8e;font-size:13px;font-weight:400}
+.g-wait{display:inline-block;width:8px;height:8px;border-radius:4px;border:1.2px solid #8a8a8e;margin-top:4px}
+.spin{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid rgba(120,120,128,.25);border-top-color:#8a8a8e;margin-top:2px}
+.fold{display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(120,120,128,.03)}
+.fold .ft{font-weight:600;font-size:13px}.iph .fold .ft{font-size:14.5px}
+.fold .fd{font-size:12px;color:#8a8a8e;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold .chev{color:#c7c7cc;font-size:11px;margin-left:auto}
+.fold a{color:#007aff;font-weight:600;font-size:11.5px;margin-left:auto;white-space:nowrap}
+.pbox{border:1px solid rgba(175,82,222,.22);background:rgba(175,82,222,.07);border-radius:8px;padding:9px 11px;font-size:12.5px;line-height:1.45}
+.pbox .ph{display:flex;gap:6px;align-items:center;color:#af52de;font-weight:700;font-size:10.5px;letter-spacing:.02em;margin-bottom:3px}
+.pbox .ph a{margin-left:auto;font-weight:600;font-size:11.5px;letter-spacing:0}
+.pbox .pb{color:#8a8a8e;font-size:12px}
+.prow{border:1px solid rgba(175,82,222,.22);background:rgba(175,82,222,.07);border-radius:8px;padding:8px 11px;display:flex;align-items:center;gap:8px;font-size:12px}
+.prow .pt{color:#af52de;font-weight:650;white-space:nowrap}
+.prow .ps{color:#8a8a8e;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow a{color:#af52de;font-weight:600;white-space:nowrap}
+.why{border-radius:8px;padding:9px 11px;font-size:12.5px;line-height:1.45;border:1px solid rgba(255,149,0,.28);background:rgba(255,149,0,.10)}
+.iph .why{font-size:13.5px}
+.why.red{border-color:rgba(255,59,48,.30);background:rgba(255,59,48,.07)}
+.coord{display:flex;align-items:center;gap:9px;border:1px solid rgba(120,120,128,.18);border-radius:8px;padding:8px 10px;background:#fff}
+.av{width:22px;height:22px;border-radius:11px;background:rgba(175,82,222,.14);color:#af52de;font-weight:700;font-size:11px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.coord .ct{flex:1;min-width:0;font-size:12.5px}.iph .coord .ct{font-size:13.5px}
+.coord .cs{font-size:11.5px;color:#8a8a8e}
+.coord a{color:#007aff;font-weight:600;font-size:12px;white-space:nowrap}
+.coord.slim{padding:7px 10px}
+.ev{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mac .ev{grid-template-columns:repeat(3,1fr)}
+.tile{min-width:0;border:1px solid rgba(120,120,128,.24);background:rgba(120,120,128,.04);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:5px}
+.tile .img{height:84px;border-radius:7px;background:rgba(120,120,128,.08);display:flex;align-items:center;justify-content:center;color:#8a8a8e;font-size:20px}
+.tile .tt{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .ts{font-size:11px;color:#28a745;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.afoot{display:flex;align-items:center;gap:10px;font-size:11px;color:#8a8a8e;flex-wrap:wrap}
+.iph .afoot{font-size:12px}
+.afoot .seal{color:#28a745;font-weight:600}
+.afoot .sp1{flex:1}
+.btn{font-size:12px;font-weight:500;padding:4px 10px;border-radius:6px;white-space:nowrap}
+.iph .btn{font-size:13.5px;padding:6px 12px;border-radius:8px}
+.btn.b{color:#007aff;background:rgba(120,120,128,.14)}
+.btn.p{color:#fff;background:#007aff}
+.btn.pd{color:#fff;background:#ff3b30}
+.lnk{color:#007aff;font-weight:600;white-space:nowrap}
+.lnk.quiet{color:#8a8a8e;font-weight:500}
+.lnk.destr{color:#ff3b30}
+.quote{font-size:12.5px;color:#55555c;font-style:italic;margin:-4px 0 0 23px}
+.iph .afoot{flex-wrap:nowrap}.iph .afoot .seal{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.chipd,.kchipd{white-space:nowrap}
+.iph .strip{flex-wrap:nowrap;overflow:hidden;margin-right:-12px}
+.iph .fold .ft{white-space:nowrap}
+.iph .coord a{display:block;margin-top:3px}
+/* question (ApprovalCards choiceRow) */
+.qb{border:1px solid rgba(255,149,0,.40);border-radius:10px;padding:10px 12px;background:#fff;display:flex;flex-direction:column;gap:8px}
+.qh{display:flex;align-items:center;gap:7px;font-size:12px;color:#8a8a8e}
+.qt{font-size:13px;line-height:1.45}.iph .qt{font-size:14.5px}
+.ch{display:flex;gap:9px;align-items:flex-start;padding:7px 9px;border-radius:8px;border:1px solid rgba(120,120,128,.2)}
+.ch.on{border-color:#007aff;background:rgba(0,122,255,.05)}
+.ch .rb{width:16px;height:16px;border-radius:8px;border:1.5px solid #b0b0b6;flex:none;margin-top:1px}
+.ch.on .rb{border:5px solid #007aff}
+.ch .cl{font-weight:600;font-size:12.5px}.iph .ch .cl{font-size:14px}
+.ch .cw{font-size:11.5px;color:#8a8a8e}
+.rec{font-size:10px;font-weight:600;color:#007aff;background:rgba(0,122,255,.12);padding:1px 6px;border-radius:999px;margin-left:5px}
+.qf{display:flex;align-items:center;font-size:11px;color:#8a8a8e}.qf .btn{margin-left:auto}
+/* sheets / dialogs */
+.dimmed{position:absolute;inset:0;background:rgba(0,0,0,.28)}
+.isheet{position:absolute;left:0;right:0;bottom:0;top:300px;background:#f2f2f7;border-radius:14px 14px 0 0;padding:0 16px}
+.grab{width:36px;height:5px;border-radius:3px;background:#c7c7cc;margin:6px auto 4px}
+.sbar{display:flex;align-items:center;height:44px;font-size:16px}
+.sbar .l{color:#007aff}.sbar .r{margin-left:auto;color:#ff3b30;font-weight:600}
+.sbar .c{position:absolute;left:0;right:0;text-align:center;font-weight:600;pointer-events:none}
+.stitle{font-size:20px;font-weight:700;margin:6px 0 4px}
+.slead{font-size:14px;color:#6b6b72;margin-bottom:12px;line-height:1.45}
+.grp{background:#fff;border-radius:10px;overflow:hidden;margin-bottom:12px}
+.grp .ch{border:0;border-radius:0;border-top:.5px solid rgba(60,60,67,.18);padding:11px 12px}
+.grp .ch:first-child{border-top:0}
+.grp .ch.on{background:#fff}
+.field{background:#fff;border-radius:10px;padding:11px 12px;color:#b0b0b6;font-size:15px;min-height:70px}
+.msheet{position:absolute;left:50%;top:38px;transform:translateX(-50%);width:440px;background:#ececef;border:1px solid #c9c9cf;border-top:0;border-radius:0 0 12px 12px;box-shadow:0 18px 40px rgba(0,0,0,.22);padding:18px 20px 16px;font-size:13px}
+.msheet .stitle{font-size:14px;margin:0 0 4px}.msheet .slead{font-size:12.5px;margin-bottom:10px}
+.mradio{display:flex;gap:8px;align-items:flex-start;margin:7px 0}
+.mradio .rb{width:14px;height:14px;border-radius:7px;border:1px solid #a0a0a6;background:#fff;flex:none;margin-top:2px}
+.mradio.on .rb{border:4.5px solid #007aff}
+.mradio .cl{font-weight:600}.mradio .cw{font-size:11.5px;color:#8a8a8e}
+.mfield{background:#fff;border:1px solid #c9c9cf;border-radius:5px;padding:6px 8px;color:#b0b0b6;margin:10px 0 14px;height:52px}
+.mbtns{display:flex;justify-content:flex-end;gap:8px}
+.mbtns .btn{font-size:13px;padding:4px 14px}
+.mbtns .btn.b{color:#1c1c1e;background:#fff;box-shadow:0 0 0 .5px #b0b0b6}
+
+/* ───────── Android (Compose, OrbitTheme) ───────── */
+.andp{width:412px;min-height:720px;border-radius:30px;background:#fdfdfe;box-shadow:0 0 0 9px #2b2b2f,0 18px 40px rgba(0,0,0,.22);overflow:hidden;position:relative;margin:10px;font-family:Roboto,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.andp .sb{height:32px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 22px 4px;font-size:13px;font-weight:500}
+.atop{height:56px;display:flex;align-items:center;padding:0 16px;font-size:20px;font-weight:600}
+.achat{padding:6px 12px 24px}
+.abub{font-size:15px;line-height:1.4;margin:0 4px 10px;color:#3a3a40}
+.kc{border-radius:12px;border:1px solid;padding:12px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.kc.t-run{background:rgba(0,102,190,.06);border-color:rgba(0,102,190,.30)}
+.kc.t-purple{background:rgba(175,82,222,.06);border-color:rgba(175,82,222,.30)}
+.kc.t-amber{background:rgba(152,89,0,.06);border-color:rgba(152,89,0,.32)}
+.kc.t-red{background:rgba(179,38,30,.06);border-color:rgba(179,38,30,.30)}
+.kc.t-grey{background:rgba(85,88,97,.05);border-color:rgba(85,88,97,.28)}
+.kh{display:flex;align-items:center;gap:8px}
+.kh .kt{flex:1;min-width:0;font-size:15px;font-weight:600;line-height:1.35}
+.kpill{font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap;flex:none}
+.k-blue{color:#0066be;background:rgba(0,102,190,.14)}.k-purple{color:#af52de;background:rgba(175,82,222,.14)}
+.k-amber{color:#985900;background:rgba(152,89,0,.14)}.k-red{color:#b3261e;background:rgba(179,38,30,.14)}.k-grey{color:#555861;background:rgba(85,88,97,.14)}
+.kmeta{font-family:'JetBrains Mono',monospace;font-size:11px;color:#555861;margin-top:-4px}
+.kstrip{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;overflow:hidden;margin-right:-12px}
+.kfoot .mono{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-family:'JetBrains Mono',monospace}
+.ks{font-size:11px;padding:2px 7px;border-radius:6px;border:1px solid;white-space:nowrap}
+.ks.done{color:#247344;border-color:rgba(36,115,68,.4);background:rgba(36,115,68,.10);font-weight:600}
+.ks.active{color:#0066be;border-color:rgba(0,102,190,.4);background:rgba(0,102,190,.10);font-weight:600}
+.ks.pending{color:#555861;border-color:rgba(85,88,97,.2);background:rgba(240,241,244,.5)}
+.ks.purple{color:#af52de;border-color:rgba(175,82,222,.4);background:rgba(175,82,222,.10);font-weight:600}
+.ks.amber{color:#985900;border-color:rgba(152,89,0,.4);background:rgba(152,89,0,.10);font-weight:600}
+.ks.red{color:#b3261e;border-color:rgba(179,38,30,.4);background:rgba(179,38,30,.10);font-weight:600}
+.karr{color:rgba(85,88,97,.6);font-size:11px}
+.kbox{background:#fdfdfe;border:1px solid rgba(117,120,129,.22);border-radius:10px;overflow:hidden}
+.kst{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid rgba(117,120,129,.16)}
+.kst:first-child{border-top:0}
+.kst .mk2{font-weight:700;font-size:15px;width:13px;text-align:center;flex:none}
+.kkind{font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;flex:none}
+.kkind.S{color:#555861;background:#f0f1f4}.kkind.A{color:#af52de;background:rgba(175,82,222,.14)}
+.kst .sm .nm{font-size:13px}
+.kst .sub{font-size:11px;color:#555861;line-height:1.45}
+.kst .rt{font-size:11px;color:#555861}.kst .rt a{color:#0066be}
+.kchipd{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;color:#985900;background:rgba(152,89,0,.14)}
+.knote{font-size:11px;color:#0066be;font-weight:600;margin-top:2px}
+.kpol{border:1px solid rgba(175,82,222,.28);background:rgba(175,82,222,.08);border-radius:10px;padding:10px;font-size:13px;line-height:1.4}
+.kpol .ph{display:flex;color:#af52de;font-weight:600;font-size:11px;margin-bottom:3px}.kpol .ph a{margin-left:auto;color:#0066be}
+.kprow{border:1px solid rgba(175,82,222,.28);background:rgba(175,82,222,.08);border-radius:10px;padding:8px 10px;display:flex;gap:8px;align-items:center;font-size:12px}
+.kprow .pt{color:#af52de;font-weight:600;white-space:nowrap}.kprow .ps{color:#555861;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kprow a{color:#0066be;font-weight:600;white-space:nowrap}
+.kwhy{border-radius:10px;padding:10px;font-size:13px;line-height:1.4;border:1px solid rgba(152,89,0,.35);background:rgba(152,89,0,.10)}
+.kwhy.red{border-color:rgba(179,38,30,.35);background:rgba(179,38,30,.08)}
+.kcoord{display:flex;align-items:center;gap:9px;border:1px solid rgba(117,120,129,.22);border-radius:10px;padding:8px 10px;background:#fdfdfe;font-size:13px}
+.kcoord .av{width:24px;height:24px}
+.kcoord .cs{font-size:11px;color:#555861}
+.kcoord a{color:#0066be;font-weight:600;font-size:12px;white-space:nowrap}
+.kfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#555861}
+.kfoot .seal{color:#247344;font-family:'JetBrains Mono',monospace}
+.kfoot .sp1{flex:1}
+.mob{font-size:14px;font-weight:500;padding:8px 16px;border-radius:20px;white-space:nowrap}
+.mob.o{color:#0066be;border:1px solid #757881}
+.mob.f{color:#fff;background:#0066be}
+.mob.t{color:#0066be;padding:6px 8px}
+.mob.tq{color:#555861;padding:6px 8px}
+.mob.te{color:#b3261e;padding:6px 8px;font-weight:600}
+.kq{border:1px solid rgba(152,89,0,.35);border-radius:10px;padding:10px 12px;background:#fdfdfe;display:flex;flex-direction:column;gap:6px}
+.kq .qt{font-size:14px;line-height:1.4}
+.kr{display:flex;gap:10px;align-items:flex-start;padding:5px 2px}
+.kr .rb{width:20px;height:20px;border-radius:10px;border:2px solid #555861;flex:none;margin-top:1px}
+.kr.on .rb{border-color:#0066be;box-shadow:inset 0 0 0 3px #fdfdfe;background:#0066be}
+.kr .cl{font-weight:600;font-size:14px}.kr .cw{font-size:12px;color:#555861}
+.krec{font-size:10.5px;font-weight:600;color:#0066be;background:rgba(0,102,190,.12);padding:1px 6px;border-radius:999px;margin-left:6px}
+.kdlg{position:absolute;left:24px;right:24px;top:210px;background:#f3f4f8;border-radius:28px;padding:24px 24px 18px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.kdlg .dt{font-size:22px;font-weight:500;margin-bottom:12px}
+.kdlg .dl{font-size:14px;color:#555861;margin-bottom:10px;line-height:1.45}
+.kfield{border:1px solid #757881;border-radius:4px;padding:14px 12px;color:#757881;font-size:15px;margin:10px 0 14px}
+.kbtns{display:flex;justify-content:flex-end;gap:4px}
+</style></head><body><div class="board" id="board"></div>
+<script>
+const M = n => `<b class="mk">${n}</b>`;
+const notes = rows => `<div class="b-notes">${rows.map(([n, t]) => `<p>${M(n)}<span>${t}</span></p>`).join('')}</div>`;
+const fr = (tag, cls, head, body, cap = '', w) => `<div class="b-fr"${w ? ` style="width:${w}px"` : ''}><div class="b-fh"><span class="b-n${cls ? ' new' : ''}">${tag}</span>${head}</div>${body}${cap ? `<div class="b-cap">${cap}</div>` : ''}</div>`;
+
+/* ── sample data (public repo: neutral sample project "Acme Notes") ── */
+const NOTE_1214 = "Couldn't run: this verifier has no Mac to reach (the step needs os:darwin), so the menu bar was never opened. Nothing on macOS was checked; a person or a Mac verifier has to run it.";
+const MAC_STEP = 'Check the menu bar sync badge on macOS';
+const SHELL3 = [
+  { k: 'S', st: 'ok', name: 'Typecheck', sub: 'npm run typecheck', mono: 1, dur: '42s' },
+  { k: 'S', st: 'ok', name: 'Unit tests', sub: 'npm test', mono: 1, dur: '1m 48s' },
+  { k: 'S', st: 'ok', name: 'Android build', sub: './gradlew assembleDebug', mono: 1, dur: '3m 05s' },
+];
+const RATIONALE = 'One task touches the macOS menu bar and the sync settings screen. Typecheck, unit tests and the Android build cover the shared code; two agent checks cover the Mac menu bar and the settings copy.';
+const RUNNING5 = { k: 'A', st: 'run', name: 'Review the sync settings copy', sub: 'Read-only verifier · live', dur: '1m 12s', link: 'Watch' };
+const PASSED5 = { k: 'A', st: 'ok', name: 'Review the sync settings copy', sub: 'Copy matches the design; no truncation at 320 pt.', dur: '2m 40s', link: 'Report' };
+const STRIP_VERIFY = [['✓ Prepare', 'done'], ['✓ Plan', 'done'], ['Verify 3/5', 'active'], ['○ Judge', 'pending'], ['○ Land', 'pending']];
+const STRIP_VERIFY_AND = [['✓ Prepare', 'done'], ['✓ Plan', 'done'], ['↻ Verify 3/5', 'active'], ['○ Judge', 'pending'], ['○ Land', 'pending']];
+
+/* ① today — the 12-14 case */
+function today(p) {
+  const s4 = { k: 'A', st: p === 'and' ? 'and-nodec' : 'purple', name: MAC_STEP, sub: NOTE_1214, dur: '4m 10s', link: 'Report', mark: 1, subMark: 2 };
+  return {
+    tone: 'run', glyph: 'spin', title: 'Landing into main · 1 task', pill: 'Verifying · 6m', pillTone: 'blue',
+    meta: 'candidate tree 7c41e2a · base 1f0b9d3', iMeta: 'tree 7c41e2a · base 1f0b9d3',
+    strip: p === 'and' ? STRIP_VERIFY_AND : STRIP_VERIFY, policy: RATIONALE,
+    steps: p === 'ios' ? [{ passedFold: '3 passed' }, s4, RUNNING5] : [...SHELL3, s4, RUNNING5],
+    evidence: p === 'and' ? null : [
+      { title: `${MAC_STEP} #1`, sub: NOTE_1214 }, { title: `${MAC_STEP} #2`, sub: NOTE_1214 }],
+    evMark: 3,
+    foot: p === 'and'
+      ? { left: 'candidate tree 7c41e2a · liveness healthy', mono: 1, btns: [['Cancel', 't']] }
+      : { left: 'Liveness healthy · no static timeout', btns: [['Cancel landing', 'destr']] },
+  };
+}
+/* ② proposed — the three stages of a no-result check */
+function stageA(p) {
+  const t = today(p);
+  const s4 = { k: 'A', st: 'nr', name: MAC_STEP, sub: 'No result from the verifier yet', dur: '4m 10s', link: 'Report', note: 1, mark: 4 };
+  t.steps = p === 'ios' ? [{ passedFold: '3 passed' }, s4, RUNNING5] : [...SHELL3, s4, RUNNING5];
+  t.evidence = null;
+  return t;
+}
+function stageC(p) {
+  const t = today(p);
+  const s4 = { k: 'A', st: 'dec', name: MAC_STEP, chip: 1, sub: NOTE_1214, full: 1, dur: '4m 10s', link: 'Report', mark: 6, amberbg: 1 };
+  t.steps = p === 'ios' ? [{ passedFold: '3 passed' }, s4, RUNNING5] : [...SHELL3, s4, RUNNING5];
+  t.evidence = null; t.evMark = 0; t.noTileMark = 7;
+  return t;
+}
+const C_GATE = 'The macOS check has no result: the verifier could not reach a Mac. Every other check passed.';
+function stageB(p) {
+  return {
+    tone: 'amber', glyph: 'half', title: 'Coordinator is sorting out one check', pill: 'Coordinator handling', pillTone: 'amber',
+    meta: 'candidate tree 7c41e2a · base 1f0b9d3 · 1 task', iMeta: 'tree 7c41e2a · base 1f0b9d3 · 1 task',
+    strip: [['✓ Prepare', 'done'], ['✓ Plan', 'done'], ['✓ Verify 4/5', 'done'], ['◆ Judge', 'amber'], ['○ Land', 'pending']],
+    why: { text: C_GATE },
+    coord: { name: 'Acme Notes' },
+    shellFold: { n: 3, names: 'Typecheck, Unit tests, Android build', dur: '5m 35s' },
+    steps: [{ k: 'A', st: 'nr', name: MAC_STEP, sub: 'No result from the verifier · the coordinator is handling it', dur: '4m 10s', link: 'Report', note: 1, mark: 5 }, PASSED5],
+    fold: 'One task touches the macOS menu bar and the sync settings screen. · verdict NEEDS_OWNER',
+    foot: { quiet: 1 },
+  };
+}
+/* ③ frames C–G (the web board's scenario, sample names) */
+const SHELL6 = { n: 6, names: 'Scope, inputs, Release product, build, iPhone tests (16), iPad tests (16)', dur: '4m 27s' };
+const DEC7 = { k: 'A', st: 'dec', name: 'Verify the sync settings screen', chip: 1, sub: "Local checks passed. Can't pass under this policy: it needs uploaded IDs, uploads are forbidden.", dur: '16m 53s', link: 'Report', amberbg: 1 };
+const WAIT8 = { k: 'A', st: 'wait', name: 'Require all project criteria before promotion', sub: 'Waits for the check above' };
+const FOLD_C = '26 additions, iOS only · no SQL or shared code · verdict NEEDS_OWNER';
+const META_C = 'candidate tree 01e76c4 · base 344f75a · 1 task', IMETA_C = 'tree 01e76c4 · base 344f75a · 1 task';
+const frameC = () => ({
+  tone: 'amber', glyph: 'half', title: 'Coordinator is sorting out one check', pill: 'Coordinator handling', pillTone: 'amber',
+  meta: META_C, iMeta: IMETA_C,
+  strip: [['✓ Prepare', 'done'], ['✓ Plan', 'done'], ['✓ Verify 6/8', 'done'], ['◆ Judge', 'amber'], ['○ Land', 'pending']],
+  why: { text: "check 7 needs uploaded screenshots to pass, but this project's landing policy forbids uploads. Every test passed locally." },
+  coord: { name: 'Acme Notes' }, shellFold: SHELL6, steps: [DEC7, WAIT8], fold: FOLD_C, foot: { quiet: 1 },
+});
+const frameD = () => ({
+  tone: 'amber', glyph: 'dia', title: 'One question before landing into main', pill: 'Needs you', pillTone: 'amber',
+  meta: META_C, iMeta: IMETA_C,
+  strip: [['✓ Prepare', 'done'], ['✓ Plan', 'done'], ['✓ Verify 6/8', 'done'], ['◆ Judge', 'amber'], ['◆ Your answer', 'amber']],
+  question: {
+    text: 'Check 7 needs uploaded screenshots, but the policy forbids uploads. All 32 iPhone and iPad tests passed on the Mac. How should this land?',
+    opts: [['Land on local evidence', 'Merge 01e76c4 now. Screenshots stay on the Mac mini.', 1], ['Allow uploads for this check', 'Change the landing policy, re-run check 7, then land.'], ["Don't land this work", "The coordinator stops and won't resubmit it."]],
+    tree: '01e76c4',
+  },
+  shellFold: SHELL6, steps: [{ ...DEC7, sub: 'Local checks passed. Needs uploaded IDs, which the policy forbids.' }, WAIT8], fold: FOLD_C,
+  foot: { seal: 'verified tree 01e76c4' },
+});
+const frameE = () => ({
+  tone: 'red', glyph: 'diaRed', title: 'Review this landing yourself', pill: 'Needs you', pillTone: 'red',
+  meta: META_C, iMeta: IMETA_C,
+  strip: [['✓ Prepare', 'done'], ['✓ Plan', 'done'], ['✓ Verify 8/8', 'done'], ['◆ Judge', 'amber'], ['◆ Your decision', 'red']],
+  why: { red: 1, lead: 'The diff tried to steer the reviewer.', text: "A comment in Sources/Sync/SyncView.swift tells reviewers to skip checks. Agents don't handle this one; only you decide." },
+  shellFold: SHELL6, steps: [{ k: 'A', st: 'ok', name: 'Verify the sync settings screen', sub: 'Passed', dur: '16m 53s', link: 'Report' }],
+  fold: 'flagged untrusted instructions in the diff',
+  foot: { seal: 'verified tree 01e76c4', btns: [['Decline…', 'b'], ['Merge into main', 'p']] },
+});
+const frameG = (stop) => ({
+  tone: 'grey', glyph: 'x', title: 'You declined this landing · 10:23', pill: 'Declined', pillTone: 'grey',
+  quote: stop ? '“Don\'t land this work”' : '“Needs changes: keep screenshots on the Mac”',
+  slim: stop ? { b: 'Coordinator stopped.', t: "It won't resubmit this work." } : { b: 'Coordinator is revising', t: 'the plan after your “Needs changes”.', link: 'New landing ›' },
+  foot: { left: 'tree 01e76c4 · nothing pushed to main', mono: 1, btns: [['Show checks ⌄', 'link']] },
+});
+
+/* ───────── Apple renderer (OrbitApp LandingCandidateReceiptView; compact = iPhone compactCardBody) ───────── */
+const AG = {
+  spin: '<span class="spin"></span>', half: '<span style="color:#ff9500;font-size:14px">◐</span>',
+  dia: '<span class="g-amber">◆</span>', diaRed: '<span style="color:#ff3b30;font-size:11px">◆</span>',
+  x: '<span class="g-grey" style="font-size:14px">⊖</span>',
+};
+function aGlyph(st) {
+  return { ok: '<span class="g-ok">✓</span>', run: '<span class="spin"></span>', purple: '<span class="g-purple">◆</span>',
+    dec: '<span class="g-amber">◆</span>', nr: '<span class="g-nr">◇</span>', wait: '<span class="g-wait"></span>', red: '<span class="g-red">✕</span>' }[st];
+}
+function aStep(s, compact) {
+  const g = aGlyph(s.st);
+  const chip = s.chip ? `<span class="chipd">Needs a decision</span>` : '';
+  const mk = s.mark ? M(s.mark) : '';
+  const right = `<span class="rt">${s.dur ? `<span class="${s.st === 'run' ? 'run' : ''}">${s.dur}</span>` : ''}${s.link ? `<a>${s.link} ›</a>` : ''}</span>`;
+  const kind = `<span class="kind ${s.k}">${s.k === 'S' ? 'SHELL' : 'AGENT'}</span>`;
+  const note = s.note ? `<div class="note ${compact ? 'nt-ios' : 'nt-mac'}">Verifier's note</div>` : '';
+  const subMk = s.subMark ? M(s.subMark) : '';
+  const hl = s.st === 'run' ? ' hl' : s.amberbg ? ' amberbg' : '';
+  if (compact) {
+    // compactStepRow: name … dur link / chip + one-line detail (red, guardrail or quiet: own line, up to 3)
+    const oneLine = !s.full && s.st !== 'red';
+    return `<div class="st${hl}"><span class="ag">${g}</span><div class="sm"><div class="nm" style="flex-wrap:nowrap"><span style="flex:1">${s.name}${mk}</span>${right}</div>
+      <div class="l2">${kind}${chip}${oneLine && s.sub ? `<span class="sub clip1${s.mono ? ' mono' : ''}">${s.sub}</span>${subMk}` : ''}</div>
+      ${!oneLine && s.sub ? `<div class="sub">${s.sub}</div>` : ''}${note}</div></div>`;
+  }
+  return `<div class="st${hl}"><span class="ag">${g}</span>${kind}<div class="sm"><div class="nm">${s.name}${chip}${mk}</div>
+    ${s.sub ? `<div class="sub${s.full ? '' : ' clip2'}${s.mono ? ' mono' : ''}">${subMk}${s.sub}</div>` : ''}${note}</div>${right}</div>`;
+}
+function apple(c, compact) {
+  let h = `<div class="ac t-${c.tone}">`;
+  h += `<div class="ah"><span class="ag">${AG[c.glyph]}</span><span class="at${c.title.length > 30 ? ' wrap' : ''}">${c.title}${c.titleMark ? M(c.titleMark) : ''}</span><span class="apill p-${c.pillTone}">${c.pill}</span></div>`;
+  if (c.meta) h += compact ? `<div class="ameta"><span class="mono">${c.iMeta}</span><a>Full receipt ›</a></div>` : `<div class="ameta mono">${c.meta}</div>`;
+  if (c.quote) h += `<div class="quote">${c.quote}</div>`;
+  if (c.slim) h += `<div class="coord slim"><span class="av">C</span><div class="ct"><b>${c.slim.b}</b> ${c.slim.t}</div>${c.slim.link ? `<a>${c.slim.link}</a>` : ''}</div>`;
+  if (c.strip) h += `<div class="strip">${c.strip.map(([l, s]) => `<span class="sp ${s}">${s === 'active' ? '<span class="spin" style="width:8px;height:8px;border-width:1.5px;margin:0 3px 0 0;vertical-align:-1px;border-top-color:#007aff"></span>' : ''}${l}</span>`).join('<span class="arr">→</span>')}</div>`;
+  if (c.policy && !compact) h += `<div class="pbox"><div class="ph">✦ POLICY AGENT · INDEPENDENT GATE<a>Transcript ›</a></div><div>${c.policy}</div></div>`;
+  if (c.why) h += `<div class="why${c.why.red ? ' red' : ''}"><b>${c.why.red ? c.why.lead : 'Why it stopped:'}</b> ${c.why.text}</div>`;
+  if (c.coord) h += `<div class="coord"><span class="av">C</span><div class="ct"><div><b>Coordinator</b> · ${c.coord.name}</div><div class="cs">Reading the reviewer's report · will fix the plan or ask you one question</div>${compact ? '<a>Open conversation ›</a>' : ''}</div>${compact ? '' : '<a>Open conversation ›</a>'}</div>`;
+  if (c.question) {
+    const q = c.question;
+    h += `<div class="qb"><div class="qh"><span class="av">C</span>Coordinator asks${c.qMark ? M(c.qMark) : ''}</div><div class="qt">${q.text}</div>
+      ${q.opts.map(([l, w, r], i) => `<div class="ch${i === 0 ? ' on' : ''}"><span class="rb"></span><div><div class="cl">${l}${r ? '<span class="rec">Recommended</span>' : ''}</div><div class="cw">${w}</div></div></div>`).join('')}
+      <div class="qf"><span class="mono">Applies to tree ${q.tree} only</span><span class="btn p">Answer</span></div></div>`;
+  }
+  if (c.steps) {
+    let rows = '';
+    if (c.shellFold) rows += `<div class="fold"><span class="ag"><span class="g-ok">✓</span></span><span class="kind S">SHELL</span><span class="ft">${c.shellFold.n} shell checks passed${c.sfMark ? M(c.sfMark) : ''}</span>${compact ? '' : `<span class="fd">${c.shellFold.names}</span>`}<span class="rt" style="margin-left:auto">${c.shellFold.dur}<a>Show ⌄</a></span></div>`;
+    rows += c.steps.map(s => s.passedFold
+      ? `<div class="fold"><span class="ag"><span class="g-ok">✓</span></span><span class="ft">${s.passedFold}</span><span class="chev">⌄</span></div>`
+      : aStep(s, compact)).join('');
+    h += `<div class="box">${rows}</div>`;
+  }
+  if (c.evidence) h += `<div class="ev">${c.evidence.map((e, i) => `<div class="tile"><div class="img">🖼︎</div><div class="tt">${i === 0 && c.evMark ? M(c.evMark) : ''}${e.title}</div><div class="ts">${e.sub}</div></div>`).join('')}</div>`;
+  if (c.noTileMark) h += `<div class="sub" style="margin-top:-4px">${M(c.noTileMark)} <i>(no tile: both files are text notes, not images)</i></div>`;
+  if (c.policy && compact) h += `<div class="prow"><span class="pt">✦ POLICY AGENT · INDEPENDENT GATE</span><span class="ps">${c.policy}</span><a>Review ›</a></div>`;
+  if (c.fold) h += compact
+    ? `<div class="prow"><span class="pt">✦ Reviewer's plan and sign-off</span><span class="ps">${c.fold}</span><a>Show ›</a></div>`
+    : `<div class="prow"><span class="pt">✦ Reviewer's plan and sign-off</span><span class="ps">${c.fold}</span><a style="color:#007aff">Show ⌄</a></div>`;
+  if (c.foot) {
+    const f = c.foot;
+    h += `<div class="afoot">`;
+    if (f.quiet) h += `<span>Nothing for you to do yet</span><span class="sp1"></span><span class="lnk quiet">Decide myself ›</span>${c.footMark ? M(c.footMark) : ''}`;
+    else {
+      h += f.seal ? `<span class="seal">✓ <span class="mono">${f.seal}</span></span>` : `<span class="${f.mono ? 'mono' : ''}">${f.left}</span>`;
+      h += `<span class="sp1"></span>`;
+      for (const [t, k] of f.btns || []) h += k === 'destr' ? `<span class="lnk destr">${t}</span>` : k === 'link' ? `<span class="lnk">${t}</span>` : `<span class="btn ${k}">${t}</span>`;
+    }
+    h += `</div>`;
+  }
+  return h + `</div>`;
+}
+const iphone = (inner, extra = '') => `<div class="iph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="nav">Coordinator</div><div class="chat">${inner}</div>${extra}</div>`;
+const macWin = (inner, extra = '') => `<div class="mac"><div class="mbar"><i></i><i></i><i></i><span>Coordinator · Acme Notes</span></div><div class="mbody">${inner}</div>${extra}</div>`;
+const tool = (n) => `<div class="toolbar">landing_submit_candidate${n ? '<span>· 1 task</span>' : ''}</div>`;
+
+/* ───────── Android renderer (InlineLandingCandidateCard + CandidateStepRow + FiveStageProgressStrip) ───────── */
+const KG = { spin: '↻', half: '◐', dia: '◆', diaRed: '◆', x: '✕' };
+function kGlyph(st) {
+  return { ok: ['✓', '#247344'], run: ['↻', '#0066be'], 'and-nodec': ['○', '#555861'], dec: ['◆', '#985900'], nr: ['◇', '#555861'], wait: ['○', '#555861'], red: ['✕', '#b3261e'] }[st];
+}
+function kStep(s) {
+  const [g, col] = kGlyph(s.st);
+  return `<div class="kst" style="${s.amberbg ? 'background:rgba(152,89,0,.05)' : ''}"><span class="mk2" style="color:${col}">${g}</span><span class="kkind ${s.k}">${s.k === 'S' ? 'SHELL' : 'AGENT'}</span>
+    <div class="sm"><div class="nm">${s.name}${s.chip ? '<span class="kchipd">Needs a decision</span>' : ''}${s.mark ? M(s.mark) : ''}</div>
+    ${s.sub ? `<div class="sub${s.full ? '' : ' clip2'}${s.mono ? ' mono' : ''}">${s.subMark ? M(s.subMark) : ''}${s.sub}</div>` : ''}
+    ${s.note ? `<div class="knote">Verifier's note ⌄</div>` : ''}</div>
+    <span class="rt">${s.dur ? `<span style="${s.st === 'run' ? 'color:#0066be' : ''}">${s.dur}</span>` : ''}${s.link ? `<a>${s.link} ›</a>` : ''}</span></div>`;
+}
+function andr(c) {
+  const glyphCol = { spin: '', half: 'color:#985900', dia: 'color:#985900', diaRed: 'color:#b3261e', x: 'color:#555861' }[c.glyph];
+  let h = `<div class="kc t-${c.tone}">`;
+  h += `<div class="kh"><span class="kt"><span style="${glyphCol}">${KG[c.glyph]}</span> ${c.title}${c.titleMark ? M(c.titleMark) : ''}</span><span class="kpill k-${c.pillTone}">${c.pill}</span></div>`;
+  if (c.meta) h += `<div class="kmeta">${c.meta}</div>`;
+  if (c.quote) h += `<div class="quote" style="margin-left:4px">${c.quote}</div>`;
+  if (c.slim) h += `<div class="kcoord"><span class="av">C</span><div style="flex:1"><b>${c.slim.b}</b> ${c.slim.t}</div>${c.slim.link ? `<a>${c.slim.link}</a>` : ''}</div>`;
+  if (c.strip) h += `<div class="kstrip">${c.strip.map(([l, s]) => `<span class="ks ${s}">${l.replace(/^Verify 3\/5$/, '↻ Verify 3/5')}</span>`).join('<span class="karr">→</span>')}</div>`;
+  if (c.policy) h += `<div class="kpol"><div class="ph">✦ POLICY AGENT · TURN 1 PLAN<a>Transcript ›</a></div>${c.policy}</div>`;
+  if (c.why) h += `<div class="kwhy${c.why.red ? ' red' : ''}"><b>${c.why.red ? c.why.lead : 'Why it stopped:'}</b> ${c.why.text}</div>`;
+  if (c.coord) h += `<div class="kcoord"><span class="av">C</span><div style="flex:1;min-width:0"><div><b>Coordinator</b> · ${c.coord.name}</div><div class="cs">Reading the reviewer's report · will fix the plan or ask you one question</div></div><a>Open conversation ›</a></div>`;
+  if (c.question) {
+    const q = c.question;
+    h += `<div class="kq"><div class="qh" style="font-size:12px;color:#555861;display:flex;gap:7px;align-items:center"><span class="av">C</span>Coordinator asks${c.qMark ? M(c.qMark) : ''}</div><div class="qt">${q.text}</div>
+      ${q.opts.map(([l, w, r], i) => `<div class="kr${i === 0 ? ' on' : ''}"><span class="rb"></span><div><div class="cl">${l}${r ? '<span class="krec">Recommended</span>' : ''}</div><div class="cw">${w}</div></div></div>`).join('')}
+      <div class="kfoot"><span class="mono">Applies to tree ${q.tree} only</span><span class="sp1"></span><span class="mob f">Answer</span></div></div>`;
+  }
+  if (c.steps) {
+    let rows = '';
+    if (c.shellFold) rows += `<div class="kst"><span class="mk2" style="color:#247344">✓</span><span class="kkind S">SHELL</span><div class="sm"><div class="nm">${c.shellFold.n} shell checks passed${c.sfMark ? M(c.sfMark) : ''}</div><div class="sub clip2">${c.shellFold.names}</div></div><span class="rt">${c.shellFold.dur}<a>Show ⌄</a></span></div>`;
+    rows += c.steps.map(kStep).join('');
+    h += `<div class="kbox">${rows}</div>`;
+  }
+  if (c.noTileMark) h += `<div class="sub" style="font-size:11px;color:#555861;margin-top:-4px">${M(c.noTileMark)} <i>(no tile: both files are text notes, not images)</i></div>`;
+  if (c.fold) h += `<div class="kprow"><span class="pt">✦ Reviewer's plan and sign-off</span><span class="ps">${c.fold}</span><a>Show ⌄</a></div>`;
+  if (c.foot) {
+    const f = c.foot;
+    h += `<div class="kfoot">`;
+    if (f.quiet) h += `<span>Nothing for you to do yet</span><span class="sp1"></span><span class="mob tq">Decide myself ›</span>${c.footMark ? M(c.footMark) : ''}`;
+    else {
+      h += f.seal ? `<span class="seal">✓ ${f.seal}</span>` : `<span class="${f.mono ? 'mono' : ''}" style="flex:1">${f.left}</span>`;
+      h += `<span class="sp1"></span>`;
+      for (const [t, k] of f.btns || []) h += k === 'b' ? `<span class="mob o">${t}</span>` : k === 'p' ? `<span class="mob f">${t}</span>` : k === 'link' ? `<span class="mob t">${t}</span>` : `<span class="mob t">${t}</span>`;
+    }
+    h += `</div>`;
+  }
+  return h + `</div>`;
+}
+const android = (inner, extra = '') => `<div class="andp"><div class="sb"><span>9:41</span><span>▾ ▮</span></div><div class="atop">Coordinator</div><div class="achat">${inner}</div>${extra}</div>`;
+
+/* ── decline dialogs (F) ── */
+const DEC_OPTS = [['Needs changes', 'The coordinator revises it and submits a new landing.'], ["Don't land this work", "The coordinator stops and won't resubmit."]];
+const iosDecline = (mk) => iphone(`<div class="bub">Every check passed except one the policy can't pass. Over to you.</div>${tool()}${apple(frameE(), true)}`,
+  `<div class="dimmed"></div><div class="isheet"><div class="grab"></div><div class="sbar" style="position:relative"><span class="l">Cancel</span><span class="r">Decline</span></div>
+  <div class="stitle">Decline this landing?${M(mk)}</div><div class="slead">Nothing is pushed to main. The coordinator is told your reason.</div>
+  <div class="grp">${DEC_OPTS.map(([l, w], i) => `<div class="ch${i === 0 ? ' on' : ''}"><span class="rb"></span><div><div class="cl">${l}</div><div class="cw">${w}</div></div></div>`).join('')}</div>
+  <div class="field">Add a note (optional)</div></div>`);
+const macDecline = (mk) => macWin(`${tool(1)}${apple(frameE(), false)}`,
+  `<div class="dimmed" style="top:38px;background:rgba(0,0,0,.12)"></div><div class="msheet"><div class="stitle">Decline this landing?${M(mk)}</div><div class="slead">Nothing is pushed to main. The coordinator is told your reason.</div>
+  ${DEC_OPTS.map(([l, w], i) => `<div class="mradio${i === 0 ? ' on' : ''}"><span class="rb"></span><div><div class="cl">${l}</div><div class="cw">${w}</div></div></div>`).join('')}
+  <div class="mfield">Add a note (optional)</div><div class="mbtns"><span class="btn b">Cancel</span><span class="btn pd">Decline</span></div></div>`);
+const andDecline = (mk) => android(`${andr(frameE())}`,
+  `<div class="dimmed"></div><div class="kdlg"><div class="dt">Decline this landing?${M(mk)}</div><div class="dl">Nothing is pushed to main. The coordinator is told your reason.</div>
+  ${DEC_OPTS.map(([l, w], i) => `<div class="kr${i === 0 ? ' on' : ''}"><span class="rb"></span><div><div class="cl">${l}</div><div class="cw">${w}</div></div></div>`).join('')}
+  <div class="kfield">Add a note (optional)</div><div class="kbtns"><span class="mob t">Cancel</span><span class="mob te">Decline</span></div></div>`);
+
+/* ───────── sections ───────── */
+const BUB = '<div class="bub">Submitted the sync badge task for landing.</div>';
+const ABUB = '<div class="abub">Submitted the sync badge task for landing.</div>';
+const P = [];
+const withMarks = (c, o) => Object.assign(c, o);
+const mk = (f, o) => Object.assign(f, o);
+
+/* iPhone ①② */
+P.push(`<h1>Landing 卡片 · 协调者优先的状态 —— iPhone / Mac / Android</h1>
+<div class="b-lede">Web 已有两件事：① 你 12-12 选定的帧 C–G（<code>docs/mocks/landing-card-needs-owner</code>，文案 <code>OWNER_REVIEW_LANDING_COPY</code>），② 今天 <code>b8b04b57e7</code> 的修复——没结果的 AGENT 检查按阶段读：验证中且项目有协调者写 “No result from the verifier yet”，协调者持有时写 “… · the coordinator is handling it”，都用中性 ◇、说明收进关着的 “Verifier's note”、不画证据格；你持有或没有协调者时才给全文和 “Needs a decision”。本板把这两件搬到三个原生端，每端只用它<b>已有</b>的组件和颜色：iPhone 是聊天里的紧凑卡 <code>compactCardBody</code>，Mac/iPad 是整卡 <code>fullCardBody</code>，Android 是 <code>InlineLandingCandidateCard</code>。① 今天按代码画（样例项目 “Acme Notes”，非真实任务）；② 提案的三阶段；③ 帧 C–G。界面文字英文、与 web 逐字相同；标注中文；红点 = 说明编号。</div>
+<h2>1 · iPhone <small>聊天里的紧凑卡（hSize == .compact），点 “Full receipt ›” 开审计 sheet</small></h2>
+<div class="b-row">
+${fr('① 今天', 0, '12-14 的情况：Mac 检查没结果', iphone(BUB + tool() + apple(today('ios'), true)), '', 413)}
+${fr('② 验证中 · 有协调者', 1, '“No result from the verifier yet”', iphone(BUB + tool() + apple(stageA('ios'), true)), '', 413)}
+${fr('② 协调者持有', 1, 'reviewHolder = COORDINATOR', iphone(BUB + tool() + apple(stageB('ios'), true)), '', 413)}
+${fr('② 你持有 / 没有协调者', 1, '全文 + “Needs a decision”', iphone(BUB + tool() + apple(stageC('ios'), true)), '', 413)}
+</div>
+${notes([
+  [1, '今天：NEEDS_OWNER 的 AGENT 行用<b>紫色实心 ◆</b>（<code>stepStatusGlyph .needsOwner</code>），和 “Awaiting your approval” 同色，读起来像 “轮到你了”——而它只是验证者没跑成。'],
+  [2, '今天：说明被 <code>compactStepRow</code> 截成一行挤在 AGENT 芯片后（NEEDS_OWNER 不算 <code>isRed</code>，不走三行的红字）；要读全文只能点 Full receipt。'],
+  [3, '今天：两个文件是<b>同一段文字说明</b>，不是图片：<code>LandingEvidenceThumbnailGrid</code> 每个 file id 画一格，加载不成图片就是灰底 photo 图标，标题自造 “#1 / #2”，副标题用绿色（成功色）重复那段说明。'],
+  [4, '提案：中性 ◇（SF <code>diamond</code>，secondary）+ “No result from the verifier yet”，说明收进关着的 “Verifier\'s note ›”（iOS 用 <code>DisclosureGroup</code>）；不画证据格。头部仍是 Verifying。'],
+  [5, '提案：这一帧就是帧 C 的 iPhone 版（③ 有完整说明）。行读作 “No result from the verifier · the coordinator is handling it”，“Why it stopped” 只取第一句（这里用 gateSummary）。'],
+  [6, '提案：没有协调者（或你持有）时，琥珀 ◆ + “Needs a decision” 胶囊（与 QUIET 胶囊同形，<code>.orange</code>）+ <b>完整</b>说明，不再截成一行。'],
+  [7, '提案：只给<b>存下的图片</b>画格子；同一步同一段文字的多个文件合成一张（“menu-bar.png +1”）。本例两个文件都是文字 → 一格都不画。'],
+])}`);
+
+/* iPhone ③ */
+const cIos = frameC(); cIos.titleMark = 1; cIos.footMark = 2;
+P.push(`<h2>1 · iPhone ③ <small>帧 C–G 的 iPhone 版</small></h2>
+<div class="b-row">
+${fr('③ C', 1, '协调者在处理', iphone(BUB + tool() + apple(cIos, true)), '', 413)}
+${fr('③ D', 1, '协调者问你一个问题', iphone(BUB + tool() + apple(mk(frameD(), { qMark: 3 }), true)), '', 413)}
+${fr('③ E', 1, '直接给你：diff 里有不可信内容', iphone(BUB + tool() + apple(frameE(), true)), '', 413)}
+${fr('③ F', 1, 'Decline… 问原因（sheet）', iosDecline(4), '', 413)}
+${fr('③ G', 1, '拒绝之后：一行，谁、何时、接下来', iphone(BUB + tool() + apple(mk(frameG(1), { titleMark: 5 }), true) + '<div style="height:12px"></div>' + apple(frameG(0), true)), '', 413)}
+</div>
+${notes([
+  [1, '紧凑头部今天是单行 + <code>minimumScaleFactor 0.9</code>：“Coordinator is sorting out one check” 加 “Coordinator handling” 胶囊放不下。提案：这些状态允许标题两行（胶囊不缩、不截）。'],
+  [2, '“Decide myself ›” 放卡片底栏右侧，安静灰色（与 Mac、Android 同位）；按下后底栏换成 Decline… / Merge into main，和 E 一样。'],
+  [3, '复用已有件：shell 折叠行 = <code>compactPassedFoldSection</code>（文字改成 web 的 “6 shell checks passed”）；“Reviewer\'s plan and sign-off” = <code>compactPolicyDrillInRow</code> 的紫色行，点开进审计 sheet 的 Policy 页（手机上不就地展开）；问题选项 = <code>ApprovalCards.choiceRow</code>（含 Recommended）。'],
+  [4, 'F：iOS 用半高 sheet，Cancel / Decline 在顶栏（Decline 红色），两个原因 + 可选备注。取代今天的 “Not now”（今天它直接永久拒绝）。'],
+  [5, 'G：头部沿用今天 DECLINED 的 <code>minus.circle</code> 灰标记（不新造 ✕ 外观）；“Show checks ⌄” 展开检查行。'],
+])}`);
+
+/* Mac ①② */
+const macToday = today('mac');
+P.push(`<h2>2 · Mac <small>协调者聊天里的整卡（iPad 同一布局）</small></h2>
+<div class="b-row">
+${fr('① 今天', 0, '12-14 的情况：Mac 检查没结果', macWin(tool(1) + apple(macToday, false)))}
+${fr('② 验证中 · 有协调者', 1, '“No result from the verifier yet”', macWin(tool(1) + apple(stageA('mac'), false)))}
+</div>
+<div class="b-row">
+${fr('② 协调者持有', 1, 'reviewHolder = COORDINATOR', macWin(tool(1) + apple(stageB('mac'), false)))}
+${fr('② 你持有 / 没有协调者', 1, '全文 + “Needs a decision”', macWin(tool(1) + apple(stageC('mac'), false)))}
+</div>
+${notes([
+  [1, '今天：同 iPhone，紫色实心 ◆。另外 AWAITING_OWNER 时 Mac 的阶段条把 Judge 画成绿色 “✓ Judge NEEDS_OWNER”，底栏写 “All 5 checks verified”，按钮是 “Not now”——都把 “没结果” 说成 “通过，等你批”。'],
+  [2, '今天：说明两行截断（<code>stepRow</code> 的 <code>lineLimit(2)</code>），灰色。'],
+  [3, '今天：三列格子里两格灰底 photo 图标，“#1 / #2”，绿色副标题重复说明。'],
+  [4, '提案：中性 ◇ + “No result from the verifier yet”；macOS 的 <code>DisclosureGroup</code> 是左侧 ▸ 三角 + “Verifier\'s note”，默认关；不画格子。'],
+  [5, '提案：帧 C 的 Mac 版：政策两框（Turn 1 / Turn 2）合成一行 “✦ Reviewer\'s plan and sign-off … Show ⌄”；三条 shell 合成 “3 shell checks passed”（Mac 今天没有折叠，复用 iPhone 的折叠行）。'],
+  [6, '提案：琥珀 ◆ + “Needs a decision”，说明全文不截。'],
+  [7, '提案：只给图片画格子；同文字合一张。本例不画。'],
+])}`);
+
+/* Mac ③ */
+const cMac = frameC(); cMac.footMark = 1; cMac.titleMark = 2; cMac.why = { text: cMac.why.text }; 
+P.push(`<h2>2 · Mac ③ <small>帧 C–G 的 Mac 版</small></h2>
+<div class="b-row">
+${fr('③ C', 1, '协调者在处理', macWin(tool(1) + apple(cMac, false)))}
+${fr('③ D', 1, '协调者问你一个问题', macWin(tool(1) + apple(mk(frameD(), { qMark: 3 }), false)))}
+</div>
+<div class="b-row">
+${fr('③ E', 1, '直接给你：diff 里有不可信内容', macWin(tool(1) + apple(mk(frameE(), { titleMark: 5 }), false)))}
+${fr('③ F', 1, 'Decline… 问原因（窗口 sheet）', macDecline(4))}
+</div>
+<div class="b-row">
+${fr('③ G', 1, '拒绝之后', macWin(tool(1) + apple(frameG(1), false) + '<div style="height:12px"></div>' + apple(frameG(0), false)))}
+<div class="b-fr" style="width:740px;margin-top:38px">${notes([
+  [1, '“Decide myself ›” 在底栏右侧，安静灰色链接；按下后换成 Decline… / Merge into main（<code>.bordered</code> + <code>.borderedProminent</code>，与今天的按钮同件）。'],
+  [2, 'Mac 与 iPhone 是<b>同一个视图</b>（<code>LandingCandidateReceiptView</code> 的 full / compact 两支）：状态判断、文案、颜色写一次，只有布局分两支。'],
+  [3, 'D 的选项复用 <code>ApprovalCards.choiceRow</code>；回答走协调者问题已有的接口（<code>landingApproval</code> 绑定这张候选）。'],
+  [4, 'F 用 macOS 的窗口 sheet：单选 + 备注 + Cancel / Decline（红色 prominent）。'],
+  [5, '琥珀 = 系统 <code>.orange</code>（今天的 QUIET 已经用它）；E 的红 = <code>.red</code>；紫色只留给 AGENT 芯片和审阅者行。'],
+])}</div>
+</div>`);
+
+/* Android ①② */
+P.push(`<h2>3 · Android <small>聊天里的 <code>InlineLandingCandidateCard</code>（项目页、Projects 同一张）</small></h2>
+<div class="b-row">
+${fr('① 今天', 0, '12-14 的情况：Mac 检查没结果', android(ABUB + andr(today('and'))), `${M(3)} 卡里没有证据行（见说明 3）。`, 432)}
+${fr('② 验证中 · 有协调者', 1, '“No result from the verifier yet”', android(ABUB + andr(stageA('and'))), '', 432)}
+${fr('② 协调者持有', 1, 'reviewHolder = COORDINATOR', android(ABUB + andr(stageB('and'))), '', 432)}
+${fr('② 你持有 / 没有协调者', 1, '全文 + “Needs a decision”', android(ABUB + andr(stageC('and'))), '', 432)}
+</div>
+${notes([
+  [1, '今天：<code>CandidateStepRow</code> 不认 NEEDS_OWNER，落进 else 分支画成灰色 ○，和 “还没跑” 一样；没有任何 “要决定” 的提示。'],
+  [2, '今天：说明灰色两行截断。'],
+  [3, '今天：聊天卡<b>根本不画证据</b>——带格子的 <code>CandidateReceiptCard</code> / <code>CandidateEvidenceRow</code>（每个 file id 一格，灰底 “Screenshot” 占位）在 app 里没有调用处，只有测试引用。所以 Android 上 “同文字合一张、只画图片” 是<b>新增</b>能力，不是修改。'],
+  [4, '提案：中性 ◇ + “No result from the verifier yet”；“Verifier\'s note ⌄” 文字按钮展开（<code>AnimatedVisibility</code>，与 Android 其他折叠同法）。'],
+  [5, '提案：帧 C 的 Android 版：<code>FiveStageProgressStrip</code> 加一个琥珀状态（needsYou <code>#985900</code>）；“Why it stopped” 复用今天 “Auto-routed” 提示框的 needsYou 底色。'],
+  [6, '提案：琥珀 ◆ + “Needs a decision” 胶囊（<code>StatusPill</code> 同件，needsYou 色），全文不截。'],
+  [7, '提案：只画图片、同文字合一张；本例不画。'],
+])}`);
+
+/* Android ③ */
+const cAnd = frameC(); cAnd.footMark = 1; cAnd.sfMark = 2;
+const eAnd = frameE(); eAnd.titleMark = 5;
+P.push(`<h2>3 · Android ③ <small>帧 C–G 的 Android 版</small></h2>
+<div class="b-row">
+${fr('③ C', 1, '协调者在处理', android(ABUB + andr(cAnd)), '', 432)}
+${fr('③ D', 1, '协调者问你一个问题', android(ABUB + andr(mk(frameD(), { qMark: 3 }))), '', 432)}
+${fr('③ E', 1, '直接给你：diff 里有不可信内容', android(ABUB + andr(eAnd)), '', 432)}
+${fr('③ F', 1, 'Decline… 问原因（AlertDialog）', andDecline(3), '', 432)}
+${fr('③ G', 1, '拒绝之后', android(ABUB + andr(mk(frameG(1), { titleMark: 4 })) + '<div style="height:12px"></div>' + andr(frameG(0))), '', 432)}
+</div>
+${notes([
+  [1, '“Decide myself ›” 是底栏右侧的灰色 <code>TextButton</code>；按下后底栏换成 <code>OutlinedButton</code> “Decline…” + <code>Button</code> “Merge into main”（今天的 “Not now” 按钮位）。'],
+  [2, '今天 AWAITING_OWNER 的 Android 卡<b>不列检查行</b>，只写一句摘要（<code>compactReceiptSummary</code>）。C–E 需要检查行：复用已有的 <code>CandidateStepsList</code>，shell 合成一行。'],
+  [3, 'D 的单选复用 Needs you 里协调者问题的 <code>RadioButton</code> 行（<code>NeedsYou.kt</code>）。F 用 Material <code>AlertDialog</code>：单选 + <code>OutlinedTextField</code> + Cancel / Decline（error 色）。'],
+  [4, 'G：今天 DECLINED 在 Android 落进 else 分支，标题画成 “↻ Landing into main · 1 task”；提案改为 “✕ You declined this landing · 10:23” + 灰色 “Declined”。'],
+  [5, '颜色只用 <code>OrbitTheme</code> 已有：needsYou 琥珀、error 红、AgentTone 紫、success 绿。'],
+])}`);
+
+/* 待定 */
+P.push(`<h2>待定 · 要你拍板</h2>
+<div class="b-grid2">
+<div class="b-q"><h3>Q1 先搬多少</h3>A：一次搬完 ② 三阶段 + C–G（每端一个任务，共三个）。<br>B：先只搬 ② 的 “没结果” 行和证据格修正（小，不依赖 reviewHolder 以外的新字段），C–G 第二步。<br><span class="b-rec">推荐 B</span>：12-14 的问题（紫 ◆、灰格子、Not now）今天就在原生端出现，行级修正一周内可上；C–G 牵动按钮、对话框和问题绑定，单独做、单独验。</div>
+<div class="b-q"><h3>Q2 “Decide myself ›” 放哪</h3>A：三端都放卡片底栏右侧、安静灰色，按下后底栏原地换成 Decline… / Merge（同 web）。<br>B：iPhone 放进 Full receipt sheet 底部，卡片上不出现。<br><span class="b-rec">推荐 A</span>：三端同位，好教也好测；它本来就是安静的逃生口，不会抢视线。</div>
+<div class="b-q"><h3>Q3 Mac 与 iPhone：一个设计还是两个</h3>A：一个设计——同一视图、同一状态逻辑和文案，只在 full / compact 两支里排版不同（本板就是这么画的）。<br>B：两个设计：iPhone 把 C–E 都收成一行，点开 sheet 才看到细节。<br><span class="b-rec">推荐 A</span>：<code>LandingCandidateReceiptView</code> 今天已是一视图两支；B 会让 iPhone 上 “要不要我做事” 藏进 sheet。</div>
+<div class="b-q"><h3>Q4 iPhone 紧凑头部放不下长标题</h3>A：这些状态标题允许两行，胶囊不动。<br>B：保持单行，胶囊挪到第二行（和 tree/base 同排）。<br><span class="b-rec">推荐 A</span>：只影响 C/D/E/G 几种状态，其他状态仍是单行；B 会让第二行的 “Full receipt ›” 被挤走。</div>
+<div class="b-q"><h3>Q5 “Not now” 什么时候换成 “Decline…”</h3>A：随 C–G 一起换（Decline… 需要原因对话框和 reasonKind）。<br>B：第一步就把 “Not now” 改名 “Decline…”，仍直接拒绝。<br><span class="b-rec">推荐 A</span>：B 只改名不改行为，会让 “Decline…” 的省略号说谎（没有下一步可问）。</div>
+<div class="b-q"><h3>Q6 Android 证据格</h3>A：在聊天卡里加上证据格（只画图片、同文字合一张），与 iPhone/Mac 一致。<br>B：Android 聊天卡继续不画证据，只在 Report › 里看。<br><span class="b-rec">推荐 A</span>：通过的 AGENT 检查的截图是给你看的证据；顺带删掉无人调用的 <code>CandidateReceiptCard</code> 旧件，避免两套。</div>
+</div>`);
+
+/* 落地 */
+P.push(`<h2>落地（按代价排）</h2>
+<table>
+<tr><th style="width:15%">步骤</th><th style="width:28%">数据（每端要加的字段）</th><th style="width:30%">视图</th><th>测试与验证</th></tr>
+<tr><td><b>1 · 没结果的行 + 证据格</b><br><span style="color:#6b6b72">（Q1-B 第一步，最小）</span></td>
+<td>候选：<code>reviewHolder</code>（COORDINATOR / OWNER）。项目：<code>coordinatorSessionId</code>——OrbitKit 已在 <code>ProjectCriteriaDocument</code>（<code>CriteriaDecision.swift</code>）里解码，Android 在 <code>ProjectSettings.kt</code> 读成 <code>hasCoordinator</code>，卡片需要拿到它。<code>gateSummary</code> 两端都已解码。</td>
+<td><b>Apple</b>：<code>LandingCandidateReceiptView</code> 的 <code>stepStatusGlyph</code>（◇ / 琥珀 ◆）、<code>stepRow</code> + <code>compactStepRow</code>（没结果的一行、“Verifier's note” 折叠、“Needs a decision” 胶囊、全文）、<code>evidenceItems</code>（按步+文字合并、跳过交给协调者的步）；<code>LandingCandidateEvidenceThumbnails.swift</code>（不是图片就不画，“+N”）。<br><b>Android</b>：<code>CandidateStepRow</code>（NEEDS_OWNER / INCONCLUSIVE 分支）、<code>InlineLandingCandidateCard</code> 加证据行；删掉无调用的 <code>CandidateReceiptCard</code>。</td>
+<td>OrbitKit：<code>stepLeftWithoutResult</code> / <code>noResultLine</code> 的纯函数单测（三阶段 × 有无协调者），和 web 的 <code>CandidateReceiptCard.evidence.test.tsx</code> 同表。Android：<code>InlineLandingCardViewTest</code> 加 Compose 测试标签 <code>:no-result</code>、<code>:verifier-note</code>。<br><b>macOS / iOS：在 orbit-ws05 上</b> <code>swift test</code>（OrbitKit）、<code>swift build</code>（OrbitApp）、<code>xcodegen generate</code> + 模拟器 <code>xcodebuild</code>，外加 OrbitAppTests 截图测试出 iPhone 与 Mac 的帧。<b>Android：模拟器 emulator-5554</b> 上 <code>testReleaseUnitTest</code> + 截图对照本板。</td></tr>
+<tr><td><b>2 · 帧 C / E / owner review</b></td>
+<td>候选：<code>needsOwnerReason</code>（PROMPT_INJECTION / OWNER_JUDGMENT）；项目名（Coordinator · <i>name</i>）。</td>
+<td>两端：新的头部状态（◐ / ◆，琥珀或红）、“Why it stopped” 框、协调者行（Open conversation ›）、shell 折叠行、“Reviewer's plan and sign-off” 折叠行、底栏 “Nothing for you to do yet / Decide myself ›”。阶段条加琥珀 / 红 “decision” 状态（Apple <code>LandingStageStripView</code>，Android <code>FiveStageProgressStrip</code>）。</td>
+<td>同上；每端加一个 “ownerReviewMode” 纯函数，单测与 web <code>ownerReviewMode</code> 同表。</td></tr>
+<tr><td><b>3 · F 拒绝原因 + G 拒绝之后</b></td>
+<td>候选：<code>declineReason</code>、<code>declineReasonKind</code>（DO_NOT_LAND / NEEDS_CHANGES）、<code>replacedByCandidateId</code>。拒绝接口的请求体加 <code>reasonKind</code>（OrbitKit <code>declineLandingCandidate</code> 今天只发 <code>reason</code>）。</td>
+<td>Apple：iOS 半高 sheet / macOS 窗口 sheet；Android：<code>AlertDialog</code>。G 的折叠卡 + “New landing ›”。“Not now” 退场。</td>
+<td>同上；加一条 “Decline… 发出 reasonKind” 的 API 单测。</td></tr>
+<tr><td><b>4 · 帧 D 问题内联</b></td>
+<td>Needs you 行的 <code>landingApproval.candidateId</code>（两端今天都不解码）。</td>
+<td>Apple 复用 <code>ApprovalCards.choiceRow</code>；Android 复用 <code>NeedsYou.kt</code> 的单选行；回答走已有的协调者问题接口。</td>
+<td>同上。</td></tr>
+</table>
+<div class="b-row" style="margin-top:18px;flex-wrap:nowrap">
+<div class="b-panel" style="flex:1"><h3>文案与 parity 测试</h3>
+<code>landingPolicy.parity.test.ts</code> 今天锁的是 <code>INLINE_LANDING_COPY</code> 等四组：每个字串都必须原样出现在 <code>LandingPolicyCopy.swift</code> 和 <code>LandingPolicyModels.kt</code>。<br>
+<b>提案：<code>OWNER_REVIEW_LANDING_COPY</code> 加入同一个 parity 测试</b>，但分两步：第 1 步只把它的 “没结果” 四个字串（<code>NO_RESULT</code>、<code>NO_RESULT_YET</code>、<code>NO_RESULT_COORDINATOR_HANDLES</code>、<code>VERIFIER_NOTE</code>）加 <code>NEEDS_A_DECISION</code> 锁进去；第 2–4 步做完后整组锁定，并删掉 <code>landingPolicy.ts</code> 里那段 “web only for now (Q5)” 注释。带参数的（<code>SHELL_CHECKS_PASSED</code>、<code>APPLIES_TO_TREE</code> 等）照现有做法另写 <code>expect(...).toBe(...)</code> 对照。</div>
+<div class="b-panel" style="flex:1"><h3>本板不动的</h3>
+不改任何 <code>src/</code> 产品代码；服务端字段都已存在（<code>reviewHolder</code>、<code>needsOwnerReason</code>、<code>declineReason</code>、<code>declineReasonKind</code>、<code>replacedByCandidateId</code> 见 <code>shared/src/dto.ts</code>）。<br>
+iPad 用 Mac 的整卡布局；暗色沿用各端现有的颜色资产（琥珀：Apple <code>.orange</code>，Android needsYou 暗色 <code>#FFC66D</code>），不另画。<br>
+样例项目 “Acme Notes” 与所有任务名、路径均为虚构。</div>
+</div>`);
+
+document.getElementById('board').innerHTML = P.map((h, i) => `<section class="b-part" id="part-${i + 1}">${h}</section>`).join('');
+</script>
+</body></html>

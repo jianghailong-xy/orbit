@@ -1684,11 +1684,18 @@ public final class APIClient: @unchecked Sendable {
     /// still open the server completes it first — the caller asks before pressing this. A workspace
     /// named opens the new one there, and the project is coordinated from it afterwards; none keeps
     /// the one the project is coordinated in, with no body, as before.
+    /// The New Session draft's Send also names what the new one runs on (`successor`) and the owner's first
+    /// instruction (`message`), queued after the coordinator's opening.
     public func replaceProjectCoordinator(_ projectID: String,
-                                          workspaceID: String? = nil) async throws -> ProjectCoordinatorOpened {
-        guard let workspaceID else { return try await postEmpty("projects/\(projectID)/coordinator/replace") }
+                                          workspaceID: String? = nil,
+                                          successor: ReplaceCoordinatorSuccessor? = nil,
+                                          message: String? = nil) async throws -> ProjectCoordinatorOpened {
+        guard workspaceID != nil || successor != nil || message != nil else {
+            return try await postEmpty("projects/\(projectID)/coordinator/replace")
+        }
         return try await post("projects/\(projectID)/coordinator/replace",
-                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID))
+                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID, successor: successor,
+                                                                     message: message))
     }
 
     /// The waits the project's coordinator would hand over — the confirm's "N pending waits move

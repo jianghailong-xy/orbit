@@ -3998,7 +3998,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2303 creates the empty `managed_volume_pool` table (the blank data volumes of Tier 5A) with its enum, indexes,
       // CHECK and its own forward-only BEFORE UPDATE trigger and function. No row is written, and no task, preserved
       // relation, preserved trigger or function, or DONE fence is named.
-      '2303_managed_volume_pool'],
+      '2303_managed_volume_pool',
+      // 2304 adds a nullable session placement record. No existing rows, judgment tables, triggers or DONE fence change.
+      '2304_session_skipped_machines'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
