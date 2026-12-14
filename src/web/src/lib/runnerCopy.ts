@@ -128,7 +128,7 @@ export const RUNNER_KEEP_FREE_10_GB = '10 GB';
 export const RUNNER_KEEP_FREE_20_GB = '20 GB';
 export const RUNNER_KEEP_FREE_50_GB = '50 GB';
 export const RUNNER_CAPACITY_FOOTER =
-  'Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and ' +
+  'Below Keep Free, new sessions and ' +
   'task runs wait until space frees up, and finished worktrees are cleaned up sooner.';
 
 /** An amount of disk, already formatted by runnerAttention's formatDiskGb (`9.4`, `197`). */

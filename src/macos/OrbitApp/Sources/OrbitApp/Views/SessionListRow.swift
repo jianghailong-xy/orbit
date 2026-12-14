@@ -239,10 +239,10 @@ private struct MacSessionRowHighlight: ViewModifier {
 
     private var isSelected: Bool {
         if let pick { return pick.ids.contains(sessionID) }
-        if let selectedID = app.selectedAgentSessionID,
-           selectedID == sessionID || PublicID.storageKey(selectedID) == sessionStorageKey {
-            return true
-        }
+        // This row's own cell: a switch redraws only the rows whose highlight changes.
+        if app.isHighlightedRow(storageKey: sessionStorageKey) { return true }
+        // A project row also lights for any member open in the conversation, so it (one of few) still
+        // follows the selection itself.
         guard let projectStorageKey, let selectedID = app.selectedAgentSessionID else { return false }
         guard let selectedProjectID = app.session(id: selectedID)?.projectMembership?.projectId else { return false }
         return PublicID.storageKey(selectedProjectID) == projectStorageKey

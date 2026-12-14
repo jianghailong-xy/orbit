@@ -13,7 +13,24 @@ import Foundation
 ///    everything else here, only while the app can be seen.
 ///  - Reads failing (R2, offline): the wait doubles per consecutive failure, capped at 30 s and
 ///    stretched by up to a quarter at random, until a read gets through.
+///  - With `streamDown` set (the unversioned session lists: Completed, Trash, All), the stream being
+///    down is not the poll's own cadence but a backoff: `first`, then twice as long after each read,
+///    up to `cap`; and the stream coming back owes one read, a merge window later.
 public struct PollSchedule: Equatable, Sendable {
+    /// The waits between reads while the stream is down, for a poll that backs off then.
+    public struct StreamDownBackoff: Equatable, Sendable {
+        public let first: TimeInterval
+        public let cap: TimeInterval
+        public init(first: TimeInterval, cap: TimeInterval) {
+            self.first = first
+            self.cap = cap
+        }
+        /// The wait after `reads` reads made since the stream went down.
+        public func wait(after reads: Int) -> TimeInterval {
+            min(cap, first * Double(1 << min(max(reads, 0), 10)))
+        }
+    }
+
     /// The safety read's cadence with the stream live.
     public static let liveFallback: TimeInterval = 60
     /// How long a burst of hints is gathered before the one read it gets.
@@ -30,12 +47,44 @@ public struct PollSchedule: Equatable, Sendable {
     public private(set) var hintedAt: Date?
     /// The random stretch (0..<1) for the waits after the last read.
     public private(set) var jitter: Double = 0
+    /// How the poll backs off while the stream is down; nil keeps its own cadence then.
+    public let streamDown: StreamDownBackoff?
+    /// Reads made since the stream went down.
+    public private(set) var downReads = 0
+    /// The stream was seen down since it was last seen live.
+    public private(set) var streamWasDown = false
 
     public init(interval: TimeInterval, liveInterval: TimeInterval = PollSchedule.liveFallback,
-                lastReadAt: Date? = nil) {
+                streamDown: StreamDownBackoff? = nil, lastReadAt: Date? = nil) {
         self.interval = interval
         self.liveInterval = liveInterval
+        self.streamDown = streamDown
         self.lastReadAt = lastReadAt
+    }
+
+    /// One pass of a poll loop at `now` (`ViewPoll`): note the stream's state, and say whether to
+    /// read — noting the read when it does.
+    public mutating func step(at now: Date, live: Bool, visible: Bool, failures: Int = 0,
+                              inFlight: TimeInterval? = nil, jitter: Double = 0) -> Bool {
+        observe(live: live, at: now)
+        guard isDue(at: now, live: live, visible: visible, failures: failures, inFlight: inFlight) else {
+            return false
+        }
+        noteRead(at: now, jitter: jitter, live: live)
+        return true
+    }
+
+    /// The stream's state at `now`. For a poll that backs off while it is down, the stream coming
+    /// back is one read (a hint), and the backoff starts over.
+    public mutating func observe(live: Bool, at now: Date) {
+        guard streamDown != nil else { return }
+        if !live {
+            streamWasDown = true
+        } else if streamWasDown {
+            streamWasDown = false
+            downReads = 0
+            hint(at: now)
+        }
     }
 
     /// When the next read is due; nil while none may be made (the app cannot be seen).
@@ -51,7 +100,11 @@ public struct PollSchedule: Equatable, Sendable {
         if let inFlight {
             return last.addingTimeInterval(Self.backoff(inFlight, failures: failures, jitter: jitter))
         }
-        guard live else { return own }
+        guard live else {
+            guard let streamDown else { return own }
+            let down = streamDown.wait(after: downReads) * (1 + 0.25 * min(max(jitter, 0), 1))
+            return max(own, last.addingTimeInterval(down))
+        }
         let fallback = last.addingTimeInterval(Self.backoff(liveInterval, failures: failures, jitter: jitter))
         guard let hintedAt else { return fallback }
         return min(fallback, max(hintedAt.addingTimeInterval(Self.mergeWindow), own))
@@ -79,11 +132,13 @@ public struct PollSchedule: Equatable, Sendable {
     }
 
     /// A read starts at `now`; it answers every hint so far. `jitter` is a random number in 0..<1
-    /// for the waits after it.
-    public mutating func noteRead(at now: Date, jitter: Double = 0) {
+    /// for the waits after it; `live`, whether the stream is up, which a poll that backs off while
+    /// it is down counts reads by.
+    public mutating func noteRead(at now: Date, jitter: Double = 0, live: Bool = true) {
         lastReadAt = now
         hintedAt = nil
         self.jitter = jitter
+        if !live, streamDown != nil { downReads += 1 }
     }
 
     /// `interval` after `failures` failed reads in a row: doubled per failure up to `backoffCap`

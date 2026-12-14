@@ -195,7 +195,12 @@ test('a disabled account\'s managed runner is put to sleep and kept there, again
       assert.equal(v.cluster.object<Pod>('pods', managedPodName(m.runnerId)), undefined, `${was}: no Pod`);
       await assertSaysDisabled(v, m.ownerId, 'SLEEPING');
     }
-    assert.equal(v.cluster.object('secrets', managedSecretName(provisioning.runnerId)), undefined, 'no bootstrap Secret was issued to the PROVISIONING one');
+    // The PROVISIONING one's bootstrap Secret was issued while its claim bound, before the owner was disabled, as the
+    // STARTING one's was; since the disable, nothing was made for either.
+    assert.ok(
+      v.cluster.calls.slice(0, vMark).some((c) => c.op === 'create' && c.kind === 'secrets' && c.name === managedSecretName(provisioning.runnerId)),
+      'the PROVISIONING one\'s bootstrap Secret was issued before the owner was disabled',
+    );
     assert.deepEqual(madeSince(v, vMark), [], 'nothing was created or dry-run');
     const after = await v.ledger();
     assert.deepEqual(after.pool, after.shares);

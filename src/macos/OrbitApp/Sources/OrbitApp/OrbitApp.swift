@@ -40,6 +40,11 @@ struct OrbitApp: App {
                 .environment(\.orbitTextScale, OrbitTextScale.shared.factor)
                 .frame(minWidth: 820, minHeight: 520)
                 .hidesTitlebarSeparator()   // seamless, ChatGPT-style floating top (no hard rule)
+                // An open window takes every link. Without this SwiftUI answered each `orbit://` URL
+                // (a notification, a browser link) with a new main window stacked on the last, each a
+                // full copy of the view tree redrawing on every model change: 24 links left the Mac
+                // app at 3.5 GB and its main thread pinned (beta.14, 2026-12-14).
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onOpenURL { url in
                     // `orbit-session://<id>?share=<entry>`: the Share extension's Add (share-to-orbit §3.3).
                     if let entryID = ShareHandoffLink.entryID(in: url) { model.requestShareClaim(entryID: entryID); return }
@@ -57,6 +62,11 @@ struct OrbitApp: App {
                 .environment(\.openURL, OpenURLAction { url in
                     model.openOrbitLink(url) ? .handled : .leaving(url)
                 })
+                // The account's Beta updates decides the app's Sparkle channel (D2): each read of the account is kept
+                // for the next check, and for a launch that is signed out or has not read it yet.
+                .onChange(of: model.user, initial: true) { _, user in
+                    if let user { updater.accountRead(user) }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     // Checkpoint open transcripts and the launch snapshot when the app leaves the foreground.
                     if phase != .active {
@@ -167,6 +177,8 @@ struct OrbitApp: App {
         }
         .defaultSize(width: 1440, height: 880)
         .commands { WorktreeReviewMenuCommands() }
+        // Links belong to the session window; a review group never opens a window for one.
+        .handlesExternalEvents(matching: [])
 
         WindowGroup(MainCheckoutCopy.label, id: ReviewWindows.mainCheckoutWindowID, for: String.self) { $workspaceID in
             if let workspaceID {
@@ -174,6 +186,7 @@ struct OrbitApp: App {
             }
         }
         .defaultSize(width: 980, height: 640)
+        .handlesExternalEvents(matching: [])
 
         // The local-runner manager (log + enroll + Start/Stop). A dedicated window — not a sheet —
         // so the menu-bar tray's "Manage…" can open it whether or not the main window is around.
@@ -204,6 +217,8 @@ struct OrbitApp: App {
     /// A review window gets what the main window's views read: the app model, the theme, and Orbit links.
     private func reviewWindow(_ content: some View) -> some View {
         content
+            // A key review window passes a link on to the session window instead of taking it.
+            .handlesExternalEvents(preferring: [], allowing: [])
             .environment(model)
             .preferredColorScheme(model.preferredColorScheme)
             .environment(\.openURL, OpenURLAction { url in

@@ -978,7 +978,9 @@ struct ProjectDetailView: View {
 
             Button {
                 showingCoordinatorMenu = false
-                if finished {
+                if store.coordinator?.coordination.workspaceId != nil {
+                    startNewCoordinator(store, finished: finished)
+                } else if finished {
                     replaceCoordinator(store)
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -1508,6 +1510,21 @@ struct ProjectDetailView: View {
         }
     }
 
+    /// Start a new coordinator (board coordinator-replace-model ⑦): the New Session draft in the workspace the
+    /// project is coordinated from, where the owner picks what the next one runs on and its first instruction, and
+    /// whose Send replaces it. A project bound to no workspace keeps the replace here, asked first when open.
+    private func startNewCoordinator(_ store: ProjectDetailModel, finished: Bool) {
+        if let workspaceID = store.coordinator?.coordination.workspaceId {
+            model.startNewCoordinatorDraft(projectID: projectID,
+                                           title: store.document?.title ?? model.projects?.project(projectID)?.title ?? "",
+                                           workspaceID: workspaceID)
+        } else if finished {
+            replaceCoordinator(store)
+        } else {
+            confirmingReplace = true
+        }
+    }
+
     /// Start the next coordinator and go to it, empty — where the project is coordinated now, or in
     /// the workspace Change workspace picked.
     private func replaceCoordinator(_ store: ProjectDetailModel, inWorkspace workspaceID: String? = nil) {
@@ -1840,7 +1857,7 @@ struct ProjectDetailView: View {
                                     subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
                                     systemImage: "arrow.triangle.2.circlepath"
                                 ) {
-                                    if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                                    startNewCoordinator(store, finished: finished)
                                 }
                             } label: { isOpen in
                                 Image(systemName: "chevron.down")
