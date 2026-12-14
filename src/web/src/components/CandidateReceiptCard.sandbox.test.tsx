@@ -185,7 +185,7 @@ it.each([
 });
 
 it('shows verification while the agent session is being spawned', () => {
-  const agent = shellStep('agent', { kind: 'AGENT_CHECK', status: 'RUNNING', integrationJobId: null, verifierSessionId: 'planned-session' });
+  const agent = shellStep('agent', { kind: 'AGENT_CHECK', status: 'RUNNING', integrationJobId: null, verifierSessionId: '00000000-0000-4000-8000-000000000001' });
   const card = render(candidate([agent]));
   expect(card.querySelector('.candidate-status-pill')?.textContent).toContain('Verifying');
   expect(card.textContent).not.toContain('Not progressing');
