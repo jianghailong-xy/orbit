@@ -187,14 +187,26 @@ function nowhereToOpenStatus(): CoordinatorStatus {
   };
 }
 
+/** The same status with no workspace bound to the coordination: Start has no New Session page to
+ *  open, so it falls back to the replace dialog. */
+function unbound(s: CoordinatorStatus): CoordinatorStatus {
+  return {
+    ...s,
+    coordination: { ...s.coordination, workspaceId: null, workspaceIdAbsentReason: 'NO_COORDINATION_WORKSPACE' },
+  };
+}
+
 let container: HTMLDivElement;
 let root: Root;
 /** The route the section navigated to, read off the router rather than off a spy: what matters is
  *  where a reader ENDS UP, not which function was called with what. */
 let landedOn = '';
+let landedSearch = '';
 
 function Probe() {
-  landedOn = useLocation().pathname;
+  const location = useLocation();
+  landedOn = location.pathname;
+  landedSearch = location.search;
   return null;
 }
 
@@ -202,6 +214,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   apiMock.mockReset();
   landedOn = '';
+  landedSearch = '';
   // The dialogs and the select subscribe to breakpoints on mount, and jsdom ships no matchMedia.
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: false,
@@ -374,9 +387,33 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
     expect(landedOn).not.toBe(`/sessions/${POINTER}`);
   });
 
+  it.each([
+    ['completed', completedStatus],
+    ['still open', liveStatus],
+  ])('Start on a %s coordinator opens the New Session page as the project\'s next one, and sends nothing', async (_, status) => {
+    // Board coordinator-replace-model ⑦: what the new one runs on, and what it hears first, are
+    // picked on the New Session page; the replace is sent from there.
+    const posts: string[] = [];
+    serve(status(), (path) => {
+      posts.push(path);
+      return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
+    });
+    await mount(section());
+
+    await openCoordinatorMenu();
+    await pressAny(/Start a new coordinator/);
+
+    expect(posts).toEqual([]);
+    // No question first, even for an open conversation: the page's banner says the send completes it.
+    expect(document.body.textContent).not.toMatch(/Complete this conversation/i);
+    expect(landedOn).toBe('/workspaces/3CuIHiSJZBQ7nLVUwc7ekz/new');
+    expect(new URLSearchParams(landedSearch).get('intent')).toBe('coordinator');
+    expect(new URLSearchParams(landedSearch).get('coordinatorFor')).toBe(PROJECT);
+  });
+
   it('replaces a completed coordinator through the door that replaces, never the one that resolves', async () => {
     const posts: Array<[string, unknown]> = [];
-    serve(completedStatus(), (path) => {
+    serve(unbound(completedStatus()), (path) => {
       posts.push([path, apiMock.mock.calls.at(-1)?.[1]]);
       return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
     });
@@ -421,7 +458,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
   it('says which press failed, and a second press retries THAT one', async () => {
     const posts: string[] = [];
-    serve(completedStatus(), (path) => {
+    serve(unbound(completedStatus()), (path) => {
       posts.push(path);
       return Promise.reject(
         new ApiError(
@@ -454,7 +491,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
   it('asks before it ends a conversation that is still open, and says what the press does', async () => {
     const posts: string[] = [];
-    serve(liveStatus(), (path) => {
+    serve(unbound(liveStatus()), (path) => {
       posts.push(path);
       return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
     });
@@ -477,7 +514,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
   it('keeps the coordinator when the question is answered the other way', async () => {
     const posts: string[] = [];
-    serve(liveStatus(), (path) => {
+    serve(unbound(liveStatus()), (path) => {
       posts.push(path);
       return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
     });
