@@ -19,7 +19,10 @@
 #   agent-eval    scripts/agent-eval.sh deterministic          (Agent contract eval)
 #   go-runner     go test -timeout $GO_TEST_TIMEOUT ./... in src/runner-go  (Go runner)
 #                   GO_TEST_TIMEOUT (default 30m; digits then s, m or h, else refused) and
-#                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment
+#                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment;
+#                   run with -json through scripts/ci/go-test-progress.go, which prints a line per
+#                   finished test (a package can take ~30 min here, and a step with no output is
+#                   killed as stalled) and the full output of each failing one
 #   swift         swift test in src/macos/OrbitKit, in swift:6.1  (Swift core)
 #   pg            24 pg specs (or all, --pg-all) against a throwaway PostgreSQL
 #   images        docker build of both images, then scripts/image-boot-check.sh
@@ -55,7 +58,7 @@ while [ $# -gt 0 ]; do
     --pg-all) pg_all=1 ;;
     --images) with_images=1 ;;
     --list) printf '%s\n' "${all_jobs[@]}" images; exit 0 ;;
-    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) jobs+=("$1") ;;
   esac
@@ -148,9 +151,10 @@ for job in "${jobs[@]}"; do
                    need go-runner go && run go-runner env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
                      GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
-                     bash -c 'cd src/runner-go && if [ -n "$GO_TEST_SKIP" ]; then
-                       go test -timeout "$GO_TEST_TIMEOUT" -skip "$GO_TEST_SKIP" ./...
-                     else go test -timeout "$GO_TEST_TIMEOUT" ./...; fi' ;;
+                     bash -c 'set -o pipefail; set -- -timeout "$GO_TEST_TIMEOUT"
+                       [ -z "$GO_TEST_SKIP" ] || set -- "$@" -skip "$GO_TEST_SKIP"
+                       (cd src/runner-go && go test -json "$@" ./...) 2>&1 |
+                         go run scripts/ci/go-test-progress.go' ;;
     swift)         need swift docker && { mkdir -p "$swift_scratch";
                      run swift docker run --rm --memory=8g -v "$root":/w:ro -v "$swift_scratch":/sb \
                        -w /w/src/macos/OrbitKit swift:6.1 swift test --scratch-path /sb; } ;;
