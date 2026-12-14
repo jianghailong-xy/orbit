@@ -90,7 +90,8 @@ class LandingOwnerReviewDeviceTest {
     }
 
     private fun closeDetails() {
-        compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        // The sheet is its own window: a system Back reaches it, the activity's dispatcher does not.
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("$tag:details-sheet").fetchSemanticsNodes().isEmpty() }
     }
 
