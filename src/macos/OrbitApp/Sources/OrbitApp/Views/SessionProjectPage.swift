@@ -1069,11 +1069,13 @@ struct SessionProjectPage: View {
             return
         }
         #endif
+        #if os(macOS)
         if rowNavigation == .selection {
             selectMember(session)
-        } else {
-            app.openProjectMember(session, push: true)
+            return
         }
+        #endif
+        app.openProjectMember(session, push: rowNavigation == .push)
     }
 
     /// A member chosen in a column shell's page. The Mac's right-hand column switches only the

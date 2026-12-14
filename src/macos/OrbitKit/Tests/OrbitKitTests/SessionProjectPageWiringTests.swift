@@ -513,7 +513,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let mac = try slice(member, from: "#if os(macOS)", to: "#else")
         XCTAssertTrue(mac.contains("app.selectProjectColumnMember(session)"))
         let open = try slice(page, from: "private func openMember(_ session: Session) {", to: "\n    }")
-        XCTAssertTrue(open.contains("if rowNavigation == .selection {") && open.contains("selectMember(session)"),
+        let macOpen = try slice(open, from: "#if os(macOS)", to: "#endif")
+        XCTAssertTrue(macOpen.contains("if rowNavigation == .selection {") && macOpen.contains("selectMember(session)"),
                       "the landing card's Open coordinator in the column switches only the conversation too")
     }
 
