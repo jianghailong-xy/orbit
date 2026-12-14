@@ -1,5 +1,5 @@
 {
-  "metadataVerifiedOn": "2026-12-14",
+  "metadataVerifiedOn": "2026-12-15",
   "supportedPlatforms": [
     "linux/amd64",
     "linux/arm64"
@@ -9,7 +9,7 @@
   "nodeImage": "node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1",
   "debianSnapshot": "20260928T000000Z",
   "codexPackage": "@openai/codex@0.177.4",
-  "claudeCodePackage": "@anthropic-ai/claude-code@2.1.346",
+  "claudeCodePackage": "@anthropic-ai/claude-code@2.1.347",
   "openCodePackage": "@opencode/cli-linux-x64-baseline@2.5.1 (amd64), @opencode/cli-linux-arm64@2.5.1 (arm64)",
   "kimiCode": {
     "version": "2.10.0",
@@ -58,7 +58,7 @@
     "node": "https://hub.docker.com/v2/repositories/library/node/tags/26.10.0-trixie-slim",
     "dockerfileFrontend": "https://hub.docker.com/v2/repositories/docker/dockerfile/tags/1.7.1",
     "codex": "https://registry.npmjs.org/@openai/codex/0.177.4",
-    "claudeCode": "https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.346",
+    "claudeCode": "https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.347",
     "codexLayout": "https://github.com/openai/codex/blob/rust-v0.176.0/scripts/codex_package/README.md",
     "debian": "https://snapshot.debian.org/archive/debian/20260928T000000Z/dists/trixie/Release",
     "debianSecurity": "https://snapshot.debian.org/archive/debian-security/20260928T000000Z/dists/trixie-security/Release",
