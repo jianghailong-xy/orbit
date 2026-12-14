@@ -1396,11 +1396,16 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
       assert.equal(guardStep.fromHardGuardrail, true);
       assert.equal((guardStep.spec as { timeoutSeconds?: number }).timeoutSeconds, 2700);
 
-      // The declared ceiling is what the runner is handed.
-      const claimed = await relay.dispatch({
-        runnerId: runner.id, leaseOwner: 'lease-p1c-wall', draining: false, capabilities: ['integration-job/v1', 'integration-progress/v2'],
-      });
-      const cmd = claimed.find((c) => c.jobId === guardStep.integrationJobId);
+      // The declared ceiling is what the runner is handed. A dispatch claims the oldest queued job, and earlier cases
+      // settled their steps without claiming theirs, so claim until this step's job comes up.
+      let cmd: Awaited<ReturnType<typeof relay.dispatch>>[number] | undefined;
+      for (let i = 0; i < 50 && !cmd; i += 1) {
+        const claimed = await relay.dispatch({
+          runnerId: runner.id, leaseOwner: 'lease-p1c-wall', draining: false, capabilities: ['integration-job/v1', 'integration-progress/v2'],
+        });
+        if (claimed.length === 0) break;
+        cmd = claimed.find((c) => c.jobId === guardStep.integrationJobId);
+      }
       assert.ok(cmd, 'the guardrail step is handed out');
       assert.equal(cmd.shellStep?.timeoutSeconds, 2700);
 
