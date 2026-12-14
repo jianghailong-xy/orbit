@@ -739,7 +739,7 @@ test('Agent-First Landing Phase 1: moving candidates without jobs omit inFlight,
     },
   });
 
-  // 1. PLANNING candidate without any active job + live policySession -> liveness: 'LIVE', quiet: false
+  // 1. PLANNING candidate with a live policy session has no in-flight job
   const policySessionId = randomUUID();
   await prisma.session.create({
     data: {
@@ -804,7 +804,7 @@ test('Agent-First Landing Phase 1: moving candidates without jobs omit inFlight,
   assert.equal(intView.inFlight, null);
   assert.equal(intView.activeCandidate?.candidateId, planningCandidateId);
 
-  // Mark policySession ended -> immediate quiet: true & synthesized inFlight.liveness: 'LEASE_EXPIRED'
+  // An ended policy session changes candidate liveness without creating an in-flight job.
   await prisma.session.update({
     where: { id: policySessionId },
     data: { finishedAt: new Date(), endReason: 'natural' },

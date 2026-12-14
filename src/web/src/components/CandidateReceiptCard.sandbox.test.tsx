@@ -155,3 +155,12 @@ it('distinguishes a stranded prepare from a quiet runner job', () => {
   expect(running.textContent).toContain('QUIET');
   expect(running.querySelector('.anticon-loading')).not.toBeNull();
 });
+
+it('does not animate a running shell step whose job already finished', () => {
+  const stranded = render(candidate([shellStep('old', { status: 'RUNNING', quiet: true })], {
+    currentJobId: 'job-old', currentJobState: 'READY',
+  }));
+  expect(stranded.textContent).toContain('Not progressing: no active job');
+  expect(stranded.querySelector('.anticon-loading')).toBeNull();
+  expect(stranded.textContent).not.toContain('QUIET');
+});

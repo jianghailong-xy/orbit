@@ -67,7 +67,7 @@ import { describePolicyGateSpawnFailure, type PolicyGateDiffMetadata } from './p
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
 import { readProjectLandingPolicySummary } from './project-landing-policy';
-import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES } from './in-flight-job-states';
+import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
 import { branchName } from './project-criterion-landing';
@@ -158,6 +158,18 @@ export interface CandidateJobSettledEvent {
   diffStat?: string | null;
   diffExcerpt?: string | null;
 }
+
+type StrandedCandidateJob = {
+  candidateId: string;
+  candidateState: 'PREPARING' | 'VERIFYING' | 'LANDING';
+  stepId: string | null;
+  stepStatus: string | null;
+  stageIndex: number;
+} & (CandidateJobSettledEvent | {
+  jobId: null;
+  state: null;
+  ownerId: string;
+});
 
 /**
  * Candidate State Machine & Lifecycle Orchestrator
@@ -2320,10 +2332,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
   /** Select the stage's job, including each parallel shell step. Agent checks run in sessions. */
   private strandedJobs(db: Pick<PrismaService, '$queryRaw'>, cutoff: Date, candidateId?: string) {
-    return db.$queryRaw<Array<CandidateJobSettledEvent & {
-      candidateId: string; candidateState: ProjectLandingCandidateState; stepId: string | null;
-      stepStatus: string | null; stageIndex: number;
-    }>>`
+    return db.$queryRaw<StrandedCandidateJob[]>`
       SELECT c.id AS "candidateId", c.state AS "candidateState", c.owner_id AS "ownerId",
              c.project_id AS "projectId", c.landing_id AS "landingId", s.id AS "stepId",
              s.status AS "stepStatus", s.stage_index AS "stageIndex",
@@ -2348,7 +2357,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
        WHERE c.state IN ('PREPARING', 'VERIFYING', 'LANDING')
          AND (s.kind IS NULL OR s.kind = 'SHELL')
          AND GREATEST(s.finished_at, COALESCE(j.finished_at, j.updated_at, s.started_at, c.created_at)) <= ${cutoff}
-         AND (j.id IS NULL OR j.state NOT IN ('RUNNING', 'QUEUED'))
+         AND (j.id IS NULL OR j.state NOT IN ${RUNNER_JOB_STATES_SQL})
          ${candidateId ? Prisma.sql`AND c.id = ${candidateId}::uuid` : Prisma.empty}`;
   }
 
@@ -2356,35 +2365,24 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     const cutoff = new Date(now.getTime() - 60_000);
     for (const job of await this.strandedJobs(this.prisma, cutoff)) {
       try {
-        const invalidPrepare = job.kind === 'PREPARE_CANDIDATE' && job.state === 'READY'
-          && (!job.testedTreeSha || !job.testedSha);
-        const invalidLand = job.kind === 'LAND_CANDIDATE' && (
-          !['LANDED', 'ALREADY_LANDED', 'PULL_REQUEST', 'ERROR', 'CHECK_FAILED', 'CONFLICT', 'CANCELLED'].includes(job.state)
-          || (job.state === 'LANDED' && !job.landedSha)
-          || (job.state === 'PULL_REQUEST' && !job.pullRequestId)
-        );
-        if (job.jobId && !invalidPrepare && !invalidLand) {
-          if (job.kind === 'LANDING_STEP_SHELL' && job.stepStatus !== 'RUNNING') {
-            // A crash can also fall between the step commit and advancing its stage.
-            await this.policyGate.advanceAfterStepFinished(job.ownerId, job.candidateId, job.stageIndex, {
-              stalled: job.errorCode === 'STEP_OUTPUT_STALLED',
-              sandboxFailed: job.errorCode === 'SANDBOX_PROVISION_FAILED' || job.errorCode === 'SANDBOX_SEED_FAILED',
-            });
-          } else {
-            await this.onIntegrationJobSettled(job);
+        let detail = `No job exists for the candidate in ${job.candidateState}.`;
+        if (job.jobId !== null) {
+          try {
+            await this.replayCandidateJob(job);
+            continue;
+          } catch (error) {
+            if (!(error instanceof ConflictException || error instanceof BadRequestException)) throw error;
+            detail = `Cannot apply ${job.kind} result from job ${job.jobId}. ${error.message}`;
           }
-          continue;
         }
         await this.failCandidateWithRouting({
           candidateId: job.candidateId, ownerId: job.ownerId,
           onlyIf: { state: job.candidateState }, kind: 'INTEGRATION_ERROR',
           failureCode: job.jobId ? 'CANDIDATE_JOB_RESULT_INVALID' : 'CANDIDATE_JOB_MISSING',
           title: 'Landing candidate cannot progress',
-          detail: job.jobId
-            ? `Cannot apply ${job.kind} result ${job.state} from job ${job.jobId}.`
-            : `No job exists for the candidate in ${job.candidateState}.`,
+          detail,
           confirmInTx: async tx => (await this.strandedJobs(tx, cutoff, job.candidateId))
-            .some(row => row.stepId === job.stepId && row.jobId === job.jobId && row.state === job.state),
+            .some(row => row.stepId === job.stepId && row.jobId === job.jobId && row.state === job.state && row.stepStatus === job.stepStatus),
         });
       } catch (error) {
         this.logger.warn(`Candidate ${job.candidateId} reconciliation failed: ${error}`);
@@ -2392,14 +2390,38 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async replayCandidateJob(job: StrandedCandidateJob & CandidateJobSettledEvent): Promise<void> {
+    if (job.kind === 'LAND_CANDIDATE' && !['PULL_REQUEST', 'LANDED', 'ALREADY_LANDED',
+      'CANCELLED', 'ERROR', 'CHECK_FAILED', 'CONFLICT'].includes(job.state)) {
+      throw new ConflictException(`Unsupported land result ${job.state}.`);
+    }
+    if (job.state === 'PULL_REQUEST' && !job.pullRequestId) {
+      throw new ConflictException('Pull request result is missing the pull request ID.');
+    }
+    if (job.kind === 'LANDING_STEP_SHELL' && job.state === 'CANCELLED') {
+      // A cancelled candidate is excluded by the scan. A still-verifying candidate
+      // cannot accept a cancelled check as a pass.
+      throw new ConflictException('The verification job was cancelled.');
+    }
+    if (job.kind === 'LANDING_STEP_SHELL' && job.stepStatus !== 'RUNNING') {
+      // A crash can also fall between the step commit and advancing its stage.
+      await this.policyGate.advanceAfterStepFinished(job.ownerId, job.candidateId, job.stageIndex, {
+        stalled: job.errorCode === 'STEP_OUTPUT_STALLED',
+        sandboxFailed: job.errorCode === 'SANDBOX_PROVISION_FAILED' || job.errorCode === 'SANDBOX_SEED_FAILED',
+      });
+    } else {
+      await this.onIntegrationJobSettled(job, job.candidateId);
+    }
+  }
+
   /**
    * Post-commit hook invoked by `IntegrationJobRelay` / `deliverIntegrationAftermath` whenever
    * a `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, or `LAND_CANDIDATE` job commits a result.
    */
-  async onIntegrationJobSettled(event: CandidateJobSettledEvent): Promise<void> {
+  async onIntegrationJobSettled(event: CandidateJobSettledEvent, replayCandidateId?: string): Promise<void> {
     if (!event.landingId) return;
     const candidate = await this.prisma.projectLandingCandidate.findFirst({
-      where: { landingId: event.landingId, ownerId: event.ownerId },
+      where: { id: replayCandidateId, landingId: event.landingId, ownerId: event.ownerId },
       orderBy: { createdAt: 'desc' },
       select: { id: true, state: true },
     });
@@ -2472,6 +2494,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           codebaseId: true,
           landingId: true,
           baseSha: true,
+          candidateCommitSha: true,
           candidateRef: true,
           state: true,
         },
@@ -2492,14 +2515,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
       if (event.state === 'LANDED' || event.state === 'ALREADY_LANDED') {
         if (!isTerminalCandidateState(fullCandidate.state)) {
+          const landedSha = event.landedSha ?? fullCandidate.candidateCommitSha;
+          if (!landedSha) throw new ConflictException('Land result has no landed or candidate commit SHA.');
           await this.transitionCandidateState({
             ownerId: event.ownerId,
             candidateId: fullCandidate.id,
             to: 'LANDED',
-            landedSha: event.landedSha ?? null,
+            landedSha,
             integrationJobId: event.jobId,
           });
-        } else if (fullCandidate.state === 'LANDED') {
+        } else if (!replayCandidateId && fullCandidate.state === 'LANDED') {
           // When `applyIntegrationJobResult` already moved the candidate to LANDED atomically in the
           // job result transaction (with M9 receipts), still run post-commit cleanup, status
           // derivation, and rev 47 PROJECT_MERGED_INTO_UPSTREAM wake idempotently.

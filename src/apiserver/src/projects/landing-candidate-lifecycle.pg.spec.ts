@@ -1590,7 +1590,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
 
   await t.test('recover committed job results and route stranded candidates to the coordinator', async () => {
     const afterGrace = new Date(Date.now() + 120_000);
-    for (const scenario of ['running', 'missing', 'invalid', 'prepare', 'verify', 'land'] as const) {
+    for (const scenario of ['running', 'missing', 'invalid', 'prepare', 'hook-first', 'verify', 'land'] as const) {
       const state = scenario === 'verify' ? 'VERIFYING' : scenario === 'land' ? 'LANDING' : 'PREPARING';
       const key = `recovery-${randomUUID()}`;
       const c = await seedCandidate({ state, serialKey: key, stepStatus: 'RUNNING' });
@@ -1615,6 +1615,20 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       const read = await candidates.listLandings({ ownerId, projectId, candidateId: c.candidateId });
       assert.equal(read.candidates[0].currentJobId, job?.id ?? null);
       assert.equal(read.candidates[0].currentJobState, job?.state ?? null);
+      if (scenario === 'hook-first') {
+        await candidates.onIntegrationJobSettled({ ...job!, jobId: job!.id, kind });
+        assert.equal((await prisma.projectLandingCandidate.findUniqueOrThrow({ where })).state, 'PLANNING');
+      }
+      if (scenario === 'prepare') {
+        await candidates.reconcileCandidateJobs();
+        assert.equal((await prisma.projectLandingCandidate.findUniqueOrThrow({ where })).state, 'PREPARING');
+        const response = await call(server!, 'GET',
+          `/api/runner/projects/${pid62}/landings?candidateId=${uuidToBase62(c.candidateId)}`,
+          runnerToken, undefined, { 'x-orbit-session-id': coordinatorSessionId });
+        assert.equal(response.status, 200, response.text);
+        assert.equal(response.json.candidates[0].currentJobId, uuidToBase62(job!.id));
+        assert.equal(response.json.candidates[0].currentJobState, 'READY');
+      }
       await candidates.reconcileCandidateJobs(afterGrace);
       const result = await prisma.projectLandingCandidate.findUniqueOrThrow({ where });
       if (scenario === 'missing' || scenario === 'invalid') {
@@ -1623,7 +1637,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
         assert.equal(await prisma.projectOpenItem.count({
           where: { projectId, assignee: 'COORDINATOR', state: 'OPEN', dedupeKey: `IE:candidate:${c.candidateId}:${result.failureCode}` },
         }), 1);
-      } else if (scenario === 'prepare') {
+      } else if (scenario === 'prepare' || scenario === 'hook-first') {
         assert.equal(result.state, 'PLANNING');
         assert.equal(result.baseSha, SHA('a'));
         assert.equal(result.candidateTreeSha, SHA('c'));

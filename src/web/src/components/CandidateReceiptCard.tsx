@@ -670,6 +670,8 @@ export function CandidateReceiptCard({
       >
         {waits ? (
           <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.WAITS_FOR_CHECK_ABOVE}>○</span>
+        ) : missingJob && step.status === 'RUNNING' ? (
+          <span className="candidate-step-glyph" aria-label="No active job">○</span>
         ) : (
           <StepStatusGlyph status={step.status} />
         )}

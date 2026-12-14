@@ -334,8 +334,9 @@ export async function hydrateLandingCandidateDtos(
       return c.state === 'VERIFYING' && planStepsRows.some(step =>
         step.status === 'RUNNING' && step.integrationJobId === job.id);
     });
-    const activeJob = pickActiveJobForCandidate(stageJobs.filter(job => isInFlightJobState(job.state)));
-    const currentJob = activeJob ?? stageJobs[0];
+    const currentJobs = c.state === 'VERIFYING' ? stageJobs : stageJobs.slice(0, 1);
+    const activeJob = pickActiveJobForCandidate(currentJobs.filter(job => isInFlightJobState(job.state)));
+    const currentJob = activeJob ?? currentJobs[0];
     const { quiet, quietSeconds } = computeCandidateQuiet(
       {
         state: c.state,
