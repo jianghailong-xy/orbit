@@ -131,9 +131,9 @@
       "Same as this one",
       "Claude Code",
       "Codex",
-      "Kimi Code · Not signed in",
-      "OOpenCode · Not installed",
-      "DeepSeek Harness · Update runner",
+      "Kimi Code \u00b7 Not signed in",
+      "OOpenCode \u00b7 Not installed",
+      "DeepSeek Harness \u00b7 Update runner",
       "Grok Build"
     ]
   },
@@ -175,9 +175,9 @@
       "Same as this one",
       "Claude Code",
       "Codex",
-      "Kimi Code · Not signed in",
-      "OOpenCode · Not installed",
-      "DeepSeek Harness · Update runner",
+      "Kimi Code \u00b7 Not signed in",
+      "OOpenCode \u00b7 Not installed",
+      "DeepSeek Harness \u00b7 Update runner",
       "Grok Build"
     ]
   },
@@ -209,7 +209,7 @@
         "h": 157.984375
       }
     },
-    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Pick a model…Complete and start newCancel",
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Pick a model\u2026Complete and start newCancel",
     "options": []
   },
   "8-proposal-picker-open": {
@@ -245,14 +245,14 @@
         "h": 157.984375
       }
     },
-    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Pick a model…Complete and start newCancel",
+    "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Pick a model\u2026Complete and start newCancel",
     "options": [
-      "Antigravity CLI (this one) · Quota used up",
+      "Antigravity CLI (this one) \u00b7 Quota used up",
       "Claude Code",
       "Codex",
-      "Kimi Code · Not signed in",
-      "OOpenCode · Not installed",
-      "DeepSeek Harness · Update runner",
+      "Kimi Code \u00b7 Not signed in",
+      "OOpenCode \u00b7 Not installed",
+      "DeepSeek Harness \u00b7 Update runner",
       "Grok Build"
     ]
   },
@@ -291,13 +291,40 @@
     },
     "strip": "Coordinator failedResume this coordinator to continue the project, or start a fresh coordinator.Complete this failed conversation and open a fresh coordinator with the project's state digest?New coordinator runs onPick another if this one's model or provider has stopped working.Claude CodeComplete and start newCancel",
     "options": [
-      "Antigravity CLI (this one) · Quota used up",
+      "Antigravity CLI (this one) \u00b7 Quota used up",
       "Claude Code",
       "Codex",
-      "Kimi Code · Not signed in",
-      "OOpenCode · Not installed",
-      "DeepSeek Harness · Update runner",
+      "Kimi Code \u00b7 Not signed in",
+      "OOpenCode \u00b7 Not installed",
+      "DeepSeek Harness \u00b7 Update runner",
       "Grok Build"
     ]
+  },
+  "10-project-menu": {
+    "clip": {
+      "x": 0,
+      "y": 0,
+      "width": 1420,
+      "height": 900
+    },
+    "marks": {}
+  },
+  "12-project-picker-open": {
+    "clip": {
+      "x": 0,
+      "y": 0,
+      "width": 1420,
+      "height": 900
+    },
+    "marks": {}
+  },
+  "13-project-picked": {
+    "clip": {
+      "x": 0,
+      "y": 0,
+      "width": 1420,
+      "height": 900
+    },
+    "marks": {}
   }
 }

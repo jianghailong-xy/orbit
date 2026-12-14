@@ -101,9 +101,15 @@
   <ol class="b-steps">
     <li><b>Built · Field width</b> (⑨): the strip’s select is capped at 420 px.</li>
     <li><b>Built · A</b> (⑦ ⑧): the strip reads the failed turn’s error the way the “Usage limit reached” card does (quota used up, or signed out), drops the default, greys “this one” and keeps the button disabled until a pick. Web only.</li>
-    <li><b>Not built · Project page.</b> Its “Start a new coordinator” buttons (project card menu, progress row) still send no model, and that page has no engine list. Either they send you to the coordinator’s strip, or the page loads the runner’s engines and gets the same picker. A separate change.</li>
+    <li><b>Prototype · Project page</b> (row ④, board-6): its “Start a new coordinator” buttons (card menu, progress row) open a dialog with the same picker. On this branch, not merged.</li>
     <li><b>Not built · macOS, iOS, Android</b> show the same strip; the server change already serves them once they send a model.</li>
   </ol>
+</section>
+
+<section class="b-part" id="part-6">
+  <h2>④ Prototype: the project page <span>the commit after 6682fb2bbc, not merged</span></h2>
+  <p class="b-sub">The coordinator card’s menu (and the progress row’s press when the coordinator ended) opens a dialog with the same picker as the strip, on the runner of the project’s coordination workspace. Same rule as A: after a failure on its model, no default, “this one” greyed, the button waits for a pick.</p>
+  <div class="b-frames" data-row="project"></div>
 </section>
 
 <script type="module">
@@ -131,6 +137,14 @@ const FRAMES = {
       notes: [[8, '“Antigravity CLI (this one) · Quota used up”, greyed like the other engines that can’t run.']] },
     { shot: '9-proposal-picked', tag: ['rec', 'Claude Code picked'], marks: [{ n: 9, box: 'picker' }],
       notes: [[9, 'A field’s width (420 px). Pressing now completes this conversation and opens the new coordinator on Claude Code.']] },
+  ],
+  project: [
+    { shot: '10-project-menu', tag: ['rec', 'Card menu'], marks: [{ n: 10, x: 1018, y: 483, w: 328, h: 114 }],
+      notes: [[10, 'The same menu item as today. It used to ask “are you sure” and reopen on the old model; now it opens the dialog.']] },
+    { shot: '12-project-picker-open', tag: ['rec', 'Dialog, picker open'], marks: [{ n: 11, x: 496, y: 329, w: 430, h: 285 }],
+      notes: [[11, '“Pick a model…”, nothing preselected; “Antigravity CLI (this one) · Quota used up” greyed, with the runner’s other engines.']] },
+    { shot: '13-project-picked', tag: ['rec', 'Claude Code picked'], marks: [{ n: 12, x: 496, y: 301, w: 430, h: 70 }],
+      notes: [[12, '<b>Complete and start a new one</b> is enabled once there is a pick; the new coordinator opens on Claude Code.']] },
   ],
 };
 const boxes = await (await fetch('shots/boxes.json')).json();
