@@ -778,7 +778,7 @@ internal fun PermissionModeItems(model: ComposerModel, state: ComposerState, det
     val modes = catalog.permissions(engine, detail.text("provider").orEmpty(), detail.text("model").orEmpty())
     // Bypass on a root runner stays in the list, greyed with why (iOS `permissionModeNote`, web's disabled option): Claude Code
     // refuses it under root, and a session cannot move machines.
-    val rootRefused = engine != ProviderEngines.DSH && modes.isNotEmpty() && catalog.runner.flag("runsAsRoot") == true
+    val rootRefused = engine != ProviderEngines.DSH && engine != ProviderEngines.PI && modes.isNotEmpty() && catalog.runner.flag("runsAsRoot") == true
     val listed = MODE_ORDER.filter { it in modes || it == "default" && engine == CursorRuntime.ENGINE && modes.isNotEmpty() ||
         it == PermissionModes.BYPASS && rootRefused }
     val current = shownPermissionMode(detail, engine)
