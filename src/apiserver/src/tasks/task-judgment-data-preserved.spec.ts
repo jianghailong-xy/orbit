@@ -3994,7 +3994,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // relation, preserved trigger or function, or DONE fence is named.
       '2303_managed_volume_pool',
       // 2304 adds a nullable session placement record. No existing rows, judgment tables, triggers or DONE fence change.
-      '2304_session_skipped_machines'],
+      '2304_session_skipped_machines',
+      // 2305 adds CANCELLED to the `managed_sandbox_state` enum. No rows or task tables are touched.
+      '2305_managed_sandbox_cancelled_state',
+      // 2306 backfills deliberate pre-run stops from `managed_sandbox` / `managed_sandbox_event` to CANCELLED.
+      '2306_managed_sandbox_cancelled_backfill'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

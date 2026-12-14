@@ -5717,7 +5717,10 @@ export interface IntegrationJobResultResponse {
 /** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
-  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
+  | 'STOPPING' | 'STOPPED' | 'WAKING'
+  /** Deliberately stopped before its first run (§6): nothing is kept and it cannot be woken. */
+  | 'CANCELLED'
+  | 'FAILED' | 'PURGED'
   /** Waiting for room on Orbit Cloud (§16): it starts when room frees, and waits until then unless it is stopped (S35). */
   | 'QUEUED';
 
@@ -5747,7 +5750,8 @@ export type SandboxPurgeReason =
  * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
  * behind may still start first) and `queuedAt` (when it last joined the queue); both are null in any other state and
  * absent from an apiserver that predates the queue. Since S35 a queued sandbox has no time it stops waiting, so no
- * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
+ * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
+ * cancelled a sandbox before its first run.
  */
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
