@@ -3991,7 +3991,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2298_workspace_runner_set_null',
       // 2299 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
       // Renumbered from 2280 above origin/main's 2282-2298.
-      '2299_project_spinoff_origin'],
+      '2299_project_spinoff_origin',
+      // 2303 creates the empty `managed_volume_pool` table (the blank data volumes of Tier 5A) with its enum, indexes,
+      // CHECK and its own forward-only BEFORE UPDATE trigger and function. No row is written, and no task, preserved
+      // relation, preserved trigger or function, or DONE fence is named.
+      '2303_managed_volume_pool'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

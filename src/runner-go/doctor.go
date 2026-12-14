@@ -324,6 +324,13 @@ func lookPathIn(bin, pathList string) (string, bool) {
 }
 
 func checkEngine(spec engineSpec, servicePath string) engineHealth {
+	return checkEngineWith(spec, servicePath, false)
+}
+
+// checkEngineWith is checkEngine, which for storedAuth answers an Antigravity sign-in from its stored files alone
+// (antigravityStoredAuth) rather than asking agy's /usage, which takes seconds: the engine probe's first answer, whose
+// full one follows (engineHealthProbe.refreshLocked).
+func checkEngineWith(spec engineSpec, servicePath string, storedAuth bool) engineHealth {
 	h := engineHealth{spec: spec}
 	if spec.bin == providerDsh {
 		node, platformErr := dshPlatform()
@@ -391,7 +398,9 @@ func checkEngine(spec engineSpec, servicePath string) engineHealth {
 	} else {
 		h.version = engineVersion(abs)
 	}
-	if spec.bin == providerAntigravity {
+	if spec.bin == providerAntigravity && storedAuth {
+		h.auth, h.authSource = antigravityStoredAuth(nil)
+	} else if spec.bin == providerAntigravity {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		h.auth, h.authSource, h.planUsage = probeAntigravityAuth(ctx, abs, nil)

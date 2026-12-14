@@ -258,6 +258,29 @@ type antigravityGoogleUsageCommand struct {
 	} `json:"data"`
 }
 
+// antigravityStoredAuth is probeAntigravityAuth's answer from what is stored alone, without asking agy: a saved
+// Google sign-in reads signed in until agy's /usage says otherwise, as a Claude login with a refresh token does
+// (claudeStoredSignedIn). An empty token file is not a sign-in to vouch for, nor one that cannot be read: unknown.
+// The engine probe's first answer, which must not wait the 4–6 s a signed-in agy takes to answer /usage; the full
+// answer follows it.
+func antigravityStoredAuth(env []string) (authState, string) {
+	if info, err := os.Stat(antigravityTokenFile(antigravityGoogleDirIn(env))); err == nil && !info.IsDir() {
+		if info.Size() == 0 {
+			return authUnknown, "google"
+		}
+		return authYes, "google"
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return authUnknown, "google"
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	if strings.TrimSpace(envValue(env, "GEMINI_API_KEY")) != "" {
+		return authYes, "env_key"
+	}
+	return authNo, ""
+}
+
 func probeAntigravityAuth(ctx context.Context, binPath string, env []string) (authState, string, *PlanUsage) {
 	if info, err := os.Stat(antigravityTokenFile(antigravityGoogleDirIn(env))); err == nil && !info.IsDir() {
 		result := probeAntigravityGoogle(ctx, binPath, env)

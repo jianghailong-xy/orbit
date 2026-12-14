@@ -61,6 +61,15 @@ export interface ManagedRunnerProfile {
    */
   files?: { namespace: string };
   /**
+   * Pre-warmed blank data volumes (Tier 5A, docs/managed-runner-volume-pool.md). Absent, or `size` 0: every new
+   * runner's volume is provisioned on demand, as before. `size` N (at most MANAGED_VOLUME_POOL_MAX): the manager keeps
+   * N formatted, initialized volumes of `storage` ready, and a new runner's fixed-name claim binds to one of them
+   * instead of waiting for a volume to be provisioned and formatted; when none is ready it is provisioned on demand.
+   * Needs the pool's RBAC and admission rules (deploy/managed-runner/admission/volume-pool-admission-webhook.template.json).
+   * Size 0 with the section kept finishes the fills already under way and claims nothing.
+   */
+  volumePool?: { size: number };
+  /**
    * Orbit Cloud sandboxes (docs/sandbox-design.md §3-§5). Absent, this environment has none. Present, it is the second
    * context the sandbox manager acts in, and every fact the sandbox tasks read from the profile. The switch
    * (managed-runner-sandbox-gate.ts) is separate: a profile carrying this does nothing while it is off.
@@ -368,6 +377,9 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const PLACEHOLDER = /REPLACE_ME|__[A-Z0-9_]+__|\$\{/;
 
 /** Validate a parsed profile. Every problem is reported, not just the first. */
+/** The most pre-warmed volumes a profile may keep (`volumePool.size`): a handful covers the signups of an hour. */
+export const MANAGED_VOLUME_POOL_MAX = 10;
+
 export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileResult {
   const problems: string[] = [];
   const at = (path: string): unknown =>
@@ -444,6 +456,7 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
       capacity: text('storage.capacity', QUANTITY, 'is not a quantity'),
     },
     ...(at('files') === undefined ? {} : { files: { namespace: text('files.namespace', DNS_LABEL, 'must be a DNS label') } }),
+    ...(at('volumePool') === undefined ? {} : { volumePool: { size: count('volumePool.size', 0, MANAGED_VOLUME_POOL_MAX) } }),
     ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, https, at, problems) }),
     runner: {
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
