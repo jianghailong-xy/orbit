@@ -29,6 +29,7 @@ import {
   MANAGED_ADMISSION_DENIAL_MARKER,
   admissionReviewResponse,
   decidePodAdmission,
+  podImages,
   type PodAdmissionDecision,
   type PodAdmissionMapping,
   type PodAdmissionRequest,
@@ -255,6 +256,53 @@ test('a Pod wholly on runner.image or wholly on runner.previousImage is admitted
   // Without previousImage, only runner.image.
   assert.deepEqual(await review(podOn(current), profile), { allowed: true, reason: 'AUTHORIZED' });
   refusedWith(await review(podOn(previous), profile), 'NOT_THE_TEMPLATE', 'no previousImage');
+});
+
+test('with runner.stableImage pinned, a Pod wholly on runner.image, runner.previousImage or runner.stableImage is admitted, and nothing else', async () => {
+  const previous = `registry.invalid/orbit-cloud-runner@sha256:${'b'.repeat(64)}`;
+  const stable = `registry.invalid/orbit-cloud-runner@sha256:${'d'.repeat(64)}`;
+  const fourth = `registry.invalid/orbit-cloud-runner@sha256:${'c'.repeat(64)}`;
+  const current = profile.runner.image;
+  const pinned = structuredClone(profile);
+  Object.assign(pinned.runner, { previousImage: previous, stableImage: stable, stableImageVersion: '0.2.0' });
+  const prisma = { managedRunner: { findMany: async () => [reserved()] } } as never;
+  /** The manager's Pod with every container on `image`, then the runner container on `runner`; `init` false: a wake on
+   *  an initialized volume, with no init container. */
+  const podOn = (image: string, runner = image, init = true) => {
+    const pod = buildManagedPod({ ownerId: OWNER, runnerId: RUNNER, generation: 3, namespace: NS }, PVC_UID, profile, { omitVolumeInit: !init });
+    for (const c of [...((pod.spec.initContainers ?? []) as Array<{ image: string }>), ...(pod.spec.containers as Array<{ image: string }>)]) c.image = image;
+    (pod.spec.containers as Array<{ image: string }>)[0].image = runner;
+    return pod;
+  };
+  const review = (pod: Pod, using = pinned) => reviewPodAdmission(prisma, using, create(pod));
+  const AUTHORIZED = { allowed: true, reason: 'AUTHORIZED' };
+
+  for (const [label, image] of [['runner.image', current], ['runner.previousImage', previous], ['runner.stableImage', stable]]) {
+    assert.deepEqual(await review(podOn(image)), AUTHORIZED, label);
+    assert.deepEqual(await review(podOn(image, image, false)), AUTHORIZED, `${label}, no init container`);
+  }
+  refusedWith(await review(podOn(fourth)), 'NOT_THE_TEMPLATE', 'a fourth image');
+  refusedWith(await review(podOn(fourth, fourth, false)), 'NOT_THE_TEMPLATE', 'a fourth image, no init container');
+  // A pinned image beside one that is not, either way round.
+  refusedWith(await review(podOn(stable, fourth)), 'NOT_THE_TEMPLATE', 'runner on a fourth image, init on the stable one');
+  refusedWith(await review(podOn(fourth, stable)), 'NOT_THE_TEMPLATE', 'runner on the stable image, init on a fourth');
+  refusedWith(await review(podOn(current, fourth)), 'NOT_THE_TEMPLATE', 'runner on a fourth image, init on the current one');
+  // Two pins in one Pod: no Pod the manager makes runs some of each.
+  refusedWith(await review(podOn(current, stable)), 'NOT_THE_TEMPLATE', 'runner on the stable image, init on the current');
+  refusedWith(await review(podOn(stable, previous)), 'NOT_THE_TEMPLATE', 'runner on the previous image, init on the stable');
+
+  // The Pod the manager builds for an account without Beta updates, from the stable pin, is admitted as it is.
+  const built = buildManagedPod({ ownerId: OWNER, runnerId: RUNNER, generation: 3, namespace: NS }, PVC_UID, pinned, { image: stable });
+  assert.deepEqual(podImages(built), [stable, stable]);
+  assert.deepEqual(await review(built), AUTHORIZED);
+
+  // Without stableImage, as before: runner.image and runner.previousImage, and the stable one is refused.
+  const unpinned = structuredClone(pinned);
+  delete unpinned.runner.stableImage;
+  delete unpinned.runner.stableImageVersion;
+  assert.deepEqual(await review(podOn(current), unpinned), AUTHORIZED);
+  assert.deepEqual(await review(podOn(previous), unpinned), AUTHORIZED);
+  refusedWith(await review(podOn(stable), unpinned), 'NOT_THE_TEMPLATE', 'no stableImage');
 });
 
 test('the Drive is the one addition: exactly its CSI volume, mounted only by the runner as designed', () => {

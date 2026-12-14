@@ -208,6 +208,11 @@ export interface BuildManagedPodOptions {
    * volume already confirmed initialized (`volumeInitializedAt != null && attempt === 0`).
    */
   omitVolumeInit?: boolean;
+  /**
+   * The image every container runs: the profile's `runner.image` unless the owner's is its `runner.stableImage`
+   * (an account without Beta updates, docs/runner-beta-updates-design.md §3). Any other is refused by the guard.
+   */
+  image?: string;
 }
 
 /** The fixed-name bare Pod of `identity.generation`, as runner-pod.yaml.example lays it out. */
@@ -218,6 +223,7 @@ export function buildManagedPod(
   options: BuildManagedPodOptions = {},
 ): Pod {
   const runner = profile.runner;
+  const image = options.image ?? runner.image;
   const stateMounts = [
     { name: 'user-state', mountPath: '/home/orbit' },
     { name: 'user-state', mountPath: '/tmp', subPath: TMP_SUBPATH },
@@ -259,7 +265,7 @@ export function buildManagedPod(
           initContainers: [
             {
               name: 'private-volume-directories',
-              image: runner.image,
+              image,
               args: ['init-volume'],
               securityContext: {
                 runAsUser: 0,
@@ -277,7 +283,7 @@ export function buildManagedPod(
       containers: [
         {
           name: 'runner',
-          image: runner.image,
+          image,
           args: ['run'],
           securityContext: {
             runAsUser: 10001,

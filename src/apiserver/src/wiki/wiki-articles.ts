@@ -31,6 +31,7 @@ import {
   type WikiTopicDerivation,
   type WikiTrust,
 } from '@orbit/shared';
+import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -869,10 +870,11 @@ export class WikiArticles {
   private async checkoutRoots(ownerId: string, spaceId: string): Promise<string[]> {
     const rows = await this.prisma.wikiSpaceWorkspace.findMany({
       where: { ownerId, spaceId, leftOutAt: null },
-      select: { workspace: { select: { workDir: true } } },
+      select: { workspaceId: true },
     });
-    return rows
-      .map((row) => row.workspace.workDir)
+    const machines = await Promise.all(rows.map(({ workspaceId }) => primaryAutoMachine(this.prisma, workspaceId)));
+    return machines
+      .map((machine) => machine?.workDir ?? null)
       .filter((dir): dir is string => dir !== null && dir.trim() !== '')
       .sort();
   }

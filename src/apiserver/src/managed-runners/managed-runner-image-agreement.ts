@@ -5,7 +5,8 @@ import { HELD_ADVISORY_LOCKS_CTE } from '../runners/runner-presence';
 
 /**
  * Whether every live apiserver process pins the runner image the caller does
- * (docs/managed-runner-image-skew-plan.md, S2).
+ * (docs/managed-runner-image-skew-plan.md, S2): its pin (`runnerImagePin`, apiserver-runner-image.ts), which names
+ * `runner.stableImage` beside `runner.image` where a stable release is pinned, so that processes agree only on both.
  *
  * Liveness is the advisory lock a process holds while connected and nothing else: no row-age filter, so a quiet row
  * whose process still holds its lock counts, and a fresh row whose process has let its lock go does not. The caller

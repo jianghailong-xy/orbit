@@ -84,7 +84,7 @@ struct SessionListRow<Content: View>: View {
         .tag(subject.id)
         .contextMenu { LazyContextMenu(build: menu) }
         .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
-        // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
+        // The web's session row: 52 tall (main 59acdc1847), 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
         // and a faint full-row-width hairline inside the 20pt pane gutter.
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
@@ -225,6 +225,7 @@ private struct MacSessionRowHighlight: ViewModifier {
     let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     @State private var hovering = false
     @State private var menuOpen = false
+    @State private var hoverID = UUID()
 
     init(sessionID: String, projectID: String?, menu: @escaping () -> AnyView,
          hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?) {
@@ -265,7 +266,11 @@ private struct MacSessionRowHighlight: ViewModifier {
                 }
             }
             .contentShape(Rectangle())
-            .onHover { hovering = $0 }
+            .onHover { inside in
+                hovering = inside
+                let hovering = $hovering
+                OrbitExclusiveRowHover.set(hoverID, hovering: inside) { hovering.wrappedValue = false }
+            }
             .onChange(of: hoverProbeID) { _, id in
                 if let id { hovering = (id == sessionID) } else if hovering { hovering = false }
             }

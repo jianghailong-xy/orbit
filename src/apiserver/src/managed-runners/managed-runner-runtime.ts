@@ -6,6 +6,7 @@ import { Logger } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
 import { DockerBackend } from './docker-backend';
 import { dockerChannelFromProfile, type DockerChannel } from './docker-channel-client';
+import { runnerImagePin } from './apiserver-runner-image';
 import type { ManagedKubeClient } from './kube-client';
 import { KubernetesBackend } from './kubernetes-backend';
 import type { ManagedRunnerBackend } from './managed-runner-backend';
@@ -111,10 +112,11 @@ export function createManagedRunnerRuntime(deps: {
     log.error(`managed runners are enabled but unavailable: ${problem}`);
     return { available: false, problems: [problem] };
   }
-  // No Pod is created while another live apiserver process pins another runner image (docs/managed-runner-image-skew-plan.md).
+  // No Pod is created while another live apiserver process pins another runner image, or another stable release's
+  // (docs/managed-runner-image-skew-plan.md, docs/runner-beta-updates-design.md §3).
   const manager = new ManagedRunnerManager(deps.prisma, backend, profile, {
     holder,
-    imageAgreement: () => runnerImageAgreement(deps.prisma, profile.runner.image),
+    imageAgreement: () => runnerImageAgreement(deps.prisma, runnerImagePin(profile.runner)),
   });
   const worker = new ManagedRunnerWorker(manager, profile.lifecycle.pollIntervalSeconds * 1000);
   log.log(`managed runners are enabled in ${profile.environmentId} (namespace ${profile.kubernetes.namespace})`);

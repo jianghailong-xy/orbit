@@ -202,6 +202,14 @@ export class UpdatePreferencesDto {
   promptOptimizer?: boolean;
 
   /**
+   * Beta updates (@orbit/shared beta-updates.ts, docs/runner-beta-updates-design.md): whether the account's runners and
+   * the Mac app take beta releases. Default OFF (absent = off; only `true` turns it on).
+   */
+  @IsOptional()
+  @IsBoolean()
+  acceptBetaUpdates?: boolean;
+
+  /**
    * The provider slugs this account's SubAgents are never routed onto (docs/subagent-design.md §4.2, §6.2).
    * Absent = none blocked; the whole list is replaced on each write, so [] unblocks everything.
    */

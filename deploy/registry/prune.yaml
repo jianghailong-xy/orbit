@@ -4,6 +4,7 @@
 #   - keep the 3 newest tags of every repository, by push time (the tag directory's mtime);
 #   - keep every tag that production (10.66.0.4) pulled in the last 7 days, and every tag with a manifest it pulled by
 #     digest, the tag's index or a platform's under it;
+#   - keep what the live hosted-runner profile pins, even if no Pod pulled it recently;
 #   - delete the rest by digest through the registry's API, then garbage-collect (never with -m: it deletes buildx
 #     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
 #   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
@@ -41,6 +42,8 @@
 # the cluster, so its own reads never enter the record.
 #
 #   kubectl apply -f deploy/registry/prune.yaml
+# The hosted-runner pin reader and its Secret must be provisioned as described in docs/self-hosting.md,
+# "Hosted runner pins". Without a valid read, only the orbit-cloud-runner repository is skipped.
 #
 # One run that deletes nothing and lists every manifest it would delete, each tag's index and what is under it:
 #
@@ -128,6 +131,22 @@ data:
     ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
     K="kubectl -n orbit-registry"
 
+    # A forced SSH command on production returns only the runner image pins from the live profile. Do not
+    # infer that nothing is pinned when the read fails or returns an unexpected shape.
+    runner_pins() {
+      local pins
+      pins=$(ssh -nT -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
+        -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/profile-reader/known_hosts -o IdentitiesOnly=yes \
+        -i /profile-reader/id_ed25519 "orbit-registry-prune@$PROD") || return 1
+      jq -ers '
+        if length == 1 and (.[0] | type == "array" and length == 3 and .[0] != null)
+          and (.[0] | all(.[]; . == null or
+            (type == "string" and test("^10\\.66\\.0\\.3:30500/orbit-cloud-runner@sha256:[a-f0-9]{64}\\z"))))
+        then .[0][] | select(. != null) | split("@")[1]
+        else error("invalid hosted runner pins") end
+      ' <<< "$pins"
+    }
+
     mkdir -p "$STATE"
     touch "$RECORD"
     log() { echo "$(date -Is) $*" | tee -a "$STATE/prune.log"; }
@@ -204,7 +223,7 @@ data:
     catalog=$(curl -sf "$R/v2/_catalog?n=1000") || { log "catalog fetch failed; skip"; exit 0; }
     repos=$(printf '%s' "$catalog" | jq -r '.repositories[]')
 
-    # 2. Delete what neither rule keeps.
+    # 2. Delete what no retention rule keeps.
     deleted=0
     for repo in $repos; do
       tagsdir="$BASE/$repo/_manifests/tags"
@@ -220,9 +239,17 @@ data:
 
       # What production pulled from this repository in the last 7 days, tags and digests.
       pulled=" $(awk -v r="$repo" '$2 == r {print $3}' "$RECORD" | sort -u | tr '\n' ' ')"
+      protected="$pulled"
+      if [ "$repo" = orbit-cloud-runner ]; then
+        if ! pins=$(runner_pins); then
+          log "could not read the live hosted runner pins; skip $repo"
+          continue
+        fi
+        protected="$protected $(echo $pins) "
+      fi
 
       # Every tag with the manifests under it, its own first, read once. A tag stays when it is among the newest,
-      # when production pulled it, or when production pulled a manifest of it: its index, or a platform's. A tag that
+      # when production pulled it, or when production pulled or pinned a manifest of it: its index, or a platform's. A tag that
       # cannot be read leaves the repository alone: one of its manifests may be under a tag that goes.
       unset under_of
       declare -A under_of
@@ -236,7 +263,7 @@ data:
         fi
         case " $(echo $kept) $pulled" in *" $t "*) stay="$stay $t"; continue ;; esac
         for m in ${under_of[$t]}; do
-          case "$pulled" in *" $m "*) stay="$stay $t"; break ;; esac
+          case "$protected" in *" $m "*) stay="$stay $t"; break ;; esac
         done
       done
       if [ -n "$unread" ]; then
@@ -244,13 +271,13 @@ data:
         continue
       fi
 
-      # What stays: every manifest of a tag that stays, and every digest production pulled that the repository still
+      # What stays: every manifest of a tag that stays, and every digest production pulled or pinned that the repository still
       # links, with what is under it, whether or not a tag names it.
       keep=""
       for t in $stay; do
         keep="$keep $(echo ${under_of[$t]})"
       done
-      for m in $pulled; do
+      for m in $protected; do
         case "$m" in sha256:*) ;; *) continue ;; esac
         case "$keep " in *" $m "*) continue ;; esac
         [ -f "$BASE/$repo/_manifests/revisions/sha256/${m#sha256:}/link" ] || continue
@@ -336,7 +363,14 @@ spec:
           containers:
             - name: prune
               image: docker.io/alpine/k8s@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa # 1.37.3
-              command: ["/bin/bash", "/scripts/prune.sh"]
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  if [ -f /profile-reader/id_ed25519 ]; then
+                    timeout 45 apk add --no-cache openssh-client-default || echo "SSH client unavailable; hosted runner pruning will be skipped"
+                  fi
+                  exec /bin/bash /scripts/prune.sh
               env:
                 - name: DRY_RUN
                   value: "0"
@@ -347,6 +381,9 @@ spec:
                   mountPath: /var/lib/registry
                 - name: scripts
                   mountPath: /scripts
+                - name: profile-reader
+                  mountPath: /profile-reader
+                  readOnly: true
               resources:
                 requests:
                   cpu: 50m
@@ -363,3 +400,8 @@ spec:
               configMap:
                 name: registry-prune
                 defaultMode: 0555
+            - name: profile-reader
+              secret:
+                secretName: registry-prune-profile-reader
+                defaultMode: 0400
+                optional: true

@@ -8,9 +8,9 @@
 #
 #   ORBIT_REGISTRY=<host:port> publish-managed-runner.sh <vX.Y.Z[-beta.N]> [--no-cache]
 #
-# A tag whose image is in the registry already is left as it is, so running this again is safe. The build reads the tag's
+# A tag whose image is in the registry already (labelled with the tag's commit) is left as it is, so running this again is safe. The build reads the tag's
 # commit through git archive, never the working tree, and this checkout stays on whatever it has checked out. A tag this
-# checkout does not have is fetched from origin.
+# checkout does not have is fetched from origin; a local tag that points at another commit than origin's is refused.
 set -euo pipefail
 
 TAG=""
@@ -49,6 +49,27 @@ if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   }
 fi
 COMMIT="$(git rev-parse "refs/tags/$TAG^{commit}")"
+# The tag on origin is the release: a stale local tag of the same name would publish the right version from the wrong source,
+# and a registry tag is never pushed again.
+REMOTE_REFS="$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")" || {
+  echo "error: could not ask origin about $TAG. Nothing was built." >&2
+  exit 1
+}
+# An annotated tag lists its peeled commit as <tag>^{}; a lightweight one lists the commit itself.
+ORIGIN_COMMIT="$(printf '%s\n' "$REMOTE_REFS" | awk -v peeled="refs/tags/$TAG^{}" '$2 == peeled { print $1 }')"
+[ -n "$ORIGIN_COMMIT" ] || ORIGIN_COMMIT="$(printf '%s\n' "$REMOTE_REFS" | awk -v ref="refs/tags/$TAG" '$2 == ref { print $1 }')"
+if [ -z "$ORIGIN_COMMIT" ]; then
+  echo "error: origin has no tag $TAG (this checkout's $TAG is $COMMIT). /release pushes the tag first; publish it once the tag is on origin." >&2
+  echo "       Nothing was built." >&2
+  exit 1
+fi
+if [ "$ORIGIN_COMMIT" != "$COMMIT" ]; then
+  echo "error: this checkout's $TAG points at $COMMIT, but origin's points at $ORIGIN_COMMIT. Publishing would label the image with" >&2
+  echo "       the right version and the wrong source. Correct the local tag, then run this again:" >&2
+  echo "         git fetch origin 'refs/tags/$TAG:refs/tags/$TAG' --force" >&2
+  echo "       Nothing was built." >&2
+  exit 1
+fi
 VERSION="${TAG#v}"
 # The tag names the version of record, as release.yml checks: the root package.json's version at that commit.
 PACKAGE_VERSION="$(git show "$COMMIT:package.json" | sed -nE 's/^  "version": *"([^"]*)".*/\1/p' | head -n 1)"
@@ -64,6 +85,12 @@ fi
 
 echo "==> The hosted runners' image of $TAG: $MR_IMAGE, from $COMMIT"
 if in_registry "$MR_IMAGE"; then
+  HELD_REVISION="$(registry_revision "$MR_IMAGE")"
+  if [ "$HELD_REVISION" != "$COMMIT" ]; then
+    echo "error: $REGISTRY holds a mismatched $MR_IMAGE: its revision label is \"$HELD_REVISION\", but $TAG is $COMMIT." >&2
+    echo "       A registry tag is never pushed again, so this image needs a person to look at it. Nothing was built." >&2
+    exit 1
+  fi
   echo "✓ $MR_IMAGE is in $REGISTRY already ($(registry_digest "$MR_IMAGE")); nothing was built"
   exit 0
 fi

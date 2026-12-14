@@ -894,7 +894,13 @@ describe('LANDING_POLICY_CHANGE owner-request confirmation card', () => {
     const node = await mountCard(req);
 
     expect(node.textContent).toContain('Update landing policy for “Agent-First Landing”?');
+    // The card opens on the word diff (0e649f5b90); the exact texts are behind its Proposed / Previous switch.
+    expect(node.textContent).toContain('1 replacement');
+    const view = (label: string) => [...node.querySelectorAll<HTMLElement>('[role="radio"]')]
+      .find((b) => (b.textContent ?? '').trim() === label)!;
+    await press(view(LANDING_POLICY_CHANGE_COPY.VIEW_PREVIOUS));
     expect(node.textContent).toContain('Run web typecheck only.');
+    await press(view(LANDING_POLICY_CHANGE_COPY.VIEW_PROPOSED));
     expect(node.textContent).toContain('Run web typecheck, and full Postgres API suite whenever prisma/ changes.');
     expect(node.textContent).toContain('Ask me');
 

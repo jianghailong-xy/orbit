@@ -1,3 +1,4 @@
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
@@ -20,7 +21,10 @@ import {
   UpstreamMovedCommits,
   UpstreamMovedCommitsEnriched,
   INTEGRATION_PULL_REQUEST_CAPABILITY,
+  LANDING_STEP_SANDBOX_CAPABILITY,
+  LANDING_STEP_SANDBOX_MOUNT_CAPABILITY,
   PUSH_AS_ME_CAPABILITY,
+  type ShellStepSandboxSpec,
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -468,7 +472,8 @@ export async function dispatchIntegrationJobs(
   let runnerName: string | null | undefined;
   for (let i = 0; i < INTEGRATION_JOBS_PER_HEARTBEAT; i += 1) {
     const row = await claimOne(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, landsAutomatically,
-      progressProtocol)
+      progressProtocol, heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true,
+      heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true)
       .catch((error) => {
         // A lost race against another runner's claim surfaces as the partial unique index. It is
         // the index doing its job, not an incident: the next beat looks again.
@@ -747,13 +752,19 @@ async function readCandidateCommandFields(
     });
     if (step) {
       out.planStepId = step.id;
-      const spec = (step.spec ?? {}) as { command?: string; cwd?: string; expectedExitCode?: number };
+      const spec = (step.spec ?? {}) as {
+        command?: string;
+        cwd?: string;
+        expectedExitCode?: number;
+        sandbox?: ShellStepSandboxSpec | null;
+      };
       if (typeof spec.command === 'string') {
         out.shellStep = {
           name: step.name,
           command: spec.command,
           ...(typeof spec.cwd === 'string' ? { cwd: spec.cwd } : {}),
           ...(typeof spec.expectedExitCode === 'number' ? { expectedExitCode: spec.expectedExitCode } : {}),
+          ...(spec.sandbox && typeof spec.sandbox === 'object' ? { sandbox: spec.sandbox } : {}),
         };
       }
     }
@@ -904,6 +915,10 @@ async function claimOne(
   alreadyTaken: string[],
   landsAutomatically: boolean,
   progressProtocol: string | null,
+  /** The process declared LANDING_STEP_SANDBOX_CAPABILITY: it may be handed a sandboxed SHELL step (§6.4.1). */
+  runsSandboxSteps = false,
+  /** The process declared LANDING_STEP_SANDBOX_MOUNT_CAPABILITY: it may be handed one whose tree is a mount. */
+  mountsSandboxSteps = false,
 ): Promise<ClaimedRow | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
   const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`
@@ -911,8 +926,8 @@ async function claimOne(
       SELECT c."id", c."state"
         FROM "project_integration_job" c
         JOIN "session" s ON s."id" = c."session_id"
-        JOIN "workspace" w ON w."id" = s."workspace_id"
-       WHERE w."runner_id" = ${runnerId}::uuid
+        JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
+       WHERE wm."runner_id" = ${runnerId}::uuid
          AND NOT (c."serial_key" = ANY(${alreadyTaken}::text[]))
          -- J-T1a / §2.6 / §3.4: a job whose subject is work is not judged while that work can still
          -- move. The runner commits a worktree when it FINISHES the session (SR13), so a branch
@@ -946,6 +961,19 @@ async function claimOne(
          -- still reaches it (M-T10), rather than handed to one that would re-check a moved main
          -- and merge it.
          AND (NOT c."confirmed_automatically" OR ${landsAutomatically}::boolean)
+         -- agent-first-landing.md §6.4.1: a SHELL step the plan put in a sandbox goes only to a process that runs it
+         -- there. An older runner would ignore the field and run the candidate's command on its host; left queued,
+         -- the step waits for a runner that has been updated (or the candidate's cancel reaches it).
+         AND (c."kind" <> 'LANDING_STEP_SHELL' OR ${runsSandboxSteps}::boolean OR NOT EXISTS (
+              SELECT 1 FROM "project_landing_plan_step" ps
+               WHERE ps."integration_job_id" = c."id"
+                 AND ps."spec" -> 'sandbox' IS NOT NULL))
+         -- And one whose tree the plan chose to mount (tree "mount") goes only to a process that serves the mount: a
+         -- runner with the first capability alone would copy the tree in, which the plan did not choose.
+         AND (c."kind" <> 'LANDING_STEP_SHELL' OR ${mountsSandboxSteps}::boolean OR NOT EXISTS (
+              SELECT 1 FROM "project_landing_plan_step" ps
+               WHERE ps."integration_job_id" = c."id"
+                 AND ps."spec" -> 'sandbox' ->> 'tree' = 'mount'))
          -- M2: while the item about an unresolved absorb of the upstream is still open, no later
          -- landing on that same repository-and-ref is claimed. The conflict is not one task's — it
          -- is the branch's relationship with the upstream, so the NEXT landing would hit exactly the
@@ -1042,6 +1070,7 @@ async function claimOne(
              ELSE j."push_reported_generation" END,
            "updated_at" = now()
       FROM candidate, "project_codebase" cb, "session" s
+      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
       LEFT JOIN "workspace" w ON w."id" = s."workspace_id"
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE j."id" = candidate."id"
@@ -1060,7 +1089,7 @@ async function claimOne(
 
 /**
  * The columns a `HeldClaim` is read from, over the aliases both statements that read one use: the
- * job as `j`, its codebase as `cb`, its source session as `s`, that session's workspace as `w` and
+ * job as `j`, its codebase as `cb`, its source session as `s`, its machine as `wm`, its workspace as `w` and
  * the session's task as `t`. One list, because a claim handed out again (J-T3a) must be handed the
  * very command the claim itself was.
  */
@@ -1073,7 +1102,7 @@ const HELD_CLAIM_COLUMNS = Prisma.sql`
       j."upstream_ref" AS "upstreamRef",
       j."source_ref" AS "sourceRef",
       j."serial_key" AS "serialKey",
-      w."work_dir" AS "workDir",
+      wm."work_dir" AS "workDir",
       cb."remote_name" AS "remoteName",
       cb."ref_authority" AS "refAuthority",
       s."base_sha" AS "sessionBaseSha",
@@ -1161,12 +1190,13 @@ async function silentClaimsOf(
       FROM "project_integration_job" j
       JOIN "project_codebase" cb ON cb."id" = j."codebase_id"
       JOIN "session" s ON s."id" = j."session_id"
+      JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
       JOIN "workspace" w ON w."id" = s."workspace_id"
       LEFT JOIN "task" t ON t."id" = s."task_id"
      WHERE j."state" = 'RUNNING'
        AND j."runner_id" = ${runnerId}::uuid
        AND j."claim_lease_owner" = ${leaseOwner}
-       AND w."runner_id" = ${runnerId}::uuid
+       AND wm."runner_id" = ${runnerId}::uuid
        AND COALESCE(j."heartbeat_at", j."claimed_at")
            < now() - (${INTEGRATION_CLAIM_STALE_MS}::int * interval '1 millisecond')
        AND (j."progress_protocol" = ${INTEGRATION_PROGRESS_V2_PROTOCOL}
@@ -1909,7 +1939,7 @@ async function appendProgressEvents(
  * release and result doors answer it; a terminal job is ALREADY_FINAL; anything else is a claim
  * that was taken over, released or abandoned (STALE_CLAIM).
  */
-async function progressRefusal(
+export async function progressRefusal(
   prisma: Pick<PrismaService, 'projectIntegrationJob'>,
   input: { jobId: string; ownerId?: string },
 ): Promise<IntegrationJobRefused> {

@@ -224,42 +224,90 @@ internal fun RowSpinner(modifier: Modifier = Modifier) {
 }
 
 /** A folder's row (iOS `SessionFolderRowView`): its name, what the sessions it holds would have said — how many wait on you, else a
- * spinner while one runs or has a background job in flight, by the drawer's rule — their count (unless some wait on you) and a chevron. A tap opens it and a long press is its menu. */
+ * blue dot on the icon while one runs or has a background job in flight, by the drawer's rule — and a chevron. No count: a folder shows
+ * that it is doing something, not how much is in it (owner 2026-11-30; board docs/mocks/ios-folder-row-trailing). A tap opens it and a
+ * long press is its menu. */
 @Composable
 internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: Int, runnerOffline: Boolean, watching: Map<String, WatchSessionSummary>,
     onOpen: () -> Unit, onOptions: () -> Unit) {
+    val waiting = sessions.filter { it.countsAsNeedsYou() }
+    val running = if (runnerOffline) emptyList() else sessions.filter { it.isRunning() || it.isRunningJob(watching[watchKey(it.id)]) }
+    val picked = (waiting.takeIf { it.isNotEmpty() } ?: running.takeIf { it.isNotEmpty() } ?: sessions)
+        .maxByOrNull { it.listedAt ?: it.lastTurnAt ?: it.createdAt ?: "" }
     FolderRow(folder.id, folder.name, FolderRowSummary(
         count = count,
-        needsYou = sessions.folderNeedsYouCount(),
-        running = !runnerOffline && sessions.any { it.isRunning() || it.isRunningJob(watching[watchKey(it.id)]) },
-    ), onOpen, onOptions)
+        needsYou = waiting.size,
+        running = running.isNotEmpty(),
+        previewTitle = picked?.name,
+        previewTimestamp = if (waiting.isNotEmpty()) null else picked?.let { it.listedAt ?: it.lastTurnAt ?: it.createdAt },
+        previewNeedsYou = waiting.isNotEmpty(),
+    ), onOpen, onOptions, isPinned = folder.isPinned)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null) {
+internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null, isPinned: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (count, waiting, running) = summary
-    val words = when {
+    val (count, waiting, running, previewTitle, previewTimestamp, previewNeedsYou) = summary
+    val statusWords = when {
         waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}"
         running -> SessionListCopy.FOLDER_RUNNING
         else -> SessionListCopy.folderSessions(count)
     }
+    val words = if (isPinned) "Pinned. $statusWords" else statusWords
     val openFolder = if (onOptions == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
         else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Options for $name",
             onLongClick = onOptions, onClick = onOpen)
-    Row(Modifier.fillMaxWidth()
+    val folderTint = when {
+        waiting > 0 -> SwipePalette.orange()
+        count == 0 -> muted.copy(alpha = 0.7f)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp)
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
-        .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(painterResource(R.drawable.ic_folder), null,
-            Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-        when {
-            waiting > 0 -> NeedsYouCount(waiting)
-            running -> RowSpinner()
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_folder_filled), null,
+                Modifier.size(28.dp), tint = folderTint)
+            if (isPinned) {
+                Box(Modifier.align(Alignment.TopEnd).size(14.dp).background(SwipePalette.indigo(), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(8.dp), tint = Color.White)
+                }
+            }
+            if (running && waiting == 0) {
+                Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape).testTag("folder-running-dot"))
+                }
+            }
         }
-        // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the total's place, which `words` still reads.
-        if (waiting == 0) Text("$count", style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.clearAndSetSemantics {})
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (previewTitle != null) {
+                if (previewNeedsYou) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Needs you", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = SwipePalette.orange())
+                        Text("·", style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.6f))
+                        Text(previewTitle, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = muted)
+                    }
+                } else {
+                    val time = previewTimestamp?.let { WikiDate.relative(it, Instant.now()) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(previewTitle, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall, color = muted)
+                        if (time != null) {
+                            Text("·", style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.6f))
+                            Text(time, style = MaterialTheme.typography.bodySmall, color = muted)
+                        }
+                    }
+                }
+            } else {
+                Text("No sessions", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+        }
+        if (waiting > 0) NeedsYouCount(waiting)
         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = muted.copy(alpha = 0.6f))
     }
 }
@@ -351,7 +399,12 @@ internal fun BottomSearch(list: LazyListState, query: String, onQuery: (String) 
 
 /** A folder page's own end of [SessionOptionsMenu] (iOS `SessionFolderPage.folderMenu`, docs/mocks/ios-folder-page-scope option A):
  * Rename… and Delete Folder… where the list has New Folder… and Settings. */
-internal class FolderMenu(val onRename: () -> Unit, val onDelete: () -> Unit)
+internal class FolderMenu(
+    val onRename: () -> Unit,
+    val onDelete: () -> Unit,
+    val isPinned: Boolean = false,
+    val onTogglePin: (() -> Unit)? = null,
+)
 
 /** iOS `sessionOptionsMenu`, the bar's ≡ on a phone: the scope, the tag filter and grouping when the account has tags, a new folder (not
  * in Trash, where no folder row is drawn) and the workspace's settings. The filled glyph keeps an active tag filter, or a view other
@@ -405,6 +458,13 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
                     OrbitMenuDivider()
                 }
                 if (folder != null) {
+                    folder.onTogglePin?.let { toggle ->
+                        OrbitMenuItem(
+                            if (folder.isPinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+                            icon = if (folder.isPinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
+                            onClick = { toggle(); open = false },
+                        )
+                    }
                     OrbitMenuItem(SessionListCopy.FOLDER_RENAME, icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
                     OrbitMenuItem(SessionListCopy.FOLDER_DELETE, icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
                 } else {

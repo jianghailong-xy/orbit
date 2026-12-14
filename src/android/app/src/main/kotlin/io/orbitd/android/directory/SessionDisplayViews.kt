@@ -48,11 +48,11 @@ import io.orbitd.android.ui.LocalOrbitColors
 
 /** A list row's facts. */
 internal val DirectorySession.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
-    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable)
+    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable, holdReason)
 
 /** A search hit's facts. A hit carries no approval count: `waitingOn` says who it waits on. */
 internal val SearchHit.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
-    endReason, workFinished, activity, runningBgCount = runningBgCount ?: 0)
+    endReason, workFinished, activity, runningBgCount = runningBgCount ?: 0, holdReason = holdReason)
 
 /** The state icon, in the quiet tone of the slot it sits in: a clock for Queued, the row's spinner for Running, a speech bubble for Idle. */
 @Composable
@@ -77,7 +77,7 @@ private val SessionMark.icon: Int get() = when (this) {
     SessionMark.NEEDS_YOU -> R.drawable.ic_mark_needs_you
     SessionMark.FAILED -> R.drawable.ic_mark_failed
     SessionMark.RETRYING -> R.drawable.ic_mark_retrying
-    SessionMark.ON_HOLD -> R.drawable.ic_mark_on_hold
+    SessionMark.ON_HOLD, SessionMark.ACCOUNT_PAUSED -> R.drawable.ic_mark_on_hold
     SessionMark.RUNNER_UNREACHABLE -> R.drawable.ic_mark_runner_unreachable
 }
 

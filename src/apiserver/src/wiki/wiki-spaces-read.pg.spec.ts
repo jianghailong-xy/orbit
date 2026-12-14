@@ -32,6 +32,7 @@ import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -199,6 +200,7 @@ async function heard(h: Harness, runnerId: string, status: 'ONLINE' | 'OFFLINE',
 async function workspace(h: Harness, ownerId: string, runnerId: string | null = null): Promise<string> {
   const id = randomUUID();
   await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id","runner_id") VALUES ($1,'spec',$2,$3)`, [id, ownerId, runnerId]);
+  await reconcileMachineFromWorkspace(h.prisma, id);
   return id;
 }
 
@@ -498,6 +500,7 @@ test('a draft made and not started waits on the owner only while its runner is k
   // A runner nobody can see: the workspace has none, or the space names a workspace since deleted — unknown, not offline.
   await onlyJob(h, owner.id, spaceId, { kind: 'draft', state: 'made' });
   await h.sql.query(`UPDATE "workspace" SET "runner_id" = NULL WHERE "id" = $1`, [ws]);
+  await reconcileMachineFromWorkspace(h.prisma, ws);
   assert.equal(await waiting(), 0, 'a workspace with no runner');
   assert.equal(await fromPlanRead(h, owner, spaceId, null), 0);
   await h.sql.query(`UPDATE "workspace" SET "runner_id" = $2, "deleted_at" = now() WHERE "id" = $1`, [ws, machine.id]);

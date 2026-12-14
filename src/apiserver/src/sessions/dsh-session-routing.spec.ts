@@ -63,6 +63,8 @@ function createFixture(
       id: 'task-1', projectId: null, verifiesTaskId: null, pinnedRevision: null,
       codeless: false, attemptGeneration: 1n, knownGoodSha: null,
     }) },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         creates.push(data);

@@ -143,6 +143,36 @@ release_of() {
       MR_WHY="$tag, the newest release tag at or behind $1, predates release-built hosted runner images"
     fi
   fi
+  # Beside it, the newest stable release's (docs/runner-beta-updates-design.md §3), which an account without Beta updates
+  # has its hosted runners made from: MR_STABLE_TAG, MR_STABLE_REVISION, MR_STABLE_VERSION and MR_STABLE_IMAGE, as
+  # managed_runner_of_tag names them. None, with MR_STABLE_NONE saying why, while no stable release tag (vX.Y.Z) with a
+  # release-built image is at or behind the commit, and when that release is MR_IMAGE's own: runner.image is then the
+  # stable image.
+  MR_STABLE_TAG=""
+  MR_STABLE_REVISION=""
+  MR_STABLE_VERSION=""
+  MR_STABLE_IMAGE=""
+  MR_STABLE_NONE=""
+  if [ -n "$MR_IMAGE" ]; then
+    local stable release=("$MR_RELEASE_TAG" "$MR_REVISION" "$MR_VERSION" "$MR_IMAGE")
+    stable="$(stable_release_tag_at "$1")"
+    if [ -z "$stable" ]; then
+      MR_STABLE_NONE="no stable release tag (vX.Y.Z) is at or behind $1"
+    elif [ "$stable" = "$MR_RELEASE_TAG" ]; then
+      MR_STABLE_NONE="$stable is a stable release, so runner.image is the stable image"
+    elif ! managed_runner_of_tag "$stable"; then
+      MR_STABLE_NONE="$stable, the newest stable release tag at or behind $1, predates release-built hosted runner images"
+    else
+      MR_STABLE_TAG="$MR_RELEASE_TAG"
+      MR_STABLE_REVISION="$MR_REVISION"
+      MR_STABLE_VERSION="$MR_VERSION"
+      MR_STABLE_IMAGE="$MR_IMAGE"
+    fi
+    MR_RELEASE_TAG="${release[0]}"
+    MR_REVISION="${release[1]}"
+    MR_VERSION="${release[2]}"
+    MR_IMAGE="${release[3]}"
+  fi
   base="$(git show "$1:deploy/two-stage/base-images.env")"
   for name in ORBIT_NGINX_IMAGE ORBIT_NATS_IMAGE ORBIT_PROMETHEUS_IMAGE ORBIT_NODE_EXPORTER_IMAGE ORBIT_POSTGRES_EXPORTER_IMAGE ORBIT_GRAFANA_IMAGE ORBIT_LOKI_IMAGE ORBIT_ALLOY_IMAGE ORBIT_NGINX_EXPORTER_IMAGE ORBIT_NATS_EXPORTER_IMAGE; do
     value="$(printf '%s\n' "$base" | sed -n "s/^$name=//p" | tail -n 1)"
@@ -322,6 +352,23 @@ deploy_stage() {
     MR_REF="$(registry_digest "$MR_IMAGE")"
     echo "==> The hosted runners' image is $MR_RELEASE_TAG's: $MR_IMAGE ($MR_REVISION)"
   fi
+  # The stable image beside it, by digest. "none" takes the profile's runner.stableImage away: no stable release has a
+  # release-built image yet, or runner.image is the stable release's own. Empty leaves it as it is: that release's image
+  # is not in the registry, which the deploy does not wait for.
+  MR_STABLE_REF=""
+  if [ -n "$MR_IMAGE" ]; then
+    if [ -z "$MR_STABLE_IMAGE" ]; then
+      MR_STABLE_REF=none
+      echo "==> The hosted runners' profile pins no stable image: $MR_STABLE_NONE"
+    elif in_registry "$MR_STABLE_IMAGE"; then
+      MR_STABLE_REF="$(registry_digest "$MR_STABLE_IMAGE")"
+      echo "==> The hosted runners' stable image, for accounts without Beta updates, is $MR_STABLE_TAG's: $MR_STABLE_IMAGE ($MR_STABLE_REVISION)"
+    else
+      echo "warning: $MR_STABLE_IMAGE, the hosted runners' image of $MR_STABLE_TAG (the newest stable release tag at or behind" >&2
+      echo "         $COMMIT), is not in $REGISTRY, so their profile's runner.stableImage is left as it is. Publish it on" >&2
+      echo "         this host with: ORBIT_REGISTRY=$REGISTRY deploy/two-stage/publish-managed-runner.sh $MR_STABLE_TAG" >&2
+    fi
+  fi
   echo "==> Shipping $COMMIT's Compose file and the files it mounts (${RELEASE_FILES[*]}), and the deploy stage"
   git archive --format=tar --prefix="$stage/" "$COMMIT" -- "${RELEASE_FILES[@]}" \
     | on_target "mkdir -p $DIR/.upgrade && cd $DIR && rm -rf $stage && tar -x"
@@ -329,6 +376,7 @@ deploy_stage() {
   on_target "ORBIT_DEPLOY_DIR=$DIR ORBIT_RELEASE_COMMIT=$COMMIT ORBIT_REGISTRY=$REGISTRY ORBIT_LINK_GATEWAY_TAG=$LINK_TAG \
 ORBIT_NGINX_IMAGE=$ORBIT_NGINX_IMAGE ORBIT_NATS_IMAGE=$ORBIT_NATS_IMAGE \
 ORBIT_PROMETHEUS_IMAGE=$ORBIT_PROMETHEUS_IMAGE ORBIT_NODE_EXPORTER_IMAGE=$ORBIT_NODE_EXPORTER_IMAGE ORBIT_POSTGRES_EXPORTER_IMAGE=$ORBIT_POSTGRES_EXPORTER_IMAGE ORBIT_GRAFANA_IMAGE=$ORBIT_GRAFANA_IMAGE ORBIT_LOKI_IMAGE=$ORBIT_LOKI_IMAGE ORBIT_ALLOY_IMAGE=$ORBIT_ALLOY_IMAGE ORBIT_NGINX_EXPORTER_IMAGE=$ORBIT_NGINX_EXPORTER_IMAGE ORBIT_NATS_EXPORTER_IMAGE=$ORBIT_NATS_EXPORTER_IMAGE ORBIT_MANAGED_RUNNER_IMAGE=$MR_REF ORBIT_MANAGED_RUNNER_REVISION=$MR_REVISION ORBIT_MANAGED_RUNNER_VERSION=$MR_VERSION \
+ORBIT_MANAGED_RUNNER_STABLE_IMAGE=$MR_STABLE_REF ORBIT_MANAGED_RUNNER_STABLE_REVISION=$MR_STABLE_REVISION ORBIT_MANAGED_RUNNER_STABLE_VERSION=$MR_STABLE_VERSION \
 ORBIT_DEPLOY_PULL_BASE=$PULL_BASE ORBIT_DEPLOY_PRUNE=$PRUNE ORBIT_DEPLOY_PLAN=$plan ORBIT_DEPLOY_STOP_THEN_START=$STOP_THEN_START \
 bash $DIR/.upgrade/deploy-stage.sh" || status=$?
   if [ "$status" -eq 255 ]; then

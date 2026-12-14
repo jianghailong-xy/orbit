@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Beta updates · 架构图</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2129; --mute:#6b7280; --line:#e3e6eb; --blue:#2f6bff; --green:#1f9d55; --amber:#c27803; --red:#d64545; --violet:#7c4dff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 Inter, "Noto Sans SC", sans-serif; }
+  .b-part { width:1280px; padding:36px 44px; background:var(--bg); }
+  .b-part + .b-part { border-top:1px solid var(--line); }
+  h1 { font-size:26px; margin:0 0 4px; }
+  h2 { font-size:21px; margin:0 0 14px; }
+  .b-sub { color:var(--mute); margin:0 0 18px; }
+  .b-cols { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+  .b-cols3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:18px; }
+  .b-card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .b-card h3 { margin:0 0 10px; font-size:16px; }
+  .b-tag { display:inline-block; font-size:12px; padding:1px 8px; border-radius:999px; margin-right:6px; font-weight:600; }
+  .t-today { background:#eef0f3; color:#4b5563; }
+  .t-new { background:#e6efff; color:var(--blue); }
+  .t-rec { background:#e3f6ea; color:var(--green); }
+  .b-flow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:6px 0; }
+  .b-box { border:1.5px solid var(--line); border-radius:9px; padding:7px 11px; background:#fbfcfd; font-size:13.5px; }
+  .b-box.k { border-color:var(--blue); background:#f3f7ff; }
+  .b-box.g { border-color:var(--green); background:#f1fbf5; }
+  .b-box.a { border-color:var(--amber); background:#fff8eb; }
+  .b-box.r { border-color:var(--red); background:#fff3f3; }
+  .b-box.v { border-color:var(--violet); background:#f6f2ff; }
+  .b-arr { color:var(--mute); font-size:18px; }
+  code, .b-mono { font-family:"JetBrains Mono", monospace; font-size:12.5px; background:#f0f2f5; padding:1px 5px; border-radius:4px; }
+  ul.b-list { margin:6px 0 0; padding-left:20px; }
+  ul.b-list li { margin:3px 0; }
+  .b-num { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:var(--red); color:#fff; font-size:12.5px; font-weight:700; margin-right:6px; flex:none; }
+  .b-note { display:flex; align-items:flex-start; margin:6px 0; }
+  /* web Settings mock */
+  .w-frame { background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .w-bar { display:flex; gap:6px; padding:9px 12px; border-bottom:1px solid var(--line); background:#fafbfc; }
+  .w-bar i { width:10px; height:10px; border-radius:50%; background:#d9dce1; display:block; }
+  .w-body { display:grid; grid-template-columns:190px 1fr; min-height:380px; }
+  .w-nav { border-right:1px solid var(--line); padding:14px 10px; font-size:13.5px; color:#4b5563; }
+  .w-nav div { padding:5px 10px; border-radius:6px; }
+  .w-nav .on { background:#eef3ff; color:var(--blue); font-weight:600; }
+  .w-main { padding:18px 24px; }
+  .w-main h4 { margin:0 0 2px; font-size:19px; }
+  .w-main .w-desc { color:var(--mute); font-size:13px; margin-bottom:14px; }
+  .w-sec { font-size:12px; font-weight:600; color:var(--mute); text-transform:uppercase; letter-spacing:.04em; margin:12px 0 6px; }
+  .w-card { border:1px solid var(--line); border-radius:10px; }
+  .w-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:12px 14px; }
+  .w-row + .w-row { border-top:1px solid var(--line); }
+  .w-row b { font-weight:600; font-size:14px; }
+  .w-row small { display:block; color:var(--mute); font-size:12.5px; line-height:1.45; }
+  .w-sw { width:36px; height:20px; border-radius:999px; background:#d1d5db; position:relative; flex:none; }
+  .w-sw::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); }
+  .w-sw.on { background:var(--blue); } .w-sw.on::after { left:18px; }
+  .w-ring { outline:2.5px dashed var(--red); outline-offset:3px; border-radius:8px; position:relative; }
+  .w-ring::before { content:attr(data-n); position:absolute; left:-30px; top:50%; transform:translateY(-50%); width:22px; height:22px; border-radius:50%; background:var(--red); color:#fff; font-size:12.5px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  /* runner card */
+  .rc { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#fff; font-size:13.5px; }
+  .rc .rc-h { display:flex; justify-content:space-between; font-weight:600; }
+  .rc .rc-v { color:var(--mute); font-size:12.5px; }
+  .rc .rc-u { margin-top:10px; border-radius:8px; padding:9px 11px; background:#f5f7fa; font-size:13px; }
+  .rc .rc-u.held { background:#fff8eb; }
+  .rc .rc-btn { display:inline-block; margin-top:6px; border:1px solid var(--line); border-radius:6px; padding:2px 10px; color:var(--blue); background:#fff; font-size:12.5px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--blue); margin-left:6px; vertical-align:middle; }
+  table.b-t { border-collapse:collapse; width:100%; font-size:13.5px; }
+  table.b-t th, table.b-t td { border-bottom:1px solid var(--line); text-align:left; padding:7px 8px; vertical-align:top; }
+  table.b-t th { color:var(--mute); font-weight:600; font-size:12.5px; }
+  .b-opt { border:1.5px solid var(--line); border-radius:10px; padding:12px 14px; background:#fff; }
+  .b-opt.rec { border-color:var(--green); }
+  .b-opt h4 { margin:0 0 4px; font-size:14.5px; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Beta updates：账号级的 runner 升级策略</h1>
+  <p class="b-sub">设计稿 · 2026-12-03 · 文档 <code>docs/runner-beta-updates-design.md</code>。默认不接受 beta；只有打开的账号拿 beta 版 runner；Orbit Cloud runner 同样遵守。</p>
+  <div class="b-cols">
+    <div class="b-card">
+      <h3><span class="b-tag t-today">① 今天</span>谁拿什么版本</h3>
+      <div class="b-flow"><span class="b-box">/dl：latest + previous</span><span class="b-arr">→</span><span class="b-box">assignRunnerRelease<br><small>runner id · rollout · rollback</small></span><span class="b-arr">→</span><span class="b-box">自托管 runner 装 latest</span></div>
+      <div class="b-flow"><span class="b-box">部署钉 runner.image</span><span class="b-arr">→</span><span class="b-box">admission 只放行 image + previousImage</span><span class="b-arr">→</span><span class="b-box">Cloud runner 空闲即滚到新镜像</span></div>
+      <ul class="b-list">
+        <li>所有发布都是 beta（最新 <code>0.1.261-beta.141</code>），从未发过正式版 <code>X.Y.Z</code>。</li>
+        <li>判定里<b>不看账号</b>：每个账号都拿 beta。</li>
+        <li>Mac App 自己有 “Receive beta updates”（Sparkle，只管 App，存在 Mac 上）。</li>
+      </ul>
+    </div>
+    <div class="b-card">
+      <h3><span class="b-tag t-new">② 新</span>账号开关决定能不能拿 beta</h3>
+      <div class="b-flow"><span class="b-box k">preferences.acceptBetaUpdates<br><small>缺省 = 关</small></span><span class="b-arr">→</span><span class="b-box k">assignRunnerRelease<br><small>+ 账号开关 + runner 当前版本</small></span><span class="b-arr">→</span><span class="b-box g">开：照旧拿 beta</span></div>
+      <div class="b-flow" style="margin-left:300px"><span class="b-arr">↘</span><span class="b-box a">关：原地不动，直到有正式版</span></div>
+      <div class="b-flow"><span class="b-box v">部署多钉一个 runner.stableImage</span><span class="b-arr">→</span><span class="b-box v">admission 放行 3 个镜像</span><span class="b-arr">→</span><span class="b-box v">关的账号滚到 stableImage</span></div>
+      <ul class="b-list">
+        <li>判定仍在服务器；<b>runner 不用改</b>，老 runner 也照样生效。</li>
+        <li>回滚（rollback）对所有账号照旧生效——那是运维拉回坏版本。</li>
+        <li>运维可设下限 <code>minimumVersion</code>：低于它的 runner 不论开关都升级。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>③ 设置行（Settings → General → Updates）与 runner 卡片</h2>
+  <div class="b-cols" style="grid-template-columns:1.25fr 1fr">
+    <div class="w-frame">
+      <div class="w-bar"><i></i><i></i><i></i></div>
+      <div class="w-body">
+        <div class="w-nav"><div class="on">General</div><div>Notifications</div><div>Appearance</div><div>Storage</div><div>Profile</div><div>Access tokens</div></div>
+        <div class="w-main">
+          <h4>General</h4>
+          <div class="w-desc">How new sessions start, account-wide.</div>
+          <div class="w-sec">Orchestration</div>
+          <div class="w-card"><div class="w-row"><div><b>Let sessions orchestrate</b><small>Sessions can start and manage other sessions.</small></div><span class="w-sw on"></span></div></div>
+          <div class="w-sec" style="margin-top:18px">Updates</div>
+          <div class="w-card w-ring" data-n="1">
+            <div class="w-row"><div><b>Beta updates</b><small>Your runners, Orbit Cloud included, install beta releases as they ship. Off: each stays on its release until a stable release is out.</small></div><span class="w-sw"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="rc"><div class="rc-h"><span>workstation-gpu</span><span style="color:var(--green)">● Online</span></div><div class="rc-v">0.1.261-beta.141</div>
+        <div class="rc-u held w-ring" data-n="2">Beta 0.1.261-beta.150 available · Beta updates are off<br><span class="rc-btn">Beta updates…</span></div></div>
+      <div style="height:14px"></div>
+      <div class="rc"><div class="rc-h"><span>Orbit Cloud</span><span style="color:var(--green)">● Online</span></div><div class="rc-v">0.1.261-beta.141</div>
+        <div class="rc-u held w-ring" data-n="3">Beta 0.1.261-beta.150 available · Beta updates are off<br><span class="rc-btn">Beta updates…</span></div></div>
+      <div style="margin-top:16px">
+        <div class="b-note"><span class="b-num">1</span><span>新的 <b>Updates</b> 分区，一行开关，缺省关。Web、iOS/macOS、Android 同一行，来自共享表 <code>PERSONAL_SETTINGS</code>；对话里可用 <code>settings_propose</code> 提议（tier 1）。</span></div>
+        <div class="b-note"><span class="b-num">2</span><span>被拦住的 beta：卡片不显示 Update Now，也不亮“有更新”小圆点；按钮跳到设置行。状态由服务器算（<code>betaHeld</code>），不靠 runner 上报。</span></div>
+        <div class="b-note"><span class="b-num">3</span><span>Orbit Cloud 同一句话；它的 “new version available” 只对账号的目标镜像比较。</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>④ 自托管 runner：服务器怎么挑版本</h2>
+  <div class="b-cols" style="grid-template-columns:1.1fr 1fr">
+    <div class="b-card">
+      <div class="b-flow"><span class="b-box">runner 问 <code>GET /runner/release</code><br><small>或 link 的 Welcome / HeartbeatAck</small></span></div>
+      <div class="b-flow"><span class="b-arr">↓</span></div>
+      <div class="b-flow"><span class="b-box">① 照旧：rollout → rollback</span></div>
+      <div class="b-flow"><span class="b-arr">↓</span></div>
+      <div class="b-flow"><span class="b-box g">② 账号开了 / 是正式版 / 是回滚 / 低于 minimumVersion → 照发</span></div>
+      <div class="b-flow"><span class="b-arr">↓ 否则拦住</span></div>
+      <div class="b-flow"><span class="b-box a">③a 发布里有正式版 → 给最新正式版</span></div>
+      <div class="b-flow"><span class="b-box a">③b 否则 → 给“不比 runner 新”的那个已发布版本（runner 不动、不报错）</span></div>
+      <div class="b-flow"><span class="b-box r">③c runner 比两个都旧 → 409 <code>RUNNER_RELEASE_BETA_DECLINED</code>，原地不动、下次再问</span></div>
+    </div>
+    <div class="b-card">
+      <h3>真实场景（今天的数）</h3>
+      <table class="b-t">
+        <tr><th>/dl</th><th>runner</th><th>开关</th><th>结果</th></tr>
+        <tr><td>beta.150 / beta.141</td><td>beta.141</td><td>开</td><td>装 beta.150</td></tr>
+        <tr><td>beta.150 / beta.141</td><td>beta.141</td><td>关</td><td>③b 给 beta.141，不动</td></tr>
+        <tr><td>beta.150 / beta.141</td><td>beta.120</td><td>关</td><td>③c 409，留在 beta.120</td></tr>
+        <tr><td>0.1.262-beta.1 / 0.1.261</td><td>beta.141</td><td>关</td><td>③a 装正式版 0.1.261</td></tr>
+        <tr><td>beta.150 回滚到 beta.141</td><td>beta.150</td><td>关</td><td>② 回滚照发，装 beta.141</td></tr>
+        <tr><td>minimumVersion = beta.145</td><td>beta.141</td><td>关</td><td>② 太旧，升到 beta.150</td></tr>
+      </table>
+      <ul class="b-list">
+        <li>新装机器：安装脚本照旧下载 latest（beta），之后被拦在那一版（待定 C）。</li>
+        <li>409 的文案：“This account does not take beta updates, so this runner stays on &lt;version&gt; until a stable release ships. Turn on Beta updates in Settings → General to update it now.”</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-4">
+  <h2>⑤ Orbit Cloud runner：多钉一个正式版镜像</h2>
+  <div class="b-cols">
+    <div class="b-card">
+      <h3><span class="b-tag t-today">今天</span>一个镜像</h3>
+      <div class="b-flow"><span class="b-box">deploy-stage.sh</span><span class="b-arr">→</span><span class="b-box">profile.json<br><code>runner.image</code> · <code>runner.previousImage</code></span></div>
+      <div class="b-flow"><span class="b-box">manager：建 Pod / 空闲滚动 / Update Now</span><span class="b-arr">→</span><span class="b-box">都用 runner.image</span></div>
+      <div class="b-flow"><span class="b-box">admission guard</span><span class="b-arr">→</span><span class="b-box">只放行这两个</span></div>
+      <p class="b-sub" style="margin-top:10px">“停在它现在的镜像” = 放行任意旧镜像 = 镜像选择权落到数据库，正是 image-skew 设计否掉的方案 C。</p>
+    </div>
+    <div class="b-card">
+      <h3><span class="b-tag t-new">新</span>两个钉子，都由部署写</h3>
+      <div class="b-flow"><span class="b-box v">deploy-stage.sh<br><small>最新 vX.Y.Z tag 的镜像</small></span><span class="b-arr">→</span><span class="b-box v">profile.json + <code>runner.stableImage</code></span></div>
+      <div class="b-flow"><span class="b-box v">manager：按账号选目标</span><span class="b-arr">→</span><span class="b-box g">开：runner.image</span><span class="b-box a">关：runner.stableImage</span></div>
+      <div class="b-flow"><span class="b-box v">admission guard</span><span class="b-arr">→</span><span class="b-box">放行 image / previousImage / stableImage</span></div>
+      <ul class="b-list">
+        <li>“镜像一致”规则（image agreement）两个钉子都比。</li>
+        <li>切换开关：下一次空闲滚动到新目标，不打断回合。</li>
+        <li><b>还没有正式版时 stableImage 不存在</b> → 见待定 A。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-5">
+  <h2>⑥ 待定 · 要你拍板</h2>
+  <div class="b-cols">
+    <div>
+      <h3 style="margin:0 0 8px">A. 第一个正式版之前，Cloud runner 怎么办</h3>
+      <div class="b-cols" style="gap:12px">
+        <div class="b-opt rec"><h4><span class="b-tag t-rec">推荐</span>A1 停掉滚动</h4>关的账号：不空闲滚动、不提供 Update Now。但睡眠唤醒 / 崩溃重启只能用 runner.image（beta），因为没有别的镜像被放行；卡片如实说明。代价小。</div>
+        <div class="b-opt"><h4>A2 先发一个正式版</h4>先发 <code>v0.1.261</code>，stableImage 从第一天就有，没有缺口；但要你定一次正式版发布。</div>
+      </div>
+      <h3 style="margin:18px 0 8px">B. 已在更新的 beta 上时关掉开关</h3>
+      <div class="b-cols" style="gap:12px">
+        <div class="b-opt rec"><h4><span class="b-tag t-rec">推荐</span>B1 不降级</h4>留在当前 beta，等正式版超过它。没有降级风险。</div>
+        <div class="b-opt"><h4>B2 立刻回到正式版</h4>降级 runner；runner 除回滚外拒绝装旧版，要改 runner。</div>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:0 0 8px">C. 新装机器</h3>
+      <div class="b-cols" style="gap:12px">
+        <div class="b-opt rec"><h4><span class="b-tag t-rec">推荐</span>C1 安装脚本不变</h4>第一次装最新版（beta），之后按开关走。</div>
+        <div class="b-opt"><h4>C2 安装前先问账号</h4>安装脚本先问账号能装哪版；需要安装 token 在下载前就能认出账号。</div>
+      </div>
+      <h3 style="margin:18px 0 8px">D. Mac App 自己的 beta 开关</h3>
+      <div class="b-cols" style="gap:12px">
+        <div class="b-opt rec"><h4><span class="b-tag t-rec">推荐</span>D1 分开</h4>App 和 runner 是两样东西，各管各的。</div>
+        <div class="b-opt"><h4>D2 合并</h4>Sparkle 通道也跟账号开关走，Mac 上的开关去掉。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-6">
+  <h2>⑦ 落地（按代价排）</h2>
+  <table class="b-t">
+    <tr><th>#</th><th>做什么</th><th>验证</th></tr>
+    <tr><td>1</td><td>设置：共享 key + <code>PERSONAL_SETTINGS</code> 行、apiserver DTO、Web / iOS·macOS / Android 设置行</td><td>各端设置测试；<code>copyLanguage.test.ts</code></td></tr>
+    <tr><td>2</td><td>自托管拦截：<code>assignRunnerRelease</code> 读开关和 runner 版本；HTTPS 路由 + link feed；<code>minimumVersion</code>；runner 状态 <code>betaHeld</code></td><td>上表每一行的单测；走路由读开关的 pg spec；runner-go 套件不改照过</td></tr>
+    <tr><td>3</td><td>客户端：被拦卡片 + 跳设置（三端）</td><td>客户端测试 + 截图</td></tr>
+    <tr><td>4</td><td>Cloud A1：关的账号不滚动、不给 Update Now；状态对目标镜像比较</td><td>manager pg spec：拦住滚动 / 放行滚动</td></tr>
+    <tr><td>5</td><td>Cloud 第二个钉子：<code>runner.stableImage</code>（profile、deploy-stage、guard、manager、image agreement）</td><td>guard 单测（放行 3 个、拒第 4 个）、deploy-stage 测试、k3s lab 两个账号跨一次部署</td></tr>
+    <tr><td>6</td><td>实现记录：release-process.md、managed-runner-design.md</td><td>—</td></tr>
+  </table>
+  <p class="b-sub" style="margin-top:12px">1–3 是一个可交付单元（自托管完整可用）；4 和 5 依赖它；5 涉及部署脚本和 admission，建议单独一轮 lab。</p>
+</section>
+
+</body>
+</html>

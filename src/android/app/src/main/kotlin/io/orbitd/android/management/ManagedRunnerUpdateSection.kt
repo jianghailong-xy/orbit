@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.ManagedRunnerCopy
 import io.orbitd.android.composer.ManagedRunnerReader
 import io.orbitd.android.composer.ManagedRunnerUpdateLogic
+import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.launch
 
 /**
@@ -20,7 +21,10 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ManagedRunnerUpdateSection(reader: ManagedRunnerReader, notice: (String) -> Unit, isOwner: Boolean = true) {
+internal fun ManagedRunnerUpdateSection(reader: ManagedRunnerReader, notice: (String) -> Unit, isOwner: Boolean = true,
+                                        open: (OrbitRoute) -> Unit = {}) {
+    // Held back from a newer beta by the account's Beta updates: that line, in the card's place, with no Update Now.
+    reader.shown?.status?.betaHeld?.let { BetaHeldCardView(it, open); return }
     val card = ManagedRunnerUpdateLogic.card(reader.shown?.status, reader.updated, isOwner, reader.pending?.interruptedTurns) ?: return
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf<ManagedRunnerUpdateLogic.Confirmation?>(null) }

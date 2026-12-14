@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RunnerSelfUpdate, RunnerUpdateTurn } from '@orbit/shared';
 import type { Runner } from '../TasksSidePanel';
@@ -274,6 +274,7 @@ async function mount(input: RunnerAttentionInput, refuse?: string) {
         <MemoryRouter initialEntries={[`/settings/machines/${RUNNER_ID}`]}>
           <Routes>
             <Route path="/settings/machines/:id" element={<MachineSettingsPage />} />
+            <Route path="/settings/general" element={<GeneralProbe />} />
           </Routes>
           <ToastViewport />
         </MemoryRouter>
@@ -282,6 +283,12 @@ async function mount(input: RunnerAttentionInput, refuse?: string) {
   );
   await settle();
   return { sent };
+}
+
+/** Settings › General, standing in for the page: the row it was opened at (`state.settingsAnchor`). */
+function GeneralProbe() {
+  const anchor = (useLocation().state as { settingsAnchor?: string } | null)?.settingsAnchor ?? '';
+  return <div data-testid="general" data-anchor={anchor} />;
 }
 
 async function settle() {
@@ -663,5 +670,43 @@ describe('the Update card, one per phase the runner reports', () => {
     await mount(inputOf('selfUpdate waitingForIdle and behind'));
     expect(updateCard()).toBeNull();
     expect(aboutRow('Version')).toEqual(['Version', '0.1.190', 'installs when no turn is running']);
+  });
+});
+
+// MARK: held back from a beta (docs/runner-beta-updates-design.md, board part-2 ②)
+
+describe('a runner the account’s Beta updates holds back from a newer beta', () => {
+  const held = (report: Partial<RunnerSelfUpdate>, betaHeld?: { latest: string }) => {
+    const input = reporting('selfUpdate waitingForIdle and behind', { state: 'waitingForIdle', targetVersion: '0.1.197', ...report });
+    return {
+      ...input,
+      runner: { ...input.runner, capabilities: ['self-update-now/v1'], ...(betaHeld ? { betaHeld } : {}) } as RunnerAttentionInput['runner'],
+    };
+  };
+  const card = () => document.querySelector<HTMLElement>('[data-testid="beta-held-card"]');
+  const buttons = () => $$('button').map(text);
+
+  it('says which beta and that Beta updates are off, in the Update card’s place, with no Update Now', async () => {
+    await mount(held({ phase: 'available', availableSince: new Date(NOW).toISOString() }, { latest: '0.1.261-beta.150' }));
+    expect(text(card()?.querySelector('.rd-update-title'))).toBe('Beta 0.1.261-beta.150 available · Beta updates are off');
+    expect($$('.rd-update-card')).toEqual([card()]);
+    expect($$('button', card()!).map(text)).toEqual(['Beta updates…']);
+    expect(buttons()).not.toContain('Update Now…');
+    // About does not say it installs a release it is held from.
+    expect(aboutRow('Version')).toEqual(['Version', '0.1.190', null]);
+  });
+
+  it('Beta updates… opens Settings › General at the Beta updates row', async () => {
+    await mount(held({}, { latest: '0.1.261-beta.150' }));
+    await click($$('button', card()!)[0]);
+    const general = document.querySelector<HTMLElement>('[data-testid="general"]');
+    expect(general?.dataset.anchor).toBe('acceptBetaUpdates');
+  });
+
+  it('without betaHeld the Update card is as before, Update Now… included', async () => {
+    await mount(held({ phase: 'available', availableSince: new Date(NOW).toISOString() }));
+    expect(card()).toBeNull();
+    expect(text(document.querySelector('.rd-update-title'))).toBe('0.1.197 is available');
+    expect($$('.rd-update-card .rd-update-actions button').map(text)).toEqual(['Update Now…']);
   });
 });

@@ -18,14 +18,14 @@ import type { Runner } from './TasksSidePanel';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), listQueuedTurns: vi.fn() };
+  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), listQueuedTurns: vi.fn(), switchSessionAccount: vi.fn() };
 });
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
   saveTranscript: async () => {},
 }));
 
-const { api, getSessionEventPage, listQueuedTurns } = await import('../api');
+const { api, getSessionEventPage, listQueuedTurns, switchSessionAccount } = await import('../api');
 const apiMock = vi.mocked(api);
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
@@ -91,6 +91,7 @@ let client: QueryClient;
 let activeRows: ActiveSessionTurn[] = [];
 let sessionRow: Record<string, unknown>;
 let sessionDetail: Record<string, unknown>;
+let runner: Runner;
 
 async function openConsole(): Promise<HTMLDivElement> {
   vi.mocked(listQueuedTurns).mockImplementation(async () => activeRows);
@@ -103,7 +104,7 @@ async function openConsole(): Promise<HTMLDivElement> {
     root.render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[`/sessions/${SESSION_PUBLIC}`]}>
-          <WorkspaceView runner={RUNNER} />
+          <WorkspaceView runner={runner} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -146,6 +147,7 @@ beforeEach(() => {
   // The list names no gate: the opening is simply not claimed yet.
   sessionRow = { ...SESSION, queuedReason: null };
   sessionDetail = SESSION;
+  runner = RUNNER;
   FakeEventSource.open = [];
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
@@ -254,6 +256,55 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     expect(row.firstElementChild?.classList.contains('chat-disk-low-icon')).toBe(true);
     expect(row.querySelector('.chat-disk-low-text')?.textContent).toContain('Low disk space');
     expect(row.lastElementChild?.textContent).toBe('Start anyway');
+  });
+
+  it('held by its paused account, says so and offers a switch to the other account and Resume', async () => {
+    const WORK = '0195c0de-0000-7000-8000-0000000000c1';
+    runner = {
+      ...RUNNER,
+      capabilities: ['claude-account-move/v1'],
+      engines: [{
+        engine: 'claude', installed: true, auth: 'yes',
+        accounts: [
+          { id: 'default', home: '/root/.claude', auth: 'yes' },
+          { id: WORK, name: 'Work', home: '/root/.orbit/claude-accounts/c1', auth: 'yes', pausedUntil: '2099-01-01T00:00:00.000Z' },
+        ],
+      }],
+    } as unknown as Runner;
+    const held = {
+      ...SESSION, queuedReason: null, claudeAccount: WORK, claudeAccountPinned: true,
+      error: 'Account paused until 2099-01-01T00:00:00.000Z',
+      phase: 'PENDING', released: false, lastTurnOutcome: null, waitingOn: 'HOLD', holdReason: 'ACCOUNT_PAUSED',
+      endReason: null, workFinished: false,
+    };
+    sessionRow = held;
+    sessionDetail = held;
+    vi.mocked(switchSessionAccount).mockResolvedValue({ ok: true } as never);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      new Response(url === `/api/sessions/${SESSION_PUBLIC}` ? JSON.stringify(sessionDetail) : '[]')));
+    const el = await openConsole();
+    await drawn(() => expect(el.querySelector('.chat-account-paused')).not.toBeNull());
+    const card = el.querySelector('.chat-account-paused')!;
+    expect(card.querySelector('.chat-disk-low-text')?.textContent).toBe(
+      'Account pausedWork is paused, so this session is waiting. Switch it to another account to continue, or resume Work.',
+    );
+    // In place of the queued note, which would read as an ordinary wait.
+    expect(el.textContent).not.toContain('Waiting for the runner to pick it up');
+    const buttons = [...card.querySelectorAll('button')].map((b) => b.textContent);
+    expect(buttons).toEqual(['Switch to Default', 'Resume account']);
+    await act(async () => card.querySelector('button')!.click());
+    expect(vi.mocked(switchSessionAccount)).toHaveBeenCalledWith(SESSION_PUBLIC, 'default');
+  });
+
+  it('keeps the queued note for a hold that is not a paused account', async () => {
+    sessionRow = {
+      ...SESSION, queuedReason: null,
+      phase: 'PENDING', released: false, lastTurnOutcome: null, waitingOn: 'HOLD', holdReason: null,
+      endReason: null, workFinished: false,
+    };
+    const el = await openConsole();
+    await drawn(() => expect(bubbles(el)).toEqual([OPENING]));
+    expect(el.querySelector('.chat-account-paused')).toBeNull();
   });
 
   it('offers no Start anyway on a session waiting for anything else', async () => {

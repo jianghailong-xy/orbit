@@ -4,8 +4,8 @@ import type { CSSProperties } from 'react';
 // draw their nav at the same width, so their page panel starts where the app's does.
 export const SIDEBAR_WIDTH_KEY = 'orbit:sidebar-width';
 export const DEFAULT_SIDEBAR_WIDTH = 280;
-const MIN_SIDEBAR_WIDTH = 200;
-const MAX_SIDEBAR_WIDTH = 480;
+export const MIN_SIDEBAR_WIDTH = 200;
+export const MAX_SIDEBAR_WIDTH = 480;
 
 export const clampSidebarWidth = (w: number): number =>
   Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, w));

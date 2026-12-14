@@ -31,6 +31,14 @@
 #                            that release's version, the tag without its "v" (0.1.261-beta.83): what the image's runner
 #                            reports as its version. Written to the profile's runner.imageVersion in the same rename.
 #                            Empty leaves runner.imageVersion alone
+#   ORBIT_MANAGED_RUNNER_STABLE_IMAGE
+#                            the newest stable release's (vX.Y.Z) hosted runners' image by digest, which an account
+#                            without Beta updates has its runners made from (docs/runner-beta-updates-design.md §3).
+#                            Written to the profile's runner.stableImage in the same rename as runner.image, with
+#                            ORBIT_MANAGED_RUNNER_STABLE_REVISION (40 hex) and ORBIT_MANAGED_RUNNER_STABLE_VERSION (0.2.1)
+#                            as runner.stableImageRevision and runner.stableImageVersion. "none" takes all three away: no
+#                            stable release has such an image yet, or runner.image is the stable release's own. Empty
+#                            leaves them alone
 #   ORBIT_DEPLOY_PULL_BASE   1 lets a running postgres whose configuration changed be recreated (upgrade.sh --pull-base)
 #   ORBIT_DEPLOY_PRUNE       1 also prunes dangling images once the release runs (upgrade.sh --prune); earlier releases'
 #                            images beyond the last 3 are removed on every deploy
@@ -78,6 +86,25 @@ MR_VER="${ORBIT_MANAGED_RUNNER_VERSION:-}"
 if [ -n "$MR_VER" ] && ! [[ "$MR_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
   echo "error: ORBIT_MANAGED_RUNNER_VERSION is not a release version such as 0.1.261-beta.83: $MR_VER" >&2
   exit 2
+fi
+MR_STABLE_IMAGE="${ORBIT_MANAGED_RUNNER_STABLE_IMAGE:-}"
+MR_STABLE_REV=""
+MR_STABLE_VER=""
+if [ -n "$MR_STABLE_IMAGE" ] && [ "$MR_STABLE_IMAGE" != none ]; then
+  if ! [[ "$MR_STABLE_IMAGE" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
+    echo "error: ORBIT_MANAGED_RUNNER_STABLE_IMAGE is neither none nor an image pinned by digest: $MR_STABLE_IMAGE" >&2
+    exit 2
+  fi
+  MR_STABLE_REV="${ORBIT_MANAGED_RUNNER_STABLE_REVISION:-}"
+  if ! [[ "$MR_STABLE_REV" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "error: ORBIT_MANAGED_RUNNER_STABLE_REVISION is not a full 40-character commit sha: ${MR_STABLE_REV:-(none)}" >&2
+    exit 2
+  fi
+  MR_STABLE_VER="${ORBIT_MANAGED_RUNNER_STABLE_VERSION:-}"
+  if ! [[ "$MR_STABLE_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "error: ORBIT_MANAGED_RUNNER_STABLE_VERSION is not a stable release version such as 0.2.1: ${MR_STABLE_VER:-(none)}" >&2
+    exit 2
+  fi
 fi
 PULL_BASE="${ORBIT_DEPLOY_PULL_BASE:-0}"
 PRUNE="${ORBIT_DEPLOY_PRUNE:-0}"
@@ -476,6 +503,8 @@ done
 # runner.image changes, runner.previousImage takes the one it replaces, which the admission guard still admits. Beside
 # it, runner.imageRevision names the commit that image was built from and runner.imageVersion the release it reports:
 # Kubernetes has no other way to know which build a hosted runner should be on, and offers Update Now only when it knows.
+# runner.stableImage, with its own revision and version, is the newest stable release's image, which accounts without
+# Beta updates have their runners made from; it is there only while that release is not runner.image's own.
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 # Every string value of a JSON file, one per line as <path><TAB><value>, the path being its object keys joined by dots
 # (an array's members are "[]"): runner.image and sandbox.defaultImage.image are told apart by it, which a pattern over
@@ -519,13 +548,21 @@ if [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
 fi
 MR_PROFILE=""
 MR_FROM=""
-# Each of the three fields beside runner.image: the value this deploy gives it (empty leaves it alone), the one the
+# Each of the six fields beside runner.image: the value this deploy gives it (empty leaves it alone), the one the
 # profile has, and whether this deploy changes it. previousImage's is known once the profile is read.
-declare -A MR_WANT=([imageRevision]="$MR_REV" [imageVersion]="$MR_VER" [previousImage]="") MR_HAS=() MR_CHANGES=()
-MR_FIELDS=(imageRevision imageVersion previousImage)
+declare -A MR_WANT=([imageRevision]="$MR_REV" [imageVersion]="$MR_VER" [previousImage]="" \
+  [stableImage]="" [stableImageRevision]="" [stableImageVersion]="") MR_HAS=() MR_CHANGES=()
+if [ -n "$MR_STABLE_REV" ]; then
+  MR_WANT[stableImage]="$MR_STABLE_IMAGE"
+  MR_WANT[stableImageRevision]="$MR_STABLE_REV"
+  MR_WANT[stableImageVersion]="$MR_STABLE_VER"
+fi
+MR_FIELDS=(imageRevision imageVersion previousImage stableImage stableImageRevision stableImageVersion)
 MR_ANY_CHANGE=0
 # 1 when the image being replaced is not pinned by digest, so the profile is to be left with no previousImage.
 MR_DROP_PREVIOUS=0
+# The stable image's fields the profile has, which this deploy takes away (ORBIT_MANAGED_RUNNER_STABLE_IMAGE=none).
+MR_DROP_STABLE=()
 if [ -n "$MR_IMAGE" ] && [ -n "$K8S_PROFILE" ]; then
   # runner.image, by its path: the sandboxes' section has an "image" of its own (sandbox.defaultImage.image), which this
   # deploy never writes.
@@ -551,6 +588,11 @@ if [ -n "$MR_IMAGE" ] && [ -n "$K8S_PROFILE" ]; then
     MR_CHANGES[$field]=0
     if [ -n "${MR_WANT[$field]}" ] && [ "${MR_HAS[$field]}" != "${MR_WANT[$field]}" ]; then MR_CHANGES[$field]=1; MR_ANY_CHANGE=1; fi
   done
+  if [ "$MR_STABLE_IMAGE" = none ]; then
+    for field in stableImage stableImageRevision stableImageVersion; do
+      if grep -qE "\"$field\"[[:space:]]*:" "$MR_PROFILE"; then MR_DROP_STABLE+=("$field"); MR_ANY_CHANGE=1; fi
+    done
+  fi
   echo "==> The hosted runners' image, in $MR_PROFILE"
   if [ "$MR_FROM" = "$MR_IMAGE" ]; then
     echo "    managed-runner   unchanged"
@@ -570,6 +612,9 @@ if [ -n "$MR_IMAGE" ] && [ -n "$K8S_PROFILE" ]; then
   if [ "$MR_DROP_PREVIOUS" = 1 ]; then
     printf '    %-16s %s\n' previousImage "none: $MR_FROM is not pinned by digest"
   fi
+  for field in "${MR_DROP_STABLE[@]}"; do
+    printf '    %-16s %s\n' "$field" "none: this release pins no stable image beside runner.image"
+  done
   if [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; then
     echo "    The profile is changed before the apiserver is replaced, which reads it as it starts. Each hosted runner"
     echo "    moves onto it once it is idle: drained, and woken at once on the new image, on the same volume."
@@ -664,14 +709,18 @@ if [ -n "$MR_PROFILE" ] && { [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE"
       if [ "$(wc -l <"$MR_PROFILE.new")" = $((want_lines + 1)) ]; then want_lines=$((want_lines + 1)); fi
     fi
   done
-  if [ "$MR_DROP_PREVIOUS" = 1 ]; then
+  drop=("${MR_DROP_STABLE[@]}")
+  if [ "$MR_DROP_PREVIOUS" = 1 ]; then drop+=(previousImage); fi
+  for field in "${drop[@]}"; do
     # With the comma after it, or, as the last of its object, the one before it; -z lets a match cross the lines.
-    member='"previousImage"[[:space:]]*:[[:space:]]*("[^"]*"|[^],}"[:space:]]+)'
+    member="\"$field\"[[:space:]]*:[[:space:]]*(\"[^\"]*\"|[^],}\"[:space:]]+)"
     sed -z -E -i -e "s/$member[[:space:]]*,[[:space:]]*//" -e t -e "s/,[[:space:]]*$member//" "$MR_PROFILE.new"
     if [ "$(wc -l <"$MR_PROFILE.new")" = $((want_lines - 1)) ]; then want_lines=$((want_lines - 1)); fi
-  fi
+  done
   written=1
-  if [ "$MR_DROP_PREVIOUS" = 1 ] && grep -qE '"previousImage"[[:space:]]*:' "$MR_PROFILE.new"; then written=0; fi
+  for field in "${drop[@]}"; do
+    if grep -qE "\"$field\"[[:space:]]*:" "$MR_PROFILE.new"; then written=0; fi
+  done
   if [ "$(grep -cF "\"$MR_IMAGE\"" "$MR_PROFILE.new")" != 1 ] || [ "$(wc -l <"$MR_PROFILE.new")" != "$want_lines" ]; then written=0; fi
   for field in "${MR_FIELDS[@]}"; do
     want="${MR_WANT[$field]}"
@@ -682,6 +731,7 @@ if [ -n "$MR_PROFILE" ] && { [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE"
     fi
   done
   named="$MR_IMAGE${MR_REV:+ at $MR_REV}${MR_VER:+, version $MR_VER}"
+  if [ -n "${MR_WANT[stableImage]}" ]; then named="$named, and the stable image ${MR_WANT[stableImage]} (version $MR_STABLE_VER)"; fi
   if [ "$written" != 1 ]; then
     rm -f "$MR_PROFILE.new"
     fail "error: $MR_PROFILE could not be set to $named; it is as it was. Nothing was recreated."

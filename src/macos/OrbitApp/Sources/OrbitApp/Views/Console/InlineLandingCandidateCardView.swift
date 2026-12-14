@@ -10,10 +10,21 @@ struct InlineLandingCandidateCardView: View {
     let call: LandingCandidateCall
 
     @Environment(AppModel.self) private var app
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSize
+    #endif
     @State private var candidate: ProjectLandingCandidate?
     @State private var expandedWhenSettled = false
     @State private var acting = false
     @State private var actionError: String?
+
+    private var isCompactPhone: Bool {
+        #if os(iOS)
+        return hSize == .compact
+        #else
+        return false
+        #endif
+    }
 
     private var api: APIClient? {
         guard let baseURL = app.baseURL else { return nil }
@@ -68,11 +79,12 @@ struct InlineLandingCandidateCardView: View {
     }
 
     private var toolHeaderBar: some View {
-        HStack(spacing: 6) {
+        let hideDuplicateTasks = isCompactPhone && candidate != nil && candidate?.state != .landed
+        return HStack(spacing: 6) {
             Text(InlineLandingCopy.landingSubmitTitle)
                 .font(.orbitMono.weight(.semibold))
                 .foregroundStyle(.primary)
-            if taskCount > 0 {
+            if taskCount > 0 && !hideDuplicateTasks {
                 Text("· \(InlineLandingCopy.taskCountLabel(taskCount))")
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)

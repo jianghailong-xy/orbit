@@ -2,7 +2,7 @@
    inspector, and the cards a conversation, a run's session and Waiting on you draw. Every colour is a theme token. */
 
 /* ---- The page ---- */
-.sched-page { flex: 1; display: flex; min-height: 0; height: 100%; }
+.sched-page { position: relative; flex: 1; display: flex; min-height: 0; height: 100%; }
 .sched-list { flex: 1; overflow: auto; padding: 26px 44px 40px; min-width: 0; }
 .sched-head { display: flex; align-items: flex-end; gap: 14px; }
 .sched-head h1 { font-size: 30px; font-weight: 700; margin: 0; color: var(--brand); letter-spacing: -0.01em; }
@@ -13,10 +13,6 @@
   background: var(--bg-raised); font: inherit; cursor: pointer;
 }
 /* ---- The page's chat (docs/scheduled-chat-design.md §2, §6; board scheduled-chat 01 parts 1–2) ---- */
-/* The chat's host around the page: the page fills it as it filled the view. */
-.wk-chat-frame.is-sched,
-.wk-chat-frame.is-sched > .wk-chat-host { height: 100%; min-height: 0; }
-.wk-chat-frame.is-sched > .wk-chat-host { display: flex; }
 /* Beside a docked chat the page gives up width: the list narrows rather than pushing the inspector under the chat. */
 .wk-chat-frame.is-sched > .wk-chat-host > .sched-page { min-width: 0; }
 /* The Chat button: the tools row's last, at its far right; pressed while the panel is open. */

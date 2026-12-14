@@ -384,19 +384,21 @@ describe('Runs in (design §5)', () => {
 });
 
 describe('the width bands (design §6, board 2)', () => {
-  it('docks as a third column at ≥ 1440, 400 wide and dragged between 400 and 480', async () => {
+  it('docks in the one right-hand column at ≥ 1440, 400 wide and dragged between 400 and 480', async () => {
     await open('/scheduled?id=sch-codex');
     await press(chatButton());
     expect(panel()?.classList.contains('is-wide')).toBe(true);
-    expect(frame()?.className).toBe('wk-chat-frame is-columned is-sched');
+    expect(frame()?.className).toBe('wk-chat-frame panel-row is-columned is-sched');
     expect(panel()?.style.width).toBe('400px');
     const resizer = document.querySelector('.wk-chat-resizer')!;
     expect([resizer.getAttribute('aria-valuemin'), resizer.getAttribute('aria-valuemax')]).toEqual(['400', '480']);
-    expect(document.querySelector('.sched-inspector'), 'the inspector stays between the list and the chat').toBeTruthy();
+    expect(document.querySelector('.sched-inspector'), 'the chat takes the inspector\'s place').toBeNull();
     expect(readSidebarFolded()).toBe(false);
+    await press(chatButton());
+    expect(document.querySelector('.sched-inspector'), 'closed, the selected row\'s inspector comes back').toBeTruthy();
   });
 
-  it('folds the app sidebar to its icon rail at 1200–1439 and keeps the three columns', async () => {
+  it('folds the app sidebar to its icon rail at 1200–1439 and keeps the chat docked', async () => {
     windowWidth(1280);
     await open('/scheduled?id=sch-codex');
     await press(chatButton());

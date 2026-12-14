@@ -32,6 +32,7 @@ export const CANDIDATE_TERMINAL_STATES: ReadonlySet<ProjectLandingCandidateTermi
 export const CANDIDATE_FAILURE_CODES = [
   'GATE_SESSION_FAILED',
   'STEP_OUTPUT_STALLED',
+  'STEP_SANDBOX_FAILED',
   'TARGET_MOVED_EXHAUSTED',
   'BASELINE_FAILED',
   'CHECK_FAILED',
@@ -179,6 +180,19 @@ export function candidatePrepareSerialKey(candidateId: string): string {
 /** Dedicated per-step serial key for `LANDING_STEP_SHELL` jobs so parallel steps in one stage run concurrently. */
 export function candidateStepSerialKey(candidateId: string, stepId: string): string {
   return `candidate:${candidateId}:step:${stepId}`;
+}
+
+/**
+ * A finished LANDING_STEP_SHELL job's step summary: the tail of its command's output, or, for a step whose command
+ * never ran (its sandbox could not be provisioned or seeded, §6.4.1), the runner's own reason from
+ * `errorDetail.detail`, such as "copying the candidate tree into the sandbox: ...".
+ */
+export function shellStepResultSummary(outputTail: unknown, errorDetail: unknown): string | null {
+  if (typeof outputTail === 'string' && outputTail.trim()) return outputTail.trim().slice(-500);
+  const detail = errorDetail && typeof errorDetail === 'object' && !Array.isArray(errorDetail)
+    ? (errorDetail as { detail?: unknown }).detail
+    : undefined;
+  return typeof detail === 'string' && detail.trim() ? detail.trim().slice(0, 500) : null;
 }
 
 /** Maps a terminal candidate state to `project_landing.settled_as` (`project_landing_settled_as_check`, 0436). */
@@ -409,6 +423,9 @@ export interface LandTreeGatePreconditions {
  *   2. `candidate.policyRevision === policy.policyRevision`
  *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every plan step is `PASSED` or `REUSED`
  *   4. `gateVerdict === 'PASS'`
+ *   An owner `/approve` also accepts `NEEDS_OWNER` steps and a `NEEDS_OWNER` verdict: the Policy Gate
+ *   handed exactly that call to the owner (agent-first-landing.md, approval view), so refusing it here
+ *   left the candidate with no way to land.
  *   5. (`authority === 'AUTOMATIC'` with no `requiresOwnerNote`) OR owner `/approve` with matching
  *      `{ candidateTreeSha, policyRevision }` CAS.
  */
@@ -444,14 +461,18 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
       planTreeSha: plan?.candidateTreeSha ?? null,
     });
   }
-  const unpassed = steps.filter((step) => step.status !== 'PASSED' && step.status !== 'REUSED');
+  const ownerDecides = mode.kind === 'OWNER_APPROVE';
+  const unpassed = steps.filter((step) =>
+    step.status !== 'PASSED'
+    && step.status !== 'REUSED'
+    && !(ownerDecides && step.status === 'NEEDS_OWNER'));
   if (unpassed.length > 0) {
     throw new ConflictException({
       code: 'CANDIDATE_STEPS_NOT_PASSED',
       message: `Cannot land candidate: ${unpassed.length} verification step(s) are not PASSED or REUSED (${unpassed.map((s) => `${s.name}:${s.status}`).join(', ')}).`,
     });
   }
-  if (verdict !== 'PASS') {
+  if (verdict !== 'PASS' && !(ownerDecides && verdict === 'NEEDS_OWNER')) {
     throw new ConflictException({
       code: 'CANDIDATE_GATE_VERDICT_REQUIRED',
       message: `Cannot land candidate: Policy Agent gateVerdict must be PASS (got ${verdict ?? 'null'}).`,

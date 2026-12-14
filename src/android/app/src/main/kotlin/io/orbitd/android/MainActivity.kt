@@ -495,6 +495,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 waiting = sessions.needsYouCount(),
                                 running = sessions.count { it.isRunning() || it.isRunningJob() }, live = drawerLive,
                                 diskHeld = sessions.any(QueuedDiskLow::holds),
+                                machines = workspace.machineBadge(managedStatus?.runnerId?.takeIf { ManagedRunner.managedSetupState(it, managedStatus) != null }),
                                 selected = navigation.section == workspace.id,
                                 onClick = { select(workspace.id, OrbitRoute(Destination.WORKSPACE, workspace.id, workspace.id, origin = Origin.DRAWER)) })
                         }

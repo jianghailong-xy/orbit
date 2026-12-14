@@ -996,6 +996,33 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
   - orgId: 1
+    name: orbit-nats-client-disconnected
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-nats-client-disconnected
+        title: 'NATS client disconnected while runners are online'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'A NATS client is disconnected while runners are online: {{ .Labels.job }}'
+          description: 'The apiserver or link gateway has reported its NATS connection down for 5 minutes while at least one runner is online: even if the other client stays connected, hints and live streams are lost and runners learn of work at their next heartbeat. Read docker logs orbit-nats, orbit-apiserver and orbit-link-gateway.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'min by (job) ({__name__=~"link_nats_connected|orbit_nats_connected", job=~"link-gateway|apiserver"}) and on() (max(orbit_runners{state="online"}) > 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: lt, params: [1]}}]}
+  - orgId: 1
     name: orbit-db-proxy-backend-down
     folder: Orbit
     interval: 1m

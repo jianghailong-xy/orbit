@@ -35,6 +35,8 @@ public struct SubagentBlock: Equatable, Sendable {
     public let readonly: Bool
     /// `on orbit-macos` for a run on another workspace.
     public let workspace: String?
+    public let synced: String?
+    public let returned: String?
     /// The third line once the run has ended: `3 files changed`, the first line it handed back, or how
     /// it ended (`Failed`) — nil while it runs and when it handed back nothing.
     public let outcome: String?
@@ -119,6 +121,8 @@ public struct SubagentBlock: Equatable, Sendable {
             meta: meta,
             readonly: readonly,
             workspace: nonEmpty(run?.workspaceName).map { "on \($0)" },
+            synced: nonEmpty(run?.syncBaseSha).map { "\(nonEmpty(run?.targetMachineName) ?? "Removed machine") · synced \($0.prefix(7))" },
+            returned: run?.syncBaseSha != nil ? nonEmpty(run?.syncResultSha).map { "returned \($0.prefix(7))" } : nil,
             outcome: outcome,
             outcomeIsFiles: isFiles,
             outcomeIsFailure: isFailure,

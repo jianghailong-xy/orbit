@@ -29,8 +29,9 @@ import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer
  * card required. Neither route is called by an already-shipped runner, so the workspace one has no
  * `agents/:id` alias.
  *
- * The deletes are the web's own: a runner goes with every workspace bound to it and a managed runner
- * is refused (RunnersService.removeRunner); a workspace is soft-deleted, and one that still
+ * The deletes are the web's own: removing a runner detaches it from GitHub workspaces, removes its
+ * local-folder workspaces and refuses managed runners (RunnersService.removeRunner). A workspace
+ * delete is soft, and one that still
  * coordinates a project is refused (WorkspacesService.remove).
  */
 @UseGuards(RunnerAuthGuard)
@@ -55,8 +56,9 @@ export class RunnerDeleteController {
     const deleted = await runnerToDelete(this.prisma, { ownerId: runner.ownerId, runnerId: runner.id }, id);
     await requireDeleteApproval(this.prisma, scope, RUNNER_DELETE_APPROVAL_TOOL_NAME, id);
     await this.runners.removeRunner(runner.ownerId, id);
-    // Its workspaces went with it: the owner's open lists drop them as they would an agent's edit.
+    // Refresh both removed local folders and GitHub workspaces that stayed in the list.
     for (const workspace of deleted.workspaces) this.realtime.publishWorkspaceChanged(scope, workspace.id, true);
+    for (const workspace of deleted.detachedGitHubWorkspaces) this.realtime.publishWorkspaceChanged(scope, workspace.id, false);
     return { ok: true, deleted };
   }
 

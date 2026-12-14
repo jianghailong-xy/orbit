@@ -111,7 +111,7 @@ describe('Settings › Translation', () => {
     const titles = [...document.querySelectorAll('section[aria-labelledby]')].map(
       (section) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent,
     );
-    expect(titles).toEqual(['New sessions', 'Translation', 'Orchestration']);
+    expect(titles).toEqual(['New sessions', 'Translation', 'Orchestration', 'Updates']);
     const text = card().textContent ?? '';
     expect(text).toContain('Translate conversations');
     expect(text).toContain(

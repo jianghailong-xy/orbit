@@ -202,7 +202,7 @@ private fun DeleteCardBody(delete: DeleteCard) {
     Text(delete.name, style = MaterialTheme.typography.titleSmall)
     Text(deleteStatus(delete, System.currentTimeMillis()), style = small, color = muted)
     delete.workDir?.let { Text(it, style = small, color = muted, fontFamily = FontFamily.Monospace) }
-    if (delete.isRunner && delete.workspaces.isEmpty()) Text(DeleteCards.noWorkspaces, style = small, color = muted)
+    if (delete.isRunner && delete.workspaceImpact == null && delete.workspaces.isEmpty()) Text(DeleteCards.noWorkspaces, style = small, color = muted)
     if (delete.workspaces.isNotEmpty()) {
         Text(DeleteCards.goesWith, style = MaterialTheme.typography.labelMedium)
         delete.workspaces.forEach { workspace ->
@@ -210,7 +210,7 @@ private fun DeleteCardBody(delete: DeleteCard) {
             workspace.workDir?.let { Text(it, style = small, color = muted, fontFamily = FontFamily.Monospace) }
         }
     }
-    Text(if (delete.isRunner) DeleteCards.runnerNote else DeleteCards.workspaceNote, style = small, color = muted)
+    Text(if (delete.isRunner) delete.workspaceImpact ?: DeleteCards.runnerNote else DeleteCards.workspaceNote, style = small, color = muted)
 }
 
 /**

@@ -99,8 +99,9 @@ internal object ManagedRunnerUpdateLogic {
         return ManagedBuild(sha)
     }
 
-    /** Whether the machine row draws the update dot: an older build is running and nothing is moving it yet. */
-    fun showsDot(status: ManagedRunner.Status?) = status?.update?.phase == "available"
+    /** Whether the machine row draws the update dot: an older build is running and nothing is moving it yet — not a beta the
+     *  account's Beta updates holds it back from. */
+    fun showsDot(status: ManagedRunner.Status?) = status?.betaHeld == null && status?.update?.phase == "available"
 
     /** The card's phases: `available`, `updating` (Restarting) and `updated`. */
     data class Card(val phase: String, val warn: Boolean, val title: String, val tag: String, val body: String,

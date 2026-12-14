@@ -340,7 +340,8 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         let web = try web(Self.sessionProjects)
         for call in ["(job.kind && jobWords(main)[job.kind as keyof typeof JOB_WORDS]) || 'Integration'",
                      "(job.phase && jobPhases(main)[job.phase as keyof typeof JOB_PHASES]) || 'running'",
-                     "summary?.integration, opts.now ?? Date.now(), mainBranchName(summary?.mainBranch));"] {
+                     "const main = mainBranchName(summary?.mainBranch);",
+                     "sessionProjectLandingLine(summary?.integration, opts.now ?? Date.now(), main);"] {
             assertSays(web, call, in: Self.sessionProjects)
         }
         let console = try self.web(Self.console)

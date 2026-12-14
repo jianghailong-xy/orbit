@@ -1,3 +1,4 @@
+import { multiMachineReads, primaryAutoMachine } from '../workspaces/workspace-machine';
 import { createHash, randomUUID } from 'node:crypto';
 import { previousCoordinatorAnchor } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -69,6 +70,7 @@ export interface CoordinatorHandoffBinding {
   successor?: CoordinatorHandoffSuccessor | null;
 }
 import { MergeReceiptRow, mergeReceiptRow } from '../sessions/merge-receipt';
+import { readHandoffSuccessor } from './coordinator-handoff';
 import {
   DependencyState,
   dependencyStateFromCounts,
@@ -4876,6 +4878,9 @@ export class ProjectsService {
      * the one the handoff started from. Only with `replace`.
      */
     handoff?: CoordinatorHandoffBinding,
+    /** What a plain `replace` opens the replacement on (the owner's pick on the replace card); a
+     *  handoff names its own. Unvalidated input: read and checked here before anything ends. */
+    successor?: unknown,
   ): Promise<{
     sessionId: string;
     created: boolean;
@@ -4947,6 +4952,12 @@ export class ProjectsService {
       intent === 'replace' && workspaceId
         ? { workspaceId: await this.namedReplacementLanding(ownerId, workspaceId), fixed: false }
         : await this.coordinatorLanding(ownerId, project, workspaceId);
+    // The replacement's model, when the owner named one — the last coordinator's may be the reason
+    // for replacing it (its quota ran out). Checked here, before the completion below, for the same
+    // reason as the landing: a pick that cannot start must not cost the project its coordinator.
+    const pickedSuccessor = intent === 'replace' && !handoff ? readHandoffSuccessor(successor) : undefined;
+    if (pickedSuccessor) await this.sessions.assertStartResolves(ownerId, { ...pickedSuccessor, workspaceId: runIn });
+    const named = handoff?.successor ?? pickedSuccessor ?? null;
 
     // The conversation being replaced is ENDED, in the same words and by the same method its own
     // Complete button uses. Not a courtesy: `project.coordinator_session_id` is what says who may
@@ -4982,11 +4993,11 @@ export class ProjectsService {
         ownerId,
         {
           workspaceId: runIn,
-          // A handoff's successor on what the owner named, when they named something: the previous
+          // A successor on what the owner named (on a handoff or the replace card), when they named something: the previous
           // coordinator's model may be the very reason for handing over. Otherwise the anchor below.
-          ...(handoff?.successor?.engine ? { engine: handoff.successor.engine } : {}),
-          ...(handoff?.successor?.provider ? { provider: handoff.successor.provider } : {}),
-          ...(handoff?.successor?.model ? { model: handoff.successor.model } : {}),
+          ...(named?.engine ? { engine: named.engine } : {}),
+          ...(named?.provider ? { provider: named.provider } : {}),
+          ...(named?.model ? { model: named.model } : {}),
           title: coordinatorSessionTitle(project.title),
           prompt: buildCoordinatorOpening(
             project.title,
@@ -5403,7 +5414,7 @@ export class ProjectsService {
           select: { enabled: true, runnerId: true },
         })
       : null;
-    if (workspace?.enabled && workspace.runnerId) return;
+    if (workspace?.enabled && (multiMachineReads() ? await primaryAutoMachine(this.prisma, landing!) : workspace.runnerId)) return;
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
@@ -6013,6 +6024,9 @@ export class ProjectsService {
     // is `sessions.create` refusing an unbound workspace, which `coordinator` translates on the
     // fixed branch — it is here so this read can say WHICH refusal rather than merely that there
     // is one. Evaluated in the order `coordinatorLanding` reaches them.
+    const boundRunner = workspace && (multiMachineReads()
+      ? (await primaryAutoMachine(this.prisma, project.coordinatorWorkspaceId!))?.runnerId
+      : workspace.runnerId);
     const landingRefusal: CoordinatorRefusalDetail =
       workspace == null
         ? null
@@ -6020,7 +6034,7 @@ export class ProjectsService {
           ? 'WORKSPACE_TRASHED'
           : !workspace.enabled
             ? 'WORKSPACE_DISABLED'
-            : workspace.runnerId == null
+            : boundRunner == null
               ? 'WORKSPACE_UNBOUND'
               : null;
     const landingUsable = workspace != null && landingRefusal == null;

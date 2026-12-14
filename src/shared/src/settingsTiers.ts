@@ -33,6 +33,7 @@ export const SETTING_TIER_KEYS = {
     'recaps',
     'promptSuggestions',
     'promptOptimizer',
+    'acceptBetaUpdates',
   ],
   // `optimizeFor` landed after the design's table was written (2026-11-19, account-wide Optimize For). Like
   // `modelRouting` it decides how new work is routed, and it gives agents no more reach, so it is tier 2.
@@ -79,6 +80,8 @@ export const SETTING_DEFAULTS: Readonly<Record<TieredSettingKey, unknown>> = {
   recaps: true,
   promptSuggestions: true,
   promptOptimizer: true,
+  // Off unless explicitly true (docs/runner-beta-updates-design.md).
+  acceptBetaUpdates: false,
   defaultModel: null,
   defaultModels: {},
   defaultEffort: '',
@@ -168,6 +171,7 @@ export const SETTING_ROWS: Readonly<Record<TieredSettingKey, SettingRow>> = {
   recaps: row(PERSONAL_SETTINGS.recaps),
   promptSuggestions: row(PERSONAL_SETTINGS.promptSuggestions),
   promptOptimizer: row(PERSONAL_SETTINGS.promptOptimizer),
+  acceptBetaUpdates: row(PERSONAL_SETTINGS.acceptBetaUpdates),
   defaultModel: { title: 'Default model', path: null, anchor: null },
   defaultModels: { title: 'Default model per provider', path: null, anchor: null },
   defaultEffort: { title: 'Default effort', path: null, anchor: null },

@@ -106,7 +106,7 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testTheConsoleActsOnTheSharedAnswers() throws {
         let console = code(try source("ConsoleModel.swift"))
         let managed = try slice(console, from: "var managed: ManagedRunnerConsole? {", to: "\n    }")
-        XCTAssertTrue(managed.contains("managedRunner?.console(runnerID: runnerID ?? draftAgent?.runnerId"))
+        XCTAssertTrue(managed.contains("managedRunner?.console(runnerID: runnerID,"))
         let availability = try slice(console, from: "var availability: SendAvailability {", to: "\n    }")
         XCTAssertTrue(availability.contains("isDraft ? .sendNow"))
         XCTAssertTrue(availability.contains("capabilities: sendCapabilities"))
@@ -237,20 +237,37 @@ final class ManagedRunnerWiringTests: XCTestCase {
         // "Runner offline" badge for it.
         let agents = code(try source("Views/AgentsView.swift"))
         let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
-        XCTAssertTrue(row.contains("ManagedRunnerLogic.row(runnerID: agent.runnerId, status: app.managedRunner?.status)"))
+        XCTAssertTrue(row.contains("ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status)"))
         XCTAssertTrue(row.contains("let offlineNow = offline && managedRow == nil"))
         XCTAssertTrue(row.contains("Text(managedRow.label)"))
         let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
         XCTAssertTrue(icon.contains("managed.asleep ? \"moon.zzz.fill\""))
-        XCTAssertTrue(icon.contains(".accessibilityLabel(managed?.label ?? (offline ? \"Runner offline\" : QueuedDiskLow.title))"))
+        // Asleep still speaks before offline; the disk hold and (724736648f) the waiting clock follow.
+        XCTAssertTrue(icon.contains(".accessibilityLabel(managed?.label ?? (offline ? \"Runner offline\" : diskHeld ? QueuedDiskLow.title : waitingHint))"))
         // Board docs/mocks/workspace-machine-icon, B: a workspace on Orbit Cloud wears its cloud, every other the folder.
         XCTAssertTrue(icon.contains("Image(systemName: cloud ? \"cloud\" : \"folder\")"))
-        XCTAssertTrue(row.contains("cloud: RunnerPageFormat.isManaged(agent.runnerId, managedRunnerID: app.managedRunner?.status?.runnerId)"))
+        XCTAssertTrue(row.contains("cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId)"))
         // The project page's Change workspace picker: Asleep rather than Runner offline.
         let picker = code(try source("Views/CoordinatorChangeSheet.swift"))
         XCTAssertTrue(picker.contains("ManagedRunnerLogic.row(runnerID: runnerID, status: app.managedRunner?.status)"))
         XCTAssertTrue(picker.contains("if let managed, row.runnerOffline {"))
         XCTAssertTrue(picker.contains("Text(managed.label).font(.orbitLabel).foregroundStyle(managed.ink)"))
+    }
+
+    func testFolderBadgeSaysItsReasonOnHoverAndOnTap() throws {
+        // The web sidebar's badge tooltips: "Low disk space", "<runner> is offline", "<state> · <detail>".
+        let agents = code(try source("Views/AgentsView.swift"))
+        let icon = try slice(agents, from: "struct WorkspaceFolderIcon: View {", to: "\n}\n")
+        XCTAssertEqual(icon.components(separatedBy: "explained(").count - 1, 5, "every corner badge says its reason")
+        XCTAssertTrue(icon.contains("runnerLabel.isEmpty ? \"Runner offline\" : \"\\(runnerLabel) is offline\""))
+        XCTAssertTrue(icon.contains("return QueuedDiskLow.title"))
+        // On iOS, where nothing hovers, a tap on the badge opens the same reason (board A).
+        let explained = try slice(icon, from: "private func explained(", to: "\n    }\n")
+        XCTAssertTrue(explained.contains(".help(badgeHelp)"))
+        XCTAssertTrue(explained.contains(".onTapGesture { showingReason = true }"))
+        XCTAssertTrue(explained.contains(".presentationCompactAdaptation(.popover)"))
+        let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
+        XCTAssertTrue(row.contains("managed: managedRow, runnerLabel: runnerLabel)"))
     }
 
     func testDraftShowsTheModelInTheComposer() throws {

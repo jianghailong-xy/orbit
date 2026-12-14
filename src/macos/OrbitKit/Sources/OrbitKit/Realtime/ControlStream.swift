@@ -68,12 +68,13 @@ public enum ControlStreamError: Error, Equatable {
 
 /// Where the control-plane stream connects.
 public enum ControlStreamURL {
-    /// `GET /api/events`, declaring the hints this client follows: `list_changed`, without which the
-    /// server never sends `sessions.list_changed` (docs/realtime-control-plane-stream.md §4.8).
+    /// `GET /api/events`, declaring the hints this client follows: `list_changed` for
+    /// `sessions.list_changed` (docs/realtime-control-plane-stream.md §4.8) and `owner_requests`
+    /// for `owner_requests.changed` (§4.9). Without each hint, the server never sends its event.
     public static func events(_ baseURL: URL) -> URL {
         let events = baseURL.appendingPathComponent("api/events")
         guard var parts = URLComponents(url: events, resolvingAgainstBaseURL: false) else { return events }
-        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "hints", value: "list_changed")]
+        parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "hints", value: "list_changed,owner_requests")]
         return parts.url ?? events
     }
 }
@@ -85,11 +86,11 @@ public enum ControlStreamURL {
 /// and the consumer's reconnect loop takes over. Apple-only, like `URLSessionEventStream`.
 public struct URLSessionControlStream: ControlPlaneStreaming {
     let baseURL: URL
-    let token: @Sendable () -> String?
+    let token: @Sendable () async -> String?
     let session: URLSession
     let watchdogTimeout: TimeInterval
 
-    public init(baseURL: URL, token: @escaping @Sendable () -> String?,
+    public init(baseURL: URL, token: @escaping @Sendable () async -> String?,
                 session: URLSession = .shared, watchdogTimeout: TimeInterval = 45) {
         self.baseURL = baseURL
         self.token = token
@@ -105,7 +106,7 @@ public struct URLSessionControlStream: ControlPlaneStreaming {
                     var req = URLRequest(url: ControlStreamURL.events(baseURL))
                     req.timeoutInterval = 3600
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    if let t = token() { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+                    if let t = await token() { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
 
                     let (bytes, response) = try await session.bytes(for: req)
                     if let http = response as? HTTPURLResponse, http.statusCode != 200 {

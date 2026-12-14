@@ -140,6 +140,12 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
         changed()
     }
 
+    /** Pin or unpin a folder at the top of its workspace's list. */
+    fun pinFolder(id: String, pinned: Boolean) = scope.launch {
+        try { api.setFolderPinned(id, pinned) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { return@launch }
+        changed()
+    }
+
     /** No toast once it is renamed: the new name on the row and the page says so. */
     fun rename(id: String, title: String?, name: String) = act(id, title, "Couldn't rename the session") { api.rename(id, name) }
 

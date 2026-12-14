@@ -13,17 +13,24 @@ import OrbitKit
 
 /// A page's body under `SettingsMacContent`'s title: its sections 28pt apart, scrolled, at the title's inset.
 struct SettingsMacPageBody<Content: View>: View {
+    /// A head that scrolls away with the sections, as the web's does; nil where `SettingsMacContent` holds it above.
+    var head: AnyView? = nil
     @ViewBuilder let content: Content
+
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                content
+            VStack(alignment: .leading, spacing: 0) {
+                head
+                VStack(alignment: .leading, spacing: 28) {
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, SettingsMacColumn.inset)
+                .padding(.top, 16)
+                .padding(.bottom, webLineHeights ? 64 : 48)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-            .padding(.top, 16)
-            .padding(.bottom, 48)
         }
     }
 }
@@ -37,12 +44,15 @@ struct SettingsMacSection<Content: View>: View {
     var action: AnyView? = nil
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
                     .font(.orbitCardTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: webLineHeights ? 24 : nil)
                 if let count {
                     Text(count).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                 }
@@ -64,15 +74,31 @@ struct SettingsMacSection<Content: View>: View {
 struct SettingsMacCard<Content: View>: View {
     @ViewBuilder let content: Content
 
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             content
         }
-        .padding(.horizontal, 16)
+        // The web's card has a 1 px border inside its box model, so its rows start 1 pt in: 17 at the sides (its
+        // 16 px padding and the border), and 1 over and under with the web's line heights.
+        .padding(.horizontal, 17)
+        .padding(.vertical, webLineHeights ? 1 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+    }
+}
+
+private struct SettingsMacWebLineHeightsKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Rows drawn with the web's line heights (14 px title at 1.6 = 22 pt, 12.5 px description at 1.6 = 20 pt), which
+    /// makes a row with a description 69 pt tall like the web's. On for a workspace's page.
+    var settingsMacWebLineHeights: Bool {
+        get { self[SettingsMacWebLineHeightsKey.self] }
+        set { self[SettingsMacWebLineHeightsKey.self] = newValue }
     }
 }
 
@@ -82,18 +108,32 @@ struct SettingsMacRow<Control: View>: View {
     let title: String
     var description: String? = nil
     var first = false
+    /// A line with words of its own weight (the Model row's bold model name), in place of `description`.
+    var detail: Text? = nil
+    /// The SubAgents group's row (web `.subagents-row`) with the web's line heights: a 13 px title (21 pt line), a
+    /// 12 px text-3 line 3 pt under it (the Mac's 15 pt line in the web's 18) and 11 pt above and below, so the row
+    /// is 65 pt like the web's 64.8.
+    var small = false
     @ViewBuilder let control: Control
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
+        let small = webLineHeights && small
         HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: small ? 3 : 2) {
                 Text(title)
-                    .font(.orbitListTitle)
+                    .font(small ? .orbitSubtext : .orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                if let description, !description.isEmpty {
-                    Text(description)
-                        .font(.orbitNote)
-                        .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(minHeight: small ? 21 : webLineHeights ? 22 : nil, alignment: .leading)
+                if let line = detail ?? description.flatMap({ $0.isEmpty ? nil : Text($0) }) {
+                    line
+                        .font(small ? .orbitLabel : .orbitNote)
+                        .foregroundStyle(small ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
+                        // Measured from the web's pixels: a one-line description is 19 pt, and a wrapped one keeps the
+                        // web's 20 pt pitch (the 15 pt line, 2 pt above and below, 5 pt between lines: 39 for two lines,
+                        // 59 for three, as General's are; parity run 48770795377 read 6 as +3 by a third line).
+                        .lineSpacing(small ? 3 : webLineHeights ? 5 : 0)
+                        .padding(.vertical, small ? 1.5 : webLineHeights ? 2 : 0)
                         .frame(maxWidth: 600, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -101,7 +141,10 @@ struct SettingsMacRow<Control: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             control
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, small ? 11 : 12)
+        // The web's row takes its 1 px top line into its height; the Mac's line is an overlay, so with the web's
+        // line heights it gets that point as padding.
+        .padding(.top, webLineHeights && !first ? 1 : 0)
         .overlay(alignment: .top) {
             if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
         }
@@ -126,6 +169,8 @@ struct SettingsMacSwitch: View {
 struct SettingsMacTabs<Value: Hashable>: View {
     let tabs: [(value: Value, label: String, count: Int)]
     @Binding var selection: Value
+    /// With the web's line heights (Access tokens), the web's 14 px tabs 32 pt tall in a 36 pt track.
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
 
     var body: some View {
         HStack(spacing: 2) {
@@ -133,13 +178,14 @@ struct SettingsMacTabs<Value: Hashable>: View {
                 let on = tab.value == selection
                 Button { selection = tab.value } label: {
                     HStack(spacing: 6) {
-                        Text(tab.label).font(.orbitTableCell.weight(on ? .semibold : .regular))
+                        Text(tab.label).font((webLineHeights ? Font.orbitListTitle : .orbitTableCell).weight(on ? .semibold : .regular))
                         Text("\(tab.count)")
-                            .font(.orbitBadge.monospaced())
+                            .font(webLineHeights ? .orbitBadge.monospaced().weight(on ? .semibold : .regular) : .orbitBadge.monospaced())
                             .foregroundStyle(OrbitTokens.Palette.text3)
                     }
                     .foregroundStyle(on ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
-                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .padding(.horizontal, 12).padding(.vertical, webLineHeights ? 0 : 5)
+                    .frame(height: webLineHeights ? 32 : nil)
                     .background {
                         if on {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -983,112 +1029,268 @@ private struct SecretDeleteSheet: View {
 
 // MARK: - Providers
 
-/// Settings → Providers → API keys (web `SettingsKeysPage`): the account's keys, by vendor, usable from every machine.
-/// Connecting a key is the web's (OrbitKit has no call to create a provider); each key's page is iOS's.
+/// Settings → Providers → API keys (web `SettingsKeysPage`): the account's keys, a section per vendor (its name and how
+/// many keys) with the vendor's keys in one card, each row its mark, its name, the model a session on it starts on and
+/// the engines it runs on. Connecting a key is the web's (OrbitKit has no call to create a provider), so neither the
+/// page's Add key nor a vendor's Add is drawn; each key's page is iOS's.
 struct SettingsMacKeysPage: View {
     @Environment(AppModel.self) private var model
 
+    /// The web's `VENDOR_NAMES` (ProviderGallery.tsx), a section's head.
+    private static let vendorNames = [
+        "anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Google Gemini", "deepseek": "DeepSeek",
+        "moonshot": "Moonshot (Kimi)", "glm": "Z.AI (GLM)", "minimax": "MiniMax", "qwen": "Qwen", "custom": "Custom",
+    ]
+
     var body: some View {
         let lists = MachinesAndModelsLists(model)
-        Form {
-            MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
-                                         cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
-                                         health: model.runners.map { AccountHealthRows($0) } ?? AccountHealthRows())
+        let groups = Self.vendors(lists.keys)
+        let balances = model.agents?.deepSeekBalances ?? [:]
+        let cursorModel = MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true })
+        let health = model.runners.map { AccountHealthRows($0) } ?? AccountHealthRows()
+        SettingsMacPageBody {
+            if groups.isEmpty {
+                SettingsMacCard {
+                    SettingsMacRow(title: ProvidersOverview.noKeys, description: ProvidersOverview.editOnWeb, first: true) { EmptyView() }
+                }
+            }
+            ForEach(groups, id: \.vendor) { group in
+                SettingsMacSection(title: Self.vendorNames[group.vendor] ?? group.vendor,
+                                   count: group.keys.count == 1 ? "1 key" : "\(group.keys.count) keys") {
+                    SettingsMacCard {
+                        ForEach(Array(group.keys.enumerated()), id: \.offset) { index, key in
+                            keyRow(key, first: index == 0, balance: key.providerID.flatMap { balances[$0] }, cursorModel: cursorModel)
+                            if let id = key.providerID, let block = AccountHealth.block(health.blocks, providerID: id) {
+                                health.row(block).padding(.leading, 40).padding(.bottom, 10)
+                            }
+                        }
+                    }
+                }
+            }
         }
-        .orbitRevealSurface()
-        .formStyle(.grouped)
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.agents?.loadDeepSeekBalances() }
     }
+
+    /// The keys by vendor, in the order of each vendor's first key (`ProvidersOverview.byVendor`'s groups).
+    static func vendors(_ keys: [ConfiguredProvider]) -> [(vendor: String, keys: [ConfiguredProvider])] {
+        var out: [(vendor: String, keys: [ConfiguredProvider])] = []
+        for key in ProvidersOverview.byVendor(keys) {
+            let preset = key.presetSlug ?? ""
+            let vendor = preset.isEmpty ? "custom" : (preset == DshRuntime.presetSlug ? "deepseek" : preset)
+            if let i = out.firstIndex(where: { $0.vendor == vendor }) { out[i].keys.append(key) }
+            else { out.append((vendor, [key])) }
+        }
+        return out
+    }
+
+    private func keyRow(_ key: ConfiguredProvider, first: Bool, balance: ProviderBalanceReading?, cursorModel: String) -> some View {
+        HStack(spacing: 12) {
+            ProviderMark(provider: key.slug, size: 28, brandKey: key.presetSlug, label: key.label)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(MachinesAndModels.keyLabel(key.label, presetSlug: key.presetSlug))
+                    .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
+                let model = CursorRuntime.isKey(key) ? cursorModel : MachinesAndModels.defaultModel(key)
+                Text([model, ProvidersOverview.keyLine(key)].compactMap { $0 }.joined(separator: " · "))
+                    .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if key.enabled == false {
+                Text(MachinesAndModels.disabled).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
+            } else if CursorRuntime.keyCheck(key) == .rejected {
+                Text(CursorRuntime.keyRejectedTag).font(.orbitSubtext).foregroundStyle(Color.orange)
+            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {
+                Text(value.label).font(.orbitSubtext).foregroundStyle(PoolTone.color(value.tone)).monospacedDigit()
+            }
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) {
+            if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+        }
+    }
 }
 
-/// Settings → Providers → Account pools (web `SettingsPoolsPage`): several accounts under one name.
+/// Settings → Providers → Account pools (web `SettingsPoolsPage`, `AccountPools`): no page head, the section's own
+/// "Account pools" and its line, then one card of pools, each row its engine's mark, its name and where it stands.
+/// Making a pool is the web's (OrbitKit has no create call), so its New pool button is not drawn.
 struct SettingsMacPoolsPage: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let lists = MachinesAndModelsLists(model)
-        Form {
-            if lists.memberPools.isEmpty && lists.ownPools.isEmpty {
-                // The page's head already says what a pool is; making one is the web's (OrbitKit has no create call).
-                Section {
-                    Text("No account pools yet.").foregroundStyle(.secondary)
+        SettingsMacPageBody {
+            SettingsMacSection(title: ProvidersOverview.accountPools, note: ProvidersOverview.accountPoolsDetail) {
+                if !lists.memberPools.isEmpty || !lists.ownPools.isEmpty {
+                    SettingsMacCard {
+                        ForEach(Array(lists.memberPools.enumerated()), id: \.element.id) { index, pool in
+                            poolRow(first: index == 0) { CodexPoolRowLabel(pool: SharedPools.asProviderPool(pool)) }
+                        }
+                        ForEach(Array(lists.ownPools.enumerated()), id: \.element.id) { index, pool in
+                            poolRow(first: index == 0 && lists.memberPools.isEmpty) {
+                                if ProviderPools.runsCodex(pool) {
+                                    CodexPoolRowLabel(pool: pool)
+                                } else {
+                                    PoolRowLabel(engine: "claude", title: pool.label, line: nil,
+                                                 value: ProvidersOverview.poolSummary(pool))
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools, open: nil)
         }
-        .orbitRevealSurface()
-        .formStyle(.grouped)
         .task { await model.agents?.reloadPools() }
         .task { await model.sharedPools?.load() }
+    }
+
+    private func poolRow<Label: View>(first: Bool, @ViewBuilder _ label: () -> Label) -> some View {
+        label()
+            .font(.orbitListTitle)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) {
+                if !first { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+            }
     }
 }
 
 // MARK: - A workspace
 
-/// Settings → Workspaces → one workspace (web `WorkspaceSettingsPage.tsx`): Location, Sessions, Agent environment and
-/// Danger zone, each a card of rows, each change written as it is made. What the web edits in a drawer — environment
-/// variables, instructions, SubAgents — opens the Mac's own workspace form.
+/// Settings → Workspaces → one workspace (web `WorkspaceSettingsPage.tsx`): its head (the machine, how many sessions and
+/// when it was last used, and a ⋯ menu), then Machines (where the server reports them), Location, Landing, Sessions,
+/// SubAgents, Agent environment and Danger zone, each change written as it is made. What the web edits in a drawer — environment variables and instructions — opens
+/// the Mac's own workspace form; Always allowed opens a sheet of its answers.
 struct SettingsMacWorkspacePage: View {
     @Environment(AppModel.self) private var model
     let workspaceID: String
     @State private var name = ""
     @State private var workDir = ""
+    @State private var repoUrl = ""
     @State private var seededFor: String?
-    @State private var editing = false
     @State private var viewingTools = false
+    @State private var managingRules = false
     @State private var confirmingDelete = false
+    /// The workspace's own read (GET /agents/:id): its session count and landing setting, which the list leaves out.
+    @State private var detail: Agent?
+    /// Its always-allowed answers; nil until read.
+    @State private var rules: [WorkspacePermissionRule]?
+    @State private var landingSaving = false
+    @State private var landingError: String?
+    /// Which drawers' rows are on screen, so an opening drawer knows whether the page has to move to its row.
+    @State private var rowsInView: Set<WorkspaceDrawer> = []
 
     var body: some View {
         if let agents = model.agents, let workspace = agents.agent(workspaceID) {
-            page(workspace, agents)
-                .onAppear { seed(workspace) }
-                .onChange(of: workspaceID) { _, _ in seed(workspace) }
-                .sheet(isPresented: $editing) { AgentSettingsSheet(agents: agents, agent: workspace) }
-                .sheet(isPresented: $viewingTools) {
-                    AgentToolsSheet(
-                        mode: .workspace(
-                            name: workspace.name, instructions: workspace.appendSystemPrompt ?? "",
-                            baseInstructions: !(workspace.systemPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                            orchestrationOn: model.user?.preferences?.enableOrchestration ?? true),
-                        onDone: { viewingTools = false },
-                        onEditInstructions: {
-                            viewingTools = false
-                            editing = true
-                        })
-                }
-                .orbitConfirmation("Delete workspace “\(workspace.name)”?", isPresented: $confirmingDelete) {
-                    Button("Delete", role: .destructive) {
-                        Task {
-                            await agents.delete(workspace.id)
-                            model.selectedSection = .settings
+            GeometryReader { geometry in
+                ScrollViewReader { proxy in
+                    page(workspace, agents)
+                        // A drawer's row that is out of view comes to the middle of the window, as on the web (the
+                        // page scrolls under the 31 pt title-bar band, so the middle of the scroll view is that far
+                        // below the window's); one the reader can see (as when they pressed its Edit) stays where
+                        // it is.
+                        .onChange(of: model.workspaceDrawer) { _, drawer in
+                            guard let drawer, drawer.workspaceID == workspace.id, !rowsInView.contains(drawer) else { return }
+                            proxy.scrollTo(drawer, anchor: UnitPoint(x: 0.5, y: 0.5 - 31 / (2 * max(geometry.size.height, 1))))
                         }
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.")
                 }
+            }
+            .onAppear { seed(workspace) }
+            .onChange(of: workspaceID) { _, _ in seed(workspace) }
+            .task(id: workspaceID) { await readDetail(agents) }
+            .sheet(isPresented: $viewingTools) {
+                AgentToolsSheet(
+                    mode: .workspace(
+                        name: workspace.name, instructions: workspace.appendSystemPrompt ?? "",
+                        baseInstructions: !(workspace.systemPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        orchestrationOn: model.user?.preferences?.enableOrchestration ?? true),
+                    onDone: { viewingTools = false },
+                    onEditInstructions: {
+                        viewingTools = false
+                        model.workspaceDrawer = .instructions(workspace.id)
+                    })
+            }
+            .sheet(isPresented: $managingRules) {
+                SettingsMacAlwaysAllowedSheet(workspaceID: workspace.id, agents: agents, rules: $rules)
+            }
+            .orbitConfirmation("Delete workspace “\(workspace.name)”?", isPresented: $confirmingDelete) {
+                Button("Delete", role: .destructive) {
+                    Task {
+                        await agents.delete(workspace.id)
+                        model.selectedSection = .settings
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(workspace.deleteMessage)
+            }
         } else {
             Text("This workspace doesn't exist, or isn't yours.")
                 .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
+                .padding(.horizontal, SettingsMacColumn.inset)
+                .padding(.top, 16)
         }
+    }
+
+    /// The head's ⋯ (web: Open console, Duplicate). Duplicate is the web's alone: OrbitKit's create call cannot carry a
+    /// workspace's accounts or its worktree setting, so a copy made here would differ from the one it copies.
+    private func actionsMenu(_ workspace: Agent) -> some View {
+        Menu {
+            Button {
+                model.openAgent(workspace.id)
+            } label: {
+                Label("Open console", systemImage: "bubble.left")
+            }
+        } label: {
+            // The web's ⋮: SF Symbols has no upright ellipsis, so the row of dots is turned.
+            Image(systemName: "ellipsis")
+                .font(.orbitListTitle)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .rotationEffect(.degrees(90))
+                .frame(width: 32, height: 32)
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Actions")
+        .accessibilityLabel("Actions")
     }
 
     private func page(_ workspace: Agent, _ agents: AgentsModel) -> some View {
         let machine = workspace.runnerId.flatMap { id in model.runners?.runners.first { $0.id == id } }
-        let env = (workspace.env ?? [:]).keys.sorted()
-        let instructions = workspace.appendSystemPrompt ?? ""
-        return SettingsMacPageBody {
-            SettingsMacSection(title: "Location") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Name", first: true) {
-                        TextField("Name", text: $name)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 260)
-                            .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
-                    }
+        let head = SettingsMacHead(title: workspace.name,
+                                   subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [])) {
+            actionsMenu(workspace)
+        }
+        return SettingsMacPageBody(head: AnyView(head)) {
+            // The web draws Machines above Location (`WorkspaceMachinesPanel`), for any workspace the server
+            // reports machines for.
+            if workspace.source != nil, workspace.machines != nil {
+                SettingsMacWorkspaceMachines(agents: agents, workspace: workspace)
+            }
+            location(workspace, agents, machine: machine)
+            if let landing = detail?.landing {
+                landingSection(workspace, landing)
+            }
+            sessions(workspace, agents, machine: machine)
+            SettingsMacSubagentsGroup(workspace: workspace, agents: agents)
+            environment(workspace)
+            danger(workspace, agents)
+        }
+        .environment(\.settingsMacWebLineHeights, true)
+    }
+
+    private func location(_ workspace: Agent, _ agents: AgentsModel, machine: Runner?) -> some View {
+        SettingsMacSection(title: "Location") {
+            SettingsMacCard {
+                SettingsMacRow(title: "Name", first: true) {
+                    field("Name", text: $name)
+                        .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
+                }
+                if workspace.machines == nil {
                     SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
                         if let machine {
                             Button {
@@ -1107,64 +1309,223 @@ struct SettingsMacWorkspacePage: View {
                             Text("—").foregroundStyle(OrbitTokens.Palette.text2)
                         }
                     }
+                }
+                // As on the web: a local-folder workspace keeps its folder here; only one from GitHub, whose
+                // checkouts are per machine, leaves it out.
+                if workspace.source != "GITHUB" {
                     SettingsMacRow(title: "Working directory") {
-                        TextField("/path/to/project on the runner", text: $workDir)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.orbitInlineCode)
-                            .frame(width: 260)
+                        field("/path/to/project on the runner", text: $workDir, mono: true)
                             .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
                     }
-                    SettingsMacRow(title: "Repository URL", description: "Used for project integration. Detected from origin when empty.") {
-                        Text(workspace.repoUrl ?? "—")
-                            .font(.orbitInlineCode)
-                            .foregroundStyle(OrbitTokens.Palette.text2)
-                            .lineLimit(1)
-                            .frame(width: 260, alignment: .leading)
-                            .textSelection(.enabled)
-                    }
+                }
+                SettingsMacRow(title: "Repository URL", description: "Used for project integration. Detected from origin when empty.") {
+                    // "" clears it, so the runner detects origin again on its next scan.
+                    field("https://github.com/owner/repo", text: $repoUrl, mono: true)
+                        .onSubmit {
+                            let url = repoUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+                            commit(workspace, agents, UpdateAgentRequest(repoUrl: url)) { ($0.repoUrl ?? "") != url }
+                        }
                 }
             }
-            SettingsMacSection(title: "Sessions") {
-                SettingsMacCard {
+        }
+    }
+
+    /// The web's `TextSetting`: a 300pt framed field (32 pt, or 30 in the monospaced 12.5 px), written on Return.
+    private func field(_ prompt: String, text: Binding<String>, mono: Bool = false) -> some View {
+        TextField(prompt, text: text)
+            .textFieldStyle(.plain)
+            .font(mono ? .orbitInlineCode : .orbitListTitle)
+            .padding(.horizontal, 11)
+            .frame(width: 300, height: mono ? 30 : 32)
+            .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+    }
+
+    /// Landing (web `WorkspaceLandingSetting`): both choices visible, or, for a workspace not from GitHub, the one line
+    /// that says how landings push.
+    private func landingSection(_ workspace: Agent, _ landing: WorkspaceLandingView) -> some View {
+        SettingsMacSection(title: WorkspaceLandingCopy.section) {
+            SettingsMacCard {
+                if landing.mode == nil {
+                    Text(WorkspaceLandingCopy.notGithub)
+                        .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(minHeight: 20, alignment: .leading)   // the web's 13 px line at 1.6
+                        .padding(.vertical, 12).padding(.horizontal, 16)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(WorkspaceLandingCopy.lead).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                        landingChoice(WorkspaceLandingCopy.pushAsMe, badge: WorkspaceLandingCopy.defaultBadge,
+                                      body: WorkspaceLandingCopy.pushAsMeBody, mode: "PUSH_AS_ME", workspace, landing)
+                        landingChoice(WorkspaceLandingCopy.pullRequest, badge: nil,
+                                      body: WorkspaceLandingCopy.pullRequestBody, mode: "PULL_REQUEST", workspace, landing)
+                        if let pending = landing.permissionsPending {
+                            landingNotice(WorkspaceLandingCopy.permissionsText(account: pending.account))
+                        }
+                        if let refusal = WorkspaceLandingCopy.refusal(landing) {
+                            landingNotice(WorkspaceLandingCopy.refused + " " + WorkspaceLandingCopy.refusalText(
+                                branch: refusal.branch, repo: WorkspaceLandingCopy.repoSlug(workspace.repoUrl), message: refusal.message))
+                        }
+                        if let landingError {
+                            Text(landingError).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.errorSolid)
+                        }
+                    }
+                    .padding(.vertical, 14)
+                }
+            }
+        }
+    }
+
+    private func landingChoice(_ name: String, badge: String?, body: String, mode: String, _ workspace: Agent,
+                               _ landing: WorkspaceLandingView) -> some View {
+        let selected = landing.mode == mode
+        let unavailable = mode == "PUSH_AS_ME" && !landing.pushAsMe.available
+        return Button { chooseLanding(mode, workspace) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(name).font(.orbitListTitle.weight(.medium)).foregroundStyle(OrbitTokens.Palette.text1)
+                        if let badge {
+                            Text(badge).font(.orbitBadge)
+                                .foregroundStyle(OrbitTokens.Palette.brand)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(OrbitTokens.Palette.brandTint, in: Capsule())
+                        }
+                    }
+                    Text(body).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if mode == "PUSH_AS_ME", landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" {
+                        Text(WorkspaceLandingCopy.notConnected).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
+                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                .strokeBorder(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(landingSaving || unavailable)
+        .opacity(unavailable ? 0.55 : 1)
+        .accessibilityIdentifier("landing-choice-\(mode)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func landingNotice(_ text: String) -> some View {
+        Text(text)
+            .font(.orbitNote)
+            .foregroundStyle(ProjectPalette.warningInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .orbitAmberNotice()
+    }
+
+    private func chooseLanding(_ mode: String, _ workspace: Agent) {
+        guard detail?.landing?.mode != mode else { return }
+        landingSaving = true
+        landingError = nil
+        Task {
+            if let why = await model.setLandingMode(mode, inWorkspace: workspace.id) { landingError = why }
+            else { detail = await model.workspaceDetail(workspace.id) }
+            landingSaving = false
+        }
+    }
+
+    private func sessions(_ workspace: Agent, _ agents: AgentsModel, machine: Runner?) -> some View {
+        let claudeInstalled = machine?.engines?.contains { $0.engine == "claude" && $0.installed == true } ?? false
+        let env = workspace.env ?? [:]
+        let compact = SessionSettingsPanel.compactValue(env)
+        return SettingsMacSection(title: "Sessions") {
+            SettingsMacCard {
+                // The web's row: its short line, the long one on hover, the switch at the end.
+                SettingsMacRow(title: WorktreeIsolationDialog.switchLabel, description: "Each session runs in its own git worktree.",
+                               first: true) {
                     WorktreeIsolationSwitch(workspace: workspace)
                         .toggleStyle(.switch)
+                        .labelsHidden()
                         .tint(OrbitTokens.Palette.brand)
-                        .padding(.vertical, 12)
-                    SettingsMacRow(title: "Model",
-                                   description: "Model \(workspace.lastModel ?? "—") on this runner. Pick a different one from the session composer.") {
-                        EmptyView()
+                }
+                .help(WorktreeIsolationDialog.switchDetail)
+                SettingsMacRow(title: "Model", detail: Self.modelLine(workspace, agents,
+                                                                    smart: model.user?.preferences?.smartModelSelection ?? true)) {
+                    EmptyView()
+                }
+                if claudeInstalled {
+                    // The web's AutoCompactSelect: its label over a full-width Select, the hint under it. Its 13 px
+                    // label on a 21 pt line 6 pt above the Select, and its 12 px hint in 18 pt lines 6 pt under it.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Compact Claude Code sessions at")
+                            .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text1)
+                            .frame(minHeight: 21, alignment: .leading)
+                        MacWebSelect(label: "Compact Claude Code sessions at",
+                                     options: SessionSettingsPanel.compactOptions(current: compact).map { MacWebSelect<String>.Option(value: $0.value, label: $0.label) },
+                                     selection: Binding(get: { compact }, set: { size in
+                                         guard size != compact else { return }
+                                         Task { await agents.save(workspace.id, UpdateAgentRequest(env: SessionSettingsPanel.env(env, compactAt: size))) }
+                                     }),
+                                     fills: true)
+                        Text("Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on long sessions, but they can lose detail. Applies from the next time a session starts.")
+                            .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineSpacing(3)
+                            .padding(.vertical, 1.5)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.vertical, 12)
+                    .padding(.top, 1)
+                    .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
                 }
             }
-            SettingsMacSection(title: "Agent environment") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Environment variables", description: env.isEmpty ? "None" : env.joined(separator: ", "),
-                                   first: true) {
-                        Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
-                    }
-                    SettingsMacRow(title: "Instructions",
-                                   description: instructions.isEmpty
-                                       ? "Added to every run's runtime instructions · none yet"
-                                       : "Added to every run's runtime instructions · \(instructions.count) characters") {
-                        Button("Edit") { editing = true }.buttonStyle(MacWebButtonStyle())
-                    }
-                    SettingsMacRow(title: "Agent tools", description: AgentToolsCopy.workspaceRow) {
-                        Button("View") { viewingTools = true }.buttonStyle(MacWebButtonStyle())
-                    }
+        }
+    }
+
+    private func environment(_ workspace: Agent) -> some View {
+        let env = (workspace.env ?? [:]).keys.sorted()
+        let instructions = (workspace.appendSystemPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return SettingsMacSection(title: "Agent environment") {
+            SettingsMacCard {
+                // Each opens its own drawer at the window's right, as the web's (`WorkspaceDrawerHost`).
+                SettingsMacRow(title: "Environment variables", description: env.isEmpty ? "None" : env.joined(separator: ", "),
+                               first: true) {
+                    Button("Edit") { model.workspaceDrawer = .environment(workspace.id) }.buttonStyle(MacWebButtonStyle())
+                }
+                .modifier(drawerRow(.environment(workspace.id)))
+                SettingsMacRow(title: "Instructions",
+                               description: instructions.isEmpty
+                                   ? "Added to every run's runtime instructions · none yet"
+                                   : "Added to every run's runtime instructions · \(instructions.count) characters") {
+                    Button("Edit") { model.workspaceDrawer = .instructions(workspace.id) }.buttonStyle(MacWebButtonStyle())
+                }
+                .modifier(drawerRow(.instructions(workspace.id)))
+                SettingsMacRow(title: "Agent tools", description: AgentToolsCopy.workspaceRow) {
+                    Button("View") { viewingTools = true }.buttonStyle(MacWebButtonStyle())
+                }
+                SettingsMacRow(title: "Always allowed", description: Self.alwaysAllowedLine(rules?.count ?? 0)) {
+                    Button("Manage") { managingRules = true }.buttonStyle(MacWebButtonStyle())
                 }
             }
-            SettingsMacSection(title: "Danger zone") {
-                SettingsMacCard {
-                    SettingsMacRow(title: "Disable workspace",
-                                   description: "Park it: no new sessions start here until you turn it back on.", first: true) {
-                        SettingsMacSwitch(label: "Disable workspace", isOn: Binding(
-                            get: { workspace.enabled == false },
-                            set: { off in Task { await agents.save(workspace.id, UpdateAgentRequest(enabled: !off)) } }))
-                    }
-                    SettingsMacRow(title: "Delete workspace",
-                                   description: "Leaves your list; its sessions and tasks are kept and stay linked to it.") {
-                        Button("Delete") { confirmingDelete = true }.buttonStyle(MacWebButtonStyle(kind: .danger))
-                    }
+        }
+    }
+
+    private func drawerRow(_ drawer: WorkspaceDrawer) -> WorkspaceDrawerRow {
+        WorkspaceDrawerRow(drawer: drawer, rowsInView: $rowsInView)
+    }
+
+    private func danger(_ workspace: Agent, _ agents: AgentsModel) -> some View {
+        SettingsMacSection(title: "Danger zone") {
+            SettingsMacCard {
+                SettingsMacRow(title: "Disable workspace",
+                               description: "Park it: no new sessions start here until you turn it back on.", first: true) {
+                    SettingsMacSwitch(label: "Disable workspace", isOn: Binding(
+                        get: { workspace.enabled == false },
+                        set: { off in Task { await agents.save(workspace.id, UpdateAgentRequest(enabled: !off)) } }))
+                }
+                SettingsMacRow(title: "Delete workspace",
+                               description: "Leaves your list; its sessions and tasks are kept and stay linked to it.") {
+                    Button("Delete") { confirmingDelete = true }.buttonStyle(MacWebButtonStyle(kind: .danger))
                 }
             }
         }
@@ -1175,6 +1536,16 @@ struct SettingsMacWorkspacePage: View {
         seededFor = workspace.id
         name = workspace.name
         workDir = workspace.workDir ?? ""
+        repoUrl = workspace.repoUrl ?? ""
+    }
+
+    private func readDetail(_ agents: AgentsModel) async {
+        detail = nil
+        rules = nil
+        async let read = model.workspaceDetail(workspaceID)
+        async let answers = agents.permissionRules(workspaceID)
+        detail = await read
+        rules = await answers
     }
 
     /// Writes the field when it differs from what the workspace has.
@@ -1183,10 +1554,652 @@ struct SettingsMacWorkspacePage: View {
         Task { await agents.save(workspace.id, req) }
     }
 
-    /// The line under the page's title, as the web's headline: "On mac-studio".
-    static func headline(_ workspace: Agent, runners: [Runner]) -> String {
+    /// The line under the page's title, as the web's headline: "On mac-studio · 3 sessions · last used 4m ago". The count
+    /// is the workspace's own read's; the last use is the list's when that read has not come back.
+    static func headline(_ workspace: Agent, detail: Agent?, runners: [Runner], now: Date = Date()) -> String {
         let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }
-        return machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine"
+        let count = detail?.sessionCount
+        let lastActive = detail?.lastActiveAt ?? workspace.lastActiveAt
+        return [
+            workspace.machineCountLabel ?? machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine",
+            count.map { $0 == 1 ? "1 session" : "\($0) sessions" },
+            lastActive.flatMap { iso in RelativeTime.parse(iso).map { "last used \(ago($0, now: now))" } },
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The web's `ago` (lib/runnerEngines.ts): just now, then minutes, hours and days.
+    static func ago(_ date: Date, now: Date) -> String {
+        let diff = now.timeIntervalSince(date)
+        if diff < 60 { return "just now" }
+        if diff < 3600 { return "\(Int(diff / 60))m ago" }
+        if diff < 86_400 { return "\(Int(diff / 3600))h ago" }
+        return "\(Int(diff / 86_400))d ago"
+    }
+
+    /// The Model row's line, as the web's: what a new session here starts on — the model by its catalogue name, and the
+    /// engine and credential it runs through — and, while Route by tier is on, that task runs pick their own.
+    /// In the web's `.rd-form-derived` words: 12pt grey, the model's name in its `<b>` (11.5 monospaced, medium, darker).
+    static func modelLine(_ workspace: Agent, _ agents: AgentsModel, smart: Bool) -> Text {
+        func words(_ text: String) -> Text { Text(text).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3) }
+        let configured = agents.configuredProviders
+        let engine = workspace.defaultEngine(configured: configured)
+        let via = SessionProviderChoices.engineVia(engine: engine, provider: workspace.defaultProvider, configured: configured)
+        let id = agents.effectiveDefaultModel(for: workspace)
+        let name = Text(id.isEmpty ? "Managed by the provider"
+            : AgentDefaults.friendlyName(id, catalog: agents.modelCatalog(for: workspace.runnerId)))
+            .font(.orbitMono).fontWeight(.medium).foregroundStyle(OrbitTokens.Palette.text2)
+        return smart
+            ? words("Task runs: model picked per task by smart selection. Sessions you open yourself: ") + name
+                + words(" · \(via) on this runner.")
+            : words("Model ") + name + words(" · \(via) on this runner. Pick a different one from the session composer.")
+    }
+
+    static func alwaysAllowedLine(_ count: Int) -> String {
+        count == 0 ? "Nothing yet" : "\(count) \(count == 1 ? "tool" : "tools") you said “don’t ask again” for"
     }
 }
+
+/// The workspace page's SubAgents group (web `SubagentSettings`): a small-caps head over three rows — SubAgents,
+/// Workflows (which follows SubAgents) and Providers (the account's block list) — each written as it changes, as the
+/// web's page saves them.
+private struct SettingsMacSubagentsGroup: View {
+    @Environment(AppModel.self) private var app
+    let workspace: Agent
+    let agents: AgentsModel
+    @State private var editingProviders = false
+    @Environment(\.settingsMacWebLineHeights) private var webLineHeights
+
+    var body: some View {
+        let enabled = workspace.subagentsEnabled ?? true
+        let blocked = app.user?.preferences?.subagentBlockedProviders ?? []
+        VStack(alignment: .leading, spacing: 0) {
+            Text(SubagentSettings.groupTitle.uppercased())
+                .font(webLineHeights ? .orbitCaps : .orbitSectionLabel)
+                .kerning(0.6)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .frame(minHeight: webLineHeights ? 17 : nil)
+                .padding(.bottom, webLineHeights ? 10 : 8)
+            SettingsMacRow(title: SubagentSettings.enabledTitle, description: SubagentSettings.enabledDetail, small: true) {
+                SettingsMacSwitch(label: SubagentSettings.enabledTitle, isOn: Binding(
+                    get: { enabled }, set: { save(UpdateAgentRequest(subagentsEnabled: $0)) }))
+            }
+            SettingsMacRow(title: SubagentSettings.workflowsTitle, description: SubagentSettings.workflowsDetail, small: true) {
+                SettingsMacSwitch(label: SubagentSettings.workflowsTitle, isOn: Binding(
+                    get: { SubagentSettings.workflowsOn(subagentsEnabled: enabled, workflowsEnabled: workspace.workflowsEnabled ?? true) },
+                    set: { save(UpdateAgentRequest(workflowsEnabled: $0)) }))
+                    .disabled(!enabled)
+            }
+            SettingsMacRow(title: SubagentSettings.providers, description: SubagentSettings.providersDetail, small: true) {
+                Button(agents.subagentTiers.map { SubagentSettings.providersButton($0.providers, blocked: blocked) }
+                       ?? SubagentSettings.edit) { editingProviders = true }
+                    .buttonStyle(MacWebButtonStyle())
+                    .disabled(agents.subagentTiers == nil)
+                    .sheet(isPresented: $editingProviders) { SubagentProvidersSheet(agents: agents) }
+            }
+        }
+        // The web's group is no `.settings-section`: its head sits 12 pt under the card above (not the sections'
+        // 28) and the next section starts right under its last row.
+        .padding(.top, webLineHeights ? -16 : 0)
+        .padding(.bottom, webLineHeights ? -28 : 0)
+        .task { if agents.subagentTiers == nil { await agents.loadSubagentTiers() } }
+    }
+
+    private func save(_ req: UpdateAgentRequest) {
+        Task { await agents.save(workspace.id, req) }
+    }
+}
+
+/// Always allowed (web `WorkspacePermissionRules`, in its drawer): each call this workspace's sessions no longer ask
+/// about, with a button that has them ask again.
+private struct SettingsMacAlwaysAllowedSheet: View {
+    let workspaceID: String
+    let agents: AgentsModel
+    @Binding var rules: [WorkspacePermissionRule]?
+    @Environment(\.dismiss) private var dismiss
+    @State private var revoking: String?
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Always allowed").font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            if let rules {
+                if rules.isEmpty {
+                    note("Nothing yet. Answering an approval with “always allow” records it here, and this workspace's sessions stop asking about that call.")
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rules) { rule in
+                            HStack(spacing: 8) {
+                                Text(rule.ruleContent.isEmpty ? rule.toolName : "\(rule.toolName)(\(rule.ruleContent))")
+                                    .font(.orbitInlineCode)
+                                    .foregroundStyle(OrbitTokens.Palette.text1)
+                                    .lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button { Task { await revoke(rule) } } label: { Image(systemName: "trash") }
+                                    .buttonStyle(MacWebButtonStyle(kind: .text, small: true))
+                                    .disabled(revoking == rule.id)
+                                    .help("Ask about this again")
+                                    .accessibilityLabel("Ask about this again")
+                            }
+                            .padding(.vertical, 8)
+                            .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+                        }
+                    }
+                    note("Handed to Claude when a session starts, and checked by Orbit when Codex or Kimi asks. A command skips the prompt only when every part of it is covered.")
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+            if let failure {
+                Text("Couldn't revoke the permission rule: \(failure)")
+                    .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.errorSolid)
+            }
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(MacWebButtonStyle()).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 480)
+        .task { if rules == nil { rules = await agents.permissionRules(workspaceID) } }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func revoke(_ rule: WorkspacePermissionRule) async {
+        revoking = rule.id
+        failure = await agents.removePermissionRule(workspaceID, ruleID: rule.id)
+        if failure == nil { rules = await agents.permissionRules(workspaceID) ?? rules?.filter { $0.id != rule.id } }
+        revoking = nil
+    }
+}
+// MARK: - A workspace's drawers
+
+/// Which of a workspace's drawers is open (`AppModel.workspaceDrawer`), and for which workspace.
+enum WorkspaceDrawer: Hashable {
+    case environment(String)
+    case instructions(String)
+
+    var workspaceID: String {
+        switch self {
+        case .environment(let id), .instructions(let id): return id
+        }
+    }
+}
+
+/// The row a drawer edits, on the workspace page: where that page scrolls to, and whether any of it is on screen.
+private struct WorkspaceDrawerRow: ViewModifier {
+    let drawer: WorkspaceDrawer
+    @Binding var rowsInView: Set<WorkspaceDrawer>
+
+    func body(content: Content) -> some View {
+        content
+            .id(drawer)
+            .onGeometryChange(for: Bool.self) { row in
+                row.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: row.size)) ?? false
+            } action: { inView in
+                if inView { rowsInView.insert(drawer) } else { rowsInView.remove(drawer) }
+            }
+    }
+}
+
+/// The open workspace drawer, over the whole window. It goes when Settings does.
+struct WorkspaceDrawerHost: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            if let drawer = model.workspaceDrawer, let agents = model.agents, let workspace = agents.agent(drawer.workspaceID) {
+                switch drawer {
+                case .environment:
+                    WorkspaceEnvDrawer(workspace: workspace, agents: agents) { model.workspaceDrawer = nil }
+                case .instructions:
+                    WorkspaceInstructionsDrawer(workspace: workspace, agents: agents) { model.workspaceDrawer = nil }
+                }
+            }
+        }
+        .onChange(of: model.selectedSection) { _, _ in model.workspaceDrawer = nil }
+    }
+}
+
+/// The web's `Drawer` at the window's right edge (`.orbit-drawer[data-placement='right']`): the page dimmed behind it, a
+/// panel `width` wide with its left corners rounded; a head with ✕ before the title, the body, the foot with its presses.
+/// A click on the dimmed page or Escape closes it.
+struct MacSideDrawer<Content: View, Footer: View>: View {
+    let title: String
+    var width: CGFloat = 520
+    let close: () -> Void
+    @ViewBuilder let content: Content
+    @ViewBuilder let footer: Footer
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: close)
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.orbitGlyph)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Close")
+                    Text(title)
+                        .font(.orbitProjectCardTitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                ScrollView {
+                    content
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                HStack(spacing: 8) {
+                    footer
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+            .background(OrbitTokens.Palette.bgBase)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, style: .continuous))
+            .overlay {
+                UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+            }
+            // The web's two shadows (`-12px 0 32px` at .08, `-2px 0 6px` at .04).
+            .shadow(color: .black.opacity(0.08), radius: 16, x: -12)
+            .shadow(color: .black.opacity(0.04), radius: 3, x: -2)
+            .ignoresSafeArea()
+        }
+    }
+}
+
+/// The web's `.orbit-input`: a framed 32pt field.
+private struct MacDrawerField<Field: View>: View {
+    @ViewBuilder let field: Field
+
+    var body: some View {
+        field
+            .textFieldStyle(.plain)
+            .font(.orbitControl)
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+    }
+}
+
+/// Environment variables (web `EnvDrawer`): a row per variable — its name, its value masked, Remove — then Add variable;
+/// Save writes them all at once, without the rows whose name is empty.
+private struct WorkspaceEnvDrawer: View {
+    let workspace: Agent
+    let agents: AgentsModel
+    let close: () -> Void
+
+    private struct Row: Identifiable {
+        let id = UUID()
+        var key: String
+        var value: String
+    }
+
+    @State private var rows: [Row] = []
+
+    var body: some View {
+        MacSideDrawer(title: "Environment variables", close: close) {
+            VStack(spacing: 8) {
+                ForEach($rows) { $row in
+                    HStack(spacing: 8) {
+                        // The web's 38% of the drawer's body.
+                        MacDrawerField { TextField("KEY", text: $row.key) }
+                            .frame(width: 179)
+                        // These commonly hold tokens, so the value is masked, as on the web.
+                        MacDrawerField { SecureField("value", text: $row.value) }
+                        Button { rows.removeAll { $0.id == row.id } } label: {
+                            Image(systemName: "trash")
+                                .font(.orbitGlyph)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove")
+                        .accessibilityLabel("Remove")
+                    }
+                }
+                Button { rows.append(Row(key: "", value: "")) } label: {
+                    Label("Add variable", systemImage: "plus")
+                        .font(.orbitListTitle)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                            .strokeBorder(OrbitTokens.Palette.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        } footer: {
+            Button("Cancel", action: close).buttonStyle(MacWebButtonStyle())
+            Button("Save") {
+                var env: [String: String] = [:]
+                for row in rows {
+                    let key = row.key.trimmingCharacters(in: .whitespaces)
+                    if !key.isEmpty { env[key] = row.value }
+                }
+                Task { await agents.save(workspace.id, UpdateAgentRequest(env: env)) }
+                close()
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+        }
+        .onAppear {
+            rows = (workspace.env ?? [:]).sorted { $0.key < $1.key }.map { Row(key: $0.key, value: $0.value) }
+        }
+    }
+}
+
+/// Instructions (web `InstructionsDrawer`): one twelve-line box for what is added to every run's runtime instructions;
+/// Save writes it trimmed, so an emptied box clears it.
+private struct WorkspaceInstructionsDrawer: View {
+    let workspace: Agent
+    let agents: AgentsModel
+    let close: () -> Void
+
+    @State private var draft = ""
+
+    var body: some View {
+        MacSideDrawer(title: "Instructions", close: close) {
+            TextEditor(text: $draft)
+                .font(.orbitControl)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .frame(height: 12 * 22 + 10)
+                .overlay(alignment: .topLeading) {
+                    if draft.isEmpty {
+                        Text("Added to every run's runtime instructions (optional)")
+                            .font(.orbitControl)
+                            .foregroundStyle(OrbitTokens.Palette.text4)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+                .accessibilityLabel("Instructions")
+        } footer: {
+            Button("Cancel", action: close).buttonStyle(MacWebButtonStyle())
+            Button("Save") {
+                let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task { await agents.save(workspace.id, UpdateAgentRequest(appendSystemPrompt: value)) }
+                close()
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+        }
+        .onAppear { draft = workspace.appendSystemPrompt ?? "" }
+    }
+}
+
+// MARK: - A workspace's machines
+
+/// Settings → a workspace → Machines, as the web's `WorkspaceMachinesPanel` draws it above Location: the section's
+/// title and its lead line, then one framed card per attached machine (its name, its path, whether it is online)
+/// and the hint under them, with no card around the hint. A workspace from GitHub adds what the web lets it edit:
+/// the count and "+ Add machine", each machine's routing and Remove, Retry for a failed clone, and dragging to
+/// reorder. The iPhone keeps its own `WorkspaceMachinesSection` in the workspace form.
+private struct SettingsMacWorkspaceMachines: View {
+    @Environment(AppModel.self) private var app
+    let agents: AgentsModel
+    let workspace: Agent
+    @State private var adding = false
+    @State private var busy = false
+    @State private var failure: String?
+
+    private static let lastNote = "Cannot remove the last machine. Delete the workspace instead."
+    private var machines: [WorkspaceMachine] { workspace.machines ?? [] }
+    private var editable: Bool { workspace.source == "GITHUB" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // `.settings-section-head` (24 pt line, 10 under it) and `.settings-section-description` (13 px at 1.6,
+            // pulled up 4 and 10 under it).
+            Text("Machines")
+                .font(.orbitCardTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .frame(minHeight: 24)
+            Text(editable && !machines.isEmpty
+                 ? "Drag to reorder. Auto uses the first eligible machine in priority order."
+                 : "Manage where this workspace runs.")
+                .font(.orbitSubtext)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .frame(minHeight: 20)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+            // `.wm-stack`: 8 between its parts.
+            VStack(alignment: .leading, spacing: 8) {
+                if editable { summary }
+                ForEach(machines) { machine in
+                    if editable && machines.count > 1 {
+                        card(machine)
+                            .draggable(machine.id)
+                            .dropDestination(for: String.self) { ids, _ in
+                                guard !busy, let id = ids.first, let from = index(of: id),
+                                      let to = index(of: machine.id), from != to else { return false }
+                                reorder(from: from, to: to)
+                                return true
+                            }
+                    } else {
+                        card(machine)
+                    }
+                }
+                if let hint { Self.small(hint) }
+                if let failure {
+                    Text(failure).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.errorSolid)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(busy)
+        .sheet(isPresented: $adding) {
+            WorkspaceAttachSheet(agents: agents, workspaceID: workspace.id)
+        }
+    }
+
+    private var hint: String? {
+        if !editable { return "Local-folder workspaces run on one machine." }
+        if machines.count == 1 { return Self.lastNote }
+        return machines.count > 1 ? "Manual-only machines run sessions only when explicitly selected." : nil
+    }
+
+    /// The web's `<small>`: 0.8 of the section's 14 px, in the body colour, at 1.6.
+    private static func small(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.2))
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .frame(minHeight: 18)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// `.wm-summary`: the count (or that there is none) in bold, and "+ Add machine" at the far end.
+    private var summary: some View {
+        HStack(spacing: 8) {
+            Text(machines.isEmpty
+                 ? "No machines attached. Add a machine to start new sessions in this workspace."
+                 : "\(machines.count) attached machine\(machines.count == 1 ? "" : "s")")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Spacer(minLength: 0)
+            Button("+ Add machine") { failure = nil; adding = true }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    /// `.wm-card`: 14 px padding inside a 1 px border, 10 px corners, on the base background.
+    private func card(_ machine: WorkspaceMachine) -> some View {
+        let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
+        let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
+        let online = runner.map(AgentListLogic.isOnline) == true
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
+            ?? (online ? "Online" : "Offline")
+        let chips = (runner?.capabilities ?? []).filter { !$0.contains("/v") && !$0.hasSuffix("-v1") }
+        let first = machines.first?.id == machine.id
+        let last = machines.count == 1
+        return HStack(alignment: .center, spacing: 8) {
+            if editable && !last {
+                Text("⠿").font(.system(size: 14)).foregroundStyle(OrbitTokens.Palette.text1)
+                    .accessibilityLabel("Reorder \(name)")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(name).font(.system(size: 14, weight: .bold)).foregroundStyle(OrbitTokens.Palette.text1)
+                        .frame(minHeight: 22)
+                    ForEach(chips, id: \.self) { chip in
+                        SettingsMacMachineBadge(text: Self.chipLabel(chip), tone: .neutral)
+                    }
+                    if editable && first { SettingsMacMachineBadge(text: "1st priority", tone: .info) }
+                }
+                Text(Self.homeShortPath(machine.workDir ?? ""))
+                    .font(.system(size: 14, design: .monospaced))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: 22)
+                    .textSelection(.enabled)
+                    .help(machine.workDir ?? "")
+                HStack(spacing: 8) {
+                    SettingsMacMachineBadge(text: presence, tone: online ? .success : .neutral)
+                    if editable, let state = machine.cloneState {
+                        let heard = first ? app.cloneLedger.heard(workspace.id) : nil
+                        let progress = state == "CLONING" && heard?.state == .cloning ? heard?.progress : nil
+                        SettingsMacMachineBadge(
+                            text: state.capitalized + (progress.map { " \($0)%" } ?? ""),
+                            tone: state == "FAILED" ? .error : state == "READY" ? .success : .warning)
+                        if state == "FAILED" {
+                            Button("Retry") { change(.retryClone(machineID: machine.id)) }
+                                .controlSize(.small)
+                                .help(machine.cloneError ?? "")
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if editable {
+                HStack(spacing: 8) {
+                    Picker("\(name) routing", selection: Binding(get: { machine.schedulingMode }, set: {
+                        change(.scheduling(machineID: machine.id, automatic: $0 == "AUTO"))
+                    })) {
+                        Text("Auto").tag("AUTO")
+                        Text("Manual only").tag("MANUAL")
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    Button("Remove") { change(.detach(machineID: machine.id)) }
+                        .controlSize(.small)
+                        .disabled(last)
+                        .help(last ? Self.lastNote : "")
+                }
+            }
+        }
+        .padding(15)
+        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
+    }
+
+    /// The web's `OS_LABEL` for an `os:` capability; any other capability as it is.
+    private static func chipLabel(_ capability: String) -> String {
+        switch capability {
+        case "os:darwin": return "macOS"
+        case "os:linux": return "Linux"
+        case "os:windows": return "Windows"
+        default: return capability.hasPrefix("os:") ? String(capability.dropFirst(3)) : capability
+        }
+    }
+
+    /// The web's `homeShortPath`: a home folder (`/Users/<name>`, `/home/<name>`, `/root`) at the front becomes `~`.
+    static func homeShortPath(_ path: String) -> String {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        let home = parts.count > 1 && parts[0].isEmpty
+            ? (parts[1] == "root" ? 2 : (parts[1] == "Users" || parts[1] == "home") && parts.count > 2 && !parts[2].isEmpty ? 3 : 0)
+            : 0
+        guard home > 0 else { return path }
+        return (["~"] + parts.dropFirst(home)).joined(separator: "/")
+    }
+
+    private func index(of id: String) -> Int? { machines.firstIndex { $0.id == id } }
+
+    private func reorder(from: Int, to: Int) {
+        var ids = machines.map(\.id)
+        guard ids.indices.contains(from), ids.indices.contains(to) else { return }
+        ids.insert(ids.remove(at: from), at: to)
+        change(.reorder(machineIDs: ids))
+    }
+
+    private func change(_ request: WorkspaceMachineChange) {
+        guard !busy else { return }
+        busy = true
+        failure = nil
+        Task {
+            defer { busy = false }
+            do { try await agents.changeMachine(in: workspace.id, request) }
+            catch { failure = APIClient.failureReason(error) }
+        }
+    }
+}
+
+/// The web's `Badge` (components/ui/Badge.css): 12 px on a 20 px line, 7 px at the sides inside a 1 px border,
+/// 4 px corners, in its tone's colours (components/ui/foundation.css).
+struct SettingsMacMachineBadge: View {
+    enum Tone { case neutral, info, success, warning, error }
+    let text: String
+    let tone: Tone
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .foregroundStyle(foreground)
+            .frame(height: 22)
+            .padding(.horizontal, 8)
+            .background(background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .fixedSize()
+    }
+
+    private var foreground: Color {
+        switch tone {
+        case .neutral: return OrbitTokens.Palette.text1
+        case .info: return OrbitTokens.Palette.badgeInfo
+        case .success: return OrbitTokens.Palette.badgeSuccess
+        case .warning: return OrbitTokens.Palette.badgeWarning
+        case .error: return OrbitTokens.Palette.badgeError
+        }
+    }
+
+    private var background: Color {
+        switch tone {
+        case .neutral: return OrbitTokens.Palette.badgeDefaultBg
+        case .info: return OrbitTokens.Palette.badgeInfoBg
+        case .success: return OrbitTokens.Palette.badgeSuccessBg
+        case .warning: return OrbitTokens.Palette.badgeWarningBg
+        case .error: return OrbitTokens.Palette.badgeErrorBg
+        }
+    }
+}
+
 #endif

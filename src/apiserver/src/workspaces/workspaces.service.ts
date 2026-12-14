@@ -2,20 +2,28 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { Prisma, ProjectIdentitySource, ProjectStatus } from '@prisma/client';
-import { MAIN_CHECKOUT_GIT_CAPABILITY, type WorkspacePermissionRuleInfo } from '@orbit/shared';
+import { newFolderPath, MAIN_CHECKOUT_GIT_CAPABILITY, type WorkspacePermissionRuleInfo } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
+import {
+  placementReason, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
+} from '../sessions/session-machine-start';
+import { accountDefaultPermissionMode } from '../common/permission-mode';
+import type { AccountWorkspace } from '../providers/plan-usage-accounts';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
-import { VISIBLE_WORKSPACE } from './visible-workspace';
+import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from './visible-workspace';
 import { lastActiveByWorkspace, workspaceSessionCount } from './workspace-usage';
+import { legacyGithubMachine, mirrorOntoWorkspace, multiMachineReads, primaryAutoMachine, reconcileMachineFromWorkspace } from './workspace-machine';
 import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readiness';
 import { usedRunnerEngines } from '../common/runner-engines';
 import {
@@ -24,12 +32,21 @@ import {
   repoHealthForWorkspace,
 } from '../common/runner-repo-health';
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
-import { CreateWorkspaceDto, UpdateWorkspaceDto } from './dto';
+import { CreateWorkspaceDto, ResolveWorkspaceMachineDto, UpdateWorkspaceDto } from './dto';
 import { worktreeNeedsGit } from './worktree-needs-git';
-import { isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
-import { RUNNER_BEATS } from '../runners/runner-presence';
+import { cloneRootOn, isNewFolderName, newFolderWorkDirOn, readGithub, type NewWorkspaceTarget } from '../sessions/new-workspace';
+import { activeMachines, machineView, requireMultiMachine } from './workspace-machines.service';
+import { demandAnswer, MANAGED_RUNNER_DEMAND, type ManagedRunnerDemand } from '../managed-runners/managed-runner-demand';
+import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { workspaceLandingView } from '../projects/pull-request-landing';
 import { GithubInstallationGrants, installationReviewUrl, pullRequestPermissionsPending } from '../github/github-installation-grants';
+
+type PlacementWorkspace = AccountWorkspace & {
+  id: string;
+  enabled: boolean;
+  runnerId: string | null;
+  machines: { id: string; runnerId: string }[];
+};
 
 /** The engines a list names, each once and in the order the router weighs them. Absent stays absent:
  *  a patch that says nothing about the list leaves it as it is. */
@@ -43,7 +60,7 @@ export class WorkspacesService {
 
   constructor(
     private readonly prisma: PrismaService,
-    // Only `remove` needs it, to end the coordinator conversations a deleted workspace ran. Defaulted
+    // Placement reads use its provider dependencies, and remove uses it to end conversations. Defaulted
     // so the specs that construct this service by hand to exercise another path do not each have to
     // stub a session service they never reach; Nest injects the real one by type, not by position.
     private readonly sessions: SessionsService = undefined as unknown as SessionsService,
@@ -56,6 +73,7 @@ export class WorkspacesService {
     @Optional() private readonly realtime?: RealtimeService,
     /** What each installation granted, for the Landing section's "has not accepted the new permissions" notice (§10). */
     @Optional() private readonly grants?: GithubInstallationGrants,
+    @Optional() @Inject(MANAGED_RUNNER_DEMAND) private readonly demand?: ManagedRunnerDemand,
   ) {}
 
   /** Resolve each machine on the server so changing the chosen runner never guesses at credentials. */
@@ -109,72 +127,107 @@ export class WorkspacesService {
 
   /** Where `github` puts the workspace and what it clones (docs/mocks/github-workspace board 04): read, and refused, as
    *  POST /sessions `newWorkspace.github` is (SessionsService.githubWorkspaceFor). */
-  private async githubOn(ownerId: string, dto: CreateWorkspaceDto): Promise<NewWorkspaceTarget> {
-    if (!dto.runnerId) throw new BadRequestException('github needs runnerId: the machine it is cloned on');
+  private async githubTargets(ownerId: string, dto: CreateWorkspaceDto, ids: string[]): Promise<NewWorkspaceTarget[]> {
     if (dto.workDir !== undefined || dto.newFolder !== undefined) {
       throw new BadRequestException('Send one of workDir, newFolder and github');
     }
     const ask = readGithub(dto.github, 'github');
-    const runner = await this.prisma.runner.findFirstOrThrow({
-      where: { id: dto.runnerId, ownerId },
-      select: { id: true, reposRoot: true, capabilities: true, capabilitiesReportedAt: true },
-    });
-    return this.sessions.githubWorkspaceFor(ownerId, runner, ask);
+    const runners = await Promise.all(ids.map(id => this.prisma.runner.findFirstOrThrow({
+      where: { id, ownerId },
+      select: { id: true, reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } }, status: true, ...RUNNER_BEATS },
+    })));
+    // Resolve the repository once under the owner's GitHub grant. Every checkout uses that same repo and ref.
+    const first = await this.sessions.githubWorkspaceFor(ownerId, runners[0], ask);
+    return [first, ...runners.slice(1).map(runner => {
+      const root = cloneRootOn(runner);
+      return { ...first, runnerId: runner.id, workDir: newFolderPath(root, first.name) };
+    })];
   }
 
   async create(ownerId: string, dto: CreateWorkspaceDto) {
     await this.assertOwnedRunner(ownerId, dto.targetRunnerId);
-    await this.assertOwnedRunner(ownerId, dto.runnerId);
-    const cloned = dto.github === undefined ? undefined : await this.githubOn(ownerId, dto);
+    if (dto.source && (dto.source === 'GITHUB') !== (dto.github !== undefined)) throw new BadRequestException('source and github disagree');
+    if (dto.source === 'MACHINE' && !dto.runnerId) throw new BadRequestException('Machine workspaces need a runnerId');
+    if (dto.runnerIds && (!dto.github || !dto.runnerIds.length || dto.runnerId)) throw new BadRequestException('Use runnerIds only for GitHub, in place of runnerId');
+    if (dto.runnerIds && new Set(dto.runnerIds).size !== dto.runnerIds.length) {
+      throw new ConflictException({ code: 'MACHINE_ALREADY_ATTACHED', message: 'Each runner may be selected once.' });
+    }
+    if ((dto.runnerIds?.length ?? 0) > 1) requireMultiMachine();
+    let ids = dto.runnerIds ?? (dto.runnerId ? [dto.runnerId] : []);
+    if (dto.github && !ids.length) {
+      const runners = await this.prisma.runner.findMany({ where: { ownerId }, orderBy: { id: 'asc' },
+        select: { id: true, status: true, managedRunner: true, ...RUNNER_BEATS } });
+      const selected = runners.find(r => r.managedRunner && demandAnswer(r.managedRunner).comingBack)
+        ?? runners.find(r => !r.managedRunner && runnerIsOnline(r));
+      if (!selected) throw new BadRequestException('github needs runnerId: no available machine');
+      ids = [selected.id];
+    }
+    for (const id of ids) await this.assertOwnedRunner(ownerId, id);
+    const clones = dto.github ? await this.githubTargets(ownerId, dto, ids) : [];
+    const cloned = clones[0];
+    const name = dto.name ?? cloned?.clone?.repoUrl.split('/').pop()?.replace(/\.git$/, '');
+    if (!name) throw new BadRequestException('Workspace name is required');
     const workDir = cloned ? cloned.workDir : dto.newFolder === undefined ? dto.workDir : await this.newFolderOn(ownerId, dto);
-    const workspace = await this.prisma.workspace.create({
-      data: {
-        ownerId,
-        name: dto.name,
-        description: dto.description,
-        // Runtime defaults are reported through the bound Runner. Keep the nullable column only for
-        // old-client reads of workspaces created before migration 0079; never seed it from dto.model.
-        model: null,
-        appendSystemPrompt: dto.appendSystemPrompt,
-        systemPrompt: dto.systemPrompt,
-        disallowedTools: (dto.disallowedTools ?? []) as Prisma.InputJsonValue,
-        providerFallbacks: (dto.providerFallbacks ?? []) as unknown as Prisma.InputJsonValue,
-        canCreateTasks: dto.canCreateTasks ?? false,
-        canDelegate: dto.canDelegate ?? false,
-        maxConcurrentTasks: dto.maxConcurrentTasks,
-        effort: dto.effort,
-        targetRunnerId: dto.targetRunnerId,
-        targetLabels: dto.targetLabels ?? [],
-        runnerId: dto.runnerId,
-        workDir,
-        autoCreateWorkDir: dto.newFolder !== undefined,
-        // Stored exactly as stated. The one reader — `project-integration-line.ts` — normalizes it
-        // itself (canonicalRepoUrl), so nothing here has to agree with that function's shape.
-        repoUrl: dto.repoUrl,
-        env: (dto.env ?? Prisma.JsonNull) as Prisma.InputJsonValue,
-        // Stored as stated, `default` included: NULL is Automatic — a new session starts on the runner's
-        // account whose quota resets soonest (automaticAccount) — and `default` pins its sessions to Default.
-        codexAccount: dto.codexAccount ?? null,
-        claudeAccount: dto.claudeAccount ?? null,
-        antigravityAccount: dto.antigravityAccount ?? null,
-        kimiAccount: dto.kimiAccount ?? null,
-        cursorAccount: dto.cursorAccount ?? null,
-        enabled: dto.enabled ?? true,
-        autoInitGit: dto.autoInitGit ?? false,
-        // A clone from GitHub runs each session on its own branch, which landing back to the repository needs, as
-        // POST /sessions makes one.
-        enableWorktree: cloned ? true : (dto.enableWorktree ?? false),
-        defaultMergeTarget: dto.defaultMergeTarget,
-        modelRouting: dto.modelRouting ?? false,
-        modelRoutingOptimizeFor: dto.modelRoutingOptimizeFor ?? 'cost',
-        modelRoutingProviders: modelRoutingEngines(dto.modelRoutingProviders) ?? [],
-        subagentsEnabled: dto.subagentsEnabled ?? true,
-        workflowsEnabled: dto.workflowsEnabled ?? true,
-        // A clone (§5.3): its repository and PENDING, which the runner's next reconcile asks it to clone, and which
-        // holds the workspace's sessions until it is READY.
-        ...(cloned?.clone ? { ...cloned.clone, cloneState: 'PENDING' as const } : {}),
-      },
-    });
+    // The workspace and its first machine row, which the legacy runner/workDir/clone columns mirror (§3.3), in one
+    // transaction.
+    const workspace = await withTransactionRetry(this.prisma, async (tx) => {
+      const made = await tx.workspace.create({
+        data: {
+          ownerId,
+          name,
+          description: dto.description,
+          // Runtime defaults are reported through the bound Runner. Keep the nullable column only for
+          // old-client reads of workspaces created before migration 0079; never seed it from dto.model.
+          model: null,
+          appendSystemPrompt: dto.appendSystemPrompt,
+          systemPrompt: dto.systemPrompt,
+          disallowedTools: (dto.disallowedTools ?? []) as Prisma.InputJsonValue,
+          providerFallbacks: (dto.providerFallbacks ?? []) as unknown as Prisma.InputJsonValue,
+          canCreateTasks: dto.canCreateTasks ?? false,
+          canDelegate: dto.canDelegate ?? false,
+          maxConcurrentTasks: dto.maxConcurrentTasks,
+          effort: dto.effort,
+          targetRunnerId: dto.targetRunnerId,
+          targetLabels: dto.targetLabels ?? [],
+          runnerId: ids[0],
+          workDir,
+          autoCreateWorkDir: dto.newFolder !== undefined,
+          // Stored exactly as stated. The one reader — `project-integration-line.ts` — normalizes it
+          // itself (canonicalRepoUrl), so nothing here has to agree with that function's shape.
+          repoUrl: dto.repoUrl,
+          env: (dto.env ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+          // Stored as stated, `default` included: NULL is Automatic — a new session starts on the runner's
+          // account whose quota resets soonest (automaticAccount) — and `default` pins its sessions to Default.
+          codexAccount: dto.codexAccount ?? null,
+          claudeAccount: dto.claudeAccount ?? null,
+          antigravityAccount: dto.antigravityAccount ?? null,
+          kimiAccount: dto.kimiAccount ?? null,
+          cursorAccount: dto.cursorAccount ?? null,
+          enabled: dto.enabled ?? true,
+          autoInitGit: dto.autoInitGit ?? false,
+          // A clone from GitHub runs each session on its own branch, which landing back to the repository needs, as
+          // POST /sessions makes one.
+          enableWorktree: dto.enableWorktree ?? !!cloned,
+          defaultMergeTarget: dto.defaultMergeTarget,
+          modelRouting: dto.modelRouting ?? false,
+          modelRoutingOptimizeFor: dto.modelRoutingOptimizeFor ?? 'cost',
+          modelRoutingProviders: modelRoutingEngines(dto.modelRoutingProviders) ?? [],
+          subagentsEnabled: dto.subagentsEnabled ?? true,
+          workflowsEnabled: dto.workflowsEnabled ?? true,
+          // A clone (§5.3): its repository and PENDING, which the runner's next reconcile asks it to clone, and which
+          // holds the workspace's sessions until it is READY.
+          ...(cloned?.clone ? { ...cloned.clone, source: 'GITHUB' as const, cloneState: 'PENDING' as const } : {}),
+        },
+      });
+      await reconcileMachineFromWorkspace(tx, made.id);
+      for (const [index, target] of clones.slice(1).entries()) {
+        await tx.workspaceMachine.create({ data: { workspaceId: made.id, ownerId, runnerId: target.runnerId,
+          position: index + 1, workDir: target.workDir, cloneState: 'PENDING' } });
+      }
+      return made;
+    }, loggedRetry(this.logger, 'workspaces.create'));
+    for (const target of clones) await this.demand?.requested(target.runnerId, 'owner');
+    for (const target of clones.slice(1)) this.realtime?.markRunnerChanged(target.runnerId);
     if (workspace.workDir && workspace.runnerId) this.realtime?.markRunnerChanged(workspace.runnerId);
     // Brand-new: no sessions yet, so the seed is the floor. Shaped like every other read.
     return (await this.withAntigravityKeys(ownerId, withProviderSeed([workspace], new Map())))[0];
@@ -183,6 +236,7 @@ export class WorkspacesService {
   /** What the read paths include about a workspace's machine: identity for grouping/routing, plus
    *  the checkout-health snapshot its heartbeat carries (resolved per workspace by withRepoHealth). */
   private static readonly RUNNER_INCLUDE = {
+    machines: activeMachines,
     runner: {
       select: {
         id: true,
@@ -205,10 +259,11 @@ export class WorkspacesService {
    * workspace. Null when the runner is older than the report, has no runner, or the workDir isn't a
    * git repo — all of which the UI reads as "unknown", never as "clean".
    */
-  private withRepoHealth<T extends { id: string; runner?: { repoHealth?: unknown } | null }>(
+  private withRepoHealth<T extends { id: string; machines: Parameters<typeof machineView>[0][]; runner?: { repoHealth?: unknown } | null }>(
     workspace: T,
   ) {
-    if (!workspace.runner) return { ...workspace, repoHealth: null, repoCleanup: null, mainCheckoutActions: false };
+    const machines = workspace.machines?.map(machineView) ?? [];
+    if (!workspace.runner) return { ...workspace, machines, repoHealth: null, repoCleanup: null, mainCheckoutActions: false };
     const {
       repoHealth: reported,
       repoCleanupStatus,
@@ -219,6 +274,7 @@ export class WorkspacesService {
     } = workspace.runner as Record<string, unknown> & { repoHealth?: unknown };
     return {
       ...workspace,
+      machines,
       runner,
       // The entry carries the main checkout counts and fingerprint a runner with main-checkout-git/v1 reports
       // (head, upstream, ahead, behind, fileCount, truncated, fingerprint), for Shared and Worktree workspaces alike:
@@ -238,6 +294,49 @@ export class WorkspacesService {
     };
   }
 
+  async resolveMachine(ownerId: string, id: string, dto: ResolveWorkspaceMachineDto) {
+    const workspace = await this.prisma.workspace.findFirst({
+      where: { id, ownerId, ...VISIBLE_WORKSPACE },
+      include: { machines: activeMachines },
+    });
+    if (!workspace) throw new NotFoundException('workspace not found');
+    return this.machinePlacement(ownerId, workspace, dto, true);
+  }
+
+  private async machinePlacement(
+    ownerId: string, workspace: PlacementWorkspace, dto: ResolveWorkspaceMachineDto, explain: boolean,
+  ) {
+    if (!workspace.enabled) throw new ForbiddenException('workspace is disabled');
+    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
+    const input: SessionStartInput = {
+      ownerId, workspace, dto: { engine: dto.engine, provider: dto.provider, model: dto.model, workspaceId: workspace.id, prompt: '' },
+      freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(owner),
+    };
+    const deps = this.sessions.engineProviderDeps();
+    if (multiMachineReads()) {
+      const { machineId, runnerId, pass, machines } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
+      return { machineId: machineId ?? null, runnerId, reason: placementReason(pass), machines };
+    }
+    // Until the rollout flag flips, session creation still places on the legacy workspace runner.
+    if (!workspace.runnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
+    const start = await resolveSessionMachineStart(this.prisma, deps, input, workspace.runnerId);
+    const machineId = workspace.machines.find(machine => machine.runnerId === start.runnerId)?.id ?? null;
+    const reason = placementReason(start.pass);
+    return { machineId, runnerId: start.runnerId, reason, machines: explain && machineId
+      ? [{ machineId, runnerId: start.runnerId, pass: start.pass, reason }] : [] };
+  }
+
+  private async recommendedMachineId(ownerId: string, workspace: PlacementWorkspace) {
+    if (!workspace.enabled || !workspace.machines?.length) return null;
+    try {
+      return (await this.machinePlacement(ownerId, workspace, {}, false)).machineId;
+    } catch (error) {
+      // A workspace with no eligible start still belongs in both workspace reads.
+      if (error instanceof HttpException && [400, 409].includes(error.getStatus())) return null;
+      throw error;
+    }
+  }
+
   /** `only`: the workspaces a token confined to them may see (`workspaceConfinement`). */
   async list(ownerId: string, only?: readonly string[]) {
     const workspaces = await this.prisma.workspace.findMany({
@@ -255,7 +354,11 @@ export class WorkspacesService {
     const lastActive = await lastActiveByWorkspace(this.prisma, ids);
     return this.withAntigravityKeys(
       ownerId,
-      seeded.map((workspace) => ({ ...this.withRepoHealth(workspace), lastActiveAt: lastActive.get(workspace.id) ?? null })),
+      await Promise.all(seeded.map(async (workspace) => ({
+        ...this.withRepoHealth(workspace),
+        lastActiveAt: lastActive.get(workspace.id) ?? null,
+        recommendedMachineId: await this.recommendedMachineId(ownerId, workspace),
+      }))),
     );
   }
 
@@ -335,15 +438,17 @@ export class WorkspacesService {
    */
   async getWithUsage(ownerId: string, id: string) {
     const workspace = await this.get(ownerId, id);
-    const [lastActive, sessionCount, connected] = await Promise.all([
+    const [lastActive, sessionCount, connected, recommendedMachineId] = await Promise.all([
       lastActiveByWorkspace(this.prisma, [workspace.id]),
       workspaceSessionCount(this.prisma, workspace.id),
       this.githubConnected(ownerId),
+      this.recommendedMachineId(ownerId, workspace),
     ]);
     return {
       ...workspace,
       lastActiveAt: lastActive.get(workspace.id) ?? null,
       sessionCount,
+      recommendedMachineId,
       landing: { ...workspaceLandingView(workspace, connected), ...(await this.permissionsPending(workspace)) },
     };
   }
@@ -394,17 +499,24 @@ export class WorkspacesService {
    */
   async requestRepoCleanup(ownerId: string, id: string) {
     const workspace = await this.editable(ownerId, id);
-    const health = workspace.repoHealth;
+    const machine = multiMachineReads() ? await primaryAutoMachine(this.prisma, id) : null;
+    const runnerId = multiMachineReads() ? machine?.runnerId : workspace.runnerId;
+    const health = multiMachineReads()
+      ? repoHealthForWorkspace(readRunnerRepoHealth((runnerId ? await this.prisma.runner.findFirst({
+        where: { id: runnerId, ownerId },
+        select: { repoHealth: true },
+      }) : null)?.repoHealth), id)
+      : workspace.repoHealth;
     if (!health) throw new BadRequestException('this workspace has no reported checkout');
     if (!isBlockingRepoState(health.state)) {
       throw new BadRequestException(`${health.root} is not stuck (${health.state}) — nothing to clean up`);
     }
-    if (!workspace.runnerId) throw new BadRequestException('this workspace is not bound to a runner');
+    if (!runnerId) throw new BadRequestException('this workspace is not bound to a runner');
     await this.prisma.runner.updateMany({
       // Owner-scoped even though `get` already proved the workspace is ours: the runner is a separate
       // row, and a write keyed only by id would be a cross-tenant write if the two ever disagreed.
       where: {
-        id: workspace.runnerId,
+        id: runnerId,
         ownerId,
         // Null-safe on purpose. `NOT (status = 'pending')` evaluates to NULL — not true — for a
         // runner that has never been asked, which is every runner's initial state, so the plain
@@ -420,7 +532,7 @@ export class WorkspacesService {
         repoCleanupAt: new Date(),
       },
     });
-    this.realtime?.markRunnerChanged(workspace.runnerId);
+    this.realtime?.markRunnerChanged(runnerId);
     return this.get(ownerId, id);
   }
 
@@ -429,7 +541,7 @@ export class WorkspacesService {
     return this.get(ownerId, id, VISIBLE_WORKSPACE);
   }
 
-  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto) {
+  async update(ownerId: string, id: string, dto: UpdateWorkspaceDto, options?: { legacyRunnerDoor: boolean }) {
     const current = await this.editable(ownerId, id);
     const needsGit = worktreeNeedsGit(current, dto);
     if (needsGit) throw needsGit;
@@ -477,7 +589,31 @@ export class WorkspacesService {
     if (dto.runnerId !== undefined) {
       data.runner = dto.runnerId ? { connect: { id: dto.runnerId } } : { disconnect: true };
     }
-    const workspace = await this.prisma.workspace.update({ where: { id }, data });
+    // A change of runner, directory or git-init moves the mirror machine row with it (§3.3), in the same transaction.
+    const workspace = await withTransactionRetry(this.prisma, async (tx) => {
+      if (options?.legacyRunnerDoor && current.source === 'GITHUB' && (dto.runnerId !== undefined || dto.workDir !== undefined)) {
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT w.id FROM workspace w
+          WHERE w.id = ${id}::uuid AND w.owner_id = ${ownerId}::uuid AND ${visibleWorkspaceSql('w')} FOR UPDATE`;
+        if (!locked.length) throw new NotFoundException('Workspace not found');
+        await legacyGithubMachine(tx, current, dto);
+        await reconcileMachineFromWorkspace(tx, id);
+        const machine = await legacyGithubMachine(tx, current, dto);
+        if (machine) {
+          if (machine.runnerId !== (dto.runnerId ?? machine.runnerId) || machine.workDir !== (dto.workDir ?? machine.workDir)) {
+            await tx.workspaceMachine.update({ where: { id: machine.id }, data: {
+              runnerId: dto.runnerId, workDir: dto.workDir, cloneState: 'PENDING',
+              cloneError: null, cloneStartedAt: null, cloneFinishedAt: null, cloneCredential: null,
+              workDirIsGit: null, workDirExists: null, workDirProbedAt: null, workDirFreeBytes: null, workDirTotalBytes: null,
+            } });
+            await mirrorOntoWorkspace(tx, id);
+          }
+          return tx.workspace.update({ where: { id }, data: { ...data, runner: undefined, workDir: undefined } });
+        }
+      }
+      const written = await tx.workspace.update({ where: { id }, data });
+      await reconcileMachineFromWorkspace(tx, id);
+      return written;
+    }, loggedRetry(this.logger, 'workspaces.update'));
     // The runner whose heartbeat lists this directory, before and after: both lists changed.
     if (workspace.workDir !== current.workDir || workspace.runnerId !== current.runnerId) {
       this.realtime?.markRunnerChanged([current.runnerId, workspace.runnerId].filter((runner): runner is string => !!runner));

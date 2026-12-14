@@ -22,6 +22,7 @@ import {
   ManagedRunnerConflict,
   ManagedVolumeHeld,
   type ManagedCredential,
+  type ManagedImageChannel,
   type ManagedInstance,
   type ManagedRunnerBackend,
   type ManagedVolume,
@@ -31,6 +32,7 @@ import {
 import {
   capacityShortMessage,
   computeOf,
+  exceedsBudget,
   readCapacityPool,
   readReservation,
   releaseCapacity,
@@ -45,8 +47,11 @@ import {
 import { ownerAccountDisabled } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
+import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
+import { SANDBOX_UNSCHEDULABLE_AFTER_MS } from './sandbox-queue';
 import { readVolumeMeasurement, type VolumeMeasurement } from './managed-runner-storage';
 import { managedKeySupply, managedRuntimeSupply, managedTrialSupply, type ManagedSupplyRunner } from './managed-runner-supply';
 import {
@@ -167,6 +172,12 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  *     of a previous image is drained as for sleep once it is idle, and woken at once as the next generation
  *     on the current image (`rollPreviousImage`): an upgrade's new runner image reaches every runner
  *     without cutting short anything in flight.
+ *   - Where the backend pins a stable release's image besides (`stableImage`, Kubernetes' `runner.stableImage`), an
+ *     account without Beta updates has its instances made from it, rolled onto it and updated onto it; the others
+ *     stay on `rollImage` (`imageChannel`, docs/runner-beta-updates-design.md §3). Its runner that last reported a
+ *     beta newer than that stable release stays on `rollImage` until a stable release overtakes the beta (decision B1:
+ *     a held runner is never moved back). Without one, such an account's idle runner is rolled onto no beta and
+ *     offered no Update Now for one (`rollAllowedImage`, decision A1).
  *   - A backend that cannot be reached at all — no request got to it: the Kubernetes API server or
  *     the Docker channel down, restarting or cut off — spends no attempt in any state (`unreachable`),
  *     any more than a held volume does: the budget counts tries that failed, and an outage lasts as
@@ -384,7 +395,7 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
  * The waits for room (`waitForRoom`): a create the environment refused for now — its cap, or on Docker its
  * firewall for managed runners not in force — made again once it would be admitted.
  */
-const ROOM_WAITS: ReadonlySet<string> = new Set(['CONTAINER_LIMIT', 'KUBERNETES_QUOTA_EXCEEDED', 'FIREWALL_NOT_ENFORCED']);
+const ROOM_WAITS: ReadonlySet<string> = new Set(['CONTAINER_LIMIT', 'KUBERNETES_QUOTA_EXCEEDED', 'FIREWALL_NOT_ENFORCED', MANAGED_RUNNER_UNSCHEDULABLE]);
 
 /**
  * The slow tier (`fail`, `crashRetried`): a retryable failure, once the fast attempts are spent, is tried again by
@@ -781,18 +792,27 @@ export class ManagedRunnerManager {
    * and asks for compute alone; one whose generation advanced on a retry holds both. The share and
    * the pool's figures change in one transaction, the pool's by a single conditional UPDATE that
    * takes nothing unless every dimension still fits (managed-runner-capacity.ts).
+   *
+   * A compute share records the size it was taken for (managed-runner-size.ts). One held for another size than the
+   * mapping's now — a retry that kept it after the size changed, or a size changed between admission and the instance
+   * being made (`starting` sends that one back here) — is given back and taken again at the size the instance will be
+   * built at, in the same transaction, so the pool counts the new size alone, never the old one or both.
    */
   private async admitted(mapping: ManagedRunner): Promise<Step> {
     const now = this.now();
     const pool = await this.capacityPool();
     const held = readReservation(mapping.reservation);
+    const resized = held?.compute ? this.resizeTo(mapping) : null;
     const needStorage = held?.storage ? null : this.backend.storageShare();
-    const needCompute = held?.compute ? null : this.backend.computeShare();
+    const needCompute = held?.compute && !resized ? null : this.backend.computeShare(mapping);
+    const size = this.builtSize(mapping);
     const reservation: ManagedRunnerReservation = {
       version: 1,
       pool: held?.pool ?? pool.id,
       storage: held?.storage ?? { ...needStorage!, reservedAt: now.toISOString() },
-      compute: held?.compute ?? { ...needCompute!, reservedAt: now.toISOString(), generation: mapping.generation },
+      compute: needCompute
+        ? { ...needCompute, reservedAt: now.toISOString(), generation: mapping.generation, ...(size ? { size } : {}) }
+        : held!.compute,
     };
     const onward: Prisma.ManagedRunnerUpdateManyMutationInput = {
       managementState: 'PROVISIONING',
@@ -811,7 +831,9 @@ export class ManagedRunnerManager {
           data: { ...onward, reservation: reservation as unknown as Prisma.InputJsonValue, revision: { increment: 1 }, leaseExpiresAt: this.leaseUntil(now) },
         });
         if (count === 0) throw new Superseded();
-        // Refused, the transaction is rolled back whole: the mapping is not moved either.
+        // The share taken for the old size goes back first, so the new one is measured against the pool without it.
+        if (resized) await releaseCapacity(tx, held!.pool, computeOf(held), null);
+        // Refused, the transaction is rolled back whole: the mapping is not moved either, and keeps what it held.
         if (!(await reserveCapacity(tx, reservation.pool, needCompute, needStorage))) throw new CapacityRefused();
         return true;
       },
@@ -820,7 +842,10 @@ export class ManagedRunnerManager {
       if (error instanceof CapacityRefused) return false;
       throw error;
     });
-    if (taken) return { next: await this.reread(mapping.id) };
+    if (taken) {
+      if (resized) this.log.warn(`managed runner ${mapping.id}: its compute was held for another size; taken again at ${sizeText(resized)}`);
+      return { next: await this.reread(mapping.id) };
+    }
     // The revision read before the attempt: a release that lands after it moves the pool past it, and
     // the intent looks again at once rather than at its retry time.
     return this.waitForCapacity(mapping, reservation.pool, pool.revision, needCompute, needStorage);
@@ -837,7 +862,10 @@ export class ManagedRunnerManager {
     const now = this.now();
     const pool = await readCapacityPool(this.prisma, poolId);
     const short = pool ? shortDimensions(pool, compute, storage) : [];
-    const detail = short.length ? `short of ${short.join(', ')}` : 'the pool moved while admitting';
+    // A runner with a size of its own is told that size, and whether it can ever fit this environment at it.
+    const size = this.builtSize(mapping);
+    const tooLarge = !!pool && exceedsBudget(pool, compute);
+    const detail = (short.length ? `short of ${short.join(', ')}` : 'the pool moved while admitting') + (tooLarge ? '; its size exceeds the whole budget' : '');
     const entering = mapping.managementState !== 'WAITING_CAPACITY';
     if (entering) this.log.warn(`managed runner ${mapping.id}: WAITING_CAPACITY: ${detail}`);
     await this.commit(mapping, {
@@ -846,7 +874,7 @@ export class ManagedRunnerManager {
       ...(entering ? { stateEnteredAt: now } : {}),
       lastError: {
         code: MANAGED_RUNNER_CAPACITY_UNAVAILABLE,
-        message: capacityShortMessage(short),
+        message: capacityShortMessage(short, size ? sizeText(size) : undefined, tooLarge),
         retryable: true,
         detail,
         short,
@@ -899,6 +927,11 @@ export class ManagedRunnerManager {
       return this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', this.goneUnproven(mapping));
     }
     if (!instance) {
+      // A size set since its compute was taken: back through admission (`admitted`), which takes it again at the size
+      // this instance would be built at, before anything is made.
+      if (this.resizeTo(mapping)) {
+        return { next: await this.commit(mapping, { managementState: 'REQUESTED', stateEnteredAt: this.now(), startupDeadlineAt: null }) };
+      }
       // The one instance of this generation, created only on a volume nothing else holds (a backup's
       // helper container, an attachment left behind), and only where the backend's single-instance
       // guard is known to refuse any other.
@@ -915,10 +948,12 @@ export class ManagedRunnerManager {
           startupDeadlineAt: new Date(this.now().getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000),
         });
       }
-      await this.backend.requireInstanceGuard(mapping);
+      // An account without Beta updates has its Pods made from the stable release's image, where one is pinned.
+      const channel = await this.imageChannel(mapping);
+      await this.backend.requireInstanceGuard(mapping, channel);
       const begun = await this.beginOperation(mapping, 'CREATE_POD');
       try {
-        instance = await this.backend.createInstance(begun);
+        instance = await this.backend.createInstance(begun, channel);
       } catch (error) {
         // Refused for a holder that came after the look above, with nothing made: the same wait.
         if (error instanceof ManagedVolumeHeld) return this.volumeInUse(begun, error.detail, { resourceOperationState: 'COMPLETED' });
@@ -940,6 +975,15 @@ export class ManagedRunnerManager {
     if (instance.terminated) return this.terminated(mapping, instance);
     // A released instance still being removed: wait for it to go, then the gate decides.
     if (instance.removing) return this.waitWithin(mapping, 'INSTANCE_REMOVING', instance.omittedVolumeInit === true);
+    const unschedulable = instance.unschedulable ?? null;
+    if (unschedulable && this.now().getTime() - unschedulable.since.getTime() >= SANDBOX_UNSCHEDULABLE_AFTER_MS) {
+      return this.whileUnschedulable(mapping, instance, unschedulable);
+    }
+    // Placed after a wait for room: the wait's reason goes, and the startup deadline runs from now.
+    if ((mapping.lastError as { code?: unknown } | null)?.code === MANAGED_RUNNER_UNSCHEDULABLE && !unschedulable) {
+      this.log.warn(`managed runner ${mapping.id}: its ${this.backend.terms.instance} ${instance.uid} was placed after waiting for room`);
+      mapping = await this.commit(mapping, this.roomMade(mapping));
+    }
     if (!instance.running && instance.preparing) return this.whilePreparing(mapping, instance);
     const report = instance.running ? await this.reportSince(mapping, mapping.stateEnteredAt) : null;
     if (!report) return this.waitWithin(mapping, instance.running ? 'AWAITING_HEARTBEAT' : 'AWAITING_RUNNING', instance.omittedVolumeInit === true);
@@ -972,7 +1016,8 @@ export class ManagedRunnerManager {
 
   private async ready(mapping: ManagedRunner): Promise<Step> {
     await this.verifyStorage(mapping);
-    const instance = await this.backend.readInstance(mapping);
+    const channel = await this.imageChannel(mapping);
+    const instance = await this.backend.readInstance(mapping, channel);
     if (!instance) {
       return this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', this.goneUnproven(mapping));
     }
@@ -988,10 +1033,66 @@ export class ManagedRunnerManager {
     // A stale heartbeat makes READY unusable (the status says so); it is not proof the instance died,
     // and on its own it authorizes nothing. Of a previous image, on a link-only server, it is asked to stop.
     return (await this.stopSilentPrevious(mapping, instance))
-      ?? (await this.ownerUpdate(mapping, instance))
-      ?? (await this.rollPreviousImage(mapping, instance))
+      ?? (await this.rollAllowedImage(mapping, instance, channel))
+      ?? (await this.resizeWhenIdle(mapping, instance, channel))
       ?? (await this.beginDrain(mapping))
       ?? { done: 'READY' };
+  }
+
+  private async rollAllowedImage(mapping: ManagedRunner, instance: ManagedInstance, channel: ManagedImageChannel): Promise<Step | null> {
+    // A1 holds voluntary image rolls onto a beta only. Wakes, crash restarts and new Pods still use the channel's image:
+    // runner.image, a beta, until a stable release is pinned for the `stable` channel.
+    if (instance.previousImage && await heldBetaVersion(this.prisma, mapping.ownerId, instance.currentImageVersion)) return null;
+    const image = channel === 'stable' ? (this.backend.stableImage ?? this.backend.rollImage) : this.backend.rollImage;
+    return (await this.ownerUpdate(mapping, instance, image)) ?? this.rollPreviousImage(mapping, instance, image);
+  }
+
+  /**
+   * A READY runner running at another size than its own (`resizeTo`: an administrator set, changed or cleared its size
+   * since its instance was built) is recreated at the new one by the image roll's drain (`rollWhenIdle`): once it is
+   * idle — by its own fresh report and by the records, without waiting out the idle interval — it drains as for sleep,
+   * marked as a roll to the image its instances are made from now, and once its instance has accepted and exited it
+   * wakes at once as the next generation on the same volume and runner, its compute taken again and its instance built
+   * at the new size (`fallAsleep`, `admitted`). Nothing in flight is cut short: while it has work it stays READY at the
+   * old size, and the owner's status says it restarts once that work is done (managed-runner-status.ts `resize`);
+   * demand before the instance accepts calls the drain off, as it calls off an automatic roll, and the next idle pass
+   * tries again. While that image is not known (Docker before its first reading), it waits. Null when it stays.
+   */
+  private async resizeWhenIdle(mapping: ManagedRunner, instance: ManagedInstance, channel: ManagedImageChannel): Promise<Step | null> {
+    if (!instance.running || mapping.desiredState !== 'RUNNING') return null;
+    const size = this.resizeTo(mapping);
+    if (!size) return null;
+    const image = channel === 'stable' ? (this.backend.stableImage ?? this.backend.rollImage) : this.backend.rollImage;
+    if (!image) return null;
+    return this.rollWhenIdle(mapping, image, `idle at a size it no longer has, to be ${sizeText(size)}`);
+  }
+
+  /** The size the mapping's running instance is to be recreated at (managed-runner-size.ts `pendingResize`), or null. */
+  private resizeTo(mapping: ManagedRunner): ManagedRunnerSizeAmounts | null {
+    const standard = this.backend.standardSize?.();
+    return standard ? pendingResize(standard, mapping) : null;
+  }
+
+  /** The size the mapping's next instance is built at, as its compute share records it: its own, or null for the profile's. */
+  private builtSize(mapping: ManagedRunner): ManagedRunnerSizeAmounts | null {
+    const standard = this.backend.standardSize?.();
+    return standard ? ownSize(standard, mapping) : null;
+  }
+
+  /**
+   * Which pinned image this owner's instances are made from and measured against (docs/runner-beta-updates-design.md
+   * §3): `stable`, the newest stable release's, for an account without Beta updates where the backend pins one
+   * (`stableImage`), and `latest` otherwise. Decision B1: such an account's runner that last reported a beta newer than
+   * that stable release (`runsNewerBeta`) stays on `latest`, so it is never moved back, by a roll, an update or its
+   * next Pod; once a stable release overtakes the beta, its next idle roll moves it onto the stable image. Read afresh
+   * on every pass that creates or judges an instance, so that the setting, turned on or off, moves the runner at its
+   * next idle roll; nothing is read where no stable image is pinned.
+   */
+  private async imageChannel(mapping: ManagedRunner): Promise<ManagedImageChannel> {
+    if (!this.backend.stableImage) return 'latest';
+    if (await acceptsBetaUpdates(this.prisma, mapping.ownerId)) return 'latest';
+    const runner = await this.prisma.runner.findUnique({ where: { id: mapping.runnerId }, select: { version: true } });
+    return runsNewerBeta(runner?.version, this.backend.stableImageVersion) ? 'latest' : 'stable';
   }
 
   /**
@@ -1004,7 +1105,7 @@ export class ManagedRunnerManager {
    */
   private async recordImageOutdated(mapping: ManagedRunner, instance: ManagedInstance): Promise<void> {
     const sha = instance.previousImage ? (instance.currentImageRevision ?? null) : null;
-    const version = sha === null ? null : (instance.currentImageVersion ?? null);
+    const version = !instance.previousImage ? null : (instance.currentImageVersion ?? null);
     if (sha === mapping.currentImageSha && version === mapping.currentImageVersion && (sha === null) === (mapping.imageOutdatedSince === null)) return;
     await this.prisma.managedRunner.updateMany({
       where: { id: mapping.id, leaseHolder: this.holder },
@@ -1018,14 +1119,14 @@ export class ManagedRunnerManager {
 
   /**
    * A READY instance made from a previous image (`previousImage`) on a backend that moves such instances onto the
-   * image it makes them from now (`rollImage`, Kubernetes and Docker): once it is idle — by its own fresh report and by the
+   * image it makes them from now (`image`: the backend's `rollImage`, Kubernetes and Docker, or its `stableImage` for an
+   * account without Beta updates): once it is idle — by its own fresh report and by the
    * records, as for sleep, but without waiting out the idle interval — it drains exactly as for sleep, marked as a
    * roll (`imageRollTo`). Demand calls the roll off like any drain, and the next idle pass tries again. Once the
    * instance has stopped and the mapping falls asleep, the mark wakes it at once: the next generation is made from
    * the current image, on the same volume and runner. Nothing in flight is cut short. Null when it stays.
    */
-  private async rollPreviousImage(mapping: ManagedRunner, instance: ManagedInstance): Promise<Step | null> {
-    const image = this.backend.rollImage;
+  private async rollPreviousImage(mapping: ManagedRunner, instance: ManagedInstance, image: string | undefined): Promise<Step | null> {
     if (!image || !instance.previousImage || !instance.running || mapping.desiredState !== 'RUNNING') return null;
     return this.rollWhenIdle(mapping, image, `idle on a previous image (${instance.previousImage})`);
   }
@@ -1041,11 +1142,11 @@ export class ManagedRunnerManager {
    *   - Otherwise — an idle runner's request, or a busy one's on a backend that cannot stop it — the same
    *     roll as `rollPreviousImage`, on any backend: once the instance is idle, by its own fresh report and by the
    *     records, it drains marked as a roll and wakes at once as the next generation, made from the image the backend
-   *     makes instances from now, on the same volume and runner. Nothing in flight is cut short: while busy it stays
-   *     READY and the next pass asks again. The mark names the backend's roll image, or where it has none the current
-   *     build's commit. Demand does not call that drain off (`drainAbort`).
+   *     makes this owner's instances from now, on the same volume and runner. Nothing in flight is cut short: while busy
+   *     it stays READY and the next pass asks again. The mark names that image (`rollImage`), or where the backend has
+   *     none the current build's commit. Demand does not call that drain off (`drainAbort`).
    */
-  private async ownerUpdate(mapping: ManagedRunner, instance: ManagedInstance): Promise<Step | null> {
+  private async ownerUpdate(mapping: ManagedRunner, instance: ManagedInstance, rollImage: string | undefined): Promise<Step | null> {
     if (!ownerUpdatePending(mapping)) return null;
     if (await this.skewedPeers()) return null;
     if (!instance.previousImage) {
@@ -1058,7 +1159,7 @@ export class ManagedRunnerManager {
     }
     if (!instance.running || mapping.desiredState !== 'RUNNING') return null;
     if (mapping.updateInterruptTurns && this.backend.stopInstance) return this.stopForOwnerUpdate(mapping, instance);
-    const image = this.backend.rollImage ?? mapping.currentImageSha ?? instance.currentImageRevision ?? instance.previousImage;
+    const image = rollImage ?? mapping.currentImageSha ?? instance.currentImageRevision ?? instance.previousImage;
     return this.rollWhenIdle(
       mapping,
       image,
@@ -2505,6 +2606,44 @@ export class ManagedRunnerManager {
       await this.commit(mapping, { startupDeadlineAt: new Date(now.getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000) });
     }
     return { done: 'WAITING', transientWait: 'AWAITING_RUNNING' };
+  }
+
+  /**
+   * No machine has had room for the instance for SANDBOX_UNSCHEDULABLE_AFTER_MS (Kubernetes: its Pod Pending and
+   * `Unschedulable`, as a sandbox's is queued for, sandbox-queue.ts): its size does not fit the cluster now. It is not
+   * a silent runner, so the startup deadline does not fail it; nor is its Pod deleted: the scheduler places it the
+   * moment room frees. It waits as for a held volume — no attempt spent, no deadline running — under a reason naming
+   * the size, which the owner's status reads as WAITING_CAPACITY (`managedRunnerRoomWait`), and is looked at again
+   * after `capacityRetrySeconds`. Once placed, `starting` ends the wait (`roomMade`).
+   */
+  private async whileUnschedulable(mapping: ManagedRunner, instance: ManagedInstance, unschedulable: { since: Date; detail: string }): Promise<Step> {
+    const size = this.builtSize(mapping) ?? this.backend.standardSize?.() ?? null;
+    const { since, detail: scheduler } = unschedulable;
+    const said = (mapping.lastError as { code?: unknown } | null)?.code === MANAGED_RUNNER_UNSCHEDULABLE;
+    if (!said) {
+      this.log.warn(
+        `managed runner ${mapping.id}: its ${this.backend.terms.instance} ${instance.uid} has been unschedulable since ${since.toISOString()}`
+          + `${size ? ` at ${sizeText(size)}` : ''}: ${scheduler}; it waits for room`,
+      );
+    }
+    const restart = this.restartReason(mapping);
+    await this.commit(mapping, {
+      ...(said
+        ? {}
+        : {
+            lastError: {
+              code: MANAGED_RUNNER_UNSCHEDULABLE,
+              message: size ? unschedulableMessage(size) : 'No machine in the cluster has room for this runner right now, so it is queued. It starts by itself once room frees up; nothing was removed or resized to make room.',
+              retryable: true,
+              detail: scheduler,
+              ...(size ? { size: { cpuMillis: size.cpuMillis, memoryMiB: size.memoryMiB } } : {}),
+              ...(restart === Prisma.DbNull ? {} : { restart: restart as Prisma.InputJsonValue }),
+            },
+          }),
+      startupDeadlineAt: null,
+      nextAttemptAt: new Date(this.now().getTime() + this.profile.lifecycle.capacityRetrySeconds * 1000),
+    });
+    return { done: 'WAITING' };
   }
 
   /** Keep waiting, unless the startup deadline has passed. */

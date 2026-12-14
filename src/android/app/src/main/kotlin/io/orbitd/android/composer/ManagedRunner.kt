@@ -93,6 +93,9 @@ object ManagedRunner {
         val reasonRetryable: Boolean = false,
         /** Its next automatic try, as the server stored it; null when none is scheduled (and from an older server). */
         val nextAttemptAt: String? = null,
+        /** `betaHeld.latest`: the newer beta the account's Beta updates holds it back from (docs/runner-beta-updates-design.md); null when
+         *  none is held, and from an older server. */
+        val betaHeld: String? = null,
     )
 
     data class Display(
@@ -143,6 +146,7 @@ object ManagedRunner {
             update = ManagedRunnerUpdateLogic.update(o),
             reasonRetryable = reason?.bool("retryable") == true,
             nextAttemptAt = o.str("nextAttemptAt"),
+            betaHeld = (o["betaHeld"] as? JsonObject)?.str("latest")?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -150,14 +154,17 @@ object ManagedRunner {
         "NOT_PROVISIONED" -> if (status.canEnsure) "setup" else "notOffered"
         "REQUESTED", "PROVISIONING", "STARTING" -> when {
             status.reasonCode == MODEL_UNAVAILABLE -> "modelUnavailable"
-            // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is starting again.
-            status.initialProvider != null -> "waking"
-            else -> "preparing"
+            status.initialProvider == null -> "preparing"
+            // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is starting again —
+            // unless there is no environment to start it in, which only an operator fixes.
+            status.reasonCode == MANAGED_RUNNER_UNAVAILABLE -> "waitingOperator"
+            else -> "waking"
         }
         "WAITING_CAPACITY" -> "waitingCapacity"
         "READY" -> if (status.usable) "available" else "unresponsive"
         "DRAINING" -> "stopping"
-        "SLEEPING" -> if (status.desiredState == "RUNNING") "waking" else "sleeping"
+        // A wake the server would not perform (no environment, a disabled account) leaves it asleep.
+        "SLEEPING" -> if (status.desiredState == "RUNNING" && status.canWake) "waking" else "sleeping"
         "FENCING" -> "waitingOperator"
         "FAILED" -> "failed"
         "DELETING" -> "removing"

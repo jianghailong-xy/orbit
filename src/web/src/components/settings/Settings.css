@@ -1057,53 +1057,88 @@
 .orbit-button.machine-max-edit {
   padding-inline: 0;
 }
-.machine-max-concurrent-line {
+.machine-max-dialog .orbit-overlay-header {
+  margin-bottom: 12px;
+}
+.machine-max-dialog .orbit-overlay-header > .orbit-overlay-title {
+  padding-inline: 32px;
+  text-align: center;
+  line-height: 32px;
+}
+/* The close as the iOS sheet draws it: a filled circle. */
+.machine-max-dialog .orbit-overlay-close {
+  border-radius: 50%;
+  color: var(--text-1);
+  background: var(--fill-muted);
+}
+/* (−)  8  (+): the number the centrepiece, between two round buttons. */
+.machine-max-stepper {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 4px;
-}
-/* − field +: one control, the field between two square buttons, their inner corners and borders shared. */
-.machine-max-stepper {
-  display: inline-flex;
+  justify-content: center;
+  gap: 28px;
 }
 .machine-max-stepper .orbit-button {
-  width: 32px;
-  padding-inline: 0;
-  font-variant-numeric: tabular-nums;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  border-color: var(--border);
+  background: var(--fill-muted);
+  color: var(--text-1);
+  font-size: 24px;
+  font-weight: 300;
 }
-.machine-max-stepper .orbit-button:first-child {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
+.machine-max-stepper .orbit-button:disabled {
+  opacity: 0.32;
 }
-.machine-max-stepper .orbit-button:last-child {
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
+/* The number is still a field: typed into, ↑/↓ step it. It reads as a numeral until focused. */
+.machine-max-stepper .rd-max-concurrent.orbit-number-input {
+  width: 96px;
+  border-radius: 10px;
+  background: transparent;
 }
-.machine-max-stepper .rd-max-concurrent {
-  width: 52px;
-  margin-inline: -1px;
-  border-radius: 0;
-  position: relative;
-  z-index: 1;
+.machine-max-stepper .rd-max-concurrent.orbit-number-input:not(:focus-within):not(:hover) {
+  border-color: transparent;
 }
 .machine-max-stepper .rd-max-concurrent .orbit-number-input-field {
+  height: 64px;
+  padding: 0;
   text-align: center;
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+}
+.machine-max-stepper .rd-max-concurrent.warn .orbit-number-input-field {
+  color: var(--warning);
 }
 /* The − and + beside it step instead: no hover arrows inside the field. */
 .machine-max-stepper .orbit-number-input-actions {
   display: none;
 }
-.machine-max-concurrent-now {
-  margin-inline-start: auto;
+.machine-max-concurrent-caption {
+  margin-top: 10px;
+  text-align: center;
   color: var(--text-2);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .machine-max-concurrent-hint {
-  margin: 12px 0 0;
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
 }
 .machine-max-concurrent-hint.warn {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
   color: var(--warning);
 }
 .machine-workspace-row {

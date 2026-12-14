@@ -25,7 +25,7 @@ import type {
   SlashCommandInfo,
   RunnerUpdateTurn,
 } from '@orbit/shared';
-import { CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1 } from '@orbit/shared';
 import { loginStateOf } from './login-state';
 import type {
   RunnerSelfUpdateNowRequest,
@@ -61,13 +61,15 @@ import {
   accountLoginTooOld,
 } from '../runner-api/runner-api.controller';
 import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
+import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
 import { loginCodeRelay } from './login-code-relay';
 import { engineKeepsAccounts } from '../common/runner-engines';
 import { ENGINE_LABELS } from '../sessions/engine-signin-preflight';
 import { ACCOUNT_ID_PATTERN, CreateEnrollmentTokenDto, StartLoginDto, UpdateRunnerDto } from './dto';
 import { runnerSettingsData } from './runner-settings';
 import { accountPauseUntil } from '../common/account-pause';
-import { refuseManagedRunnerDeletion, refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
+import { refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
+import { deleteRunnerWithWorkspaces } from './runner-deletion';
 import { clampManagedConcurrency, managedConcurrencyCeiling, managedConcurrencyClampNotice } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
@@ -114,6 +116,9 @@ export class RunnersService {
     // The managed runner runtime, for the profile a managed runner's concurrency ceiling is read from
     // (managed-runner-concurrency.ts). Absent, as on a server with the switch off, no ceiling is applied.
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
+    // What /dl publishes, for `betaHeld` on self-managed runners (docs/runner-beta-updates-design.md §2).
+    // Absent in specs that build this service without it: no runner is marked betaHeld.
+    @Optional() private readonly releases?: RunnerReleaseFeed,
   ) {}
 
   private readonly deviceLookups = new Map<string, number[]>();
@@ -233,7 +238,8 @@ export class RunnersService {
         region: true,
         // Whether this is the account's managed runner, which every client labels Orbit Cloud: said on
         // the row, so a client never has to wait for GET /managed-runner to name it.
-        managedRunner: { select: { id: true } },
+        // With its own size, which its Max Concurrent ceiling is read from (managed-runner-concurrency.ts).
+        managedRunner: { select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true } },
       },
     });
     // How many slots each runner is currently using, so the list can show
@@ -270,6 +276,14 @@ export class RunnersService {
     const removalSessions = await accountRemoveSessionsOf(this.prisma, where.ownerId, runners);
     // The sessions a pending Set as default waits on, by title.
     const swapWaiting = await claudeAccountSwapWaitingOf(this.prisma, where.ownerId, runners);
+    // Whether the account opts into beta releases, for `betaHeld` on self-managed runners alone
+    // (docs/runner-beta-updates-design.md §2; Orbit Cloud is handled by the managed runner status).
+    const ownerAcceptsBetas =
+      this.releases && runners.some((r) => !r.managedRunner) && this.prisma.user?.findUnique
+        ? acceptsBetaUpdates(
+            (await this.prisma.user.findUnique({ where: { id: where.ownerId }, select: { preferences: true } }))?.preferences,
+          )
+        : false;
     return runners.map(({
       availableCommands,
       availableSkills,
@@ -303,6 +317,10 @@ export class RunnersService {
     }, index) => ({
       ...r,
       managed: !!managedRunner,
+      // The most Max Concurrent can be on this runner, so a client's stepper stops there: a managed runner's memory
+      // ceiling, from its own size and the size its running instance was built at (managed-runner-concurrency.ts); null on a runner somebody runs themselves, or with
+      // no profile loaded.
+      maxConcurrentCeiling: managedRunner ? (managedConcurrencyCeiling(this.managedRuntime, managedRunner)?.ceiling ?? null) : null,
       // When it was last present — a beat from either record of it, or heard over the link: what every client reads
       // "last seen", and offline, from.
       lastHeartbeatAt: runnerPresentAt({ lastHeartbeatAt: r.lastHeartbeatAt, presence }),
@@ -343,6 +361,16 @@ export class RunnersService {
       ...(updateTurns.has(r.id) ? { updateTurns: updateTurns.get(r.id) } : {}),
       // Only while it drains and something of the viewer's waits on it: the banner and attention item (D3).
       ...(drainWaiting.has(r.id) ? { drainWaiting: drainWaiting.get(r.id) } : {}),
+      // Only on a self-managed runner held off a newer published beta release because Beta updates is off.
+      ...(!managedRunner
+        ? (() => {
+            const held = this.releases?.betaHeldFor(r.id, {
+              acceptBetaUpdates: ownerAcceptsBetas,
+              runnerVersion: r.version ?? null,
+            });
+            return held ? { betaHeld: held } : {};
+          })()
+        : {}),
       // Surface the `/` autocomplete catalog under clean names (mirrors the heartbeat DTO).
       commands: (availableCommands ?? []) as unknown as SlashCommandInfo[],
       skills: (availableSkills ?? []) as unknown as SlashCommandInfo[],
@@ -574,12 +602,15 @@ export class RunnersService {
     const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
     if (!runner) throw new NotFoundException('runner not found');
     const data = runnerSettingsData(dto);
-    // Cap managed concurrency at the memory ceiling and tell the owner when it was lowered.
+    // Cap managed concurrency at the ceiling of this runner's own memory and tell the owner when it was lowered.
     let notice: string | undefined;
-    if (dto.maxConcurrent !== undefined) {
-      const ceiling = managedConcurrencyCeiling(this.managedRuntime);
-      if (ceiling && dto.maxConcurrent > ceiling.ceiling
-        && (await this.prisma.managedRunner.findUnique({ where: { runnerId: id }, select: { id: true } }))) {
+    if (dto.maxConcurrent !== undefined && this.managedRuntime?.available) {
+      const mapping = await this.prisma.managedRunner.findUnique({
+        where: { runnerId: id },
+        select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true },
+      });
+      const ceiling = mapping ? managedConcurrencyCeiling(this.managedRuntime, mapping) : null;
+      if (ceiling && dto.maxConcurrent > ceiling.ceiling) {
         data.maxConcurrent = clampManagedConcurrency(dto.maxConcurrent, ceiling);
         notice = managedConcurrencyClampNotice(dto.maxConcurrent, ceiling);
       }
@@ -1628,10 +1659,7 @@ export class RunnersService {
   }
 
   async removeRunner(ownerId: string, id: string) {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId } });
-    if (!runner) throw new NotFoundException('runner not found');
-    await refuseManagedRunnerDeletion(this.prisma, id);
-    await this.prisma.runner.delete({ where: { id } });
+    await deleteRunnerWithWorkspaces(this.prisma, id, ownerId);
     return { ok: true };
   }
 }

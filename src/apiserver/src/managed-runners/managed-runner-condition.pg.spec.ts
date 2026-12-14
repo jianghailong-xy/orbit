@@ -39,6 +39,7 @@ import { PermissionMode } from '@orbit/shared';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskStatus, type ManagedRunner } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { ConditionsService } from '../conditions/conditions.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -102,6 +103,7 @@ test('an active condition keeps an Orbit Cloud workspace awake', { skip: !URL, c
     const workspace = await db.workspace.create({
       data: { ownerId: m.ownerId, runnerId: m.runnerId, targetRunnerId: m.runnerId, name: `${label}-ws`, workDir: `/srv/${label}`, enabled: true },
     });
+    await reconcileMachineFromWorkspace(db, workspace.id);
     const session = await db.session.create({
       data: {
         ownerId: m.ownerId, creatorId: m.ownerId, workspaceId: workspace.id, title: 'chat', prompt: 'p', provider: 'claude',
@@ -376,6 +378,7 @@ test('an active condition keeps an Orbit Cloud workspace awake', { skip: !URL, c
         providerBuiltin: true, dispatchOrigin: SessionDispatchOrigin.USER, permissionMode: PermissionMode.DEFAULT, turnState: null, finishedAt: new Date(), 
       },
     });
+    await reconcileMachineFromWorkspace(db, selfWs.id);
 
     // The schedule create card, as a session asks for it.
     const askCard = async (sessionId: string, gate: ManagedRunnerGate) => {
@@ -448,6 +451,7 @@ test('an active condition keeps an Orbit Cloud workspace awake', { skip: !URL, c
       data: { ownerId: userId, name: 'self-runner', tokenHash: `hash-${randomUUID()}`, status: RunnerStatus.ONLINE, lastHeartbeatAt: new Date(), capabilities: [] },
     });
     const ws = await db.workspace.create({ data: { ownerId: userId, runnerId: runner.id, name: 'self-ws', workDir: '/srv/self', enabled: true } });
+    await reconcileMachineFromWorkspace(db, ws.id);
     const w = managedRunnerWorld(db);
     const s = services(w);
     await startWhenTask(s, userId, ws.id);

@@ -26,6 +26,7 @@ import { keyCredential, usableProviderScope } from '../providers/custom-provider
 import { catalogModels, presetModelPrice } from '../providers/model-catalog';
 import type { UsageProviderRow } from '../providers/plan-usage.service';
 import { isPoolCandidate } from '../providers/pool-admission';
+import { keyCanRun, poolOfferedModels } from '../providers/codex-pool-models';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
@@ -200,6 +201,7 @@ export interface SubagentRouteArgs {
   ownerId: string;
   /** The workspace and runner the SubAgent runs on: the parent's, or a remote SubAgent's target (§10.3). */
   workspaceId: string | null;
+  workspaceEnv?: Record<string, string>;
   runnerId: string | null;
   dto: SubagentRunCreateRequest;
   parent: { engine: string; provider: string; model: string; effort: string | null };
@@ -268,7 +270,11 @@ export async function subagentRouteInput(
   const reads = taskRouteReads(db as unknown as PrismaService, ownerId, args.now ?? new Date());
   const owner = await reads.owner();
   const read = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
-  const agent = read && args.claudeAccount ? { ...read, claudeAccount: args.claudeAccount } : read;
+  const agent = read && {
+    ...read,
+    ...(args.workspaceEnv && { env: args.workspaceEnv }),
+    ...(args.claudeAccount && { claudeAccount: args.claudeAccount }),
+  };
   const runner = args.runnerId ? await reads.runner(args.runnerId) : null;
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();
@@ -454,6 +460,11 @@ async function readConfiguredProviders(
     where: { poolId: { in: pools.filter((pool) => !pool.shared).map((pool) => pool.id) }, state: 'ACTIVE' },
     orderBy: { accountId: 'asc' },
   });
+  // A Codex pool's API keys, as far as whether one can run: with one, the pool runs the whole catalogue.
+  const codexPoolIds = pools.filter((pool) => !pool.shared && pool.engine === AgentProvider.CODEX).map((pool) => pool.id);
+  const poolKeys = codexPoolIds.length
+    ? await db.poolApiKey.findMany({ where: { poolId: { in: codexPoolIds } }, select: { poolId: true, enabled: true, state: true } })
+    : [];
   const later = (at: Date | null) => at !== null && at > now;
   const openai = providerPreset('openai');
   const poolProviders = pools.map((pool): ConfiguredProvider => {
@@ -491,9 +502,16 @@ async function readConfiguredProviders(
             ...healthOf(subjectKey({ type: 'provider', providerId: row.id })),
           };
         });
+    // A Codex pool offers what its accounts' plans allow, once that is known (codex-pool-models.ts).
+    const offered = pool.engine === AgentProvider.CODEX
+      ? poolOfferedModels(
+        logins.filter((login) => login.poolId === pool.id),
+        keyCanRun(poolKeys.filter((key) => key.poolId === pool.id)),
+      )
+      : null;
     return { label: pool.label, kind: 'pool', providerId: null,
       provider: { slug: pool.slug, billing: 'subscription', inScope: true, credential: { kind: 'pool', engine: pool.engine },
-        engines: [{ engine: pool.engine }], pool: { members } } };
+        engines: [{ engine: pool.engine, ...(offered ? { offered } : {}) }], pool: { members } } };
   });
   return [...keys, ...poolProviders];
 }

@@ -9,8 +9,18 @@ public enum SessionFolderCopy {
     // MARK: the management entries
 
     /// Long-press a folder row (or open a folder page's ⋯) and these are what it offers.
+    public static let newSession = "New Session"
+    public static let pin = "Pin"
+    public static let unpin = "Unpin"
     public static let rename = "Rename…"
     public static let delete = "Delete Folder…"
+    /// Short button labels for swipe actions (no ellipsis, matching session swipe buttons).
+    public static let newSessionSwipe = "New"
+    public static let renameSwipe = "Rename"
+    public static let deleteSwipe = "Delete"
+    /// Rich 2-line folder row preview copy.
+    public static let emptyPreview = "No sessions"
+    public static let needsYouPreview = "Needs you"
     /// The list's ≡ menu, where a folder is made without moving a session into it. The Move panel
     /// offers the same entry under `SessionMoveCopy.newFolder`; this is that spelling. Its prompt
     /// and its refusal are the panel's too (`SessionMoveCopy`); only the message differs, since no

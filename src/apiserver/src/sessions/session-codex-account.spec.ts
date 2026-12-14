@@ -63,6 +63,8 @@ function makeService(
       }),
     },
     modelProvider: { findFirst: async () => null },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       findMany: async () => [],
       create: async ({ data }: { data: Record<string, unknown> }) => {

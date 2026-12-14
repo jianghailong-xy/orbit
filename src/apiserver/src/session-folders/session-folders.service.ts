@@ -1,15 +1,16 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { CreateSessionFolderDto, RenameSessionFolderDto } from './dto';
+import { CreateSessionFolderDto, UpdateSessionFolderDto } from './dto';
 
 // The shape returned to clients — never leaks ownerId/timestamps.
 const FOLDER_SELECT = {
   id: true,
   workspaceId: true,
   name: true,
+  pinnedAt: true,
 } satisfies Prisma.SessionFolderSelect;
 
 /**
@@ -55,11 +56,17 @@ export class SessionFoldersService {
   }
 
   /** Owner-scoped in the statement itself, so a folder that is not the caller's is a 404. */
-  async rename(ownerId: string, id: string, dto: RenameSessionFolderDto) {
+  async update(ownerId: string, id: string, dto: UpdateSessionFolderDto) {
+    const data: Prisma.SessionFolderUpdateInput = {};
+    if (dto.name !== undefined) data.name = dto.name;
+    if (dto.pinned !== undefined) data.pinnedAt = dto.pinned ? new Date() : null;
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException('name or pinned is required');
+    }
     try {
       const folder = await this.prisma.sessionFolder.update({
         where: { id, ownerId },
-        data: { name: dto.name },
+        data,
         select: FOLDER_SELECT,
       });
       this.realtime.publishForUser(ownerId, RunEventType.FOLDER_CHANGED, id);

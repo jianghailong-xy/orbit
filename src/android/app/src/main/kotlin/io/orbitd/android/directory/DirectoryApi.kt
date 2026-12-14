@@ -58,6 +58,9 @@ class DirectoryApi(private val api: OrbitApi, private val handle: SessionHandle)
     suspend fun renameFolder(id: String, name: String) {
         mutate(listOf("session-folders", id), HttpMethod.PATCH, buildJsonObject { put("name", name.trim()) })
     }
+    suspend fun setFolderPinned(id: String, pinned: Boolean) {
+        mutate(listOf("session-folders", id), HttpMethod.PATCH, buildJsonObject { put("pinned", pinned) })
+    }
     suspend fun deleteFolder(id: String) { mutate(listOf("session-folders", id), HttpMethod.DELETE) }
     suspend fun setTags(id: String, tags: Set<String>) {
         mutate(listOf("sessions", id, "tags"), HttpMethod.PUT, buildJsonObject { putJsonArray("tagIds") { tags.forEach { add(it) } } })

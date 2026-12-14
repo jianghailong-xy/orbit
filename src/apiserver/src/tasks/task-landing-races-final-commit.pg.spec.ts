@@ -87,6 +87,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/tasks/task-landing-races-final-commit.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -204,6 +205,7 @@ test('a landing is not judged before the work it is about has stopped moving', {
       workDir: '/srv/task-landing-races-final-commit',
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   /** A code task that reached DONE. The DONE's own fence is not what this file is about. */
   async function doneTask(title: string) {

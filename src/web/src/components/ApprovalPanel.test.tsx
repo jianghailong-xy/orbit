@@ -316,6 +316,14 @@ describe('runner and workspace delete approval', () => {
     expect(html).not.toContain('orbit_runner_delete');
   });
 
+  it('distinguishes GitHub detachments from local-folder removal', () => {
+    const workspaceImpact = 'This detaches the runner from 1 GitHub workspace and removes 0 local-folder workspaces from your account.';
+    const html = render(runner({ workspaces: [], workspaceImpact }));
+    expect(html).toContain(workspaceImpact);
+    expect(html).not.toContain('No workspaces are bound to it.');
+    expect(html).not.toContain('removes the runner and its workspaces');
+  });
+
   it('calls a runner by the name the app shows, and says when nothing goes with it', () => {
     const html = render(runner({ displayName: 'Build box', online: true, workspaces: [] }));
     expect(html).toContain('Confirm: delete runner “Build box”?');

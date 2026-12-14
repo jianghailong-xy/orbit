@@ -174,7 +174,7 @@ final class AgentsModel {
     func effectiveDefaultModel(for agent: Agent) -> String {
         let configured = configuredProviders + ProviderPools.asProviders(allPools)
         return effectiveDefaultModel(engine: agent.defaultEngine(configured: configured),
-                                     provider: agent.defaultProvider, runnerId: agent.runnerId)
+                                     provider: agent.defaultProvider, runnerId: agent.recommendedRunnerID)
     }
 
     /// The same resolver for an in-progress Agent edit, whose engine may differ from the saved
@@ -193,7 +193,7 @@ final class AgentsModel {
     func runnerRow(_ id: String) -> Runner? { runnerRows.first { $0.id == id } }
     /// The first workspace on a machine, in the rail's order: where a page for the machine goes once it
     /// has one.
-    func firstWorkspace(onRunner id: String) -> Agent? { orderedItems.first { $0.runnerId == id } }
+    func firstWorkspace(onRunner id: String) -> Agent? { orderedItems.first { $0.attachedRunnerIDs.contains(id) } }
 
     // MARK: a DeepSeek key's account balance
 
@@ -321,8 +321,32 @@ final class AgentsModel {
 
     /// How each model's SubAgent runs went in a period (GET /tasks/model-routing/report/subagents): the Model routing
     /// page's runs beside each model's tier. Read by the page itself, each time its period changes.
-    func subagentRoutingReport(_ period: ModelRoutingPeriod) async throws -> SubagentRoutingReport {
-        try await api.subagentRoutingReport(since: period.since(now: Date()))
+    /// `agentID` narrows the runs to one workspace's (the Mac's Agent filter); nil reads every workspace's.
+    func subagentRoutingReport(_ period: ModelRoutingPeriod, agentID: String? = nil) async throws -> SubagentRoutingReport {
+        try await api.subagentRoutingReport(since: period.since(now: Date()), agentId: agentID)
+    }
+
+    #if os(macOS)
+    /// The task runs' report for the same period and workspace, which the Mac's Model routing page reads its count of
+    /// runs sent to a subscription behind pace from.
+    func taskRoutingReport(_ period: ModelRoutingPeriod, agentID: String? = nil) async throws -> TaskRoutingReport {
+        try await api.taskRoutingReport(since: period.since(now: Date()), agentId: agentID)
+    }
+    #endif
+
+    /// What a workspace's sessions no longer ask about (its "always allow" answers); nil when it can't be read.
+    func permissionRules(_ id: String) async -> [WorkspacePermissionRule]? {
+        try? await api.workspacePermissionRules(id)
+    }
+
+    /// Revoke one always-allowed answer. Answers why it failed, or nil.
+    func removePermissionRule(_ id: String, ruleID: String) async -> String? {
+        do {
+            try await api.removeWorkspacePermissionRule(id, ruleID: ruleID)
+            return nil
+        } catch {
+            return APIClient.failureReason(error)
+        }
     }
 
     /// Set or clear (nil) the owner's tier for one model (of their own key, or of a built-in engine's catalogue),
@@ -441,7 +465,11 @@ final class AgentsModel {
     /// and pool libraries `load()` brings with them: what a reconnect reconciles once the library has
     /// loaded (docs/list-freshness-design.md §4 R4). A failed read keeps what is shown.
     func reloadWorkspaces() async {
-        guard let read = try? await api.agents() else { return }
+        try? await readWorkspaces()
+    }
+
+    private func readWorkspaces() async throws {
+        let read = try await api.agents()
         if read != items { items = read }
         workspacesAnswered = true
         await refreshRunnerSnapshot()
@@ -492,6 +520,17 @@ final class AgentsModel {
         if offered != newWorkspaceMachines { newWorkspaceMachines = offered }
         let first = runnerRows.first { AgentListLogic.isOnline($0) || ManagedRunnerLogic.managedSetupState(runnerID: $0.id, status: managedStatus) != nil }?.id
         if first != firstOnlineMachine { firstOnlineMachine = first }
+    }
+
+    func changeMachine(in workspaceID: String, _ change: WorkspaceMachineChange) async throws {
+        do {
+            try await api.changeMachine(in: workspaceID, change)
+        } catch {
+            // A concurrent detach or reorder can make the displayed pool stale.
+            await reloadWorkspaces()
+            throw error
+        }
+        try await readWorkspaces()
     }
 
     func save(_ id: String, _ req: UpdateAgentRequest) async {

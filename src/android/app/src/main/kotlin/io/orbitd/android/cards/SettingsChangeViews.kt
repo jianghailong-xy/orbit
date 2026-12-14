@@ -11,6 +11,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -196,9 +199,11 @@ fun Modifier.settingRow(key: String): Modifier {
     val asked = LocalSettingsAnchor.current == key
     val requester = remember { BringIntoViewRequester() }
     var flash by remember { mutableStateOf(asked) }
-    if (asked) LaunchedEffect(key) {
-        // Let the page land before it scrolls, and leave the flash on long enough to be seen.
+    // Where the lit row sits: the page's account can arrive after the first frames and grow the page above it.
+    var at by remember { mutableStateOf<Offset?>(null) }
+    if (asked && flash) LaunchedEffect(key, at) {
+        // Scroll once the row has held still (the page has landed and loaded), and leave the flash on long enough to be seen.
         delay(350); requester.bringIntoView(); delay(1800); flash = false
     }
-    return this.bringIntoViewRequester(requester).background(if (flash) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent)
+    return this.bringIntoViewRequester(requester).onGloballyPositioned { if (asked && flash) at = it.positionInRoot() }.background(if (flash) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else androidx.compose.ui.graphics.Color.Transparent)
 }

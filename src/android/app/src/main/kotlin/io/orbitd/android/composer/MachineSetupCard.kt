@@ -43,6 +43,12 @@ import io.orbitd.android.toast.ToastTone
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.directory.WorkspaceMachinesCopy
+import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.ui.OrbitDropdownMenu
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.RunnerPage
 import kotlinx.coroutines.CancellationException
@@ -50,23 +56,23 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 
 /**
- * A machine with no workspace, on its new session page, which it fills alone (owner 2026-11-16,
- * docs/mocks/new-folder-in-home/workspace-card-with-name): the card makes the machine's first workspace and asks only what that needs.
- * The folder is one name in the machine's home (its Repos Folder on an older runner), which the machine checks as it is typed: a folder
- * there is used, one that isn't is made with the workspace. The workspace's name follows the folder's until it is edited. Signing in a
- * coding CLI is not asked here: the new workspace's sessions ask for it where they need it.
+ * Create workspace, source first (docs/workspace-machines-design.md §9.1, board docs/mocks/workspace-machines `github` / `local` frames,
+ * web `MachineSetupCard.tsx`): From GitHub and From a machine are peers. From a machine picks the machine, then an existing folder (its
+ * full path, checked on the machine) or a new one (a name in the machine's home, checked as it is typed: a folder there is used, one
+ * that isn't is made with the workspace), and stays on that machine. From GitHub picks a repository, cloned into the Repos Folder of
+ * every machine ticked under Run on — shown only when there is a choice — and more can be attached later. The workspace's name follows
+ * the folder's or the repository's until it is edited. Signing in a coding CLI is not asked here: sessions ask where they need it.
  *
- * From GitHub (docs/github-workspace-design.md §8, board 04 A): under the folder and its Name, an "or" rule and a row that swaps the
- * folder field for the repository picker; "Type a folder name instead" swaps it back. A picked repository is cloned into the Repos
- * Folder (`repo → ~/orbit-repos/<name>`), and the Name follows its folder as it follows a typed one.
+ * Opened on a machine ([runner]) — its setup page, or Add workspace from its page — the card starts on that machine.
  */
 @Composable
 internal fun MachineSetupCard(
     runner: JsonObject,
     online: Boolean,
-    probeDir: suspend (path: String, ask: Boolean) -> DirProbeRelay.Outcome,
-    /** Make the workspace in this folder, under this name (trimmed). */
-    onCreate: (PickedFolder, String) -> Unit,
+    /** Ask [runnerId] about a folder. */
+    probeDir: suspend (runnerId: String, path: String, ask: Boolean) -> DirProbeRelay.Outcome,
+    /** Make the workspace from this folder, under this name (trimmed), on these machines in priority order. */
+    onCreate: (PickedFolder, String, List<String>) -> Unit,
     /** The workspace is being made: the fields and the button wait. */
     creating: Boolean,
     /** Why the last Create workspace was refused, said on the card until the next try. */
@@ -83,13 +89,48 @@ internal fun MachineSetupCard(
     /** New workspace on a machine that has one (docs/mocks/new-workspace-form/02-apple-entry, owner A): the folder hint says a full path
      *  is taken too, and the card draws no head under the page's title bar, which names the machine (iOS's phone card). */
     addsWorkspace: Boolean = false,
+    /** Every machine of the account, [runner] among them: From a machine's picker and From GitHub's Run on. */
+    runners: List<JsonObject> = listOf(runner),
+    /** From a machine's Connect a machine: the Machines page. */
+    onConnectMachine: () -> Unit = {},
 ) {
-    val runnerId = runner.text("id").orEmpty()
-    val machine = RunnerPage.displayName(runner)
-    val offline = !online
-    val usable = MachineSetup.answersDirProbe(runner) && MachineSetup.makesNewFolders(runner)
-    val disabled = managedSetup == null && (offline || !usable)
-    val root = MachineSetup.setupFolderRoot(runner, managedSetup != null)
+    val initialId = runner.text("id").orEmpty()
+    val choices = remember(runners, runner) { if (runners.any { ObjectId.same(it.text("id"), initialId) }) runners else listOf(runner) + runners }
+    val managedStatus = LocalManagedRunnerStatus.current
+
+    // From GitHub: offered only where the deployment has a GitHub App. Read again each time the app comes back to the front, which is
+    // where a sign-in in the browser ends; the last answer stands while it is read.
+    var integration by remember(initialId, github) { mutableStateOf<GithubIntegration?>(null) }
+    val resumes = rememberResumes()
+    LaunchedEffect(initialId, github, resumes) {
+        val source = github ?: return@LaunchedEffect
+        integration = try { source.integration() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { integration }
+    }
+    val offered = integration?.takeIf { it.available }
+    // Kept across the page being made again, which is where a sign-in in the browser comes back to: the card opens on the picker. Unset,
+    // a new account starts on GitHub and any other on its machine (web).
+    var githubOpen by rememberSaveable(initialId) { mutableStateOf<Boolean?>(null) }
+    var repository by remember(initialId) { mutableStateOf<PickedFolder?>(null) }
+    val fromGithub = offered != null && (githubOpen ?: welcome)
+
+    // From a machine's machine, and From GitHub's ticked machines in the order ticked (the first is the workspace's priority one).
+    var localId by rememberSaveable(initialId) { mutableStateOf(initialId) }
+    var tickedIds by rememberSaveable(initialId) { mutableStateOf(listOf(initialId)) }
+    val runOn = if (choices.size == 1) listOfNotNull(choices[0].text("id")) else tickedIds.filter { id -> choices.any { ObjectId.same(it.text("id"), id) } }
+    // The page's own row for its machine: it is read again every 2 s while the machine connects, the directory's list is not.
+    val current = choices.firstOrNull { ObjectId.same(it.text("id"), if (fromGithub) runOn.firstOrNull() else localId) }
+        ?.takeUnless { ObjectId.same(it.text("id"), initialId) } ?: runner
+    val runnerId = current.text("id") ?: initialId
+    val isInitial = ObjectId.same(runnerId, initialId)
+    val machine = RunnerPage.displayName(current)
+    val setup = if (isInitial) managedSetup else ManagedRunner.managedSetupState(runnerId, managedStatus)
+    val nowMs = System.currentTimeMillis()
+    val offline = !(if (isInitial) online else !RunnerPage.isOffline(current, nowMs))
+
+    var existingFolder by remember(runnerId) { mutableStateOf(false) }
+    val usable = MachineSetup.answersDirProbe(current) && (existingFolder || MachineSetup.makesNewFolders(current))
+    val disabled = setup == null && (offline || !usable)
+    val root = MachineSetup.setupFolderRoot(current, setup != null)
 
     var typed by remember(runnerId) { mutableStateOf("") }
     // The answer, with the path it is about: an answer about a name since changed says nothing.
@@ -100,16 +141,17 @@ internal fun MachineSetupCard(
     var editedName by remember(runnerId) { mutableStateOf<String?>(null) }
 
     val folder = typed.trim()
+    // An existing folder is its full path; a new one, a name. A full path typed as a new folder's name is still taken as one.
+    val fullPath = existingFolder || MachineSetup.isFolderPath(folder)
+    val notAPath = existingFolder && !MachineSetup.isFolderPath(folder)
     // A full path is asked about as typed; a name where it would go, as it is typed: a folder, or a file, may be there already
     // (docs/mocks/new-workspace-form, decision 2 A).
-    val query = MachineSetup.folderQuestion(folder, root, canAsk = managedSetup == null && !disabled)
-    // The folder field holds a whole path: no home prefix before it.
-    val fullPath = MachineSetup.isFolderPath(folder)
+    val query = if (fromGithub || notAPath) null else MachineSetup.folderQuestion(folder, root, canAsk = setup == null && !disabled)
     LaunchedEffect(runnerId, query, attempt) {
         if (query == null) return@LaunchedEffect
         delay(300)
         val outcome = try {
-            probeDir(query, true)
+            probeDir(runnerId, query, true)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
@@ -117,39 +159,26 @@ internal fun MachineSetupCard(
         }
         answer = query to outcome
     }
-    val current = answer?.takeIf { query != null && it.first == query }?.second
-    val found = (current as? DirProbeRelay.Outcome.Answered)?.probe
+    val outcome = answer?.takeIf { query != null && it.first == query }?.second
+    val found = (outcome as? DirProbeRelay.Outcome.Answered)?.probe
     // A managed runner that isn't up takes a name unchecked, but a full path only once it is checked.
-    val typedPick = MachineSetup.typedPick(folder, found, root, machine, managedSetup)
+    val typedPick = if (notAPath) null else MachineSetup.typedPick(folder, found, root, machine, setup)
 
-    // From GitHub: offered only where the deployment has a GitHub App. Read again each time the app comes back to the front, which is
-    // where a sign-in in the browser ends; the last answer stands while it is read.
-    var integration by remember(runnerId, github) { mutableStateOf<GithubIntegration?>(null) }
-    val resumes = rememberResumes()
-    LaunchedEffect(runnerId, github, resumes) {
-        val source = github ?: return@LaunchedEffect
-        integration = try { source.integration() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { integration }
-    }
-    val offered = integration?.takeIf { it.available }
-    // Kept across the page being made again, which is where a sign-in in the browser comes back to: the card opens on the picker.
-    var githubOpen by rememberSaveable(runnerId) { mutableStateOf(false) }
-    var repository by remember(runnerId) { mutableStateOf<PickedFolder?>(null) }
-    val fromGithub = offered != null && githubOpen
     val candidate = if (fromGithub) repository else typedPick
     // Not the folder field's lock: a machine too old to make folders may clone, and the picker says when it can't.
-    val locked = if (fromGithub) offline else disabled
+    val locked = if (fromGithub) offline && setup == null else disabled
 
     val followed = if (fromGithub) (repository as? PickedFolder.Github)?.pick?.name.orEmpty() else MachineSetup.followedName(folder)
     val shownName = MachineSetup.shownName(editedName, followed)
     val (nameLine, nameBad) = MachineSetup.nameLine(editedName)
-    val canCreate = MachineSetup.canCreate(candidate, shownName, usable = !locked, creating = creating)
-    val create = { if (canCreate && candidate != null) onCreate(candidate, shownName.trim()) }
+    val canCreate = MachineSetup.canCreate(candidate, shownName, usable = !locked, creating = creating) && runOn.isNotEmpty()
+    val create = { if (canCreate && candidate != null) onCreate(candidate, shownName.trim(), if (fromGithub) runOn else listOf(runnerId)) }
 
     val notice = when {
-        managedSetup != null -> ManagedRunner.Setup.NOTICE.getValue(managedSetup)
+        setup != null -> if (fromGithub && setup == "preparing") null else ManagedRunner.Setup.NOTICE.getValue(setup)
         // Never heard from is a machine still coming up, not one gone away, nor one too old to check folders.
-        offline -> if (MachineSetup.isConnecting(runner)) MachineSetupCopy.setupConnectingCreate(machine) else MachineSetupCopy.setupOfflineCreate(machine)
-        !usable -> if (MachineSetup.updatesItself(runner)) MachineSetupCopy.setupUpdatingCreate(machine)
+        offline -> if (MachineSetup.isConnecting(current)) MachineSetupCopy.setupConnectingCreate(machine) else MachineSetupCopy.setupOfflineCreate(machine)
+        !fromGithub && !usable -> if (MachineSetup.updatesItself(current)) MachineSetupCopy.setupUpdatingCreate(machine)
             else MachineSetupCopy.setupNeedsUpdate(machine)
         else -> null
     }
@@ -164,36 +193,31 @@ internal fun MachineSetupCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             if (welcome) WelcomeHead(welcomeName)
-            else if (!addsWorkspace) Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_runner),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        MachineSetupCopy.setupNewWorkspaceTitle(machine),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        MachineSetupCopy.setupNewWorkspaceLead(machine),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            else if (!addsWorkspace) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(WorkspaceMachinesCopy.CREATE_TITLE, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(WorkspaceMachinesCopy.CREATE_LEAD, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            if (notice != null) {
+            if (offered != null) {
+                ChoicePair(
+                    label = WorkspaceMachinesCopy.SOURCE,
+                    first = Choice(MachineSetupCopy.SETUP_FROM_GITHUB, R.drawable.ic_github, "setup-source-github"),
+                    second = Choice(WorkspaceMachinesCopy.FROM_MACHINE, R.drawable.ic_runner, "setup-source-machine"),
+                    firstOn = fromGithub,
+                    enabled = !creating,
+                    modifier = Modifier.padding(top = 12.dp),
+                ) { github ->
+                    githubOpen = github
+                    if (!github) repository = null
+                }
+            }
+            Text(if (fromGithub) WorkspaceMachinesCopy.GITHUB_HELP else WorkspaceMachinesCopy.MACHINE_HELP,
+                Modifier.padding(top = 8.dp).testTag("setup-source-help"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            if (!fromGithub) MachinePicker(choices, current, managedStatus, nowMs, enabled = !creating, onConnect = onConnectMachine) { localId = it }
+
+            if (notice != null || (fromGithub && setup == "preparing")) {
                 Column(
                     Modifier
                         .padding(top = 10.dp)
@@ -203,8 +227,11 @@ internal fun MachineSetupCard(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(notice, style = MaterialTheme.typography.bodySmall, color = Ink.amber)
-                    if (managedSetup == null && !offline && !usable && !MachineSetup.updatesItself(runner)) {
+                    if (notice == null) {
+                        Text(WorkspaceMachinesCopy.CLOUD_PREPARING, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Ink.amber)
+                        Text(WorkspaceMachinesCopy.CLOUD_PREPARING_DETAIL, style = MaterialTheme.typography.bodySmall, color = Ink.amber)
+                    } else Text(notice, style = MaterialTheme.typography.bodySmall, color = Ink.amber)
+                    if (!fromGithub && setup == null && !offline && !usable && !MachineSetup.updatesItself(current)) {
                         Text(
                             MachineSetupCopy.SETUP_OPEN_MACHINE,
                             style = MaterialTheme.typography.labelMedium,
@@ -215,28 +242,34 @@ internal fun MachineSetupCard(
                 }
             }
 
-            if (!addsWorkspace) HorizontalDivider(Modifier.padding(top = 12.dp))
+            HorizontalDivider(Modifier.padding(top = 12.dp))
 
             if (fromGithub && offered != null && github != null) {
                 GithubFolderStep(
-                    runner = runner,
+                    runner = current,
                     integration = offered,
                     github = github,
-                    disabled = offline || creating,
-                    creating = creating,
+                    disabled = locked || creating,
                     createError = createError,
                     repository = repository,
-                    probeDir = probeDir,
+                    probeDir = { path, ask -> probeDir(runnerId, path, ask) },
                     onCandidate = { repository = it },
                     onEnter = create,
                     onOpenSettings = onOpenGithubSettings,
-                    onBack = {
-                        githubOpen = false
-                        repository = null
-                    },
                 )
             } else Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(MachineSetupCopy.SETUP_FOLDER, fontWeight = FontWeight.SemiBold)
+                ChoicePair(
+                    label = WorkspaceMachinesCopy.FOLDER,
+                    first = Choice(WorkspaceMachinesCopy.EXISTING_FOLDER, null, "setup-folder-existing"),
+                    second = Choice(WorkspaceMachinesCopy.NEW_FOLDER, null, "setup-folder-new"),
+                    firstOn = fullPath,
+                    enabled = !creating,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                ) { existing ->
+                    existingFolder = existing
+                    typed = ""
+                }
+                Text(if (fullPath) MachineSetupCopy.SETUP_FOLDER else WorkspaceMachinesCopy.FOLDER_NAME, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = typed,
                     onValueChange = { typed = it },
@@ -251,10 +284,10 @@ internal fun MachineSetupCard(
                             modifier = Modifier.widthIn(max = 160.dp),
                         )
                     }),
-                    placeholder = { Text(MachineSetupCopy.SETUP_NEW_FOLDER_NAME) },
+                    placeholder = { Text(if (existingFolder) "/path/to/folder" else MachineSetupCopy.SETUP_NEW_FOLDER_NAME) },
                     singleLine = true,
                     enabled = !disabled && !creating,
-                    isError = folder.isNotEmpty() && !fullPath && !MachineSetup.isValidNewFolder(folder),
+                    isError = notAPath && folder.isNotEmpty() || folder.isNotEmpty() && !fullPath && !MachineSetup.isValidNewFolder(folder),
                     textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
@@ -267,17 +300,21 @@ internal fun MachineSetupCard(
                         .semantics { contentDescription = MachineSetupCopy.SETUP_FOLDER }
                         .testTag("setup-new-folder-name"),
                 )
-                when (val line = MachineSetup.folderLine(folder, createError, found, unanswered = current != null && found == null, machine,
-                    managedSetup, pathHintRoot = root.takeIf { addsWorkspace })) {
-                    is MachineSetup.FolderLine.Meta -> MetaText(line.text)
-                    is MachineSetup.FolderLine.Verdict -> VerdictText(line.text, line.tone)
-                    MachineSetup.FolderLine.NoAnswer -> NoAnswerRow(machine) { attempt++ }
-                    MachineSetup.FolderLine.Checking -> CheckingText(machine)
+                when {
+                    createError == null && notAPath && folder.isEmpty() -> MetaText(WorkspaceMachinesCopy.EXISTING_PATH_HINT)
+                    createError == null && notAPath -> VerdictText(WorkspaceMachinesCopy.EXISTING_PATH_HINT, FolderVerdict.Tone.BAD)
+                    else -> when (val line = MachineSetup.folderLine(folder, createError, found, unanswered = outcome != null && found == null, machine,
+                        setup, pathHintRoot = root.takeIf { addsWorkspace })) {
+                        is MachineSetup.FolderLine.Meta -> MetaText(line.text)
+                        is MachineSetup.FolderLine.Verdict -> VerdictText(line.text, line.tone)
+                        MachineSetup.FolderLine.NoAnswer -> NoAnswerRow(machine) { attempt++ }
+                        MachineSetup.FolderLine.Checking -> CheckingText(machine)
+                    }
                 }
             }
 
             Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(MachineSetupCopy.SETUP_NAME, fontWeight = FontWeight.SemiBold)
+                Text(WorkspaceMachinesCopy.WORKSPACE_NAME, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = shownName,
                     onValueChange = { editedName = it },
@@ -295,6 +332,8 @@ internal fun MachineSetupCard(
                 if (nameBad) VerdictText(nameLine, FolderVerdict.Tone.BAD) else MetaText(nameLine)
             }
 
+            if (fromGithub && choices.size > 1) RunOn(choices, runOn, enabled = !creating) { tickedIds = it }
+
             Button(
                 onClick = create,
                 enabled = canCreate,
@@ -307,85 +346,118 @@ internal fun MachineSetupCard(
                 }
                 Text(MachineSetupCopy.SETUP_CREATE)
             }
-
-            if (offered != null && !fromGithub) GithubRow(enabled = online && !creating) { githubOpen = true }
         }
     }
 }
 
-/** Board 04 A: an "or" rule, then From GitHub with its NEW tag and what it does. Not the folder field's lock: a machine too old to make
- *  folders may clone, and the picker says when it can't. */
+/** One side of a [ChoicePair]: its words, its mark (none for a folder's kind), and its test tag. */
+private data class Choice(val text: String, val icon: Int?, val tag: String)
+
+/** Two peers, one on (board `github` / `local` frames' source pair, and the folder kind under From a machine). */
 @Composable
-private fun GithubRow(enabled: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HorizontalDivider(Modifier.weight(1f))
-        MetaText(MachineSetupCopy.SETUP_OR)
-        HorizontalDivider(Modifier.weight(1f))
-    }
-    Row(
-        Modifier
-            .padding(top = 8.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-            .alpha(if (enabled) 1f else 0.6f)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("setup-github-row"),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(painterResource(R.drawable.ic_github), null, Modifier.padding(top = 2.dp).size(16.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            GithubTitle()
-            MetaText(MachineSetupCopy.SETUP_GITHUB_META)
+private fun ChoicePair(label: String, first: Choice, second: Choice, firstOn: Boolean, enabled: Boolean, modifier: Modifier = Modifier,
+                       onPick: (Boolean) -> Unit) {
+    Row(modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(first to true, second to false).forEach { (choice, isFirst) ->
+            val on = firstOn == isFirst
+            val shape = RoundedCornerShape(10.dp)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(shape)
+                    .border(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+                    .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)
+                    .alpha(if (enabled) 1f else 0.6f)
+                    .selectable(selected = on, enabled = enabled, role = Role.Tab) { if (!on) onPick(isFirst) }
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .testTag(choice.tag),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                choice.icon?.let { Icon(painterResource(it), null, Modifier.size(16.dp), tint = if (on) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
+                Text(choice.text, style = MaterialTheme.typography.bodyMedium, fontWeight = if (on) FontWeight.SemiBold else null, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
 
-/** From GitHub and its NEW tag, as the row and the picker's field both say it. */
+/** From a machine's Machine (board `local` frame): every machine of the account with how it stands, and Connect a machine. */
 @Composable
-private fun GithubTitle(mark: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (mark) Icon(painterResource(R.drawable.ic_github), null, Modifier.size(15.dp))
-        Text(MachineSetupCopy.SETUP_FROM_GITHUB, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        Text(
-            MachineSetupCopy.SETUP_NEW_TAG,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-        )
+private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, managed: ManagedRunner.Status?, nowMs: Long, enabled: Boolean,
+                          onConnect: () -> Unit, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun line(r: JsonObject) = "${RunnerPage.displayName(r)} · ${ManagedRunner.row(r.text("id"), managed)?.label
+        ?: if (RunnerPage.isOffline(r, nowMs)) WorkspaceMachinesCopy.OFFLINE else WorkspaceMachinesCopy.ONLINE}"
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(WorkspaceMachinesCopy.MACHINE, fontWeight = FontWeight.SemiBold)
+        Box {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                    .clickable(enabled = enabled, role = Role.DropdownList) { open = true }
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .testTag("setup-machine-picker"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(line(current), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OrbitDropdownMenu(open, onDismissRequest = { open = false }) {
+                choices.forEach { r ->
+                    DropdownMenuItem(text = { Text(line(r), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingIcon = if (ObjectId.same(r.text("id"), current.text("id"))) { { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp)) } } else null,
+                        onClick = { open = false; r.text("id")?.let(onPick) })
+                }
+                DropdownMenuItem(text = { Text("${WorkspaceMachinesCopy.CONNECT_MACHINE}…", color = MaterialTheme.colorScheme.primary) },
+                    onClick = { open = false; onConnect() })
+            }
+        }
     }
 }
 
-/** The folder field on From GitHub (board 04 A, P3's picker): the repository and the folder it is cloned into, where it goes once one
- *  is found, and the way back to a folder's name. The card's Create workspace sends it. */
+/** From GitHub's Run on (board `github` frame): the machines the clone goes to, ticked in priority order, only when there is a choice. */
+@Composable
+private fun RunOn(choices: List<JsonObject>, ticked: List<String>, enabled: Boolean, onChange: (List<String>) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("setup-run-on"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(WorkspaceMachinesCopy.RUN_ON, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            choices.forEach { r ->
+                val id = r.text("id") ?: return@forEach
+                val on = ticked.any { ObjectId.same(it, id) }
+                Row(
+                    Modifier.toggleable(on, enabled = enabled, role = Role.Checkbox) { now ->
+                        onChange(if (now) ticked + id else ticked.filterNot { ObjectId.same(it, id) })
+                    }.padding(vertical = 4.dp).testTag("setup-run-on:$id"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = on, onCheckedChange = null, enabled = enabled)
+                    Spacer(Modifier.width(6.dp))
+                    Text(RunnerPage.displayName(r), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        MetaText(WorkspaceMachinesCopy.RUN_ON_MORE)
+    }
+}
+
+/** The folder field on From GitHub (P3's picker): the repository and the folder it is cloned into, where it goes once one is found. The
+ *  card's Create workspace sends it. */
 @Composable
 private fun GithubFolderStep(
     runner: JsonObject,
     integration: GithubIntegration,
     github: GithubSource,
     disabled: Boolean,
-    creating: Boolean,
     createError: String?,
     repository: PickedFolder?,
     probeDir: suspend (path: String, ask: Boolean) -> DirProbeRelay.Outcome,
     onCandidate: (PickedFolder?) -> Unit,
     onEnter: () -> Unit,
     onOpenSettings: () -> Unit,
-    onBack: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(MachineSetupCopy.SETUP_FOLDER, fontWeight = FontWeight.SemiBold)
-        GithubTitle(mark = true)
         GithubFolderOption(
             runner = runner,
             integration = integration,
@@ -409,9 +481,6 @@ private fun GithubFolderStep(
                 )
                 MetaText(MachineSetupCopy.SETUP_GITHUB_DONE)
             }
-        }
-        Box(Modifier.padding(top = 2.dp)) {
-            ChangeLink(MachineSetupCopy.SETUP_FOLDER_NAME_INSTEAD, enabled = !creating, tag = "setup-folder-name-instead", onClick = onBack)
         }
     }
 }

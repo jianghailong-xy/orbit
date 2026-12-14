@@ -65,11 +65,18 @@ import Security
 public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
     private static let ioQueue = DispatchQueue(label: "io.orbitd.keychain", qos: .userInitiated)
     private let service: String
-    private let lock = NSLock()
+    /// Protects only the in-memory caches and generation counters — never held across `SecItem*`
+    /// IPC so `cachedTokenLookup` on Swift Concurrency cooperative threads never blocks behind
+    /// slow or ACL-gated Keychain queries.
+    private let cacheLock = NSLock()
+    /// Serializes Keychain mutations (`setToken` / `setRefreshToken`) independently of `ioQueue`.
+    private let writeLock = NSLock()
     private var cachedTokens: [String: String] = [:]
     private var missingTokens: Set<String> = []
+    private var tokenGenerations: [String: UInt64] = [:]
     private var cachedRefreshTokens: [String: String] = [:]
     private var missingRefreshTokens: Set<String> = []
+    private var refreshGenerations: [String: UInt64] = [:]
     public init(service: String = "com.orbit.client") { self.service = service }
 
     private func query(_ account: String) -> [String: Any] {
@@ -78,57 +85,76 @@ public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
          kSecAttrAccount as String: account]
     }
 
-    public func token(for serverURL: URL) -> String? {
-        let key = account(serverURL)
-        lock.lock()
-        defer { lock.unlock() }
-        if let hit = cachedTokens[key] { return hit }
-        if missingTokens.contains(key) { return nil }
+    private func cachedTokenLookup(_ key: String) -> (hit: String??, generation: UInt64) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        let generation = tokenGenerations[key] ?? 0
+        if let hit = cachedTokens[key] { return (.some(hit), generation) }
+        if missingTokens.contains(key) { return (.some(nil), generation) }
+        return (nil, generation)
+    }
+
+    private func storeTokenLookupResult(key: String, generation: UInt64, status: OSStatus, value: String?) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard (tokenGenerations[key] ?? 0) == generation else { return }
+        if status == errSecItemNotFound {
+            missingTokens.insert(key)
+        } else if let value {
+            cachedTokens[key] = value
+        }
+    }
+
+    private func readTokenUncached(key: String) -> String? {
+        let lookup = cachedTokenLookup(key)
+        if let cached = lookup.hit { return cached }
         var q = query(key)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &out)
-        if status == errSecItemNotFound {
-            missingTokens.insert(key)
-            return nil
-        }
-        guard status == errSecSuccess,
-              let data = out as? Data,
-              let value = String(data: data, encoding: .utf8) else { return nil }
-        cachedTokens[key] = value
+        let value: String? = (status == errSecSuccess)
+            ? (out as? Data).flatMap { String(data: $0, encoding: .utf8) }
+            : nil
+        storeTokenLookupResult(key: key, generation: lookup.generation, status: status, value: value)
         return value
     }
 
-    private func cachedTokenLookup(_ key: String) -> String?? {
-        lock.lock()
-        defer { lock.unlock() }
-        if let hit = cachedTokens[key] { return .some(hit) }
-        if missingTokens.contains(key) { return .some(nil) }
-        return nil
+    public func token(for serverURL: URL) -> String? {
+        readTokenUncached(key: account(serverURL))
     }
 
     public func tokenAsync(for serverURL: URL) async -> String? {
         let key = account(serverURL)
-        if let cached = cachedTokenLookup(key) { return cached }
-        // Run cold Keychain IPC on a dedicated serial queue so blocking `SecItemCopyMatching`
-        // calls never starve the Swift Concurrency cooperative thread pool.
+        if let cached = cachedTokenLookup(key).hit { return cached }
+        // Run cold Keychain IPC on a dedicated serial queue without holding `cacheLock` across
+        // `SecItemCopyMatching` so blocking Keychain queries never starve the Swift Concurrency
+        // cooperative thread pool.
         return await withCheckedContinuation { continuation in
             Self.ioQueue.async { [self] in
-                continuation.resume(returning: self.token(for: serverURL))
+                continuation.resume(returning: self.readTokenUncached(key: key))
             }
         }
     }
 
     public func setToken(_ token: String?, for serverURL: URL) {
         let key = account(serverURL)
-        lock.lock()
-        defer { lock.unlock() }
-        cachedTokens.removeValue(forKey: key)
-        missingTokens.remove(key)
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        let writeGen: UInt64 = {
+            cacheLock.lock()
+            defer { cacheLock.unlock() }
+            let next = (tokenGenerations[key] ?? 0) &+ 1
+            tokenGenerations[key] = next
+            cachedTokens.removeValue(forKey: key)
+            missingTokens.remove(key)
+            return next
+        }()
         SecItemDelete(query(key) as CFDictionary)
         guard let token, let data = token.data(using: .utf8) else {
-            missingTokens.insert(key)
+            cacheLock.lock()
+            if (tokenGenerations[key] ?? 0) == writeGen { missingTokens.insert(key) }
+            cacheLock.unlock()
             return
         }
         var add = query(key)
@@ -138,45 +164,78 @@ public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
         // Harmless on macOS, where the default is already broadly accessible.
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)
+        cacheLock.lock()
+        tokenGenerations[key] = (tokenGenerations[key] ?? 0) &+ 1
+        cachedTokens.removeValue(forKey: key)
+        missingTokens.remove(key)
+        cacheLock.unlock()
+    }
+
+    private func cachedRefreshTokenLookup(_ key: String) -> (hit: String??, generation: UInt64) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        let generation = refreshGenerations[key] ?? 0
+        if let hit = cachedRefreshTokens[key] { return (.some(hit), generation) }
+        if missingRefreshTokens.contains(key) { return (.some(nil), generation) }
+        return (nil, generation)
+    }
+
+    private func storeRefreshLookupResult(key: String, generation: UInt64, status: OSStatus, value: String?) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard (refreshGenerations[key] ?? 0) == generation else { return }
+        if status == errSecItemNotFound {
+            missingRefreshTokens.insert(key)
+        } else if let value {
+            cachedRefreshTokens[key] = value
+        }
     }
 
     public func refreshToken(for serverURL: URL) -> String? {
         let key = refreshAccount(serverURL)
-        lock.lock()
-        defer { lock.unlock() }
-        if let hit = cachedRefreshTokens[key] { return hit }
-        if missingRefreshTokens.contains(key) { return nil }
+        let lookup = cachedRefreshTokenLookup(key)
+        if let cached = lookup.hit { return cached }
         var q = query(key)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &out)
-        if status == errSecItemNotFound {
-            missingRefreshTokens.insert(key)
-            return nil
-        }
-        guard status == errSecSuccess,
-              let data = out as? Data,
-              let value = String(data: data, encoding: .utf8) else { return nil }
-        cachedRefreshTokens[key] = value
+        let value: String? = (status == errSecSuccess)
+            ? (out as? Data).flatMap { String(data: $0, encoding: .utf8) }
+            : nil
+        storeRefreshLookupResult(key: key, generation: lookup.generation, status: status, value: value)
         return value
     }
 
     public func setRefreshToken(_ token: String?, for serverURL: URL) {
         let key = refreshAccount(serverURL)
-        lock.lock()
-        defer { lock.unlock() }
-        cachedRefreshTokens.removeValue(forKey: key)
-        missingRefreshTokens.remove(key)
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        let writeGen: UInt64 = {
+            cacheLock.lock()
+            defer { cacheLock.unlock() }
+            let next = (refreshGenerations[key] ?? 0) &+ 1
+            refreshGenerations[key] = next
+            cachedRefreshTokens.removeValue(forKey: key)
+            missingRefreshTokens.remove(key)
+            return next
+        }()
         SecItemDelete(query(key) as CFDictionary)
         guard let token, let data = token.data(using: .utf8) else {
-            missingRefreshTokens.insert(key)
+            cacheLock.lock()
+            if (refreshGenerations[key] ?? 0) == writeGen { missingRefreshTokens.insert(key) }
+            cacheLock.unlock()
             return
         }
         var add = query(key)
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)
+        cacheLock.lock()
+        refreshGenerations[key] = (refreshGenerations[key] ?? 0) &+ 1
+        cachedRefreshTokens.removeValue(forKey: key)
+        missingRefreshTokens.remove(key)
+        cacheLock.unlock()
     }
 
     private func account(_ url: URL) -> String { url.host ?? url.absoluteString }

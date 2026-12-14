@@ -271,8 +271,15 @@ function makeFixture(t) {
     return fixture.git('rev-parse', 'HEAD');
   };
   fixture.git('init', '-q', '--initial-branch=orbit-fixture');
+  // The release tags' origin: a bare repository the checkout's tags are pushed to before a publish, unless a case sets
+  // them on origin itself (fixture.originManual).
+  fixture.origin = path.join(root, 'origin.git');
+  execFileSync('git', ['init', '-q', '--bare', fixture.origin], { env: fixture.env });
+  fixture.git('remote', 'add', 'origin', fixture.origin);
+  fixture.pushTags = () => fixture.git('push', '-q', '--force', 'origin', 'refs/tags/*:refs/tags/*');
   fixture.run = (script, args = [], extra = {}) => {
     for (const log of [fixture.dockerLog, fixture.sshLog]) writeFileSync(log, '');
+    if (script.endsWith('publish-managed-runner.sh') && !fixture.originManual) fixture.pushTags();
     const env = { ...fixture.env, ...extra };
     for (const [name, value] of Object.entries(extra)) if (value === undefined) delete env[name];
     const result = spawnSync(path.join(checkout, script), UPGRADES.includes(script) ? ['--no-pull', ...args] : args, {
@@ -1216,6 +1223,130 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   }
 });
 
+test('beside a beta, the hosted runners\' profile pins the newest stable release\'s image, and none while there is none', { skip: !compose && 'needs docker compose' }, (t) => {
+  const fixture = makeFixture(t);
+  const upgrade = UPGRADES[0];
+  const PUBLISH = 'deploy/two-stage/publish-managed-runner.sh';
+  const digestOf = (image) => `${image.slice(0, image.lastIndexOf(':'))}@sha256:${execFileSync('sha256sum', { input: image, encoding: 'utf8' }).slice(0, 64)}`;
+  const image = (version) => `${REGISTRY}/orbit-cloud-runner:${version}`;
+  const pinned = (version) => digestOf(image(version));
+  const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const OLD = `docker.io/library/orbit-cloud-runner@sha256:${'a'.repeat(64)}`;
+  const write = (relative, text) => {
+    mkdirSync(path.dirname(path.join(fixture.checkout, relative)), { recursive: true });
+    writeFileSync(path.join(fixture.checkout, relative), text);
+  };
+  write('src/runner-go/main.go', 'package main\n');
+  write('src/runner-go/go.mod', 'module orbit\n');
+  write('contracts/runner-write-protocol.json', '{}\n');
+  write('deploy/managed-runner/image/Dockerfile', 'FROM scratch\nARG ORBIT_SOURCE_SHA\nARG ORBIT_RELEASE_VERSION=\n');
+  appendFileSync(path.join(fixture.target, '.env'), 'ORBIT_MANAGED_RUNNERS_ENABLED=true\nORBIT_MANAGED_RUNNERS_DIR=./data/managed-runners\n');
+  const profilePath = path.join(fixture.target, 'data/managed-runners/profile.json');
+  mkdirSync(path.dirname(profilePath), { recursive: true });
+  // The runner section's members in the order a deploy leaves them: the ones it adds go before runner.image.
+  const profileText = (runner) => `{\n  "backend": "kubernetes",\n  "runner": {\n${
+    Object.entries(runner).filter(([name]) => name !== 'image').map(([name, value]) => `    "${name}": "${value}",\n`).join('')
+  }    "image": "${runner.image}",\n    "maxConcurrent": 2\n  }\n}\n`;
+  writeFileSync(profilePath, profileText({ image: OLD }), { mode: 0o600 });
+  const profile = () => readFileSync(profilePath, 'utf8');
+  const runnerOf = () => JSON.parse(profile()).runner;
+  const renames = path.join(fixture.root, 'profile.renames');
+  const renamed = () => (existsSync(renames) ? readFileSync(renames, 'utf8').split('\0').slice(0, -1) : []);
+  /** A release: the package's version, its commit, its tag, and its hosted runners' image published unless told not to. */
+  const release = (version, { publish = true } = {}) => {
+    write('package.json', `{\n  "name": "orbit",\n  "version": "${version}",\n  "private": true\n}\n`);
+    const commit = fixture.commit(`release ${version}`);
+    fixture.git('tag', `v${version}`);
+    if (publish) {
+      const published = fixture.run(PUBLISH, [`v${version}`]);
+      assert.equal(published.status, 0, published.output);
+    }
+    return commit;
+  };
+  /** The release at HEAD built and deployed, as /upgrade does it, with every rename of the profile recorded. */
+  const deploy = (args = []) => {
+    rmSync(renames, { force: true });
+    const run = fixture.run(upgrade, args, { FAKE_MV_LOG: renames });
+    assert.equal(run.status, 0, run.output);
+    return run;
+  };
+
+  // A beta, and no stable release behind it: the profile pins no stable image.
+  const beta1 = release('0.1.0-beta.1');
+  let run = deploy();
+  assert.match(run.stdout, new RegExp(`The hosted runners' profile pins no stable image: no stable release tag \\(vX\\.Y\\.Z\\) is at or behind ${beta1}`));
+  assert.equal(profile(), profileText({ imageRevision: beta1, imageVersion: '0.1.0-beta.1', previousImage: OLD, image: pinned('0.1.0-beta.1') }));
+  assert.equal(profile().includes('stableImage'), false);
+
+  // The stable release itself: runner.image is the stable image, and there is no second one.
+  const stable1 = release('0.1.0');
+  run = deploy();
+  assert.match(run.stdout, /pins no stable image: v0\.1\.0 is a stable release, so runner\.image is the stable image/);
+  assert.equal(profile(), profileText({ imageRevision: stable1, imageVersion: '0.1.0', previousImage: pinned('0.1.0-beta.1'), image: pinned('0.1.0') }));
+
+  // The next beta: the stable release's image beside it, by digest, with its commit and version, in the same rename as
+  // runner.image; a plan says so first and changes nothing.
+  const beta2 = release('0.2.0-beta.1');
+  const before = profile();
+  run = fixture.run(upgrade, ['--build-only']);
+  assert.equal(run.status, 0, run.output);
+  run = fixture.run(upgrade, ['--plan', beta2]);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, new RegExp(`The hosted runners' stable image, for accounts without Beta updates, is v0\\.1\\.0's: ${escaped(image('0.1.0'))} \\(${stable1}\\)`));
+  assert.match(run.stdout, new RegExp(` {4}stableImage +\\(none\\)\\n {18}-> ${escaped(pinned('0.1.0'))}\\n {4}stableImageRevision \\(none\\)\\n {18}-> ${stable1}\\n {4}stableImageVersion \\(none\\)\\n {18}-> 0\\.1\\.0\\n`));
+  assert.equal(profile(), before, 'a plan changes nothing');
+  run = deploy(['--deploy', beta2]);
+  const both = {
+    imageRevision: beta2, imageVersion: '0.2.0-beta.1', previousImage: pinned('0.1.0'),
+    stableImage: pinned('0.1.0'), stableImageRevision: stable1, stableImageVersion: '0.1.0', image: pinned('0.2.0-beta.1'),
+  };
+  assert.equal(profile(), profileText(both));
+  assert.deepEqual(renamed(), [profile()], 'runner.image and runner.stableImage arrive in one rename');
+  assert.match(run.stdout, new RegExp(`names ${escaped(pinned('0.2.0-beta.1'))} at ${beta2}, version 0\\.2\\.0-beta\\.1, and the stable image ${escaped(pinned('0.1.0'))} \\(version 0\\.1\\.0\\)`));
+
+  // A newer stable release whose image is not published yet: the deploy goes on, says how to publish it, and leaves the
+  // stable image the profile has. Published, the next deploy of the same commit moves the stable image alone, and the
+  // apiserver, which reads the profile only as it starts, is replaced for it.
+  const stable2 = release('0.2.0', { publish: false });
+  const beta3 = release('0.3.0-beta.1');
+  run = deploy();
+  assert.match(run.stderr, new RegExp(`${escaped(image('0.2.0'))}, the hosted runners' image of v0\\.2\\.0 \\(the newest stable release tag at or behind`));
+  assert.match(run.stderr, new RegExp(`ORBIT_REGISTRY=${escaped(REGISTRY)} deploy/two-stage/publish-managed-runner\\.sh v0\\.2\\.0`));
+  assert.deepEqual(runnerOf(), {
+    ...both, imageRevision: beta3, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.2.0-beta.1'), image: pinned('0.3.0-beta.1'), maxConcurrent: 2,
+  });
+  run = fixture.run(PUBLISH, ['v0.2.0']);
+  assert.equal(run.status, 0, run.output);
+  run = deploy(['--deploy', beta3]);
+  assert.match(run.stdout, / {4}managed-runner +unchanged\n/);
+  assert.match(run.stdout, new RegExp(` {4}stableImage +${escaped(pinned('0.1.0'))}\\n {18}-> ${escaped(pinned('0.2.0'))}\\n`));
+  assert.deepEqual(runnerOf(), {
+    imageRevision: beta3, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.2.0-beta.1'),
+    stableImage: pinned('0.2.0'), stableImageRevision: stable2, stableImageVersion: '0.2.0', image: pinned('0.3.0-beta.1'), maxConcurrent: 2,
+  });
+  assert.deepEqual(renamed(), [profile()], 'in one rename');
+  assert.match(run.stdout, /==> apiserver: recreate, without a gap/);
+
+  // The rollback to the first beta, with no stable release behind it: the stable image goes, in the same rename, and
+  // the plan says why. A profile written on one line loses it as well.
+  run = fixture.run(upgrade, ['--plan', beta1]);
+  assert.equal(run.status, 0, run.output);
+  for (const field of ['stableImage', 'stableImageRevision', 'stableImageVersion']) {
+    assert.match(run.stdout, new RegExp(` {4}${field} +none: this release pins no stable image beside runner\\.image\\n`));
+  }
+  run = deploy(['--deploy', beta1]);
+  assert.deepEqual(runnerOf(), { imageRevision: beta1, imageVersion: '0.1.0-beta.1', previousImage: pinned('0.3.0-beta.1'), image: pinned('0.1.0-beta.1'), maxConcurrent: 2 });
+  assert.deepEqual(renamed(), [profile()], 'in one rename');
+  writeFileSync(profilePath, `${JSON.stringify({ backend: 'kubernetes', runner: { stableImage: pinned('0.2.0'), image: pinned('0.3.0-beta.1'), stableImageRevision: stable2, maxConcurrent: 2, stableImageVersion: '0.2.0' } })}\n`);
+  run = deploy(['--deploy', beta1]);
+  assert.equal(profile().split('\n').length, 2, profile());
+  assert.deepEqual(runnerOf(), { image: pinned('0.1.0-beta.1'), imageRevision: beta1, imageVersion: '0.1.0-beta.1', previousImage: pinned('0.3.0-beta.1'), maxConcurrent: 2 });
+
+  // Deployed again, the stable release's image comes back beside the beta.
+  run = deploy(['--deploy', beta3]);
+  assert.deepEqual(JSON.parse(profile()).runner.stableImage, pinned('0.2.0'));
+});
+
 test('publishing the hosted runners\' image refuses what is no release, and pushes nothing it could not check', { skip: !realDocker && 'needs docker on PATH for the fixture' }, (t) => {
   const fixture = makeFixture(t);
   const PUBLISH = 'deploy/two-stage/publish-managed-runner.sh';
@@ -1262,4 +1393,35 @@ test('publishing the hosted runners\' image refuses what is no release, and push
   assert.equal(run.status, 0, run.output);
   assert.ok(run.build.some((call) => call.args.startsWith('build --no-cache --provenance=false -f ')), run.output);
   assert.deepEqual(pushed(run).map((call) => call.args), [`push ${REGISTRY}/orbit-cloud-runner:0.3.0`]);
+
+  // The local tag is origin's: the publish above went on (its tags were pushed to origin first). The same tag, in the
+  // registry with its label, is left as it is.
+  const c1 = fixture.git('rev-parse', 'v0.3.0^{commit}');
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, /orbit-cloud-runner:0\.3\.0 is in .* already/);
+  // A local tag that points at another commit than origin's: refused before anything is built, naming both commits and
+  // the command that corrects the local tag.
+  const c2 = fixture.commit('a commit the stale tag points at');
+  fixture.originManual = true;
+  fixture.git('tag', '-f', 'v0.3.0', c2);
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`points at ${c2}, but origin's points at ${c1}`));
+  assert.match(run.stderr, /git fetch origin 'refs\/tags\/v0\.3\.0:refs\/tags\/v0\.3\.0' --force/);
+  assert.match(run.stderr, /Nothing was built/);
+  assert.deepEqual(run.build.filter((call) => /^(build|push|pull) /.test(call.args)), [], run.output);
+  // Origin has no such tag: the same.
+  fixture.git('push', '-q', 'origin', ':refs/tags/v0.3.0');
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`origin has no tag v0\\.3\\.0 \\(this checkout's v0\\.3\\.0 is ${c2}\\)`));
+  assert.deepEqual(run.build.filter((call) => /^(build|push|pull) /.test(call.args)), [], run.output);
+  // The registry holds the version, but built from another commit than the tag's (origin's tag is c2 now): refused, not skipped.
+  fixture.originManual = false;
+  run = fixture.run(PUBLISH, ['v0.3.0']);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`holds a mismatched .*orbit-cloud-runner:0\\.3\\.0: its revision label is "${c1}", but v0\\.3\\.0 is ${c2}`));
+  assert.doesNotMatch(run.stdout, /already/);
+  assert.deepEqual(run.build.filter((call) => /^(build|push) /.test(call.args)), [], run.output);
 });

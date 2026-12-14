@@ -28,6 +28,7 @@ import { quantityUnits, type CapacityBudget, type ComputeAmounts, type StorageAm
 import { readDockerFencingReceipt, type ManagedRunnerPredecessor, type ObservedStopProof } from './managed-runner-fencing';
 import { DOCKER_IMAGE_FROM_CHANNEL, type DockerRunnerProfile } from './managed-runner-profile';
 import { managedPodName, managedPvcName, managedSecretName } from './managed-runner-resources';
+import { profileDefaultSize, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { isByteCount, type VolumeFigures } from './managed-runner-storage';
 
 /**
@@ -292,8 +293,12 @@ export class DockerBackend implements ManagedRunnerBackend {
     return { revision: this.revision!.value, version: this.revision!.version };
   }
 
-  computeShare(): ComputeAmounts {
-    return dockerComputeShare(this.profile);
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
+    return dockerComputeShare(sizedProfile(this.profile, mapping));
+  }
+
+  standardSize(): ManagedRunnerSizeAmounts {
+    return profileDefaultSize(this.profile);
   }
 
   storageShare(): StorageAmounts {
@@ -381,11 +386,15 @@ export class DockerBackend implements ManagedRunnerBackend {
     if (!view) return null;
     const instance = instanceOf(view, await this.image());
     if (!instance.previousImage) return instance;
-    // Only the status reads it: a channel not reached, or not yet restarted on the profile's image, cannot name the
+    // A channel not reached, or not yet restarted on the profile's image, cannot name the
     // current build, which is no reason to fail the pass that read the container.
     const build = await this.imageBuild().catch(() => null);
-    if (!build?.revision) return instance;
-    return { ...instance, currentImageRevision: build.revision, ...(build.version ? { currentImageVersion: build.version } : {}) };
+    if (!build) return instance;
+    return {
+      ...instance,
+      ...(build.revision ? { currentImageRevision: build.revision } : {}),
+      ...(build.version ? { currentImageVersion: build.version } : {}),
+    };
   }
 
   /**
@@ -485,9 +494,9 @@ export class DockerBackend implements ManagedRunnerBackend {
 
   // ── helpers ────────────────────────────────────────────────────────────────────────────────
 
-  /** What the mapping's container is made from: identities and the profile's amounts. */
+  /** What the mapping's container is made from: identities and its amounts (the mapping's size, else the profile's). */
   private containerRequest(mapping: ManagedRunner, image: string): ChannelContainerRequest {
-    const share = this.computeShare();
+    const share = this.computeShare(mapping);
     return {
       name: managedPodName(mapping.runnerId),
       image,

@@ -88,7 +88,7 @@ export const SANDBOX_EXEC_VERSION_REFUSED = 'SANDBOX_EXEC_VERSION';
 export const SANDBOX_EXEC_BAD_REQUEST = 'SANDBOX_EXEC_BAD_REQUEST';
 
 /** The most a copy moves, either way (§8). */
-export const SANDBOX_COPY_MAX_BYTES = 2 * 1024 ** 3;
+export const SANDBOX_COPY_MAX_BYTES = 4 * 1024 ** 3;
 
 export const KIND_STDIN = 0;
 export const KIND_STDOUT = 1;

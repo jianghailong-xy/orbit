@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, type ManagedRunner } from '@prisma/client';
 import {
   DRIVE_CHAT_CLOUD_COPY,
@@ -46,7 +46,11 @@ import { turnStateOf } from '../sessions/session-turn-state';
 import { SessionsService } from '../sessions/sessions.service';
 import { DRIVE_CHAT_PURPOSE, VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { managedRunnerSeed } from '../workspaces/workspace-provider';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { readDriveChatContext } from './drive-chat-context';
+
+const logger = new Logger('DriveChat');
 
 /**
  * The Drive chat's user door (project "Drive chat: manage files by talking to an agent", board
@@ -394,19 +398,25 @@ export class DriveChat {
     const found = await this.driveChatWorkspace(ownerId);
     if (found) return found;
     try {
-      return await this.prisma.workspace.create({
-        data: {
-          ownerId,
-          name: DRIVE_CHAT_WORKSPACE_NAME,
-          runnerId,
-          workDir: DRIVE_CHAT_WORK_DIR,
-          systemPurpose: DRIVE_CHAT_PURPOSE,
-          autoCreateWorkDir: false,
-          enableWorktree: false,
-          autoInitGit: false,
-        },
-        select: WORKSPACE_SELECT,
-      });
+      // With its machine row, which the legacy runner and workDir columns mirror (docs/workspace-machines-design.md
+      // §3.3), in one transaction: no directory probe ever reaches this workspace to make one later.
+      return await withTransactionRetry(this.prisma, async (tx) => {
+        const made = await tx.workspace.create({
+          data: {
+            ownerId,
+            name: DRIVE_CHAT_WORKSPACE_NAME,
+            runnerId,
+            workDir: DRIVE_CHAT_WORK_DIR,
+            systemPurpose: DRIVE_CHAT_PURPOSE,
+            autoCreateWorkDir: false,
+            enableWorktree: false,
+            autoInitGit: false,
+          },
+          select: WORKSPACE_SELECT,
+        });
+        await reconcileMachineFromWorkspace(tx, made.id);
+        return made;
+      }, loggedRetry(logger, 'driveChat.cloudWorkspace'));
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
       const raced = await this.driveChatWorkspace(ownerId);

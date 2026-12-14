@@ -30,6 +30,26 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     /// Settings last changed from a conversation, by preference key (`GET /users/me`, design §5.3). Nil from an older
     /// server and in login's user payload.
     public var changedBy: [String: SettingChangedBy]? = nil
+    /// How this account signs in (`GET /users/me`'s `signInMethods`, docs/google-sign-in-design.md §6): what the
+    /// web's Profile › Sign-in methods card reads. Nil from a server that predates Google sign-in (read as a
+    /// password and nothing else) and in login's user payload.
+    public var signInMethods: AccountSignInMethods? = nil
+}
+
+/// The ways one account signs in (`GET /users/me` → `signInMethods`): whether it has a password, and the Google
+/// account linked to it by the email Google last gave. Not the server's offer, which is `SignInMethods`.
+public struct AccountSignInMethods: Codable, Equatable, Sendable {
+    public struct Google: Codable, Equatable, Sendable {
+        public let email: String
+        public init(email: String) { self.email = email }
+    }
+    public let password: Bool
+    public let google: Google?
+
+    public init(password: Bool, google: Google?) {
+        self.password = password
+        self.google = google
+    }
 }
 
 public struct LoginRequest: Codable, Sendable {
@@ -167,6 +187,10 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public let maxBudgetUsd: Double?
     public let targetRunnerId: String?
     public let targetLabels: [String]?
+    public let source: String?
+    /// Nil on older servers. An empty array is an authoritative machine count.
+    public let machines: [WorkspaceMachine]?
+    public let recommendedMachineId: String?
     public let runnerId: String?
     public let env: [String: String]?
     /// Server-resolved key availability on each runner. No Gemini key value is carried here.
@@ -208,17 +232,24 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public var landingMode: String? = nil
     /// The landing setting, on the workspace's own read (`GET /agents/:id`) only.
     public var landing: WorkspaceLandingView? = nil
+    /// When a session here last did anything (ISO 8601), on the list and the workspace's own read; nil for one never
+    /// used, and from an older server. Settings orders its workspaces by it and the page's head says it.
+    public var lastActiveAt: String? = nil
+    /// How many sessions this workspace has, on its own read (`GET /agents/:id`) only.
+    public var sessionCount: Int? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, name, position, createdAt, lastProvider, lastEngine, lastModel, provider, model, permissionMode, effort, workDir, repoUrl
         case description, appendSystemPrompt, systemPrompt, allowedTools, disallowedTools
         case maxTurns, maxBudgetUsd, targetRunnerId, targetLabels, runnerId, env, enabled
+        case source, machines, recommendedMachineId
         case antigravityKeyAvailableByRunner
         case autoInitGit, codexAccount, claudeAccount, antigravityAccount, kimiAccount, cursorAccount
         case enableWorktree, subagentsEnabled, workflowsEnabled
         case workDirExists, workDirIsGit
         case workDirFreeBytes, workDirTotalBytes, repoHealth, repoCleanup, mainCheckoutActions
         case landingMode, landing
+        case lastActiveAt, sessionCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -244,6 +275,9 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         maxBudgetUsd = try c.decodeIfPresent(Double.self, forKey: .maxBudgetUsd)
         targetRunnerId = try c.decodeIfPresent(String.self, forKey: .targetRunnerId)
         targetLabels = try c.decodeIfPresent([String].self, forKey: .targetLabels)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        machines = try c.decodeIfPresent([WorkspaceMachine].self, forKey: .machines)
+        recommendedMachineId = try c.decodeIfPresent(String.self, forKey: .recommendedMachineId)
         runnerId = try c.decodeIfPresent(String.self, forKey: .runnerId)
         env = try c.decodeIfPresent([String: String].self, forKey: .env)
         antigravityKeyAvailableByRunner = try c.decodeIfPresent([String: Bool].self,
@@ -268,6 +302,8 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         repoUrl = try c.decodeIfPresent(String.self, forKey: .repoUrl)
         landingMode = try? c.decodeIfPresent(String.self, forKey: .landingMode)
         landing = try? c.decodeIfPresent(WorkspaceLandingView.self, forKey: .landing)
+        lastActiveAt = (try? c.decodeIfPresent(String.self, forKey: .lastActiveAt)) ?? nil
+        sessionCount = (try? c.decodeIfPresent(Int.self, forKey: .sessionCount)) ?? nil
     }
 }
 
@@ -355,6 +391,9 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// `RunnerRowIdentity.managed`), false on every other. Nil from an older server, where
     /// `ManagedRunnerIdentity` (the managed status's runnerId) still says which runner it is.
     public var managed: Bool? = nil
+    /// The most Max Concurrent may be set to: a managed runner's memory ceiling, which the server lowers
+    /// anything above to. Nil on a runner somebody runs themselves, and from an older server.
+    public var maxConcurrentCeiling: Int? = nil
     /// Engine install/update relay and account-removal relay. Their string-valued states stay raw
     /// so a newer control plane cannot make the runner list undecodable.
     public let install: RunnerInstallState?
@@ -619,6 +658,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public internal(set) var waitingOn: SessionWaitingOn? {
         get { storage.fields.waitingOn }
         set { ensureUnique(); storage.fields.waitingOn = newValue }
+    }
+    public internal(set) var holdReason: SessionHoldReason? {
+        get { storage.fields.holdReason }
+        set { ensureUnique(); storage.fields.holdReason = newValue }
     }
     /// Server-normalized, user-facing lifecycle. Optional for compatibility with older servers;
     /// presentation falls back to `status` / `endReason` when absent.
@@ -972,6 +1015,18 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// from an older server, which doesn't send the key. The list groups by it
     /// (`SessionFolderGrouping`).
     public var folderId: String? { storage.fields.folderId }
+    /// A public link opens this session right now (`GET /sessions`' `shared`, docs/share-links-design.md §8):
+    /// the row's globe. Absent from an older server, which draws none.
+    public var shared: Bool? {
+        get { storage.fields.shared }
+        set { ensureUnique(); storage.fields.shared = newValue }
+    }
+    /// People the owner invited can reply here (`hasGuests`, docs/session-guests-design.md §3): the row's
+    /// two-person icon. Absent from an older server, which draws none.
+    public var hasGuests: Bool? {
+        get { storage.fields.hasGuests }
+        set { ensureUnique(); storage.fields.hasGuests = newValue }
+    }
     /// What drives this session (contract §2.9 LS6): `LANDING` is platform work with no engine,
     /// drawn as its own page rather than as a conversation. Absent from an older server, and nil
     /// on every row that predates the column.
@@ -1213,6 +1268,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         @LenientSessionField var workFinished: Bool?
         @LenientSessionField var lastTurnOutcome: SessionTurnOutcome?
         @LenientSessionField var waitingOn: SessionWaitingOn?
+        @LenientSessionField var holdReason: SessionHoldReason?
         var sessionState: SessionState? = nil
         var runState: SessionRunState? = nil
         var lifecycleState: SessionLifecycleState? = nil
@@ -1311,6 +1367,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var agent: SessionAgentRef? = nil
         var tags: [SessionTag]? = nil
         var folderId: String? = nil
+        var shared: Bool? = nil
+        var hasGuests: Bool? = nil
         var sessionKind: String? = nil
         var landing: SessionLandingView? = nil
 
@@ -1333,6 +1391,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
             lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
             waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+            holdReason = try? values.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
             sessionState = try values.decodeIfPresent(SessionState.self, forKey: .sessionState)
             runState = try values.decodeIfPresent(SessionRunState.self, forKey: .runState)
             lifecycleState = try values.decodeIfPresent(SessionLifecycleState.self, forKey: .lifecycleState)
@@ -1442,6 +1501,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             agent = try values.decodeIfPresent(SessionAgentRef.self, forKey: .agent)
             tags = try values.decodeIfPresent([SessionTag].self, forKey: .tags)
             folderId = try values.decodeIfPresent(String.self, forKey: .folderId)
+            shared = try? values.decodeIfPresent(Bool.self, forKey: .shared)
+            hasGuests = try? values.decodeIfPresent(Bool.self, forKey: .hasGuests)
             // The landing's two fields are optional in both directions: an older server leaves them
             // out, and a shape this build cannot read is that same absence rather than a failed read.
             sessionKind = try? values.decodeIfPresent(String.self, forKey: .sessionKind)
@@ -2390,6 +2451,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     /// Server-normalized, user-facing lifecycle; absent when talking to an older control plane.
     public let sessionState: SessionState?
     /// Product-facing execution state and lifecycle location, both optional for older servers.
@@ -2513,6 +2575,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
         lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
         waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+        holdReason = try? values.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
         sessionState = try values.decodeIfPresent(SessionState.self, forKey: .sessionState)
         runState = try values.decodeIfPresent(SessionRunState.self, forKey: .runState)
         lifecycleState = try values.decodeIfPresent(SessionLifecycleState.self, forKey: .lifecycleState)
@@ -2798,6 +2861,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
     @LenientSessionField public private(set) var workFinished: Bool?
     @LenientSessionField public private(set) var lastTurnOutcome: SessionTurnOutcome?
     @LenientSessionField public private(set) var waitingOn: SessionWaitingOn?
+    @LenientSessionField public private(set) var holdReason: SessionHoldReason?
     /// The Background mark's inputs, beside the facts; absent while the search route does not send them.
     public let activity: String?
     public let runningBgCount: Int?
@@ -2859,6 +2923,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
         workFinished = try? c.decodeIfPresent(Bool.self, forKey: .workFinished)
         lastTurnOutcome = try? c.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
         waitingOn = try? c.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+        holdReason = try? c.decodeIfPresent(SessionHoldReason.self, forKey: .holdReason)
         activity = try? c.decodeIfPresent(String.self, forKey: .activity)
         runningBgCount = try? c.decodeIfPresent(Int.self, forKey: .runningBgCount)
         snippet = try c.decodeIfPresent(String.self, forKey: .snippet)
@@ -2881,4 +2946,57 @@ public struct SessionSearchResponse: Codable, Equatable, Sendable {
     /// The match count to display. An older server sends no total, and a page with nothing behind
     /// it is its own total either way.
     public var effectiveTotal: Int { total ?? hits.count }
+}
+
+/// One matching event from `GET /sessions/:id/events/search` — a place in the open transcript,
+/// which the client reaches by loading back to `seq` (web parity: `EventSearchHit`).
+public struct EventSearchHit: Codable, Equatable, Sendable, Identifiable {
+    public let seq: Int
+    /// The `run_event` type (`user`, `assistant`, `thinking`, `tool_use`, `tool_result`, …).
+    public let type: String
+    /// The tool's name for a `tool_use`/`tool_result` hit, nil otherwise.
+    public let toolName: String?
+    public let ts: String
+    /// Whitespace-collapsed window around the match.
+    public let snippet: String
+
+    public var id: Int { seq }
+
+    public init(seq: Int, type: String, toolName: String? = nil, ts: String = "", snippet: String) {
+        self.seq = seq
+        self.type = type
+        self.toolName = toolName
+        self.ts = ts
+        self.snippet = snippet
+    }
+
+    enum CodingKeys: String, CodingKey { case seq, type, toolName, ts, snippet }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        seq = try c.decode(Int.self, forKey: .seq)
+        type = (try? c.decodeIfPresent(String.self, forKey: .type)) ?? ""
+        toolName = try? c.decodeIfPresent(String.self, forKey: .toolName)
+        ts = (try? c.decodeIfPresent(String.self, forKey: .ts)) ?? ""
+        snippet = (try? c.decodeIfPresent(String.self, forKey: .snippet)) ?? ""
+    }
+}
+
+/// `GET /sessions/:id/events/search` — find within one session, over its whole history rather than
+/// the tail the client happens to have loaded (web parity: `EventSearchResponse`).
+public struct EventSearchResponse: Codable, Equatable, Sendable {
+    public let q: String
+    public let total: Int
+    /// Set when counting stopped at the server's ceiling rather than reaching the end; display
+    /// `total` with a trailing "+" when true.
+    public let totalCapped: Bool?
+    /// Newest first: the matches nearest what the user is reading come first.
+    public let hits: [EventSearchHit]
+
+    public init(q: String, total: Int, totalCapped: Bool? = nil, hits: [EventSearchHit]) {
+        self.q = q
+        self.total = total
+        self.totalCapped = totalCapped
+        self.hits = hits
+    }
 }

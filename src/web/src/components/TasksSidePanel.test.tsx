@@ -152,17 +152,15 @@ describe('TasksSidePanel nav', () => {
     expect({ opened, prevented }).toEqual({ opened: 1, prevented: 1 });
     expect(handleNavActivation({ key: ' ', preventDefault: () => { prevented += 1; } },
       () => { opened += 1; })).toBe(false);
-    // The two surfaces, and a wiki's row in the group under them. The Wiki group has no Trash row: Trash opens from
-    // Wiki settings (docs/mocks/wiki-trash/02-trash-entry). Nor a New wiki… row: that is in the wiki head's menu (board 47).
-    expect(source.match(/role="link"/g)).toHaveLength(3);
-    expect(source.match(/tabIndex=\{0\}/g)).toHaveLength(3);
+    // The two surfaces. No group lists the wikis: the Wiki head's menu picks one.
+    expect(source.match(/role="link"/g)).toHaveLength(2);
+    expect(source.match(/tabIndex=\{0\}/g)).toHaveLength(2);
     expect(source.match(/role="button"\s+tabIndex=\{0\}/g)).toBeNull();
-    expect(source.match(/aria-current=\{sel === t\.key \? 'page' : undefined\}/g)).toHaveLength(1);
-    expect(source.match(/aria-current=\{railSel === t\.key \? 'page' : undefined\}/g)).toHaveLength(1);
+    expect(source.match(/aria-current=\{sel === t\.key \? 'page' : undefined\}/g)).toHaveLength(2);
   });
 
-  it('highlights the matching TOP item by sel === t.key, on the rail by railSel, which has no Wiki group', () => {
-    expect(source).toContain("`tp-rail-item ${railSel === t.key ? 'active' : ''}`");
+  it('highlights the matching TOP item by sel === t.key, on the rail too', () => {
+    expect(source).toContain("`tp-rail-item ${sel === t.key ? 'active' : ''}`");
     expect(source).toContain("`tp-item ${sel === t.key ? 'active' : ''}`");
   });
 
@@ -209,6 +207,19 @@ describe('TasksSidePanel workspace navigation', () => {
     expect(source).not.toContain('controlLive ? false');
   });
 
+  it('warns when Auto has no usable machine and treats a wakeable machine as available', () => {
+    const w = { ...workspace, source: 'GITHUB', machines: [
+      { runnerId: 'cloud', schedulingMode: 'AUTO', runner: { online: false } },
+      { runnerId: 'gpu', schedulingMode: 'MANUAL', runner: { online: true } },
+    ] };
+    const badge = (wakeableRunnerId?: string) => renderToStaticMarkup(<WorkspaceRow workspace={w}
+      wakeableRunnerId={wakeableRunnerId} runnerLabel="Cloud" active={false} offline={false} running={false}
+      needsYou={0} onOpen={() => undefined} />);
+    expect(badge()).toContain('No machine available for Auto routing');
+    expect(badge('cloud')).toContain('2 machines');
+    expect(badge('cloud')).not.toContain('No machine available for Auto routing');
+  });
+
   it('only calls a Runner offline after an explicit resolved false', () => {
     expect(workspaceRunnerIsOffline('runner-1', false)).toBe(true);
     expect(workspaceRunnerIsOffline('runner-1', true)).toBe(false);
@@ -218,8 +229,7 @@ describe('TasksSidePanel workspace navigation', () => {
 
   it('does not add a second divider when there are no Workspace rows', () => {
     expect(source).toContain('const hasWorkspaceRows = orderedWorkspaces.length > 0 || bareMachines.length > 0;');
-    expect(source).toContain('{hasWorkspaceRows && hasWikis && <div className="tp-divider" />}');
-    expect(source).toContain('{(hasWorkspaceRows || hasWikis) && hasProjects && <div className="tp-divider" />}');
+    expect(source).toContain('{hasWorkspaceRows && hasProjects && <div className="tp-divider" />}');
   });
 
   it('labels exactly the first nine Workspace shortcuts for each desktop platform', () => {
@@ -632,7 +642,6 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
       <WorkspacesHead
         count={9}
         open
-        machines={[{ id: 'r1', name: 'mac-mini', online: true, cloud: false, workspaces: 9, detail: '9 workspaces' }]}
         onToggle={noop}
         onNewWorkspace={noop}
       />,
@@ -656,9 +665,9 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     );
   });
 
-  it('makes every runner-backed row draggable by default and saves drops through the reorder endpoint', () => {
+  it('makes every openable row draggable by default and saves drops through the reorder endpoint', () => {
     expect(source).not.toContain('editingWorkspaces');
-    expect(source).toContain('return runnerId ? (');
+    expect(source).toContain('return workspaceIsOpenable(a) ? (');
     expect(source).toContain("api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } })");
     expect(source).toContain(`message.error("Couldn't reorder the workspaces", e.message)`);
   });

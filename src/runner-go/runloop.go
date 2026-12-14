@@ -1829,6 +1829,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Heartbeat answers are applied here, and the ledger's expiries are checked every minute.
 	secretSync := newSecretReconciler(secrets)
 	forkRefs := newForkRefSweeper()
+	var syncRefs syncRefSweeper
 	secretCtx, stopSecrets := context.WithCancel(context.Background())
 	defer stopSecrets()
 	go secretSync.run(secretCtx, secretExpiryInterval)
@@ -2400,6 +2401,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Fork keep-alive refs no open task names any more (design §2.6). Only on a beat that states
 			// both the open snapshots and the workspaces' directories, which is a full reconcile.
 			forkRefs.post(resp.ForkSnapshotsOpen, resp.AgentDirs)
+			syncRefs.post(t, resp.AgentDirs, time.Now())
 			// The legacy half of the scratch sweep: builds before the move staged a job's
 			// throwaway worktree beside its workspace, and only the control plane knows those
 			// directories. Once, before this response's jobs are launched, the parent of every

@@ -38,6 +38,7 @@ import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { SessionsService } from '../sessions/sessions.service';
 import { MainCheckoutService } from './main-checkout.service';
 import { WorkspacesController } from './workspaces.controller';
 import { WorkspacesService } from './workspaces.service';
@@ -50,6 +51,7 @@ const FINGERPRINT = `mc1:${HEAD}:${'b'.repeat(64)}`;
 
 interface World {
   prisma: PrismaClient;
+  sessions: SessionsService;
   service: MainCheckoutService;
   workspaces: WorkspacesService;
   ownerId: string;
@@ -97,6 +99,9 @@ async function world(t: { after(fn: () => unknown): void }, opts: { capable?: bo
   });
   await prisma.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'worktree', workDir: ROOT, enableWorktree: true } });
   await prisma.workspace.create({ data: { id: sharedWorkspaceId, ownerId, runnerId, name: 'shared', workDir: ROOT, enableWorktree: false } });
+  await prisma.workspaceMachine.createMany({
+    data: [workspaceId, sharedWorkspaceId].map((id) => ({ workspaceId: id, ownerId, runnerId, workDir: ROOT })),
+  });
   const session = (over: Record<string, unknown> = {}) =>
     prisma.session.create({
       data: { ownerId, creatorId: ownerId, workspaceId, title: 'a session', prompt: 'p', turnState: null, finishedAt: new Date(), ...over },
@@ -105,8 +110,9 @@ async function world(t: { after(fn: () => unknown): void }, opts: { capable?: bo
   const sessionId = (await session({ isolationStatus: 'worktree', branch: 'orbit/session-1' })).id;
   const targetId = (await session({ title: 'Retry work', isolationStatus: 'worktree', branch: 'orbit/session-2', assignedRunnerId: runnerId })).id;
   const db = prisma as unknown as PrismaService;
+  const sessions = new SessionsService(db, { notifySessionQueued() {} } as never, { publishSessionCreated() {} } as never);
   return {
-    prisma, service: new MainCheckoutService(db), workspaces: new WorkspacesService(db),
+    prisma, sessions, service: new MainCheckoutService(db), workspaces: new WorkspacesService(db, sessions),
     ownerId, runnerId, workspaceId, sharedWorkspaceId, sessionId, targetId,
   };
 }
@@ -668,4 +674,54 @@ test('GIT_IDENTITY_MISSING: the stored notice is the shared fixture identityNoti
   } as MainCheckoutActionResult);
   const [line] = await lines(w);
   assert.deepEqual({ ...line, result: { ...line.result, requestId: 'req-1' } }, fixture.payload);
+});
+
+
+test('R9 checkout routes to the primary AUTO machine unless explicitly selected, and imports by reporting runner', { skip }, async (t) => {
+  const w = await world(t, { capable: false });
+  const manual = await w.prisma.workspaceMachine.findFirstOrThrow({ where: { workspaceId: w.workspaceId } });
+  await w.prisma.workspaceMachine.update({ where: { id: manual.id }, data: { schedulingMode: 'MANUAL' } });
+  const runnerB = randomUUID();
+  const rootB = '/srv/secondary';
+  const repoHealth = sanitizeRunnerRepoHealth([{ root: rootB, state: 'dirty', agentIds: [w.workspaceId] }]) as never;
+  await w.prisma.runner.create({ data: { id: runnerB, ownerId: w.ownerId, name: 'runner-b', tokenHash: runnerB, repoHealth } });
+  const machineB = await w.prisma.workspaceMachine.create({
+    data: { workspaceId: w.workspaceId, ownerId: w.ownerId, runnerId: runnerB, workDir: rootB, position: 1 },
+  });
+
+  assert.equal((await w.service.read(w.ownerId, w.workspaceId)).snapshot.root, rootB);
+  assert.equal((await w.service.read(w.ownerId, w.workspaceId, [], undefined, manual.id)).snapshot.root, ROOT);
+  await w.prisma.runner.updateMany({
+    where: { id: { in: [w.runnerId, runnerB] } },
+    data: { capabilities: [MAIN_CHECKOUT_GIT_CAPABILITY] },
+  });
+  const primaryRequest = randomUUID();
+  const explicitRequest = randomUUID();
+  await commit(w, primaryRequest, { root: rootB });
+  await w.service.act(w.ownerId, w.workspaceId, {
+    kind: 'commit', root: ROOT, fingerprint: FINGERPRINT, files: ['src/a.ts'], message: 'Save work', requestId: explicitRequest,
+  }, manual.id);
+  const actions = await w.prisma.mainCheckoutRequest.findMany({
+    where: { ownerId: w.ownerId, requestId: { in: [primaryRequest, explicitRequest] } },
+  });
+  assert.equal(actions.find((row) => row.requestId === primaryRequest)?.runnerId, runnerB);
+  assert.equal(actions.find((row) => row.requestId === explicitRequest)?.runnerId, w.runnerId);
+  await assert.rejects(w.service.cancel(w.ownerId, w.workspaceId, explicitRequest, machineB.id), NotFoundException);
+  assert.equal((await w.service.cancel(w.ownerId, w.workspaceId, explicitRequest, manual.id)).result?.code, 'CANCELLED');
+  // A becomes primary while B's action is queued. The unqualified cancel still reaches B's request.
+  await w.prisma.workspaceMachine.update({ where: { id: manual.id }, data: { schedulingMode: 'AUTO' } });
+  await assert.rejects(w.service.cancel(w.ownerId, w.workspaceId, primaryRequest, manual.id), NotFoundException);
+  assert.equal((await w.service.cancel(w.ownerId, w.workspaceId, primaryRequest)).result?.code, 'CANCELLED');
+
+  await w.prisma.workspaceMachine.update({ where: { id: machineB.id }, data: { schedulingMode: 'MANUAL' } });
+  const sourceCwd = rootB + '/packages';
+  const result = await w.sessions.importSession(w.ownerId, { claudeSessionId: randomUUID(), sourceCwd }, { assignedRunnerId: runnerB });
+  assert.equal(result.workspace.id, w.workspaceId);
+  assert.equal(result.assignedRunnerId, runnerB);
+  assert.equal(result.workspaceMachineId, machineB.id);
+  assert.equal(result.importSourceCwd, sourceCwd);
+  await assert.rejects(
+    w.sessions.importSession(w.ownerId, { claudeSessionId: randomUUID(), sourceCwd }, { assignedRunnerId: w.runnerId }),
+    /no workspace of yours on this machine contains/,
+  );
 });

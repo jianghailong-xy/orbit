@@ -627,12 +627,14 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         mutable.update { it.copy(catalogLoading = true, catalogError = null) }
         launch {
             try {
-                val catalog = threeTries { api.catalog(api.detail()) }
+                // A draft's machine pick (§9.4) is the runner its catalog is read from; Auto reads the recommended machine's.
+                val catalog = threeTries { api.catalog(ComposerMachine.withPick(api.detail(), state.value.draft.resumeConfig)) }
                 mutable.update { it.copy(catalog = catalog, catalogError = null) }
                 onCatalogLoaded(catalog)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                mutable.update { if (it.catalog != null) it else it.copy(catalogError = directoryError(e)) }
+                // A workspace with no machine to read says so (§9.4), not that Orbit could not be reached.
+                mutable.update { if (it.catalog != null) it else it.copy(catalogError = if (e.message == io.orbitd.android.directory.WorkspaceMachinesCopy.NO_MACHINES) e.message else directoryError(e)) }
             } finally {
                 mutable.update { it.copy(catalogLoading = false) }
             }
@@ -653,7 +655,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 mutable.update { if (it.catalog !== shown) it else it.copy(catalog = updated) }
                 onCatalogLoaded(updated)
             } else if (now.catalogError != null) {
-                val catalog = api.catalog(api.detail())
+                val catalog = api.catalog(ComposerMachine.withPick(api.detail(), now.draft.resumeConfig))
                 mutable.update { if (it.catalogLoading || it.catalog != null) it else it.copy(catalog = catalog, catalogError = null) }
                 onCatalogLoaded(catalog)
             }
@@ -688,8 +690,11 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     ): JsonObject {
         val config = state.value.draft.resumeConfig
         return buildJsonObject {
-            config.filterKeys { it != "account" }.forEach { (k, v) -> put(k, v) }
+            config.filterKeys { it != "account" && it != ComposerMachine.PICK }.forEach { (k, v) -> put(k, v) }
             if (config["model"] == null) seedModel?.let { put("model", it) }
+            // Auto sends no machine and the server places the session in priority order; only an explicit pick of a machine still
+            // attached pins it there (docs/workspace-machines-design.md §9.4).
+            ComposerMachine.override(config, ComposerMachine.machines(detail))?.let { put(ComposerMachine.PICK, it.runnerId) }
             // The press's PendingSend id: POST /sessions answers a repeat of it with the session the first made, so Retry is safe.
             put("clientRequestId", clientRequestId)
             put("workspaceId", target!!.workspaceId)
@@ -762,6 +767,18 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             withTimeoutOrNull(10_000) { state.first { it.loaded } } ?: return@launch
             putBack(words)
         }
+    }
+
+    /** The draft's machine (§9.4): a runner pins its first message there, null is Auto, which sends none. An account picked was the
+     * previous machine's, so it goes, and the catalog — engines, models, accounts — is read again from the machine now chosen. */
+    fun pickMachine(runnerId: String?) {
+        if (target == null || state.value.busy || state.value.draft.pending != null || state.value.draft.createdSessionId != null) return
+        mutable.update {
+            val rest = it.draft.resumeConfig - ComposerMachine.PICK - "account"
+            it.copy(draft = it.draft.copy(resumeConfig = JsonObject(if (runnerId == null) rest else rest + (ComposerMachine.PICK to JsonPrimitive(runnerId)))))
+        }
+        launch { persist() }
+        loadCatalog()
     }
 
     fun hold(values: JsonObject) {

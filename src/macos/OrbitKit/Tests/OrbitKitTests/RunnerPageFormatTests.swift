@@ -172,6 +172,15 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.statusLine(neverSeen, now: now), "Offline")
     }
 
+    func testMaxConcurrentStopsAtTheCeilingTheServerSends() throws {
+        // Orbit Cloud's memory ceiling (GET /runners maxConcurrentCeiling): the sheet's + stops there.
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentRange(ceiling: 4), 1...4)
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentRange(ceiling: nil), 1...64, "a runner somebody runs themselves")
+        XCTAssertEqual(RunnerPageFormat.maxConcurrentRange(ceiling: 0), 1...64, "a nonsense ceiling is ignored")
+        let runner = try JSONDecoder().decode(Runner.self, from: Data(#"{"id":"r","name":"Orbit Cloud","managed":true,"maxConcurrent":4,"maxConcurrentCeiling":4}"#.utf8))
+        XCTAssertEqual(runner.maxConcurrentCeiling, 4)
+    }
+
     func testMaxConcurrentSheetCopyAndWarning() {
         XCTAssertEqual(RunnerPageFormat.maxConcurrentUnit(count: 1), "session at once")
         XCTAssertEqual(RunnerPageFormat.maxConcurrentUnit(count: 4), "sessions at once")
@@ -531,6 +540,16 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "claude", now: at).count, 1)
     }
 
+    /// An open group's account rows each carry the window that stops that account first: Default's
+    /// 5 hours (84%), rd's week (41%).
+    func testAnOpenGroupsAccountRowCarriesItsBindingWindow() throws {
+        let hpc = try runner(Self.hpcJSON)
+        let at = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-06T22:18:26Z"))
+        XCTAssertEqual(RunnerPageFormat.accountWindow(hpc, engine: "claude", account: "default", now: at)?.percent, 84)
+        XCTAssertEqual(RunnerPageFormat.accountWindow(hpc, engine: "claude", account: "1e84046c", now: at)?.percent, 41)
+        XCTAssertNil(RunnerPageFormat.accountWindow(hpc, engine: "codex", account: "1e84046c", now: at))
+    }
+
     func testAFailedUpdateIsTheRowsOnlyOnceItIsAProblem() throws {
         let mini = try macMini()
         XCTAssertEqual(RunnerPageFormat.updateFailedLine(try engine(mini, "claude"), now: now, timeZone: utc),
@@ -823,7 +842,7 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.installCommand(.windows, origin: "https://orbitd.io"),
                        "irm https://orbitd.io/install.ps1 | iex")
         XCTAssertEqual(RunnerPageCopy.RUNNER_WINDOWS_NOTE, "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.")
-        XCTAssertEqual(RunnerPageFormat.Platform.allCases.map(\.label), ["macOS", "Linux", "Windows"])
+        XCTAssertEqual(RunnerPageFormat.Platform.allCases.map(\.label), ["Linux", "macOS", "Windows"])
     }
 
     func testTheDeviceCodeIsReadOnceItIsAllThere() {

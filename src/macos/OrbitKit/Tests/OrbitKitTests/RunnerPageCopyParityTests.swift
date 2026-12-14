@@ -124,6 +124,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("MANAGED_UPDATE_ROW_TITLE", RunnerPageCopy.MANAGED_UPDATE_ROW_TITLE),
         ("MANAGED_UPDATE_AVAILABLE_BODY", RunnerPageCopy.MANAGED_UPDATE_AVAILABLE_BODY),
         ("MANAGED_UPDATE_TAG_UPDATED", RunnerPageCopy.MANAGED_UPDATE_TAG_UPDATED),
+        ("RUNNER_BETA_HELD_ACTION", RunnerPageCopy.RUNNER_BETA_HELD_ACTION),
         ("MANAGED_UPDATE_NOW_SERVICES", RunnerPageCopy.MANAGED_UPDATE_NOW_SERVICES),
         ("RUNNER_RESOURCES_MEMORY_FULL", RunnerPageCopy.RUNNER_RESOURCES_MEMORY_FULL),
         ("RUNNER_CPU_ONE_CORE", RunnerPageCopy.RUNNER_CPU_ONE_CORE),
@@ -158,6 +159,12 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("AGENT_FIX_FAILED", RunnerPageCopy.AGENT_FIX_FAILED),
         ("RUNNER_REFRESH_MODEL_LISTS", RunnerPageCopy.RUNNER_REFRESH_MODEL_LISTS),
         ("RUNNER_ENGINES_FOOTER", RunnerPageCopy.RUNNER_ENGINES_FOOTER),
+        ("ENGINE_KEYS_OR", RunnerPageCopy.ENGINE_KEYS_OR),
+        ("ENGINE_KEYS_LEAD", RunnerPageCopy.ENGINE_KEYS_LEAD),
+        ("ENGINE_KEYS_REST", RunnerPageCopy.ENGINE_KEYS_REST),
+        ("ENGINE_KEYS_CONNECT", RunnerPageCopy.ENGINE_KEYS_CONNECT),
+        ("ENGINE_KEYS_TAG", RunnerPageCopy.ENGINE_KEYS_TAG),
+        ("ENGINE_KEYS_MANAGE", RunnerPageCopy.ENGINE_KEYS_MANAGE),
         ("RUNNER_ENGINES_MANAGED_FOOTER", RunnerPageCopy.RUNNER_ENGINES_MANAGED_FOOTER),
         ("RUNNER_ENGINES_OFFLINE_FOOTER", RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER),
         ("RUNNER_ENGINE_RENEW", RunnerPageCopy.RUNNER_ENGINE_RENEW),
@@ -402,6 +409,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("managedUpdateAvailableTitle", RunnerPageCopy.managedUpdateAvailableTitle(build: "${build}")),
         ("managedUpdateRestartingTitle", RunnerPageCopy.managedUpdateRestartingTitle(build: "${build}")),
         ("managedUpdateUpdatedTitle", RunnerPageCopy.managedUpdateUpdatedTitle(build: "${build}")),
+        ("runnerBetaHeldTitle", RunnerPageCopy.runnerBetaHeldTitle(latest: "${latest}")),
         ("managedUpdateNowBodyNone", RunnerPageCopy.managedUpdateNowBodyNone(build: "${build}")),
         ("managedUpdateNowBodyOne", RunnerPageCopy.managedUpdateNowBodyOne(build: "${build}")),
         ("managedUpdateNowBodyMany", RunnerPageCopy.managedUpdateNowBodyMany(build: "${build}")),
@@ -468,6 +476,12 @@ final class RunnerPageCopyParityTests: XCTestCase {
     func testEveryConstantIsTheWebDeclarationOfTheSameName() throws {
         let web = try flatWebCopy()
         for (name, value) in Self.constants {
+            // The Web machine page now owns the source-aware delete confirmation.
+            if name == "RUNNER_REMOVE_FOOTER" {
+                let page = try source("src/web/src/components/settings/MachineSettingsPage.tsx")
+                XCTAssertTrue(page.contains("const DELETE_MACHINE_NOTE =\n  '\(value)';"))
+                continue
+            }
             XCTAssertTrue(web.contains("export const \(name) = '\(value)';"),
                           "\(name) drifted: runnerCopy.ts no longer declares it as \(value.debugDescription)")
         }

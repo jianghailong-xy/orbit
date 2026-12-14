@@ -5,8 +5,7 @@
 //
 //   npm run test:registry-prune
 //
-// Only kubectl is a stand-in: the script reads the registry's log, collects garbage in it and restarts it through kubectl, and
-// here those three reach the container instead.
+// kubectl reaches the registry's container instead of the cluster. ssh stands in for the live profile's pin reader.
 //
 // A pruned tag goes whole: its index, its platform manifests and its attestation manifests, and after the collection its
 // layers. What a kept tag lists stays, whichever tag is pruned over it: a platform manifest two releases share. A tag stays
@@ -70,6 +69,7 @@ case "$1 $2" in
 esac
 `);
   chmodSync(path.join(root, 'bin/kubectl'), 0o755);
+  writeFileSync(path.join(root, 'bin/ssh'), '#!/bin/bash\n[ -n "${RUNNER_PINS:-}" ] || exit 1\nprintf "%s\\n" "$RUNNER_PINS"\n', { mode: 0o755 });
 
   const image = read('deploy/registry/registry.yaml').match(/image: (docker\.io\/library\/registry@sha256:[0-9a-f]{64})/)[1];
   const { uid, gid } = userInfo();
@@ -236,6 +236,30 @@ test('a pruned Docker manifest list goes whole, and the tag with it', { timeout:
   assert.deepEqual(readdirSync(tagsDir('legacy')).sort(), ['l2', 'l3', 'l4']);
   assert.deepEqual(revisions('legacy'), kept);
   for (const tag of ['l2', 'l3', 'l4']) await resolved('legacy', tag);
+});
+
+test('prune keeps all three live runner pins outside the newest tags, but deletes an unpinned old release', { timeout: 600_000 }, async () => {
+  const image = 'orbit-cloud-runner';
+  const pinned = ['current', 'previous', 'stable'];
+  const newest = ['new1', 'new2', 'new3'];
+  const tags = ['old', ...pinned, ...newest];
+  for (const tag of tags) push(image, tag);
+  pushedInOrder(image, tags);
+  const profile = { runner: {} };
+  for (const [i, field] of ['image', 'previousImage', 'stableImage'].entries()) {
+    profile.runner[field] = `10.66.0.3:30500/${image}@${(await manifest(image, pinned[i])).digest}`;
+  }
+  const pinResponse = JSON.stringify([profile.runner.image, profile.runner.previousImage, profile.runner.stableImage]);
+  for (const env of [{}, { RUNNER_PINS: '[]' }]) {
+    assert.match(prune({ ...env, SWEEP: '1' }), /could not read the live hosted runner pins; skip orbit-cloud-runner/);
+    assert.deepEqual(readdirSync(tagsDir(image)).sort(), tags.toSorted());
+  }
+
+  const going = await resolved(image, 'old');
+  const log = prune({ RUNNER_PINS: pinResponse, SWEEP: '1' });
+  assert.deepEqual(named(log, 'deleted'), going.map((digest, i) => `${image}@${digest} (${i ? 'under old' : 'old'})`).sort());
+  assert.equal(await manifest(image, 'old'), null);
+  for (const tag of [...pinned, ...newest]) await resolved(image, tag);
 });
 
 test('a sweep deletes what no kept manifest reaches, once it is old enough and nothing is being pushed', { timeout: 600_000 }, async () => {

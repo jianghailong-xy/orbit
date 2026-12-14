@@ -32,6 +32,7 @@ import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/mana
 import { RunnerBrowserSection } from './RunnerBrowserSection';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
 import { ManagedUpdateCard } from '../ManagedUpdateCard';
+import { BetaHeldCard } from '../BetaHeldCard';
 import { managedVersionLine, readUpdateOutcome } from '../../lib/managedRunnerUpdate';
 import { machineEmpty, START_A_SESSION } from '../../lib/machineSetupCopy';
 import { publishedRunnerVersionQuery, workspaceSessionCountsQuery } from '../../lib/queries';
@@ -162,7 +163,7 @@ const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by se
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
 const DELETE_MACHINE = 'Delete machine';
 const DELETE_MACHINE_NOTE =
-  'This removes the runner and its workspaces from your account. Re-register the machine to add it back.';
+  'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.';
 
 const fmtTime = (d?: string | null): string =>
   d
@@ -290,12 +291,16 @@ export function MachineSettingsPage() {
     onError: (e: Error) => message.error("Couldn't rename the runner", e.message),
   });
 
-  // Max Concurrent's dialog, and what is typed into it. The ref is
-  // what Save reads: it is written the moment the field reports a value — including the in-range one
-  // it corrects an out-of-range entry to — which the state would only have by the next render.
+  // Max Concurrent's dialog, and what is typed into it. It saves as it changes, as the iOS sheet does
+  // (docs/mocks/web-max-concurrent-dialog): 350 ms after the last press, and at once when it closes.
+  // The ref is what a save reads: it is written the moment the field reports a value — including the
+  // in-range one it corrects an out-of-range entry to — which the state would only have by the next render.
   const [maxOpen, setMaxOpen] = useState(false);
   const [maxDraft, setMaxDraft] = useState<number | null>(null);
   const maxTyped = useRef<number | null>(null);
+  const maxSaved = useRef<number | null>(null);
+  const maxSaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(maxSaveTimer.current), []);
   const maxButton = useRef<HTMLButtonElement>(null);
   // Capacity saves as it changes — Max Concurrent on its dialog's Save, dropdowns on pick. The value goes
   // into the runner list at once, so a control doesn't snap back to the old number while the save lands.
@@ -450,22 +455,48 @@ export function MachineSettingsPage() {
           full: (runner.activeSessions ?? 0) >= runner.maxConcurrent,
         }
       : null;
+  // A managed runner's memory ceiling: the stepper stops there, as the server would lower anything above it.
+  const maxCeiling = runner.maxConcurrentCeiling ?? undefined;
+  // Below what runs now: the numeral and the hint card turn amber.
+  const maxWarn = running !== null && maxDraft !== null && maxDraft < running.active;
   const openMaxConcurrent = () => {
-    maxTyped.current = runner.maxConcurrent ?? 1;
-    setMaxDraft(runner.maxConcurrent ?? 1);
+    const start = Math.min(maxCeiling ?? Infinity, runner.maxConcurrent ?? 1);
+    maxTyped.current = start;
+    maxSaved.current = start;
+    setMaxDraft(start);
     setMaxOpen(true);
   };
   const saveMaxConcurrent = () => {
+    clearTimeout(maxSaveTimer.current);
     const next = maxTyped.current;
-    setMaxOpen(false);
-    if (next !== null && next !== runner.maxConcurrent) capacityMut.mutate({ maxConcurrent: next });
+    const before = maxSaved.current;
+    if (next === null || next === before) return;
+    maxSaved.current = next;
+    capacityMut.mutate(
+      { maxConcurrent: next },
+      {
+        // The page's reading goes back by itself; an open dialog goes back with it.
+        onError: () => {
+          if (maxSaved.current !== next) return;
+          maxSaved.current = before;
+          maxTyped.current = before;
+          setMaxDraft(before);
+        },
+      },
+    );
   };
-  const stepMaxConcurrent = (by: number) => {
-    const next = Math.max(1, (maxTyped.current ?? runner.maxConcurrent ?? 1) + by);
+  const changeMaxConcurrent = (next: number | null) => {
     maxTyped.current = next;
     setMaxDraft(next);
+    clearTimeout(maxSaveTimer.current);
+    maxSaveTimer.current = setTimeout(saveMaxConcurrent, 350);
   };
-  const maxUnchanged = maxDraft === null || maxDraft === runner.maxConcurrent;
+  const stepMaxConcurrent = (by: number) =>
+    changeMaxConcurrent(Math.min(maxCeiling ?? Infinity, Math.max(1, (maxTyped.current ?? runner.maxConcurrent ?? 1) + by)));
+  const closeMaxConcurrent = () => {
+    saveMaxConcurrent();
+    setMaxOpen(false);
+  };
 
   // About's version line: current, catching up by itself, or stuck until someone upgrades it. A
   // runner that reports where its updates stand says which; an older one is judged by runsAsRoot.
@@ -482,6 +513,8 @@ export function MachineSettingsPage() {
     if (!version || !latestVersion) return null;
     const stuck = attention.find((item) => item.kind === 'cannotSelfUpdate');
     if (stuck) return { text: stuck.short, warn: true };
+    // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
+    if (runner.betaHeld) return null;
     if (compareRunnerVersions(version, latestVersion) >= 0) return { text: RUNNER_VERSION_LATEST, warn: false };
     // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`, in the card's amber.
     const target = runner.selfUpdate?.targetVersion;
@@ -519,6 +552,8 @@ export function MachineSettingsPage() {
   const canUpdateNow = runnerCanUpdateNow(runner, nowMs) && !takesUpdateNow;
   // Where a release it is behind stands, from a runner that says (null for one that doesn't).
   const updateCard = runnerUpdateCard(runner.selfUpdate, nowMs, runner.updateTurns);
+  // A self-managed runner held back from a newer beta by the account's Beta updates; Orbit Cloud's hold comes on its managed status.
+  const betaHeld = managed ? null : runner.betaHeld ?? null;
   // An engine update shares the runner's one relay slot with an engine's install. Only a run in
   // `update` mode is Engines' news; an install's belongs to the row that started it.
   const relay = runner.install;
@@ -798,8 +833,12 @@ export function MachineSettingsPage() {
         <ManagedUpdateCard managed={managed} machine={shownName} runnerId={runnerId ?? ""} idle={(runner.activeSessions ?? 0) === 0} onChange={refreshOutcome} />
       )}
 
+      {/* Held back from a newer beta by the account's Beta updates (docs/runner-beta-updates-design.md): that line, in the
+          Update card's place, with no Update Now. Orbit Cloud's is drawn by ManagedUpdateCard from its managed status. */}
+      {betaHeld && <BetaHeldCard latest={betaHeld.latest} />}
+
       {/* The Update card (board 4): a release this runner is behind, in the phase it reports. */}
-      {updateCard && (
+      {updateCard && !betaHeld && (
         <section className={`rd-update-card ${updateCard.tone}`} aria-label={updateCard.title} data-phase={updateCard.phase}>
           <div className="rd-update-head">
             <div className="rd-update-title">{updateCard.title}</div>
@@ -1170,54 +1209,55 @@ export function MachineSettingsPage() {
       </SettingsSection>
 
       <Dialog
-        className="runner-dialog"
+        className="runner-dialog machine-max-dialog"
         title={RUNNER_MAX_CONCURRENT}
-        width={400}
+        width={360}
         open={maxOpen}
-        onClose={() => setMaxOpen(false)}
+        onClose={closeMaxConcurrent}
         returnFocus={maxButton}
-        footer={
-          <>
-            <Button onClick={() => setMaxOpen(false)}>Cancel</Button>
-            <Button variant="primary" disabled={maxUnchanged} onClick={saveMaxConcurrent}>
-              Save
-            </Button>
-          </>
-        }
       >
-        {/* − 8 + sessions at once ········ 3 running */}
-        <div className="machine-max-concurrent-line">
-          <div className="machine-max-stepper">
-            <Button
-              aria-label={RUNNER_MAX_CONCURRENT_DECREASE}
-              disabled={(maxDraft ?? 1) <= 1}
-              onClick={() => stepMaxConcurrent(-1)}
-            >
-              −
-            </Button>
-            <NumberInput
-              className="rd-max-concurrent"
-              aria-label={RUNNER_MAX_CONCURRENT}
-              min={1}
-              precision={0}
-              value={maxDraft}
-              onValueChange={(v) => {
-                maxTyped.current = v;
-                setMaxDraft(v);
-              }}
-              onPressEnter={saveMaxConcurrent}
-            />
-            <Button aria-label={RUNNER_MAX_CONCURRENT_INCREASE} onClick={() => stepMaxConcurrent(1)}>
-              +
-            </Button>
-          </div>
-          <span className="machine-max-concurrent-unit">{RUNNER_MAX_CONCURRENT_UNIT}</span>
-          {running && <span className="machine-max-concurrent-now">{runnerRunningNow(running.active)}</span>}
+        {/* (−)  8  (+), centred, as the iOS sheet; then `sessions at once · 3 running` and the hint card. */}
+        <div className="machine-max-stepper">
+          <Button
+            aria-label={RUNNER_MAX_CONCURRENT_DECREASE}
+            disabled={(maxDraft ?? 1) <= 1}
+            onClick={() => stepMaxConcurrent(-1)}
+          >
+            −
+          </Button>
+          <NumberInput
+            className={`rd-max-concurrent${maxWarn ? ' warn' : ''}`}
+            aria-label={RUNNER_MAX_CONCURRENT}
+            min={1}
+            max={maxCeiling}
+            precision={0}
+            value={maxDraft}
+            onValueChange={changeMaxConcurrent}
+            onPressEnter={closeMaxConcurrent}
+          />
+          <Button
+            aria-label={RUNNER_MAX_CONCURRENT_INCREASE}
+            disabled={maxCeiling !== undefined && (maxDraft ?? 1) >= maxCeiling}
+            onClick={() => stepMaxConcurrent(1)}
+          >
+            +
+          </Button>
         </div>
-        {running && maxDraft !== null && maxDraft < running.active ? (
-          <div className="rd-hint machine-max-concurrent-hint warn">{runnerMaxBelowRunning(running.active, maxDraft)}</div>
+        <div className="machine-max-concurrent-caption">
+          <span className="machine-max-concurrent-unit">
+            {maxDraft === 1 ? 'session at once' : RUNNER_MAX_CONCURRENT_UNIT}
+          </span>
+          {running && (
+            <>
+              {RUNNER_LINE_SEPARATOR}
+              <span className="machine-max-concurrent-now">{runnerRunningNow(running.active)}</span>
+            </>
+          )}
+        </div>
+        {maxWarn && running && maxDraft !== null ? (
+          <div className="machine-max-concurrent-hint warn">{runnerMaxBelowRunning(running.active, maxDraft)}</div>
         ) : (
-          <div className="rd-hint machine-max-concurrent-hint">{RUNNER_MAX_CONCURRENT_HINT}</div>
+          <div className="machine-max-concurrent-hint">{RUNNER_MAX_CONCURRENT_HINT}</div>
         )}
       </Dialog>
       <Dialog

@@ -30,6 +30,7 @@ import io.orbitd.android.directory.DirectoryWorkspace
 import io.orbitd.android.directory.Folder
 import io.orbitd.android.directory.orderedWorkspaces
 import io.orbitd.android.directory.directoryError
+import io.orbitd.android.directory.WorkspaceMachinesCopy
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.rememberNow
@@ -88,6 +89,28 @@ fun NewSessionComposer(
             model.consumeCreated()
         }
     }
+    // The workspace's machines (docs/workspace-machines-design.md §9.4): none leaves only Add a machine; two or more offer the pill.
+    val machines = detail?.let(ComposerMachine::machines).orEmpty()
+    val noMachine = detail?.let(ComposerMachine::hasNoMachine) == true
+    val picked = ComposerMachine.override(state.draft.resumeConfig, machines)
+    val config = detail?.let { JsonObject(it + state.draft.resumeConfig) }
+    val placementKey = listOf(config?.text("engine") ?: config?.text("lastEngine"), config?.text("provider") ?: config?.text("lastProvider"), config?.text("model"))
+    var preview by remember(target) { mutableStateOf<ComposerMachine.Preview?>(null) }
+    // Auto's live pick and each machine's reason, read again when what the session would run on changes, and every minute.
+    LaunchedEffect(handle, target, machines.size > 1, detail?.text("recommendedMachineId"), placementKey) {
+        if (machines.size < 2) { preview = null; return@LaunchedEffect }
+        val api = ComposerApi(app.session, handle, target.key, target)
+        while (true) {
+            preview = try { api.resolveMachine(workspaceId, placementKey[0], placementKey[1], placementKey[2]) }
+                catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { preview }
+            delay(60_000)
+        }
+    }
+    val recommended = detail?.let { d ->
+        if (preview?.refusal != null) null else ComposerMachine.recommended(d, preview?.machineId ?: d.text("recommendedMachineId"))
+    }
+    val composerRunnerId = picked?.runnerId ?: recommended?.runnerId ?: machines.firstOrNull()?.runnerId ?: detail?.text("runnerId")
+    val addMachine = { open(OrbitRoute(Destination.SETTINGS, "workspace", workspaceId, recordId = ADD_MACHINE_ANCHOR)) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val composerHeight = if (maxHeight < 320.dp) maxHeight else maxHeight * 0.65f
         Column(Modifier.fillMaxSize()) {
@@ -110,6 +133,18 @@ fun NewSessionComposer(
                             retry = if (ready) model::retrySend else null, putBack = if (ready) model::putBackUnsent else null,
                             open = { })
                     }
+                } else if (noMachine) {
+                    // Board `empty`: the workspace and its past conversations stay open; only starting a new one waits for a machine.
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("empty-machine-workspace")) {
+                        Text(data.workspaces.firstOrNull { ObjectId.same(it.id, workspaceId) }?.name ?: detail?.text("name").orEmpty(),
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(WorkspaceMachinesCopy.PREVIOUS_AVAILABLE, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { open(OrbitRoute(Destination.WORKSPACE, workspaceId, workspaceId, origin = route.origin)) }) {
+                            Text(WorkspaceMachinesCopy.ALL_CONVERSATIONS)
+                        }
+                    }
                 } else detail?.let { workspace ->
                     val effective = JsonObject(workspace + state.draft.resumeConfig)
                     val engine = state.catalog?.engineOf(effective)
@@ -129,7 +164,7 @@ fun NewSessionComposer(
                         }
                         Spacer(Modifier.height(10.dp))
                         PlacePill(
-                            workspaces = orderedWorkspaces(data.workspaces).filter { it.runnerId != null || ObjectId.same(it.id, workspaceId) },
+                            workspaces = orderedWorkspaces(data.workspaces).filter { it.isOpenable || ObjectId.same(it.id, workspaceId) },
                             workspaceId = workspaceId,
                             workspaceName = data.workspaces.firstOrNull { ObjectId.same(it.id, workspaceId) }?.name ?: workspace.text("name").orEmpty(),
                             folders = data.folders.sortedBy { it.name.lowercase() },
@@ -138,6 +173,16 @@ fun NewSessionComposer(
                             // A workspace and a folder of it, or none: the draft that place keeps (`DraftTarget`), with what was typed there.
                             onPick = { id, folder -> replace(route.copy(workspaceId = id, folderId = folder)) },
                         )
+                        if (machines.size > 1) {
+                            Spacer(Modifier.height(8.dp))
+                            MachinePill(machines, recommended, picked, preview, LocalManagedRunnerStatus.current, enabled = choosable) { machine ->
+                                model.pickMachine(machine?.runnerId)
+                            }
+                            picked?.let {
+                                Text(WorkspaceMachinesCopy.overrideLine(ComposerMachine.name(it)), Modifier.padding(top = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                     if (choosingEngine) EngineChoices(model, state, effective, handle.account.server, openRunner) { choosingEngine = false }
                 }
@@ -145,16 +190,23 @@ fun NewSessionComposer(
             val current = detail
             val fresh = current != null && current.flag("enabled") != false
             val session = current?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh, connection = ConnectionState.CONNECTED) }
-            // The managed runner asleep is no fault: sending wakes it, and the composer says so (the shared composer line).
-            ManagedRunnerAsleepLine(detail?.text("runnerId"), LocalManagedRunnerStatus.current)
-            // The page opens with the box focused and the keyboard up, as iOS's draft does (`focusesComposer`): asked for once the
-            // draft is restored, since the box can't take the focus before (it is disabled until then).
-            Box(Modifier.heightIn(max = composerHeight)) {
-                SessionComposer(app, handle, target.key, session, target, focusRequest = if (state.loaded) 1 else 0, openRunner = openRunner)
+            if (noMachine) {
+                EmptyMachineComposer(addMachine)
+            } else {
+                // The managed runner asleep is no fault: sending wakes it, and the composer says so (the shared composer line).
+                ManagedRunnerAsleepLine(composerRunnerId, LocalManagedRunnerStatus.current)
+                // The page opens with the box focused and the keyboard up, as iOS's draft does (`focusesComposer`): asked for once the
+                // draft is restored, since the box can't take the focus before (it is disabled until then).
+                Box(Modifier.heightIn(max = composerHeight)) {
+                    SessionComposer(app, handle, target.key, session, target, focusRequest = if (state.loaded) 1 else 0, openRunner = openRunner)
+                }
             }
         }
     }
 }
+
+/** Workspace settings' anchor that opens Machines with its Add a machine dialog up (web `?addMachine=1`). */
+internal const val ADD_MACHINE_ANCHOR = "add-machine"
 
 /**
  * Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board 02 option D's menu; web's
@@ -306,7 +358,7 @@ private fun MachineDraftComposer(
     // Opened as New workspace on a machine that has one (docs/mocks/new-workspace-form/02-apple-entry): the page makes one more, so it
     // neither moves on to the first nor greets a new account.
     val addsWorkspace = route.addsWorkspace
-    val existingWorkspace = data.workspaces.firstOrNull { ObjectId.same(it.runnerId, runnerId) }
+    val existingWorkspace = data.workspaces.firstOrNull { it.usesRunner(runnerId) }
     val bare = data.ready && existingWorkspace == null && !addsWorkspace
     // A new account's first machine: the setup card greets it (docs/mocks/new-user-onboarding).
     val machineWelcome = rememberNewAccount(managementApi, bare) && bare
@@ -330,13 +382,13 @@ private fun MachineDraftComposer(
                 runner = runner,
                 managedSetup = ManagedRunner.managedSetupState(runnerId, LocalManagedRunnerStatus.current),
                 online = online,
-                probeDir = { path, ask -> api.probeDir(runner.text("id") ?: runnerId, path, ask) },
-                onCreate = { folder, name ->
+                probeDir = { id, path, ask -> api.probeDir(id, path, ask) },
+                onCreate = { folder, name, runnerIds ->
                     creating = true
                     createError = null
                     scope.launch {
                         try {
-                            val made = api.createWorkspace(MachineSetup.createWorkspaceBody(name, runner.text("id") ?: runnerId, folder))
+                            val made = api.createWorkspace(MachineSetup.createWorkspaceBody(name, runnerIds, folder))
                             val id = made.text("id") ?: error("The server didn't answer the workspace's id.")
                             app.realtime.refreshDirectory()
                             land(id, OrbitRoute(Destination.DRAFT, workspaceId = id, origin = route.origin))
@@ -357,6 +409,8 @@ private fun MachineDraftComposer(
                 github = remember(managementApi) { ManagementGithub(managementApi) },
                 onOpenGithubSettings = { open(OrbitRoute(Destination.SETTINGS, "github")) },
                 addsWorkspace = addsWorkspace,
+                runners = data.effectiveRunnerRows,
+                onConnectMachine = { open(OrbitRoute(Destination.RUNNER)) },
             )
         } else if (data.ready) {
             Text("This runner is no longer on your account.", color = MaterialTheme.colorScheme.onSurfaceVariant)

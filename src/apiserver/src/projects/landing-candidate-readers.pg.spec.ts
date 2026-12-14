@@ -22,6 +22,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-readers.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -142,6 +143,7 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
       enabled: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   const coordinatorSessionId = randomUUID();
   await prisma.session.create({
@@ -714,6 +716,7 @@ test('Agent-First Landing Phase 1: MOVING_CANDIDATE_STATES synthesize inFlight, 
       enabled: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   const projectId = randomUUID();
   await prisma.project.create({
     data: { id: projectId, ownerId, title: 'Moving Project', status: ProjectStatus.OPEN, coordinatorWorkspaceId: workspaceId },

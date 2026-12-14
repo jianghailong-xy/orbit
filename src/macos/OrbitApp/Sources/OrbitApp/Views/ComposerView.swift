@@ -417,7 +417,15 @@ struct ComposerView: View {
     @State private var showModeMenu = false
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
+    /// iOS: the composer's global top Y, for the `@` card's clearance under the navigation bar.
+    @State private var composerMinY: CGFloat = 0
     #endif
+    /// `@` reference popup state: dismissed token, measured card height, active IME composition
+    /// (iOS reports it; the Mac field doesn't), and the row the Mac's keyboard acts on.
+    @State private var mentionDismissed: String?
+    @State private var mentionCardHeight: CGFloat = 0
+    @State private var mentionComposingIME = false
+    @State private var mentionIndex = 0
 
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
@@ -787,11 +795,7 @@ struct ComposerView: View {
                     // The guess sits on the empty field's first line, where the placeholder would.
                     .overlay(alignment: .topLeading) {
                         if let suggestion = offeredSuggestion {
-                            #if os(iOS)
                             PromptSuggestionLine(text: suggestion)
-                            #else
-                            PromptSuggestionLine(text: suggestion, accept: acceptSuggestion)
-                            #endif
                         }
                     }
                     // Settings › Translation (6A): "Chinese → English" on the box's right while the
@@ -838,6 +842,17 @@ struct ComposerView: View {
                 toolbar
                     .opacity(console.sendBlockedMessage != nil && !showsInterrupt ? 0.55 : 1)
             }
+            #if os(macOS)
+            // A click anywhere on the card's empty space (the padding around the text, the gaps in
+            // the toolbar) focuses the field, as on the web. It sits behind the content, so the
+            // field, `+`, the menus and Send still take their own clicks first.
+            .background {
+                RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
+                    .fill(Color.clear)
+                    .contentShape(RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous))
+                    .onTapGesture { requestFocus() }
+            }
+            #endif
             // Elevated, softly-rounded surface so the card reads as a premium floating surface rather
             // than a hairline box: a `.continuous` (squircle) curve, an own fill, and a soft drop
             // shadow. Focus deepens the border toward the accent and lifts the shadow a touch instead
@@ -872,7 +887,54 @@ struct ComposerView: View {
                 if showSlash {
                     slashMenu.offset(y: -(slashCardHeight + 6))
                 }
+                if showMention, let token = mentionToken {
+                    let rows = mentionRows
+                    ComposerRefMenuView(
+                        heading: ComposerReferences.mentionHeading(query: token, rows: rows),
+                        query: token,
+                        rows: rows,
+                        sessionsLoading: mentionSessionsLoading,
+                        maxListHeight: mentionMaxListHeight,
+                        onPick: { row in pickMention(row) },
+                        onDismiss: {
+                            mentionDismissed = token
+                        },
+                        onHeightChange: { height in
+                            mentionCardHeight = height
+                        },
+                        highlightedID: highlightedMentionID,
+                        onHover: { row in
+                            if let i = rows.firstIndex(of: row) { mentionIndex = i }
+                        }
+                    )
+                    .offset(y: -(mentionCardHeight + 8))
+                }
             }
+            #if os(iOS)
+            .background {
+                GeometryReader { geo in
+                    Color.clear.onChange(of: geo.frame(in: .global).minY, initial: true) { _, y in
+                        composerMinY = y
+                    }
+                }
+            }
+            #endif
+            .task(id: mentionSearchTaskID) {
+                guard let q = mentionSearchTaskID else { return }
+                if !q.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(180))
+                }
+                guard !Task.isCancelled else { return }
+                await console.searchMentionSessions(query: q)
+            }
+            .onChange(of: mentionToken == nil) { _, closed in
+                if closed {
+                    mentionDismissed = nil
+                    console.resetMentionSearchCache()
+                }
+            }
+            // A new query starts its list from the top row, as the web's does.
+            .onChange(of: mentionToken) { _, _ in mentionIndex = 0 }
             // Raise the card (and with it the floating `/` card) above the notices stacked over it,
             // so nothing in this stack paints across the menu.
             .zIndex(1)
@@ -951,6 +1013,12 @@ struct ComposerView: View {
         .onChange(of: console.sessionID, initial: true) { _, _ in
             console.resetComposerHistoryNavigation()
             pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
+            mentionDismissed = nil
+        }
+        #else
+        .onChange(of: console.sessionID) { _, _ in
+            mentionDismissed = nil
+            mentionComposingIME = false
         }
         #endif
     }
@@ -964,6 +1032,22 @@ struct ComposerView: View {
         #if os(iOS)
         GrowingTextEditor(text: $console.composerText, placeholder: placeholder,
                           maxLines: 6, isEditing: $console.composerEditing.animation(Self.editingChange),
+                          refs: console.composerRefs,
+                          pendingCaretUTF16: console.composerPendingCaretUTF16,
+                          onConsumePendingCaret: { console.composerPendingCaretUTF16 = nil },
+                          onCaretChange: { caret, composing in
+                              if console.composerCaretUTF16 != caret {
+                                  console.composerCaretUTF16 = caret
+                              }
+                              if mentionComposingIME != composing {
+                                  mentionComposingIME = composing
+                              }
+                          },
+                          onPasteText: { pasted in
+                              if let host = app.baseURL?.absoluteString {
+                                  console.chipPastedURL(pasted, host: host)
+                              }
+                          },
                           suggestion: offeredSuggestion, useSuggestion: useSuggestionByTouch)
             .frame(maxWidth: .infinity)
         #else
@@ -977,11 +1061,11 @@ struct ComposerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .focused($inputFocused)
             .onSubmit { onReturn() }
-            .onKeyPress(.upArrow) { moveSlash(-1) }
-            .onKeyPress(.downArrow) { moveSlash(1) }
+            .onKeyPress(.upArrow) { showMention ? moveMention(-1) : moveSlash(-1) }
+            .onKeyPress(.downArrow) { showMention ? moveMention(1) : moveSlash(1) }
             .onMacComposerHistoryArrow(
                 isFocused: { inputFocused },
-                isSuppressed: { showSlash },
+                isSuppressed: { showSlash || showMention },
                 onStep: { direction, caret in
                     console.stepComposerHistory(direction, caret: caret)
                 }
@@ -990,6 +1074,7 @@ struct ComposerView: View {
             // it always has. The box is empty whenever one is offered, so no `/` menu is open.
             .onKeyPress(keys: [.tab]) { press in
                 guard press.modifiers.isEmpty else { return .ignored }
+                if pickHighlightedMention() { return .handled }
                 // Tab is the optimizer's key in the box, as on the web: Use on its card, and on a draft
                 // it can take, Optimize. While a press is out, and on a spent draft, Tab moves focus.
                 if console.promptOptimizer.suggestion != nil, !showSlash {
@@ -1013,6 +1098,10 @@ struct ComposerView: View {
                 }
                 if showSlash {
                     slashDismissed = console.slashToken
+                    return .handled
+                }
+                if showMention {
+                    mentionDismissed = mentionToken
                     return .handled
                 }
                 // No slash menu open: blur the field and hand ↑/↓ back to the session list, so the
@@ -1087,6 +1176,15 @@ struct ComposerView: View {
                                            ? CursorRuntime.contextUnavailable : nil,
                                        modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
                                        actions: contextActions, plan: plan)
+                #if os(macOS)
+                // The Mac gauge carries the web's own 6pt chip padding, so the toolbar's 8pt
+                // spacing would leave it 4pt further from Send than the web's 4px gap.
+                .padding(.trailing, -4)
+                // The web's model chip keeps 8px of its own padding after the effort, then the 4px
+                // gap and the gauge's 6: 18pt from "Default" to the ring. The Mac's chip draws no
+                // padding, so the toolbar's 8 and the gauge's 6 left 13; the 5 it lacks go here.
+                .padding(.leading, 5)
+                #endif
             }
             // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
             if showsOptimize {
@@ -1239,6 +1337,21 @@ struct ComposerView: View {
                 // A send that arrives while an attachment is still uploading waits for the
                 // bytes (ConsoleModel.send) rather than dropping it. Spin in place — same
                 // footprint, so nothing reflows — so that wait doesn't read as a dead tap.
+                #if os(macOS)
+                // The web's loading Send (`.composer-send` with `loading`): the grey disc, the
+                // arrow swapped for LoadingOutlined's white arc, the whole button at 65%.
+                if console.sending || console.waitingForUploads {
+                    SpinnerGlyph(color: .white, size: 14)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(OrbitTokens.Palette.border))
+                        .opacity(0.65)
+                        .contentShape(Rectangle())
+                } else {
+                    sendGlyph
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                #else
                 sendGlyph
                     .opacity(console.waitingForUploads ? 0 : 1)
                     .overlay {
@@ -1246,6 +1359,7 @@ struct ComposerView: View {
                     }
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
+                #endif
             }
             .buttonStyle(.plain)
             .disabled(!console.canSend)
@@ -2516,6 +2630,105 @@ struct ComposerView: View {
         min(slashHeight, Self.slashMenuMaxHeight) + Self.slashMenuPadding * 2
     }
 
+    // MARK: `@` reference menu
+
+    private var mentionToken: String? {
+        guard !showSlash, console.sendBlockedMessage == nil else { return nil }
+        return console.mentionToken
+    }
+
+    private var mentionRunners: [Runner] {
+        let rows = app.agents?.runnerRows ?? []
+        return rows.isEmpty ? (app.runners?.runners ?? []) : rows
+    }
+
+    private var mentionRows: [ComposerRefMenuRow] {
+        guard let token = mentionToken else { return [] }
+        return ComposerReferences.mentionRows(
+            query: token,
+            workspaces: app.orderedAgents,
+            runners: mentionRunners,
+            sessionCounts: app.runners?.sessionCounts ?? [],
+            sessions: console.mentionSessions(for: token),
+            currentSessionID: console.isDraft ? nil : console.sessionID
+        )
+    }
+
+    private var mentionSessionsLoading: Bool {
+        guard let token = mentionToken else { return false }
+        return console.isMentionSessionsLoading(for: token)
+    }
+
+    private var showMention: Bool {
+        guard boxFocused,
+              let token = mentionToken,
+              token != mentionDismissed else { return false }
+        let rows = mentionRows
+        return !rows.isEmpty || mentionSessionsLoading || ComposerReferences.showsEmpty(query: token)
+    }
+
+    /// Drives the debounced `/sessions/search` task while the `@` popup is open and no CJK / Pinyin
+    /// IME composition is in flight.
+    private var mentionSearchTaskID: String? {
+        guard showMention, !mentionComposingIME, let token = mentionToken else { return nil }
+        return token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Dynamic max height for the scrollable list inside `ComposerRefMenuView` so it stays clear of
+    /// the top navigation bar even when the keyboard is open and the draft grows to multiple lines.
+    private var mentionMaxListHeight: CGFloat {
+        #if os(iOS)
+        guard composerMinY > 0 else { return 260 }
+        // Reserve room for status bar + navigation bar (~116pt), popup header (~36pt) and 8pt gap.
+        let available = composerMinY - 116 - 52
+        return min(260, max(120, available))
+        #else
+        return 260
+        #endif
+    }
+
+    /// The row Return and Tab pick on the Mac. iOS has no hardware-key path through its editor, so
+    /// it draws no highlight.
+    private var highlightedMentionID: String? {
+        #if os(macOS)
+        let rows = mentionRows
+        return rows.isEmpty ? nil : rows[min(mentionIndex, rows.count - 1)].id
+        #else
+        return nil
+        #endif
+    }
+
+    private func pickMention(_ row: ComposerRefMenuRow) {
+        console.pickMention(row)
+        #if os(macOS)
+        // The Mac field reports no caret, so the `@` token is always read at the end of the text;
+        // a caret left behind by the pick would pin later reads to the old length.
+        console.composerCaretUTF16 = nil
+        console.composerPendingCaretUTF16 = nil
+        #endif
+        mentionDismissed = nil
+        mentionIndex = 0
+        requestFocus()
+    }
+
+    /// ↑/↓ while the `@` menu shows rows: move the highlight, wrapping, as the web's menu does.
+    private func moveMention(_ delta: Int) -> KeyPress.Result {
+        guard showMention else { return .ignored }
+        let count = mentionRows.count
+        guard count > 0 else { return .ignored }
+        mentionIndex = (min(mentionIndex, count - 1) + delta + count) % count
+        return .handled
+    }
+
+    /// Return or Tab while the `@` menu shows rows: pick the highlighted one.
+    private func pickHighlightedMention() -> Bool {
+        guard showMention else { return false }
+        let rows = mentionRows
+        guard !rows.isEmpty else { return false }
+        pickMention(rows[min(mentionIndex, rows.count - 1)])
+        return true
+    }
+
     private var slashMenu: some View {
         let matches = console.slashMatches
         let highlightID = matches.indices.contains(slashIndex) ? matches[slashIndex].id : matches.first?.id
@@ -2573,6 +2786,7 @@ struct ComposerView: View {
     // MARK: keyboard + pickers
 
     private func onReturn() {
+        if pickHighlightedMention() { return }
         if showSlash {
             let matches = console.slashMatches
             guard !matches.isEmpty else { return }
@@ -2644,55 +2858,43 @@ struct ComposerView: View {
 }
 
 /// The engine's guess at the next message, drawn on the empty field's first line where the
-/// placeholder would be (docs/prompt-suggestions-design.md §4.1). On a Mac, Use at its end (or Tab)
-/// takes it, and only Use takes the click. A touch screen has no button: a double-tap on the line
-/// takes it (`GrowingTextEditor`), and the words are followed by
-/// "Double-tap". Either way a tap anywhere else lands in the field, to type something else.
+/// placeholder would be (docs/prompt-suggestions-design.md §4.1). Neither platform draws a button:
+/// the words are followed by how to take them. On a Mac that is a Tab key, shown whether or not the
+/// caret is in the box, as iOS always shows its hint. A touch screen has no Tab: a
+/// double-tap on the line takes it (`GrowingTextEditor`), and the words are followed by
+/// "Double-tap". Either way a tap anywhere on the line lands in the field, to type something else.
 private struct PromptSuggestionLine: View {
     let text: String
-    #if !os(iOS)
-    let accept: () -> Void
-    #endif
 
     var body: some View {
-        #if os(iOS)
         // The words give way before the hint does, and the hint is smaller, so the line keeps the
         // field's own line height and the words sit exactly where typed ones would.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             words
+            #if os(iOS)
             Text("Double-tap")
                 .font(.orbitLabel)
                 .foregroundStyle(Self.placeholderColor)
                 .fixedSize()
+            #else
+            // The key the sidebar's Search row draws for ⌘K (`AgentsView`), as the web does.
+            Text("Tab")
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.horizontal, 5)
+                .frame(height: 18)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                .fixedSize()
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .allowsHitTesting(false)
+        #if os(iOS)
         // VoiceOver hears the guess from the field itself, with its "Use suggestion" action.
         .accessibilityHidden(true)
         #else
-        words
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Room for Use, which hangs over the line's end instead of setting its height: the line
-            // keeps the field's own line height, so the words sit exactly where typed ones would.
-            .padding(.trailing, 64)
-            .allowsHitTesting(false)
-            .overlay(alignment: .trailing) {
-                Button(action: accept) {
-                    HStack(spacing: 5) {
-                        Text("Use")
-                        Text("⇥").foregroundStyle(.secondary)
-                    }
-                    .font(.orbitLabel.weight(.semibold))
-                    .padding(.horizontal, 11)
-                    .frame(height: 26)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .accessibilityLabel("Use suggestion: \(text)")
-                .help("Use this suggestion")
-            }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Suggested reply: \(text). Press Tab to use it.")
         #endif
     }
 
@@ -2894,6 +3096,56 @@ private struct ComposerImageChip: View {
 }
 
 #if os(iOS)
+private extension NSAttributedString.Key {
+    static let orbitComposerRef = NSAttributedString.Key("io.orbitd.composerRef")
+}
+
+/// TextKit 1 layout manager that draws soft rounded brand-tinted pills behind picked `@` / `#`
+/// references inside `GrowingTextEditor` without altering glyph widths or caret alignment.
+private final class ComposerChipLayoutManager: NSLayoutManager {
+    var chipColor: UIColor = .systemBlue
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+        guard let storage = textStorage, let ctx = UIGraphicsGetCurrentContext() else { return }
+        let charRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        guard charRange.length > 0 else { return }
+
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+
+        let fillColor = chipColor.withAlphaComponent(0.10)
+        let strokeColor = chipColor.withAlphaComponent(0.35)
+
+        storage.enumerateAttribute(.orbitComposerRef, in: charRange, options: []) { value, attrRange, _ in
+            guard value != nil else { return }
+            let chipGlyphs = glyphRange(forCharacterRange: attrRange, actualCharacterRange: nil)
+            guard chipGlyphs.length > 0 else { return }
+            for container in textContainers {
+                enumerateEnclosingRects(
+                    forGlyphRange: chipGlyphs,
+                    withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                    in: container
+                ) { rect, _ in
+                    var pill = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2, dy: 0.5)
+                    if pill.origin.x < origin.x {
+                        let shift = origin.x - pill.origin.x
+                        pill.origin.x = origin.x
+                        pill.size.width = max(0, pill.size.width - shift)
+                    }
+                    guard pill.width > 1, pill.height > 1 else { return }
+                    let path = UIBezierPath(roundedRect: pill, cornerRadius: 6)
+                    fillColor.setFill()
+                    path.fill()
+                    strokeColor.setStroke()
+                    path.lineWidth = 1
+                    path.stroke()
+                }
+            }
+        }
+    }
+}
+
 /// A `UITextView`-backed multiline input that grows with its content up to `maxLines`, then scrolls
 /// internally. The iOS composer needs this because SwiftUI's `TextField(axis: .vertical)` grows only
 /// intermittently as text soft-wraps: its reported height lags a layout pass, so a wrapped line —
@@ -2907,6 +3159,15 @@ private struct GrowingTextEditor: UIViewRepresentable {
     let placeholder: String
     let maxLines: Int
     @Binding var isEditing: Bool
+    /// Picked inline `@` / `#` references rendered as rounded pills and deleted atomically on Backspace.
+    var refs: [String: ComposerPickedReference] = [:]
+    /// One-shot caret offset requested after inserting a picked chip from the `@` menu.
+    var pendingCaretUTF16: Int? = nil
+    var onConsumePendingCaret: () -> Void = {}
+    /// Reports `(caretUTF16, isComposingIME)` on text or selection changes.
+    var onCaretChange: (Int, Bool) -> Void = { _, _ in }
+    /// Reports pasted plain text so Orbit page URLs can resolve into inline chips.
+    var onPasteText: (String) -> Void = { _ in }
     /// The guess the empty field offers (`PromptSuggestionLine` draws it), nil when there is none.
     /// While there is one, a double-tap on the field takes it with `useSuggestion`, and so does
     /// VoiceOver's "Use suggestion" action: VoiceOver's own double-tap is its "activate".
@@ -2916,12 +3177,19 @@ private struct GrowingTextEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> PlaceholderTextView {
-        let view = PlaceholderTextView(frame: .zero, textContainer: nil)
-        // Touching `layoutManager` opts the field into TextKit 1, whose `sizeThatFits` measures the
-        // wrapped height synchronously and predictably across iOS versions — the whole point here.
-        // (TextKit 2's async layout is what leaves the height stale for a pass.) A plain composer
-        // needs none of TextKit 2's features, so this trade is free.
-        _ = view.layoutManager
+        // Explicit TextKit 1 stack (`NSTextStorage` + `ComposerChipLayoutManager` + `NSTextContainer`)
+        // so `sizeThatFits` measures wrapped height synchronously AND inline reference chips draw
+        // rounded pill underlays without altering glyph metrics.
+        let storage = NSTextStorage()
+        let layoutManager = ComposerChipLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        container.lineFragmentPadding = 0
+        layoutManager.addTextContainer(container)
+        storage.addLayoutManager(layoutManager)
+
+        let view = PlaceholderTextView(frame: .zero, textContainer: container)
+        view.chipLayoutManager = layoutManager
         view.delegate = context.coordinator
         view.font = UIFont.preferredFont(forTextStyle: .body)   // matches Font.orbitControl (.body) on iOS
         view.adjustsFontForContentSizeCategory = true
@@ -2933,6 +3201,9 @@ private struct GrowingTextEditor: UIViewRepresentable {
         // scrolls within that cap once it's exceeded rather than clipping.
         view.isScrollEnabled = true
         view.placeholderLabel.font = view.font
+        view.onPasteText = { [weak coordinator = context.coordinator] pasted in
+            coordinator?.parent.onPasteText(pasted)
+        }
         // Off until a suggestion is on offer (`updateUIView`). The field's own taps wait on it then
         // (the coordinator's delegate, below); its touches still reach it as they always have.
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTapped(_:)))
@@ -2947,7 +3218,20 @@ private struct GrowingTextEditor: UIViewRepresentable {
 
     func updateUIView(_ view: PlaceholderTextView, context: Context) {
         context.coordinator.parent = self
-        if view.text != text { view.text = text }
+        view.onPasteText = { [weak coordinator = context.coordinator] pasted in
+            coordinator?.parent.onPasteText(pasted)
+        }
+        let consumeCaret = context.coordinator.syncTextAndChips(
+            in: view,
+            text: text,
+            refs: refs,
+            pendingCaretUTF16: pendingCaretUTF16
+        )
+        if consumeCaret {
+            DispatchQueue.main.async { [weak coordinator = context.coordinator] in
+                coordinator?.parent.onConsumePendingCaret()
+            }
+        }
         view.placeholderLabel.text = placeholder
         view.placeholderLabel.isHidden = !text.isEmpty
         view.setNeedsLayout()
@@ -2988,12 +3272,96 @@ private struct GrowingTextEditor: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var parent: GrowingTextEditor
         weak var doubleTap: UITapGestureRecognizer?
+        private var isApplyingStyling = false
+        private var lastStyledText = ""
+        private var lastStyledRefs: [String: ComposerPickedReference] = [:]
         lazy var useAction = UIAccessibilityCustomAction(name: "Use suggestion") { [weak self] _ in
             guard let self, self.parent.suggestion != nil else { return false }
             self.parent.useSuggestion()
             return true
         }
         init(_ parent: GrowingTextEditor) { self.parent = parent }
+
+        /// Synchronize external text updates and inline chip attributes while keeping active CJK /
+        /// Pinyin IME marked text strictly untouched. Returns `true` when `pendingCaretUTF16` was consumed.
+        func syncTextAndChips(
+            in view: PlaceholderTextView,
+            text: String,
+            refs: [String: ComposerPickedReference],
+            pendingCaretUTF16: Int?
+        ) -> Bool {
+            // Never mutate textStorage attributes while an IME composition session has marked text.
+            if view.markedTextRange != nil, view.text == text {
+                return false
+            }
+            let textChanged = view.text != text
+            let styleChanged = textChanged || lastStyledText != text || lastStyledRefs != refs
+            guard styleChanged || pendingCaretUTF16 != nil else { return false }
+
+            isApplyingStyling = true
+            defer { isApplyingStyling = false }
+
+            let baseFont = UIFont.preferredFont(forTextStyle: .body)
+            let chipColor = view.tintColor ?? .systemBlue
+            view.chipLayoutManager?.chipColor = chipColor
+
+            let previousSelection = view.selectedRange
+            if textChanged {
+                view.text = text
+            }
+            if styleChanged {
+                applyChipAttributes(to: view, text: text, refs: refs, font: baseFont, chipColor: chipColor)
+                lastStyledText = text
+                lastStyledRefs = refs
+                view.invalidateIntrinsicContentSize()
+            }
+
+            let maxOffset = (text as NSString).length
+            let targetSelection: NSRange
+            let consumedCaret: Bool
+            if let pendingCaretUTF16 {
+                targetSelection = NSRange(location: max(0, min(pendingCaretUTF16, maxOffset)), length: 0)
+                consumedCaret = true
+            } else if textChanged {
+                targetSelection = NSRange(location: maxOffset, length: 0)
+                consumedCaret = false
+            } else {
+                let loc = max(0, min(previousSelection.location, maxOffset))
+                let len = max(0, min(previousSelection.length, maxOffset - loc))
+                targetSelection = NSRange(location: loc, length: len)
+                consumedCaret = false
+            }
+            if view.selectedRange != targetSelection {
+                view.selectedRange = targetSelection
+            }
+            view.typingAttributes = [.font: baseFont, .foregroundColor: UIColor.label]
+            return consumedCaret
+        }
+
+        private func applyChipAttributes(
+            to view: PlaceholderTextView,
+            text: String,
+            refs: [String: ComposerPickedReference],
+            font: UIFont,
+            chipColor: UIColor
+        ) {
+            let storage = view.textStorage
+            let fullRange = NSRange(location: 0, length: storage.length)
+            guard fullRange.length > 0 else { return }
+            storage.beginEditing()
+            storage.setAttributes([.font: font, .foregroundColor: UIColor.label], range: fullRange)
+            if !refs.isEmpty {
+                for seg in ComposerReferences.segments(in: text, refs: refs) {
+                    guard case .ref(_, _, let r) = seg, NSMaxRange(r) <= storage.length else { continue }
+                    storage.addAttributes(
+                        [.foregroundColor: chipColor, .orbitComposerRef: true],
+                        range: r
+                    )
+                }
+            }
+            storage.endEditing()
+            view.setNeedsDisplay()
+        }
 
         @objc func doubleTapped(_ recognizer: UITapGestureRecognizer) {
             guard recognizer.state == .ended, parent.suggestion != nil else { return }
@@ -3022,14 +3390,80 @@ private struct GrowingTextEditor: UIViewRepresentable {
             gestureRecognizer === doubleTap
         }
 
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
+            // Single-tap atomic Backspace deletion of a picked chip + its trailing space.
+            guard replacement.isEmpty,
+                  range.length == 1,
+                  view.markedTextRange == nil,
+                  view.selectedRange.length == 0,
+                  !parent.refs.isEmpty,
+                  let current = view.text,
+                  let delRange = ComposerReferences.chipDeletionRange(
+                      in: current,
+                      refs: parent.refs,
+                      caretUTF16: range.location + 1
+                  ),
+                  delRange.length > 1,
+                  NSMaxRange(delRange) <= (current as NSString).length else {
+                return true
+            }
+
+            let updated = (current as NSString).replacingCharacters(in: delRange, with: "")
+            let placeholderView = view as? PlaceholderTextView
+            isApplyingStyling = true
+            view.text = updated
+            if let placeholderView {
+                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let chipColor = placeholderView.tintColor ?? .systemBlue
+                placeholderView.chipLayoutManager?.chipColor = chipColor
+                applyChipAttributes(to: placeholderView, text: updated, refs: parent.refs, font: baseFont, chipColor: chipColor)
+                lastStyledText = updated
+                lastStyledRefs = parent.refs
+            }
+            view.selectedRange = NSRange(location: delRange.location, length: 0)
+            view.typingAttributes = [
+                .font: UIFont.preferredFont(forTextStyle: .body),
+                .foregroundColor: UIColor.label,
+            ]
+            isApplyingStyling = false
+
+            parent.text = updated
+            placeholderView?.placeholderLabel.isHidden = !updated.isEmpty
+            parent.onCaretChange(delRange.location, false)
+            view.invalidateIntrinsicContentSize()
+            return false
+        }
+
         func textViewDidChange(_ view: UITextView) {
-            if parent.text != view.text { parent.text = view.text }
-            (view as? PlaceholderTextView)?.placeholderLabel.isHidden = !view.text.isEmpty
+            guard !isApplyingStyling else { return }
+            let current = view.text ?? ""
+            let composing = view.markedTextRange != nil
+            if parent.text != current { parent.text = current }
+            if !composing, let placeholderView = view as? PlaceholderTextView, !parent.refs.isEmpty {
+                isApplyingStyling = true
+                let sel = view.selectedRange
+                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let chipColor = placeholderView.tintColor ?? .systemBlue
+                placeholderView.chipLayoutManager?.chipColor = chipColor
+                applyChipAttributes(to: placeholderView, text: current, refs: parent.refs, font: baseFont, chipColor: chipColor)
+                lastStyledText = current
+                lastStyledRefs = parent.refs
+                view.selectedRange = sel
+                view.typingAttributes = [.font: baseFont, .foregroundColor: UIColor.label]
+                isApplyingStyling = false
+            }
+            (view as? PlaceholderTextView)?.placeholderLabel.isHidden = !current.isEmpty
+            parent.onCaretChange(view.selectedRange.location, composing)
             // Nudge SwiftUI to re-run `sizeThatFits` so the box tracks the new line count immediately.
             view.invalidateIntrinsicContentSize()
         }
+        func textViewDidChangeSelection(_ view: UITextView) {
+            guard !isApplyingStyling else { return }
+            parent.onCaretChange(view.selectedRange.location, view.markedTextRange != nil)
+        }
         func textViewDidBeginEditing(_ view: UITextView) {
             if !parent.isEditing { parent.isEditing = true }
+            parent.onCaretChange(view.selectedRange.location, view.markedTextRange != nil)
         }
         func textViewDidEndEditing(_ view: UITextView) {
             if parent.isEditing { parent.isEditing = false }
@@ -3041,6 +3475,8 @@ private struct GrowingTextEditor: UIViewRepresentable {
 /// where typed text begins given the zeroed text-container insets.
 private final class PlaceholderTextView: UITextView {
     let placeholderLabel = UILabel()
+    weak var chipLayoutManager: ComposerChipLayoutManager?
+    var onPasteText: ((String) -> Void)?
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -3049,6 +3485,22 @@ private final class PlaceholderTextView: UITextView {
         addSubview(placeholderLabel)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        chipLayoutManager?.chipColor = tintColor ?? .systemBlue
+        setNeedsDisplay()
+    }
+
+    override func paste(_ sender: Any?) {
+        let pasted = UIPasteboard.general.string
+        super.paste(sender)
+        if let pasted, !pasted.isEmpty {
+            DispatchQueue.main.async { [weak self] in
+                self?.onPasteText?(pasted)
+            }
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

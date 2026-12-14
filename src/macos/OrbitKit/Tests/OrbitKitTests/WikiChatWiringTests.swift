@@ -287,7 +287,7 @@ final class WikiChatWiringTests: XCTestCase {
                              "let made = await create(WikiChatLogic.FirstMessage(",
                              "words: composerText, attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
                              "permissionMode: permissionMode.rawValue,",
-                             "effort: effort.rawValue, fastMode: fastMode))", "guard made else { return }",
+                             "effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))", "guard made else { return }",
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")
         XCTAssertTrue(console.contains("&& !pendingAttachments.isEmpty && wikiChat?.create == nil"),
                       "a new chat's files never go without words")

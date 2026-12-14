@@ -24,6 +24,8 @@ import {
   type ManagedRunnerStatus,
 } from '@orbit/shared';
 
+import { heldBetaVersion } from './managed-runner-beta';
+import { compareRunnerReleaseVersions, isRunnerReleaseVersion } from '../runner-api/runner-release';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { heldFilter } from '../common/session-release';
 import { turnStateFilter } from '../sessions/session-turn-state';
@@ -47,7 +49,8 @@ import { clampManagedConcurrency, managedConcurrencyCeiling } from './managed-ru
 import type { ManagedRunnerSignIn } from './managed-runner-sign-in';
 import { SIGNED_IN_PAGE, SIGNED_IN_PASS_SECONDS, SignedInPassTimer, signedInWithoutMapping } from './managed-runner-signed-in';
 import { managedRunnerWork, recordManagedDemand } from './managed-runner-work';
-import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
+import { pendingResize } from './managed-runner-size';
+import { freshInstanceReport, managedRunnerResizeHold, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { DEFAULT_HEARTBEAT_FRESH_MS, managedRunnerStatus, managedRunnerUnavailableReason, ownerUpdatePending } from './managed-runner-status';
 import { ownerModels } from '../free-model-trial/free-model-trial';
 import { openCodeFreeTrialCloudOn } from '../free-model-trial/free-model-trial-cloud-switch';
@@ -134,7 +137,12 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const available = !!this.runtime?.available;
     // Off, management is frozen and nothing more is read than the mapping and its runner.
     const ownerDisabled = this.gate.enabled ? await ownerAccountDisabled(this.prisma, ownerId) : false;
-    return managedRunnerStatus({
+    const standardSize = mapping && this.runtime?.available ? this.managerOf(this.runtime, mapping).backend.standardSize?.() : undefined;
+    // Counted only while a resize waits for them: the sentence names what holds its drain.
+    const resizeHold = mapping && standardSize && this.runtime?.available && mapping.managementState === 'READY' && pendingResize(standardSize, mapping)
+      ? await managedRunnerResizeHold(this.prisma, mapping, new Date(), this.runtime.profile.lifecycle.heartbeatFreshSeconds * 1000)
+      : undefined;
+    const status = managedRunnerStatus({
       enabled: this.gate.enabled,
       available,
       // Only what could still be offered is asked: an account with a mapping has had its answer.
@@ -153,7 +161,37 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
       now: new Date(),
       heartbeatFreshMs: this.runtime?.available ? this.runtime.profile.lifecycle.heartbeatFreshSeconds * 1000 : DEFAULT_HEARTBEAT_FRESH_MS,
       stopsInstances: mapping && this.runtime?.available ? !!this.managerOf(this.runtime, mapping).backend.stopInstance : undefined,
+      standardSize,
+      resizeHold,
     });
+    // A previous image can have a target release label without the commit needed for an update offer.
+    const versionOnly = !ownerDisabled && mapping?.managementState === 'READY' && !mapping.currentImageSha
+      && mapping.currentImageVersion !== runner?.version ? mapping.currentImageVersion : undefined;
+    const latest = await heldBetaVersion(this.prisma, ownerId, status.update?.current.version ?? versionOnly);
+    if (latest) {
+      delete status.update;
+      status.betaHeld = { latest };
+    }
+    // Where a stable release is pinned (runner.stableImage), an account without Beta updates is measured against it, so
+    // `update` above offers only the stable image. The newer beta it does not take is said when there is no such update
+    // to offer, since a held card stands in place of Update Now.
+    const ahead = !latest && !status.update && !ownerDisabled && mapping?.managementState === 'READY' ? this.betaBesideStable(runner?.version) : undefined;
+    const held = ahead ? await heldBetaVersion(this.prisma, ownerId, ahead) : undefined;
+    if (held) status.betaHeld = { latest: held };
+    return status;
+  }
+
+  /**
+   * The release of `runner.image` where the Kubernetes profile pins another stable release's image beside it
+   * (docs/runner-beta-updates-design.md §3), when a runner reporting `running` runs an older release: one it reports
+   * no release for (`managed-<sha>`) is older. Undefined otherwise.
+   */
+  private betaBesideStable(running: string | null | undefined): string | undefined {
+    const profile = this.runtime?.available ? this.runtime.profile : undefined;
+    if (!profile || profile.backend === 'docker' || !running) return undefined;
+    const { image, imageVersion, stableImage } = profile.runner;
+    if (!stableImage || stableImage === image || !imageVersion) return undefined;
+    return !isRunnerReleaseVersion(running) || compareRunnerReleaseVersions(running, imageVersion) < 0 ? imageVersion : undefined;
   }
 
   /**
@@ -373,7 +411,11 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
     const runtime = this.operable();
     await this.refuseDisabledOwner(ownerId);
     const mapping = await this.owned(ownerId);
-    if (ownerUpdatePending(mapping)) return this.status(ownerId);
+    if (ownerUpdatePending(mapping)) {
+      const status = await this.status(ownerId);
+      if (!status.betaHeld) return status;
+      throw new ConflictException({ code: MANAGED_RUNNER_CURRENT, message: 'This managed runner already runs the current version.' });
+    }
     if (mapping.managementState !== 'READY' || mapping.desiredState !== 'RUNNING') {
       throw new ConflictException({ code: MANAGED_RUNNER_TRANSITION_REFUSED, message: `A ${mapping.managementState} managed runner is not updated.` });
     }
@@ -601,8 +643,9 @@ export class ManagedRunnerService implements OnModuleInit, OnModuleDestroy, Mana
               name: MANAGED_RUNNER_NAME,
               tokenHash: sha256(generateToken(32)),
               status: 'OFFLINE',
-              // The profile's seed, at most what the runner's memory allows (managed-runner-concurrency.ts).
-              maxConcurrent: clampManagedConcurrency(profile.runner.maxConcurrent, managedConcurrencyCeiling(runtime)),
+              // The profile's seed, at most what the runner's memory allows (managed-runner-concurrency.ts): a new
+              // mapping has no size of its own yet, so its memory is the profile's.
+              maxConcurrent: clampManagedConcurrency(profile.runner.maxConcurrent, managedConcurrencyCeiling(runtime, null)),
               // Not the column's 10 GB default: with no floor set, a managed runner keeps a share of its volume free
               // (managed-runner-storage.ts).
               minFreeDiskMb: null,

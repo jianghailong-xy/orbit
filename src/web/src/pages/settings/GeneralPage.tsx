@@ -252,6 +252,25 @@ export function GeneralSettingsPage() {
           />
         </SettingsCard>
       </SettingsSection>
+
+      {/* docs/runner-beta-updates-design.md: absent means off; only `true` turns betas on. */}
+      <SettingsSection title="Updates">
+        <SettingsCard>
+          <SettingsRow
+            anchor={S.acceptBetaUpdates.anchor}
+            title={S.acceptBetaUpdates.title}
+            description={S.acceptBetaUpdates.description}
+            control={
+              <Switch
+                aria-label="Beta updates"
+                checked={prefs.acceptBetaUpdates === true}
+                onCheckedChange={(v) => save.mutate({ acceptBetaUpdates: v })}
+                loading={save.isPending}
+              />
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
     </div>
   );
 }

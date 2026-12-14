@@ -224,4 +224,14 @@ class SubagentBlockTest {
         val bg = event(8, "tool_use", """{"id":"toolu_bg","name":"mcp__orbit__delegate","input":{"background":true}}""")
         assertFalse(Steps.groupable(transcriptRows(listOf(bg, event(9, "tool_result", """{"toolUseId":"toolu_bg","content":"{}"}"""))).single()))
     }
+
+    /** docs/workspace-machines-design.md §9.5 (web `chat-subagent-sync`): the machine and the commit synced to it, then the one returned. */
+    @Test fun aSyncedRunNamesItsMachineAndBothCommits() {
+        fun row(extra: String) = SubagentRun.from(json("""{"toolUseId":"t","status":"DONE","createdAt":"2026-11-11T11:02:31.000Z"$extra}""").jsonObject)!!
+        assertEquals(listOf("mac-studio · synced 0123456", "returned 89abcde"),
+            row(""","targetMachineName":"mac-studio","syncBaseSha":"0123456789","syncResultSha":"89abcdef01"""").syncBadges)
+        assertEquals("a removed machine still shows its sync", listOf("Removed machine · synced 0123456"),
+            row(""","targetMachineName":null,"syncBaseSha":"0123456789","syncResultSha":null""").syncBadges)
+        assertTrue("no sync, no badge", row("").syncBadges.isEmpty())
+    }
 }

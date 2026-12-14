@@ -52,6 +52,8 @@ export interface CreateSessionDto {
   /** The runner this session is pinned to. Optional when `workspaceId` is given —
    *  the runner is then derived from the workspace's machine. */
   assignedRunnerId?: string;
+  /** The active attachment to use in workspaceId. Omitted for automatic selection. */
+  machineId?: string;
   workspaceId?: string;
   /** Instead of `workspaceId`, with `assignedRunnerId`: a workspace on that machine made in the same transaction as
    *  the session and its first message — `{ workDir }` for a folder already there, `{ newFolder }` for one the runner

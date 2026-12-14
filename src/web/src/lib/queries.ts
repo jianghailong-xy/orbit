@@ -232,6 +232,8 @@ export interface UserPreferences {
   /** Settings › General › Prompt optimizer (@orbit/shared prompt-optimizer.ts): the composer's
    *  ✦ Optimize button. Absent means OFF; only turning it on has to be written. */
   promptOptimizer?: boolean;
+  /** Settings › General › Updates (@orbit/shared beta-updates.ts): absent means OFF; only `true` turns it on. */
+  acceptBetaUpdates?: boolean;
   /** "Show both languages": absent means OFF. */
   translationBilingual?: boolean;
   /** The provider slugs no SubAgent of this account is routed onto (docs/subagent-design.md §7). Absent: none. */

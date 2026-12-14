@@ -57,7 +57,7 @@ export const mountModeWord = (mode: ManagedSandboxMountMode): MountModeWord => (
  */
 export async function takeMount(
   prisma: Db,
-  input: { accountId: string; sandboxId: string; sessionId: string; mountId: string; mode: ManagedSandboxMountMode },
+  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; mode: ManagedSandboxMountMode },
   now: Date,
 ): Promise<MountAttachment> {
   return inSandboxAccount(prisma as PrismaClient, input.accountId, (tx) => takeMountRow(tx, input, now));
@@ -66,7 +66,7 @@ export async function takeMount(
 /** takeMount's unit, in the account's transaction. */
 async function takeMountRow(
   tx: Prisma.TransactionClient,
-  input: { accountId: string; sandboxId: string; sessionId: string; mountId: string; mode: ManagedSandboxMountMode },
+  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; mode: ManagedSandboxMountMode },
   now: Date,
 ): Promise<MountAttachment> {
   await requireExecSandbox(tx, input);
@@ -92,7 +92,7 @@ async function takeMountRow(
 /** The refusal of a second mount: whose the first is, and what the asker can do about it. */
 function mountExists(
   live: { commandId: string | null; sessionId: string | null; mountMode: ManagedSandboxMountMode | null; session: { title: string | null } | null },
-  asked: { sessionId: string; mode: ManagedSandboxMountMode },
+  asked: { sessionId: string | null; mode: ManagedSandboxMountMode },
 ): ExecAttachRefused {
   const mode = mountModeWord(live.mountMode!);
   const more = { mountId: live.commandId, mode, sessionId: live.sessionId === null ? null : uuidToBase62(live.sessionId) };
@@ -128,7 +128,7 @@ function mountExists(
  */
 export async function retakeMount(
   prisma: Db,
-  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; expectHolder?: number },
+  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; expectHolder?: number; sessionless?: boolean },
   now: Date,
 ): Promise<MountAttachment> {
   return inSandboxAccount(prisma as PrismaClient, input.accountId, (tx) => retakeMountRow(tx, input, now));
@@ -137,7 +137,7 @@ export async function retakeMount(
 /** retakeMount's unit, in the account's transaction. */
 async function retakeMountRow(
   tx: Prisma.TransactionClient,
-  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; expectHolder?: number },
+  input: { accountId: string; sandboxId: string; sessionId: string | null; mountId: string; expectHolder?: number; sessionless?: boolean },
   now: Date,
 ): Promise<MountAttachment> {
   await requireExecSandbox(tx, input);
@@ -146,7 +146,9 @@ async function retakeMountRow(
     select: { id: true, sessionId: true, state: true, mountHolder: true, mountEndReason: true },
   });
   if (!row) throw new ExecAttachRefused(404, SANDBOX_MOUNT_UNKNOWN, `This sandbox has no mount ${input.mountId}.`);
-  if (input.sessionId === null || row.sessionId !== input.sessionId) {
+  // `sessionless`: a landing SHELL step's runner (§6.4.1), whose mount was made without a session, reattaching to it.
+  const mine = input.sessionId === null ? input.sessionless === true && row.sessionId === null : row.sessionId === input.sessionId;
+  if (!mine) {
     throw new ExecAttachRefused(403, SANDBOX_MOUNT_NOT_YOURS, 'Only the session that made a mount attaches to it.');
   }
   if (row.state !== 'RUNNING') {

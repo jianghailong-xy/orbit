@@ -242,6 +242,9 @@ func subagentStartBody(args map[string]interface{}, def subagentDefinition, tool
 	}
 	// Another workspace (docs/subagent-design.md §10.1): by name, or by the capabilities the work needs. Its runner
 	// does not have this machine's copy of the brief, so the prompt goes along.
+	if machine := strings.TrimSpace(getString(args, "machine")); machine != "" {
+		body["machine"] = machine
+	}
 	if workspace := strings.TrimSpace(getString(args, "workspace")); workspace != "" {
 		body["workspace"] = workspace
 	}
@@ -300,5 +303,5 @@ func subagentNeeds(args map[string]interface{}) []string {
 
 // subagentWantsRemote is whether the call asks for another workspace, by name or by needs.
 func subagentWantsRemote(args map[string]interface{}) bool {
-	return strings.TrimSpace(getString(args, "workspace")) != "" || len(subagentNeeds(args)) > 0
+	return strings.TrimSpace(getString(args, "machine")) != "" || strings.TrimSpace(getString(args, "workspace")) != "" || len(subagentNeeds(args)) > 0
 }

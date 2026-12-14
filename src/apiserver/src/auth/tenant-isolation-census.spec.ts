@@ -2,17 +2,16 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { Body, Headers, Param, Query, Req, RequestMethod, UploadedFile, type DynamicModule } from '@nestjs/common';
+import { Body, Headers, Param, Query, Req, RequestMethod, UploadedFile } from '@nestjs/common';
 import {
   CONTROLLER_WATERMARK,
   GUARDS_METADATA,
   METHOD_METADATA,
-  MODULE_METADATA,
   PATH_METADATA,
   ROUTE_ARGS_METADATA,
 } from '@nestjs/common/constants';
 import { getMetadataStorage } from 'class-validator';
-import { AppModule } from '../app.module';
+import { mountedControllers } from './route-census';
 import { PublicIdPipe } from '../common/public-id';
 import { ID_HEADERS } from '../common/public-id-headers';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
@@ -64,24 +63,6 @@ const { defaultMetadataStorage } = require('class-transformer/cjs/storage') as {
 // all the way down, a controller's inherited handlers included. Paths are the controllers' own, under /api.
 
 type Controller = new (...args: never[]) => unknown;
-
-/** Every controller the production app mounts. */
-async function mountedControllers(): Promise<Set<Controller>> {
-  const seen = new Set<unknown>();
-  const controllers = new Set<Controller>();
-  const visit = async (entry: unknown): Promise<void> => {
-    let node = await entry;
-    if (node && typeof node === 'object' && 'forwardRef' in node) node = (node as { forwardRef: () => unknown }).forwardRef();
-    if (!node || seen.has(node)) return;
-    seen.add(node);
-    const dynamic = typeof node === 'object' ? (node as DynamicModule) : undefined;
-    const declared = (key: string) => (Reflect.getMetadata(key, dynamic ? dynamic.module : (node as object)) ?? []) as unknown[];
-    for (const c of [...declared(MODULE_METADATA.CONTROLLERS), ...(dynamic?.controllers ?? [])]) controllers.add(c as Controller);
-    for (const i of [...declared(MODULE_METADATA.IMPORTS), ...(dynamic?.imports ?? [])]) await visit(i);
-  };
-  await visit(AppModule);
-  return controllers;
-}
 
 const isJwtAuthGuard = (guard: unknown) => guard === JwtAuthGuard || guard instanceof JwtAuthGuard;
 const isRunnerGuard = (guard: unknown) =>

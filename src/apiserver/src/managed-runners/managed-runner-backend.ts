@@ -2,6 +2,7 @@ import type { ManagedRunner } from '@prisma/client';
 
 import type { CapacityBudget, ComputeAmounts, StorageAmounts } from './managed-runner-capacity';
 import type { FencingReceiptVerdict, ManagedRunnerPredecessor, ObservedStopProof } from './managed-runner-fencing';
+import type { ManagedRunnerSized, ManagedRunnerSizeAmounts } from './managed-runner-size';
 import type { VolumeFigures } from './managed-runner-storage';
 
 /**
@@ -155,6 +156,14 @@ export interface ManagedDriveMountDelivery {
   remove(mapping: ManagedRunner, credential: ManagedCredential): Promise<void>;
 }
 
+/**
+ * Which pinned image an owner's instances are made from and measured against (docs/runner-beta-updates-design.md §3):
+ * `latest`, the one every instance is made from (Kubernetes: the profile's `runner.image`), or `stable`, the newest
+ * stable release's (`runner.stableImage`, the backend's `stableImage`), for an account without Beta updates. Where the
+ * backend pins no stable image, both are the one image.
+ */
+export type ManagedImageChannel = 'latest' | 'stable';
+
 /** A runner's instance, as found under its name. */
 export interface ManagedInstance {
   /** Its fixed name. Recorded as `podName`. */
@@ -172,6 +181,10 @@ export interface ManagedInstance {
    *  ContainerCreating or PodInitializing). A pull can outlast the startup deadline; the runner has not had a
    *  chance to report in, so the deadline does not fail it. Absent where the backend makes an instance whole. */
   readonly preparing?: boolean;
+  /** No machine has had room for it since `since` (Kubernetes: not placed, its `PodScheduled` condition False for the
+   *  reason Unschedulable, sandbox-queue.ts `unschedulableSince`), with the scheduler's word for the operator's log.
+   *  Absent or null: placed, or not refused. */
+  readonly unschedulable?: { readonly since: Date; readonly detail: string } | null;
   /** Finished, never to start again (Kubernetes: Succeeded or Failed). */
   readonly terminated: boolean;
   /** Terminated, and the host itself reported every process of it ended (Kubernetes: the kubelet's
@@ -188,15 +201,17 @@ export interface ManagedInstance {
   readonly exit: { readonly code: number | null; readonly outOfMemory: boolean; readonly storageFull?: boolean } | null;
   /** The image it was made from, when its host says and that is not the one this backend makes instances from
    *  now (Docker: the image ID against the profile's `runner.image`, which an upgrade moves on; Kubernetes: a Pod
-   *  container's image against the profile's `runner.image`). Absent otherwise. */
+   *  container's image against the profile's `runner.image`, or its `runner.stableImage` for the `stable` channel).
+   *  Absent otherwise. */
   readonly previousImage?: string;
   /** With `previousImage`: the source commit the image it is made from now was built from (its
    *  `org.opencontainers.image.revision` label; Docker: as the channel reports it, Kubernetes: the profile's
-   *  `runner.imageRevision`). Absent when the host or profile does not say. */
+   *  `runner.imageRevision`, or `runner.stableImageRevision`). Absent when the host or profile does not say. */
   readonly currentImageRevision?: string;
-  /** With `currentImageRevision`: the release that image was published for, which its runner reports as its version
+  /** The release that image was published for, which its runner reports as its version
    *  (its `org.opencontainers.image.version` label; Docker: as the channel reports it, Kubernetes: the profile's
-   *  `runner.imageVersion`). Absent for an image built from a checkout, and when the host or profile does not say. */
+   *  `runner.imageVersion`, or `runner.stableImageVersion`). Absent for an image built from a checkout, and when the
+   *  host or profile does not say. */
   readonly currentImageVersion?: string;
   /** True when this instance was created without the root volume-initialization step (Kubernetes: a Pod built
    *  without the `private-volume-directories` initContainer on an already-initialized volume). Used for
@@ -304,6 +319,13 @@ export interface ManagedRunnerBackend {
    * backend whose instances keep their image until they next sleep, or while that image is not known yet.
    */
   readonly rollImage?: string;
+  /**
+   * The image a `stable` channel's instances are made from and rolled onto, where the backend pins one besides
+   * `rollImage` (Kubernetes: the profile's `runner.stableImage`). Absent: every owner's instances are `rollImage`'s.
+   */
+  readonly stableImage?: string;
+  /** With `stableImage`: the release it was published for (Kubernetes: `runner.stableImageVersion`), where known. */
+  readonly stableImageVersion?: string;
 
   /** The fixed names of one runner's objects, from its UUID alone. */
   names(runnerId: string): { volume: string; instance: string; credential: string };
@@ -311,8 +333,12 @@ export interface ManagedRunnerBackend {
   // ── capacity ──
   /** The pool's totals: from configuration, or (Docker) derived from the host where it does not say. */
   capacityBudget(): CapacityBudget | Promise<CapacityBudget>;
-  /** What one running instance reserves from the pool. */
-  computeShare(): ComputeAmounts;
+  /** What one running instance reserves from the pool: one of `mapping`'s size (managed-runner-size.ts), or with no
+   *  mapping, one of the profile's. */
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts;
+  /** The size its runners are built at when they have none of their own: the profile's (managed-runner-size.ts
+   *  `profileDefaultSize`). Absent on a backend that builds every runner alike, whose runners are never resized. */
+  standardSize?(): ManagedRunnerSizeAmounts;
   /** What one data volume reserves from the pool, for as long as it exists. */
   storageShare(): StorageAmounts;
 
@@ -362,15 +388,16 @@ export interface ManagedRunnerBackend {
   readonly driveMount?: ManagedDriveMountDelivery;
 
   // ── the instance ──
-  readInstance(mapping: ManagedRunner): Promise<ManagedInstance | null>;
+  /** The instance under the mapping's name, its image measured against `channel`'s (default `latest`). */
+  readInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<ManagedInstance | null>;
   /**
    * Prove the backend's single-instance guard is in force before any instance is created (Kubernetes:
    * a dry run of a Pod the admission guard must refuse comes back refused by it). Throws a
    * ManagedRunnerConflict when it is missing or cannot be shown; a transient failure as it came.
    */
-  requireInstanceGuard(mapping: ManagedRunner): Promise<void>;
-  /** Create the one instance of the mapping's generation on its recorded volume (create once). */
-  createInstance(mapping: ManagedRunner): Promise<ManagedInstance>;
+  requireInstanceGuard(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<void>;
+  /** Create the one instance of the mapping's generation on its recorded volume (create once), from `channel`'s image. */
+  createInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<ManagedInstance>;
   /** Why the instance found under the mapping's name is not its generation's, or null when it is. */
   instanceProblem(instance: ManagedInstance, mapping: ManagedRunner): string | null;
   /** Remove the recorded instance (`mapping.podUid`), by that UID. Called only once its stop is proven. */

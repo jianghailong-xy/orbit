@@ -653,7 +653,7 @@ export const createInteractiveSession = (body: {
   /** With `freeTrial`: the free-model card's press, which accepts the trial for the account. */
   freeTrialConsent?: true;
 }, signal?: AbortSignal) =>
-  api<{ id: string; workspaceId?: string | null }>('/sessions', {
+  api<{ id: string; workspaceId?: string | null; assignedRunnerId?: string | null }>('/sessions', {
     method: 'POST',
     signal,
     body: {
@@ -1378,6 +1378,7 @@ export interface SessionFolder {
   id: string;
   workspaceId: string;
   name: string;
+  pinnedAt?: string | null;
 }
 
 /** The server trims the name and holds it to 1–60 characters; a name the workspace already has is
@@ -1387,6 +1388,9 @@ export const createSessionFolder = (body: { workspaceId: string; name: string })
 
 export const renameSessionFolder = (id: string, name: string) =>
   api<SessionFolder>(`/session-folders/${id}`, { method: 'PATCH', body: { name } });
+
+export const setSessionFolderPinned = (id: string, pinned: boolean) =>
+  api<SessionFolder>(`/session-folders/${id}`, { method: 'PATCH', body: { pinned } });
 
 /** Deletes the folder only: the sessions in it go back to their workspace's list. */
 export const deleteSessionFolder = (id: string) =>

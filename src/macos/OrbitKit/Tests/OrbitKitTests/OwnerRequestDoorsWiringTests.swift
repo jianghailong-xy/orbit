@@ -110,4 +110,34 @@ final class OwnerRequestDoorsWiringTests: XCTestCase {
         XCTAssertTrue(steps.contains("Button(\"Open\") { openURL(url) }"))
         XCTAssertTrue(steps.contains(".buttonStyle(.borderless)"))
     }
+
+    /// Filing a request reaches the device over `owner_requests.changed` (and via `session.updated`),
+    /// and opening a session row, toast, or console whose row says it is waiting on an owner request
+    /// fetches missing requests right away and lands on the card rather than waiting for the 60s floor.
+    func testOwnerRequestsRefreshLiveAndLandWhenOpenedFromRowOrToast() throws {
+        let app = try appSource("AppModel.swift")
+        let apply = try slice(app, from: "private func apply(_ ev: ControlEvent) {", to: "\n    }\n")
+        XCTAssertTrue(apply.contains("case .ownerRequests(let version):"))
+        XCTAssertTrue(apply.contains("ownerRequests?.changed(version: version)"))
+        XCTAssertTrue(apply.contains("summary.ownerRequests.flatMap({ $0 })"))
+
+        let focus = try slice(app, from: "private func focusConsoleOnOwnerItem(_ sessionID: String) {", to: "\n    }\n")
+        XCTAssertTrue(focus.contains("session.waitingKind == .ownerRequest"))
+        XCTAssertTrue(focus.contains("focusConsoleOnOwnerRequest("))
+
+        let toast = try slice(app, from: "func openNeedsYouToast(", to: "\n    }\n")
+        XCTAssertTrue(toast.contains("target.waitingKind == .ownerRequest"))
+        XCTAssertTrue(toast.contains("focusConsoleOnOwnerRequest("))
+
+        let model = try appSource("OwnerRequestsModel.swift")
+        XCTAssertTrue(model.contains("@ObservationIgnored private let changes = ListReads(key: \"owner-requests\", delay: 1)"))
+        XCTAssertTrue(model.contains("func changed(version: String? = nil)"))
+        XCTAssertTrue(model.contains("func refreshIfDue(now: Date = Date(), live: Bool) async"))
+
+        let view = try appSource("Views/Console/ConsoleView.swift")
+        XCTAssertTrue(view.contains("await appModel.ensureOwnerRequestsLoaded(for: sessionID)"))
+        let scroll = try slice(view, from: ".onChange(of: console.ownerRequestRequest, initial: true) { _, request in",
+                               to: "\n        }")
+        XCTAssertTrue(scroll.contains("landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .top, at: Date())"))
+    }
 }

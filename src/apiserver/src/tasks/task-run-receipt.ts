@@ -118,6 +118,7 @@ export interface TaskRunExecuteTarget {
   prompt: string;
   workspaceId: string;
   runnerId: string;
+  workspaceMachineId?: string;
   /** The engine the Session is created on: the task's engine pin, or the routed engine. Null leaves it
    *  to the session's own resolution — the provider's default engine, else the workspace's seed. */
   engine: string | null;
@@ -164,6 +165,7 @@ export type TaskRunBatchItemPlan = TaskRunPlan & {
   prompt: string;
   workspaceId: string;
   runnerId: string;
+  workspaceMachineId?: string;
   /** As on the single run: the engine pin, or the routed engine; null is resolved at session create. */
   engine: string | null;
   provider: string | null;

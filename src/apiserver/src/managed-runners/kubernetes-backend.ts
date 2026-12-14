@@ -18,6 +18,7 @@ import {
   type ManagedCredential,
   type ManagedDriveMountDelivery,
   type ManagedFencingReceipt,
+  type ManagedImageChannel,
   type ManagedInstance,
   type ManagedReplacementVolume,
   type ManagedRunnerBackend,
@@ -56,6 +57,8 @@ import {
   secretIdentityProblem,
   type ManagedRunnerIdentity,
 } from './managed-runner-resources';
+import { profileDefaultSize, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
+import { schedulerMessage, unschedulableSince } from './sandbox-queue';
 
 /**
  * The Kubernetes + Ceph RBD backend (docs/managed-runner-design.md): the managed runner's objects in
@@ -183,6 +186,12 @@ function podPreparing(pod: Pod): boolean {
   });
 }
 
+/** Since when the scheduler has found no node with room for `pod`, and what it said; null when it has not refused it. */
+function unschedulableOf(pod: Pod): { since: Date; detail: string } | null {
+  const since = unschedulableSince(pod);
+  return since ? { since, detail: schedulerMessage(pod) } : null;
+}
+
 /**
  * Whether the next Pod for `mapping` may omit the root `private-volume-directories` (`init-volume`)
  * initContainer: only when the current volume is already confirmed initialized (`volumeInitializedAt`
@@ -206,6 +215,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
     phase: pod.status?.phase,
     running: pod.status?.phase === 'Running',
     preparing: podPreparing(pod),
+    unschedulable: unschedulableOf(pod),
     terminated,
     stopConfirmed: podStopConfirmed(pod),
     // A deleted Pod that has ended and that the stop-report finalizer still holds does not go by
@@ -213,7 +223,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
     removing: !!pod.metadata.deletionTimestamp && !(terminated && podHeldForStopReport(pod)),
     exit: exitOf(pod),
     ...(previous
-      ? { previousImage: previous, ...(revision ? { currentImageRevision: revision, ...(version ? { currentImageVersion: version } : {}) } : {}) }
+      ? { previousImage: previous, ...(revision ? { currentImageRevision: revision } : {}), ...(version ? { currentImageVersion: version } : {}) }
       : {}),
     ...(omittedVolumeInit ? { omittedVolumeInit: true } : {}),
     pod,
@@ -225,6 +235,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   readonly terms = TERMS;
   readonly location: { readonly clusterKey: string; readonly namespace: string };
   readonly rollImage: string;
+  readonly stableImage?: string;
+  readonly stableImageVersion?: string;
   readonly driveMount?: ManagedDriveMountDelivery;
   readonly ownerStopsOnly = true as const;
 
@@ -234,6 +246,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   ) {
     this.location = { clusterKey: profile.clusterKey, namespace: profile.kubernetes.namespace };
     this.rollImage = profile.runner.image;
+    if (profile.runner.stableImage) this.stableImage = profile.runner.stableImage;
+    if (profile.runner.stableImage && profile.runner.stableImageVersion) this.stableImageVersion = profile.runner.stableImageVersion;
     if (profile.files) {
       const secrets = kube.driveSecrets;
       if (!secrets) throw new Error(`the profile gives runners the drive, but the client cannot reach namespace ${profile.files.namespace}`);
@@ -261,8 +275,12 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return capacityBudget(this.profile);
   }
 
-  computeShare(): ComputeAmounts {
-    return computeShare(this.profile);
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
+    return computeShare(sizedProfile(this.profile, mapping));
+  }
+
+  standardSize(): ManagedRunnerSizeAmounts {
+    return profileDefaultSize(this.profile);
   }
 
   storageShare(): StorageAmounts {
@@ -361,9 +379,11 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   // ── the instance ───────────────────────────────────────────────────────────────────────────
 
-  async readInstance(mapping: ManagedRunner): Promise<KubeInstance | null> {
+  async readInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance | null> {
     const pod = await this.kube.pods.get(managedPodName(mapping.runnerId));
-    return pod ? instanceOf(pod, this.profile.runner.image, this.profile.runner.imageRevision, this.profile.runner.imageVersion) : null;
+    if (!pod) return null;
+    const { image, revision, version } = this.pinned(channel);
+    return instanceOf(pod, image, revision, version);
   }
 
   /**
@@ -371,9 +391,10 @@ export class KubernetesBackend implements ManagedRunnerBackend {
    * run of a Pod it must refuse — this generation's template under another name — comes back
    * refused by it. Admitted, or refused by anything else, nothing is created.
    */
-  async requireInstanceGuard(mapping: ManagedRunner): Promise<void> {
-    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+  async requireInstanceGuard(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<void> {
+    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
       omitVolumeInit: shouldOmitVolumeInit(mapping),
+      image: this.pinned(channel).image,
     });
     probe.metadata.name = managedAdmissionProbeName(mapping.runnerId);
     try {
@@ -387,11 +408,13 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     throw new ManagedRunnerConflict('ADMISSION_GUARD_MISSING', 'a Pod the single-Pod admission guard must refuse was admitted by a dry run');
   }
 
-  async createInstance(mapping: ManagedRunner): Promise<KubeInstance> {
-    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+  async createInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance> {
+    const { image } = this.pinned(channel);
+    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
       omitVolumeInit: shouldOmitVolumeInit(mapping),
+      image,
     });
-    return instanceOf(await this.createOrReadBack(this.kube.pods, pod), this.profile.runner.image);
+    return instanceOf(await this.createOrReadBack(this.kube.pods, pod), image);
   }
 
   /** A Pod under the fixed name that is not this generation's template. (One that replaced the
@@ -491,6 +514,17 @@ export class KubernetesBackend implements ManagedRunnerBackend {
       if (error instanceof KubeApiError && error.status === 404) return;
       throw error;
     }
+  }
+
+  /**
+   * The image `channel`'s Pods are made from, with its source commit and release: the profile's `runner.stableImage`
+   * for `stable` where it pins one, its `runner.image` otherwise (docs/runner-beta-updates-design.md §3).
+   */
+  private pinned(channel: ManagedImageChannel = 'latest'): { image: string; revision?: string; version?: string } {
+    const runner = this.profile.runner;
+    return channel === 'stable' && runner.stableImage
+      ? { image: runner.stableImage, revision: runner.stableImageRevision, version: runner.stableImageVersion }
+      : { image: runner.image, revision: runner.imageRevision, version: runner.imageVersion };
   }
 
   /** What every builder and check needs to know about the mapping. */

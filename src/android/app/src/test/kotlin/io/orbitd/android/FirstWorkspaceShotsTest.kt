@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.composer.MachineSetupCopy
 import io.orbitd.android.composer.WelcomeCopy
 import io.orbitd.android.composer.WelcomeSignInCopy
+import io.orbitd.android.directory.WorkspaceMachinesCopy
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
@@ -113,8 +114,8 @@ class FirstWorkspaceShotsTest {
         signIn()
 
         // Lands on the first online machine's page: one folder name, in the machine's home (create-workdir/v2), and a Name.
-        awaitText(MachineSetupCopy.setupNewWorkspaceTitle("orbit@austin"))
-        awaitText(MachineSetupCopy.setupNewWorkspaceLead("orbit@austin"))
+        awaitText(WorkspaceMachinesCopy.CREATE_TITLE)
+        awaitText(WorkspaceMachinesCopy.CREATE_LEAD)
         awaitText(MachineSetupCopy.SETUP_FOLDER_HINT)
         awaitText("/home/orbit/")
         awaitText(MachineSetupCopy.SETUP_NEW_FOLDER_NAME)
@@ -155,7 +156,9 @@ class FirstWorkspaceShotsTest {
         awaitText(WelcomeCopy.WELCOME_LEAD)
         awaitText(MachineSetupCopy.SETUP_FOLDER_HINT)
         awaitText(MachineSetupCopy.SETUP_NAME_HINT)
-        compose.onAllNodesWithText(MachineSetupCopy.setupNewWorkspaceTitle("orbit@austin"), useUnmergedTree = true).assertCountEquals(0)
+        // The card's head, not the Create workspace button.
+        compose.onAllNodes(hasText(WorkspaceMachinesCopy.CREATE_TITLE) and !hasTestTag("setup-create") and !hasAnyAncestor(hasTestTag("setup-create")),
+            useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithTag("welcome-example", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText(WelcomeSignInCopy.USE_API_KEY_INSTEAD, useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithTag("composer-input", useUnmergedTree = true).assertCountEquals(0)
@@ -171,7 +174,7 @@ class FirstWorkspaceShotsTest {
         compose.waitUntil(30_000) { FirstWorkspaceShell.calls.contains("GET sessions?view=completed&limit=1") }
         compose.waitForIdle()
         compose.onAllNodesWithText(WelcomeCopy.welcomeTitle("Owner"), substring = true, useUnmergedTree = true).assertCountEquals(0)
-        awaitText(MachineSetupCopy.setupNewWorkspaceTitle("orbit@austin"))
+        awaitText(WorkspaceMachinesCopy.CREATE_TITLE)
     }
 
     @Test fun theNameFollowsTheFolderUntilEditedAndCreateMakesTheWorkspaceAndOpensItsNewSessionPage() {

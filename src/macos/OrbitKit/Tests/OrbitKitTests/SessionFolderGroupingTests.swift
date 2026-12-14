@@ -13,8 +13,8 @@ final class SessionFolderGroupingTests: XCTestCase {
     }
     private let now = ISO8601DateFormatter().date(from: "2026-10-02T12:00:00Z")!
 
-    private func folder(_ id: String, _ name: String) -> SessionFolder {
-        SessionFolder(id: id, workspaceId: "w1", name: name)
+    private func folder(_ id: String, _ name: String, pinnedAt: String? = nil) -> SessionFolder {
+        SessionFolder(id: id, workspaceId: "w1", name: name, pinnedAt: pinnedAt)
     }
 
     private func session(_ id: String, folder: String? = nil, state: SessionRunState = .awaitingInput,
@@ -122,6 +122,44 @@ final class SessionFolderGroupingTests: XCTestCase {
                        ["Alpha", "beta", "Gamma", "Sprint 2", "Sprint 10"])
     }
 
+    /// Pinned folders float above unpinned folders, with each group sorted by name as Finder does.
+    func testPinnedFoldersLeadUnpinnedFolders() {
+        let folders = [
+            folder("f1", "Alpha"),
+            folder("f2", "Wiki", pinnedAt: "2026-10-02T10:00:00Z"),
+            folder("f3", "Beta"),
+            folder("f4", "iOS", pinnedAt: "2026-10-01T10:00:00Z"),
+        ]
+        XCTAssertEqual(listing([], folders: folders).folders.map(\.folder.name),
+                       ["iOS", "Wiki", "Alpha", "Beta"])
+    }
+
+    /// A folder's preview line prioritizes waiting-on-you sessions, then running, then latest by
+    /// recency; an empty folder has a nil preview.
+    func testFolderRowPreviewPrioritizesNeedsYouThenRunningThenLatest() {
+        let emptySplit = listing([], folders: [folder("f0", "Empty")])
+        XCTAssertNil(emptySplit.folders.first?.preview)
+
+        let idleSessions = [
+            session("Older", folder: "f1", listedAt: "2026-10-01T10:00:00Z"),
+            session("Latest", folder: "f1", listedAt: "2026-10-02T11:00:00Z"),
+        ]
+        let idleRow = listing(idleSessions, folders: [folder("f1", "Work")]).folders.first
+        XCTAssertEqual(idleRow?.preview, SessionFolderPreview(title: "Latest", timestamp: "2026-10-02T11:00:00Z", needsYou: false))
+
+        let runningSessions = idleSessions + [
+            session("Running now", folder: "f1", state: .running, listedAt: "2026-10-02T09:00:00Z"),
+        ]
+        let runningRow = listing(runningSessions, folders: [folder("f1", "Work")]).folders.first
+        XCTAssertEqual(runningRow?.preview, SessionFolderPreview(title: "Running now", timestamp: "2026-10-02T09:00:00Z", needsYou: false))
+
+        let waitingSessions = runningSessions + [
+            session("Approve deploy", folder: "f1", approvals: 1, listedAt: "2026-10-01T08:00:00Z"),
+        ]
+        let waitingRow = listing(waitingSessions, folders: [folder("f1", "Work")]).folders.first
+        XCTAssertEqual(waitingRow?.preview, SessionFolderPreview(title: "Approve deploy", timestamp: nil, needsYou: true))
+    }
+
     /// A session whose folder isn't among the workspace's folders — deleted since the list was
     /// fetched, or the folders not loaded yet — stays in the list instead of disappearing.
     func testASessionInAnUnknownFolderStaysInTheList() {
@@ -171,6 +209,34 @@ final class SessionFolderGroupingTests: XCTestCase {
                        .needsYou(1))
         // Only the sessions in the folder count: one running outside it leaves the row idle.
         XCTAssertEqual(status([session("outside", state: .running)]), .idle)
+    }
+
+    /// The waiting clock (board queue-on-folder-and-workspace, web `SessionFolderRow.waiting`): only a
+    /// session a full runner holds sets it — not plain Queued, not a full run or batch — and a running
+    /// session inside, or a runner known offline, takes it off. What waits on you keeps its number.
+    func testAFolderRowWaitsOnlyForAFullRunnerWithNothingRunning() {
+        let notes = [folder("f1", "Notes")]
+        func queued(_ id: String, _ reason: String?, folder: String? = "f1") -> Session {
+            var s = session(id, folder: folder, state: .queued)
+            s.queuedReason = reason
+            return s
+        }
+        func row(_ list: [Session], offline: Bool = false) -> SessionFolderRow? {
+            listing(list, folders: notes, runnerOffline: offline).folders.first
+        }
+        let held = queued("held", "runner_at_capacity")
+        XCTAssertEqual(row([held])?.waiting, 1)
+        XCTAssertEqual(row([held])?.status, .idle)
+        XCTAssertEqual(row([held, queued("held-2", "runner_at_capacity")])?.waiting, 2)
+        XCTAssertEqual(row([queued("plain", nil)])?.waiting, 0)
+        XCTAssertEqual(row([queued("run", "tree_at_capacity"), queued("batch", "batch_at_capacity")])?.waiting, 0)
+        XCTAssertEqual(row([held, session("running", folder: "f1", state: .running)])?.waiting, 0)
+        XCTAssertEqual(row([held], offline: true)?.waiting, 0)
+        let asks = row([held, session("asks", folder: "f1", approvals: 1)])
+        XCTAssertEqual(asks?.waiting, 1)
+        XCTAssertEqual(asks?.status, .needsYou(1))
+        // Only the sessions in the folder count.
+        XCTAssertEqual(row([queued("outside", "runner_at_capacity", folder: nil)])?.waiting, 0)
     }
 
     /// A project that is only ready to start is not counted as waiting on you — not by the

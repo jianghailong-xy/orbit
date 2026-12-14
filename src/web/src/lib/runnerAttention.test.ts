@@ -665,7 +665,7 @@ describe('runnerCopy', () => {
     expect(quoted).toHaveLength(declared);
   });
 
-  it('writes each sentence with values as one template of its own parameters', () => {
+  it('writes each sentence with values as one template of its parameters and declared copy constants', () => {
     const declared = COPY_SOURCE.match(/^export function /gm)?.length ?? 0;
     const templates = [
       ...COPY_SOURCE.matchAll(
@@ -674,10 +674,11 @@ describe('runnerCopy', () => {
     ];
     expect(declared).toBeGreaterThan(0);
     expect(templates).toHaveLength(declared);
+    const constants = [...COPY_SOURCE.matchAll(/^export const ([A-Z0-9_]+) =/gm)].map(([, name]) => name);
     for (const [, params, template] of templates) {
       const names = params.split(',').map((p) => p.split(':')[0].trim());
       for (const [, used] of template.matchAll(/\$\{([^}]*)\}/g)) {
-        expect(names, `\${${used}} in \`${template}\``).toContain(used);
+        expect([...names, ...constants], `\${${used}} in \`${template}\``).toContain(used);
       }
     }
   });

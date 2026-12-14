@@ -10,7 +10,7 @@
  * string values, which is what both a Prisma row and a decoded response hold.
  */
 import type { ProjectIntegrationBuckets, SessionWaitingKind } from './project-progress';
-import type { SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
+import type { SessionHoldReason, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
 import type { SessionActivity } from './task-run-reason';
 import type {
   ProjectStatus,
@@ -84,6 +84,7 @@ export interface LinkPreviewSession<Instant = string> {
   released?: boolean;
   lastTurnOutcome?: SessionTurnOutcome | null;
   waitingOn?: SessionWaitingOn | null;
+  holdReason?: SessionHoldReason | null;
   workFinished?: boolean;
   pendingApprovals: number;
   waitingKind: SessionWaitingKind | null;

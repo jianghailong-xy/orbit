@@ -75,6 +75,7 @@ import {
 import { Prisma, PrismaClient, type Runner, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { Client } from 'pg';
 
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { sha256 } from '../common/crypto.util';
 import { ConditionsService } from '../conditions/conditions.service';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -330,10 +331,12 @@ async function world(label: string, engine = 'claude', heldByRunner = true): Pro
   await db.workspace.create({
     data: { id: workspaceId, ownerId, runnerId: runner.id, name: `${label}-${RUN}-ws`, enabled: true, workDir: `/srv/${label}`, position: 0, ...repo, ...envOn(engine) },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   const remoteId = randomUUID();
   await db.workspace.create({
     data: { id: remoteId, ownerId, runnerId: remote.id, name: remoteWorkspace, enabled: true, workDir: `/srv/${label}-remote`, position: 1, ...repo, ...envOn(engine) },
   });
+  await reconcileMachineFromWorkspace(db, remoteId);
   await db.workspacePermissionRule.create({ data: { workspaceId, ...alwaysAllowOn(engine) } });
   engineOfWorkspace.set(workspaceId, engine);
   if (!claude) {

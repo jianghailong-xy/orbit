@@ -42,6 +42,7 @@ export interface Tenant {
   deviceToken: string;
   deviceRegistrationId: string;
   workspaceId: string;
+  machineId: string;
   /** Two permission rules of the workspace: the census reaches it under /agents and /workspaces. */
   agentRuleId: string;
   workspaceRuleId: string;
@@ -350,6 +351,13 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   ...workspaceRoutes('workspaces', (t) => t.workspaceRuleId, (t) => t.spare.workspaceId),
   // A GitHub workspace's Retry (docs/github-workspace-design.md §5.3): read by (id, the caller, not deleted), so another
   // account's id is 404 with nothing written; the owner's own workspace, which has no failed clone, is 409.
+  'POST /workspaces/:id/resolve-machine': { request: of => ({ params: { id: of.workspaceId }, body: {} }) },
+  'GET /workspaces/:id/machines': { request: of => ({ params: { id: of.workspaceId } }) },
+  'POST /workspaces/:id/machines': { request: (of, mine) => ({ params: { id: of.workspaceId }, body: { runnerId: mine.runnerId } }) },
+  'POST /workspaces/:id/machines/reorder': { request: of => ({ params: { id: of.workspaceId }, body: { machineIds: [of.machineId] } }) },
+  'PATCH /workspaces/:id/machines/:machineId': { request: of => ({ params: { id: of.workspaceId, machineId: of.machineId }, body: {} }), nested: ['machineId'] },
+  'DELETE /workspaces/:id/machines/:machineId': { request: of => ({ params: { id: of.workspaceId, machineId: of.machineId }, body: {} }), nested: ['machineId'] },
+  'POST /workspaces/:id/machines/:machineId/clone/retry': { request: of => ({ params: { id: of.workspaceId, machineId: of.machineId }, body: {} }), nested: ['machineId'] },
   'POST /workspaces/:id/clone/retry': { request: (of) => ({ params: { id: of.workspaceId }, body: {} }) },
 
   // ── attachments ──────────────────────────────────────────────────────────────────────────────
@@ -1238,6 +1246,30 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'the managed namespace (managed-runners/kubernetes-backend.ts:228), and a volume another mapping records is refused '
     + '(managed-runners/managed-runner-manager.ts:1460) — all of it, and a member\'s 403 with nothing written, sent over HTTP '
     + 'in managed-runners/managed-runner-volume-switch.pg.spec.ts',
+  'GET /admin/users/:id/cloud-runner-size':
+    'an administrator reads another account\'s Cloud Runner size by design, and anybody else is refused 403 by AdminRoleGuard '
+    + 'before anything is read (users/admin-role.guard.ts:21). The census server runs with managed runners off, where every '
+    + 'caller, an administrator too, is answered 404 MANAGED_RUNNER_DISABLED before the role is asked (managed-runners/'
+    + 'managed-runner-gate.ts:76), so no case of it can be answered there. On, the path\'s user id finds that account\'s own '
+    + 'mapping alone (managed-runners/managed-runner-size-admin.controller.ts:77, :98) and the write names that mapping\'s id '
+    + '(:105); a member\'s 403 with nothing written is sent over HTTP in managed-runners/managed-runner-size-admin.http.spec.ts, '
+    + 'and the write itself on PostgreSQL in managed-runners/managed-runner-size.pg.spec.ts',
+  'PUT /admin/users/:id/cloud-runner-size':
+    'an administrator sets another account\'s Cloud Runner size by design, and anybody else is refused 403 by AdminRoleGuard '
+    + 'before anything is read (users/admin-role.guard.ts:21). The census server runs with managed runners off, where every '
+    + 'caller, an administrator too, is answered 404 MANAGED_RUNNER_DISABLED before the role is asked (managed-runners/'
+    + 'managed-runner-gate.ts:76), so no case of it can be answered there. On, the path\'s user id finds that account\'s own '
+    + 'mapping alone (managed-runners/managed-runner-size-admin.controller.ts:77, :98) and the write names that mapping\'s id '
+    + '(:105); a member\'s 403 with nothing written is sent over HTTP in managed-runners/managed-runner-size-admin.http.spec.ts, '
+    + 'and the write itself on PostgreSQL in managed-runners/managed-runner-size.pg.spec.ts',
+  'DELETE /admin/users/:id/cloud-runner-size':
+    'an administrator clears another account\'s Cloud Runner size by design, and anybody else is refused 403 by AdminRoleGuard '
+    + 'before anything is read (users/admin-role.guard.ts:21). The census server runs with managed runners off, where every '
+    + 'caller, an administrator too, is answered 404 MANAGED_RUNNER_DISABLED before the role is asked (managed-runners/'
+    + 'managed-runner-gate.ts:76), so no case of it can be answered there. On, the path\'s user id finds that account\'s own '
+    + 'mapping alone (managed-runners/managed-runner-size-admin.controller.ts:77, :98) and the write names that mapping\'s id '
+    + '(:105); a member\'s 403 with nothing written is sent over HTTP in managed-runners/managed-runner-size-admin.http.spec.ts, '
+    + 'and the write itself on PostgreSQL in managed-runners/managed-runner-size.pg.spec.ts',
 };
 
 // ── Ids a request carries in its body or query ────────────────────────────────────────────────────
@@ -1293,6 +1325,7 @@ const checkpointBody = (extra: Record<string, unknown>) => ({
   ...extra,
 });
 const workspaceFieldCases = (prefix: 'agents' | 'workspaces') => ({
+  [`POST /${prefix} body runnerIds[]`]: { request: (of: Tenant) => ({ params: {}, body: { source: 'GITHUB', github: { repoId: '1' }, runnerIds: [of.runnerId] } }) },
   [`POST /${prefix} body runnerId`]: { request: (of: Tenant) => ({ params: {}, body: { name: 'census workspace', runnerId: of.runnerId } }) },
   [`POST /${prefix} body targetRunnerId`]: {
     request: (of: Tenant) => ({ params: {}, body: { name: 'census workspace', targetRunnerId: of.runnerId } }),
@@ -1351,6 +1384,8 @@ const taskFilterCases = (route: string, filters: readonly string[]) =>
   }])) as Record<string, TenantFieldCase>;
 
 export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCase>> = {
+  'POST /workspaces/:id/machines body runnerId': { request: (of, mine) => ({ params: { id: mine.workspaceId }, body: { runnerId: of.runnerId } }) },
+  'POST /workspaces/:id/machines/reorder body machineIds[]': { request: (of, mine) => ({ params: { id: mine.workspaceId }, body: { machineIds: [of.machineId] } }) },
   'POST /access-tokens body workspaceIds[]': {
     request: (of) => ({ params: {}, body: { name: 'census token', scopes: ['tasks:read'], workspaceIds: [of.workspaceId] } }),
   },
@@ -1513,6 +1548,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'POST /sessions body agentId': { request: (of) => ({ params: {}, body: { prompt: 'opened by the census', agentId: of.workspaceId } }) },
   'POST /sessions body assignedRunnerId': {
     request: (of, mine) => ({ params: {}, body: sessionBody(mine, { assignedRunnerId: of.runnerId }) }),
+  },
+  'POST /sessions body machineId': {
+    request: (of, mine) => ({ params: {}, body: sessionBody(mine, { machineId: of.machineId }) }),
   },
   'POST /sessions body taskId': { request: (of, mine) => ({ params: {}, body: sessionBody(mine, { taskId: of.taskId }) }) },
   'POST /sessions body attachmentIds': {
@@ -1752,6 +1790,14 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
       body: { workspaceId: mine.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN, attachmentIds: [of.attachmentId] },
     }),
   },
+  // A chat's first message placed on another account's machine (b18565e61a): handed to session creation, which
+  // finds no such machine attached to the caller's workspace, as for POST /sessions body assignedRunnerId.
+  'POST /wiki/spaces/:id/chats body assignedRunnerId': {
+    request: (of, mine) => ({
+      params: { id: mine.wikiSpaceId },
+      body: { workspaceId: mine.workspaceId, content: 'from the census', clientTurnId: CENSUS_CHAT_TURN, assignedRunnerId: of.runnerId },
+    }),
+  },
   // Where a space's chats run, set to another account's workspace: not one this space's chats may run in.
   'PATCH /wiki/spaces/:id body chat.workspaceId': {
     request: (of, mine) => ({ params: { id: mine.wikiSpaceId }, body: { chat: { workspaceId: of.workspaceId } } }),
@@ -1774,6 +1820,18 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'GET /workspaces/:id/main-checkout query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
+  'POST /workspaces/:id/main-checkout/actions query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:594)',
+  'POST /workspaces/:id/main-checkout/actions/:requestId/cancel query machineId':
+    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
+  'GET /agents/:id/main-checkout query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
+  'POST /agents/:id/main-checkout/actions query machineId':
+    'the active machine is looked up only within the already owner-scoped workspace before a new request is queued (workspaces/main-checkout.service.ts:594)',
+  'POST /agents/:id/main-checkout/actions/:requestId/cancel query machineId':
+    'the owner-scoped request must belong to the workspace and match the runner of its active machine (workspaces/main-checkout.service.ts:594)',
   'PUT /admin/model-tiers/order body ids[]':
     "rows of the server's one model tier table, which no account owns: admins only (AdminRoleGuard), and the list must name each row exactly once (providers/admin-model-tiers.service.ts:74); admin-model-tiers.pg.spec.ts sends it as a member and as a token",
   'GET /schedules query workspaceId':

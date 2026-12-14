@@ -106,7 +106,22 @@ export async function listFolder(parentId: string | null): Promise<DriveListing>
     listing = listing ? { ...page, entries: [...listing.entries, ...page.entries] } : page;
     cursor = page.nextCursor;
   } while (cursor);
-  return listing;
+  return { ...listing, entries: sortDriveEntries(listing.entries) };
+}
+
+const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** Folders first, then files, each by name as Finder and the Mac app order them: case aside, "file2" before "file10". */
+export function sortDriveEntries(entries: readonly DriveEntry[]): DriveEntry[] {
+  return [...entries].sort((a, b) => {
+    if ((a.kind === 'FOLDER') !== (b.kind === 'FOLDER')) return a.kind === 'FOLDER' ? -1 : 1;
+    return nameOrder.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+}
+
+/** A folder's Size column once its listing is read, as the Mac app says it: "1 item", "18 items". */
+export function driveItemCount(n: number): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'item' : 'items'}`;
 }
 
 export const driveFolderQuery = (parentId: string | null) =>
@@ -372,6 +387,66 @@ const TEXT = new Set(
 export const isText = (name: string): boolean => {
   const base = name.split(/[\\/]/).pop() ?? name;
   return TEXT.has(extension(base)) || TEXT.has(base.replace(/^\.+/, '').toLowerCase());
+};
+
+/**
+ * The words a text preview shows: a whole JSON file laid out one value per line, indented two spaces, its keys in their
+ * own order (a minified file is otherwise one line too wide to read); any other text, or JSON that doesn't parse (one
+ * cut at the preview's limit), as it is written.
+ */
+export const previewText = (name: string, text: string): string => {
+  if (extension(name) !== 'json') return text;
+  try {
+    JSON.parse(text);
+  } catch {
+    return text;
+  }
+  return indentedJson(text);
+};
+
+/** Re-lays valid JSON out; strings, numbers and key order stay exactly as written, and `{}` / `[]` stay empty. */
+const indentedJson = (text: string): string => {
+  const out: string[] = [];
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  const newline = () => out.push('\n' + '  '.repeat(depth));
+  const blank = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      out.push(c);
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (blank(c)) continue;
+    if (c === '"') {
+      inString = true;
+      out.push(c);
+    } else if (c === '{' || c === '[') {
+      out.push(c);
+      let j = i + 1;
+      while (j < text.length && blank(text[j])) j++;
+      if (text[j] === (c === '{' ? '}' : ']')) {
+        out.push(text[j]);
+        i = j;
+      } else {
+        depth++;
+        newline();
+      }
+    } else if (c === '}' || c === ']') {
+      depth--;
+      newline();
+      out.push(c);
+    } else if (c === ',') {
+      out.push(c);
+      newline();
+    } else if (c === ':') out.push(': ');
+    else out.push(c);
+  }
+  return out.join('');
 };
 
 /** A web page, drawn in a frame that runs nothing it carries. */

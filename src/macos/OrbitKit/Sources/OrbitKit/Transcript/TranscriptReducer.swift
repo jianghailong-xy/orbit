@@ -2002,6 +2002,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 b.translation = translation
                 if !atts.isEmpty { b.attachments = atts }   // durable refs carry mime; keep ids if absent
                 b.ts = ev.ts ?? b.ts
+                if ev.seq > 0 { b.seq = ev.seq }
                 b.steer = b.steer || steer
                 b.opensTurn = b.steer ? nil : opening
                 b.withdrawable = withdrawable
@@ -2049,6 +2050,7 @@ public struct TranscriptReducer: Sendable, Codable {
                                 evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, taskFailure: taskFailure, sessionOpening: sessionOpening,
                                 scheduledRun: scheduledRun,
                                 opensTurn: steer ? nil : opening, translation: translation)
+        if ev.seq > 0 { bubble.seq = ev.seq }
         // A steer of the reader's that nothing has read yet is not part of the conversation: it
         // waits in the tray — the row it was drawn as while queued, under the same id — until its
         // delivery settles (`applyUserDelivery`).
@@ -2059,6 +2061,7 @@ public struct TranscriptReducer: Sendable, Codable {
                                     clientTurnId: bubble.clientTurnId, turnId: bubble.turnId, pending: false,
                                     note: bubble.note, steer: true, delivery: bubble.delivery,
                                     withdrawable: bubble.withdrawable, translation: bubble.translation)
+                if ev.seq > 0 { bubble.seq = ev.seq }
             }
             if let turnId = bubble.turnId { heldAt[turnId] = state.items.count }
             state.unreadSteers.append(bubble)

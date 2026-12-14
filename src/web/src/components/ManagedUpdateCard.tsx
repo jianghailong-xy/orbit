@@ -26,6 +26,7 @@ import {
 } from '../lib/managedRunnerUpdate';
 import { managedRunnerStatusQuery, type ManagedRunner } from '../lib/managedRunner';
 import { useToast } from '../lib/toast';
+import { BetaHeldCard } from './BetaHeldCard';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/ConfirmDialog';
 
@@ -84,6 +85,8 @@ export function ManagedUpdateCard({ managed, machine, runnerId, idle, onChange }
     bump((n) => n + 1);
   }, [pending, status, runnerId, onChange]);
 
+  // The account's Beta updates holds it back from a newer beta (docs/runner-beta-updates-design.md): that line, in this card's place.
+  if (status.betaHeld) return <BetaHeldCard latest={status.betaHeld.latest} />;
   const outcome = readUpdateOutcome(runnerId);
   const card = managedUpdateCard(status, outcome, Date.now(), interrupted ?? 0);
   if (!card) return null;

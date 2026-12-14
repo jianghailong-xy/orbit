@@ -135,6 +135,9 @@ test('Fix with an agent on PostgreSQL', { skip, concurrency: 1, timeout: 300_000
   async function workspace(m: Machine, name: string, extra: Partial<Prisma.WorkspaceUncheckedCreateInput> = {}) {
     const id = randomUUID();
     await db.workspace.create({ data: { id, ownerId: m.ownerId, runnerId: m.runnerId, name, enabled: true, ...extra } });
+    await db.workspaceMachine.create({
+      data: { workspaceId: id, ownerId: m.ownerId, runnerId: m.runnerId, workDir: extra.workDir ?? '' },
+    });
     return id;
   }
   /** A session the owner ran in that workspace at `at`, on Claude Code: what makes it "used". */

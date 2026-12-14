@@ -48,6 +48,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/criterion-landing-codeless.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -235,6 +236,7 @@ test('work with nothing to land stops holding its criterion — on a declaration
       workDir: '/srv/criterion-landing-codeless',
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
 
   // ── the fixture's own vocabulary ───────────────────────────────────────────────────────────────
 

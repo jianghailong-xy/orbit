@@ -65,7 +65,9 @@ final class AppModel {
     /// letter stands in.
     private(set) var avatarImage: PlatformImage?
     /// Whose photo, at which version, `avatarImage` is — so a new `user` refetches only on a change.
-    private var avatarImageKey: String?
+    /// Key of the profile photo currently loaded or being fetched (`<userId>|<avatarUpdatedAt>`),
+    /// kept `@ObservationIgnored` so in-flight avatar fetches don't trigger view invalidations.
+    @ObservationIgnored private var avatarImageKey: String?
     var sessions: [Session] = [] {
         didSet {
             if let single = pendingSingleRowReplacement {
@@ -189,7 +191,14 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    /// The section the task over the page was opened on. The shell's section-switch close reads it, so a
+    /// panel opened together with its own section (a task's address rehomed to its project's page,
+    /// owner ruling 2026-12-04 J) stays up while one left behind by a switch goes down.
+    private(set) var taskOverPageSection: AppSection?
     #if os(macOS)
+    /// A workspace's Environment variables or Instructions drawer, open over the window as the web's are (Settings ›
+    /// workspace; `WorkspaceDrawerHost`). Nil when none is open.
+    var workspaceDrawer: WorkspaceDrawer?
     /// The file currently open in the Mac's right-hand preview column beside a conversation
     /// (mirrors web `lib/htmlFilePanel.ts` / `WorkspaceView.tsx`). Takes priority in the right
     /// column slot over a docked task or project sessions column.
@@ -368,20 +377,6 @@ final class AppModel {
         if case .compose(_, let folderID) = nav.path.last { return folderID }
         return nil
     }
-    /// The account whose record fills the Admin pane. Compact had nowhere to put this: the section
-    /// was a bare `NavigationStack` with no detail column and no push, so a selected user went
-    /// nowhere and `sectionAtRoot` had to claim the section was always at its root. The record is a
-    /// page of the section's stack now, so the shell can push it and the edge follows.
-    var selectedUserID: String? {
-        get { nav.selectedUserID }
-        set {
-            if let id = newValue {
-                nav.replaceTop(with: .userDetail(userID: id))
-            } else if case .userDetail = nav.path.last {
-                nav.pop()
-            }
-        }
-    }
     var menuSummary: MenuBarSummary = .empty
     /// Menu-bar badge count tracked separately from `menuSummary` so `MenuBarExtra`'s label only
     /// invalidates when the badge string changes, not on every `menuSummary.items` update.
@@ -451,6 +446,9 @@ final class AppModel {
     private(set) var runningWorkspaceIDs: Set<String> = []
     /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
     private(set) var diskHeldWorkspaceIDs: Set<String> = []
+    /// How many of each workspace's sessions a full runner holds: the row's waiting clock while nothing
+    /// there runs, and the list header's `N waiting` chip (board docs/mocks/queue-on-folder-and-workspace).
+    private(set) var capacityHeldByWorkspace: [String: Int] = [:]
     /// Each project's coordinator conversation as the Open list shows it, by project — what the
     /// drawer's project rows read beside their fetched summaries (`ProjectCoordinatorPulse`).
     private(set) var projectCoordinators: [String: ProjectCoordinatorPulse] = [:]
@@ -695,7 +693,6 @@ final class AppModel {
     private(set) var managedRunner: ManagedRunnerModel?
     private(set) var agents: AgentsModel?
     private(set) var runners: RunnersModel?
-    private(set) var admin: AdminModel?
     /// Every public link the account has made: Settings → Shared links, and the count on its row.
     private(set) var sharedLinks: SharedLinksModel?
     /// Every personal access token the account has issued: Settings → Access tokens, and the count
@@ -825,7 +822,6 @@ final class AppModel {
         // not one each.
         runnersModel.onRead = { [weak self] rows in self?.adoptRunnerRows(rows) }
         runners = runnersModel
-        admin = AdminModel(baseURL: url, tokenStore: tokenStore)
         sharedLinks = SharedLinksModel(baseURL: url, tokenStore: tokenStore)
         accessTokens = AccessTokensModel(baseURL: url, tokenStore: tokenStore)
         sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)
@@ -1012,23 +1008,32 @@ final class AppModel {
     /// that fails is tried again by the next `user`.
     private func refreshAvatar() {
         guard let user, let version = user.avatarUpdatedAt else {
-            avatarImage = nil
+            if avatarImage != nil { avatarImage = nil }
             avatarImageKey = nil
             return
         }
         let key = "\(user.id)|\(version)"
         guard key != avatarImageKey, let api else { return }
         // Never another account's photo under this one's name while the new one loads.
-        if avatarImageKey?.hasPrefix("\(user.id)|") != true { avatarImage = nil }
+        if avatarImageKey?.hasPrefix("\(user.id)|") != true, avatarImage != nil { avatarImage = nil }
         avatarImageKey = key
         Task {
             do {
                 let data = try await api.avatar()
-                if avatarImageKey == key { avatarImage = PlatformImage(data: data) }
+                // Decode image bytes off `@MainActor` so ImageIO reader initialization
+                // (`IIO_ReaderHandler::GetReaderHandler`) never stalls startup on the main thread.
+                let decoded = await Task.detached(priority: .utility) {
+                    DecodedPlatformImage(image: PlatformImage(data: data))
+                }.value
+                if avatarImageKey == key { avatarImage = decoded.image }
             } catch {
                 if avatarImageKey == key { avatarImageKey = nil }
             }
         }
+    }
+
+    private struct DecodedPlatformImage: @unchecked Sendable {
+        let image: PlatformImage?
     }
 
     /// Returns nil on success, else a message. Wrong current password is a 400 (not a 401, so it
@@ -1236,6 +1241,7 @@ final class AppModel {
         libraryRefreshQueue = CoalescedRefreshQueue()
         // The reads owed while hidden were this account's.
         VisibilityGate.app.forgetOwedReads()
+        ownerRequests?.cancel()
         sessionsLoadGeneration &+= 1
         sessionsLoadTask?.cancel()
         sessionsLoadTask = nil
@@ -1280,6 +1286,7 @@ final class AppModel {
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
         diskHeldWorkspaceIDs = []
+        capacityHeldByWorkspace = [:]
         projectCoordinators = [:]
         projectSessions = []
         projectSessionsAddress = nil
@@ -1445,7 +1452,7 @@ final class AppModel {
         // remote lifecycle change or permanent deletion cannot leave a ghost console.
         await refreshFocusedSessionDetailIfNeeded()
         await watches?.refreshIfDue(live: controlPlaneLive)
-        await refreshOwnerRequestsIfDue()
+        await ownerRequests?.refreshIfDue(live: controlPlaneLive)
         await refreshScheduledIfDue()
         await projects?.refreshIfDue(live: controlPlaneLive)
         await managedRunner?.refreshIfDue()
@@ -1469,18 +1476,7 @@ final class AppModel {
     /// (`WatchesModel.refreshIfDue`, whose floor counts from its last read, nudged or not).
     private static let watchesRefreshInterval: TimeInterval = 30
 
-    /// The owner requests' floor: no event names them, so they ride the watches' cadence — a minute
-    /// apart with the control stream live, 30 s without it — and every press reads its answer back.
-    private var ownerRequestsRefreshNotBefore = Date.distantPast
-
-    private func refreshOwnerRequestsIfDue(now: Date = Date()) async {
-        guard now >= ownerRequestsRefreshNotBefore, let ownerRequests else { return }
-        ownerRequestsRefreshNotBefore = now.addingTimeInterval(
-            controlPlaneLive ? PollSchedule.liveFallback : Self.watchesRefreshInterval)
-        await ownerRequests.load()
-    }
-
-    /// The schedules' floor: no event names them, so they ride the owner requests' cadence; the drawer's count
+    /// The schedules' floor: no event names them, so they ride the watches' cadence; the drawer's count
     /// is what it keeps true while the page is not showing.
     private var scheduledRefreshNotBefore = Date.distantPast
 
@@ -1517,8 +1513,13 @@ final class AppModel {
     /// schedule opens beside the chat; in a sheet the chat folds and the schedule's own sheet opens with ‹ Chat.
     func openScheduleFromChat(_ id: String) {
         let chat = scheduledChat
+        #if os(macOS)
+        // One right-hand column (design D2, owner 2026-12-13): the schedule takes the chat's place, as over the page.
+        let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet : .overlay
+        #else
         let presentation: ScheduledChatLogic.Presentation = chat?.asSheet == true ? .sheet
             : chat?.scheduledOverlay == true ? .overlay : .column
+        #endif
         runScheduledChatSteps(ScheduledChatLogic.nameTapped(id, presentation: presentation))
     }
 
@@ -1586,6 +1587,30 @@ final class AppModel {
         route(to: .session(sessionID))
     }
 
+    /// Arm the console to scroll to one pending owner request and fetch it right away if the account's
+    /// list does not hold it yet, so opening a session row or toast that says it is waiting on a key or
+    /// decision never lands on an empty transcript waiting for the next poll floor.
+    private func focusConsoleOnOwnerRequest(sessionID: String, agentID: String?, requestID: String) {
+        consoleRegistry?.model(for: sessionID, agentID: agentID)
+            .focus(ownerRequestID: requestID)
+        if let ownerRequests, ownerRequests.request(requestID) == nil {
+            Task { @MainActor [weak ownerRequests] in
+                _ = await ownerRequests?.read(requestID)
+            }
+        }
+    }
+
+    /// When a conversation opens and its session row says an owner request is pending that this client
+    /// has not loaded yet, read the owner-requests list now rather than waiting for the safety floor.
+    func ensureOwnerRequestsLoaded(for sessionID: String) async {
+        guard let ownerRequests, let session = session(id: sessionID) else { return }
+        let missingNamed = session.ownerRequests?.contains(where: { ownerRequests.request($0.ownerRequestId) == nil }) == true
+        let missingWaiting = session.waitingKind == .ownerRequest
+            && OwnerRequests.oldestPending(ownerRequests.known, sessionID: sessionID) == nil
+        guard missingNamed || missingWaiting else { return }
+        await ownerRequests.load()
+    }
+
     /// The runners a page just read (`RunnersModel.onRead`) are the tick's runner snapshot too, so the
     /// tick's own read waits a whole interval after them.
     private func adoptRunnerRows(_ rows: [Runner]) {
@@ -1637,7 +1662,7 @@ final class AppModel {
     private func runControlPlane() async {
         guard let baseURL, let api else { return }
         let stream = URLSessionControlStream(baseURL: baseURL,
-                                             token: { [tokenStore] in tokenStore.token(for: baseURL) })
+                                             token: { [tokenStore] in await tokenStore.tokenAsync(for: baseURL) })
         let loop = ControlPlaneLoop(stream: stream,
                                     refreshSession: { await api.refreshSession() },
                                     sleep: { [weak self] ms in await self?.sleepMs(ms) })
@@ -1892,6 +1917,15 @@ final class AppModel {
                     scheduleTaskRefresh([taskID])
                     nudgeCreatedTasks(taskID: taskID)
                 }
+                // A session row announcing an owner request this device does not hold yet: refresh
+                // promptly even before `owner_requests.changed` ticks (or on an older server).
+                if let requests = summary.ownerRequests.flatMap({ $0 }),
+                   requests.contains(where: { ownerRequests?.request($0.ownerRequestId) == nil }) {
+                    ownerRequests?.changed()
+                } else if summary.waitingKind == .ownerRequest,
+                          ownerRequests.map({ OwnerRequests.oldestPending($0.known, sessionID: summary.id) == nil }) == true {
+                    ownerRequests?.changed()
+                }
                 if mergeSessionSummary(summary) { return }
             }
             scheduleControlRefresh()
@@ -1938,6 +1972,10 @@ final class AppModel {
                     if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me) }
                 }
             }
+        // One of the account's owner requests was filed, answered, declined, withdrawn or expired
+        // (docs/realtime-control-plane-stream.md §4.9): re-read the requests, never the Open list.
+        case .ownerRequests(let version):
+            ownerRequests?.changed(version: version)
         // The reserved `notification` channel, and any type this client does not know: nothing to read.
         case .nothing:
             break
@@ -2437,6 +2475,7 @@ final class AppModel {
 
         let activity = OpenListDerived.Activity(runningWorkspaceIDs: runningWorkspaceIDs,
                                                 diskHeldWorkspaceIDs: diskHeldWorkspaceIDs,
+                                                capacityHeldByWorkspace: capacityHeldByWorkspace,
                                                 coordinatorPulses: projectCoordinators)
         var derived = OpenListDerived(needsYou: needsYouSessions, agentNeedsYou: agentNeedsYou,
                                       menu: menuSummary, activity: activity)
@@ -2450,6 +2489,7 @@ final class AppModel {
         if let marks = derived.activity {
             if marks.runningWorkspaceIDs != runningWorkspaceIDs { runningWorkspaceIDs = marks.runningWorkspaceIDs }
             if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
+            if marks.capacityHeldByWorkspace != capacityHeldByWorkspace { capacityHeldByWorkspace = marks.capacityHeldByWorkspace }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
         agents?.applyOpenRow(sessions, old: old, new: row,
@@ -2492,11 +2532,13 @@ final class AppModel {
         let nextAgentNeedsYou = NeedsYouLogic.byAgent(list)
         let nextRunning = WorkspaceActivityLogic.runningWorkspaceIDs(list)
         let nextDiskHeld = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
+        let nextCapacityHeld = WorkspaceActivityLogic.capacityHeldByWorkspace(list)
         let nextCoordinators = ProjectAttention.coordinatorPulses(list)
         if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }
         if nextAgentNeedsYou != agentNeedsYou { agentNeedsYou = nextAgentNeedsYou }
         if nextRunning != runningWorkspaceIDs { runningWorkspaceIDs = nextRunning }
         if nextDiskHeld != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = nextDiskHeld }
+        if nextCapacityHeld != capacityHeldByWorkspace { capacityHeldByWorkspace = nextCapacityHeld }
         if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
@@ -2956,11 +2998,10 @@ final class AppModel {
     /// The setup card's Create workspace (owner 2026-11-16): the workspace alone, in the folder and under the
     /// name the card was given (POST /workspaces). The list then says the machine has one, and the page moves
     /// on to the new workspace's new session page. Why it was refused, or nil.
-    func createMachineWorkspace(runnerID: String, folder: PickedFolder, name: String) async -> String? {
+    func createMachineWorkspace(runnerID: String, request: CreateAgentRequest) async -> String? {
         guard let api else { return "Not signed in." }
         do {
-            let made = try await api.createAgent(MachineSetup.createRequest(folder: folder, name: name,
-                                                                            runnerID: runnerID))
+            let made = try await api.createAgent(request)
             await agents?.load()
             machineSetups[PublicID.storageKey(runnerID)] = nil
             newWorkspaceRunners.remove(PublicID.storageKey(runnerID))
@@ -3117,9 +3158,15 @@ final class AppModel {
         guard let target = notice.target else { return }
         if let item = notice.ownerItem {
             openNeedsYouItem(target, item, projectInColumn: projectInColumn)
-        } else if target.waitingKind == .ownerRequest, let requests = ownerRequests,
-                  let request = OwnerRequests.oldestPending(requests.known, sessionID: target.id) {
-            openOwnerRequest(request.id)
+        } else if target.waitingKind == .ownerRequest {
+            if let requestID = target.ownerRequests?.first?.ownerRequestId
+                ?? ownerRequests.flatMap({ OwnerRequests.oldestPending($0.known, sessionID: target.id)?.id }) {
+                focusConsoleOnOwnerRequest(sessionID: target.id, agentID: target.agent?.id ?? target.agentId,
+                                           requestID: requestID)
+            } else {
+                Task { @MainActor [weak ownerRequests] in await ownerRequests?.load() }
+            }
+            openNeedsYouSession(target)
         } else {
             openNeedsYouSession(target)
         }
@@ -3176,10 +3223,21 @@ final class AppModel {
     /// (`openSessionRow`, and the selection setter the three-column shells write) have already
     /// decided which frame goes up.
     private func focusConsoleOnOwnerItem(_ sessionID: String) {
-        guard let session = sessions.first(where: { $0.id == sessionID }),
-              let item = NeedsYouLogic.oldestOwnerItem([session])?.item else { return }
-        consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
-            .focus(ownerItem: item)
+        guard let session = sessions.first(where: { $0.id == sessionID }) else { return }
+        if let item = NeedsYouLogic.oldestOwnerItem([session])?.item {
+            consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
+                .focus(ownerItem: item)
+            return
+        }
+        if session.waitingKind == .ownerRequest {
+            if let requestID = session.ownerRequests?.first?.ownerRequestId
+                ?? ownerRequests.flatMap({ OwnerRequests.oldestPending($0.known, sessionID: sessionID)?.id }) {
+                focusConsoleOnOwnerRequest(sessionID: sessionID, agentID: session.agent?.id ?? session.agentId,
+                                           requestID: requestID)
+            } else {
+                Task { @MainActor [weak ownerRequests] in await ownerRequests?.load() }
+            }
+        }
     }
 
     /// ⌘1…⌘9: select the agent at `index` (0-based) in sidebar order, navigating into the Agents
@@ -3273,7 +3331,7 @@ final class AppModel {
     /// compact shell uses this to yield the left screen edge to its drawer-open gesture only where
     /// no pushed page needs the edge for the system back-swipe. Every section that pushes reads its
     /// own stack — Tasks (a detail, then the list directory), Agents (a draft, then a console),
-    /// Machines & models, Following, Admin, and Settings (a page, then what that page pushes).
+    /// Machines & models, Following, and Settings (a page, then what that page pushes).
     var sectionAtRoot: Bool {
         switch selectedSection {
         // Nothing pushed on the Tasks stack: not a task's detail, not the list directory — one
@@ -3284,11 +3342,10 @@ final class AppModel {
         // ask two fields that the stack could disagree with.
         case .agents:  return nav.sectionAtRoot
         // The sections whose pages are frames of their own stack: one read covers both the
-        // three-column selection and the compact push. Skills pushes nothing (always at root); Admin
-        // pushes a user's record now, which is what replaced the unconditional `true` this used to
-        // answer with; Settings pushes its pages and what they push in turn (Machines & models, then a
+        // three-column selection and the compact push. Skills pushes nothing (always at root);
+        // Settings pushes its pages and what they push in turn (Machines & models, then a
         // machine's record).
-        case .skills, .runners, .following, .admin, .settings: return nav.sectionAtRoot
+        case .skills, .runners, .following, .settings: return nav.sectionAtRoot
         // A project's page over the index: the same one read.
         case .projects: return nav.sectionAtRoot
         // An entry's page, or Review, over the Wiki's home: the same one read.
@@ -3318,7 +3375,7 @@ final class AppModel {
         }
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do {
@@ -3373,6 +3430,21 @@ final class AppModel {
     /// completed/trashed session can't linger in the detail view. Used by ⌘D and row actions.
     private func dropIfOpen(_ id: String) {
         nav.removeConsole(id)
+    }
+
+    /// The Agents list's sessions in on-screen order, published by the three-column list
+    /// (`AgentPanes.leaveOrder`); empty in the compact shape.
+    @ObservationIgnored var listedSessionOrder: [String] = []
+
+    /// A session leaving the list (completed or moved to Trash) while its console is open opens the
+    /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
+    /// pane fall back to the new session page.
+    private func leaveIfOpen(_ id: String) {
+        if currentSessionID == id,
+           let next = KeyboardStepLogic.sessionAfterLeaving(id, orderedIDs: listedSessionOrder) {
+            selectedAgentSessionID = next
+        }
+        dropIfOpen(id)
     }
 
     /// Remove every local fallback for an authoritative detail 404, then close the ghost console.
@@ -3430,7 +3502,7 @@ final class AppModel {
 
     /// Refresh whichever session lists are on screen (Open always; the agent list if
     /// one has been opened) so a row action reflects immediately instead of waiting for the poll.
-    private func reloadSessionLists() async {
+    func reloadSessionLists() async {
         await loadSessions()
         await agents?.reloadCurrentSessions()
         sessionDetails.reconcile(with: agents?.agentSessions ?? [])
@@ -3610,7 +3682,7 @@ final class AppModel {
         let name = toastSessionTitle(id)
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
@@ -3736,7 +3808,7 @@ final class AppModel {
         let name = toastSessionTitle(id)
         filedSessions.insert(id)
         hideTrashedSession(id)
-        dropIfOpen(id)
+        leaveIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do { try await api.deleteSession(id) }
@@ -5052,6 +5124,30 @@ final class AppModel {
         }
     }
 
+    /// Pin or unpin a folder at the top of its workspace's list. Updates the local list immediately
+    /// and reconciles with the server's response (or restores the prior copy on failure).
+    func setSessionFolderPinned(_ folder: SessionFolder, pinned: Bool) {
+        guard let api else { return }
+        let prior = sessionFolders.first { $0.id == folder.id } ?? folder
+        let optimistic = SessionFolder(id: folder.id, workspaceId: folder.workspaceId, name: folder.name,
+                                       pinnedAt: pinned ? ISO8601DateFormatter().string(from: Date()) : nil)
+        if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+            sessionFolders[index] = optimistic
+        }
+        Task { @MainActor in
+            do {
+                let updated = try await api.setSessionFolderPinned(folder.id, pinned: pinned)
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = updated
+                }
+            } catch {
+                if let index = sessionFolders.firstIndex(where: { $0.id == folder.id }) {
+                    sessionFolders[index] = prior
+                }
+            }
+        }
+    }
+
     /// Delete Folder… (§3.4): the folder goes, the sessions in it stay — the server clears their
     /// `folder_id` (the column's `ON DELETE SET NULL`), and the list draws them loose again the
     /// moment the folder leaves the library (`SessionFolderGrouping.listing`). Nil once it is gone;
@@ -5363,10 +5459,18 @@ final class AppModel {
             guard let row = try? await api.taskRow(id), let project = row.projectId else { return }
             guard let self, self.selectedSection == .tasks,
                   self.selectedTaskID.map(PublicID.storageKey) == PublicID.storageKey(id) else { return }
+            #if os(macOS)
+            // The web's `/tasks/<id>` of a project's task (owner ruling 2026-12-04 J): the project's page, with the
+            // task's panel over it. ✕ takes the panel down and leaves the project's page, as the web's does.
+            self.selectedTaskID = nil
+            self.openProject(PublicID.toPublic(project))
+            self.openTaskOverPage(id)
+            #else
             self.nav.moveTaskOverProject(id, project: PublicID.toPublic(project))
             // The section's setter re-points the detail store at the task now on screen — the same
             // task, so its page does not load again.
             self.selectedSection = .projects
+            #endif
         }
     }
 
@@ -5476,7 +5580,8 @@ final class AppModel {
            session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
             TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
         }
-        taskOverPageID = id
+        if taskOverPageID != id { taskOverPageID = id }
+        if taskOverPageSection != selectedSection { taskOverPageSection = selectedSection }
         tasks?.setSelectedDetailID(id)
     }
 

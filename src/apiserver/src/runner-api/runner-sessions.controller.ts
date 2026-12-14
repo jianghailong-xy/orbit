@@ -161,10 +161,12 @@ export class RunnerSessionsController {
     @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
     // Inline type — nothing validates it, and `workspaceId` is exactly what a model copies out of an
     // Orbit URL when told to "run this under that workspace".
-    @Body(PublicIdPipe.forFields('workspaceId', 'agentId'))
+    @Body(PublicIdPipe.forFields('workspaceId', 'agentId', 'machineId', 'assignedRunnerId'))
     dto: {
       prompt: string;
       workspaceId?: string;
+      machineId?: string;
+      assignedRunnerId?: string;
       /** @deprecated Pre-rename name, still sent by `orbit mcp` and every shipped runner. */
       agentId?: string;
       workspaceName?: string;
@@ -199,6 +201,8 @@ export class RunnerSessionsController {
     dto: {
       prompt: string;
       workspaceId?: string;
+      machineId?: string;
+      assignedRunnerId?: string;
       agentId?: string;
       workspaceName?: string;
       title?: string;
@@ -217,6 +221,7 @@ export class RunnerSessionsController {
       if (requested && requested !== scope.workspaceId) {
         throw new ForbiddenException('this service token may only start its own workspace');
       }
+      if (dto.assignedRunnerId && dto.assignedRunnerId !== runner.id) throw new ForbiddenException('this service token may only start its own runner');
       if (!scope.workspaceId) throw new ForbiddenException('this service token has no workspace to start');
       if (dto.worktree === false) {
         throw new BadRequestException('worktree: false is only for a session started by another session');
@@ -227,6 +232,7 @@ export class RunnerSessionsController {
         {
           prompt: dto.prompt,
           title: dto.title,
+          ...(dto.machineId !== undefined ? { machineId: dto.machineId } : {}),
           model: dto.model,
           // Named only when the caller named one: a provider alone keeps the engine it always got.
           ...(dto.engine !== undefined ? { engine: dto.engine } : {}),
