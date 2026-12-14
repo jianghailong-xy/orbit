@@ -67,6 +67,15 @@ class MachineSetupGithubTest {
             MachineSetup.createWorkspaceBody(" web ", "r1", noRef))
     }
 
+    /** docs/workspace-machines-design.md §9.1: a clone onto two or more machines sends them in priority order as `runnerIds`. */
+    @Test fun aCloneOntoSeveralMachinesSendsThemInOrder() {
+        val noRef = PickedFolder.Github(GithubPick(77, "o/r", false, "main", null, "r", "/x/r"))
+        assertEquals(json("""{"name":"web","runnerIds":["r2","r1"],"github":{"repoId":77,"folder":"r"}}"""),
+            MachineSetup.createWorkspaceBody("web", listOf("r2", "r1"), noRef))
+        assertEquals(json("""{"name":"web","runnerId":"r2","github":{"repoId":77,"folder":"r"}}"""),
+            MachineSetup.createWorkspaceBody("web", listOf("r2"), noRef))
+    }
+
     @Test fun theCreatedLineReadsTheClonesFields() {
         val detail = json("""{"createdWorkspace":true,"assignedRunnerId":"r1","runnerName":"mac",
             "agent":{"id":"w1","name":"orbit-web","workDir":"/Users/a/orbit-repos/orbit-web",

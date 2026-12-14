@@ -35,6 +35,9 @@ object CardFocus {
     /** An owner request's card, under either spelling of its id. */
     fun ownerRequest(id: String) = "$OWNER_REQUEST${OwnerRequests.key(id)}"
     const val OWNER_REQUEST = "owner-request:"
+    /** An Agent-First Landing candidate card (inline or live tail slot), under either spelling of its id. */
+    fun landing(id: String) = "$LANDING$id"
+    const val LANDING = "landing:"
 
     /** How long a request to open at a waiting card stands with no such card drawn (web `WAITING_REVEAL_EXPIRES_MS`): a question
      * answered elsewhere before the open is never drawn, and a request left standing would fire on a later card and carry a reader
@@ -84,5 +87,8 @@ object CardFocus {
     fun resolve(focus: String?, cards: List<InteractionCard>): String? =
         if (focus == WAITING) cards.firstOrNull { it.actions.isNotEmpty() }?.key else focus
     fun matches(focus: String, cardKey: String) =
-        focus == cardKey || (focus.startsWith("promotion:") && cardKey.startsWith("promotion:"))
+        focus == cardKey ||
+            (focus.startsWith("promotion:") && cardKey.startsWith("promotion:")) ||
+            (focus.startsWith(LANDING) && cardKey.startsWith(LANDING) &&
+                (focus == LANDING || ObjectId.same(focus.removePrefix(LANDING), cardKey.removePrefix(LANDING))))
 }

@@ -59,6 +59,9 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// account-wide pick SubAgents and smart-selected tasks rank providers by — "cost", "balance" or
     /// "intelligence". Absent means Balance; kept as a String so an unknown future value decodes.
     public let optimizeFor: String?
+    /// Settings › Model routing › Run pinned tasks elsewhere (docs/routing-account-health-design.md §7.5): when the
+    /// account a task is pinned to can't run, let it run on another account. Absent means off. Tolerant like the above.
+    public let relaxBlockedPins: Bool?
     /// Settings › Sandboxes (docs/sandbox-design.md §9): whether agents may create and wake Orbit Cloud
     /// sandboxes for this account. Absent means on; only opting out is ever written. Tolerant like the switches above.
     public let sandboxesEnabled: Bool?
@@ -90,6 +93,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         case theme, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
         case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled, cardFreeTaskCreates
+        case relaxBlockedPins
         case acceptBetaUpdates
     }
 
@@ -112,6 +116,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         subagentBlockedProviders = (try? c.decodeIfPresent([String].self, forKey: .subagentBlockedProviders)) ?? nil
         promptOptimizer = (try? c.decodeIfPresent(Bool.self, forKey: .promptOptimizer)) ?? nil
         optimizeFor = (try? c.decodeIfPresent(String.self, forKey: .optimizeFor)) ?? nil
+        relaxBlockedPins = (try? c.decodeIfPresent(Bool.self, forKey: .relaxBlockedPins)) ?? nil
         sandboxesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sandboxesEnabled)) ?? nil
         cardFreeTaskCreates = (try? c.decodeIfPresent(Int.self, forKey: .cardFreeTaskCreates)) ?? nil
         acceptBetaUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .acceptBetaUpdates)) ?? nil
@@ -157,6 +162,8 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var promptOptimizer: Bool?
     /// Settings › Optimize For: an `OptimizeFor` raw value.
     public var optimizeFor: String?
+    /// Settings › Model routing › Run pinned tasks elsewhere.
+    public var relaxBlockedPins: Bool?
     /// Settings › Sandboxes' switch.
     public var sandboxesEnabled: Bool?
     /// Settings › Orchestration: tasks a session files without asking (0–50).
@@ -172,8 +179,9 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
                 translationAgentLanguage: String? = nil,
                 translationBilingual: Bool? = nil,
                 subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil,
-                optimizeFor: String? = nil, sandboxesEnabled: Bool? = nil,
+                optimizeFor: String? = nil, relaxBlockedPins: Bool? = nil, sandboxesEnabled: Bool? = nil,
                 cardFreeTaskCreates: Int? = nil, acceptBetaUpdates: Bool? = nil) {
+        self.relaxBlockedPins = relaxBlockedPins
         self.acceptBetaUpdates = acceptBetaUpdates
         self.promptOptimizer = promptOptimizer
         self.optimizeFor = optimizeFor

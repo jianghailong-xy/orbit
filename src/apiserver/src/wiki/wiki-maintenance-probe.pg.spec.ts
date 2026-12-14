@@ -33,6 +33,7 @@ import {
   wikiMaintenanceSettings,
   type WikiRepoProbeAnswer,
 } from '@orbit/shared';
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -110,6 +111,7 @@ async function fixture(h: Harness, over: { maintenance?: Record<string, unknown>
       settings: { reviewMode: 'automatic', maintenance: over.maintenance ?? { enabled: false } } as never,
     },
   });
+  await reconcileMachineFromWorkspace(h.prisma, workspaceId);
   await h.prisma.wikiSpaceWorkspace.create({ data: { spaceId, ownerId: h.ownerId, workspaceId } });
   return { spaceId, workspaceId, runnerId, repo };
 }

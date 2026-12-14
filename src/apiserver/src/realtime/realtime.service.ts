@@ -1,3 +1,5 @@
+import { sessionMachineCheckout } from '../common/session-workspace-machine';
+import { multiMachineReads } from '../workspaces/workspace-machine';
 import { questionsWithCoordinator } from '../sessions/run-question';
 import { KEEP_BACKGROUND_WORK_END_CONTENT } from '../sessions/running-work';
 import { readMergeRecovery, type MergeRecoveryAction, type SessionPhaseFields } from '@orbit/shared';
@@ -2146,13 +2148,17 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         finishedAt: true,
         taskId: true,
         ownerId: true,
-        workspace: { select: { workDir: true } },
+        workspace: !multiMachineReads() && { select: { workDir: true } },
       },
     });
     const claimed = await Promise.all(
       sessions
-        .filter((s) => s.branch && s.workspace?.workDir && s.mergeOperationId)
+        .filter((s) => s.branch && s.mergeOperationId)
         .map(async (s): Promise<MergeCommand | null> => {
+          const workDir = multiMachineReads()
+            ? (await sessionMachineCheckout(this.prisma, s.id))?.workDir
+            : s.workspace?.workDir;
+          if (!workDir) return null;
           const claim = await this.prisma.session.updateMany({
             where: {
               id: s.id,
@@ -2182,7 +2188,7 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
             operationId: s.mergeOperationId!,
             leaseOwner,
             branch: s.branch!,
-            workDir: s.workspace!.workDir!,
+            workDir,
             ...(s.mergeTarget ? { targetBranch: s.mergeTarget } : {}),
             // The fork point, so the merge replays only this session's commits. The runner's own
             // copy of it dies with the checkout (removeWorktree drops the base ref), and a merge

@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Injectable, Logger } from '@nestjs/common';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -125,12 +127,12 @@ export class DispatchPauseService {
            AND t."kind" IN ('message', 'shell', 'reload')`;
       for (const { id } of held) this.realtime.notifyInbox(id);
       const runners = await this.prisma.$queryRaw<Array<{ runnerId: string }>>`
-        SELECT DISTINCT w."runner_id"::text AS "runnerId"
+        SELECT DISTINCT wm."runner_id"::text AS "runnerId"
           FROM "project_integration_job" j
           JOIN "session" s ON s."id" = j."session_id"
-          JOIN "workspace" w ON w."id" = s."workspace_id"
+          JOIN "workspace_machine" wm ON wm."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`s`)}
          WHERE j."state" = 'QUEUED'
-           AND w."runner_id" IS NOT NULL`;
+           AND wm."runner_id" IS NOT NULL`;
       for (const { runnerId } of runners) this.realtime.notifyRunnerWake(runnerId);
     } catch (error) {
       this.logger.warn(`dispatch resumed, but the wake did not finish: ${error instanceof Error ? error.message : error}`);

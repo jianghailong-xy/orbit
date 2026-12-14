@@ -1,0 +1,16 @@
+.wm-stack, .wm-info { display: grid; gap: 8px; min-width: 0; }
+.wm-line, .wm-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wm-summary { justify-content: space-between; }
+.wm-card { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-base); }
+.wm-info { flex: 1 1 200px; }
+.wm-info code { overflow-wrap: anywhere; }
+.wm-handle { touch-action: none; cursor: grab; background: transparent; border: 0; color: inherit; }
+.wm-stack select { padding: 4px 8px; max-width: 100%; background: var(--bg-base); color: inherit; border: 1px solid var(--border); border-radius: 6px; }
+
+.wm-empty-console { height: 100%; max-width: 960px; margin: auto; padding: clamp(12px, 3vw, 32px); display: flex; flex-direction: column; gap: 16px; }
+.wm-empty-history { flex: 1; min-height: 0; overflow-y: auto; }
+.wm-empty-composer { padding: 12px; border: 1px solid var(--border); border-radius: 14px; display: grid; gap: 6px; }
+.wm-empty-composer > button { justify-self: end; }
+.wm-recover { padding: 12px; border-radius: 8px; background: var(--brand-tint); }
+.wm-recover p { margin: 0 0 8px; }
+.wm-dragging { position: relative; z-index: 1; border-style: dashed; border-color: var(--brand); background: var(--brand-tint); }

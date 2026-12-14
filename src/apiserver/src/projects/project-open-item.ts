@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { LandingApprovalOutcome } from './landing-owner-review';
 import {
   IntegrationCheckResult,
   OpenItemAction,
@@ -712,6 +713,8 @@ export interface OwnerAnswer {
   /** `text` in the agent language, when Settings › Translation translated it: what the coordinator is told. */
   translation?: OwnerWordsTranslation;
   answeredByUserId: string;
+  /** What the answer did to the landing candidate its question was bound to (`landing-owner-review.ts`). */
+  landing?: LandingApprovalOutcome;
 }
 
 /** Longest question a card shows and a turn carries (§5.2 R7). */
@@ -817,13 +820,31 @@ export function ownerAnswerMessage(
   // The owner's words as the agent reads them: their translation into the agent language when one was made.
   const words = answer.translation?.text ? { ...answer, text: answer.translation.text } : answer;
   const told = `From Orbit · owner answer: ${asked} "${question.question}". `
-    + `The owner answered: ${answerInWords(question, words)} (${answeredAt.toISOString()}).`;
+    + `The owner answered: ${answerInWords(question, words)} (${answeredAt.toISOString()}).`
+    + landingAnswerInWords(answer.landing);
   if (!redelivered) return told;
   const blocking = redelivered.stillBlocks;
   if (blocking.length === 0) return told + ' That question no longer blocks any unfinished task.';
   const named = blocking.slice(0, BLOCKING_TASKS_NAMED).map((task) => `"${task.title}" (${task.status})`);
   const more = blocking.length > BLOCKING_TASKS_NAMED ? ` and ${blocking.length - BLOCKING_TASKS_NAMED} more` : '';
   return told + ` That question still blocks unfinished tasks: ${named.join(', ')}${more}.`;
+}
+
+/** What a bound answer did to its landing candidate, as one more sentence of the answer's message. */
+function landingAnswerInWords(landing: LandingApprovalOutcome | undefined): string {
+  if (!landing) return '';
+  const candidate = uuidToBase62(landing.candidateId);
+  if (landing.outcome === 'LANDING') {
+    return ` That is the owner's approval of landing candidate ${candidate}: Orbit is landing it now (job `
+      + `${uuidToBase62(landing.landJobId)}).`;
+  }
+  if (landing.outcome === 'STALE') {
+    return ` The owner picked the option that approves landing candidate ${candidate}, but the candidate's tree or `
+      + `the landing policy revision changed after you asked (${landing.code}), so nothing landed. Ask again about `
+      + 'the candidate as it stands now.';
+  }
+  return ` The owner did not pick the option that approves landing candidate ${candidate}, so nothing landed; it `
+    + 'stays with you to act on their answer.';
 }
 
 /** How many still-blocked tasks a redelivered answer names before counting the rest. */
@@ -3123,6 +3144,49 @@ export function openItemMessage(item: OpenItemMessageSource): string {
   return [...prefaces, openItemBody(item)].join('\n\n');
 }
 
+/**
+ * The coordinator's NEEDS_OWNER item (owner ruling 2026-12-12, `landing-owner-review.ts`): the Policy
+ * Gate wants a person's decision, and the coordinator works on it first. Derived from the frozen payload
+ * alone, so a replay of the same key words the same text (G6). It names what the coordinator may do and,
+ * as plainly, what it may not: approve or decline, which stay the owner's.
+ */
+function needsOwnerCandidateMessage(
+  item: OpenItemMessageSource,
+  projectId: string,
+  payload: { candidateId: string; detail?: string; upstreamRef?: string },
+  receiptLines: readonly string[],
+  tasksLine: string,
+  notice: string,
+): string {
+  const candidateId = uuidToBase62(payload.candidateId);
+  const target = (payload.upstreamRef ?? 'refs/heads/main').replace(/^refs\/heads\//, '');
+  const summary = payload.detail?.trim()
+    ? `Policy Gate summary:\n${payload.detail.split('\n').map((line) => `> ${line}`).join('\n')}\n`
+    : '';
+  return `From Orbit · exception item: ${item.title}\n\n`
+    + `The Policy Gate signed NEEDS_OWNER on landing candidate ${candidateId} (targeting ${target}) in project `
+    + `${projectId}: it wants a person's decision before this lands. The candidate is AWAITING_OWNER, and it is `
+    + 'yours to handle first: no approval card is in front of the account owner while you hold it.\n'
+    + summary
+    + tasksLine
+    + (receiptLines.length > 0 ? `\nStep receipts (look for NEEDS_OWNER and INCONCLUSIVE):\n${receiptLines.join('\n')}\n` : '')
+    + '\nDo one of these:\n'
+    + '1. Resolve it yourself. If the plan or the work is what needs changing, fix it and submit a new candidate '
+    + 'with landing_submit_candidate, which replaces this one. If the landing policy itself is the blocker — for '
+    + 'example two of its rules contradict each other, so no candidate can pass — propose a change with '
+    + 'landing_policy_propose_change.\n'
+    + '2. Ask the account owner one question with ask_owner, with a recommended default, and bind it to this '
+    + `candidate: pass landingCandidateId: ${candidateId} and approveOption, the index of the option that means `
+    + '"land it". If the owner picks that option, Orbit lands exactly this candidate, and only while its tree and '
+    + 'the landing policy revision are still the ones you asked about; if either has moved, the answer lands '
+    + 'nothing and you have to ask again. Orbit opens that option\'s description with "Merges tree <sha> into '
+    + '<branch> now." so the owner sees which option merges; no other option may say "merges tree", or the '
+    + 'question is refused.\n\n'
+    + 'You cannot approve or decline this candidate yourself; both stay the account owner\'s. If you neither ask '
+    + 'the owner nor replace the candidate within this project\'s exceptionEscalationSeconds — or if you close or '
+    + `hand over this item without doing either — the candidate goes to the account owner's approval card as it is.\n\n${notice}`;
+}
+
 /** What each hand-back reason says happened (§12.4 `work_session_return_reason`). */
 const HANDED_BACK_BECAUSE: Readonly<Record<string, string>> = {
   NO_NEW_COMMIT: 'its work settled without a new commit, so there is nothing new to land',
@@ -3401,6 +3465,9 @@ function openItemBody(item: OpenItemMessageSource): string {
     const tasksLine = Array.isArray(candidatePayload.sourceTaskIds) && candidatePayload.sourceTaskIds.length > 0
       ? `Source tasks: ${candidatePayload.sourceTaskIds.map((id) => uuidToBase62(id)).join(', ')}\n`
       : '';
+    if (candidatePayload.failureCode === 'NEEDS_OWNER') {
+      return needsOwnerCandidateMessage(item, projectId, candidatePayload, receiptLines, tasksLine, notice);
+    }
     return `From Orbit · exception item: ${item.title}\n\n`
       + `Landing candidate ${uuidToBase62(candidatePayload.candidateId)} in project ${projectId} failed`
       + `${candidatePayload.failureCode ? ` (${candidatePayload.failureCode})` : ''}.\n`

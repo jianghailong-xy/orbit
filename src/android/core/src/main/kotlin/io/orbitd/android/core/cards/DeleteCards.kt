@@ -11,7 +11,7 @@ data class DeleteWorkspace(val name: String, val workDir: String?)
  * (`runner-api/runner-delete-approval.ts`), so a card cannot name one machine and delete another.
  */
 data class DeleteCard(val isRunner: Boolean, val name: String, val online: Boolean = false, val lastHeartbeatAt: String? = null,
-    val host: String? = null, val workDir: String? = null, val workspaces: List<DeleteWorkspace> = emptyList())
+    val host: String? = null, val workDir: String? = null, val workspaces: List<DeleteWorkspace> = emptyList(), val workspaceImpact: String? = null)
 
 /** The delete cards' names and words. The server deletes only on a card a person answered, so there is no standing yes to offer. */
 object DeleteCards {
@@ -32,6 +32,6 @@ object DeleteCards {
         if (tool != runnerTool) return DeleteCard(false, input.filled("name").orEmpty(), workDir = input.filled("workDir"),
             host = input.obj("runner")?.let { it.filled("displayName") ?: it.filled("name") })
         return DeleteCard(true, input.filled("displayName") ?: input.filled("name").orEmpty(), input.flag("online"), input.filled("lastHeartbeatAt"),
-            workspaces = input.objects("workspaces").map { DeleteWorkspace(it.text("name").orEmpty(), it.filled("workDir")) })
+            workspaceImpact = input.filled("workspaceImpact"), workspaces = input.objects("workspaces").map { DeleteWorkspace(it.text("name").orEmpty(), it.filled("workDir")) })
     }
 }

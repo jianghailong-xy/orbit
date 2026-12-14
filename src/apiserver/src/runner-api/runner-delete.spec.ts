@@ -96,6 +96,9 @@ function world(cards: Card[] = []) {
       },
     },
     workspace: {
+      findMany: async ({ where }: { where: { ownerId: string; OR: [{ runnerId: string }] } }) =>
+        workspaces.filter(w => w.ownerId === where.ownerId && w.runner.id === where.OR[0].runnerId)
+          .map(({ id, name, workDir }) => ({ id, name, workDir, source: 'MACHINE' })),
       findFirst: async ({ where }: { where: { id: string; ownerId: string; deletedAt: null } }) => {
         const row = workspaces.find((w) => w.id === where.id && w.ownerId === where.ownerId && w.deletedAt === null);
         if (!row) return null;
@@ -226,6 +229,8 @@ test("the owner's yes deletes the runner, however the card spells its id, and it
         online: false,
         lastHeartbeatAt: HOURS_AGO.toISOString(),
         workspaces: [{ id: LOADTEST, name: 'c2b-loadtest', workDir: null }],
+        detachedGitHubWorkspaces: [],
+        workspaceImpact: 'This detaches the runner from 0 GitHub workspaces and removes 1 local-folder workspace from your account.',
       },
     });
   }
@@ -305,6 +310,8 @@ test('a runner delete card says what the server reads, and no standing rule answ
     online: false,
     lastHeartbeatAt: HOURS_AGO.toISOString(),
     workspaces: [{ id: LOADTEST, name: 'c2b-loadtest', workDir: null }],
+    detachedGitHubWorkspaces: [],
+    workspaceImpact: 'This detaches the runner from 0 GitHub workspaces and removes 1 local-folder workspace from your account.',
   });
   assert.equal(published.length, 1, 'the card is put in front of the owner');
 });

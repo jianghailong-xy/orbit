@@ -396,13 +396,13 @@ describe('a managed workspace in the console', () => {
     expect(posted[0].body).toMatchObject({
       prompt: 'Build a quick hello world script',
       workspaceId: MANAGED_WORKSPACE,
-      assignedRunnerId: MANAGED_RUNNER,
       engine: 'opencode',
       provider: 'opencode',
       model: FREE,
       freeTrial: true,
       freeTrialConsent: true,
     });
+    expect(posted[0].body).not.toHaveProperty('assignedRunnerId');
   });
 
   it('waiting for capacity with the owner\'s key named: the first session is offered on it and sent with nothing named', async () => {

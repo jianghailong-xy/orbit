@@ -39,6 +39,7 @@ vi.mock('./components/AppShell', async () => {
     AppShell: () => <Outlet />,
     DocView: ({ children }: { children: ReactNode }) => children,
     FlushView: ({ children }: { children: ReactNode }) => children,
+    BareView: ({ children }: { children: ReactNode }) => children,
   };
 });
 // The pages under the old addresses, drawn only to say which page answered.

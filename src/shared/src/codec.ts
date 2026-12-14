@@ -133,6 +133,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'resolvedBySessionId',
   'supersededByItemId',
   'integrationJobId',
+  'currentJobId',
   'promotionId',
   'fuseEpisodeId',
   // A landing run again on purpose (`integration_retry`, migration 0344): the failed generation the
@@ -185,6 +186,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'landingCandidateId',
   'sourceTaskIds',
   'catchUpFromId',
+  // The candidate that resubmitted a DECLINED candidate's work (read-derived, never a column).
+  'replacedByCandidateId',
   'policySessionId',
   'verifierSessionId',
   'reusedStepId',
@@ -213,6 +216,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // The change an owner's revert put back (migration 1390): the id the history lists it under.
   'revertsChangeId',
   'workspaceId',
+  // The attached WorkspaceMachine a session runs on (`session.workspace_machine_id`, migration 2276,
+  // docs/workspace-machines-design.md §3.1). An address clients and routes pass and read back, never a fence.
+  'workspaceMachineId',
+  'recommendedMachineId',
   // The workspaces a personal access token is confined to (migration 0383): addresses its owner
   // picks when issuing it and reads back in the token list — never a fence.
   'workspaceIds',
@@ -228,8 +235,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // docs/feishu-bot-design.md §14.1): an address the owner picks, never a fence.
   'openWorkspaceId',
   'runnerId',
+  'runnerIds',
+  'machineId',
+  'machineIds',
   'assignedRunnerId',
   'targetRunnerId',
+  'targetWorkspaceMachineId',
   // A BROWSER_SIGN_IN owner request's Orbit Cloud runner (migration 1393): the card's Open browser
   // opens /runners/:id/browser with it, so it is an address the client hands back.
   'browserRunnerId',
@@ -541,6 +552,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'updatedById',
   // Who added a model tier row (`model_tier`, migration 2143): the administrator, or the daily new-model schedule.
   'addedById',
+  // Who set a Cloud Runner's own size (`managed_runner.size_set_by`, migration 2282): an administrator today, a user like
+  // `addedById` names one.
+  'sizeSetBy',
   // The signed-in user a Google LINK flow would link to (`oauth_login_flow`, migration 0391).
   'linkUserId',
   'actorId',
@@ -891,4 +905,9 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // docs/push-login-session-design.md). No row of its own and in no request or response: the access
   // JWT carries it, and the push path compares the two columns byte-for-byte.
   'loginSessionId',
+  // The managed runner a pooled volume went to (`managed_volume_pool.mapping_id`, migration 2303). The same name carries
+  // a mapping's id in a managed runner instance, compared to `managed_runner.id` byte-for-byte and cast `::uuid` in raw
+  // SQL (managed-runner-instance.ts, drive-mount-credential.ts), and in activity payloads. No route takes it, and it was
+  // never translated; this keeps it so.
+  'mappingId',
 ]);

@@ -391,6 +391,9 @@ beforeEach(() => {
     if (path === `/projects/${PROJECT_PUBLIC}/open-items`) {
       return reply({ needsYou: [], withCoordinator: [], startRequest: startRow });
     }
+    if (path === `/projects/${PROJECT_PUBLIC}/landings?state=active`) {
+      return reply({ projectId: PROJECT_PUBLIC, landingPolicy: null, candidates: [] });
+    }
     // The plan the start card lists by level: two tasks, the second after the first.
     if (path === `/projects/${PROJECT_PUBLIC}/dependency-graph`) {
       return reply({

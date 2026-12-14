@@ -23,7 +23,7 @@ public enum SharedPools {
         let revives = pool.logins.contains { $0.state != "SIGNED_OUT" }
             || pool.keys.contains { $0.enabled && $0.state == .active }
         let stops = members.compactMap { $0.state == .spent ? $0.resetsAt : nil }
-        return ProviderPool(
+        var drawn = ProviderPool(
             id: pool.id,
             slug: pool.slug,
             label: pool.label,
@@ -45,6 +45,8 @@ public enum SharedPools {
             // What the pool runs on, from its own view: a member's page drawn from this needs it to know
             // the pool can hold ChatGPT accounts.
             engine: pool.engine)
+        drawn.offeredModels = pool.offeredModels
+        return drawn
     }
 
     /// The pool's ChatGPT accounts as its members, before its keys: every session of the pool starts on

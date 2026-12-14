@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -168,6 +169,7 @@ async function world(
       repoUrl, workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   const coordinatorSessionId = (await db.session.create({
     data: {
       ownerId, creatorId: ownerId, workspaceId, title: `${label} coordinator`,

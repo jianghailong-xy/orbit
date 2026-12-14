@@ -23,7 +23,7 @@ const { TaskDetailPanel, compactTaskState, doneMeansChecklist } = await import('
 const { TaskOverPagePanel } = await import('./TaskOverPagePanel');
 const { encodeId } = await import('../lib/idCodec');
 const { TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
-const { setTaskColumnProject } = await import('../lib/taskColumnProject');
+const { rightSlot } = await import('../lib/rightSlot');
 
 const TASK = encodeId('0195c0de-0000-7000-8000-0000000000a1');
 const RUN = encodeId('0195c0de-0000-7000-8000-0000000000a2');
@@ -285,14 +285,14 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
     windowWidth(DOCK_WIDTH);
     await open(`/sessions/${RUN}`);
     expect(panel().className).toBe('project-task-panel is-docked');
-    expect(panel().querySelector('.task-detail-panel')!.className).toBe('task-detail-panel is-docked is-compact');
+    expect(panel().querySelector('.task-detail-panel.panel.is-docked.is-compact')).toBeTruthy();
   });
 
   it('docks beside any conversation, not only one of its runs (owner, session-task-column)', async () => {
     windowWidth(DOCK_WIDTH);
     await open(`/sessions/${OTHER_SESSION}`);
     expect(panel().className).toBe('project-task-panel is-docked');
-    expect(panel().querySelector('.task-detail-panel')!.className).toBe('task-detail-panel is-docked is-compact');
+    expect(panel().querySelector('.task-detail-panel.panel.is-docked.is-compact')).toBeTruthy();
     // No run of the task is this conversation, so none is named so and every run is a link.
     expect(panel().textContent).not.toContain('this conversation');
     expect(panel().querySelector(`a[href="/sessions/${RUN}"]`)).not.toBeNull();
@@ -302,7 +302,7 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
     windowWidth(DOCK_WIDTH - 1);
     await open(`/sessions/${RUN}`);
     expect(panel().className).toBe('project-task-panel');
-    expect(panel().querySelector('.task-detail-panel')!.className).toBe('task-detail-panel');
+    expect(panel().querySelector('.task-detail-panel')!.className).toContain('panel--float');
     expect(panel().querySelector('.tdp-compose')).not.toBeNull();
   });
 
@@ -343,10 +343,10 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       host = document.createElement('div');
       host.className = 'session-project-task-host';
       document.body.appendChild(host);
-      setTaskColumnProject({ title: 'Permission mode: Auto is guaranteed', fold, host });
+      rightSlot.open({ id: 'project', backLabel: 'Permission mode: Auto is guaranteed', onEvict: fold, host }, 'replace');
     });
     afterEach(() => {
-      setTaskColumnProject(null);
+      rightSlot.release('project');
       host.remove();
     });
     const back = () => panel().querySelector<HTMLButtonElement>('.tdp-compact-back');

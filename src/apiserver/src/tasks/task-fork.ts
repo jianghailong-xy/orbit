@@ -14,7 +14,7 @@ import type { PrismaService } from '../prisma/prisma.service';
  *  - the session named is the CALLING session — the one the request is made from, on the runner
  *    credential it is made with (D6: no session forks another's private edits);
  *  - the task may run only where the snapshot is: the forking session's machine
- *    (FORK_SOURCE_NOT_REACHABLE for an assignee whose workspace is on another one);
+ *    (FORK_SOURCE_NOT_REACHABLE for an assignee without that machine attached);
  *  - and not in a project with a code binding (FORK_IN_BOUND_PROJECT), whose tasks start from the
  *    project's own line (SR1).
  */
@@ -196,15 +196,17 @@ export async function assertForkPlacement(
   if (placement.assigneeId) {
     const workspace = await prisma.workspace.findFirst({
       where: { id: placement.assigneeId, ownerId },
-      select: { id: true, name: true, runnerId: true },
+      select: { id: true, name: true, machines: {
+        where: { runnerId: forkRunnerId, deletedAt: null }, select: { id: true },
+      } },
     });
-    if (workspace && workspace.runnerId !== forkRunnerId) {
+    if (workspace && !workspace.machines.length) {
       throw new ConflictException(forkRefusalBody(
         'FORK_SOURCE_NOT_REACHABLE',
         `${where}the snapshot this task starts from exists only on the machine the forking session runs on, and `
-          + `workspace ${workspace.name} is ${workspace.runnerId ? 'on another machine' : 'bound to no machine'}. `
-          + 'Assign it to a workspace on the same machine as that session.',
-        { assigneeId: workspace.id, runnerId: workspace.runnerId, forkRunnerId, forkSessionId },
+          + `workspace ${workspace.name} does not have that machine attached. `
+          + 'Attach the machine or assign the task to a workspace that has it attached.',
+        { assigneeId: workspace.id, forkRunnerId, forkSessionId },
         itemIndex,
       ));
     }

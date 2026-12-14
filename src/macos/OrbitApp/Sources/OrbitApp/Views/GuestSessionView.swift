@@ -690,7 +690,7 @@ struct GuestSessionView: View {
             let account = app
             let tokens = app.tokenStore
             let baseURL = api.baseURL
-            let stream = URLSessionEventStream(baseURL: baseURL, token: { tokens.token(for: baseURL) })
+            let stream = URLSessionEventStream(baseURL: baseURL, token: { await tokens.tokenAsync(for: baseURL) })
             let model = GuestConversationModel(sessionID: sessionID, api: api, stream: stream,
                                                attachments: store,
                                                myName: { [weak account] in account?.user?.name },

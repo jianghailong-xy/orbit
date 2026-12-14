@@ -52,6 +52,8 @@ function fixture(options: {
     modelProvider: { findFirst: async () => null, findMany: async () => [] },
     providerPool: { findFirst: async () => null },
     providerSlugAlias: { findUnique: async () => null },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       findFirst: async () => session,
       findUniqueOrThrow: async () => session,

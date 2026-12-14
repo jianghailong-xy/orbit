@@ -15,6 +15,16 @@ const base = {
 };
 const labels = modelLabels([], { claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5' }] } as never);
 
+test('the transcript names the sync target and only exposes a returned commit verified by the parent', () => {
+  const row = { ...base, decision: {}, targetMachineName: 'Lab Mac', syncBaseSha: 'a'.repeat(40), syncResultSha: 'b'.repeat(40) };
+  const published = subagentRunView(row);
+  assert.equal(published.targetMachineName, 'Lab Mac');
+  assert.equal(published.syncBaseSha, row.syncBaseSha);
+  assert.equal(published.syncResultSha, undefined);
+  assert.equal(subagentRunView({ ...row, syncReceivedSha: row.syncResultSha }).syncResultSha, row.syncResultSha);
+  assert.equal(subagentRunView({ ...row, syncReceivedSha: row.syncResultSha, decision: { readonly: true } }).syncResultSha, undefined);
+});
+
 test('a shadow decision names the model the SubAgent runs on, labelled by the runner catalogue', () => {
   const view = subagentRunView(
     {

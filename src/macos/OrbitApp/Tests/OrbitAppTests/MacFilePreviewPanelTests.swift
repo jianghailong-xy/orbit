@@ -47,6 +47,23 @@ final class MacFilePreviewPanelTests: XCTestCase {
         model.openTaskOverPage("task-2")
         XCTAssertNil(model.macFilePreview)
         XCTAssertEqual(model.taskOverPageID, "task-2")
+
+        // The right preview panel is also available on the Projects detail view, and supports raster images.
+        model.selectedSection = .projects
+        XCTAssertFalse(model.macFilePreviewPanelAvailable)
+        model.selectedProjectID = "proj-1"
+        XCTAssertTrue(model.macFilePreviewPanelAvailable)
+        let shot = FilePreviewRequest(
+            key: "attachment:img-1",
+            name: "Attached file",
+            path: nil,
+            mime: "image/png",
+            source: .attachment(id: "img-1"),
+            kind: .image
+        )
+        model.openMacFilePreview(shot)
+        XCTAssertEqual(model.macFilePreview, shot)
+        XCTAssertTrue(model.isMacFilePreviewOpen(key: shot.key))
     }
 
     func testMacCodeContainerHasPinnedGutterAndZeroLeadingClip() {

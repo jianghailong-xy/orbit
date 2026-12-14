@@ -55,7 +55,7 @@ class SessionMenuTest {
         NavShell.ended = setOf(NavShell.SESSION)
         signIn(); open("orbit-session:${NavShell.SESSION}")
         menu()
-        assertEquals(listOf("Share…", "Copy Link", "Rename…", "Pin", "Move…", "Tags…", "Settings", "Open Task", "Complete Session",
+        assertEquals(listOf("Share…", "Copy Link", "Find in session", "Rename…", "Pin", "Move…", "Tags…", "Settings", "Open Task", "Complete Session",
             "Move to Trash"), items())
         assertTrue("an ended run has nothing to stop", compose.onAllNodes(hasText("Stops the current run")).fetchSemanticsNodes().isEmpty())
         compose.onAllNodesWithContentDescription("Share session").assertCountEquals(0)
@@ -64,7 +64,7 @@ class SessionMenuTest {
     @Test fun aSessionInNoTaskOrProjectHasNoOpenItem() {
         signIn(); open("orbit-session:${NavShell.PLAIN}")
         menu()
-        assertEquals(listOf("Share…", "Copy Link", "Rename…", "Pin", "Move…", "Tags…", "Settings", "Complete Session", "Move to Trash"), items())
+        assertEquals(listOf("Share…", "Copy Link", "Find in session", "Rename…", "Pin", "Move…", "Tags…", "Settings", "Complete Session", "Move to Trash"), items())
     }
 
     @Test fun whatWouldStopALiveRunSaysSo() {
@@ -89,8 +89,37 @@ class SessionMenuTest {
         NavShell.lifecycle = NavShell.lifecycle + (NavShell.SESSION to "COMPLETED")
         signIn(); open("orbit-session:${NavShell.SESSION}")
         menu()
-        assertEquals(listOf("Share…", "Copy Link", "Rename…", "Pin", "Move…", "Tags…", "Settings", "Open Task", "Move to Open",
+        assertEquals(listOf("Share…", "Copy Link", "Find in session", "Rename…", "Pin", "Move…", "Tags…", "Settings", "Open Task", "Move to Open",
             "Move to Trash"), items())
+    }
+
+    @Test fun findInSessionOpensSearchListAndCollapsesToCompactTopPillOnHitTap() {
+        NavShell.routes = { api ->
+            if (api.path.size == 4 && api.path[0] == "sessions" && api.path[2] == "events" && api.path[3] == "search") {
+                io.orbitd.android.core.net.ApiResponse(
+                    200,
+                    """{"q":"rate","total":2,"totalCapped":false,"hits":[
+                        {"seq":2,"type":"assistant","toolName":null,"ts":"2026-12-10T12:00:00Z","snippet":"Handled the rate limit header."},
+                        {"seq":1,"type":"user","toolName":null,"ts":"2026-12-10T11:55:00Z","snippet":"Check the rate limit behavior"}
+                    ]}""".encodeToByteArray(),
+                )
+            } else null
+        }
+        signIn(); open("orbit-session:${NavShell.PLAIN}")
+        menu()
+        item("Find in session").performClick()
+        await { compose.onAllNodesWithTag("session-find-input").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("session-find-input").performTextInput("rate")
+        compose.mainClock.advanceTimeBy(300)
+        await {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodes(hasText("2 matches")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasText("Handled the rate limit header.", substring = true)).performClick()
+        await { compose.onAllNodesWithTag("session-find-pill").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("1 / 2").assertExists()
+        compose.onNodeWithContentDescription("Close find").performClick()
+        await { compose.onAllNodesWithTag("session-find-pill").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test fun aTrashedSessionOffersMoveToOpenAndDeletePermanentlyAskedFirst() {

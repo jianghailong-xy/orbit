@@ -1,0 +1,90 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>F1b Phone dark mode</title><link rel="stylesheet" href="spec.css">
+<style>
+.pd-row { display: grid; grid-template-columns: 1100px 1fr; gap: 24px; margin-top: 24px; }
+.pd-phones { display: flex; gap: 22px; padding: 22px; border-radius: 16px; background: #0c0c0e; }
+.pd-phone { position: relative; width: 334px; height: 680px; border-radius: 40px; overflow: hidden; border: 1px solid #3a3a3e; background: var(--bg); color: var(--t1); font-family: Inter; }
+.pd-phone.grouped { background: var(--sunken); }
+.pd-status { display: flex; justify-content: space-between; padding: 14px 26px 0; font: 600 14px/1 Inter; color: var(--t1); }
+.pd-big { padding: 14px 18px 10px; font: 700 30px/1.15 Inter; color: var(--t1); }
+.pd-pad { padding: 0 14px; }
+.pd-tabs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; padding: 10px 0 26px; background: var(--raised); border-top: 1px solid var(--border-subtle); font: 500 10px/1 Inter; color: var(--t3); }
+.pd-tabs span { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.pd-tabs .on { color: var(--brand); }
+.pd-tabs .ic { width: 22px; height: 22px; }
+.pd-cap { margin: 0 0 8px; font: 500 12px/1.2 Inter; color: #a7adb6; text-transform: uppercase; letter-spacing: .05em; }
+.pd-label { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.pd-label b { font: 700 22px/1 Inter; color: #1f2329; }
+.pd-label span { font: 400 14px/1.4 Inter; color: #4b5260; }
+.pd-scrim { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
+.pd-sheet { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 18px 18px 0 0; background: var(--elev); padding-bottom: 30px; }
+.pd-plain-list .o-row { padding-left: 0; padding-right: 0; }
+.pd-plain-list .o-row + .o-row::before { left: 40px; }
+</style></head>
+<body><div class="board">
+<div class="sb-head"><div><div class="sb-num">Orbit UI spec · F1b · Foundations · question for you</div><h1 class="sb-title">Phone dark mode: keep black, or use Orbit dark?</h1>
+<p class="sb-sub">The same three phone screens drawn both ways: a list page, a settings page with grouped rows, and a sheet over a page. Only the surfaces differ; text, brand and status colours are the same in A and B. iOS and Android draw the same values.</p></div>
+<div class="sb-pending"><b>Decided 12-13: A, keep black.</b> Phones (iOS and Android) keep the pure-black dark palette; desktop (web, Mac) keeps #202023. Every touch-dark panel on the component sheets uses A.</div></div>
+
+<template id="screens">
+  <div class="pd-phone">
+    <div class="pd-status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="pd-big">Sessions</div>
+    <div class="pd-pad"><span class="o-seg full" style="margin-bottom:10px"><span class="on">Active <span class="o-count muted">4</span></span><span>Waiting <span class="o-count">2</span></span><span>Done</span></span>
+      <div class="o-list pd-plain-list d-touch" style="background:transparent;border:0">
+        <div class="o-row"><span class="lead" style="width:28px;height:28px">X</span><div class="main"><div class="ti">Fix login redirect</div><div class="su">orbit-web · Running for 4m</div></div><span class="meta">14:02</span></div>
+        <div class="o-row sel"><span class="lead" style="width:28px;height:28px">X</span><div class="main"><div class="ti">Drive video player</div><div class="su">Waiting on you</div></div><span class="o-badge sm tone-warning">Waiting</span></div>
+        <div class="o-row"><span class="lead" style="width:28px;height:28px">X</span><div class="main"><div class="ti">Wiki search ranking</div><div class="su">orbit-api · 2 files changed</div></div><span class="meta">12:15</span></div>
+        <div class="o-row"><span class="lead" style="width:28px;height:28px">X</span><div class="main"><div class="ti">Release 0.2.2</div><div class="su">Landed on main</div></div><span class="o-badge sm tone-success">Done</span></div>
+        <div class="o-row"><span class="lead" style="width:28px;height:28px">X</span><div class="main"><div class="ti">Runner disk check</div><div class="su">Failed: ws01 is offline</div></div><span class="o-badge sm tone-error">Failed</span></div>
+      </div></div>
+    <div class="pd-tabs"><span class="on">T1Sessions</span><span>T2Projects</span><span>T3Drive</span><span>T4Settings</span></div>
+  </div>
+  <div class="pd-phone grouped">
+    <div class="pd-status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="pd-big">Settings</div>
+    <div class="pd-pad d-touch">
+      <div class="o-ghead">Account</div>
+      <div class="o-group"><div class="o-grow"><span class="o-av" style="width:34px;height:34px;background:#5b4bd6">S</span><span class="grow">Sam Lee<span class="sub">Owner · 3 workspaces</span></span>R</div></div>
+      <div class="o-ghead" style="margin-top:22px">Notifications</div>
+      <div class="o-group"><div class="o-grow"><span class="grow">Task finished</span><span class="o-switch on"></span></div><div class="o-grow"><span class="grow">Needs you</span><span class="o-switch on"></span></div><div class="o-grow"><span class="grow">Weekly digest</span><span class="o-switch"></span></div></div>
+      <div class="o-ghead" style="margin-top:22px">General</div>
+      <div class="o-group"><div class="o-grow"><span class="grow">Language</span><span class="val">English</span>R</div><div class="o-grow"><span class="grow">Appearance</span><span class="val">Dark</span>R</div></div>
+    </div>
+    <div class="pd-tabs"><span>T1Sessions</span><span>T2Projects</span><span>T3Drive</span><span class="on">T4Settings</span></div>
+  </div>
+  <div class="pd-phone">
+    <div class="pd-status"><span>9:41</span><span>●●● 100%</span></div>
+    <div class="pd-big">Projects</div>
+    <div class="pd-pad d-touch"><div class="o-card"><div class="o-card-h"><span class="t">Drive video player</span><span class="o-badge sm tone-brand">Running</span></div><div class="o-card-b">6 of 9 tasks done. Next: Android playback controls.</div></div></div>
+    <div class="pd-scrim"></div>
+    <div class="pd-sheet d-touch"><div class="o-sheet" style="width:auto;box-shadow:none;background:transparent"><div class="grab"></div><div class="sh"><span class="l">Cancel</span><span class="c">New task</span><span class="r">Create</span></div></div>
+      <div class="pd-pad"><div class="o-group" style="background:var(--raised)"><div class="o-grow"><span style="width:80px">Title</span><span class="grow">Android controls</span></div><div class="o-grow"><span class="grow">Project</span><span class="val">Drive video</span>R</div></div>
+      <div style="margin-top:14px"><span class="o-toast" style="width:100%"><span class="ok">OK</span><span class="grow">Task created</span><span class="act">Open</span></span></div></div></div>
+  </div>
+</template>
+
+<div class="pd-row"><div><p class="pd-cap" style="color:#5c6370">A · Keep black (both phones today)</p><div class="pd-phones t-dark t-black" id="a"></div></div>
+<div class="sb-box" style="align-self:start;margin-top:26px"><h3>A · Keep black</h3><ul>
+<li><b>Page #000</b>, cards and rows #1C1C1E, sheets and menus #2C2C2E: iOS's own dark system colours.</li>
+<li><b>Pages and cards stay as they are</b>: Android already copies iOS here (<code>OrbitTheme.kt</code>: "Pure black behind the pages, as iOS's .systemBackground"). <b>Two Android surfaces move</b>: menus (#252527 in <code>OrbitMenu.kt</code>) and <code>surfaceVariant</code> (#292B2F) go to #2C2C2E and #1C1C1E.</li>
+<li><b>Looks native on iPhone</b>, and saves power on OLED screens.</li>
+<li><b>Cost:</b> touch gets its own dark surface values, so the token file has a touch column for six surfaces. Phone and Mac side by side look different in dark mode.</li>
+<li>Rows and cards separate more strongly from the page (black against #1C1C1E).</li></ul></div></div>
+
+<div class="pd-row"><div><p class="pd-cap" style="color:#5c6370">B · Orbit dark (same as web and Mac)</p><div class="pd-phones t-dark" id="b"></div></div>
+<div class="sb-box" style="align-self:start;margin-top:26px"><h3>B · Orbit dark</h3><ul>
+<li><b>Page #202023</b>, grouped pages #17171A, cards and rows #2B2B2E, sheets #343437: the same values as the web and the Mac.</li>
+<li><b>One dark palette</b> for every client; nothing extra in the token file.</li>
+<li><b>Both phones change:</b> every dark screen gets slightly lighter, and iOS stops matching the system apps around it.</li>
+<li>Grey-on-grey: cards stand out less from the page than in A.</li></ul>
+<h3 style="margin-top:16px">Your ruling, 12-13: A</h3><ul><li>A is what iOS does, and both phones already ship it for pages and cards; two Android surfaces move (above). Desktop keeps #202023. iOS sets the touch look in general (decided 12-13).</li></ul></div></div>
+</div>
+<script>
+const P = { 'T1': 'M4 6h16M4 12h16M4 18h10', 'T2': 'M3 6.5h6l2 2h10V19H3z', 'T3': 'M7 18a5 5 0 1 1 1-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z', 'T4': 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3', 'R': 'M9 6l6 6-6 6', 'X': 'M4 5h16v14H4zM8 10l2 2 4-4', 'OK': 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M8 12.5l3 3 5-6' };
+const svg = (k) => `<svg class="ic" viewBox="0 0 24 24"><path d="${P[k]}"/></svg>`;
+let html = document.getElementById('screens').innerHTML
+  .replace(/>(T[1-4])/g, (_, k) => '>' + svg(k))
+  .replace(/>X</g, '>' + svg('X') + '<').replace(/>OK</g, '>' + svg('OK') + '<').replace(/>R</g, '>' + svg('R') + '<').replace(/<\/span>R<\/div>/g, '</span>' + svg('R') + '</div>');
+for (const id of ['a', 'b']) document.getElementById(id).innerHTML = html;
+</script>
+</body></html>

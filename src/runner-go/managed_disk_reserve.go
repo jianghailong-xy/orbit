@@ -62,7 +62,8 @@ func measureDataVolumeHold(storage *checkoutStorage) string {
 }
 
 // watchDataVolumeReserve sets the pool's admission hold from measure now and every interval until ctx ends,
-// and says in the log when the hold begins and ends.
+// and says in the log when the hold begins and ends. Once more as the startup volume work ends: the /tmp it
+// empties in the background (managed_tmp.go) may be what had the volume under its reserve.
 func watchDataVolumeReserve(ctx context.Context, pool *sessionPool, measure func() string, interval time.Duration) {
 	check := func() {
 		reason := measure()
@@ -78,10 +79,14 @@ func watchDataVolumeReserve(ctx context.Context, pool *sessionPool, measure func
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
+		startupDone := startupVolume.doneChan()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-startupDone:
+				startupDone = nil
+				check()
 			case <-ticker.C:
 				check()
 			}

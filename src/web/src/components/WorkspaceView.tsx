@@ -1,3 +1,6 @@
+import { useRowWidth, useSideFit } from '../lib/panelLayout';
+import { usePanelWidth } from '../lib/usePanelWidth';
+import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterLimit } from '../lib/quotaWindow';
 import {
   COORDINATOR_HANDOFF_COPY,
@@ -85,10 +88,11 @@ import {
   CoordinatorHandoffProgress,
   CoordinatorHandoffReceivedCard,
   coordinatorHandoffRequest,
+  failedSuccessorModelOf,
   type ContextActionsProps,
   type CoordinatorHandoffAction,
 } from './CoordinatorHandoff';
-import { replaceProjectCoordinator } from './CoordinatorChange';
+import { coordinatorTakeOverPrompt, newCoordinatorPath, replaceProjectCoordinator } from './CoordinatorChange';
 import {
   CoordinatorWaitingStrip,
   buildCoordinatorWaitingEntries,
@@ -142,7 +146,7 @@ import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-route
 import { copyText } from '../lib/clipboard';
 import { REPO_CLEANUP_QUEUED, repoCleanupConfirm } from '../lib/repoCleanup';
 import { routeId, encodeId } from '../lib/idCodec';
-import { TASK_COLUMN_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
+import { useTaskColumnFit, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
 import { rememberTaskRunSidebar, taskRunSidebarClosed } from '../lib/taskRunSidebar';
 import {
   dragOffset,
@@ -185,6 +189,7 @@ import {
   openProjectsQuery,
   sessionSearchQuery,
   projectDetailsQuery,
+  projectCoordinatorStatusQuery,
   projectSessionsQuery,
   PROJECT_SESSION_REFRESH_MS,
   runnersQuery,
@@ -304,7 +309,6 @@ import {
   cursorModelPick,
   cursorSettingRows,
   runnerKnowsCursor,
-  type CursorRunnerFacts,
 } from '../lib/cursorRuntime';
 import { PROVIDER_GLYPHS } from '../lib/providerGlyphs';
 import { accountNameOf, accountPlanUsage, ANTIGRAVITY_ACCOUNT_LOGIN_CAPABILITY } from '../lib/engineAccounts';
@@ -340,6 +344,7 @@ import {
   currentEngineChoice,
   draftFallback,
   currentProviderChoice,
+  blockEngineChoices,
   engineChoices,
   engineTitleFor,
   keyName,
@@ -403,6 +408,7 @@ import {
   renameSessionFolder,
   restoreSession,
   resumeSession,
+  setSessionFolderPinned,
   type SessionDetail,
   type SessionFolder,
   type SessionListItem,
@@ -450,6 +456,8 @@ import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
 import { approvalAction, delegateCallOfApproval, delegateDescription, useSubagentRuns } from '../lib/subagentRuns';
+import { useComposerMachine, workspaceUsesRunner } from '../lib/composerMachine';
+import { ComposerMachinePicker } from './ComposerMachinePicker';
 import {
   SessionDecisionStrip,
   type StripPart,
@@ -503,6 +511,14 @@ import {
   promotionRecordMoment,
 } from './ProjectPromotionCard';
 import { ProjectMergeStrip } from './ProjectMergeStrip';
+import { InlineLandingCard } from './InlineLandingCard';
+import {
+  activeLandingsPollInterval,
+  isActiveCandidateClaimed,
+  isCandidateTerminal,
+  mountedLandingCandidateIds,
+  projectActiveLandingsQuery,
+} from '../lib/landingPolicy';
 import { isLandingSessionDetail } from '../lib/landingSession';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
 import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
@@ -572,15 +588,17 @@ import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
+import { useSearchText } from '../lib/useSearchText';
 import { infraMentions, OS_LABEL, runnerTitle, type MentionPick as AtPick } from '../lib/atMentions';
 import { machineOs } from '../lib/machineOs';
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
 import { ShareModal } from './ShareModal';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
-import { HtmlFilePanel } from './HtmlFileView';
+import { SessionRightColumn } from './SessionRightColumn';
 import type { Runner } from './TasksSidePanel';
 import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
+import { AccountPausedCard } from './AccountPausedCard';
 import { RenameField } from './RenameField';
 import { Button } from './ui/Button';
 import { Checkbox } from './ui/Checkbox';
@@ -656,7 +674,7 @@ import {
   isConnecting,
   machineDraftPath,
   machineName,
-  newWorkspaceOf,
+  workspaceCreateBody,
   SETUP_CONNECTING_POLL_MS,
   SETUP_POLL_MS,
   type PickedFolder,
@@ -678,6 +696,7 @@ import {
   isSessionTerminal,
   SESSION_ACTIVITY_WORD,
   sessionActivityOf,
+  sessionHoldReasonOf,
   sessionWaitingOnOf,
   sessionEndedBanner,
   sessionIsStarting,
@@ -696,6 +715,7 @@ import {
   sessionReleasedByMove,
   sessionRowIcons,
   sessionRowMarks,
+  ACCOUNT_PAUSED_WORD,
   sessionRunnerStopped,
   RUNNER_STOPPED_LINE,
   type SessionRowIcon,
@@ -813,7 +833,7 @@ import { SessionConversation } from './SessionConversation';
 import { useWikiChatSessionCards } from './WikiDraftCard';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
 import { useCloseTaskOverPage, useOpenTaskOverPage, useShowTaskOverPage, useTaskOverPage } from '../lib/taskInPlace';
-import { setTaskColumnProject } from '../lib/taskColumnProject';
+import { rightSlot, useRightSlot, useSlotOccupant } from '../lib/rightSlot';
 import { closeHtmlFile, registerHtmlFilePanel, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import {
   OPTIMIZE_SHORTCUT,
@@ -1283,6 +1303,9 @@ const storedSessionView = (): SessionView => {
 // Narrower than this, the conversation does not take the column beside it: the column folds by itself,
 // and unfolds again once the window is wide enough (owner 2026-11-11, board 4).
 const PROJECT_COLUMN_MIN_CONVERSATION = 480;
+// The project column may be dragged to half the window, but never so wide that the conversation drops under
+// PROJECT_COLUMN_MIN_CONVERSATION, and never capped below 480px (as on the Mac).
+const PROJECT_COL_MAX_FLOOR = 480;
 // Session settings as a column in the project column's slot (docs/mocks/session-settings-column): its own width.
 const SETTINGS_COL_KEY = 'orbit.settingsColWidth';
 const SETTINGS_COL_MIN = 300;
@@ -1499,8 +1522,12 @@ const parkedWorkLabel = (s: any): ParkedWork | null => {
 
 // A queued turn the server says is on hold (`waitingOn` HOLD: the dispatch pause, a paused account, an
 // unavailable provider) where the queue would otherwise say only "Queued": no gate of a runner names it.
-const holdWord = (s: any): string | null =>
-  sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+// A paused account names itself (`holdReason`), whatever gate the runner reports beside it: only switching the
+// account or resuming it lets the session start.
+const holdWord = (s: any): string | null => {
+  if (sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED') return ACCOUNT_PAUSED_WORD;
+  return sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+};
 const ON_HOLD_LABEL = 'On hold';
 
 // The line shown under a session title. For a LIVE (openable) session that's working we
@@ -1701,8 +1728,9 @@ export const sessionLine = (
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
     if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
     // Keep Free's hold takes the warning colour too: only the owner can free the space (board
-    // workspace-disk-low-mark, S2).
-    const owners = !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor');
+    // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
+    const owners =
+      !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
     return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
@@ -3291,16 +3319,14 @@ const NO_LISTING_PAGES: readonly SessionListingPage[] = [];
 const lastSessionByWorkspace = new Map<string, { sessionId: string; projectId: string | null }>();
 
 export function WorkspaceView({
-  runner,
-  managed = null,
+  runner: routeRunner,
+  managed: accountManaged = null,
   fleet = null,
 }: {
   runner: Runner;
-  /** The managed runner, when this console's runner is it (WorkspaceConsole decides). */
+  /** The account's managed runner, used when the draft or session runs there. */
   managed?: ManagedRunner | null;
-  /** Every runner of the account, which decides whether the New Session hero offers Cursor CLI at all
-   *  (webShowsEngine); this console's runner alone without them. */
-  fleet?: readonly CursorRunnerFacts[] | null;
+  fleet?: readonly Runner[] | null;
 }) {
   // The confirmations this view asks, drawn by the holder at the foot of the view.
   const [confirm, confirmation] = useConfirm();
@@ -3313,11 +3339,11 @@ export function WorkspaceView({
   const closeTaskOverPage = useCloseTaskOverPage();
   const showTaskOverPage = useShowTaskOverPage();
   // Wide enough for the task to sit beside the conversation as a column (TaskOverPagePanel docks it then).
-  const taskColumnRoomy = useMediaQuery(TASK_COLUMN_QUERY);
+  const [splitEl, setSplitEl] = useState<HTMLDivElement | null>(null);
+  const taskColumnRoomy = useTaskColumnFit(splitEl?.closest<HTMLElement>('.app-shell') ?? null);
   const [searchParams, setSearchParams] = useSearchParams();
   // How this console names its machine: Orbit Cloud for the account's managed runner (machineName).
-  const managedRunnerId = useManagedRunnerId() ?? managed?.status.runnerId ?? null;
-  const runnerShownName = machineName(runner, managedRunnerId);
+  const managedRunnerId = useManagedRunnerId() ?? accountManaged?.status.runnerId ?? null;
   // Merge and Commit finish asynchronously on a runner heartbeat. Keep accepted operations by
   // session id so their result continues polling even if the user opens another conversation.
   const pendingOperationSeq = useRef(0);
@@ -3401,6 +3427,24 @@ export function WorkspaceView({
   const machineDraft = !!useMatch('/runners/:id/new');
   const addsWorkspace = machineDraft && searchParams.get('add') === '1';
   const composingRoute = (workspaceMatch?.params['*'] ?? '') === 'new' || machineDraft;
+  const workspacesQ = useQuery(workspacesQuery());
+  const [pickedWorkspaceId, setWorkspaceId] = useState<string | undefined>(undefined);
+  const workspaceId = lockedWorkspaceId ?? pickedWorkspaceId;
+  const draftScope = machineDraft ? routeRunner.id : workspaceId;
+  // Scope explicit choices to this draft so switching workspaces never pins the previous model or provider.
+  const [draftPick, setDraftPick] = useState<{
+    workspaceId?: string;
+    engine: AgentProvider;
+    provider: string;
+    model?: string;
+  } | null>(null);
+  const draftHere = draftPick?.workspaceId === draftScope ? draftPick : null;
+  const draftWorkspace = !selectedId && !machineDraft
+    ? workspacesQ.data?.find(w => w.id === draftScope) : undefined;
+  const placement = useComposerMachine(draftWorkspace, draftHere ?? {});
+  const runner = fleet?.find(r => r.id === placement.runnerId) ?? routeRunner;
+  const managed = managedRowOf(accountManaged, runner.id) ? accountManaged : null;
+  const runnerShownName = machineName(runner, managedRunnerId);
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
   // list → conversation → ← leaves the history where it started instead of stacking a third entry.
@@ -3640,7 +3684,6 @@ export function WorkspaceView({
   // React Query publishes isPending through a batched render; this synchronous lock closes the
   // small window where a second full-selection PUT could otherwise start before items disable.
   const tagSaveInFlight = useRef(false);
-  const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined);
   // An armed reply: the next composer send carries what is typed to one card's business instead of
   // being an ordinary message, and the card that armed it stays until then. Five presses arm it — a
   // question's "Chat about this", a decline of one of Orbit's own asks, the confirmation card's
@@ -3956,50 +3999,36 @@ export function WorkspaceView({
   }, [scrollToBottom]);
   // Width of the left session column; drag the divider to resize, persisted to
   // localStorage so the choice survives a reload.
-  const [colWidth, setColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(SESSION_COL_KEY));
-    return saved >= SESSION_COL_MIN && saved <= SESSION_COL_MAX ? saved : SESSION_COL_DEFAULT;
+  const { width: colWidth, resizing: listResizing, handleProps: listHandle } = usePanelWidth({
+    key: SESSION_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: SESSION_COL_MAX, edge: 'right',
   });
-  const [projectColWidth, setProjectColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(PROJECT_COL_KEY));
-    return saved >= SESSION_COL_MIN && saved <= SESSION_COL_MAX ? saved : SESSION_COL_DEFAULT;
-  });
-  const [settingsColWidth, setSettingsColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(SETTINGS_COL_KEY));
-    return saved >= SETTINGS_COL_MIN && saved <= SESSION_COL_MAX ? saved : SETTINGS_COL_DEFAULT;
-  });
-  const [htmlColWidth, setHtmlColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem(HTML_COL_KEY));
-    return saved >= HTML_COL_MIN ? saved : HTML_COL_DEFAULT;
-  });
-  const [resizing, setResizing] = useState<'list' | 'project' | 'settings' | 'html' | null>(null);
-  const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
   // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
   // (no layout yet), the window counts as wide enough.
-  const [splitEl, setSplitEl] = useState<HTMLDivElement | null>(null);
-  const [splitWidth, setSplitWidth] = useState<number | null>(null);
-  useEffect(() => {
-    if (!splitEl) return;
-    // A split with no box yet (hidden, or not laid out) measures 0, which is no width at all.
-    const measure = (): void => setSplitWidth(splitEl.clientWidth || null);
-    const ro = new ResizeObserver(measure);
-    ro.observe(splitEl);
-    measure();
-    return () => ro.disconnect();
-  }, [splitEl]);
-  // List, its divider, the conversation, the column's divider and the column side by side.
-  const projectColumnCrowds = splitWidth !== null &&
-    splitWidth - colWidth - projectColWidth - 2 < PROJECT_COLUMN_MIN_CONVERSATION;
-  // The settings column, without room beside the conversation, lies over its right edge instead.
-  const settingsColumnCrowds = splitWidth !== null &&
-    splitWidth - colWidth - settingsColWidth - 2 < SETTINGS_MIN_CONVERSATION;
+  const splitWidth = useRowWidth(splitEl);
+  const projectColRoom = splitWidth === null ? Infinity : splitWidth - colWidth - 2 - PROJECT_COLUMN_MIN_CONVERSATION;
+  const projectColMax = Math.max(PROJECT_COL_MAX_FLOOR, Math.floor(Math.min(projectColRoom, window.innerWidth / 2)));
+  const { width: projectColWidth, resizing: projectResizing, handleProps: projectHandle } = usePanelWidth({
+    key: PROJECT_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: projectColMax, edge: 'left',
+  });
+  const { width: settingsColWidth, resizing: settingsResizing, handleProps: settingsHandle } = usePanelWidth({
+    key: SETTINGS_COL_KEY, initial: SETTINGS_COL_DEFAULT, min: SETTINGS_COL_MIN, max: SESSION_COL_MAX, edge: 'left',
+  });
+  const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
+  const projectColumnCrowds = useSideFit(splitWidth, {
+    width: projectColWidth, keepMain: colWidth + 2 + PROJECT_COLUMN_MIN_CONVERSATION,
+  }) === 'over';
+  const settingsColumnCrowds = useSideFit(splitWidth, {
+    width: settingsColWidth, keepMain: colWidth + 2 + SETTINGS_MIN_CONVERSATION,
+  }) === 'over';
   // The widest an HTML file's column may be dragged while the conversation keeps its 360px beside it.
   const htmlColMax = splitWidth === null ? Infinity : splitWidth - colWidth - HTML_MIN_CONVERSATION - 2;
-  const htmlColumnCrowds = splitWidth !== null && htmlColMax < HTML_COL_MIN;
-  // The width drawn: the one dragged to, held to the room beside the conversation; lying over it, to the room there is.
-  const htmlWidthShown = htmlColumnCrowds
-    ? Math.min(htmlColWidth, Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth))
-    : Math.max(HTML_COL_MIN, Math.min(htmlColWidth, htmlColMax));
+  const htmlColumnCrowds = useSideFit(splitWidth, {
+    width: HTML_COL_MIN, keepMain: colWidth + 2 + HTML_MIN_CONVERSATION,
+  }) === 'over';
+  const htmlMax = htmlColumnCrowds ? Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth) : htmlColMax;
+  const { width: htmlWidthShown, resizing: htmlResizing, handleProps: htmlHandle } = usePanelWidth({
+    key: HTML_COL_KEY, initial: HTML_COL_DEFAULT, min: HTML_COL_MIN, max: Number.isFinite(htmlMax) ? htmlMax : window.innerWidth, edge: 'left',
+  });
   // Unfolded on demand by the title bar's button while the window is too narrow: the column then lies
   // over the conversation's right edge instead of squeezing it, until it is folded or the window widens.
   const [projectColumnOnDemand, setProjectColumnOnDemand] = useState(false);
@@ -4096,15 +4125,17 @@ export function WorkspaceView({
   const listingFolderId = onFolderPage ? (routeId(folderParam) ?? null) : null;
   // One factory call drives both the list query and the optimistic-update key below, so
   // they can never drift apart; it's also the exact key the BootGate splash pre-warms.
+  const workspaceAcrossMachines = workspacesQ.data?.some(w => w.id === scopeWorkspaceId && w.source === 'GITHUB');
+  const listRunnerId = workspaceAcrossMachines ? null : runner.id;
   const sessionsOpts = sessionsQuery({
-    runnerId: runner.id,
+    runnerId: listRunnerId,
     workspaceId: scopeWorkspaceId,
     view: effectiveView,
     tagId: tagFilter,
     limit: sessionLimit,
   });
   const listingOpts = sessionListingQuery({
-    runnerId: runner.id, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId,
+    runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId,
   });
   const sessionsKey = sessionsOpts.queryKey;
   // While the control-plane stream is connected it re-reads the list on every event that touches
@@ -4335,30 +4366,23 @@ export function WorkspaceView({
   const selectedTrashed = selectedLifecycleState === 'TRASH';
   // Session settings as a column (docs/mocks/session-settings-column): on a wide screen, in the project column's
   // slot, which it takes while it is open (one column at a time); on a phone a sheet instead.
-  const settingsColumnShown = settingsOpen && !isMobile && !!selected && !selectedTrashed;
+  const slot = useRightSlot();
+  const settingsActive = settingsOpen && !isMobile && !!selected && !selectedTrashed;
   // A task docked beside the conversation (TaskOverPagePanel) holds the same slot: the right side is one
   // column (docs/mocks/right-panel-stack), and the task's head leads back to the project column under it.
-  const taskColumnShown = taskOverPage != null && taskColumnRoomy && !isMobile && !!selectedId && !settingsColumnShown;
   // An HTML file a reply linked, opened from its chip (lib/htmlFilePanel), takes the same slot over whatever was
   // there; on a phone the chip opens a dialog instead, so nothing registers.
   const htmlFile = useOpenHtmlFile();
-  const htmlColumnShown = htmlFile != null && !isMobile && !!selectedId && !selectedTrashed;
+  const htmlActive = htmlFile != null && !isMobile && !!selectedId && !selectedTrashed;
   const [htmlExpanded, setHtmlExpanded] = useState(false);
   useEffect(() => (isMobile ? undefined : registerHtmlFilePanel()), [isMobile]);
   // It belongs to the conversation it was opened from.
   useEffect(() => { closeHtmlFile(); }, [selectedId]);
   useEffect(() => { if (!htmlFile) setHtmlExpanded(false); }, [htmlFile]);
-  // One thing in the slot: a file opened closes the settings and a docked task, and either opened closes the file.
-  const htmlFileKey = htmlFile?.key ?? null;
-  useEffect(() => {
-    if (!htmlFileKey) return;
-    setSettingsOpen(false);
-    if (taskOverPage != null && taskColumnRoomy) closeTaskOverPage();
-    // Only a newly opened file closes them: what opens after it closes the file instead (below).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [htmlFileKey]);
-  useEffect(() => { if (settingsOpen) closeHtmlFile(); }, [settingsOpen]);
-  useEffect(() => { if (taskOverPage != null) closeHtmlFile(); }, [taskOverPage]);
+  const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
+  useSlotOccupant('settings', settingsActive, () => setSettingsOpen(false), 'Session settings', detailHost ?? undefined);
+  useSlotOccupant('html', htmlActive, closeHtmlFile, 'Preview', detailHost ?? undefined);
+  const htmlColumnExpanded = htmlActive && htmlExpanded && (slot.top?.id === 'html' || slot.below?.id === 'html');
   // Whether this session's own task is open beside (or over) it: the Task badge reads pressed then.
   const selectedTaskOpen =
     !!selected?.taskId && taskOverPage != null && routeId(taskOverPage) === routeId(selected.taskId);
@@ -4371,9 +4395,10 @@ export function WorkspaceView({
   // Before paint, so a run switched to never draws the project column for a frame in the task's slot.
   useLayoutEffect(() => {
     if (!ownRunSessionId || !ownRunTaskId || !taskColumnRoomy || settingsOpen || taskOverPage != null) return;
+    if (slot.top && slot.top.id !== 'project') return;
     if (taskRunSidebarClosed(ownRunSessionId)) return;
     showTaskOverPage(encodeId(ownRunTaskId));
-  }, [ownRunSessionId, ownRunTaskId, taskColumnRoomy, settingsOpen, taskOverPage, showTaskOverPage]);
+  }, [ownRunSessionId, ownRunTaskId, taskColumnRoomy, settingsOpen, taskOverPage, slot.top?.id, showTaskOverPage]);
   const selectedCompleted = selectedLifecycleState === 'COMPLETED';
   // Whether a public link opens this conversation right now: the detail's open link once it has
   // been read, the list row's flag until then. The Trash pauses a link, so a trashed one is not.
@@ -4551,7 +4576,8 @@ export function WorkspaceView({
   // A managed runner that is asleep or on its way up comes back by itself, so work for it is not
   // refused as offline: the server queues a message for it, and the resume of an ended session
   // too (SessionsService.resume). Sending is what wakes it.
-  const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork;
+  const autoCanQueue = placement.machines.length > 1 && !placement.override && !!placement.recommended;
+  const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork || autoCanQueue;
   // The managed runner's shared state, for the column head's dot and the composer's asleep line.
   const managedHeadRow = managedRowOf(managed, runner.id);
   const managedResumes = !!managed?.display.acceptsWork && selectedResumeBlockedReason === 'RUNNER_OFFLINE';
@@ -5070,7 +5096,7 @@ export function WorkspaceView({
   // read here only while that page is shut: open, the page reads them itself (the same cache entries),
   // and these stop.
   const titleBarPageShown = !!titleBarProjectId && (isMobile ? sheetProjectId === titleBarProjectId
-    : titleBarProjectId === columnProjectId && projectColumnOpen && !settingsColumnShown && !taskColumnShown && !htmlColumnShown);
+    : titleBarProjectId === columnProjectId && slot.top?.id === 'project');
   const titleBarReadsLine = !!titleBarProjectId && !selectedTrashed && !titleBarPageShown;
   const titleBarIntegrationQ = useProjectIntegration(titleBarProjectId ?? '', titleBarReadsLine);
   const titleBarPromotionQ = useQuery({
@@ -5084,19 +5110,8 @@ export function WorkspaceView({
     titleBarIntegrationQ.data,
     titleBarPromotionQ.data,
   );
-  // Tell the docked task which project column it stands in for, so its head can lead back to it.
-  const foldProjectColumnRef = useRef(foldProjectColumn);
-  foldProjectColumnRef.current = foldProjectColumn;
-  const foldUnderTask = useCallback(() => foldProjectColumnRef.current(true), []);
-  const taskOverProjectTitle = taskColumnShown && projectColumnOpen && columnProjectId ? pageProjectTitle : null;
-  // The element in the project column the task draws into: the same column, at the same width, so going from
-  // the coordinator to a run changes what the column shows and nothing else (owner 2026-11-29).
-  const [taskHost, setTaskHost] = useState<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    if (taskOverProjectTitle == null || !taskHost) return;
-    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask, host: taskHost });
-    return () => setTaskColumnProject(null);
-  }, [taskOverProjectTitle, foldUnderTask, taskHost]);
+  const [slotHost, setSlotHost] = useState<HTMLDivElement | null>(null);
+  useSlotOccupant('project', projectColumnOpen, () => foldProjectColumn(true), pageProjectTitle, slotHost ?? undefined);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first. It starts from what the console
@@ -5194,6 +5209,31 @@ export function WorkspaceView({
       { replace: true },
     );
   }, [setSearchParams]);
+  // Start a new coordinator lands here too (board coordinator-replace-model ⑦): the ordinary New Session page,
+  // framed as this project's next coordinator. Nothing is completed until Send, which replaces the coordinator
+  // on what the draft picked, with the draft as its first instruction.
+  const coordinatorIntentProjectId =
+    composing && searchParams.get('intent') === 'coordinator' ? routeId(searchParams.get('coordinatorFor')) : null;
+  const coordinatorIntentProject = useQuery({
+    ...projectDetailsQuery(coordinatorIntentProjectId ?? ''),
+    enabled: !!coordinatorIntentProjectId,
+  });
+  const coordinatorIntentStatus = useQuery({
+    ...projectCoordinatorStatusQuery(coordinatorIntentProjectId ?? ''),
+    enabled: !!coordinatorIntentProjectId,
+  });
+  const outgoingCoordinatorId = coordinatorIntentProjectId ? coordinatorIntentStatus.data?.coordination.sessionId ?? null : null;
+  const outgoingCoordinator = useQuery({ ...sessionQuery(outgoingCoordinatorId), enabled: !!outgoingCoordinatorId });
+  // What the outgoing one failed on (a quota, a sign-in): the draft does not open on it.
+  const coordinatorBlocked = useMemo(
+    () => (outgoingCoordinator.data?.lastTurnOutcome === 'FAILED' ? failedSuccessorModelOf(outgoingCoordinator.data) : null),
+    [outgoingCoordinator.data],
+  );
+  const leaveCoordinatorIntent = useCallback(() => {
+    if (coordinatorIntentProjectId) navigate(`/projects/${encodeId(coordinatorIntentProjectId)}`);
+  }, [coordinatorIntentProjectId, navigate]);
+  const coordinatorIntentTitle = coordinatorIntentProject.data?.title ?? null;
+  const prefilledCoordinatorFor = useRef<string | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -5364,9 +5404,8 @@ export function WorkspaceView({
 
   // Workspaces belonging to this machine runner — each is a project dir + coding tool.
   // Picking one tells the server where (which dir) to run a new session.
-  const workspacesQ = useQuery(workspacesQuery());
   const workspacesForRunner = useMemo(
-    () => (workspacesQ.data ?? []).filter((a) => a.runnerId === runner.id),
+    () => (workspacesQ.data ?? []).filter((a) => workspaceUsesRunner(a, runner.id)),
     [workspacesQ.data, runner.id],
   );
   // The setup card's page: either this machine has no workspace yet (`bareMachine`) or the user
@@ -5377,7 +5416,7 @@ export function WorkspaceView({
   // While the card is up its machine is read every few seconds, and more often while it is still connecting:
   // its first heartbeat is what opens the folder step (lib/machineSetup SETUP_POLL_MS).
   const machineConnecting = setupCardPage && isConnecting(runner);
-  useQuery({
+  const setupRunners = useQuery({
     ...runnersQuery(),
     enabled: setupCardPage,
     refetchInterval: machineConnecting ? SETUP_CONNECTING_POLL_MS : SETUP_POLL_MS,
@@ -5403,18 +5442,6 @@ export function WorkspaceView({
     );
   }, [workspacesForRunner, lockedWorkspaceId]);
 
-  // The New Session pick, scoped to the workspace it was made under: switching workspaces means
-  // switching projects, so the previous pick must not follow. Kept as {workspaceId, engine, provider}
-  // rather than reset by an effect so the stale value is never readable for a render. The hero picks
-  // the engine and the composer's Provider menu a credential it runs on; a new session sends both
-  // (docs/provider-engine-contract.md §3.2).
-  const [draftPick, setDraftPick] = useState<{
-    workspaceId?: string;
-    engine: AgentProvider;
-    provider: string;
-  } | null>(null);
-  const draftScope = machineDraft ? runner.id : workspaceId;
-  const draftHere = draftPick && draftPick.workspaceId === draftScope ? draftPick : null;
   // What a NEW session would run: an explicit pick, else what this project last ran on — the engine
   // and the provider of its most recent interactive session, derived server-side (apiserver
   // workspaces/workspace-provider.ts): a workspace holds neither of its own. `provider` is the
@@ -5455,15 +5482,18 @@ export function WorkspaceView({
   // provider — drawn as it is even when that provider is no longer on offer (a key since removed).
   const draftEngines = useMemo(
     () =>
-      engineChoices(choiceSources, [
-        { engine: rememberedEngine, provider: rememberedProvider },
-        { engine: lastWorkspaceEngine, provider: lastWorkspaceProvider },
-      ]),
-    [choiceSources, rememberedEngine, rememberedProvider, lastWorkspaceEngine, lastWorkspaceProvider],
+      blockEngineChoices(
+        engineChoices(choiceSources, [
+          { engine: rememberedEngine, provider: rememberedProvider },
+          { engine: lastWorkspaceEngine, provider: lastWorkspaceProvider },
+        ]),
+        coordinatorBlocked,
+      ),
+    [choiceSources, rememberedEngine, rememberedProvider, lastWorkspaceEngine, lastWorkspaceProvider, coordinatorBlocked],
   );
   const rememberedDraftEngine = useMemo(
-    () => currentEngineChoice(rememberedEngine, rememberedProvider, draftEngines, choiceSources),
-    [rememberedEngine, rememberedProvider, draftEngines, choiceSources],
+    () => blockEngineChoices([currentEngineChoice(rememberedEngine, rememberedProvider, draftEngines, choiceSources)], coordinatorBlocked)[0],
+    [rememberedEngine, rememberedProvider, draftEngines, choiceSources, coordinatorBlocked],
   );
   // Nobody picked in this draft and what the workspace last ran on can't run on this machine (the
   // runner's Claude region, a sign-in gone, a CLI missing): the draft lands on what can, and the hero
@@ -5480,10 +5510,11 @@ export function WorkspaceView({
   // workspace says.
   const [draftAccountPick, setDraftAccountPick] = useState<{
     workspaceId?: string;
+    runnerId: string;
     engine: string;
     account: string;
   } | null>(null);
-  const draftPickHere = draftAccountPick && draftAccountPick.workspaceId === draftScope ? draftAccountPick : null;
+  const draftPickHere = draftAccountPick?.runnerId === runner.id && draftAccountPick.workspaceId === draftScope ? draftAccountPick : null;
   const draftCodexAccount = draftPickHere?.engine === 'codex' ? draftPickHere.account : null;
   const draftClaudeAccount = draftPickHere?.engine === 'claude' ? draftPickHere.account : null;
   const draftAntigravityAccount = draftPickHere?.engine === 'antigravity' ? draftPickHere.account : null;
@@ -5636,7 +5667,7 @@ export function WorkspaceView({
   }, [selected?.id, live]);
 
   const pickedModelDefault = pickedWorkspace || bareMachine
-    ? newSessionModelFor(
+    ? draftHere?.model ?? newSessionModelFor(
         pickedEngine,
         pickedProvider,
         { engine: lastWorkspaceEngine, provider: lastWorkspaceProvider, model: pickedWorkspace?.lastModel },
@@ -5730,7 +5761,7 @@ export function WorkspaceView({
   // workspace setting.
   const pickDraftAccount = (engine: AccountEngine, account: string | null): void => {
     if (pickedProvider !== engine) pickDraft(engine as AgentProvider, engine);
-    setDraftAccountPick(account === null ? null : { workspaceId: draftScope, engine, account });
+    setDraftAccountPick(account === null ? null : { workspaceId: draftScope, runnerId: runner.id, engine, account });
   };
 
   // The engine and provider are the draft's seed context: picking a different one has to re-seed
@@ -5739,7 +5770,7 @@ export function WorkspaceView({
   // new one's namespace.
   const modelContextKey = selectedId
     ? `session:${selectedId}`
-    : `draft:${runner.id}:${workspaceId ?? 'none'}:${pickedEngine}:${pickedProvider}`;
+    : `draft:${runner.id}:${workspaceId ?? 'none'}:${placement.override?.id ?? 'auto'}:${pickedEngine}:${pickedProvider}`;
   const effortContextKey = selectedId
     ? `session:${selectedId}:${live ? 'live' : 'ended'}`
     : modelContextKey;
@@ -6216,9 +6247,12 @@ export function WorkspaceView({
     if (top < LOAD_OLDER_AT) loadOlder();
     const topY = el.getBoundingClientRect().top;
     setOpenItemsAbove(
-      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]'))
+      [
+        ...Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card, .sched-card[id]')),
+        ...Array.from(el.querySelectorAll<HTMLElement>('[data-owner-item-id]')),
+      ]
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
-        .map((card) => card.getAttribute('data-open-item') ?? card.id)
+        .map((card) => card.getAttribute('data-open-item') ?? card.getAttribute('data-owner-item-id') ?? card.id)
         .join(' '),
     );
     // A turn the control plane queued is scanned too — it is where the answer under it starts — but
@@ -6398,6 +6432,25 @@ export function WorkspaceView({
     setHistDraft('');
     prevDraftKey.current = draftKey;
   }, [draftKey]);
+
+  // Start a new coordinator's draft opens ready to send: the project referenced as a `#` pick would put it, and an
+  // instruction to take over, so picking the model and pressing Enter is enough. Once per project, never over
+  // something already typed, and after the target switch above: that effect restores the draft it switched to, and
+  // run before it in the same commit (arriving from a session) it would put the empty draft back over this one.
+  useEffect(() => {
+    if (!coordinatorIntentProjectId || !coordinatorIntentTitle || draftKey !== 'new') return;
+    if (prefilledCoordinatorFor.current === coordinatorIntentProjectId) return;
+    prefilledCoordinatorFor.current = coordinatorIntentProjectId;
+    setText((draft) => (draft.trim() ? draft : coordinatorTakeOverPrompt(coordinatorIntentTitle)));
+    setComposerRefs((refs) => ({ ...refs, [coordinatorIntentTitle]: { kind: 'project', id: coordinatorIntentProjectId } }));
+    // The caret in the composer, after the prefill, so Enter sends it once the model is picked.
+    setTimeout(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }, 0);
+  }, [coordinatorIntentProjectId, coordinatorIntentTitle, draftKey]);
 
   // What this view keeps beside the conversation belongs to the session it was kept for: reset it
   // when the selection changes, in the same commit as the stream's own reset (useSessionStream).
@@ -6708,6 +6761,53 @@ export function WorkspaceView({
     refetchInterval: streamPoll(20_000),
   });
 
+  // Live Agent-First Landing candidate for Coordinator chat: used for the unanchored live tail
+  // fallback when a candidate was submitted via CLI/REST or lives >30 turns up in unloaded
+  // scrollback, and deduplicated against candidate IDs (and catchUpFromId ancestors) claimed by
+  // mounted `landing_submit_candidate` tool calls.
+  const coordinatedActiveLandings = useQuery({
+    ...projectActiveLandingsQuery(coordinatedProjectId ?? ''),
+    enabled: Boolean(coordinatedProjectId) && !selectedTrashed,
+    refetchIntervalInBackground: false,
+    refetchInterval: (q) => activeLandingsPollInterval(
+      (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId)?.integration,
+      q.state.data,
+    ),
+  });
+  const [claimedLineageIds, setClaimedLineageIds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    setClaimedLineageIds(new Set());
+  }, [selectedId]);
+  const handleClaimLandingCandidate = useCallback((candidateId: string) => {
+    setClaimedLineageIds((prev) => (prev.has(candidateId) ? prev : new Set([...prev, candidateId])));
+  }, []);
+  const mountedCandidateIds = useMemo(
+    () => mountedLandingCandidateIds(transcriptEvents),
+    [transcriptEvents],
+  );
+  const liveActiveCandidate = useMemo(() => {
+    if (!coordinatedProjectId || selectedTrashed) return null;
+    const fromActive = (coordinatedActiveLandings.data?.candidates ?? []).find(
+      (candidate) => !isCandidateTerminal(candidate.state),
+    );
+    if (fromActive) return fromActive;
+    const awaiting = openItems.data?.awaitingLandingCandidate ?? null;
+    return awaiting && !isCandidateTerminal(awaiting.state) ? awaiting : null;
+  }, [
+    coordinatedProjectId,
+    selectedTrashed,
+    coordinatedActiveLandings.data,
+    openItems.data?.awaitingLandingCandidate,
+  ]);
+  const unanchoredLiveCandidate = useMemo(() => {
+    if (!liveActiveCandidate) return null;
+    return isActiveCandidateClaimed(liveActiveCandidate, mountedCandidateIds, claimedLineageIds)
+      ? null
+      : liveActiveCandidate;
+  }, [liveActiveCandidate, mountedCandidateIds, claimedLineageIds]);
+  const coordinatedHasSealedLandingPolicy =
+    coordinatedActiveLandings.data?.landingPolicy?.confirmedAt != null;
+
   // Which of those rows the pinned strip lists: the ones the evidence card below is drawn for, by
   // the card's own filter over the same read, the project this session coordinates and this
   // session itself (a dispatched task's card names the one conversation it is drawn in). The strip
@@ -6788,6 +6888,14 @@ export function WorkspaceView({
   // §4), so a new coordinator starts clean rather than with the project's whole history at its head.
   // Open items take no part in this — an open question asked before it still needs an answer.
   const conversationCreatedAt = selectedSession?.createdAt ?? null;
+  // The project this conversation coordinates, for the owner's DONE record drawn below at the moment
+  // it was recorded. The same key the settlement card reads, so it is one request between them.
+  const settlementCoordinator = selectedSession?.projectMembership?.role === undefined
+    || selectedSession?.projectMembership?.role === 'COORDINATOR';
+  const coordinatedDocument = useQuery({
+    ...projectDetailsQuery(coordinatedProjectId ?? ''),
+    enabled: Boolean(coordinatedProjectId) && settlementCoordinator && !selectedTrashed,
+  });
   // When a `CONFIRMATION` project-start turn is present in this conversation (echoed or queued),
   // its `ProjectStartedCard` folds in the confirmed criteria itself, so we don't draw a second
   // `Decision recorded` start receipt beside it. Later re-confirmations (`startedWith == null`)
@@ -6892,6 +7000,22 @@ export function WorkspaceView({
               ),
             }];
       }),
+      // The owner's DONE, at the moment it was recorded. Held by the settlement card at the bottom
+      // of the pane, it sat under every message sent after it for as long as the project stayed
+      // done (owner, 2026-12-14); the native clients place it at `doneAt` too. The card at the
+      // tail still asks "Is this project done?" while that question is open.
+      ...[coordinatedDocument.data as { status?: string; doneBy?: string | null; doneAt?: string | null } | undefined].flatMap((doc) => {
+        if (!coordinatedProjectId || doc?.status !== 'DONE' || doc.doneBy !== 'OWNER' || !doc.doneAt) return [];
+        const anchor = decisionReceiptAnchor(transcriptEvents, doc.doneAt, conversationCreatedAt);
+        return anchor === null
+          ? []
+          : [{
+              anchor,
+              moment: doc.doneAt,
+              key: `project-done-receipt:${coordinatedProjectId}`,
+              element: <SessionProjectSettlementCard placement="record" projectId={coordinatedProjectId} />,
+            }];
+      }),
       // And the merges this project has made, each at the moment it made it. The strip draws only
       // the candidate that is asking NOW (`drawRecords={false}` below): held there as well,
       // this record sat under every later message for the life of the project — in conversations
@@ -6917,6 +7041,8 @@ export function WorkspaceView({
     [
       acceptanceConfirmation.data,
       conversationCreatedAt,
+      coordinatedDocument.data,
+      coordinatedProjectId,
       criteriaDecisions.data,
       criteriaReplies,
       mergedPromotions.data,
@@ -7040,9 +7166,16 @@ export function WorkspaceView({
   const ownerExceptionRows = useMemo(
     () =>
       coordinatedProjectId
-        ? exceptionCardRows(openItems.data, transcriptEvents)
-          .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
-          .map(({ row }) => row)
+        ? [
+            ...exceptionCardRows(openItems.data, transcriptEvents)
+              .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
+              .map(({ row }) => row),
+            // Synthesized Agent-First `AWAITING_OWNER` landing candidate rows from `openItems.needsYou`,
+            // wired to DecisionRail so pressing Review/Approve scrolls straight to `[data-owner-item-id]`.
+            ...(openItems.data?.needsYou ?? []).filter(
+              (row) => row.kind === 'PROMOTION_APPROVAL' && Boolean(row.landingCandidateId) && !row.outcome,
+            ),
+          ]
         : [],
     [coordinatedProjectId, openItems.data, transcriptEvents],
   );
@@ -7536,6 +7669,7 @@ export function WorkspaceView({
       turnId?: string;
       queuedItem?: QueuedTurn;
       created?: boolean;
+      assignedRunnerId?: string | null;
       /** Where the message actually landed, when the server routed it to the run that holds this
        *  session's task (`docs/session-message-routing-contract.md` §2.1). */
       routedToSessionId?: string;
@@ -7775,7 +7909,7 @@ export function WorkspaceView({
         if (vars.freeTrial) {
           const created = await createInteractiveSession({
             prompt: content,
-            assignedRunnerId: runner.id,
+            ...(placement.override && { assignedRunnerId: placement.override.runnerId }),
             workspaceId,
             engine: AgentProvider.OPENCODE,
             provider: AgentProvider.OPENCODE,
@@ -7788,11 +7922,22 @@ export function WorkspaceView({
             ...vars.optimized,
             ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
           }, signal);
-          return { id: created.id, created: true, clientTurnId: operation.clientTurnId };
+          return { id: created.id, assignedRunnerId: created.assignedRunnerId, created: true, clientTurnId: operation.clientTurnId };
+        }
+        // The draft is this project's next coordinator: the server completes the current one, moves the
+        // project's pointer and starts the new one on what was picked, with the draft after its opening.
+        if (coordinatorIntentProjectId) {
+          const result = await replaceProjectCoordinator(
+            coordinatorIntentProjectId,
+            workspaceId,
+            { engine: pickedEngine, provider: pickedProvider, model: createModel ?? null, effort: wireEffort || null },
+            content,
+          );
+          return { id: result.sessionId, created: true, clientTurnId: operation.clientTurnId };
         }
         const created = await createInteractiveSession({
           prompt: content,
-          assignedRunnerId: runner.id,
+          ...(placement.override && { assignedRunnerId: placement.override.runnerId }),
           workspaceId,
           // Only an explicit pick travels, and it is the pair — the engine the hero picked and the
           // credential of it (docs/provider-engine-contract.md §3.2). Leaving both off keeps the
@@ -7833,6 +7978,7 @@ export function WorkspaceView({
         // it), and writing that back would erase the workspace's real stored mode.
         return {
           id: created.id,
+          assignedRunnerId: created.assignedRunnerId,
           created: true,
           permissionMode: modeWasEdited ? MODE_TO_PERMISSION[mode] : undefined,
           clientTurnId: operation.clientTurnId,
@@ -7846,7 +7992,7 @@ export function WorkspaceView({
       }
     },
     onSuccess: (
-      { id, turnId, queuedItem, created, permissionMode: sentMode, clientTurnId, routedToSessionId },
+      { id, turnId, queuedItem, created, assignedRunnerId, permissionMode: sentMode, clientTurnId, routedToSessionId },
       vars,
     ) => {
       if (sendOperationRef.current?.clientTurnId === clientTurnId) {
@@ -7898,7 +8044,7 @@ export function WorkspaceView({
       if (created) {
         qc.setQueryData(sessionQuery(id).queryKey, {
           id,
-          assignedRunnerId: runner.id,
+          assignedRunnerId: assignedRunnerId ?? null,
           workspace: workspaceId ? { id: workspaceId } : null,
           ...(vars.freeTrial
             ? {
@@ -9244,41 +9390,6 @@ export function WorkspaceView({
     },
   });
 
-  // Drag the divider between the session list and the conversation to resize the
-  // left column. Listeners live on `document` so a fast drag that outruns the 1px
-  // handle keeps tracking; body cursor/select are pinned for the drag's duration.
-  // The project's column sits at the right edge, so its divider widens it dragged leftwards.
-  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' | 'settings' | 'html' = 'list'): void => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startW = which === 'list' ? colWidth : which === 'project' ? projectColWidth : which === 'html' ? htmlWidthShown : settingsColWidth;
-    const setWidth = which === 'list' ? setColWidth : which === 'project' ? setProjectColWidth : which === 'html' ? setHtmlColWidth : setSettingsColWidth;
-    const min = which === 'settings' ? SETTINGS_COL_MIN : which === 'html' ? HTML_COL_MIN : SESSION_COL_MIN;
-    const max = which === 'html' ? Math.max(HTML_COL_MIN, htmlColMax) : SESSION_COL_MAX;
-    const sign = which === 'list' ? 1 : -1;
-    let latest = startW;
-    setResizing(which);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(max, Math.max(min, startW + sign * (ev.clientX - startX)));
-      setWidth(latest);
-    };
-    const onUp = (): void => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      setResizing(null);
-      localStorage.setItem(
-        which === 'list' ? SESSION_COL_KEY : which === 'project' ? PROJECT_COL_KEY : which === 'html' ? HTML_COL_KEY : SETTINGS_COL_KEY,
-        String(latest),
-      );
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  };
-
   // Attach images to a live/resumable session (scoped to its id) or while composing a new
   // one (uploaded unscoped, then scoped to the session the send creates). The bytes wait on the
   // control plane until the runner reads the message, so attaching asks what sending asks: a runner
@@ -9354,18 +9465,18 @@ export function WorkspaceView({
   // name the card was given. The list then says the machine has one, and the console moves on to its new
   // session page (WorkspaceConsole), with the engine and credential picked here as its draft's.
   const createWorkspace = useMutation({
-    mutationFn: ({ folder, name }: { folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
+    mutationFn: ({ folder, name, runnerIds }: { runnerIds: string[]; folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
       api<{ id: string }>('/workspaces', {
         method: 'POST',
-        body: { name, runnerId: runner.id, ...newWorkspaceOf(folder) },
+        body: workspaceCreateBody(folder, name, runnerIds),
       }),
-    onSuccess: async (made, { history }) => {
+    onSuccess: async (made, { history, runnerIds }) => {
       if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
-      if (draftHere) setDraftPick({ ...draftHere, workspaceId: made.id });
+      if (draftHere && runnerIds[0] === runner.id) setDraftPick({ ...draftHere, workspaceId: made.id });
       await qc.invalidateQueries({ queryKey: ['workspaces'] });
       // For a bare machine, WorkspaceConsole moves on to the first workspace once the list updates;
       // when adding another workspace (`?add=1`), navigate straight to the new workspace's draft.
-      if (addsWorkspace) navigate(`/workspaces/${encodeId(made.id)}/new`);
+      if (addsWorkspace || runnerIds[0] !== runner.id) navigate(`/workspaces/${encodeId(made.id)}/new`);
     },
   });
   const resetCreateWorkspace = createWorkspace.reset;
@@ -9747,10 +9858,10 @@ export function WorkspaceView({
   const localSlashReady = pendingSlashCommand !== null && isLocalSlashCommand(pendingSlashCommand);
   const canSend = localSlashReady
     ? !send.isPending
-    : (!!text.trim() || readyImages.length > 0) &&
+    : (!!text.trim() || images.length > 0) &&
       !send.isPending &&
-      !uploading &&
       runnerTakesWork &&
+      !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
       !(draftCantRun && !trialOffer) &&
       !selectedTrashed &&
       !sameSessionSendBlocked &&
@@ -9940,7 +10051,8 @@ export function WorkspaceView({
   };
   // Start a fresh coordinator from an ended coordinator's waiting strip (`POST /projects/:id/coordinator/replace`).
   const replaceCoordinatorMutation = useMutation({
-    mutationFn: (projectId: string) => replaceProjectCoordinator(projectId),
+    mutationFn: ({ projectId, successor }: { projectId: string; successor?: CoordinatorHandoffSuccessor }) =>
+      replaceProjectCoordinator(projectId, undefined, successor),
     onSuccess: (res) => {
       refreshSessionLists();
       qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] });
@@ -9962,8 +10074,9 @@ export function WorkspaceView({
       handoffRow?.released === true
       && !handoffRow.endReason
       && handoffRow.lastTurnOutcome === 'FAILED'
-      && !handoffRow.retryAt
     ) {
+      // Even with a retry armed: one waiting out a quota may be a day away, and replacing the
+      // coordinator on another model is the way out the strip offers.
       return 'failed';
     }
     return null;
@@ -9976,10 +10089,15 @@ export function WorkspaceView({
     handoffRow?.released,
     handoffRow?.endReason,
     handoffRow?.lastTurnOutcome,
-    handoffRow?.retryAt,
     coordinatedProject?.pausedAt,
     coordinatedProject?.pausedReason,
   ]);
+  // The model a failed coordinator ran out on or lost its sign-in for: the replace confirm then preselects
+  // nothing and greys that model (board coordinator-replace-model, decided A).
+  const coordinatorFailedModel = useMemo(
+    () => (coordinatorWaitingMode === 'failed' ? failedSuccessorModelOf(handoffRow) : null),
+    [coordinatorWaitingMode, handoffRow?.engine, handoffRow?.provider, handoffRow?.error],
+  );
   const coordinatorWaitingEntries = useMemo(
     () => coordinatorWaitingMode
       ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator)
@@ -10637,7 +10755,7 @@ export function WorkspaceView({
     const target = scopeWorkspaceId ?? selected?.workspace?.id;
     if (!target) return;
     setDraftPick({ workspaceId: target, engine: AgentProvider.CURSOR, provider: AgentProvider.CURSOR });
-    setDraftAccountPick({ workspaceId: target, engine: AgentProvider.CURSOR, account });
+    setDraftAccountPick({ workspaceId: target, runnerId: runner.id, engine: AgentProvider.CURSOR, account });
     goNew();
   };
   // The card holds its press across renders (autoRetryHelp is memoized): it calls the latest.
@@ -10936,16 +11054,9 @@ export function WorkspaceView({
   // column of the open conversation's project, and opens that column where the address names none.
   const toggleProjectColumn = (): void => {
     if (!titleBarProjectId) return;
-    // The settings column holds the slot: the button hands it back to the project column.
-    if (settingsColumnShown) {
-      setSettingsOpen(false);
-      if (titleBarProjectId === columnProjectId && projectColumnOpen) return;
-    }
-    // So does a docked task: closed here, it stays closed in this conversation (lib/taskRunSidebar).
-    if (taskColumnShown) {
-      if (ownRunSessionId) rememberTaskRunSidebar(ownRunSessionId, true);
-      closeTaskOverPage();
-      if (titleBarProjectId === columnProjectId && projectColumnOpen) return;
+    if (slot.top && slot.top.id !== 'project') {
+      if (!rightSlot.resume('project')) slot.closeAll();
+      if (projectColumnOpen && titleBarProjectId === columnProjectId) return;
     }
     if (titleBarProjectId === columnProjectId) {
       foldProjectColumn(projectColumnOpen);
@@ -11025,7 +11136,35 @@ export function WorkspaceView({
   };
   // A folder's two management entries — its row's ⋯ and its page's ⋯ offer the same pair.
   // The menu stops its own clicks before they reach the row, which would open the folder.
+  const togglePinFolder = async (folder: SessionFolder): Promise<void> => {
+    const pinned = !folder.pinnedAt;
+    const prior = folder;
+    const optimistic: SessionFolder = { ...folder, pinnedAt: pinned ? new Date().toISOString() : null };
+    qc.setQueryData<SessionFolder[]>(['session-folders'], (old) =>
+      old ? old.map((f) => (f.id === folder.id ? optimistic : f)) : old,
+    );
+    try {
+      const saved = await setSessionFolderPinned(folder.id, pinned);
+      qc.setQueryData<SessionFolder[]>(['session-folders'], (old) =>
+        old ? old.map((f) => (f.id === saved.id ? saved : f)) : old,
+      );
+      void qc.invalidateQueries({ queryKey: ['session-folders'] });
+    } catch {
+      qc.setQueryData<SessionFolder[]>(['session-folders'], (old) =>
+        old ? old.map((f) => (f.id === prior.id ? prior : f)) : old,
+      );
+    }
+  };
   const folderMenuItems = (folder: SessionFolder, returnFocus?: RefObject<HTMLElement | null>): MenuItem[] => [
+    {
+      key: 'pin',
+      icon: folder.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
+      label: folder.pinnedAt ? FOLDER_COPY.unpin : FOLDER_COPY.pin,
+      onSelect: () => {
+        setFolderMenuOpenId(null);
+        void togglePinFolder(folder);
+      },
+    },
     {
       key: 'rename',
       icon: <EditOutlined />,
@@ -11185,6 +11324,11 @@ export function WorkspaceView({
       >
         <span className="session-icon session-folder-icon">
           <FolderOutlined />
+          {row.folder.pinnedAt ? (
+            <span className="session-folder-pin" aria-label="Pinned">
+              <PushpinFilled aria-hidden="true" />
+            </span>
+          ) : null}
           {row.running ? (
             <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="session-folder-activity" aria-label="Running" />
@@ -11551,6 +11695,9 @@ export function WorkspaceView({
   const pickModel = (v: string): void => {
     // A pick applies to this session (or draft) only: the next draft's model is the workspace's
     // `lastModel`, not an account-wide memory. A re-selection still marks the picker touched.
+    if (draftWorkspace?.machines?.length) {
+      setDraftPick({ workspaceId: draftScope, engine: shownEngine, provider: shownProvider, model: v });
+    }
     if (v === shownModelName) {
       modelSeedState.current = dirtyContextSeed(modelContextKey);
       return;
@@ -11668,6 +11815,9 @@ export function WorkspaceView({
   const pickCursorSetting = (id: string, value: string): void => {
     if (!shownCursorPick || cursorSettings.find((row) => row.id === id)?.value === value) return;
     const next = encodeCursorModel(shownCursorPick.model, { ...shownCursorPick.parameters, [id]: value }, shownCursorPick.row);
+    if (draftWorkspace?.machines?.length) {
+      setDraftPick({ workspaceId: draftScope, engine: shownEngine, provider: shownProvider, model: next });
+    }
     if (live) {
       configMut.mutate({ model: next });
       return;
@@ -11729,6 +11879,35 @@ export function WorkspaceView({
         })),
       onSwitch: accountsMove(shownAccountEngine) && !cursorMoveBlocked ? pickAccount : undefined,
       switching,
+    };
+  })();
+  // A queued session its paused account holds (`holdReason` ACCOUNT_PAUSED): the card that says so in place of the
+  // queued note, with a switch to each of the engine's other accounts that can take it now (signed in, not paused) —
+  // the Plan usage popover's Switch — and Resume for the paused one where it is one of the runner's own accounts.
+  // The queued note gives way at once; the card waits for the session's detail, which says the account it is on.
+  const accountPausedHold =
+    !!selected && !selectedTrashed && selectedIsQueued && sessionHoldReasonOf(selectedSession ?? selected) === 'ACCOUNT_PAUSED';
+  const accountPausedCard = ((): ComponentProps<typeof AccountPausedCard> | null => {
+    if (!selected || !accountPausedHold || !detailForSelected) return null;
+    const engine = shownAccountEngine;
+    const pausedOf = (id: string) => accountIsPaused(shownAccountsHere.find((entry) => entry.id === id)?.pausedUntil);
+    const current = engine ? (shownAccountsHere.find((entry) => entry.id === shownAccount) ?? null) : null;
+    const rows = engine ? (providerSwitchChoices.find((choice) => choice.slug === engine)?.accounts ?? []) : [];
+    return {
+      account: current ? accountNameOf(current) : null,
+      others: rows
+        .filter((row) => row.id !== shownAccount && !row.unavailable && !pausedOf(row.id))
+        .map((row) => ({ id: row.id, label: row.label })),
+      onSwitch: engine && accountsMove(engine) && !cursorMoveBlocked ? (id: string) => pickAccount(id, false) : undefined,
+      switching: accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined,
+      resume: engine && current && accountIsPaused(current.pausedUntil)
+        ? {
+            name: accountNameOf(current),
+            until: current.pausedUntil ?? null,
+            endpoint: `/runners/${runner.id}/accounts/${engine}/${current.id}/pause`,
+          }
+        : null,
+      onOpenSettings: engine ? () => navigate(`/settings/machines/${encodeId(runner.id)}?engine=${engine}`) : undefined,
     };
   })();
   // Another built-in engine's accounts, listed under it as the engine's own are: a switch
@@ -12342,7 +12521,9 @@ export function WorkspaceView({
       )}
       <ProjectMergeStrip key={`merge:${projectId}`} projectId={projectId}
         onOpenCoordinator={pageCoordinator ? () => navigateWithPaneSlide('push', () =>
-          navigate(sessionPath(pageCoordinator.id), { state: stampFromList() })) : null} />
+          navigate(sessionPath(pageCoordinator.id), { state: stampFromList() })) : null}
+        onOpenSession={(sid) => navigateWithPaneSlide('push', () =>
+          navigate(sessionPath(sid), { state: stampFromList() }))} />
       <ProjectStaleDoneRow view={pageOpenItemsQ.data} />
       <ProjectDoneDeclineRow items={pageOpenItemsQ.data} />
     </>
@@ -12652,12 +12833,12 @@ export function WorkspaceView({
             }
           : null
       }
-      // The exception cards the owner presses, with how long each has been theirs and which
-      // side of the reader it sits on now: unlike a question, one can be above.
+      // The exception cards the owner presses (plus AWAITING_OWNER landing candidates), with how
+      // long each has been theirs and which side of the reader it sits on now.
       needsYou={ownerExceptionRows.map((row) => ({
         row,
         need: selectedSession?.ownerItems?.find((item: any) => item.itemId === row.itemId)?.need
-          ?? null,
+          ?? (row.kind === 'PROMOTION_APPROVAL' && row.landingCandidateId ? row.title : null),
         ageSeconds: (() => {
           const at = Date.parse(row.escalatedAt ?? row.waitingSince);
           return Number.isFinite(at)
@@ -12694,7 +12875,8 @@ export function WorkspaceView({
   ) : null;
 
   return (
-    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
+    <div ref={setSplitEl} className={`workspace-split panel-row${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnExpanded ? ' html-expanded' : ''}`}>
+      <div className="workspace-main panel">
       {/* A machine's setup / add-workspace page has no sessions to list: it is the card alone. */}
       {!setupCardPage && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
@@ -12933,11 +13115,10 @@ export function WorkspaceView({
         </div>
       </aside>
 
-      <div
-        className={`session-resizer${resizing === 'list' ? ' resizing' : ''}`}
-        onMouseDown={(e) => startResize(e)}
-        role="separator"
-        aria-orientation="vertical"
+      <PanelResizer
+        {...listHandle}
+        aria-label="Resize list column"
+        className={`session-resizer${listResizing ? ' resizing' : ''}`}
       />
       </>}
 
@@ -13004,10 +13185,9 @@ export function WorkspaceView({
                   type="button"
                   className="workspace-name workspace-name-button"
                   aria-label="Session settings"
-                  aria-expanded={settingsOpen}
+                  aria-expanded={isMobile ? settingsOpen : slot.top?.id === 'settings'}
                   onClick={() => {
-                    // One column at a time beside the conversation (docs/mocks/session-task-column).
-                    if (!settingsOpen && taskOverPage) closeTaskOverPage();
+                    if (settingsOpen && !isMobile && slot.top?.id !== 'settings' && rightSlot.resume('settings')) return;
                     setSettingsOpen((open) => !open);
                   }}
                 >
@@ -13056,7 +13236,6 @@ export function WorkspaceView({
                         return;
                       }
                       rememberTaskRunSidebar(selected.id, false);
-                      setSettingsOpen(false);
                       openTaskOverPage(encodeId(selected.taskId));
                     }}
                   >
@@ -13458,7 +13637,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
-              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && (
+              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -13542,6 +13721,8 @@ export function WorkspaceView({
                 onStopSubagent={onStopSubagent}
                 jobQueuedWakes={jobQueuedWakes}
                 jobWhere={shownWorkspaceName ?? null}
+                projectId={coordinatedProjectId ?? selectedSession?.projectMembership?.projectId ?? null}
+                onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
               </ResolutionTurnsCtx.Provider>
               </TurnStatusFootCtx.Provider>
@@ -13588,7 +13769,24 @@ export function WorkspaceView({
                   the card itself (`blockedPromotionCard` above) — rather than kept here under
                   everything that came afterwards. Keyed apart from its siblings for the reason the
                   evidence card's note gives below. */}
-              {selected && selectedId && !selectedTrashed && (
+              {/* Unanchored live Agent-First Landing candidate tail fallback: renders a single
+                  InlineLandingCard above the composer when the project's active candidate is not
+                  claimed by any mounted `landing_submit_candidate` tool call (CLI/REST submission
+                  or >30 turns up in unloaded scrollback). Zero duplication when already mounted. */}
+              {selected && selectedId && !selectedTrashed && coordinatedProjectId && unanchoredLiveCandidate && (
+                <div
+                  key={`live-landing:${selectedId}:${unanchoredLiveCandidate.id}`}
+                  data-unanchored-landing-tail={unanchoredLiveCandidate.id}
+                >
+                  <InlineLandingCard
+                    projectId={coordinatedProjectId}
+                    candidateId={unanchoredLiveCandidate.id}
+                    initialCandidate={unanchoredLiveCandidate}
+                    onOpenSession={(sid) => navigate(sessionPath(sid))}
+                  />
+                </div>
+              )}
+              {selected && selectedId && !selectedTrashed && !coordinatedHasSealedLandingPolicy && !liveActiveCandidate && (
                 <ProjectPromotion
                   key={`promotion:${selectedId}`}
                   projectId={coordinatedProjectId}
@@ -13660,7 +13858,8 @@ export function WorkspaceView({
               {/* The owner's end of the close-out, and the only card this slot draws since the
                   owner's ruling of 2026-10-07 04:20Z took "Why is this project not done?" out of
                   the conversation: "Is this project done?" while the coordinator has asked (or the
-                  row says Record as done…), and the receipt in its place once it is recorded. A
+                  row says Record as done…), and this press's receipt until the project reads DONE —
+                  from then on the record is drawn in the transcript at its `doneAt`. A
                   project nobody has asked about draws nothing here — its gaps and the entries that
                   act on them are the project page's Open items row and the Needs you hint — and
                   nor does a DONE Orbit recorded itself (owner, 2026-10-25): the project page draws
@@ -13672,10 +13871,7 @@ export function WorkspaceView({
                 <SessionProjectSettlementCard
                   key={`settlement:${selectedId}`}
                   projectId={selectedSession?.projectId ?? null}
-                  coordinator={
-                    selectedSession?.projectMembership?.role === undefined
-                      || selectedSession?.projectMembership?.role === 'COORDINATOR'
-                  }
+                  coordinator={settlementCoordinator}
                   waitingKind={selectedSession?.waitingKind ?? null}
                 />
               )}
@@ -13690,6 +13886,7 @@ export function WorkspaceView({
                 !scheduleRunCard &&
                 showQueuedNotice &&
                 !neverStarted &&
+                !accountPausedHold &&
                 // The foot row of the waiting message says it instead (board 2 ⑤).
                 !queuedFoot &&
                 !tailHeld &&
@@ -13713,6 +13910,8 @@ export function WorkspaceView({
                   <span>{slotWaitDescription}</span>
                 </div>
               )}
+              {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}
+              {accountPausedCard && !neverStarted && !scheduleRunCard && <AccountPausedCard {...accountPausedCard} />}
               {/* The one-line form for a transcript that already has content. A run whose engine
                   never spoke has none, so this is only ever the other waits — but the gate is
                   shared with the pane above rather than left to that coincidence. */}
@@ -13859,6 +14058,8 @@ export function WorkspaceView({
                     // A sleeping managed runner takes work (sending wakes it): never "Runner offline".
                     runnerTakesWork,
                     !resumable ? selectedResumeBlockedCopy : null,
+                    // Orbit Cloud that takes no work (an unusable environment mid-wake, a disabled account) is never "Runner offline".
+                    !!managed,
                   )}
                 </div>
               )}
@@ -13876,9 +14077,10 @@ export function WorkspaceView({
                   key={runner.id}
                   runner={runner}
                   managed={managed}
-                  onCreate={(folder, name, history) => createWorkspace.mutate({ folder, name, history })}
+                  onCreate={(folder, name, history, runnerIds) => createWorkspace.mutate({ folder, name, history, runnerIds })}
                   creating={createWorkspace.isPending}
                   createError={createWorkspace.error?.message ?? null}
+                  runners={setupRunners.data}
                   welcome={machineWelcome}
                   fullPathHint={addsWorkspace}
                 />
@@ -13993,12 +14195,21 @@ export function WorkspaceView({
                 : undefined
             }
             resumingCoordinator={retryInFlight || send.isPending}
+            // The New Session page, as the project's next coordinator, in this coordinator's workspace; it ends
+            // nothing until its Send, so the strip asks nothing first.
             onStartNewCoordinator={
               coordinatedProjectId
-                ? () => replaceCoordinatorMutation.mutate(coordinatedProjectId)
+                ? (successor) => {
+                    const workspaceId = handoffRow?.workspace?.id ?? selected?.workspace?.id;
+                    if (workspaceId) navigate(newCoordinatorPath(workspaceId, coordinatedProjectId));
+                    else replaceCoordinatorMutation.mutate({ projectId: coordinatedProjectId, successor });
+                  }
                 : undefined
             }
+            confirmReplace={!(handoffRow?.workspace?.id ?? selected?.workspace?.id)}
             startingCoordinator={replaceCoordinatorMutation.isPending}
+            engines={handoffEngines}
+            failedModel={coordinatorFailedModel}
           />
         )}
         {/* The managed runner's state while it is anything but ready: preparing, waiting, asleep,
@@ -14172,6 +14383,20 @@ export function WorkspaceView({
             </button>
           </div>
         )}
+        {coordinatorIntentProjectId && (
+          <div className="composer-project-intent" role="status">
+            <b>◧ This starts a new coordinator for {coordinatorIntentProject.data?.title ?? 'this project'}</b>
+            <span>— the current one is completed when you send. Pick what it runs on above, and say what it should pick up first</span>
+            <button
+              type="button"
+              className="composer-project-intent-close"
+              onClick={leaveCoordinatorIntent}
+              aria-label="Keep the current coordinator"
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {projectIntent && (
           <div className="composer-project-intent" role="status">
             <b>◧ This will create a new project</b>
@@ -14241,6 +14466,11 @@ export function WorkspaceView({
           slashItems={slashItems}
           runner={runner}
           workspacesForRunner={workspacesForRunner}
+          machinePicker={placement.machines.length > 1 && <ComposerMachinePicker placement={placement} onChange={id => {
+            placement.choose(id);
+            setDraftPick(null);
+            setDraftAccountPick(null);
+          }} />}
           shellUnavailable={sameSessionSendBlocked || (!!selected && !live && !resumable)}
           workspaceReadOnly={workspaceReadOnly}
           shownWorkspaceId={shownWorkspaceId}
@@ -14339,82 +14569,42 @@ export function WorkspaceView({
         )}
       </div>}
       </div>
-      {htmlColumnShown && htmlFile && (
-        <>
-          {!htmlColumnCrowds && !htmlExpanded && (
-            <div
-              className={`session-resizer${resizing === 'html' ? ' resizing' : ''}`}
-              onMouseDown={(e) => startResize(e, 'html')}
-              role="separator"
-              aria-orientation="vertical"
-            />
-          )}
-          {/* An HTML file a reply linked (docs/mocks/html-preview-panel): the project column's card, in its slot.
-              Over the project page it reads "‹ project", which closes the file and the page comes back; ✕ closes both. */}
-          <aside
-            className={`session-col session-project-column session-html-column${htmlColumnCrowds && !htmlExpanded ? ' session-project-column-over' : ''}${htmlExpanded ? ' is-expanded' : ''}`}
-            style={htmlExpanded ? undefined : { width: htmlWidthShown }}
-            aria-label={htmlFile.name}>
-            <HtmlFilePanel
-              file={htmlFile}
-              back={projectColumnOpen && columnProjectId ? { label: pageProjectTitle, onBack: closeHtmlFile } : null}
-              onClose={() => {
-                closeHtmlFile();
-                if (projectColumnOpen && columnProjectId) foldProjectColumn(true);
-              }}
-              expanded={htmlExpanded}
-              onExpandedChange={setHtmlExpanded}
-            />
-          </aside>
-        </>
-      )}
-      {settingsColumnShown && settingsProps && !htmlColumnShown && (
-        <>
-          {!settingsColumnCrowds && (
-            <div
-              className={`session-resizer${resizing === 'settings' ? ' resizing' : ''}`}
-              onMouseDown={(e) => startResize(e, 'settings')}
-              role="separator"
-              aria-orientation="vertical"
-            />
-          )}
-          <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
-        </>
-      )}
-      {projectColumnOpen && columnProjectId && !settingsColumnShown && !htmlColumnShown && (
-        <>
-          {!projectColumnOnDemand && (
-            <div
-              className={`session-resizer${resizing === 'project' ? ' resizing' : ''}`}
-              onMouseDown={(e) => startResize(e, 'project')}
-              role="separator"
-              aria-orientation="vertical"
-            />
-          )}
-          {/* The project's sessions page, moved beside the conversation as it is (owner 2026-11-11,
-              docs/mocks/project-sessions-column board 2): the row of the open conversation is the
-              selected one, and ✕ folds the column (the button in the title bar brings it back). */}
-          <aside className={`session-col session-project-column${projectColumnOnDemand ? ' session-project-column-over' : ''}`}
-            style={{ width: projectColWidth }}
-            aria-label={taskColumnShown ? undefined : PROJECT_COLUMN_COPY.label}>
-            {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
-                portals into it): the column stays, its width and its divider with it, and its head leads back. */}
-            {taskColumnShown ? <div className="session-project-task-host" ref={setTaskHost} /> : (
-              <>
-                {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
-                <div className="workspace-sessions session-col-list autohide-scrollbar">
-                  {projectPageItems(columnProjectId)}
-                  {loadingProjectSessions && (
-                    <div className="session-list-more">
-                      <Spinner size="small" />
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </aside>
-        </>
-      )}
+      </div>
+      <SessionRightColumn
+        setDetailHost={setDetailHost}
+        html={{
+          file: htmlFile,
+          crowds: htmlColumnCrowds,
+          expanded: htmlExpanded,
+          onExpandedChange: setHtmlExpanded,
+          width: htmlWidthShown,
+          resizing: htmlResizing,
+          handleProps: htmlHandle,
+          onClose: slot.closeAll,
+        }}
+        settings={{
+          props: settingsProps,
+          width: settingsColWidth,
+          resizing: settingsResizing,
+          handleProps: settingsHandle,
+          crowds: settingsColumnCrowds,
+        }}
+        project={{
+          open: projectColumnOpen,
+          projectId: columnProjectId,
+          onDemand: projectColumnOnDemand,
+          onClose: () => foldProjectColumn(true),
+          width: projectColWidth,
+          resizing: projectResizing,
+          handleProps: projectHandle,
+          canHostTask: taskColumnRoomy,
+          setSlotHost,
+          label: PROJECT_COLUMN_COPY.label,
+          renderHead: () => projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
+          renderItems: () => (columnProjectId ? projectPageItems(columnProjectId) : null),
+          loading: loadingProjectSessions,
+        }}
+      />
       {isMobile && (
         <ProjectSessionsSheet open={!!sheetProjectId && sheetProjectId === openProjectId}
           onClose={() => setSheetProjectId(null)} title={pageProjectTitle}>
@@ -14491,6 +14681,7 @@ export interface SessionComposerProps {
   runner: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'>;
   /** The `@` menu's workspaces, and a draft's workspace picker's. */
   workspacesForRunner: ReadonlyArray<{ id: string; name: string }>;
+  machinePicker?: ReactNode;
   /** Whether a leading `!` makes the draft a shell command. A wiki chat opens with the owner's words, so its first
    *  message is never one. */
   shellOffered?: boolean;
@@ -14779,6 +14970,35 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   useEffect(() => {
     if (!queueOffered) setQueueOffer(false);
   }, [queueOffered]);
+  // A Send pressed while a chip is still uploading is held, not refused (macOS
+  // `ConsoleModel.send` → `waitingForUploads`): the button spins, the box keeps what it holds,
+  // and the host's `onSend` runs once the last upload settles, so it reads the composer then and
+  // text typed during the wait goes too. A failed upload has already dropped its chip, so what
+  // goes out is whatever is left. Kept against the session it was pressed in: opening another one
+  // drops the wait rather than sending there. A local command (`/status`) carries no attachments
+  // and runs at once. Every host of this composer gets this; none gates Send on an upload itself.
+  const [heldSend, setHeldSend] = useState<{ sessionId: string | null; intent?: SessionTurnIntent } | null>(null);
+  const uploading = images.some((im) => im.status === 'uploading');
+  const pressSend = (intent?: SessionTurnIntent): void => {
+    if (heldSend) return;
+    const command = slashCommandName(text.trim());
+    if (uploading && !(command !== null && isLocalSlashCommand(command))) {
+      setHeldSend({ sessionId: selectedId, intent });
+      return;
+    }
+    onSend(intent);
+  };
+  useEffect(() => {
+    if (!heldSend) return;
+    if (heldSend.sessionId !== selectedId) {
+      setHeldSend(null);
+      return;
+    }
+    if (uploading) return;
+    setHeldSend(null);
+    onSend(heldSend.intent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the upload settling, with this render's onSend
+  }, [heldSend, uploading, selectedId]);
   const suggestionHintId = useId();
   const optimizeHintId = useId();
   // The composer's last tap on a touch screen, to tell a double-tap from two taps; `held` is the
@@ -14869,9 +15089,14 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
   const mentionToken = isGuest ? null : referenceToken(text, '@', composerRefs);
+  // Typed queries wait out a pause, as the ⌘K palette does: every keystroke was its own server search
+  // (each up to a few hundred ms once it reaches conversation text), and each one blanked the list to
+  // skeletons. A bare `@` asks at once. The previous rows stay up while the next search is in flight.
+  const mentionSearchFor = useSearchText(mentionToken?.trim() ?? '');
   const mentionSearchQ = useQuery({
-    ...sessionSearchQuery(mentionToken?.trim() ?? ''),
+    ...sessionSearchQuery(mentionSearchFor),
     enabled: mentionToken !== null && !composerDisabled,
+    placeholderData: keepPreviousData,
   });
   // Typing also finds your workspaces and machines by name (board docs/mocks/at-workspace-machine): a
   // few each, above the sessions, from the lists the console already reads. A blank `@` stays recents.
@@ -14933,17 +15158,23 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     // Only once the user reaches for the menu: most drafts never contain a reference.
     enabled: refToken !== null && !composerDisabled,
   });
+  // Projects filter locally on every keystroke; the task search waits out a pause (as `@` does) and
+  // keeps the tasks it found while the next search is in flight, so they don't drop out per letter.
+  const refTaskSearchFor = useSearchText(refToken ?? '');
   const refTasksQ = useQuery({
-    queryKey: ['tasks', 'ref-picker', refToken],
+    queryKey: ['tasks', 'ref-picker', refTaskSearchFor],
     meta: { entities: ['task'] },
     queryFn: () =>
       api<{ items: Array<{ id: string; title: string }> }>(
-        `/tasks/page?limit=8&counts=none&q=${encodeURIComponent(refToken ?? '')}`,
+        `/tasks/page?limit=8&counts=none&q=${encodeURIComponent(refTaskSearchFor)}`,
       ).then((p) => p.items),
     // A blank `#` lists projects only; the search is what makes tasks reachable at 115k rows.
-    enabled: !!refToken?.trim() && !composerDisabled,
+    enabled: !!refToken?.trim() && !!refTaskSearchFor.trim() && !composerDisabled,
     staleTime: 10_000,
+    placeholderData: keepPreviousData,
   });
+  // A task search still waiting out the pause or in flight: the menu shows skeletons, not "Nothing matches".
+  const refTasksPending = !!refToken?.trim() && (refTaskSearchFor !== refToken || refTasksQ.isFetching);
   const refMatches = useMemo(() => {
     if (refToken === null) return [];
     const q = refToken.trim().toLowerCase();
@@ -15241,7 +15472,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           query={refToken ?? ''}
           rows={refRows}
           activeIndex={refIdx}
-          loading={refProjectsQ.isLoading}
+          loading={refProjectsQ.isLoading || refTasksPending}
           left={menuLeft}
           hint="Paste a project or task link to reference it"
           onPick={(i) => pickRef(refMatches[i])}
@@ -15496,6 +15727,20 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             onCancelReply();
             return;
           }
+          // Esc with nothing above left to dismiss lets go of the box. The draft stays; a second
+          // Esc, now outside the box, reaches the page's own Esc (a side panel's close, say).
+          if (
+            e.key === 'Escape' &&
+            !e.shiftKey &&
+            !e.altKey &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.nativeEvent.isComposing
+          ) {
+            e.preventDefault();
+            e.currentTarget.blur();
+            return;
+          }
           // Tab takes the offered suggestion. An open menu above has already had the key, and
           // with no suggestion on offer Tab moves focus as it always has.
           if (
@@ -15574,10 +15819,10 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
             // (`ProjectPromotionCard`) — or the arming card's own, pressed from a box the
             // reader is still composing in (the settlement card's Start the project, the
             // confirmation card's Confirm done).
-            if (text.trim() || readyImages.length > 0 || replyTo) e.stopPropagation();
+            if (text.trim() || images.length > 0 || replyTo) e.stopPropagation();
             // ⌥Enter sends it the other way while a turn runs: queued for the next turn instead
             // of into this one (decided 2026-10-16, docs/mocks/steer-tray).
-            onSend(e.altKey ? 'NEXT_TURN' : undefined);
+            pressSend(e.altKey ? 'NEXT_TURN' : undefined);
           }
         }}
       />
@@ -15883,6 +16128,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           />
         </span>
         </Tooltip>
+        {owner?.machinePicker}
         <span className="composer-pill-spacer" />
         {/* Provider, model, effort and — on a model with a fast lane — speed are one control, the
             way a reference composer writes "model · effort" as one button: the model in the
@@ -16012,15 +16258,15 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 className="composer-send"
                 variant="primary"
                 icon={<ArrowUpOutlined />}
-                disabled={!canSend}
-                loading={sending}
+                disabled={!canSend || !!heldSend}
+                loading={sending || !!heldSend}
                 onClick={() => {
                   // The press that opened the offer is not a send as well.
                   if (sendHold.current?.fired) {
                     sendHold.current = null;
                     return;
                   }
-                  onSend();
+                  pressSend();
                 }}
                 onPointerDown={() => {
                   sendHold.current = null;
@@ -16050,7 +16296,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                   role="menuitem"
                   onClick={() => {
                     setQueueOffer(false);
-                    onSend('NEXT_TURN');
+                    pressSend('NEXT_TURN');
                   }}
                 >
                   Queue for next turn

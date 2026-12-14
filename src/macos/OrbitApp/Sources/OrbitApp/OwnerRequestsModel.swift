@@ -34,6 +34,12 @@ final class OwnerRequestsModel {
 
     private let api: APIClient
     private let store: OwnerRequestSnoozes
+    /// `owner_requests.changed`'s coalesced, visibility-gated reload and the floor's cadence (`ListReads`).
+    @ObservationIgnored private let changes = ListReads(key: "owner-requests", delay: 1)
+    /// The last `owner_requests.changed` version seen on the control stream; repeats read nothing.
+    @ObservationIgnored private var hintVersion: String?
+    /// Floor cadence while the control stream is down (with it live, `PollSchedule.liveFallback`).
+    private static let floorInterval: TimeInterval = 30
 
     init(baseURL: URL, tokenStore: TokenStore, store: OwnerRequestSnoozes = OwnerRequestSnoozes()) {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
@@ -56,6 +62,7 @@ final class OwnerRequestsModel {
     func forSession(_ sessionID: String) -> [OwnerRequest] { OwnerRequests.forSession(known, sessionID: sessionID) }
 
     func load() async {
+        changes.noteRead()
         do {
             let openList = try await api.ownerRequests(state: "open")
             assignIfChanged(\.open, openList.requests)
@@ -66,6 +73,27 @@ final class OwnerRequestsModel {
             // The next tick reads again; what was drawn stays.
         }
         assignIfChanged(\.snoozes, store.all())
+    }
+
+    /// `owner_requests.changed` on the control stream, or a session summary naming a request not held
+    /// yet: re-read once for a burst, owed while hidden (`ListReads`). A repeated version reads nothing.
+    func changed(version: String? = nil) {
+        if let version {
+            guard version != hintVersion else { return }
+            hintVersion = version
+        }
+        changes.nudge { [weak self] in await self?.load() }
+    }
+
+    /// The app tick's safety floor: a minute after the last read while the stream is live, 30 s down.
+    func refreshIfDue(now: Date = Date(), live: Bool) async {
+        let interval = live ? PollSchedule.liveFallback : Self.floorInterval
+        guard changes.isDue(at: now, interval: interval) else { return }
+        await load()
+    }
+
+    func cancel() {
+        changes.cancel()
     }
 
     /// The one request a door that holds only its id names — a link, a push's action, a reminder.

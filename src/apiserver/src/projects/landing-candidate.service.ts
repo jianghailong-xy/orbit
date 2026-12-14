@@ -1,3 +1,4 @@
+import { sessionMachineCheckout } from '../common/session-workspace-machine';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -38,9 +39,23 @@ import {
   isLandingJ1Conflict,
   isTerminalCandidateState,
   refuseLandingCandidateActingSession,
+  shellStepResultSummary,
+  stepWallTimeoutSummary,
   type CandidateFailureCode,
 } from './landing-candidate';
+import {
+  LandingCandidateCoordinatorProducer,
+  declineReasonForWake,
+  declineReasonKindForWake,
+} from './landing-candidate-coordinator.producer';
 import { hydrateLandingCandidateDtos } from './landing-candidate-dto';
+import {
+  needsOwnerItemDedupeKey,
+  ownerReviewResolutionFor,
+  settleOwnerReviewItemsInTx,
+  type LandingApprovalBinding,
+  type LandingApprovalOutcome,
+} from './landing-owner-review';
 import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
@@ -49,11 +64,11 @@ import {
   LandingVerifierService,
   type VerifierStepReportOutcome,
 } from './landing-verifier.service';
-import type { PolicyGateDiffMetadata } from './policy-gate';
+import { describePolicyGateSpawnFailure, type PolicyGateDiffMetadata } from './policy-gate';
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
 import { readProjectLandingPolicySummary } from './project-landing-policy';
-import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES } from './in-flight-job-states';
+import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
 import { branchName } from './project-criterion-landing';
@@ -145,6 +160,19 @@ export interface CandidateJobSettledEvent {
   diffExcerpt?: string | null;
 }
 
+type StrandedCandidateJob = {
+  candidateId: string;
+  candidateState: 'PREPARING' | 'VERIFYING' | 'LANDING';
+  stepId: string | null;
+  stepStatus: string | null;
+  stepSummary: string | null;
+  stageIndex: number;
+} & (CandidateJobSettledEvent | {
+  jobId: null;
+  state: null;
+  ownerId: string;
+});
+
 /**
  * Candidate State Machine & Lifecycle Orchestrator
  * (docs/design/agent-first-landing.md §7.1–7.2, §10.1–10.2).
@@ -177,17 +205,25 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly push?: PushService,
     @Optional() private readonly mergedProducer?: ProjectMergedProducer,
     @Optional() private readonly fuse?: ProjectFuseService,
-  ) {}
+    @Optional() private readonly landingCoordinator?: LandingCandidateCoordinatorProducer,
+  ) {
+    // The owner's answer to a coordinator question bound to a NEEDS_OWNER candidate approves through
+    // `approveCandidate`, the owner's own door (`landing-owner-review.ts`). Registered rather than
+    // injected: `ProjectOpenItemService` lives below this service in the module graph.
+    this.openItems?.setLandingApprovalDoor?.((input) => this.approveFromOwnerAnswer(input));
+  }
 
   onModuleInit(): void {
     if (process.env.ORBIT_DISABLE_LANDING_REAPER === '1') return;
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
-      void this.reapOrphanedPolicyGateCandidates()
+      void this.reconcileCandidateJobs()
+        .then(() => this.reapOrphanedPolicyGateCandidates())
+        .then(() => this.surfaceOwnerReviewsDue())
         .catch((error) => {
           this.logger.warn(
-            `orphaned Policy Gate candidate reaper failed: ${(error as Error)?.message ?? error}`,
+            `landing candidate reaper failed: ${(error as Error)?.message ?? error}`,
           );
         })
         .finally(() => {
@@ -822,7 +858,6 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           select: {
             id: true,
             coordinatorSessionId: true,
-            coordinatorWorkspace: { select: { runnerId: true } },
           },
         }),
         tx.projectCodebase.findFirst({
@@ -897,7 +932,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         prepareJobId,
         candidateRef,
         policyRevision,
-        wakeRunnerId: project.coordinatorWorkspace?.runnerId ?? null,
+        wakeRunnerId: (await sessionMachineCheckout(tx, input.hostSessionId ?? project.coordinatorSessionId))?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'landingCandidate.create'));
 
@@ -953,7 +988,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate) throw new NotFoundException('landing candidate not found');
-      if (isTerminalCandidateState(candidate.state)) {
+      if (candidate.state !== 'PREPARING') {
         return {
           alreadyTerminal: true,
           candidate,
@@ -1080,18 +1115,35 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
     if (!committed.alreadyTerminal) {
       if (committed.state === 'PLANNING' && committed.policySessionId) {
-        await this.policyGate
-          .spawnPolicyGateForPlanning(
+        try {
+          await this.policyGate.spawnPolicyGateForPlanning(
             input.ownerId,
             committed.candidate.id,
             committed.policySessionId,
             input.diffOverride,
-          )
-          .catch((error) => {
-            this.logger.warn(
-              `failed to spawn POLICY_GATE PLANNING session ${committed.policySessionId}: ${(error as Error)?.message ?? error}`,
-            );
+          );
+        } catch (error) {
+          // Never leave the candidate in PLANNING behind a session that does not exist.
+          const detail = describePolicyGateSpawnFailure('PLANNING', error);
+          this.logger.warn(`candidate ${committed.candidate.id}: ${detail}`);
+          const failed = await this.failCandidateWithRouting({
+            ownerId: input.ownerId,
+            candidateId: committed.candidate.id,
+            failureCode: 'GATE_SESSION_FAILED',
+            kind: 'INTEGRATION_ERROR',
+            title: 'Policy Gate could not start its PLANNING session',
+            detail,
+            onlyIf: { state: 'PLANNING', policySessionId: committed.policySessionId },
           });
+          if (failed) {
+            return {
+              candidateId: committed.candidate.id,
+              state: 'FAILED',
+              policySessionId: committed.policySessionId,
+              openItemId: failed.openItemId,
+            };
+          }
+        }
       } else if (isTerminalCandidateState(committed.state)) {
         await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `prepare:${committed.state}`);
         if (committed.openItemId) {
@@ -1119,15 +1171,25 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     exitCode?: number | null;
     errorCode?: string | null;
     summary?: string | null;
+    /** STEP_WALL_TIMEOUT: the ceiling the runner enforced, from its errorDetail. */
+    wallCeilingSeconds?: number | null;
+    /** How long the step's command ran, from the runner's check; falls back to the step's own start. */
+    durationMs?: number | null;
   }): Promise<{
     stepId: string | null;
     candidateId: string | null;
     stepStatus: string | null;
   }> {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{ state: string }>>`
+        SELECT c.state FROM project_landing_candidate c
+        JOIN project_landing_plan_step s ON s.candidate_id = c.id
+        WHERE s.integration_job_id = ${input.integrationJobId}::uuid AND c.owner_id = ${input.ownerId}::uuid
+        FOR UPDATE OF c`;
+      if (candidate?.state !== 'VERIFYING') return null;
       const step = await tx.projectLandingPlanStep.findFirst({
         where: { integrationJobId: input.integrationJobId, ownerId: input.ownerId },
-        select: { id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true },
+        select: { id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true, startedAt: true },
       });
       if (!step) return null;
       if (step.status !== 'RUNNING' && step.status !== 'PENDING') {
@@ -1138,13 +1200,19 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           stepStatus: step.status,
           alreadySettled: true,
           stalled: false,
+          wallTimeout: false,
+          sandboxFailed: false,
           summary: null as string | null,
         };
       }
 
       const now = new Date();
       const stalled = input.errorCode === 'STEP_OUTPUT_STALLED';
+      // §7.3: the runner stopped the step at its wall-clock ceiling. Infrastructure, like a stall: no check failed.
+      const wallTimeout = input.errorCode === 'STEP_WALL_TIMEOUT';
       const mutated = input.errorCode === 'CHECK_MUTATED_TREE';
+      // §6.4.1: the step's sandbox could not be provisioned or seeded, so its command never ran.
+      const sandboxFailed = input.errorCode === 'SANDBOX_PROVISION_FAILED' || input.errorCode === 'SANDBOX_SEED_FAILED';
       const nextStatus =
         input.jobState === 'READY' || input.jobState === 'LANDED'
           ? 'PASSED'
@@ -1155,7 +1223,15 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         ? `CHECK_MUTATED_TREE: ${input.summary ?? 'shell step modified tracked files'}`
         : stalled
           ? `STEP_OUTPUT_STALLED: ${input.summary ?? 'shell step produced no output past idle ceiling'}`
-          : (input.summary ?? (nextStatus === 'PASSED' ? 'Shell step passed.' : `Shell step ended ${input.jobState}.`));
+          : wallTimeout
+            ? stepWallTimeoutSummary({
+                stepName: step.name,
+                wallCeilingSeconds: input.wallCeilingSeconds ?? null,
+                ranMs: input.durationMs ?? (step.startedAt ? now.getTime() - step.startedAt.getTime() : null),
+              })
+          : sandboxFailed
+            ? `${input.errorCode}: ${input.summary ?? 'the step\'s sandbox could not run it'}`
+            : (input.summary ?? (nextStatus === 'PASSED' ? 'Shell step passed.' : `Shell step ended ${input.jobState}.`));
 
       await tx.projectLandingPlanStep.update({
         where: { id: step.id },
@@ -1186,17 +1262,26 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         stepStatus: nextStatus,
         alreadySettled: false,
         stalled,
+        wallTimeout,
+        sandboxFailed,
         summary,
       };
     }, loggedRetry(this.logger, 'landingCandidate.onShellStepCompleted'));
 
     if (!committed) return { stepId: null, candidateId: null, stepStatus: null };
+    // §6.4.1: a sandboxed step's sandbox goes with its result, deleted rather than stopped (a no-op for a host step).
+    await this.verifiers.deleteShellStepSandboxes(input.ownerId, committed.stepId);
     if (!committed.alreadySettled && committed.stepStatus !== 'CANCELLED') {
       await this.policyGate.advanceAfterStepFinished(
         input.ownerId,
         committed.candidateId,
         committed.stageIndex,
-        { stalled: committed.stalled, stallSummary: committed.summary ?? undefined },
+        {
+          stalled: committed.stalled,
+          wallTimeout: committed.wallTimeout,
+          sandboxFailed: committed.sandboxFailed,
+          stallSummary: committed.summary ?? undefined,
+        },
       );
     }
     return {
@@ -1316,7 +1401,6 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           where: { id: candidate.projectId, ownerId: candidate.ownerId },
           select: {
             coordinatorSessionId: true,
-            coordinatorWorkspace: { select: { runnerId: true } },
           },
         }),
       ]);
@@ -1379,6 +1463,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         select: { id: true },
       });
 
+      await settleOwnerReviewItemsInTx(tx, {
+        projectId: candidate.projectId,
+        candidateId: candidate.id,
+        resolution: 'APPROVED',
+        resolvedBy: 'USER',
+        resolvedByUserId: input.ownerId,
+        note: 'The account owner approved this landing candidate.',
+        now: new Date(),
+      });
+
       await appendIntegrationJobEvent(tx, {
         jobId: landJobId,
         key: 'owner-approved',
@@ -1398,7 +1492,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         landJobId,
         candidateTreeSha: candidate.candidateTreeSha!,
         policyRevision: candidate.policyRevision,
-        wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
+        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'landingCandidate.approve'));
 
@@ -1426,6 +1520,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     candidateId: string;
     actingSessionId: string | undefined;
     reason?: string;
+    /** `DO_NOT_LAND` or `NEEDS_CHANGES`; anything else reads as `NEEDS_CHANGES` (`declineReasonKindForWake`). */
+    reasonKind?: unknown;
   }): Promise<{ candidateId: string; state: 'DECLINED'; landingSettled: boolean; cleanedHoldingRef: string | null }> {
     refuseLandingCandidateActingSession(input.actingSessionId);
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
@@ -1448,9 +1544,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       if (!candidate) throw new NotFoundException('landing candidate not found');
       assertValidCandidateTransition(candidate.state, 'DECLINED');
 
+      // The reason and its kind are kept on the candidate (2293), normalised exactly as the wake
+      // carries them, so a client reading the DECLINED row later shows the same words and meaning.
       await tx.projectLandingCandidate.update({
         where: { id: candidate.id },
-        data: { state: 'DECLINED', settledAt: new Date() },
+        data: {
+          state: 'DECLINED',
+          settledAt: new Date(),
+          declineReason: declineReasonForWake(input.reason),
+          declineReasonKind: declineReasonKindForWake(input.reasonKind),
+        },
         select: { id: true },
       });
       return candidate;
@@ -1461,6 +1564,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       `declined:${input.reason?.trim() || 'owner declined'}`,
     );
     this.push?.scheduleBadgeSync(input.ownerId);
+    // Tell the standing coordinator, after the commit: DECLINED is terminal and nothing else
+    // re-derives the staged work this candidate carried (`LANDING_CANDIDATE_DECLINED`). A failed
+    // delivery must not turn the owner's committed decline into an error.
+    await this.landingCoordinator?.afterDeclined(committed.id, input.reason, input.reasonKind).catch((error: unknown) => {
+      this.logger.warn(
+        `LANDING_CANDIDATE_DECLINED delivery for candidate ${committed.id} failed: ${(error as Error)?.message ?? error}`,
+      );
+    });
 
     return {
       candidateId: committed.id,
@@ -1708,6 +1819,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate) throw new NotFoundException('landing candidate not found');
+      if (candidate.state === input.to) {
+        return { candidate, from: input.to, to: input.to, terminal: false, receiptIds: [], alreadyApplied: true };
+      }
       assertValidCandidateTransition(candidate.state, input.to);
 
       const terminal = isTerminalCandidateState(input.to);
@@ -1756,7 +1870,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     if (committed.terminal) {
       await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `transition:${committed.to}`);
     }
-    if (committed.to === 'LANDED') {
+    if (!committed.alreadyApplied && committed.to === 'LANDED') {
       await this.deliverLandedPostCommit(committed.candidate.ownerId, committed.candidate.projectId, committed.candidate.id);
     }
 
@@ -1952,6 +2066,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         entry.verifierSessionIds,
       );
       stoppedSandboxIds.push(...stopped);
+      // A sandboxed SHELL step's sandbox is deleted, not kept (§6.4.1); the stop above already ended its command.
+      await this.verifiers.deleteShellStepSandboxes(input.ownerId, entry.stepId);
     }
 
     // Post-commit teardown 3 & 4: clean holding ref and settle ProjectLanding (`subject = 'CANDIDATE'`).
@@ -2131,7 +2247,6 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           where: { id: parent.projectId, ownerId: parent.ownerId },
           select: {
             coordinatorSessionId: true,
-            coordinatorWorkspace: { select: { runnerId: true } },
           },
         }),
       ]);
@@ -2200,7 +2315,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         childPrepareJobId,
         catchUpAttempt: nextAttempt,
         openItemId: null,
-        wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
+        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'landingCandidate.handleUpstreamMoved'));
 
@@ -2232,14 +2347,100 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Select the stage's job, including each parallel shell step. Agent checks run in sessions. */
+  private strandedJobs(db: Pick<PrismaService, '$queryRaw'>, cutoff: Date, candidateId?: string) {
+    return db.$queryRaw<StrandedCandidateJob[]>`
+      SELECT c.id AS "candidateId", c.state AS "candidateState", c.owner_id AS "ownerId",
+             c.project_id AS "projectId", c.landing_id AS "landingId", s.id AS "stepId",
+             s.status AS "stepStatus", s.summary AS "stepSummary", s.stage_index AS "stageIndex",
+             j.id AS "jobId", j.kind, j.state, j.upstream_sha AS "upstreamSha", j.tested_sha AS "testedSha",
+             j.tested_tree_sha AS "testedTreeSha", j.landed_sha AS "landedSha", j.pull_request_id AS "pullRequestId",
+             j.error_code AS "errorCode", j.error_detail AS "errorDetail", j.checks, j.conflicts
+        FROM project_landing_candidate c
+        LEFT JOIN project_landing_plan_step s ON c.state = 'VERIFYING' AND s.candidate_id = c.id
+          AND (s.status = 'RUNNING' OR (s.status = 'INCONCLUSIVE' AND s.finished_at IS NULL)
+               OR (s.id = (SELECT last.id FROM project_landing_plan_step last WHERE last.candidate_id = c.id
+                            AND last.finished_at IS NOT NULL ORDER BY last.stage_index DESC, last.finished_at DESC LIMIT 1)
+                   AND NOT EXISTS (SELECT 1 FROM project_landing_plan_step live WHERE live.candidate_id = c.id
+                                    AND (live.status = 'RUNNING' OR (live.status = 'INCONCLUSIVE' AND live.finished_at IS NULL)))))
+        LEFT JOIN LATERAL (
+          SELECT j.* FROM project_integration_job j
+           WHERE j.landing_id = c.landing_id AND j.owner_id = c.owner_id
+             AND j.kind = CASE c.state WHEN 'PREPARING' THEN 'PREPARE_CANDIDATE'
+                                       WHEN 'VERIFYING' THEN 'LANDING_STEP_SHELL' ELSE 'LAND_CANDIDATE' END
+             AND (c.state <> 'VERIFYING' OR j.id = s.integration_job_id)
+           ORDER BY j.created_at DESC, j.id DESC LIMIT 1
+        ) j ON true
+       WHERE c.state IN ('PREPARING', 'VERIFYING', 'LANDING')
+         AND (s.kind IS NULL OR s.kind = 'SHELL')
+         AND GREATEST(s.finished_at, COALESCE(j.finished_at, j.updated_at, s.started_at, c.created_at)) <= ${cutoff}
+         AND (j.id IS NULL OR j.state NOT IN ${RUNNER_JOB_STATES_SQL})
+         ${candidateId ? Prisma.sql`AND c.id = ${candidateId}::uuid` : Prisma.empty}`;
+  }
+
+  async reconcileCandidateJobs(now = new Date()): Promise<void> {
+    const cutoff = new Date(now.getTime() - 60_000);
+    for (const job of await this.strandedJobs(this.prisma, cutoff)) {
+      try {
+        let detail = `No job exists for the candidate in ${job.candidateState}.`;
+        if (job.jobId !== null) {
+          try {
+            await this.replayCandidateJob(job);
+            continue;
+          } catch (error) {
+            if (!(error instanceof ConflictException || error instanceof BadRequestException)) throw error;
+            detail = `Cannot apply ${job.kind} result from job ${job.jobId}. ${error.message}`;
+          }
+        }
+        await this.failCandidateWithRouting({
+          candidateId: job.candidateId, ownerId: job.ownerId,
+          onlyIf: { state: job.candidateState }, kind: 'INTEGRATION_ERROR',
+          failureCode: job.jobId ? 'CANDIDATE_JOB_RESULT_INVALID' : 'CANDIDATE_JOB_MISSING',
+          title: 'Landing candidate cannot progress',
+          detail,
+          confirmInTx: async tx => (await this.strandedJobs(tx, cutoff, job.candidateId))
+            .some(row => row.stepId === job.stepId && row.jobId === job.jobId && row.state === job.state && row.stepStatus === job.stepStatus),
+        });
+      } catch (error) {
+        this.logger.warn(`Candidate ${job.candidateId} reconciliation failed: ${error}`);
+      }
+    }
+  }
+
+  private async replayCandidateJob(job: StrandedCandidateJob & CandidateJobSettledEvent): Promise<void> {
+    if (job.kind === 'LAND_CANDIDATE' && !['PULL_REQUEST', 'LANDED', 'ALREADY_LANDED',
+      'CANCELLED', 'ERROR', 'CHECK_FAILED', 'CONFLICT'].includes(job.state)) {
+      throw new ConflictException(`Unsupported land result ${job.state}.`);
+    }
+    if (job.state === 'PULL_REQUEST' && !job.pullRequestId) {
+      throw new ConflictException('Pull request result is missing the pull request ID.');
+    }
+    if (job.kind === 'LANDING_STEP_SHELL' && job.state === 'CANCELLED') {
+      // A cancelled candidate is excluded by the scan. A still-verifying candidate
+      // cannot accept a cancelled check as a pass.
+      throw new ConflictException('The verification job was cancelled.');
+    }
+    if (job.kind === 'LANDING_STEP_SHELL' && job.stepStatus !== 'RUNNING') {
+      // A crash can also fall between the step commit and advancing its stage.
+      await this.policyGate.advanceAfterStepFinished(job.ownerId, job.candidateId, job.stageIndex, {
+        stalled: job.errorCode === 'STEP_OUTPUT_STALLED',
+        wallTimeout: job.errorCode === 'STEP_WALL_TIMEOUT',
+        sandboxFailed: job.errorCode === 'SANDBOX_PROVISION_FAILED' || job.errorCode === 'SANDBOX_SEED_FAILED',
+        stallSummary: job.stepSummary ?? undefined,
+      });
+    } else {
+      await this.onIntegrationJobSettled(job, job.candidateId);
+    }
+  }
+
   /**
    * Post-commit hook invoked by `IntegrationJobRelay` / `deliverIntegrationAftermath` whenever
    * a `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, or `LAND_CANDIDATE` job commits a result.
    */
-  async onIntegrationJobSettled(event: CandidateJobSettledEvent): Promise<void> {
+  async onIntegrationJobSettled(event: CandidateJobSettledEvent, replayCandidateId?: string): Promise<void> {
     if (!event.landingId) return;
     const candidate = await this.prisma.projectLandingCandidate.findFirst({
-      where: { landingId: event.landingId, ownerId: event.ownerId },
+      where: { id: replayCandidateId, landingId: event.landingId, ownerId: event.ownerId },
       orderBy: { createdAt: 'desc' },
       select: { id: true, state: true },
     });
@@ -2287,12 +2488,15 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (event.kind === 'LANDING_STEP_SHELL') {
-      const checks = Array.isArray(event.checks) ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown }>) : [];
+      const checks = Array.isArray(event.checks)
+        ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown; durationMs?: unknown }>)
+        : [];
       const firstCheck = checks[0];
       const exitCode = typeof firstCheck?.exitCode === 'number' ? firstCheck.exitCode : null;
-      const summary = typeof firstCheck?.outputTail === 'string' && firstCheck.outputTail.trim()
-        ? firstCheck.outputTail.trim().slice(-500)
-        : null;
+      const summary = shellStepResultSummary(firstCheck?.outputTail, event.errorDetail);
+      const detail = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
+        ? (event.errorDetail as { wallCeilingSeconds?: unknown })
+        : {};
       await this.onShellStepCompleted({
         ownerId: event.ownerId,
         integrationJobId: event.jobId,
@@ -2300,6 +2504,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         exitCode,
         errorCode: event.errorCode ?? null,
         summary,
+        wallCeilingSeconds: typeof detail.wallCeilingSeconds === 'number' ? detail.wallCeilingSeconds : null,
+        durationMs: typeof firstCheck?.durationMs === 'number' ? firstCheck.durationMs : null,
       });
       return;
     }
@@ -2314,6 +2520,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           codebaseId: true,
           landingId: true,
           baseSha: true,
+          candidateCommitSha: true,
           candidateRef: true,
           state: true,
         },
@@ -2334,14 +2541,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
       if (event.state === 'LANDED' || event.state === 'ALREADY_LANDED') {
         if (!isTerminalCandidateState(fullCandidate.state)) {
+          const landedSha = event.landedSha ?? fullCandidate.candidateCommitSha;
+          if (!landedSha) throw new ConflictException('Land result has no landed or candidate commit SHA.');
           await this.transitionCandidateState({
             ownerId: event.ownerId,
             candidateId: fullCandidate.id,
             to: 'LANDED',
-            landedSha: event.landedSha ?? null,
+            landedSha,
             integrationJobId: event.jobId,
           });
-        } else if (fullCandidate.state === 'LANDED') {
+        } else if (!replayCandidateId && fullCandidate.state === 'LANDED') {
           // When `applyIntegrationJobResult` already moved the candidate to LANDED atomically in the
           // job result transaction (with M9 receipts), still run post-commit cleanup, status
           // derivation, and rev 47 PROJECT_MERGED_INTO_UPSTREAM wake idempotently.
@@ -2459,7 +2668,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     conflicts?: readonly string[];
     retryAnchorJobId?: string | null;
     extraCheckOutputTail?: string | null;
-  }): Promise<void> {
+    confirmInTx?: (tx: Prisma.TransactionClient) => Promise<boolean>;
+    /** Fail the candidate only while it is still in this state (and on this POLICY_GATE session). */
+    onlyIf?: { state: ProjectLandingCandidateState; policySessionId?: string };
+  }): Promise<{ openItemId: string } | null> {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
         id: string;
@@ -2469,14 +2681,23 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         landingId: string;
         candidateRef: string | null;
         state: string;
+        policySessionId: string | null;
       }>>`
         SELECT "id", "owner_id" AS "ownerId", "project_id" AS "projectId", "codebase_id" AS "codebaseId",
-               "landing_id" AS "landingId", "candidate_ref" AS "candidateRef", "state"
+               "landing_id" AS "landingId", "candidate_ref" AS "candidateRef", "state",
+               "policy_session_id" AS "policySessionId"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate || isTerminalCandidateState(candidate.state)) return null;
+      if (input.onlyIf && (
+        candidate.state !== input.onlyIf.state
+        || (input.onlyIf.policySessionId !== undefined && candidate.policySessionId !== input.onlyIf.policySessionId)
+      )) {
+        return null;
+      }
+      if (input.confirmInTx && !await input.confirmInTx(tx)) return null;
       assertValidCandidateTransition(candidate.state, 'FAILED');
       const now = new Date();
       await tx.projectLandingCandidate.update({
@@ -2500,9 +2721,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       return { candidate, openItemId: opened.itemId };
     }, loggedRetry(this.logger, 'landingCandidate.failWithRouting'));
 
-    if (!committed) return;
+    if (!committed) return null;
     await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `failed:${input.failureCode}`);
     await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+    return { openItemId: committed.openItemId };
   }
 
   /**
@@ -2752,7 +2974,125 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       }
     }
     const landingSettled = await settleCandidateLanding(this.prisma, candidate.landingId);
+    await this.settleOwnerReviewItemPostCommit(candidate).catch((error) => {
+      this.logger.warn(
+        `failed to close the NEEDS_OWNER item of candidate ${candidate.id}: ${(error as Error)?.message ?? error}`,
+      );
+    });
     return { cleanedHoldingRef, landingSettled };
+  }
+
+  /** A candidate that left AWAITING_OWNER no longer needs its coordinator's NEEDS_OWNER item. */
+  private async settleOwnerReviewItemPostCommit(candidate: { id: string; ownerId: string; projectId: string }): Promise<void> {
+    const row = await this.prisma.projectLandingCandidate.findUnique({
+      where: { id: candidate.id },
+      select: { state: true },
+    });
+    if (!row || row.state === 'AWAITING_OWNER') return;
+    const resolution = ownerReviewResolutionFor(row.state);
+    await settleOwnerReviewItemsInTx(this.prisma as unknown as Prisma.TransactionClient, {
+      projectId: candidate.projectId,
+      candidateId: candidate.id,
+      resolution,
+      resolvedBy: resolution === 'DECLINED' ? 'USER' : 'PLATFORM',
+      resolvedByUserId: resolution === 'DECLINED' ? candidate.ownerId : null,
+      note: `The landing candidate is ${row.state}.`,
+      now: new Date(),
+    });
+  }
+
+  /**
+   * The owner picked an option of a coordinator question bound to one NEEDS_OWNER candidate. When it is
+   * the approve option, approve exactly the bound `{ candidateTreeSha, policyRevision }` through
+   * `approveCandidate` — the `/approve` door, with its compare-and-swap. Any refusal of that door (the
+   * tree or the policy revision moved, the candidate is no longer AWAITING_OWNER) lands nothing and is
+   * reported as STALE: the coordinator has to ask again.
+   */
+  async approveFromOwnerAnswer(input: {
+    ownerId: string;
+    projectId: string;
+    binding: LandingApprovalBinding;
+  }): Promise<LandingApprovalOutcome> {
+    try {
+      const approved = await this.approveCandidate({
+        ownerId: input.ownerId,
+        projectId: input.projectId,
+        candidateId: input.binding.candidateId,
+        actingSessionId: undefined,
+        candidateTreeSha: input.binding.candidateTreeSha,
+        policyRevision: input.binding.policyRevision,
+      });
+      return { outcome: 'LANDING', candidateId: approved.candidateId, landJobId: approved.landJobId };
+    } catch (error) {
+      if (error instanceof ConflictException || error instanceof NotFoundException
+        || error instanceof BadRequestException || error instanceof ForbiddenException) {
+        const body = error.getResponse() as { code?: unknown } | string;
+        const code = typeof body === 'object' && typeof body.code === 'string' ? body.code : error.name;
+        return { outcome: 'STALE', candidateId: input.binding.candidateId, code };
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Hand every coordinator-held NEEDS_OWNER candidate whose hold is over to the owner's approval card:
+   * its `owner_review_escalate_at` has passed, or its coordinator item is no longer open in the
+   * coordinator's hands (closed or handed over) — and in either case no owner question bound to it is
+   * still open, because then the owner already has it in front of them. Run on the reaper's tick.
+   * Returns the candidate ids it surfaced.
+   */
+  async surfaceOwnerReviewsDue(now: Date = new Date()): Promise<string[]> {
+    const held = await this.prisma.projectLandingCandidate.findMany({
+      where: { state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR' },
+      select: { id: true, ownerId: true, projectId: true, ownerReviewEscalateAt: true },
+      take: 200,
+    });
+    const surfaced: string[] = [];
+    for (const candidate of held) {
+      const [item, boundQuestion] = await Promise.all([
+        this.prisma.projectOpenItem.findFirst({
+          where: { projectId: candidate.projectId, dedupeKey: needsOwnerItemDedupeKey(candidate.id), state: 'OPEN' },
+          select: { assignee: true },
+        }),
+        this.prisma.projectOpenItem.findFirst({
+          where: {
+            projectId: candidate.projectId,
+            kind: 'COORDINATOR_QUESTION',
+            state: 'OPEN',
+            payload: { path: ['landingApproval', 'candidateId'], equals: candidate.id },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (boundQuestion) continue;
+      const due = candidate.ownerReviewEscalateAt !== null && candidate.ownerReviewEscalateAt.getTime() <= now.getTime();
+      const letGo = !item || item.assignee !== 'COORDINATOR';
+      if (!due && !letGo) continue;
+      const moved = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.projectLandingCandidate.updateMany({
+          where: { id: candidate.id, state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR' },
+          data: { ownerReviewHolder: 'OWNER', ownerReviewEscalateAt: null },
+        });
+        if (updated.count === 0) return false;
+        await settleOwnerReviewItemsInTx(tx, {
+          projectId: candidate.projectId,
+          candidateId: candidate.id,
+          resolution: 'HANDLED',
+          resolvedBy: 'PLATFORM',
+          note: due
+            ? 'The coordinator neither asked the account owner nor replaced the candidate within the project’s '
+              + 'exceptionEscalationSeconds, so the candidate went to the owner’s approval card.'
+            : 'The coordinator closed or handed over this item, so the candidate went to the owner’s approval card.',
+          now,
+        });
+        return true;
+      });
+      if (!moved) continue;
+      surfaced.push(candidate.id);
+      void this.push?.notifyLandingCandidateAwaitingOwner(candidate.id);
+      this.push?.scheduleBadgeSync(candidate.ownerId);
+    }
+    return surfaced;
   }
 
   /**

@@ -90,7 +90,7 @@ export class WikiChat {
   }
 
   /**
-   * `POST /api/wiki/spaces/:id/chats` (contract `chat.create`): `{ workspaceId?, content, clientTurnId, wikiContext?,
+   * `POST /api/wiki/spaces/:id/chats` (contract `chat.create`): `{ workspaceId?, assignedRunnerId?, content, clientTurnId, wikiContext?,
    * attachmentIds?, engine?, model?, permissionMode?, effort?, fastMode? }`.
    *
    * The workspace is the one named — which must be one the space's chats may run in, and which the space then
@@ -131,6 +131,9 @@ export class WikiChat {
       throw new BadRequestException('attachmentIds must be a list of the ids of files the owner uploaded');
     }
     const wikiContext = readWikiChatContext(input.wikiContext);
+    if (input.assignedRunnerId != null && (typeof input.assignedRunnerId !== 'string' || !UUID.test(input.assignedRunnerId))) {
+      throw new BadRequestException('assignedRunnerId must name a machine attached to the workspace');
+    }
     const space = await this.requireSpace(ownerId, spaceId);
     const remembered = wikiSpaceSettings(space.settings).chat.workspaceId;
     const choices = await wikiChatChoices(this.prisma, ownerId, space);
@@ -147,6 +150,7 @@ export class WikiChat {
     const dto: CreateSessionDto = {
       prompt: input.content,
       workspaceId: chosen.id,
+      ...(typeof input.assignedRunnerId === 'string' ? { assignedRunnerId: input.assignedRunnerId } : {}),
       ...(typeof input.engine === 'string' ? { engine: input.engine } : {}),
       ...(typeof input.model === 'string' ? { model: input.model } : {}),
       ...(typeof input.permissionMode === 'string' ? { permissionMode: input.permissionMode } : {}),

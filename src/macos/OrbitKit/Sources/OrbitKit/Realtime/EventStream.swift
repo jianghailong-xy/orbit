@@ -43,11 +43,11 @@ public enum EventStreamError: Error, Equatable {
 /// The server pings this endpoint every ~20s (`KEEPALIVE_MS`), so 45s of silence is conclusive.
 public struct URLSessionEventStream: EventStreaming {
     let baseURL: URL
-    let token: @Sendable () -> String?
+    let token: @Sendable () async -> String?
     let session: URLSession
     let watchdogTimeout: TimeInterval
 
-    public init(baseURL: URL, token: @escaping @Sendable () -> String?,
+    public init(baseURL: URL, token: @escaping @Sendable () async -> String?,
                 session: URLSession = .orbitStreaming, watchdogTimeout: TimeInterval = 45) {
         self.baseURL = baseURL
         self.token = token
@@ -78,7 +78,7 @@ public struct URLSessionEventStream: EventStreaming {
                     var req = URLRequest(url: comps.url!)
                     req.timeoutInterval = 3600
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    if let t = token() { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
+                    if let t = await token() { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
 
                     let (bytes, response) = try await session.bytes(for: req)
                     if let http = response as? HTTPURLResponse, http.statusCode != 200 {

@@ -114,6 +114,7 @@ export class LandingCandidateController {
       candidateId,
       actingSessionId,
       reason: body?.reason,
+      reasonKind: body?.reasonKind,
     });
   }
 

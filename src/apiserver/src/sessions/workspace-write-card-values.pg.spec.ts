@@ -59,7 +59,7 @@ test('withoutEnvValues keeps the names and the rest, and leaves any other card a
 });
 
 test('every spelling of the call holds values, and no other tool does', () => {
-  for (const name of ['orbit_agent_create', 'orbit_agent_update', 'mcp__orbit__agent_create', 'mcp__orbit__agent_update', 'orbit__agent_update', 'agent_update']) {
+  for (const name of ['orbit_agent_create', 'orbit_agent_update', 'mcp__orbit__agent_create', 'mcp__orbit__agent_update', 'orbit__agent_update', 'agent_update', 'mcp__orbit__agent_machine_attach', 'orbit__agent_machine_update']) {
     assert.equal(holdsWorkspaceWriteValues(name), true, name);
   }
   for (const name of ['orbit_agent_delete', 'agent_list', 'Bash', 'orbit_task_create', 'agent_update_something']) {
@@ -69,7 +69,7 @@ test('every spelling of the call holds values, and no other tool does', () => {
 
 test('a transcript keeps a workspace write\'s names and no value, however the engine spells it', () => {
   const masked = { A: '(set — not shown)' };
-  for (const name of ['mcp__orbit__agent_update', 'orbit__agent_create', 'orbit_agent_update']) {
+  for (const name of ['mcp__orbit__agent_update', 'orbit__agent_create', 'orbit_agent_update', 'mcp__orbit__agent_machine_attach', 'orbit__agent_machine_update']) {
     const event = { seq: 1, type: 'tool_use', payload: { id: 'c', name, input: { agentId: 'a', env: { A: SECRET } } } };
     assert.deepEqual(withoutEnvValuesInToolUse(event).payload.input, { agentId: 'a', env: masked }, name);
     assert.equal(event.payload.input.env.A, SECRET, 'and it does not write on what it was handed');

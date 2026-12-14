@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.LandingCandidateStates
+import io.orbitd.android.core.landing.ProjectListActiveCandidate
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectAttention
 import io.orbitd.android.projects.ProjectPage
@@ -235,8 +237,20 @@ object SessionProjectGrouping {
                 }
             }
             // The row's `mainBranch` (`GET /projects/sidebar`) names the merge and the sync.
-            val landing = SessionProjectCopy.landingLine(summary?.obj("integration"), now, RunSettings.mainBranchName(summary?.text("mainBranch")))
+            val mainBranch = RunSettings.mainBranchName(summary?.text("mainBranch"))
+            val landing = SessionProjectCopy.landingLine(summary?.obj("integration"), now, mainBranch)
             val held = summary?.obj("attention")?.obj("coordinatorItems")
+            val summaryOwnerItems = summary?.takeIf { view == SessionView.OPEN && it.text("status") in setOf(null, "OPEN") }
+                ?.obj("attention")?.objects("ownerItems").orEmpty()
+                .filter { (it.number("count") ?: 1) > 0 }
+            val hasSummaryOwnerItems = summaryOwnerItems.isNotEmpty()
+            val summaryApprovalLine = summary?.takeIf { hasSummaryOwnerItems }
+                ?.let(ProjectAttention::leadOwnerItem)
+                ?.takeIf { (it.number("count") ?: 1) > 0 }
+                ?.let { item ->
+                    io.orbitd.android.cards.NeedsYouLogic.kindWord(item.text("kind").orEmpty(), mainBranch)
+                        ?.let { word -> SessionLine(word, SessionLine.Tone.APPROVAL) }
+                }
             val pause = ProjectPause.of(summary)
             val coordinatorEnded = pause.pausedAt != null && pause.pausedReason == "COORDINATOR_ENDED"
             val pauseLineKind = when {
@@ -262,6 +276,7 @@ object SessionProjectGrouping {
                     SessionLine(SessionProjectCopy.waitingSession(lines.getValue(lead.id).text, lead.title.orEmpty()), SessionLine.Tone.APPROVAL) to
                         SessionProjectRow.Target.Session(lead.id)
                 }
+                summaryApprovalLine != null -> summaryApprovalLine to (coordinator?.let { SessionProjectRow.Target.Session(it.id) } ?: SessionProjectRow.Target.Project(membership.projectId))
                 // 2a and 2b (design §4.2, owner 2026-11-19): a pause outranks everything but what waits on you; the daily limit outranks yours.
                 pauseSaid != null -> pauseSaid to (coordinator?.let { SessionProjectRow.Target.Session(it.id) } ?: SessionProjectRow.Target.Project(membership.projectId))
                 coordinator != null && coordinatorDown != null -> when (coordinatorDown) {
@@ -280,11 +295,12 @@ object SessionProjectGrouping {
             // dates by.
             val latest = members.maxBy { instant(it.listedAt ?: it.createdAt) }
             val spoke = members.maxBy { instant(it.lastTurnAt ?: it.createdAt) }
-            // Unlike the counted badges, the row shows a start request as amber too. A failed coordinator (no retry) or
-            // a project paused for COORDINATOR_ENDED enters Needs you like a failed plain session.
+            // Unlike the counted badges, the row shows a start request as amber too. A failed coordinator (no retry),
+            // a project paused for COORDINATOR_ENDED, or project-level ownerItems (even when coordinator == null) enter Needs you.
             val needsYou = members.any { lines[it.id]?.tone == SessionLine.Tone.APPROVAL }
                 || coordinatorDown == SessionProjectRow.CoordinatorDown.FAILED
                 || coordinatorEnded
+                || hasSummaryOwnerItems
             // A member with a background job in flight runs too: no separate, quieter mark.
             val runningCount = if (runnerOffline) 0 else members.count { it.isRunning() || it.isRunningJob(watch(it)) }
             val counts = taskCounts(summary)
@@ -374,6 +390,9 @@ object SessionProjectCopy {
      * null when nothing is in flight, and "Landing · N jobs" from a server that sends only the count. A silent runner is said in
      * the state slot, never as a timeout: that is the job's own verdict, the server's to give. */
     fun landingLine(integration: JsonObject?, now: Instant, main: String = RunSettings.defaultMainBranch): SessionLine? {
+        ProjectListActiveCandidate.fromIntegration(integration)?.let { candidate ->
+            return ActiveCandidateLineCopy.line(candidate, now, main)
+        }
         val count = integration?.number("activeJobCount") ?: 0
         val job = integration?.obj("inFlight")
             ?: return if (count > 0) SessionLine("Landing · $count ${if (count == 1) "job" else "jobs"}", SessionLine.Tone.QUEUED) else null
@@ -490,6 +509,69 @@ object CoordinatorDownCopy {
     const val coordinatorFailed = "Coordinator failed"
     const val coordinatorRetrying = "Coordinator retrying"
     const val pausedCoordinatorEnded = "Coordinator ended"
+}
+
+/** Sidebar row stage and quiet copy for Agent-First Landing `activeCandidate` (Web/Apple Phase 2 parity).
+ * Kept apart from [SessionProjectCopy], whose every constant is held to OrbitKit's Swift by `SessionProjectCopyParityTest`. */
+internal object ActiveCandidateLineCopy {
+    const val mergeCheck = "Merge check"
+    const val preparing = "preparing"
+    const val planning = "planning"
+    const val verifying = "verifying"
+    const val reviewingResults = "reviewing results"
+    const val landing = "landing"
+    const val awaitingPr = "awaiting PR"
+    fun mergeTo(branch: String) = "Merge to $branch"
+    fun verifyingProgress(completed: Int, total: Int) = "verifying ($completed/$total)"
+    fun noProgressFor(minutes: Int) = "no progress for ${minutes.coerceAtLeast(1)}m"
+
+    fun line(candidate: ProjectListActiveCandidate, now: Instant, main: String = RunSettings.defaultMainBranch): SessionLine? {
+        // AWAITING_OWNER is surfaced via attention.ownerItems approval line (amber dot, no spinner); terminal states draw nothing.
+        if (candidate.isAwaitingOwner || candidate.isTerminal) return null
+        val branch = candidate.upstreamRef.takeIf { it.isNotBlank() }?.removePrefix("refs/heads/")?.ifEmpty { main } ?: main
+        if (candidate.quiet) {
+            val minutes = candidate.quietSeconds?.let { (it / 60).coerceAtLeast(1) }
+                ?: ProjectTime.parse(candidate.startedAt)?.let { (max(0.0, ProjectTime.between(it, now)) / 60).toInt().coerceAtLeast(1) }
+                ?: 1
+            return SessionLine(
+                listOf(mergeCheck, noProgressFor(minutes)).joinToString(" · "),
+                SessionLine.Tone.WARNING,
+            )
+        }
+        val elapsed = ProjectAttention.elapsedLabel(candidate.startedAt, now)
+        return when (candidate.state) {
+            LandingCandidateStates.PREPARING -> SessionLine(
+                listOfNotNull(mergeCheck, preparing, elapsed).joinToString(" · "),
+                SessionLine.Tone.RUNNING,
+            )
+            LandingCandidateStates.PLANNING -> SessionLine(
+                listOfNotNull(mergeCheck, planning, elapsed).joinToString(" · "),
+                SessionLine.Tone.RUNNING,
+            )
+            LandingCandidateStates.VERIFYING -> {
+                val stage = candidate.stepProgress?.takeIf { it.total > 0 }
+                    ?.let { verifyingProgress(it.completed, it.total) }
+                    ?: verifying
+                SessionLine(
+                    listOfNotNull(mergeCheck, stage, elapsed).joinToString(" · "),
+                    SessionLine.Tone.RUNNING,
+                )
+            }
+            LandingCandidateStates.JUDGING -> SessionLine(
+                listOfNotNull(mergeCheck, reviewingResults, elapsed).joinToString(" · "),
+                SessionLine.Tone.RUNNING,
+            )
+            LandingCandidateStates.LANDING -> SessionLine(
+                listOfNotNull(mergeTo(branch), landing, elapsed).joinToString(" · "),
+                SessionLine.Tone.RUNNING,
+            )
+            LandingCandidateStates.PULL_REQUEST -> SessionLine(
+                listOfNotNull(mergeTo(branch), awaitingPr, elapsed).joinToString(" · "),
+                SessionLine.Tone.QUEUED,
+            )
+            else -> null
+        }
+    }
 }
 
 /** The words of a project row's Pause and Resume (design §4.2 2a/2b, §4.3, §6; owner 2026-11-19). Kept apart from [SessionProjectCopy],

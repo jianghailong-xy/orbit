@@ -12,7 +12,11 @@ import {
   startMainBranch,
 } from '../lib/projectStart';
 import { projectOpenItemsQuery } from '../lib/queries';
-import { isAgentFirstLandingPolicy, projectLandingPolicyQuery } from '../lib/landingPolicy';
+import {
+  activeCandidateStageSummary,
+  isAgentFirstLandingPolicy,
+  projectLandingPolicyQuery,
+} from '../lib/landingPolicy';
 import { ago } from '../lib/watches';
 import { useProjectIntegration } from '../lib/pollOwner';
 
@@ -137,6 +141,9 @@ export function ProjectIntegrationLine({
   const tip = TIP_STATE[view.mergeCheckOnTip] ?? TIP_STATE.UNKNOWN;
   const ahead = view.commitsAheadOfUpstream;
   const main = mainBranchName(view.upstreamRef);
+  const candidateStage = view.activeCandidate
+    ? activeCandidateStageSummary(view.activeCandidate, Date.now(), view.inFlight?.pullRequest?.number)
+    : null;
 
   return (
     <div className="project-integration">
@@ -170,10 +177,28 @@ export function ProjectIntegrationLine({
           ) : null}
 
           <Separator />
-          <span>
-            <b>Running jobs</b> {view.integratingCount} <Separator /> <b>Queued</b>{' '}
-            {view.queuedCount}
-          </span>
+          {candidateStage ? (
+            <a
+              href="#promotion"
+              className="project-integration-candidate-link"
+              data-active-candidate-stage={view.activeCandidate?.state}
+              style={candidateStage.quiet ? { color: 'var(--warning)' } : undefined}
+              onClick={(event) => {
+                event.preventDefault();
+                const target =
+                  document.getElementById('promotion')
+                  ?? document.querySelector<HTMLElement>('[data-project-block="promotion"]');
+                target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+              }}
+            >
+              {candidateStage.text}
+            </a>
+          ) : (
+            <span>
+              <b>Running jobs</b> {view.integratingCount} <Separator /> <b>Queued</b>{' '}
+              {view.queuedCount}
+            </span>
+          )}
           {agentFirstActive ? null : (
             <>
               <Separator />

@@ -34,4 +34,32 @@ class TextFilePreviewTest {
         assertEquals(2, lines("one\r\ntwo\r\n"))
         assertEquals(3, lines("a\n\nb"))
     }
+
+    @Test fun htmlAndMarkdownAreDetectedByExtensionOrMime() {
+        val htmlByExt = TextFilePreview.of("<!doctype html><h1>Board</h1>".encodeToByteArray(), "board.html")
+        assertEquals(TextFilePreview.Kind.HTML, htmlByExt?.kind)
+        assertTrue(htmlByExt?.isHtml == true)
+
+        val htmlByMime = TextFilePreview.of("<h1>Board</h1>".encodeToByteArray(), "Attached file", mime = "text/html; charset=utf-8")
+        assertEquals(TextFilePreview.Kind.HTML, htmlByMime?.kind)
+
+        val mdByMime = TextFilePreview.of("# Overview\n".encodeToByteArray(), "Attached file", mime = "text/markdown")
+        assertEquals(TextFilePreview.Kind.MARKDOWN, mdByMime?.kind)
+        assertTrue(mdByMime?.isMarkdown == true)
+
+        assertTrue(TextFilePreview.isRasterImageBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A)))
+        assertFalse(TextFilePreview.isRasterImageBytes("%PDF-1.7".encodeToByteArray()))
+    }
+
+    @Test fun attachmentHeadersParseFilenameAndResolveGenericLabel() {
+        assertEquals("board.html", io.orbitd.android.core.net.AttachmentHeaders.contentDispositionFileName("""attachment; filename="board.html""""))
+        assertEquals(
+            "résumé.html",
+            io.orbitd.android.core.net.AttachmentHeaders.contentDispositionFileName("""attachment; filename="r_sum_.html"; filename*=UTF-8''r%C3%A9sum%C3%A9.html"""),
+        )
+        assertNull(io.orbitd.android.core.net.AttachmentHeaders.contentDispositionFileName("inline"))
+        assertEquals("board.html", io.orbitd.android.core.net.AttachmentHeaders.resolveAttachmentName("Attached file", "board.html"))
+        assertEquals("Attached file", io.orbitd.android.core.net.AttachmentHeaders.resolveAttachmentName("Attached file", "attachment"))
+        assertEquals("Attached file", io.orbitd.android.core.net.AttachmentHeaders.resolveAttachmentName("Attached file", null))
+    }
 }

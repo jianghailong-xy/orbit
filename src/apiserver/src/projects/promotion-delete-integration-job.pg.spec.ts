@@ -1,3 +1,4 @@
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import { seedPromotionRequest } from '../test-support/promotion-request';
 /**
  * Deleting the TASK or the SESSION a promotion was about, on real PostgreSQL: the task through
@@ -242,6 +243,7 @@ async function world(stack: Stack, label: string, line: 'PROJECT_BRANCH' | 'MAIN
       workDir: `/srv/${label}`,
     },
   });
+  await reconcileMachineFromWorkspace(db, workspaceId);
   await db.project.create({
     data: {
       id: projectId,

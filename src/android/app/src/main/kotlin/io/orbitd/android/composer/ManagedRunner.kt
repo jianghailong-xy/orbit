@@ -154,6 +154,8 @@ object ManagedRunner {
         "NOT_PROVISIONED" -> if (status.canEnsure) "setup" else "notOffered"
         "REQUESTED", "PROVISIONING", "STARTING" -> when {
             status.reasonCode == MODEL_UNAVAILABLE -> "modelUnavailable"
+            // No environment to start it in: only an operator fixes that, first start or not.
+            status.reasonCode == MANAGED_RUNNER_UNAVAILABLE -> "waitingOperator"
             // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is starting again.
             status.initialProvider != null -> "waking"
             else -> "preparing"
@@ -161,7 +163,8 @@ object ManagedRunner {
         "WAITING_CAPACITY" -> "waitingCapacity"
         "READY" -> if (status.usable) "available" else "unresponsive"
         "DRAINING" -> "stopping"
-        "SLEEPING" -> if (status.desiredState == "RUNNING") "waking" else "sleeping"
+        // A wake the server would not perform (no environment, a disabled account) leaves it asleep.
+        "SLEEPING" -> if (status.desiredState == "RUNNING" && status.canWake) "waking" else "sleeping"
         "FENCING" -> "waitingOperator"
         "FAILED" -> "failed"
         "DELETING" -> "removing"

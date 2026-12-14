@@ -85,6 +85,12 @@ final class AttachmentImageStore {
         return try await api.downloadAttachment(id)
     }
 
+    /// `id`'s bytes along with `Content-Type` and `Content-Disposition` filename headers.
+    private func downloadWithMetadata(_ id: String) async throws -> FetchedAttachment {
+        if let guestSessionID { return try await api.guestAttachmentWithMetadata(guestSessionID, id: id) }
+        return try await api.downloadAttachmentWithMetadata(id)
+    }
+
     /// Decoded image for `id`, if still cached. Non-mutating — safe in a view `body`. May answer nil
     /// for an id it answered non-nil for earlier, once no view on screen holds it: the cache evicts.
     func image(for id: String) -> PlatformImage? {
@@ -128,6 +134,26 @@ final class AttachmentImageStore {
             if let expired = ExpiredAttachment(error) { remember(id, nil, expired: expired) }
             return nil
         }
+    }
+
+    /// Bytes plus server `Content-Type` and `Content-Disposition` filename for an `orbit-attachment:`
+    /// link whose label carried no extension (such as `"Attached file"` in coordinator questions).
+    /// Caches the fetched bytes so the preview panel opening immediately after reads them without a
+    /// duplicate round trip.
+    func attachment(for id: String) async -> FetchedAttachment? {
+        do {
+            let fetched = try await downloadWithMetadata(id)
+            artifactBytes.store(fetched.data, for: "attachment:\(id)")
+            return fetched
+        } catch {
+            if let expired = ExpiredAttachment(error) { remember(id, nil, expired: expired) }
+            return nil
+        }
+    }
+
+    /// Bytes recently fetched by `attachment(for:)`, if still resident in the bounded byte cache.
+    func cachedAttachmentData(for id: String) -> Data? {
+        artifactBytes.data(for: "attachment:\(id)")
     }
 
     /// Reads of the folder route in flight or answered, by attachment id. A bundle's files never

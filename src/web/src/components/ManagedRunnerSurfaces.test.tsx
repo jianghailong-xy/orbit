@@ -345,7 +345,7 @@ describe('the pickers', () => {
       </Routes>,
       '/settings/workspaces/new',
     );
-    const choice = (id: string) => page.querySelector(`[data-runner-id="${id}"]`)?.textContent ?? '';
+    const choice = (id: string) => page.querySelector(`.msc-machine option[value="${id}"]`)?.textContent ?? '';
     expect(choice(MANAGED)).toContain(MANAGED_RUNNER_COPY.short.sleeping);
     expect(choice(MANAGED)).not.toContain('Offline');
     expect(choice(OWN)).toContain('Offline');

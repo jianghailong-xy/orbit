@@ -49,11 +49,54 @@ class HttpRequest(
     override fun toString() = "HttpRequest([redacted])"
 }
 
-class ApiResponse(val status: Int, val body: ByteArray) {
+class ApiResponse(
+    val status: Int,
+    val body: ByteArray,
+    /** Lower-cased response headers (e.g. `content-type`, `content-disposition`). */
+    val headers: Map<String, String> = emptyMap(),
+) {
+    fun header(name: String): String? = headers[name.lowercase()]
     override fun toString() = "ApiResponse($status, [redacted])"
     fun requireSuccess(): ApiResponse {
         if (status !in 200..299) throw ApiError.parse(status, body)
         return this
+    }
+}
+
+/** Shared Content-Disposition and attachment filename resolution matching web and OrbitKit. */
+object AttachmentHeaders {
+    private val genericNames = setOf("attached file", "file", "untitled file", "attachment", "download")
+    private val starFilename = Regex("""filename\*\s*=\s*utf-8''([^;\s]+)""", RegexOption.IGNORE_CASE)
+    private val plainFilename = Regex("""filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\s]+)""", RegexOption.IGNORE_CASE)
+    private val extensionPattern = Regex("^[a-z0-9]{1,8}$", RegexOption.IGNORE_CASE)
+
+    fun contentDispositionFileName(header: String?): String? {
+        if (header.isNullOrEmpty()) return null
+        starFilename.find(header)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { encoded ->
+            runCatching { java.net.URLDecoder.decode(encoded.replace("+", "%2B"), "UTF-8") }
+                .getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        plainFilename.find(header)?.let { match ->
+            val raw = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
+            if (raw.isNotEmpty()) return raw
+        }
+        return null
+    }
+
+    fun hasFileExtension(name: String?): Boolean {
+        if (name.isNullOrEmpty()) return false
+        val clean = name.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast('\\')
+        val dot = clean.lastIndexOf('.')
+        return dot > 0 && extensionPattern.matches(clean.substring(dot + 1))
+    }
+
+    fun isGenericAttachmentName(name: String): Boolean = name.trim().lowercase() in genericNames
+
+    fun resolveAttachmentName(label: String, headerFileName: String?): String {
+        val cleanHeader = headerFileName?.trim()?.takeIf { it.isNotEmpty() } ?: return label
+        if (isGenericAttachmentName(cleanHeader)) return label
+        if (isGenericAttachmentName(label) || hasFileExtension(cleanHeader)) return cleanHeader
+        return label
     }
 }
 
@@ -135,7 +178,12 @@ class OkHttpTransport : HttpTransport {
                                 if (source.buffer.size > limit) throw IOException("Response exceeds read limit")
                                 source.readByteArray()
                             }
-                            continuation.resume(ApiResponse(it.code, data))
+                            val responseHeaders = buildMap {
+                                for (i in 0 until it.headers.size) {
+                                    put(it.headers.name(i).lowercase(), it.headers.value(i))
+                                }
+                            }
+                            continuation.resume(ApiResponse(it.code, data, responseHeaders))
                         } catch (_: IOException) {
                             continuation.resumeWithException(NetworkException())
                         }

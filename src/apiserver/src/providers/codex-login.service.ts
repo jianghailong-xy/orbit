@@ -458,6 +458,27 @@ export class CodexLoginService implements OnModuleDestroy {
     if (count > 0) await this.publishPool(poolId);
   }
 
+  /**
+   * What the Codex backend's `GET /codex/models` listed for this account (migration 2297), recorded with
+   * the plan it was read under — so a refresh that rewrites `plan` leaves the list unread until it is read
+   * again (codex-pool-models.ts). The pool gateway's (PoolLoginGatewayService.readModels); no route reaches
+   * it. The people of the pool re-read their providers only when the list or its plan changed: their
+   * pickers offer what the pool's accounts can run.
+   */
+  async recordModels(poolId: string, accountId: string, plan: string | null, models: string[], at: Date): Promise<void> {
+    const before = await this.prisma.poolCodexLogin.findUnique({
+      where: { poolId_accountId: { poolId, accountId } },
+      select: { models: true, modelsPlan: true },
+    });
+    if (!before) return;
+    const { count } = await this.prisma.poolCodexLogin.updateMany({
+      where: { poolId, accountId },
+      data: { models: models as unknown as Prisma.InputJsonValue, modelsPlan: plan, modelsReadAt: at },
+    });
+    const changed = before.modelsPlan !== plan || JSON.stringify(before.models) !== JSON.stringify(models);
+    if (count > 0 && changed) await this.publishPool(poolId);
+  }
+
   /** Each pool's accounts as a response reads them, by pool id, oldest first — the order a pool's `login`
    *  is the first of (ProvidersService). */
   async views(poolIds: string[]): Promise<Map<string, CodexLoginView[]>> {

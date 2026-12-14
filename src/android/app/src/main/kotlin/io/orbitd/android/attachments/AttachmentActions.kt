@@ -35,9 +35,11 @@ import androidx.core.view.WindowCompat
 import io.orbitd.android.R
 import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.cards.EvidenceFiles
+import io.orbitd.android.core.net.AttachmentHeaders
 import io.orbitd.android.reader.FileKind
 import io.orbitd.android.reader.FileKindIcon
 import io.orbitd.android.text.ExpiredRead
+import io.orbitd.android.text.FetchedResource
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
 import io.orbitd.android.ui.OrbitMenuItem
@@ -86,8 +88,8 @@ internal suspend fun handOffFile(context: Context, name: String, mime: String, d
 
 private sealed interface AttachmentLoadState {
     data object Loading : AttachmentLoadState
-    data class Text(val preview: TextFilePreview, val data: ByteArray) : AttachmentLoadState
-    data class Binary(val data: ByteArray) : AttachmentLoadState
+    data class Text(val preview: TextFilePreview, val data: ByteArray, val name: String, val mime: String) : AttachmentLoadState
+    data class Binary(val data: ByteArray, val name: String, val mime: String) : AttachmentLoadState
     data class Expired(val at: String?) : AttachmentLoadState
     data class Failed(val message: String) : AttachmentLoadState
 }
@@ -101,10 +103,16 @@ fun AttachmentActions(
     closeLabel: String = "Done",
     contentKey: String = name,
     open: (String) -> Unit = {},
+    fetch: (suspend () -> FetchedResource)? = null,
     close: () -> Unit,
 ) {
-    if (mime.startsWith("image/")) {
+    var detectedImage by remember(contentKey) { mutableStateOf<Triple<String, String, ByteArray>?>(null) }
+    if (mime.startsWith("image/") && mime != "image/svg+xml") {
         ImageViewer(listOf(ImageViewerPage(contentKey, name, mime, bytes)), startIndex = 0, close = close)
+        return
+    }
+    detectedImage?.let { (imgName, imgMime, imgBytes) ->
+        ImageViewer(listOf(ImageViewerPage(contentKey, imgName, imgMime, { imgBytes })), startIndex = 0, close = close)
         return
     }
     Dialog(
@@ -127,7 +135,20 @@ fun AttachmentActions(
             }
             onDispose { }
         }
-        key(contentKey) { AttachmentContent(name, mime, bytes, closeLabel, open, close) }
+        key(contentKey) {
+            AttachmentContent(
+                name = name,
+                mime = mime,
+                bytes = bytes,
+                fetch = fetch,
+                closeLabel = closeLabel,
+                open = open,
+                onImageDetected = { imgName, imgMime, imgBytes ->
+                    detectedImage = Triple(imgName, imgMime, imgBytes)
+                },
+                close = close,
+            )
+        }
     }
 }
 
@@ -137,8 +158,10 @@ private fun AttachmentContent(
     name: String,
     mime: String,
     bytes: suspend () -> ByteArray,
+    fetch: (suspend () -> FetchedResource)?,
     closeLabel: String,
     open: (String) -> Unit,
+    onImageDetected: (name: String, mime: String, data: ByteArray) -> Unit,
     close: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -164,10 +187,20 @@ private fun AttachmentContent(
         withContext(Dispatchers.Main.immediate) {
             producer.value = AttachmentLoadState.Loading
             producer.value = try {
-                val data = bytes()
-                val preview = withContext(Dispatchers.Default) { TextFilePreview.of(data, name) }
-                if (preview != null) AttachmentLoadState.Text(preview, data)
-                else AttachmentLoadState.Binary(data)
+                val resource = fetch?.invoke() ?: FetchedResource(bytes())
+                val resolvedName = AttachmentHeaders.resolveAttachmentName(name, resource.fileName)
+                val resolvedMime = resource.mime?.takeIf { it.isNotBlank() } ?: mime
+                val isRasterImage = (resolvedMime.startsWith("image/") && resolvedMime != "image/svg+xml") ||
+                    TextFilePreview.isRasterImageBytes(resource.bytes)
+                if (isRasterImage) {
+                    onImageDetected(resolvedName, if (resolvedMime.startsWith("image/")) resolvedMime else "image/png", resource.bytes)
+                    return@withContext
+                }
+                val preview = withContext(Dispatchers.Default) {
+                    TextFilePreview.of(resource.bytes, resolvedName, resolvedMime)
+                }
+                if (preview != null) AttachmentLoadState.Text(preview, resource.bytes, resolvedName, resolvedMime)
+                else AttachmentLoadState.Binary(resource.bytes, resolvedName, resolvedMime)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
@@ -184,6 +217,16 @@ private fun AttachmentContent(
         is AttachmentLoadState.Text -> s.data
         is AttachmentLoadState.Binary -> s.data
         else -> null
+    }
+    val effectiveName: String = when (val s = loadState) {
+        is AttachmentLoadState.Text -> s.name
+        is AttachmentLoadState.Binary -> s.name
+        else -> name
+    }
+    val effectiveMime: String = when (val s = loadState) {
+        is AttachmentLoadState.Text -> s.mime
+        is AttachmentLoadState.Binary -> s.mime
+        else -> mime
     }
     val textPreview: TextFilePreview? = (loadState as? AttachmentLoadState.Text)?.preview
     val isExpired = loadState is AttachmentLoadState.Expired
@@ -206,7 +249,7 @@ private fun AttachmentContent(
         }
     }
 
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(effectiveMime)) { uri ->
         if (uri != null) {
             runHandoff { data ->
                 withContext(Dispatchers.IO) {
@@ -230,7 +273,7 @@ private fun AttachmentContent(
                 .imePadding(),
         ) {
             AttachmentTopBar(
-                title = name,
+                title = effectiveName,
                 closeLabel = closeLabel,
                 showCopy = textPreview != null,
                 copied = copied,
@@ -241,26 +284,26 @@ private fun AttachmentContent(
                 onCopyText = {
                     val text = textPreview?.text ?: return@AttachmentTopBar
                     context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText(name, text))
+                        .setPrimaryClip(ClipData.newPlainText(effectiveName, text))
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     copied = true
                 },
                 onShare = {
                     shareMenuOpen = false
-                    runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_SEND) }
+                    runHandoff { handOffFile(context, effectiveName, effectiveMime, it, Intent.ACTION_SEND) }
                 },
                 onSave = {
                     shareMenuOpen = false
-                    save.launch(name)
+                    save.launch(effectiveName)
                 },
                 onOpenInApp = {
                     shareMenuOpen = false
-                    runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_VIEW) }
+                    runHandoff { handOffFile(context, effectiveName, effectiveMime, it, Intent.ACTION_VIEW) }
                 },
                 onCopyFile = {
                     shareMenuOpen = false
                     runHandoff {
-                        handOffFile(context, name, mime, it, "copy")
+                        handOffFile(context, effectiveName, effectiveMime, it, "copy")
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         copied = true
                     }
@@ -306,13 +349,13 @@ private fun AttachmentContent(
                 is AttachmentLoadState.Binary -> {
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                     BinaryFileFallback(
-                        name = name,
-                        mime = mime,
+                        name = state.name,
+                        mime = state.mime,
                         byteCount = state.data.size,
                         busy = busy,
-                        onSave = { save.launch(name) },
-                        onOpen = { runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_VIEW) } },
-                        onShare = { runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_SEND) } },
+                        onSave = { save.launch(state.name) },
+                        onOpen = { runHandoff { handOffFile(context, state.name, state.mime, it, Intent.ACTION_VIEW) } },
+                        onShare = { runHandoff { handOffFile(context, state.name, state.mime, it, Intent.ACTION_SEND) } },
                         modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
                     )
                 }

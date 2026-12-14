@@ -782,6 +782,7 @@ struct WikiChatHistoryList: View {
 /// gone once the first message makes the chat (board 43 ②) — the empty panel's two sentences, and the composer whose
 /// first message makes the chat.
 private struct WikiChatNewBody: View {
+    @Environment(AppModel.self) private var app
     let chat: WikiChatModel
     let scope: String
 
@@ -849,7 +850,11 @@ private struct WikiChatNewBody: View {
 
     /// `Runs in  orbit-develop · HPC ▾`: the remembered workspace, or the one picked here.
     private func runsInLine(_ workspace: WikiChatWorkspace, choices: [WikiChatWorkspace]) -> some View {
-        HStack(spacing: runsInGap) {
+        // The workspace alone when its machine is the composer's to say (a picker for several, the add-a-machine
+        // line for none), as the web's `shown` does since b18565e61a.
+        let row = app.agents?.agent(workspace.id)
+        let nameAlone = (row?.machines?.count ?? 0) > 1 || row?.hasNoMachines == true
+        return HStack(spacing: runsInGap) {
             Text(WikiChatCopy.runsIn)
                 .foregroundStyle(runsInKey)
             OrbitMenu(align: .leading, minWidth: 200) {
@@ -860,7 +865,7 @@ private struct WikiChatNewBody: View {
                 }
             } label: { _ in
                 HStack(spacing: 4) {
-                    Text(WikiChatLogic.workspaceName(workspace))
+                    Text(nameAlone ? workspace.name : WikiChatLogic.workspaceName(workspace))
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     Image(systemName: "chevron.down")
@@ -969,7 +974,7 @@ private struct WikiChatOfflineNote: View {
     var body: some View {
         #if os(macOS)
         Text(text)
-            .font(.system(size: 12))
+            .font(.orbitLabel)
             .foregroundStyle(OrbitTokens.Menu.warningFg)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
@@ -1091,7 +1096,7 @@ private struct WikiChatEndedLine: View {
         // The web's `.wk-chat-ended`: a muted box where the composer stood, its New chat a small outlined button.
         HStack(spacing: 10) {
             Text(text)
-                .font(.system(size: 12.5))
+                .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -1100,7 +1105,7 @@ private struct WikiChatEndedLine: View {
                     Image(systemName: "plus")
                     Text(WikiChatCopy.newChat)
                 }
-                .font(.system(size: 12.5))
+                .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .padding(.horizontal, 10)
                 .frame(height: 26)
@@ -1150,19 +1155,10 @@ struct WikiChatConversation: View {
     let registry: ConsoleRegistry?
     @State private var approvalReview: ApprovalReviewTarget?
     @State private var approvalReviewDrafts = ApprovalReviewDrafts()
-    /// macOS: the "state · lifecycle" band over the transcript. A column with its own head (the Scheduled page's run
-    /// pane, whose facts line already says the run's state) turns it off, as a session's console does.
-    var showsStatusBar = true
-
-    private var transcript: TranscriptView {
-        var view = TranscriptView(wikiChat: console)
-        view.showsStatusBar = showsStatusBar
-        return view
-    }
 
     var body: some View {
         if let registry {
-            transcript
+            TranscriptView(wikiChat: console)
                 .environment(registry.attachments)
                 .environment(console.createdTasks)
                 .environment(approvalReviewDrafts)
@@ -1184,6 +1180,7 @@ struct WikiChatConversation: View {
 /// The page and the selection lead its attachment row, each with its cross: what they show is what the message sends,
 /// beside the words (`ConsoleModel.wikiChat`), and they go once the server took it.
 struct WikiChatComposer: View {
+    @Environment(AppModel.self) private var model
     let chat: WikiChatModel
     let console: ConsoleModel
     /// A new chat's: the space and the workspace its first message makes the chat in (contract `chat.create`).
@@ -1204,6 +1201,10 @@ struct WikiChatComposer: View {
             // Drive's composer is the session page's, with no chips: what a message carries is one grey line under the
             // box (board drive-chat 03 ② ④, the web's `quiet`).
             let drive = chat.origin == .drive
+            if chat.origin == .wiki, let id = creates?.workspaceID, let agents = model.agents,
+               let workspace = agents.agent(id) {
+                WorkspaceMachinePicker(console: console, workspace: workspace, agents: agents)
+            }
             ComposerView(console: console,
                          emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
                          leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
@@ -1284,7 +1285,7 @@ struct WikiChatNewComposer: View {
                     configuredProviders: agents.configuredProviders,
                     configuredProvidersLoaded: agents.configuredProvidersLoaded,
                     providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                    modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                    modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
                     accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
             }
             made.composerText = chat.draftText

@@ -508,8 +508,9 @@ func openCodeCommandArgsWithAttach(job *ClaimedSession, execDir string, filePath
 		if attachURL != "" {
 			// Attach to this session supervisor's private loopback `opencode serve`
 			// so the Bun runtime and MCP connections stay warm across turn 2+ while
-			// preserving strict per-session isolation.
-			args = []string{"run", "--attach=" + attachURL, "--format=json", "--thinking", "--agent=" + agentName}
+			// preserving strict per-session isolation. OpenCode 2 takes `--server=<url>`
+			// (global flag), not `--attach=`.
+			args = []string{"run", "--server=" + attachURL, "--format=json", "--thinking", "--agent=" + agentName}
 		} else {
 			// OpenCode 2 has no --pure: repository plugins are kept out by OPENCODE_DISABLE_PROJECT_CONFIG
 			// (openCodeProjectConfigFlag). --standalone gives the turn a private server that reads this
@@ -794,10 +795,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 		}
 		if srvErr == nil && running != nil {
 			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
-			attachEnv := replaceEnv(baseEnv, map[string]string{
-				"OPENCODE_SERVER_USERNAME": openCodeServerUsername,
-				"OPENCODE_SERVER_PASSWORD": running.password,
-			})
+			attachEnv := openCodeServerAuthEnv(baseEnv, running.password)
 			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, true, true)
 			if ctx.Err() != nil {
 				// Interrupt/cancel/end must also reap the private server so no tool

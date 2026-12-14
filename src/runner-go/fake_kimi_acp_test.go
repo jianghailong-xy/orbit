@@ -246,6 +246,15 @@ type fakeKimiEngine struct {
 	rec string // the fake's own files: script.json, wires.json, prompts.json
 }
 
+// withHeartbeat has the fake (kimi server) ping every ms and drop a connection that stays silent.
+func (f *fakeKimiEngine) withHeartbeat(ms int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "heartbeat.json"), []byte(fmt.Sprintf(`{"ms":%d}`, ms)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // withWires has the nth prompt append wires[n] to the main agent's wire (the last entry past the end).
 func (f *fakeKimiEngine) withWires(wires ...[]map[string]interface{}) *fakeKimiEngine {
 	f.t.Helper()
@@ -356,6 +365,12 @@ func runFakeKimiServer(dir string) int {
 	var ownTurn struct{ Ms int }
 	if data, err := os.ReadFile(filepath.Join(dir, "ownturn.json")); err == nil {
 		_ = json.Unmarshal(data, &ownTurn)
+	}
+	// heartbeat.json ({"ms": N}) has the fake ping every N ms and close the connection with
+	// 1001 "heartbeat timeout" once nothing has come in for two intervals, as kimi server 2.10 does.
+	var heartbeat struct{ Ms int }
+	if data, err := os.ReadFile(filepath.Join(dir, "heartbeat.json")); err == nil {
+		_ = json.Unmarshal(data, &heartbeat)
 	}
 	home := os.Getenv("KIMI_CODE_HOME")
 
@@ -495,6 +510,28 @@ func runFakeKimiServer(dir string) int {
 					break
 				}
 				continue
+			}
+			if upd["dropWS"] != nil {
+				// The connection ends while the process goes on running.
+				wsMu.Lock()
+				conn := wsConn
+				wsMu.Unlock()
+				if conn != nil {
+					_ = conn.Close(websocket.StatusInternalError, "fake drop")
+				}
+				select {}
+			}
+			if code := upd["exitCode"]; code != nil {
+				// The process writes stderrLines lines to stderr and exits with exitCode.
+				n, _ := upd["stderrLines"].(float64)
+				for i := 1; i <= int(n); i++ {
+					fmt.Fprintf(os.Stderr, "fake stderr line %d\n", i)
+				}
+				os.Exit(int(code.(float64)))
+			}
+			if upd["killSelf"] != nil {
+				killFakeKimiSelf()
+				select {}
 			}
 			if iKind := firstString(upd, "interaction"); iKind != "" {
 				closeOpenReason()
@@ -710,6 +747,30 @@ func runFakeKimiServer(dir string) int {
 			wsMu.Unlock()
 			_ = conn.Close(websocket.StatusNormalClosure, "")
 		}()
+		var inboundMu sync.Mutex
+		lastInbound := time.Now()
+		if heartbeat.Ms > 0 {
+			interval := time.Duration(heartbeat.Ms) * time.Millisecond
+			go func() {
+				tick := time.NewTicker(interval)
+				defer tick.Stop()
+				for {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-tick.C:
+					}
+					inboundMu.Lock()
+					silent := time.Since(lastInbound)
+					inboundMu.Unlock()
+					if silent >= 2*interval {
+						_ = conn.Close(websocket.StatusGoingAway, "heartbeat timeout")
+						return
+					}
+					sendWS(map[string]interface{}{"type": "ping"})
+				}
+			}()
+		}
 		for {
 			_, data, err := conn.Read(r.Context())
 			if err != nil {
@@ -718,6 +779,11 @@ func runFakeKimiServer(dir string) int {
 			var msg map[string]interface{}
 			if json.Unmarshal(data, &msg) != nil {
 				continue
+			}
+			if _, ok := msg["type"].(string); ok {
+				inboundMu.Lock()
+				lastInbound = time.Now()
+				inboundMu.Unlock()
 			}
 			if firstString(msg, "type") == "subscribe" {
 				sendWS(map[string]interface{}{
@@ -918,4 +984,11 @@ func runFakeKimiServer(dir string) int {
 	srv := &http.Server{Handler: mux}
 	_ = srv.Serve(ln)
 	return 0
+}
+
+// killFakeKimiSelf ends the fake the way an outside kill would: SIGKILL on Unix, no stderr, no exit path.
+func killFakeKimiSelf() {
+	if p, err := os.FindProcess(os.Getpid()); err == nil {
+		_ = p.Kill()
+	}
 }

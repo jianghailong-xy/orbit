@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The repositories on a managed runner's volume after an unclean stop (see volume_durability.go).
@@ -29,21 +30,25 @@ import (
 // which is refused (checkoutDamage) instead of running in the workDir without a checkout or starting
 // a new repository over the broken one, as setupWorktree's fallbacks would.
 
-// recoverManagedRepositories is a managed runner's first look at the repositories on its volume,
-// before anything runs Git there: the checkouts under reposRoot and the sessions' worktrees. Stale
-// locks are removed, broken branches restored where their reflog allows it, the rest logged.
-// Nothing for a self-managed runner.
+// recoverManagedRepositories is a managed runner's first look at the repositories on its volume:
+// the checkouts under reposRoot and the sessions' worktrees. Stale locks are removed, broken branches
+// restored where their reflog allows it, the rest logged. Nothing for a self-managed runner.
+//
+// It runs beside the link and the first heartbeat (startManagedVolumeWork). What works in a checkout
+// waits for it (startupVolume); anything else that runs Git meanwhile is safe from it, since it only
+// takes a lock older than its own start, which no Git of this process can have made.
 func recoverManagedRepositories() {
 	if !managedVolumeDurable() {
 		return
 	}
+	began := time.Now()
 	checkouts := managedCheckouts()
 	var removed, restored, damaged []string
 	commonDirs := map[string]bool{}
 	for _, checkout := range checkouts {
 		if _, common := checkoutGitDirs(checkout); common != "" && !commonDirs[common] {
 			commonDirs[common] = true
-			removed = append(removed, clearStaleGitLocks(common)...)
+			removed = append(removed, clearStaleGitLocks(common, began)...)
 		}
 	}
 	for _, checkout := range checkouts {
@@ -144,8 +149,10 @@ func enclosingCheckout(dir string) string {
 // clearStaleGitLocks removes the lock files of a repository that no process holds open, and says
 // which: the repository's own (index, HEAD, config, packed-refs), its refs', its worktrees' and its
 // object directory's. Git holds a lock open from the moment it creates it until it renames or
-// removes it, so one nobody holds is what an interrupted Git left behind.
-func clearStaleGitLocks(commonDir string) []string {
+// removes it, so one nobody holds is what an interrupted Git left behind. Only a lock last written
+// before `before`: one written since is a Git of this process at work, between closing its lock and
+// renaming it into place, not a leftover of the stop before.
+func clearStaleGitLocks(commonDir string, before time.Time) []string {
 	var locks []string
 	collect := func(dir string, recursive bool) {
 		if !recursive {
@@ -177,6 +184,9 @@ func clearStaleGitLocks(commonDir string) []string {
 	sort.Strings(locks)
 	var removed []string
 	for _, lock := range locks {
+		if info, err := os.Lstat(lock); err != nil || !info.ModTime().Before(before) {
+			continue
+		}
 		if holder, err := indexLockHolder(lock); err != nil || holder != nil {
 			continue
 		}

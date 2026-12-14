@@ -34,6 +34,7 @@ import {
   ZoomOutOutlined,
 } from '@ant-design/icons';
 import { Image } from './ui/Image';
+import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
@@ -318,6 +319,14 @@ export interface TurnImage {
 // provides a navigator; the shared/public page and static export leave it null so the card
 // renders non-clickable there (a logged-out or offline viewer can't open another session).
 export const SessionNavCtx = createContext<((rawId: string) => void) | null>(null);
+
+// Session's bound project id, used as fallback for `landing_submit_candidate` inline cards when
+// the tool input was clipped and an older response did not carry `projectId`.
+export const SessionProjectIdCtx = createContext<string | null>(null);
+
+// Notifies Coordinator chat when a mounted inline landing card follows Smart Catch-Up lineage
+// to a descendant candidate id so the unanchored tail fallback never duplicates it.
+export const LandingCandidateClaimCtx = createContext<((candidateId: string) => void) | null>(null);
 
 // Refetch one event's untrimmed payload by seq. WorkspaceView provides it, and so does the shared
 // page, over the share's own route (its pages are clipped the same way).
@@ -2590,14 +2599,17 @@ function orbitTurnOf(
   return null;
 }
 
-/** A turn that asks the reader something, or went wrong, stays in view whatever opened it. */
-function turnNeedsReader(items: NodeListItem[]): boolean {
+/** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
+export function turnNeedsReader(items: NodeListItem[]): boolean {
   return items.some((item) =>
     (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
         node.kind === 'error'
         || node.kind === 'authError'
-        || (node.kind === 'tool' && /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)),
+        || (node.kind === 'tool' && (
+          /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)
+          || isLandingSubmitCandidateTool(node.name)
+        )),
     ),
   );
 }
@@ -4161,6 +4173,13 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   );
 }
 
+function sentImageGridClass(count: number): string {
+  if (count <= 1) return 'chat-images';
+  return count === 2 || count === 4
+    ? 'chat-images chat-images-grid chat-images-grid-2'
+    : 'chat-images chat-images-grid chat-images-grid-3';
+}
+
 // A user turn's images and files: the instant local previews when present, else the durable refs
 // (fetched on demand); non-image files always render as a downloadable chip. Shared by the bubble and
 // by the task-start card, which carries the task's inputs the same turn was delivered with.
@@ -4172,14 +4191,14 @@ function TurnAttachments({ node }: { node: TextNode }) {
   return (
     <>
       {localImgs && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(localImgs.length)}>
           {localImgs.map((im, i) => (
             <ChatImage key={i} src={im.url} />
           ))}
         </div>
       )}
       {imgRefs.length > 0 && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
             <AttachmentImage key={r.id} id={r.id} />
           ))}
@@ -5898,9 +5917,12 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     const syncId = driveSyncIdOf(resultText(resultContent));
     if (syncId) return <DriveSyncCard syncId={syncId} />;
   }
+  const sessionProjectId = useContext(SessionProjectIdCtx);
+  const onOpenSessionNav = useContext(SessionNavCtx);
+  const onClaimLandingCandidate = useContext(LandingCandidateClaimCtx);
   if (landingSubmitCall && !node.result?.isError) {
     if (node.result?.truncated && !fullResult) return null;
-    const parsed = parseLandingSubmitCandidateCall(input, resultContent);
+    const parsed = parseLandingSubmitCandidateCall(input, resultContent, sessionProjectId);
     if (!node.result || (parsed.candidateId && parsed.projectId)) {
       return (
         <InlineLandingCard
@@ -5908,6 +5930,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
           candidateId={parsed.candidateId}
           initialTaskCount={parsed.taskCount}
           initialUpstreamRef={parsed.upstreamRef}
+          onOpenSession={onOpenSessionNav ?? undefined}
+          onResolvedCandidate={onClaimLandingCandidate ?? undefined}
         />
       );
     }
@@ -5987,6 +6011,12 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             </>
           )}
         </div>
+        {isDelegate && run?.syncBaseSha && (
+          <div className="chat-subagent-sync">
+            <Badge tone="info" title={run.syncBaseSha}>{run.targetMachineName ?? 'Removed machine'} · synced <code>{run.syncBaseSha.slice(0, 7)}</code></Badge>
+            {run.syncResultSha && <Badge tone="success" title={run.syncResultSha}>returned <code>{run.syncResultSha.slice(0, 7)}</code></Badge>}
+          </div>
+        )}
         {isBackgroundTask &&
           !(hasDetail && open) &&
           (waitingLine ??

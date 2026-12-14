@@ -21,6 +21,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-smart-catchup.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -137,11 +138,13 @@ async function seedProject(
       enabled: true,
       workDir: `/tmp/catchup-${input.label}-${RUN}`,
       repoUrl,
+      source: 'GITHUB',
       githubRepoId: BigInt(100_000 + Math.floor(Math.random() * 900_000)),
       githubInstallationId: BigInt(990011),
       enableWorktree: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   await prisma.session.create({
     data: {
       id: coordinatorSessionId,

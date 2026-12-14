@@ -139,8 +139,10 @@ final class ListFreshnessWiringTests: XCTestCase {
                       "each page poll on screen reads once")
         let agents = try source("AgentsModel.swift")
         let reload = try slice(agents, from: "func reloadWorkspaces() async {", to: "\n    }")
-        XCTAssertTrue(reload.contains("api.agents()") && reload.contains("await refreshRunnerSnapshot()"))
-        XCTAssertFalse(reload.contains("api.providers()"), "not the provider and pool libraries")
+        XCTAssertTrue(reload.contains("try? await readWorkspaces()"), "a reconnect uses the shared workspace read")
+        let read = try slice(agents, from: "private func readWorkspaces() async throws {", to: "\n    }")
+        XCTAssertTrue(read.contains("api.agents()") && read.contains("await refreshRunnerSnapshot()"))
+        XCTAssertFalse((reload + read).contains("api.providers()"), "not the provider and pool libraries")
     }
 
     // MARK: event routing (R5)

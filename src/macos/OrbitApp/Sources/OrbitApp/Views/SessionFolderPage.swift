@@ -18,17 +18,24 @@ import OrbitKit
 // press on the row) offers Rename… and Delete Folder….
 
 /// A folder's row at the top of a workspace's session list (§3.3): the folder glyph, its name, and
-/// the one state it reports for the sessions inside it plus how many there are.
+/// the one state it reports for the sessions inside it. How many there are is read, not drawn.
 struct SessionFolderRowView: View {
     @Environment(\.folderRowHovered) private var folderRowHovered
     private let name: String
     private let sessionCount: Int
     private let status: WorkspaceNavigationStatus
+    private let isPinned: Bool
+    private let preview: SessionFolderPreview?
+    /// How many sessions a full runner holds in it while nothing in it runs (0: no clock).
+    private let waiting: Int
 
     init(row: SessionFolderRow) {
         name = row.folder.name
         sessionCount = row.sessionCount
         status = row.status
+        isPinned = row.folder.isPinned
+        preview = row.preview
+        waiting = row.waiting
     }
 
     var body: some View {
@@ -37,18 +44,40 @@ struct SessionFolderRowView: View {
         // so folder names align with session titles, a 6pt brand dot on the icon while a session runs,
         // amber needs-you pill without a raw total count, and a quiet 10pt `--text-4` chevron.
         HStack(spacing: 12) {
-            ZStack(alignment: .bottomTrailing) {
+            ZStack {
                 Image(systemName: "folder")
                     .font(.orbitGlyph)
                     .foregroundStyle(OrbitTokens.Palette.folderIcon)
                     .frame(width: 16, height: 16)
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.orbitMicroLabel)
+                        .foregroundStyle(.white)
+                        .scaleEffect(0.65)
+                        .frame(width: 11, height: 11)
+                        .background(Circle().fill(Color.indigo))
+                        .overlay(Circle().stroke(folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase, lineWidth: 1.5))
+                        .offset(x: 7, y: -6)
+                }
                 if status == .running {
                     let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
                     Circle()
                         .fill(OrbitTokens.Palette.brand)
                         .frame(width: 6, height: 6)
                         .background(Circle().fill(ring).frame(width: 9, height: 9))
-                        .offset(x: 3, y: 1)
+                        .offset(x: 7, y: 6)
+                } else if waiting > 0 {
+                    // A full runner holds a session here and nothing runs: web's `.session-folder-waiting`
+                    // clock, in the running dot's corner (board queue-on-folder-and-workspace).
+                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
+                    Image(systemName: "clock")
+                        .font(.orbitMicroLabel.weight(.semibold))
+                        .scaleEffect(0.8)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(width: 11, height: 11)
+                        .background(Circle().fill(ring))
+                        .offset(x: 8, y: 7)
+                        .help(QueuedCapacity.waitingMarkHint(waiting, machine: nil))
                 }
             }
             .frame(width: 16, height: 16)
@@ -75,36 +104,62 @@ struct SessionFolderRowView: View {
         .accessibilityElement(children: .combine)
         .accessibilityValue(folderStatusWords)
         #else
-        HStack(spacing: 12) {
-            Image(systemName: "folder")
-                .font(.orbitGlyph)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-            Text(name)
-                .lineLimit(1)
-                .foregroundStyle(.primary)
-                .layoutPriority(2)
-            Spacer(minLength: 6)
-            // The same three marks, in the same order and the same words, as the drawer's Workspace
-            // row (`WorkspaceNavigationRow`): the folder stands in for the sessions it hides, so it
-            // has to say what they would have said.
-            switch status {
-            case .needsYou(let count):
-                NeedsYouCountCapsule(count: count)
-            case .running:
-                SpinnerGlyph(color: .secondary)
-                    .accessibilityLabel("Session running")
-            case .idle:
-                EmptyView()
+        HStack(spacing: 13) {
+            // Style B (Apple Files standalone gradient-filled folder): blue active, amber when
+            // waiting on you, muted gray when empty, with the indigo pin badge seated top-right.
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "folder.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 30, height: 26)
+                    .foregroundStyle(folderIconGradient)
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.orbitMicroLabel)
+                        .foregroundStyle(.white)
+                        .scaleEffect(0.7)
+                        .frame(width: 15, height: 15)
+                        .background(Circle().fill(Color.indigo))
+                        .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                        .offset(x: 5, y: -3)
+                }
             }
-            // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the
-            // total's place, and the total moves into what VoiceOver reads.
-            if !waitsOnYou {
-                Text("\(sessionCount)")
-                    .font(.orbitMeta)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+            // A session runs here: the blue dot in the icon's corner, as on the web and the Mac (board
+            // docs/mocks/ios-folder-row-trailing, 10pt on the 30pt glyph). Else a full runner holds a
+            // session here and nothing runs: the grey clock in the same corner (board
+            // docs/mocks/queue-on-folder-and-workspace ③).
+            .overlay(alignment: .bottomTrailing) {
+                if status == .running {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 10, height: 10)
+                        .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
+                        .offset(x: 3, y: 3)
+                } else if waiting > 0 {
+                    Image(systemName: "clock")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .padding(1)
+                        .background(Color(uiColor: .systemBackground), in: Circle())
+                        .offset(x: 4, y: 3)
+                }
+            }
+            .frame(width: 30, height: 26)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
+                previewLine
+            }
+            .layoutPriority(2)
+            Spacer(minLength: 6)
+            // A folder shows that it is doing something, not how much is in it (owner 2026-11-30, as on
+            // the web and the Mac): the trailing slot holds only who waits on you; running is the dot
+            // on the icon, and the total is in what VoiceOver reads.
+            if case .needsYou(let count) = status {
+                NeedsYouCountCapsule(count: count)
             }
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold))
@@ -112,7 +167,6 @@ struct SessionFolderRowView: View {
                 .opacity(folderRowHovered ? 0 : 1)
                 .accessibilityHidden(true)
         }
-        .padding(.vertical, 6)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(folderStatusWords)
@@ -124,15 +178,71 @@ struct SessionFolderRowView: View {
         if case .needsYou = status { return true }
         return false
     }
+
+    private var folderIconGradient: LinearGradient {
+        let colors: [Color]
+        if waitsOnYou {
+            colors = [Color(red: 1.0, green: 0.70, blue: 0.25), Color(red: 0.96, green: 0.62, blue: 0.04)]
+        } else if sessionCount == 0 {
+            colors = [Color(red: 0.68, green: 0.68, blue: 0.70), Color(red: 0.56, green: 0.56, blue: 0.58)]
+        } else {
+            colors = [Color(red: 0.24, green: 0.63, blue: 1.0), Color.accentColor]
+        }
+        return LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom)
+    }
+
+    @ViewBuilder
+    private var previewLine: some View {
+        if let preview {
+            if preview.needsYou {
+                HStack(spacing: 4) {
+                    Text(SessionFolderCopy.needsYouPreview)
+                        .fontWeight(.medium)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("·")
+                        .foregroundStyle(.tertiary)
+                    Text(preview.title)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .font(.orbitLabel)
+            } else {
+                HStack(spacing: 4) {
+                    Text(preview.title)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    if let time = preview.timestamp.flatMap({ RelativeTime.format($0) }) {
+                        Text("·")
+                            .foregroundStyle(.tertiary)
+                        Text(time)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .font(.orbitLabel)
+            }
+        } else {
+            Text(SessionFolderCopy.emptyPreview)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
     #endif
+
+    private var waitingWords: String {
+        waiting > 0 ? ", \(QueuedCapacity.waitingMarkHint(waiting, machine: nil))" : ""
+    }
 
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows
     /// use for the same facts.
     private var folderStatusWords: String {
+        let prefix = isPinned ? "Pinned, " : ""
         switch status {
-        case .needsYou(let count): return "\(count) waiting for you, \(sessionCount) sessions"
-        case .running:             return "Session running, \(sessionCount) sessions"
-        case .idle:                return "\(sessionCount) sessions"
+        case .needsYou(let count): return "\(prefix)\(count) waiting for you, \(sessionCount) sessions\(waitingWords)"
+        case .running:             return "\(prefix)Session running, \(sessionCount) sessions"
+        case .idle:                return "\(prefix)\(sessionCount) sessions\(waitingWords)"
         }
     }
 }
@@ -164,10 +274,16 @@ extension EnvironmentValues {
 
 extension View {
     /// macOS: gives a folder row the web's hover background (`--bg-hover`) and swaps its trailing
-    /// chevron for a `⋯` actions menu (`Rename…`, `Delete Folder…`) while hovered. No-op on iOS.
-    @ViewBuilder func orbitFolderRow(onRename: @escaping () -> Void, onDelete: @escaping () -> Void) -> some View {
+    /// chevron for a `⋯` actions menu (`New Session`, `Pin`/`Unpin`, `Rename…`, `Delete Folder…`)
+    /// while hovered. No-op on iOS.
+    @ViewBuilder func orbitFolderRow(isPinned: Bool = false,
+                                     onNewSession: (() -> Void)? = nil,
+                                     onTogglePin: (() -> Void)? = nil,
+                                     onRename: @escaping () -> Void,
+                                     onDelete: @escaping () -> Void) -> some View {
         #if os(macOS)
-        self.modifier(MacFolderRowHighlight(onRename: onRename, onDelete: onDelete))
+        self.modifier(MacFolderRowHighlight(isPinned: isPinned, onNewSession: onNewSession,
+                                            onTogglePin: onTogglePin, onRename: onRename, onDelete: onDelete))
         #else
         self
         #endif
@@ -177,11 +293,15 @@ extension View {
 #if os(macOS)
 private struct MacFolderRowHighlight: ViewModifier {
     @Environment(\.folderRowShowsDivider) private var showsDivider
+    let isPinned: Bool
+    let onNewSession: (() -> Void)?
+    let onTogglePin: (() -> Void)?
     let onRename: () -> Void
     let onDelete: () -> Void
     @State private var hovering = false
     @State private var hoveringMore = false
     @State private var menuOpen = false
+    @State private var hoverID = UUID()
 
     func body(content: Content) -> some View {
         content
@@ -189,6 +309,13 @@ private struct MacFolderRowHighlight: ViewModifier {
             .overlay(alignment: .trailing) {
                 if hovering || menuOpen {
                     OrbitMenu(align: .trailing, minWidth: 180, onOpenChange: { menuOpen = $0 }) {
+                        if let onNewSession {
+                            OrbitMenuAction(SessionFolderCopy.newSession, systemImage: "square.and.pencil", action: onNewSession)
+                        }
+                        if let onTogglePin {
+                            OrbitMenuAction(isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                                            systemImage: isPinned ? "pin.slash" : "pin", action: onTogglePin)
+                        }
                         OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", action: onRename)
                         OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, action: onDelete)
                     } label: { isOpen in
@@ -217,6 +344,11 @@ private struct MacFolderRowHighlight: ViewModifier {
             .onHover { inside in
                 hovering = inside
                 if !inside { hoveringMore = false }
+                let hovering = $hovering, hoveringMore = $hoveringMore
+                OrbitExclusiveRowHover.set(hoverID, hovering: inside) {
+                    hovering.wrappedValue = false
+                    hoveringMore.wrappedValue = false
+                }
             }
             .orbitListRow(selected: false, hovered: hovering || menuOpen)
             .environment(\.orbitListRowHorizontalInset, 0)
@@ -388,7 +520,8 @@ struct SessionFolderPage: View {
         .sheet(item: $sharingSession) { s in
             if let baseURL = app.baseURL {
                 ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,
-                           guests: .of(s, agents: app.agents))
+                           guests: .of(s, agents: app.agents),
+                           onAccessChange: { Task { await app.reloadSessionLists() } })
             }
         }
         .sheet(item: $movingSession) { s in
@@ -594,6 +727,12 @@ struct SessionFolderPage: View {
                 }
             }
             OrbitMenuSection {
+                if let folder {
+                    OrbitMenuAction(folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                                    systemImage: folder.isPinned ? "pin.slash" : "pin") {
+                        app.setSessionFolderPinned(folder, pinned: !folder.isPinned)
+                    }
+                }
                 OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil") {
                     renamingFolder = folder
                 }
@@ -671,6 +810,14 @@ struct SessionFolderPage: View {
 
     @ViewBuilder
     private var folderActions: some View {
+        if let folder {
+            Button {
+                app.setSessionFolderPinned(folder, pinned: !folder.isPinned)
+            } label: {
+                Label(folder.isPinned ? SessionFolderCopy.unpin : SessionFolderCopy.pin,
+                      systemImage: folder.isPinned ? "pin.slash" : "pin")
+            }
+        }
         Button {
             renamingFolder = folder
         } label: {

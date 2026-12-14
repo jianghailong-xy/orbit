@@ -1,0 +1,136 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329}
+.board{width:1640px;padding:36px 40px 40px;background:#f4f5f7}
+h1{font-size:26px;margin:0 0 6px}
+.sub{color:#646a73;font-size:14px;line-height:1.6;max-width:1300px}
+code{font-family:'JetBrains Mono',monospace;font-size:12px;background:#e6e8eb;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:24px;margin-top:24px;align-items:flex-start}
+.col{flex:1;min-width:0}
+.lab{font-size:16px;font-weight:700;margin-bottom:4px;display:flex;gap:8px;align-items:center}
+.tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#e3f6e8;color:#1f8a3b}
+.tag.grey{background:#e6e8eb;color:#646a73}
+.desc{font-size:13px;color:#646a73;line-height:1.55;min-height:40px;margin-bottom:10px}
+.stage{position:relative;height:300px;border-radius:14px;overflow:hidden;background:#fff;display:flex;align-items:center;justify-content:center}
+.stage.dark{background:#1b1b1d}
+.stage::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.32)}
+.stage.today::before{display:none}
+.stage.today img{width:100%;height:100%;object-fit:cover}
+/* proposal dialog — uses the web's own tokens */
+.dlg{--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--warning:#c2710c;--warning-bg:#fff4e6;--fill:rgba(31,35,41,.06);--line:rgba(31,35,41,.12);--surface:#fff;
+  position:relative;width:360px;background:var(--surface);border-radius:16px;padding:18px 20px 20px;box-shadow:0 12px 40px rgba(0,0,0,.22);color:var(--text-1)}
+.dark .dlg{--text-1:#c9ced5;--text-2:#a7adb6;--text-3:#9a9fa8;--warning:#e0a23b;--warning-bg:rgba(250,140,22,.15);--fill:rgba(255,255,255,.08);--line:rgba(255,255,255,.14);--surface:#2a2a2d}
+.dlg .t{text-align:center;font-size:16px;font-weight:600;line-height:32px}
+.dlg .x{position:absolute;right:14px;top:16px;width:32px;height:32px;border-radius:50%;background:var(--fill);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--text-1)}
+.dlg .step{display:flex;align-items:center;justify-content:center;gap:28px;margin-top:10px}
+.dlg .b{width:48px;height:48px;border-radius:50%;background:var(--fill);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:300}
+.dlg .b.off{opacity:.32}
+.dlg .n{min-width:84px;text-align:center;font-size:56px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;border-radius:10px;padding:4px 0}
+.dlg .n.focus{box-shadow:0 0 0 2px #3370ff55}
+.dlg .n.warn{color:var(--warning)}
+.dlg .cap{text-align:center;color:var(--text-2);font-size:13px;margin-top:10px;font-variant-numeric:tabular-nums}
+.dlg .hint{margin-top:16px;text-align:center;font-size:12px;line-height:1.5;color:var(--text-2);background:var(--fill);border-radius:14px;padding:10px 14px}
+.dlg .hint.warn{color:var(--warning);background:var(--warning-bg);border:1px solid color-mix(in srgb,var(--warning) 28%,transparent)}
+.mark{position:absolute;width:22px;height:22px;border-radius:50%;background:#e8384f;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;z-index:3}
+.toast{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:#1f2329;color:#fff;font-size:12px;padding:6px 12px;border-radius:8px;z-index:2}
+.note{background:#fff;border-radius:12px;padding:12px 14px;margin-top:10px;font-size:13px;line-height:1.6}
+.note b{font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13px;line-height:1.55}
+th{text-align:left;color:#8f959e;font-size:11px;letter-spacing:.06em;font-weight:600;padding:8px 10px;border-bottom:1px solid #e6e8eb}
+td{padding:9px 10px;border-bottom:1px solid #eef0f3;vertical-align:top}
+.panel{background:#fff;border-radius:14px;padding:18px 20px;margin-top:26px}
+.panel h2{font-size:16px;margin:0 0 10px}
+.ask{background:#fff8e6;border:1px solid #f5d48a}
+</style></head>
+<body><div class="board">
+<h1>Web · Max Concurrent 对话框 — 交互对齐 iOS</h1>
+<div class="sub">iOS 的 Max Concurrent sheet（<code>SkillsRunnersView.swift</code> <code>MaxConcurrentSheet</code>，board <code>docs/mocks/ios-max-concurrent-sheet</code> A1）：居中大数字 + 两侧圆形 −/+，数字下一行 <code>sessions at once · N running</code>，提示放进圆角卡片，<b>改动即保存</b>（停手 350 ms 后保存，关闭时立刻补存），没有 Cancel / Save，只有右上角 ×。Web 照这个结构改；颜色、字体仍用 Web 自己的 token。</div>
+
+<div class="row">
+ <div class="col">
+  <div class="lab">① 今天 <span class="tag grey">你的截图</span></div>
+  <div class="desc">小号拼接步进器 + 输入框挤在左边，数字 14px；<code>0 running</code> 靠右飘着；要按 Save 才生效，Save 和 Cancel 占一整行。</div>
+  <div class="stage today"><img src="today.png"></div>
+ </div>
+ <div class="col">
+  <div class="lab">② 提议 · 已到上限 <span class="tag">推荐</span></div>
+  <div class="desc">4 是这台托管 runner 的内存上限：+ 变淡不可按。数字是焦点，键盘 ↑/↓ 加减，也能直接打数字。</div>
+  <div class="stage">
+   <div class="dlg">
+    <div class="t">Max Concurrent</div><div class="x">✕</div>
+    <div class="step"><div class="b">−</div><div class="n focus">4</div><div class="b off">+</div></div>
+    <div class="cap">sessions at once · 0 running</div>
+    <div class="hint">Applies to the next session it picks up — no restart.</div>
+    <div class="mark" style="left:122px;top:-10px">1</div>
+    <div class="mark" style="right:-10px;top:4px">2</div>
+    <div class="mark" style="left:56px;top:66px">3</div>
+    <div class="mark" style="left:6px;top:186px">4</div>
+   </div>
+  </div>
+ </div>
+</div>
+<div class="row">
+ <div class="col">
+  <div class="lab">③ 提议 · 低于正在跑的数</div>
+  <div class="desc">设为 1 而有 2 个在跑：数字和提示卡一起变琥珀色（与 iOS 同）。停手后自动保存，成功不打扰；失败才出 toast，数字回到原值。</div>
+  <div class="stage">
+   <div class="dlg">
+    <div class="t">Max Concurrent</div><div class="x">✕</div>
+    <div class="step"><div class="b off">−</div><div class="n warn">1</div><div class="b">+</div></div>
+    <div class="cap">session at once · 2 running</div>
+    <div class="hint warn">The 2 running now carry on; new ones wait until fewer than 1 are running.</div>
+   </div>
+  </div>
+ </div>
+ <div class="col">
+  <div class="lab">④ 提议 · 深色</div>
+  <div class="desc">同一结构，深色 token；两位数（16）也能在一行内居中放下（最小宽 84px）。</div>
+  <div class="stage dark">
+   <div class="dlg">
+    <div class="t">Max Concurrent</div><div class="x">✕</div>
+    <div class="step"><div class="b">−</div><div class="n">16</div><div class="b">+</div></div>
+    <div class="cap">sessions at once · 3 running</div>
+    <div class="hint">Applies to the next session it picks up — no restart.</div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<div class="panel">
+ <h2>改动对照</h2>
+ <table>
+  <tr><th>#</th><th>今天</th><th>提议（同 iOS）</th></tr>
+  <tr><td>1</td><td>标题左对齐</td><td>标题居中</td></tr>
+  <tr><td>2</td><td>× 线框图标；底部 Cancel / Save</td><td>右上圆底 ×（Esc 同效）；去掉整个底栏</td></tr>
+  <tr><td>3</td><td>32px 方形 −/+ 夹 52px 输入框，14px 数字</td><td>48px 圆形 −/+ 夹 56px 粗体等宽数字，间距 28；到 1 或上限时对应按钮变淡</td></tr>
+  <tr><td>—</td><td>单位和 <code>0 running</code> 在同一行左右两端</td><td>数字下居中一行：<code>sessions at once · 0 running</code>（1 时为 <code>session</code>）；离线只显示单位</td></tr>
+  <tr><td>4</td><td>灰字提示 / 琥珀字警告</td><td>圆角提示卡；低于在跑数时卡片和数字都变琥珀</td></tr>
+  <tr><td>—</td><td>按 Save（或回车）才保存</td><td>停手 350 ms 自动保存；关闭（×、Esc、点遮罩、回车）时补存未存的值；成功静默，失败 toast</td></tr>
+ </table>
+</div>
+
+<div class="row" style="margin-top:0">
+ <div class="col">
+  <div class="panel">
+   <h2>会改的文件</h2>
+   <div style="font-size:13px;line-height:1.8">
+    <code>src/web/src/components/settings/MachineSettingsPage.tsx</code> — 对话框内容与保存逻辑（去 footer、去 maxUnchanged、加防抖保存）<br>
+    <code>src/web/src/components/settings/Settings.css</code> — <code>.machine-max-*</code> 样式换成居中大数字布局<br>
+    <code>src/web/src/index.css</code> — <code>.rd-max-concurrent</code> 输入框样式（变成无边框大数字）<br>
+    相关测试里找 Save 按钮的断言跟着改。Mac / iOS / Android 不动。
+   </div>
+  </div>
+ </div>
+ <div class="col">
+  <div class="panel ask">
+   <h2>待你定</h2>
+   <div style="font-size:13px;line-height:1.7">
+    <b>Q1 保存方式：</b> A（推荐）像 iOS 一样改动即存，没有 Save；B 保留 Cancel / Save，只改布局。<br>
+    <b>Q2 能否直接打数字：</b> A（推荐）保留 —— 大数字本身是输入框，可以键入 1–64，↑/↓ 加减（iOS 没有键盘，Web 有，范围到 64 光靠点太慢）；B 完全照 iOS，只能点 −/+。
+   </div>
+  </div>
+ </div>
+</div>
+</div></body></html>

@@ -930,9 +930,10 @@ type worktreeSweeper struct {
 
 // due reports whether a sweep should run now, advancing the schedule when it says yes. An unarmed
 // sweeper never runs one and never banks a backlog to run the moment it is armed: the schedule
-// only moves on a sweep that actually happened.
+// only moves on a sweep that actually happened. Nor while the startup volume check is still looking
+// at the checkouts a sweep removes (startupVolume): the claim loop asks again on its next pass.
 func (s *worktreeSweeper) due(now time.Time) bool {
-	if !s.armed || now.Before(s.nextAt) {
+	if !s.armed || now.Before(s.nextAt) || !startupVolume.ready() {
 		return false
 	}
 	s.nextAt = now.Add(s.interval)
@@ -980,7 +981,7 @@ func (s *worktreeSweeper) sweepResumable(t *Transport, pool *sessionPool, pressu
 // (sweepResumable). The schedule does not move. Not armed, it runs nothing, as the schedule does not: until a reclaim
 // has answered, a checkout about to be re-attached reads as an orphan.
 func (s *worktreeSweeper) makeRoom(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
-	if !s.armed {
+	if !s.armed || !startupVolume.ready() {
 		return
 	}
 	gcWorktrees(t, pool.ids(), pressure)
@@ -1812,11 +1813,17 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// job the image before handed on as it re-executed is still this process's child, and until the
 	// pool holds it again the sweep takes its checkout for one nobody is using.
 	pool.adoptRecordedJobs()
-	// A managed runner's /tmp is a directory of its data volume and outlives the container: what the container
-	// before left in it goes now, before anything here writes there (managed_tmp.go).
-	sweepManagedTmpAtStart(pool)
+	// A managed runner's volume check (managed_repo_recovery.go) and the emptying of its /tmp, a directory of its data
+	// volume that outlives the container (managed_tmp.go). Started now, before anything here runs Git on the volume or
+	// writes in /tmp, and not waited for: the link and the first heartbeat go beside them, and what uses a checkout
+	// waits for them (startupVolume).
+	startManagedVolumeWork(pool)
 	// Remote SubAgents a previous process was hosting when it ended unreported: worktrees removed, runs INTERRUPTED.
-	go recoverRemoteSubagents(t)
+	// Once the startup volume check is done with those worktrees.
+	go func() {
+		awaitStartupVolume(context.Background(), "the recovery of remote SubAgents")
+		recoverRemoteSubagents(t)
+	}()
 	// A copy of the Google sign-in lives in a session's directory only while an agy runs on it; the
 	// copies a crash or a kill left behind go before any session starts again.
 	pruneAntigravityTokenCopies()
@@ -1829,6 +1836,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Heartbeat answers are applied here, and the ledger's expiries are checked every minute.
 	secretSync := newSecretReconciler(secrets)
 	forkRefs := newForkRefSweeper()
+	var syncRefs syncRefSweeper
 	secretCtx, stopSecrets := context.WithCancel(context.Background())
 	defer stopSecrets()
 	go secretSync.run(secretCtx, secretExpiryInterval)
@@ -2108,6 +2116,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// can be empty in it, so the probe that finds it signed in — after a sign-in from the web or one
 	// made in a terminal here — has the list re-read now, not at the next hourly tick.
 	engineHealth.onSignIn = func() { go refreshModelCatalog() }
+	// The engines the probe's first answer took from their stored sign-ins (probeEnginesFirst) ride a beat of their
+	// own once asked in full, rather than the next tick half a minute on.
+	engineHealth.onDeferredAnswer = beatNow
 	// The third: an Antigravity account changing plans, which changes the list it may run. The
 	// probe's /usage read every five minutes carries the plan in its bucket set (a free account has
 	// its weekly bucket; a Pro one adds the 5-hour and third-party groups), so when that set is not
@@ -2400,6 +2411,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Fork keep-alive refs no open task names any more (design §2.6). Only on a beat that states
 			// both the open snapshots and the workspaces' directories, which is a full reconcile.
 			forkRefs.post(resp.ForkSnapshotsOpen, resp.AgentDirs)
+			syncRefs.post(t, resp.AgentDirs, time.Now())
 			// The legacy half of the scratch sweep: builds before the move staged a job's
 			// throwaway worktree beside its workspace, and only the control plane knows those
 			// directories. Once, before this response's jobs are launched, the parent of every
@@ -2535,6 +2547,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 						delete(integratingNow, job.JobID)
 						mergeMu.Unlock()
 					}()
+					awaitStartupVolume(opsCtx, "integration job "+job.JobID)
 					runIntegrationJobAndReport(opsCtx, handBackCtx, t, job)
 				}(job)
 			}
@@ -2564,6 +2577,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 						delete(repoOpsNow, op.ID)
 						mergeMu.Unlock()
 					}()
+					awaitStartupVolume(loopCtx, "repository operation "+op.ID)
 					runWikiRepoOpAndReport(loopCtx, t, op)
 				}(op)
 			}
@@ -2601,6 +2615,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 						delete(mergingNow, req.SessionID)
 						mergeMu.Unlock()
 					}()
+					awaitStartupVolume(opsCtx, "the merge of session "+req.SessionID)
 					key := manualWorktreeOperationKey{
 						kind: "merge", sessionID: req.SessionID,
 						operationID: req.OperationID, leaseOwner: req.LeaseOwner,
@@ -2681,6 +2696,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 						delete(committingNow, req.SessionID)
 						mergeMu.Unlock()
 					}()
+					awaitStartupVolume(opsCtx, "the commit of session "+req.SessionID)
 					key := manualWorktreeOperationKey{
 						kind: "commit", sessionID: req.SessionID,
 						operationID: req.OperationID, leaseOwner: req.LeaseOwner,
@@ -2889,7 +2905,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// would rescue the tree the first one already cleared. Only paths this runner's
 			// agents actually work in are accepted — the control plane names the root, but the
 			// machine decides what it will rewrite.
-			if rc := resp.RepoCleanupRequest; rc != nil && rc.Root != "" {
+			// Not before the startup volume check has finished with the checkouts: the request is delivered again on
+			// every beat until it is answered.
+			if rc := resp.RepoCleanupRequest; rc != nil && rc.Root != "" && startupVolume.ready() {
 				out := cleanupRepoRoot(rc.Root, func(root string) bool {
 					for _, r := range scanRepoHealth(repoHealth.dirs()) {
 						if r.Root == root {
@@ -2912,6 +2930,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// the checkout's lock serializes the ones on one checkout, and with merges into it.
 			for _, mr := range resp.MainCheckoutRequests {
 				go func(mr MainCheckoutRunnerRequest) {
+					awaitStartupVolume(loopCtx, "a main checkout request")
 					handleMainCheckoutRequest(t, mr, mainCheckoutDeps{
 						owns:        func(root string) bool { return runnerOwnsCheckout(repoHealth.dirs(), root) },
 						turnRunning: pool.turnRunning,

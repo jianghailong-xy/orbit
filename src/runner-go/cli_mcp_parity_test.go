@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"net/http"
@@ -47,6 +48,7 @@ var cliParityParamAlias = map[string]string{
 	"targets":    "--target",
 	"taskIds":    "--task-id",
 	"sessionIds": "--session-id",
+	"machineIds": "--machine-id",
 	// Singular at a terminal for the same reason: --kind carries one kind and repeats, and --path
 	// carries one repo-relative path, which is also what keeps a comma inside a path from being read
 	// as a separator.
@@ -419,5 +421,68 @@ func TestEngineParameterStaysInParityAcrossCLIAndMCP(t *testing.T) {
 	t.Setenv(envOrchestrationToken, "session-token")
 	if err := cmdSessionCLI([]string{"create", "--prompt", "p", "--engine", "dsh"}, strings.NewReader(""), &out); err != nil {
 		t.Fatalf("orbit session create --engine: %v", err)
+	}
+}
+
+func TestWorkspaceMachineCLIAndMCPShareAuthority(t *testing.T) {
+	const path = "/api/runner/workspaces/workspace-1/machines"
+	for _, tc := range []struct {
+		action, request string
+		flags           []string
+		args            map[string]interface{}
+		gated           bool
+	}{
+		{"list", "GET " + path, nil, nil, false},
+		{"attach", "POST " + path, []string{"--runner-id", "runner-2", "--folder", "repo"}, map[string]interface{}{"runnerId": "runner-2", "folder": "repo"}, true},
+		{"update", "PATCH " + path + "/m2", []string{"--machine-id", "m2", "--work-dir", "/srv/repo", "--env", "REGION=eu"}, map[string]interface{}{"machineId": "m2", "workDir": "/srv/repo", "env": map[string]interface{}{"REGION": "eu"}}, true},
+		{"detach", "DELETE " + path + "/m2", []string{"--machine-id", "m2"}, map[string]interface{}{"machineId": "m2"}, true},
+		{"reorder", "POST " + path + "/reorder", []string{"--machine-id", "m2", "--machine-id", "m1"}, map[string]interface{}{"machineIds": []interface{}{"m2", "m1"}}, false},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			srv, cliHits, cliCard, cliWrite := agentWriteServer(t, `{"status":"ALLOWED"}`)
+			orchestratingCLISession(t, srv.URL)
+			argv := append([]string{"machine-" + tc.action, "workspace-1"}, tc.flags...)
+			if err := cmdAgentCLI(argv, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+
+			srv, mcpHits, mcpCard, mcpWrite := agentWriteServer(t, `{"status":"ALLOWED"}`)
+			args := map[string]interface{}{"agentId": "workspace-1"}
+			for k, v := range tc.args {
+				args[k] = v
+			}
+			name := "agent_machine_" + tc.action
+			if waitsForTheOwner(name, args) != tc.gated {
+				t.Fatalf("%s has the wrong owner wait policy", name)
+			}
+			if res := orchestratingMCP(srv.URL).callTool(name, args); res["isError"] == true {
+				t.Fatal(res)
+			}
+			if mustJSON(t, cliHits) != mustJSON(t, mcpHits) || mustJSON(t, cliCard) != mustJSON(t, mcpCard) || mustJSON(t, cliWrite) != mustJSON(t, mcpWrite) {
+				t.Fatal("CLI and MCP sent different requests")
+			}
+			if len(*cliHits) == 0 || (*cliHits)[len(*cliHits)-1] != tc.request {
+				t.Fatalf("requests = %v, want %s", *cliHits, tc.request)
+			}
+			if !tc.gated {
+				if len(*cliHits) != 1 {
+					t.Fatalf("card-free request sent %v", *cliHits)
+				}
+				return
+			}
+			proposal, _ := cliCard["input"].(map[string]interface{})
+			if len(*cliHits) != 3 || !strings.HasSuffix((*cliHits)[0], "/approvals") ||
+				cliCard["toolName"] != "orbit_agent_update" || proposal["agentId"] != "workspace-1" || proposal["machineAction"] != tc.action {
+				t.Fatalf("wrong requests or card: %v, %v", *cliHits, cliCard)
+			}
+			for k, v := range tc.args {
+				if mustJSON(t, proposal[k]) != mustJSON(t, v) {
+					t.Fatalf("card missing field %s", k)
+				}
+				if k != "machineId" && mustJSON(t, cliWrite[k]) != mustJSON(t, v) {
+					t.Fatalf("write missing field %s", k)
+				}
+			}
+		})
 	}
 }

@@ -212,12 +212,19 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
   async function workspace(ownerId: string, runnerId: string, name: string): Promise<string> {
     const id = randomUUID();
     await db.workspace.create({ data: { id, ownerId, runnerId, name, enabled: true } });
+    await db.workspaceMachine.create({
+      data: { workspaceId: id, runnerId, ownerId, position: 0, workDir: '' },
+    });
     return id;
   }
 
   /** A session that has run and waits for its next message, as a runner leaves one. */
   async function session(ownerId: string, workspaceId: string, runnerId: string, title: string): Promise<string> {
     const id = randomUUID();
+    const machine = await db.workspaceMachine.findFirst({
+      where: { workspaceId, runnerId, deletedAt: null },
+      select: { id: true },
+    });
     await db.session.create({
       data: {
         id,
@@ -227,6 +234,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         creatorId: ownerId,
         workspaceId,
         assignedRunnerId: runnerId,
+        workspaceMachineId: machine?.id ?? null,
         startedAt: new Date(),
         runtimeSessionId: `runtime-${id}`,
       },
@@ -240,6 +248,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
 
     const runnerId = await runner(ownerId, `${name}-runner`);
     const workspaceId = await workspace(ownerId, runnerId, `${name}-workspace`);
+    const machine = await db.workspaceMachine.findFirstOrThrow({ where: { workspaceId, deletedAt: null } });
     const [agentRuleId, workspaceRuleId] = [randomUUID(), randomUUID()];
     for (const id of [agentRuleId, workspaceRuleId]) {
       await db.workspacePermissionRule.create({ data: { id, workspaceId, toolName: 'Bash', ruleContent: `census ${id}` } });
@@ -818,6 +827,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       deviceRegistrationId: device.id,
       workspaceId,
       agentRuleId,
+      machineId: machine.id,
       workspaceRuleId,
       sessionId,
       evidenceSessionId,

@@ -58,8 +58,9 @@ What changed from revision 1:
 
 1. **Chat** sits at the far right of the header's tools row, after the workspace filter (D1; *Show past runs* was removed on 2026-12-03). While the panel is open,
    the button shows as pressed, and it carries the state of §3.
-2. The panel docks on the right at full height. The inspector, when a row is selected, sits between the list and
-   the chat. Widths follow D2.
+2. The panel docks on the right at full height, in the page's one right-hand column: while it is open the inspector
+   steps aside and the selected row stays selected, riding in the composer as its chip (item 4). Picking a row closes
+   the chat and shows that row's inspector; closing the chat brings the selected row's inspector back. Widths follow D2.
 3. A new chat shows Orbit's opening (§4.1) and a *Runs in* line (§5). The composer is the session page's composer.
 4. If a row is selected, the composer carries it as a removable chip: `Engine version bump ✕`. It means "you are
    probably talking about this one", not a limit. Selecting another row swaps the chip.
@@ -187,16 +188,15 @@ budget. The tool stays available to other sessions as it is.
 
 | Window | Layout |
 | --- | --- |
-| ≥ 1440 px | list · inspector · chat (chat 400–480 px, resizable) |
-| 1200–1439 | the app sidebar folds to its icon rail, as on the Wiki page, then list · inspector · chat |
-| 640–1199 | the chat slides over from the right. Selecting a row from the chat closes it and shows the inspector |
+| ≥ 1440 px | list · chat (chat 400–480 px, resizable), or list · inspector |
+| 1200–1439 | the app sidebar folds to its icon rail, as on the Wiki page, then list · chat |
+| 640–1199 | the chat slides over from the right |
 | ≤ 900 | the inspector keeps stacking under the list, as today |
 | < 640 | the chat is a bottom sheet |
 
-The list minimum of 360 plus the inspector minimum of 320 plus a 400 chat is 1,080 px before the sidebar. That is
-why the 1200–1439 band folds the sidebar.
+At every width, selecting a row (from the list or from the chat) closes the chat and shows the inspector.
 
-Then, following the Wiki chat: **macOS / iPad (regular width)** gets a third column from the toolbar's Chat button;
+Then, following the Wiki chat: **macOS / iPad (regular width)** gets the chat in its one right-hand column, in the inspector's place, as on the web;
 **iPhone** gets a sheet from a toolbar button, where a schedule name closes it and opens that schedule's sheet;
 **Android** follows iOS with a bottom sheet. Mocks first, with iOS as the reference.
 
@@ -235,7 +235,7 @@ Then, following the Wiki chat: **macOS / iPad (regular width)** gets a third col
 | | Question | A (chosen) | B |
 | --- | --- | --- | --- |
 | D1 | Entry point | A **Chat** button in the header's tools row. The bottom right already holds the quick-add line and its picker. This is a deliberate departure from the Wiki's FAB ruling (W§3), and the board shows both | The Wiki's round FAB at the bottom right, consistent across pages |
-| D2 | Inspector and chat together | Three columns, with the table of §6 (the sidebar folds at 1200–1439) | One right column: the chat replaces the inspector while open, and a row press swaps them |
+| D2 | Inspector and chat together | Three columns, with the table of §6 (the sidebar folds at 1200–1439). **Overruled 2026-12-13: B** | One right column: the chat replaces the inspector while open, and a row press swaps them. **Owner 2026-12-13: there is only one right sidebar** |
 | D3 | Open by default | No. Open on a press, remembered per device | Open by default on wide windows, like the Wiki |
 | D4 | Session kind | Listed in the workspace's sessions with a *From Scheduled* tag (marker column, as Wiki) | Hidden like Change… (a new run source, about 17 filter sites, old clients, its own path to *Waiting on you*) |
 | D5 | Change… and quick-add | Unchanged in v1. Revisit once the chat exists (then Change… likely opens the panel with the chip set) | Move both into the panel now |

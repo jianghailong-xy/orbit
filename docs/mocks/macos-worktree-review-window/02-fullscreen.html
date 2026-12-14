@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>Mac fullscreen: open Worktree changes in the same Space</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+h2.sec{font-size:26px;font-weight:700;margin:10px 0 18px;padding-top:18px;border-top:2px solid #d6d6dc}
+.lede{font-size:17px;color:#55555c;max-width:2200px;line-height:1.6;margin-bottom:30px}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:40px;align-items:flex-start;margin-bottom:44px;flex-wrap:wrap}
+.fh{font-size:18px;font-weight:650;margin-bottom:10px}
+.cap{font-size:14.5px;line-height:1.6;color:#3a3a40;margin-top:12px}
+.mk{display:inline-flex;width:24px;height:24px;border-radius:12px;background:#e5372b;color:#fff;font-size:13px;font-weight:700;align-items:center;justify-content:center;flex:none;box-shadow:0 0 0 2px #fff}
+.pin{position:absolute;z-index:9}
+.ring{position:absolute;border:2.5px solid #e5372b;border-radius:8px;z-index:8}
+.shot{position:relative;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);display:inline-block}
+.shot img{display:block}
+
+/* ---------- Mac windows ---------- */
+.win{position:relative;border-radius:11px;overflow:hidden;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.35),0 22px 50px rgba(0,0,0,.22);font-size:13px;color:#1f2329;display:flex;flex-direction:column}
+.tb{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;background:#f6f6f6;border-bottom:1px solid #dcdcdc}
+.tl{display:flex;gap:8px;flex:none;margin-right:6px}
+.tl i{width:12px;height:12px;border-radius:6px;display:block}
+.tl i:nth-child(1){background:#ff5f57}.tl i:nth-child(2){background:#febc2e}.tl i:nth-child(3){background:#28c840}
+.tl.dim i{background:#d4d4d4!important}
+.wt{display:flex;flex-direction:column;line-height:1.2;min-width:0}
+.wt b{font-size:13.5px;font-weight:650}
+.wt span{font-size:11.5px;color:#7a7a80;font-family:'JetBrains Mono',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp{flex:1}
+.tbtn{height:26px;min-width:30px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:#55555c;font-size:15px;padding:0 6px}
+.tbtn:hover{background:#e6e6e6}
+.seg{display:inline-flex;background:#e3e3e6;border-radius:7px;padding:2px;font-size:12px}
+.seg span{padding:3px 11px;border-radius:5px;color:#3a3a40}
+.seg span.on{background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.12)}
+.body{flex:1;display:flex;min-height:0}
+.col{border-right:1px solid #e1e1e3;flex:none;display:flex;flex-direction:column;overflow:hidden}
+.side{background:#f0f0f2}
+.sh{font-size:11px;font-weight:650;color:#8a8a90;padding:12px 14px 4px}
+.li{margin:0 8px;padding:5px 8px;border-radius:6px;display:flex;gap:8px;align-items:flex-start;min-width:0}
+.li.on{background:#0a64d8;color:#fff}
+.li.on .m,.li.on .ad,.li.on .de{color:#dbe8ff!important}
+.li.fo{background:#d9d9de}
+.li .t{flex:1;min-width:0}
+.li .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li .m{font-size:11.5px;color:#8a8a90;font-family:'JetBrains Mono',monospace}
+.ad{color:#1a7f37;font-family:'JetBrains Mono',monospace;font-size:12px}
+.de{color:#cf222e;font-family:'JetBrains Mono',monospace;font-size:12px}
+.cnt{font-size:11.5px;color:#8a8a90;font-variant-numeric:tabular-nums}
+.li.on .cnt{color:#dbe8ff}
+.tri{width:10px;color:#8a8a90;font-size:9px;flex:none;padding-top:3px}
+.ic{width:14px;flex:none;color:#7a7a80}
+.st{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;width:12px;flex:none}
+.stM{color:#b26b00}.stA{color:#1a7f37}.stD{color:#cf222e}
+.li.on .st{color:#fff}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.ch{padding:12px 16px 10px;border-bottom:1px solid #e8e8ea}
+.ch .s{font-weight:650;font-size:14px}
+.ch .m{color:#8a8a90;font-size:12px;margin-top:3px}
+.fhd{display:flex;gap:12px;align-items:center;padding:7px 16px;border-bottom:1px solid #e8e8ea;font-family:'JetBrains Mono',monospace;font-size:12.5px}
+.diff{font-family:'JetBrains Mono',monospace;font-size:12px;line-height:20px;flex:1;overflow:hidden}
+.dl{display:flex;white-space:pre}
+.dl .n{width:40px;text-align:right;color:#a0a0a6;padding-right:8px;flex:none}
+.dl.a{background:#e6f6ea}.dl.r{background:#fdecec}.dl.h{background:#eef3fb;color:#57606a}
+.k{color:#a626a4}.s2{color:#0a7d33}
+.btnrow{display:flex;justify-content:flex-end;gap:10px;padding:12px 16px;border-top:1px solid #e1e1e3;background:#f6f6f6}
+.mbtn{height:24px;padding:0 16px;border-radius:6px;font-size:13px;display:inline-flex;align-items:center;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.25),0 1px 1px rgba(0,0,0,.08)}
+.mbtn.def{background:#0a64d8;color:#fff;box-shadow:none}
+.kbd{display:inline-block;font-size:11px;color:#8a8a90;border:1px solid #d0d0d4;border-radius:4px;padding:0 4px;margin-left:4px;font-family:-apple-system,Inter,sans-serif}
+
+/* main app window behind */
+.app{background:#f3f3f3}
+.app .tb{background:#ececec}
+.app .rail{width:190px;padding:12px 10px;color:#55555c}
+.app .rail div{padding:5px 8px;border-radius:6px}
+.app .rail .on{background:#dfe6f3}
+.app .chat{flex:1;background:#fff;margin:6px 6px 6px 0;border-radius:9px;box-shadow:0 0 0 1px #e6e6ea;padding:16px 22px;color:#55555c;line-height:1.6}
+.bar{border:1px solid #e1e1e3;border-radius:9px;padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:12.5px;background:#fafafa;margin-top:14px}
+.bar .br{font-family:'JetBrains Mono',monospace;color:#7a7a80}
+
+/* drawn "today" sheet */
+.sheet{position:absolute;left:50%;transform:translateX(-50%);top:52px;border-radius:0 0 10px 10px;box-shadow:0 12px 40px rgba(0,0,0,.28),0 0 0 .5px rgba(0,0,0,.3)}
+.shade{position:absolute;inset:52px 0 0 0;background:rgba(0,0,0,.08)}
+.whead{display:flex;align-items:center;gap:10px;padding:13px 12px 13px 16px;border-bottom:1px solid #e1e1e3}
+.whead b{font-size:14px}
+.obtn{border:1px solid #dcdce0;border-radius:6px;padding:3px 10px;font-size:12px;color:#55555c}
+.x{width:24px;text-align:center;color:#8a8a90;font-size:15px}
+.webseg{display:flex;background:#efeff2;border-radius:7px;padding:2px;margin:8px 8px 6px;font-size:12px}
+.webseg span{flex:1;text-align:center;padding:3px 0;border-radius:5px;color:#55555c}
+.webseg span.on{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.12);color:#1f2329}
+.wrow{margin:0 8px;padding:5px 8px;border-radius:6px;display:flex;gap:8px}
+.wrow.on{background:#eaf1ff;color:#245ae0}
+
+table.t{border-collapse:collapse;font-size:15px;line-height:1.55;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #d6d6dc}
+table.t th,table.t td{padding:10px 14px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:top}
+table.t th{background:#f0f0f4;font-size:14px;color:#55555c}
+.rec{color:#1a7f37;font-weight:700}
+.q{font-weight:700}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:5px;background:#e5372b;color:#fff;margin-right:6px}
+.tag.g{background:#1a7f37}
+.spaces{display:flex;gap:26px;align-items:flex-end;background:#2b2d33;border-radius:14px;padding:22px 26px 18px;width:fit-content}
+.sp1{display:flex;flex-direction:column;align-items:center;gap:8px;color:#d8d8de;font-size:13px}
+.sp1 .th{width:250px;height:156px;border-radius:7px;background:#5b6b8c;position:relative;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+.sp1.cur .th{box-shadow:0 0 0 3px #4c8dff}
+.mini{position:absolute;background:#fff;border-radius:3px;overflow:hidden}
+.mini .bar1{height:10px;background:#ececec;border-bottom:1px solid #d6d6d6}
+.mini .c1{position:absolute;top:10px;bottom:0;background:#f0f0f2}
+.arrow{font-size:40px;color:#e5372b;font-weight:700;align-self:center}
+.fs{position:relative;width:1080px;height:640px;border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.14)}
+.fs .menubar{height:24px;background:rgba(246,246,246,.96);border-bottom:1px solid #ddd;font-size:12.5px;display:flex;gap:18px;align-items:center;padding:0 14px;color:#2a2a2e}
+</style></head><body><div class="board">
+
+<h1>Mac 全屏时点开 Worktree changes：别把人带到另一个空间</h1>
+<p class="lede">2026-12-13。你问：会话窗口全屏时，点提交 / View changes 打开的是一个新窗口，这符合预期吗？不符合。今天的独立窗口在全屏下走的是 macOS 的默认行为：<b>新窗口自己占一个全屏空间</b>，屏幕滑到那个空间，会话不见了，要三指滑动或 Esc 才回得去。这张板子画今天的情况、推荐的 <b>A</b>（像 Mail 全屏时写邮件那样，浮在同一个全屏空间里）和保持现状的 <b>B</b>。不全屏时什么都不变。Main checkout 窗口同理。界面文字全是英文。</p>
+
+<h2 class="sec">⓪ 今天（<code>2da3084823</code>）</h2>
+<div class="row">
+  <div>
+    <div class="fh">调度中心里看到的空间：点一下，多出一个空间，屏幕被带过去</div>
+    <div class="spaces">
+      <div class="sp1"><div class="th"><div class="mini" style="left:30px;top:26px;width:150px;height:100px"><div class="bar1"></div></div></div>Desktop 1</div>
+      <div class="sp1"><div class="th" style="background:#fff"><div class="mini" style="inset:0"><div class="bar1"></div><div class="c1" style="left:0;width:60px"></div></div></div>Orbit（全屏，会话）</div>
+      <div class="arrow">→</div>
+      <div class="sp1 cur"><div class="th" style="background:#fff"><div class="mini" style="inset:0"><div class="bar1"></div><div class="c1" style="left:0;width:55px"></div><div class="c1" style="left:56px;width:55px;background:#fafafa"></div></div></div>Worktree changes（新的全屏空间）</div>
+    </div>
+    <div class="cap" style="width:880px">点开后屏幕滑到右边新建的空间，Worktree changes 铺满整屏。会话、对话、agent 都在左边那个空间里，看不见；想边看 diff 边回 agent 得来回滑。关掉 Worktree changes，这个空间才消失、滑回会话。<br>原因：SwiftUI 的 <code>WindowGroup</code> 窗口默认可以全屏（<code>fullScreenPrimary</code>），App 在全屏时，macOS 让它的新窗口也自己全屏。</div>
+  </div>
+</div>
+
+<h2 class="sec">① 方案 A（推荐）：浮在同一个全屏空间里，像 Mail 写邮件</h2>
+<div class="row">
+  <div>
+    <div class="fs">
+      <div class="menubar"><b></b><b>Orbit</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></div>
+      <div style="display:flex;height:616px;background:#f3f3f3">
+        <div style="width:180px;padding:12px 10px;color:#55555c;font-size:12.5px"><div style="padding:5px 8px">Sessions</div><div style="padding:5px 8px;background:#dfe6f3;border-radius:6px">Fix login redirect</div><div style="padding:5px 8px">Drive thumbnails</div></div>
+        <div class="chat" style="flex:1;background:#fff;margin:6px 6px 6px 0;border-radius:9px;box-shadow:0 0 0 1px #e6e6ea;padding:16px 22px;color:#55555c;line-height:1.6;font-size:12.5px">… agent 还在跑，你可以继续回它 …
+          <div class="bar" style="margin-top:500px"><span>⎇</span><span class="br">orbit/fix-login-redirect-3fa2</span><span class="sp"></span><span class="ad">+65</span><span class="de">−8</span></div>
+        </div>
+      </div>
+      <div class="win" style="position:absolute;left:150px;top:62px;width:860px;height:470px">
+        <div class="tb" style="height:44px">
+          <div class="tl"><i></i><i></i><i style="background:#d4d4d4"></i></div>
+          <div class="wt" style="margin-left:80px"><b>Worktree changes — Fix login redirect</b><span>orbit/fix-login-redirect-3fa2</span></div>
+          <span class="sp"></span><span class="tbtn">⌃</span><span class="tbtn">⌄</span>
+          <span class="seg"><span>Unified</span><span class="on">Split</span></span>
+        </div>
+        <div class="body">
+          <div class="col side" style="width:170px">
+            <div class="sh">Changes</div>
+            <div class="li"><div class="t"><div>All changes</div></div><span class="cnt">3</span></div>
+            <div class="sh" style="padding-top:10px">Commits</div>
+            <div class="li on"><div class="t"><div>Redirect after sign-in…</div><div class="m">a41c9e2 · 4m</div></div></div>
+            <div class="li"><div class="t"><div>Test the redirect after…</div><div class="m">77d01b3 · 21m</div></div></div>
+          </div>
+          <div class="col" style="width:170px;background:#fafafa">
+            <div class="sh">2 files</div>
+            <div class="li fo"><span class="tri">▼</span><div class="t"><div>src/web/src/auth</div></div></div>
+            <div class="li on" style="margin-left:18px"><span class="st stM">M</span><div class="t"><div>LoginPage.tsx</div></div></div>
+            <div class="li" style="margin-left:18px"><span class="st stA">A</span><div class="t"><div>redirect.ts</div></div></div>
+          </div>
+          <div class="main">
+            <div class="ch"><div class="s">Redirect after sign-in to the page that asked</div><div class="m">a41c9e2 · 4m · <span class="ad">+12</span> <span class="de">−1</span> · 2 files</div></div>
+            <div class="diff">
+              <div class="dl h"><span class="n"></span>@@ -36,9 +36,14 @@</div>
+              <div class="dl r"><span class="n">40</span>-  navigate('/');</div>
+              <div class="dl a"><span class="n">40</span>+  <span class="k">const</span> next = params.get(<span class="s2">'next'</span>);</div>
+              <div class="dl a"><span class="n">42</span>+  navigate(safeNext(next));</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ring" style="left:154px;top:70px;width:62px;height:28px"></div><div class="pin" style="left:126px;top:54px"><span class="mk">1</span></div>
+      <div class="ring" style="left:146px;top:58px;width:868px;height:478px;border-style:dashed"></div><div class="pin" style="left:1016px;top:52px"><span class="mk">2</span></div>
+      <div class="ring" style="left:196px;top:558px;width:868px;height:48px"></div><div class="pin" style="left:168px;top:568px"><span class="mk">3</span></div>
+    </div>
+    <div class="cap" style="width:1080px"><span class="mk">1</span> 绿灯灰掉：这个窗口本身不能再全屏（它是全屏空间里的「附属窗口」，AppKit 的 <code>fullScreenAuxiliary</code>）。可以拖动、改大小、⌘W 关。&nbsp; <span class="mk">2</span> 留在会话所在的全屏空间，浮在会话上面，屏幕不滑走；点会话就到会话前面，⌘` 在两个窗口之间切。&nbsp; <span class="mk">3</span> 会话的输入框、worktree 条都还在下面，可以照常回 agent。</div>
+  </div>
+  <div style="width:1100px">
+    <div class="fh">它和 Mac 上的谁一样</div>
+    <table class="t" style="width:1100px">
+      <tr><th style="width:260px">App</th><th>全屏时开的新窗口</th></tr>
+      <tr><td>Mail</td><td>写新邮件：浮在 Mail 的全屏空间里，不另开空间。<b>A 照它做。</b></td></tr>
+      <tr><td>Xcode</td><td>Organizer、各种面板：同上，浮在当前全屏空间。</td></tr>
+      <tr><td>Safari / Finder</td><td>⌘N 新窗口：自己另开全屏空间（= 今天的行为）。它们开的是「又一个同等的主窗口」，Worktree changes 是从会话里点出来、看一会儿就关的附属窗口，不是这一类。</td></tr>
+    </table>
+    <div class="fh" style="margin-top:28px">规则</div>
+    <table class="t" style="width:1100px">
+      <tr><th style="width:260px">情况</th><th>怎么做</th></tr>
+      <tr><td>会话窗口全屏时打开</td><td>Worktree changes / Main checkout 以附属窗口打开，在同一个全屏空间，大小取默认（1440 × 880，屏幕小就缩到屏幕内）。</td></tr>
+      <tr><td>会话窗口不全屏时打开</td><td>不变：普通窗口，可以自己全屏。</td></tr>
+      <tr><td>窗口已经开着（在别的空间）</td><td>再点一次：把它带到你现在所在的空间并调到前面，不把你带走。</td></tr>
+      <tr><td>会话窗口退出全屏</td><td>附属窗口跟着回到桌面，变回普通窗口（又可以全屏）。</td></tr>
+      <tr><td>想全屏看 diff</td><td>先退出会话的全屏再打开，或者在不全屏时打开后点绿灯。</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2 class="sec">② 方案 B：保持现状（自己另开全屏空间）</h2>
+<div class="row">
+  <div class="cap" style="width:2300px;margin-top:0;font-size:15px">
+    就是 ⓪ 画的样子。好处：diff 一打开就是整屏，最宽。坏处：会话被藏到另一个空间，看 diff 和回 agent 要来回滑，正是改成独立窗口想解决的事（不锁住会话窗口）在全屏下又回来了；关窗口时屏幕还会再滑一次。
+  </div>
+</div>
+
+<h2 class="sec">③ 待你定</h2>
+<table class="t" style="width:2320px;margin-bottom:44px">
+  <tr><th style="width:80px">#</th><th style="width:820px">问题</th><th>选项</th></tr>
+  <tr><td class="q">Q1</td><td>会话全屏时，Worktree changes 怎么开？</td><td><span class="rec">A 浮在同一个全屏空间（推荐）</span>：像 Mail 写邮件，会话还在下面，屏幕不滑走；代价是这个窗口自己不能全屏。&nbsp;·&nbsp; B 保持现状：另开一个全屏空间，最宽，但会话被藏起来。</td></tr>
+  <tr><td class="q">Q2</td><td>Main checkout 窗口也一样吗？</td><td><span class="rec">一样（推荐）</span>，两种窗口同一条规则。&nbsp;·&nbsp; 只改 Worktree changes。</td></tr>
+</table>
+
+<h2 class="sec">④ 会动的文件（方案 A）</h2>
+<table class="t" style="width:2320px">
+  <tr><th style="width:700px">文件</th><th>改什么</th></tr>
+  <tr><td><code>Views/WorktreeReviewWindow.swift</code></td><td><code>ReviewWindows.openWorktree</code> / <code>openMainCheckout</code> 打开前记下会话窗口是否全屏（<code>NSApp.keyWindow?.styleMask.contains(.fullScreen)</code>）；窗口出现时据此设 <code>collectionBehavior</code>：全屏时 <code>.fullScreenAuxiliary</code> + <code>.moveToActiveSpace</code>，否则保持默认。</td></tr>
+  <tr><td><code>OrbitKit</code> 测试</td><td>接线测试：两个窗口都走这条规则。</td></tr>
+  <tr><td>验证</td><td>Mac mini <code>orbit-ws05</code>：<code>swift build</code> + <code>swift test</code>。全屏空间截图在 GitHub 的无人值守 Mac 上拿不到，需要你在真机上全屏点一次确认。</td></tr>
+</table>
+
+</div></body></html>

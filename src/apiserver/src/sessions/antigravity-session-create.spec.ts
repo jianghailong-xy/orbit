@@ -7,7 +7,7 @@ import { SessionsService } from './sessions.service';
 function harness() {
   const created: Array<Record<string, unknown>> = [];
   const providerLookups: unknown[] = [];
-  const workspace = { id: 'workspace-1', enableWorktree: false, permissionMode: 'acceptEdits' };
+  const workspace = { id: 'workspace-1', runnerId: 'runner-1', enableWorktree: false, permissionMode: 'acceptEdits' };
   const prisma = {
     workspace: { findFirst: async () => workspace },
     // create() reads the owner's account-level permission default when the caller names none.
@@ -29,6 +29,8 @@ function harness() {
         return null;
       },
     },
+    // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
+    workspaceMachine: { findFirst: async () => null },
     session: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         created.push(data);

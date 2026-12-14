@@ -75,7 +75,15 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
     /** When execution actually started (remote claim or local slot admission); null while queued or on older rows. */
     val startedAt: String? = null,
     /** Non-null while status == "RUNNING" and the run is waiting in a runner's FIFO slot queue. */
-    val slotWait: SubagentSlotWait? = null) {
+    val slotWait: SubagentSlotWait? = null,
+    /** A cross-machine run in a GitHub workspace (docs/workspace-machines-design.md §7.2, §9.4): the machine it ran on, the checkpoint
+     * it was synced from, and the commit it returned once a write-capable run's changes synced back. All null otherwise. */
+    val targetMachineName: String? = null, val syncBaseSha: String? = null, val syncResultSha: String? = null) {
+    /** The block's sync badges (web `chat-subagent-sync`): `<machine> · synced <sha>`, then `returned <sha>` once changes came back. */
+    val syncBadges: List<String> get() = syncBaseSha?.let { base ->
+        listOfNotNull(io.orbitd.android.directory.WorkspaceMachinesCopy.synced(targetMachineName ?: io.orbitd.android.directory.WorkspaceMachinesCopy.REMOVED_MACHINE, base),
+            syncResultSha?.let(io.orbitd.android.directory.WorkspaceMachinesCopy::returned))
+    }.orEmpty()
     /** A background call answers at once, so its card's own status cannot say whether the work still goes on. */
     val isRunning: Boolean get() = status == "RUNNING"
     /** Whether the run is alive and waiting for a free slot in a runner's FIFO pool. */
@@ -101,7 +109,9 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
                 row.string("workflowRunId"), (row["callIndex"] as? JsonPrimitive)?.intOrNull, row.string("label"), row.string("phase"),
                 row.string("runId") ?: row.string("id"), row.string("description"), row.string("engine"),
                 (row["readonly"] as? JsonPrimitive)?.booleanOrNull == true, row.string("effort"),
-                row.string("startedAt"), SubagentSlotWait.from(row["slotWait"] as? JsonObject))
+                row.string("startedAt"), SubagentSlotWait.from(row["slotWait"] as? JsonObject),
+                targetMachineName = row.string("targetMachineName")?.ifEmpty { null }, syncBaseSha = row.string("syncBaseSha")?.ifEmpty { null },
+                syncResultSha = row.string("syncResultSha")?.ifEmpty { null })
         }
 
         /** The list by `delegate` call; the later row wins a repeated id, as on iOS. */

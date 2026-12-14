@@ -124,10 +124,11 @@ final class ProviderPoolsParityTests: XCTestCase {
         let web = try declaredFields(interfaceBody("ProviderPool", in: source(Self.anchor), file: Self.anchor))
         // Every field filled in — a Codex pool's accounts among them — so none is left out for being nil.
         let account = CodexLogin(email: "e", fingerprint: "…AB12")
-        let pool = ProviderPool(id: "p", slug: "claude-accounts", label: "Claude accounts",
+        var pool = ProviderPool(id: "p", slug: "claude-accounts", label: "Claude accounts",
                                 resetsAt: "2026-09-25T10:00:00.000Z", unavailable: "No account can run",
                                 members: [fullMember], engine: "claude", login: account, logins: [account],
                                 engines: ["claude"])
+        pool.offeredModels = ["gpt-6"]
         XCTAssertEqual(try encodedKeys(pool), web.subtracting(Self.webSharedPool))
         XCTAssertTrue(Self.webSharedPool.isSubset(of: web),
                       "\(Self.anchor)'s ProviderPool no longer carries the shared pool — drop it from this check")
@@ -250,9 +251,10 @@ final class ProviderPoolsParityTests: XCTestCase {
                       "\(lib) no longer declares an account of a pool's own read as CodexLogin plus `next`")
         let login = CodexLogin(state: "ACTIVE", email: "owner@codex-login.invalid", plan: "pro",
                                fingerprint: "…AB12", next: true)
-        let pool = SharedPool(id: "p", slug: "team-codex", label: "Team Codex", engine: "codex", shared: false,
+        var pool = SharedPool(id: "p", slug: "team-codex", label: "Team Codex", engine: "codex", shared: false,
                               logins: [login], membersCanAdd: true, ownKeyFirst: true, viewerRole: .member,
                               window: window, people: [person], keys: [key])
+        pool.offeredModels = ["gpt-6"]
         XCTAssertEqual(try encodedKeys(pool), declaredFields(try interfaceBody("SharedPool", in: web, file: lib)))
     }
 

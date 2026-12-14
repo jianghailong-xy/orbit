@@ -305,11 +305,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("regularIOSRow"))
         XCTAssertTrue(row.contains("compactRow"))
         let compact = try slice(row, from: "private var compactRow: some View {", to: "\n    }")
-        XCTAssertTrue(compact.contains("spacing: 3"))
-        XCTAssertTrue(compact.contains(".padding(.vertical, 2)"), "the compact row uses the 75pt session layout")
+        XCTAssertTrue(compact.contains("spacing: OrbitTextScale.points(3)"))
+        XCTAssertTrue(compact.contains(".padding(.vertical, OrbitTextScale.points(2))"), "the compact row uses the 75pt session layout scaled with text")
         let regular = try slice(row, from: "private var regularIOSRow: some View {", to: "\n    }")
-        XCTAssertTrue(regular.contains("spacing: 4"))
-        XCTAssertTrue(regular.contains(".padding(.vertical, 5)"))
+        XCTAssertTrue(regular.contains("spacing: OrbitTextScale.points(4)"))
+        XCTAssertTrue(regular.contains(".padding(.vertical, OrbitTextScale.points(5))"))
         XCTAssertFalse(row.contains("square.grid.2x2"))
         XCTAssertTrue(row.contains("Text(row.title)"))
         let firstLine = try slice(row, from: "private var firstLine: some View {", to: "\n    }")
@@ -953,7 +953,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the Mac draws the project sessions column as a separate rounded panel beside the conversation when wide enough")
         XCTAssertTrue(panel.contains("let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)"),
                       "and floats it as a rounded overlay panel when unfolded on demand in a narrow window (board 4)")
-        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: 240...480)"),
+        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange)"),
                       "docked project panel sits across the shared 8pt canvas gap resize handle matching web")
         XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
                       "the right-hand panel renders SessionProjectPage")

@@ -57,6 +57,8 @@ import {
   secretIdentityProblem,
   type ManagedRunnerIdentity,
 } from './managed-runner-resources';
+import { profileDefaultSize, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
+import { schedulerMessage, unschedulableSince } from './sandbox-queue';
 
 /**
  * The Kubernetes + Ceph RBD backend (docs/managed-runner-design.md): the managed runner's objects in
@@ -184,6 +186,12 @@ function podPreparing(pod: Pod): boolean {
   });
 }
 
+/** Since when the scheduler has found no node with room for `pod`, and what it said; null when it has not refused it. */
+function unschedulableOf(pod: Pod): { since: Date; detail: string } | null {
+  const since = unschedulableSince(pod);
+  return since ? { since, detail: schedulerMessage(pod) } : null;
+}
+
 /**
  * Whether the next Pod for `mapping` may omit the root `private-volume-directories` (`init-volume`)
  * initContainer: only when the current volume is already confirmed initialized (`volumeInitializedAt`
@@ -207,6 +215,7 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
     phase: pod.status?.phase,
     running: pod.status?.phase === 'Running',
     preparing: podPreparing(pod),
+    unschedulable: unschedulableOf(pod),
     terminated,
     stopConfirmed: podStopConfirmed(pod),
     // A deleted Pod that has ended and that the stop-report finalizer still holds does not go by
@@ -266,8 +275,12 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return capacityBudget(this.profile);
   }
 
-  computeShare(): ComputeAmounts {
-    return computeShare(this.profile);
+  computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
+    return computeShare(sizedProfile(this.profile, mapping));
+  }
+
+  standardSize(): ManagedRunnerSizeAmounts {
+    return profileDefaultSize(this.profile);
   }
 
   storageShare(): StorageAmounts {
@@ -281,8 +294,9 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return pvc ? volumeOf(pvc) : null;
   }
 
-  async createVolume(mapping: ManagedRunner): Promise<KubeVolume> {
-    return volumeOf(await this.createOrReadBack(this.kube.persistentVolumeClaims, buildManagedPvc(this.identity(mapping), this.profile)));
+  async createVolume(mapping: ManagedRunner, options: { volumeName?: string } = {}): Promise<KubeVolume> {
+    const pvc = buildManagedPvc(this.identity(mapping), this.profile, options.volumeName);
+    return volumeOf(await this.createOrReadBack(this.kube.persistentVolumeClaims, pvc));
   }
 
   volumeProblem(volume: KubeVolume, mapping: ManagedRunner): string | null {
@@ -292,6 +306,11 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   async readBacking(volume: ManagedVolume): Promise<KubeBacking | null> {
     const pv = await this.kube.getPersistentVolume(volume.boundTo!);
     return pv ? { uid: pv.metadata.uid!, handle: pv.spec.csi?.volumeHandle as string, pv } : null;
+  }
+
+  async volumeReady(mapping: ManagedRunner): Promise<boolean> {
+    const volume = await this.readVolume(mapping);
+    return !!volume?.boundTo && (await this.readBacking(volume)) !== null;
   }
 
   backingProblem(backing: KubeBacking, mapping: ManagedRunner): string | null {
@@ -379,7 +398,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
    * refused by it. Admitted, or refused by anything else, nothing is created.
    */
   async requireInstanceGuard(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<void> {
-    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image: this.pinned(channel).image,
     });
@@ -397,7 +416,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   async createInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance> {
     const { image } = this.pinned(channel);
-    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, this.profile, {
+    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image,
     });

@@ -1937,6 +1937,191 @@
       }
     },
     {
+      "name": "waiting for an operator: its environment became unusable while it was starting again",
+      "server": {
+        "enabled": true,
+        "available": false,
+        "mapping": {
+          "managementState": "STARTING",
+          "desiredState": "RUNNING",
+          "revision": 15,
+          "generation": 2,
+          "initialProvider": "claude"
+        },
+        "runner": {
+          "status": "OFFLINE",
+          "lastHeartbeatAt": "2026-10-09T06:00:00.000Z"
+        }
+      },
+      "display": {
+        "kind": "waitingOperator",
+        "title": "Waiting for an operator",
+        "detail": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+        "retry": false,
+        "ensure": false,
+        "signIn": false,
+        "acceptsWork": false,
+        "startsNewSession": false,
+        "moving": false
+      },
+      "setupState": null,
+      "status": {
+        "contractVersion": 1,
+        "enabled": true,
+        "revision": 15,
+        "managementState": "STARTING",
+        "desiredState": "RUNNING",
+        "runnerId": "2zQeDGWFFAgN2112jNTf7",
+        "workspaceId": null,
+        "heartbeatStatus": "OFFLINE",
+        "lastHeartbeatAt": "2026-10-09T06:00:00.000Z",
+        "usable": false,
+        "reason": {
+          "code": "MANAGED_RUNNER_UNAVAILABLE",
+          "message": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+          "retryable": false
+        },
+        "retryAfter": null,
+        "nextAttemptAt": null,
+        "attempt": 0,
+        "initialProvider": "claude",
+        "firstSessionProvider": "claude",
+        "actions": {
+          "canEnsure": false,
+          "canWake": false,
+          "canSleep": false,
+          "canRetry": false,
+          "canDelete": false
+        },
+        "workspacePublicId": null,
+        "runnerPublicId": "2zQeDGWFFAgN2112jNTf7"
+      }
+    },
+    {
+      "name": "waiting for an operator: its environment became unusable before its first start",
+      "server": {
+        "enabled": true,
+        "available": false,
+        "mapping": {
+          "managementState": "STARTING",
+          "desiredState": "RUNNING",
+          "revision": 5,
+          "generation": 1
+        },
+        "runner": {
+          "status": "OFFLINE",
+          "lastHeartbeatAt": null
+        }
+      },
+      "display": {
+        "kind": "waitingOperator",
+        "title": "Waiting for an operator",
+        "detail": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+        "retry": false,
+        "ensure": false,
+        "signIn": false,
+        "acceptsWork": false,
+        "startsNewSession": false,
+        "moving": false
+      },
+      "setupState": null,
+      "status": {
+        "contractVersion": 1,
+        "enabled": true,
+        "revision": 5,
+        "managementState": "STARTING",
+        "desiredState": "RUNNING",
+        "runnerId": "2zQeDGWFFAgN2112jNTf7",
+        "workspaceId": null,
+        "heartbeatStatus": "OFFLINE",
+        "lastHeartbeatAt": null,
+        "usable": false,
+        "reason": {
+          "code": "MANAGED_RUNNER_UNAVAILABLE",
+          "message": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+          "retryable": false
+        },
+        "retryAfter": null,
+        "nextAttemptAt": null,
+        "attempt": 0,
+        "initialProvider": null,
+        "firstSessionProvider": null,
+        "actions": {
+          "canEnsure": false,
+          "canWake": false,
+          "canSleep": false,
+          "canRetry": false,
+          "canDelete": false
+        },
+        "workspacePublicId": null,
+        "runnerPublicId": "2zQeDGWFFAgN2112jNTf7"
+      }
+    },
+    {
+      "name": "waiting for an operator: its environment became unusable while it restarted after an earlier failure",
+      "server": {
+        "enabled": true,
+        "available": false,
+        "mapping": {
+          "managementState": "REQUESTED",
+          "desiredState": "RUNNING",
+          "revision": 22,
+          "generation": 2,
+          "attempt": 2,
+          "initialProvider": "claude",
+          "lastErrorCode": "POD_RESTARTING_STORAGE_FULL",
+          "nextAttemptAt": "2026-10-09T08:00:20.000Z"
+        },
+        "runner": {
+          "status": "OFFLINE",
+          "lastHeartbeatAt": "2026-10-09T07:55:00.000Z"
+        }
+      },
+      "display": {
+        "kind": "waitingOperator",
+        "title": "Waiting for an operator",
+        "detail": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+        "retry": false,
+        "ensure": false,
+        "signIn": false,
+        "acceptsWork": false,
+        "startsNewSession": false,
+        "moving": false
+      },
+      "setupState": null,
+      "status": {
+        "contractVersion": 1,
+        "enabled": true,
+        "revision": 22,
+        "managementState": "REQUESTED",
+        "desiredState": "RUNNING",
+        "runnerId": "2zQeDGWFFAgN2112jNTf7",
+        "workspaceId": null,
+        "heartbeatStatus": "OFFLINE",
+        "lastHeartbeatAt": "2026-10-09T07:55:00.000Z",
+        "usable": false,
+        "reason": {
+          "code": "MANAGED_RUNNER_UNAVAILABLE",
+          "message": "Managed runners are switched on, but this server's managed environment is not configured correctly. An operator has to fix it.",
+          "retryable": false
+        },
+        "retryAfter": "2026-10-09T08:00:20.000Z",
+        "nextAttemptAt": null,
+        "attempt": 2,
+        "initialProvider": "claude",
+        "firstSessionProvider": "claude",
+        "actions": {
+          "canEnsure": false,
+          "canWake": false,
+          "canSleep": false,
+          "canRetry": false,
+          "canDelete": false
+        },
+        "workspacePublicId": null,
+        "runnerPublicId": "2zQeDGWFFAgN2112jNTf7"
+      }
+    },
+    {
       "name": "failed: retryable",
       "server": {
         "enabled": true,
@@ -2825,6 +3010,68 @@
         "revision": 12,
         "managementState": "SLEEPING",
         "desiredState": "SLEEPING",
+        "runnerId": "2zQeDGWFFAgN2112jNTf7",
+        "workspaceId": null,
+        "heartbeatStatus": "OFFLINE",
+        "lastHeartbeatAt": "2026-10-09T06:00:00.000Z",
+        "usable": false,
+        "reason": {
+          "code": "ACCOUNT_DISABLED",
+          "message": "This Orbit account is disabled, so its managed runner is not started or woken, and a running one is put to sleep with its data kept. An administrator can enable the account again.",
+          "retryable": false
+        },
+        "retryAfter": null,
+        "nextAttemptAt": null,
+        "attempt": 0,
+        "initialProvider": "claude",
+        "firstSessionProvider": "claude",
+        "actions": {
+          "canEnsure": false,
+          "canWake": false,
+          "canSleep": false,
+          "canRetry": false,
+          "canDelete": false
+        },
+        "workspacePublicId": null,
+        "runnerPublicId": "2zQeDGWFFAgN2112jNTf7"
+      }
+    },
+    {
+      "name": "asleep: a wake asked for after its account was disabled",
+      "server": {
+        "enabled": true,
+        "available": true,
+        "ownerDisabled": true,
+        "mapping": {
+          "managementState": "SLEEPING",
+          "desiredState": "RUNNING",
+          "revision": 12,
+          "generation": 1,
+          "initialProvider": "claude"
+        },
+        "runner": {
+          "status": "OFFLINE",
+          "lastHeartbeatAt": "2026-10-09T06:00:00.000Z"
+        }
+      },
+      "display": {
+        "kind": "sleeping",
+        "title": "Managed runner asleep",
+        "detail": "This Orbit account is disabled, so its managed runner is not started or woken, and a running one is put to sleep with its data kept. An administrator can enable the account again.",
+        "retry": false,
+        "ensure": false,
+        "signIn": false,
+        "acceptsWork": false,
+        "startsNewSession": false,
+        "moving": false
+      },
+      "setupState": null,
+      "status": {
+        "contractVersion": 1,
+        "enabled": true,
+        "revision": 12,
+        "managementState": "SLEEPING",
+        "desiredState": "RUNNING",
         "runnerId": "2zQeDGWFFAgN2112jNTf7",
         "workspaceId": null,
         "heartbeatStatus": "OFFLINE",

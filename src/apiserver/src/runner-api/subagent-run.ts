@@ -28,6 +28,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
   MinLength,
@@ -106,6 +107,12 @@ export class SubagentRunCreateDto implements SubagentRunCreateRequest {
   @MaxLength(200)
   workspace?: string;
 
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  machine?: string;
+
   /** Runner capabilities the work needs, e.g. `os:darwin` (§10.1). */
   @IsOptional()
   @IsString({ each: true })
@@ -144,6 +151,22 @@ export class SubagentRunCreateDto implements SubagentRunCreateRequest {
 }
 
 export class SubagentRunUpdateDto implements SubagentRunUpdateRequest {
+  @IsOptional()
+  @Matches(/^[0-9a-f]{40}$/)
+  syncBaseSha?: string;
+
+  @IsOptional()
+  @Matches(/^[0-9a-f]{40}$/)
+  syncResultSha?: string;
+
+  @IsOptional()
+  @Matches(/^[0-9a-f]{40}$/)
+  syncReceivedSha?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  syncFinished?: boolean;
+
   /** `RUNNING` only with `wake: true` (the controller refuses it otherwise): the call stopped waiting. */
   @IsIn([...SUBAGENT_RUN_STATUSES])
   status!: SubagentRunUpdateRequest['status'];
@@ -491,6 +514,9 @@ export function subagentRunView(
     endedAt: Date | null;
     /** The workspace a remote run went to (§10), read beside the row; absent for one on the parent's machine. */
     workspace?: { name: string } | null;
+    targetMachineName?: string;
+    syncBaseSha?: string | null;
+    syncReceivedSha?: string | null;
     attempts?: unknown;
     changedFiles?: string[];
     description?: string | null;
@@ -527,6 +553,11 @@ export function subagentRunView(
     resultSummary: row.resultSummary,
     // The workspace's name now, else the one the decision recorded (a workspace deleted since leaves the column null).
     workspaceName: row.workspace?.name ?? decision.workspace?.name ?? null,
+    ...(row.syncBaseSha && {
+      targetMachineName: row.targetMachineName,
+      syncBaseSha: row.syncBaseSha,
+      ...(row.status === 'DONE' && !decision.readonly && row.syncReceivedSha && { syncResultSha: row.syncReceivedSha }),
+    }),
     description: row.description ?? null,
     engine,
     readonly: decision.readonly === true,

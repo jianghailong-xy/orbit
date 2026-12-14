@@ -98,6 +98,7 @@ type tuning struct {
 	inline                             int // entries of new subtrees one drain sends before the rest waits
 	sweepEvery, liveness, handshake    time.Duration
 	barrierWait                        time.Duration
+	endLinger                          time.Duration // how long an ended mount waits for the daemon to close its stream
 }
 
 func (t tuning) withDefaults() tuning {
@@ -119,6 +120,7 @@ func (t tuning) withDefaults() tuning {
 	dur(&t.liveness, livenessLimit)
 	dur(&t.handshake, livenessLimit)
 	dur(&t.barrierWait, barrierWait)
+	dur(&t.endLinger, 2*time.Second)
 	return t
 }
 
@@ -202,7 +204,6 @@ type Server struct {
 	accepted  uint64 // the last attach epoch accepted
 	badProofs int
 	ended     bool
-	endHeard  bool // the daemon sent END: the stream may still carry the relay's word on it
 	endReason uint8
 	endText   string
 	offset    time.Duration // the sandbox's clock minus the runner's (§6.7.8)
@@ -430,7 +431,7 @@ func (s *Server) Close() {
 func (s *Server) end(reason uint8, text string, tell bool) {
 	s.endOnce.Do(func() {
 		s.mu.Lock()
-		s.ended, s.endHeard, s.endReason, s.endText = true, !tell, reason, text
+		s.ended, s.endReason, s.endText = true, reason, text
 		st := s.cur
 		if st != nil && tell {
 			if wire, err := EncodeMessage(&Message{Type: MsgTypeEnd, Body: &EndBody{Reason: reason, Text: text}}); err == nil {
@@ -444,10 +445,11 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 		s.mutCond.Broadcast()
 		go func() {
 			if st != nil {
-				// The writer closes the stream once END is written; a stream that takes nothing ends anyway.
+				// The reader detaches once the daemon closes the stream; a stream that takes nothing, or a
+				// daemon that never closes it, ends anyway.
 				select {
 				case <-st.lost:
-				case <-time.After(2 * time.Second):
+				case <-time.After(s.tune.endLinger):
 					s.detach(st)
 				}
 			}
@@ -806,15 +808,12 @@ func (s *Server) writer(st *stream) {
 			return
 		}
 		if len(s.out) == 0 && (len(s.data) == 0 || s.ended) { // ended, and END is written; data is dropped
-			heard := s.endHeard
 			s.mu.Unlock()
-			if heard {
-				// The daemon ended the mount. What the relay sends after its END, such as the list of
-				// changes a write-behind daemon had not applied, is the reader's to take: it detaches
-				// when the link ends, and end() does after 2 s.
-				return
-			}
-			s.detach(st)
+			// The writer leaves the stream up. Closing a link at once can lose what was just written
+			// to it, our END included: a relay cut drops what its far side has not read, and TCP
+			// resets a socket closed with input unread. The reader detaches when the daemon closes
+			// the stream, taking what the relay sends after an END of the daemon's (such as the list
+			// of changes a write-behind daemon had not applied); end() does after 2 s.
 			return
 		}
 		var wire []byte
@@ -865,8 +864,10 @@ func (s *Server) reader(st *stream) {
 			live.Reset(s.tune.liveness)
 			s.intakeMu.Lock()
 			if st.ctx.Err() != nil {
+				// The mount has ended, or this stream was replaced: answer nothing more, but read on
+				// until the link ends, so the daemon's close is what takes the stream down.
 				s.intakeMu.Unlock()
-				return
+				continue
 			}
 			var m *Message
 			if m, err = DecodeMessage(wire); err == nil {
@@ -878,8 +879,9 @@ func (s *Server) reader(st *stream) {
 		switch {
 		case err == nil:
 		case errors.As(err, &pe):
-			s.protocolError(err)
-			return
+			if st.ctx.Err() == nil {
+				s.protocolError(err) // the reader reads on, so END goes out before the stream is closed
+			}
 		default:
 			s.detach(st)
 			return

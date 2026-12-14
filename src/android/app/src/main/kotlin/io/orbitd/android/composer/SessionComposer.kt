@@ -262,8 +262,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         }
     }
     val rawCaps = detail["capabilities"] as? JsonObject
-    val sessionRunnerId = detail.text("assignedRunnerId") ?: detail.text("runnerId")
-        ?: (detail["agent"] as? JsonObject)?.text("runnerId") ?: target?.runnerId
+    // A workspace draft reads its picked machine, else the recommended one (§9.4), as its catalog does.
+    val sessionRunnerId = ComposerMachine.runnerId(ComposerMachine.withPick(detail, draft.resumeConfig)) ?: target?.runnerId
     // Seed synchronously from the account's warm runner cache so tapping the model chip renders immediately without a spinner (iOS parity).
     if (state.catalog == null && sessionRunnerId != null) {
         remember(model, sessionRunnerId) {

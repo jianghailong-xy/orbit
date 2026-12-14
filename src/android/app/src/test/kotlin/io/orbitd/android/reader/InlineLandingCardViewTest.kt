@@ -5,13 +5,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.cards.LandingApprovalRevealCard
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -89,6 +96,45 @@ class InlineLandingCardViewTest {
                 steps = sampleSteps(allPassed),
             ),
         )
+
+    @Test fun sandboxedShellStepsCarryTheSandboxBadgeAndASandboxFailureSaysSo() {
+        val steps = listOf(
+            sampleSteps()[0],
+            sampleSteps()[1].copy(spec = InspectionStepSpec(kind = "SHELL", command = "npm test", sandbox = ShellStepSandboxSpec())),
+            sampleSteps()[1].copy(
+                id = "s4",
+                name = "Integration tests",
+                status = LandingPlanStepStatuses.FAILED,
+                summary = "SANDBOX_PROVISION_FAILED: the sandbox was not running after 25m0s (last PROVISIONING)",
+                spec = InspectionStepSpec(
+                    kind = "SHELL",
+                    command = "npm run test:integration",
+                    sandbox = ShellStepSandboxSpec(image = "ghcr.io/acme/ci-node:22-bookworm", cpu = 2.0),
+                ),
+            ),
+        )
+        val base = sampleCandidate(LandingCandidateStates.FAILED)
+        val candidate = base.copy(failureCode = "STEP_SANDBOX_FAILED", plan = base.plan!!.copy(steps = steps))
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(candidate = candidate, onOpenSession = {}, now = now)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title").assertTextEquals("✕ Landing blocked · Sandbox couldn't run a check")
+        compose.onNodeWithTag("$tag:steps:s1:sandbox").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:steps:s2:sandbox").assertTextEquals("Sandbox")
+        compose.onNodeWithTag("$tag:steps:s4:sandbox").assertTextEquals("Sandbox · ci-node:22-bookworm · 2 CPU")
+        assertEquals("0.5 CPU", LandingCandidateCopy.sandboxCpu(0.5))
+        assertEquals("Landing blocked · CHECK_FAILED", LandingCandidateCopy.blockedTitle("CHECK_FAILED", "Failed"))
+    }
 
     @Test fun inFlightCardShowsFiveStageStripTurn1PlanLiveStepsAndCancel() {
         val opened = mutableListOf<String>()
@@ -212,13 +258,218 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:turn2").assertExists()
     }
 
+    // ── A check the verifier left without a result (board docs/mocks/landing-card-needs-owner-native step 1) ──────────────
+
+    private val macNote = "Couldn't run: this verifier has no Mac to reach (the step needs os:darwin), so the menu bar was never " +
+        "opened. Nothing on macOS was checked; a person or a Mac verifier has to run it."
+
+    private fun noResultCandidate(state: String, holder: String? = null, status: String = LandingPlanStepStatuses.NEEDS_OWNER) =
+        sampleCandidate(state).let { base ->
+            base.copy(
+                reviewHolder = holder,
+                plan = base.plan!!.copy(steps = sampleSteps().take(2) + ProjectLandingPlanStep(
+                    id = "mac",
+                    kind = LandingPlanStepKinds.AGENT_CHECK,
+                    name = "Check the menu bar sync badge on macOS",
+                    status = status,
+                    verifierSessionId = "sess-verifier-mac",
+                    summary = macNote,
+                    evidenceFileIds = listOf("note-1", "note-2"),
+                    startedAt = "2026-12-07T14:12:38Z",
+                    finishedAt = "2026-12-07T14:16:48Z",
+                )),
+            )
+        }
+
+    private fun picture() = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+
+    /** Every file loads as a picture, so a tile that is missing was left out by the card, not by the loader. */
+    private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { LandingEvidencePicture(picture(), "$it.png") }
+
+    private fun show(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, load: (suspend (String) -> LandingEvidencePicture?)? = everyFileAPicture) {
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    // Each frame its own composition: a note opened in one case is not carried into the next.
+                    key(candidate, hasCoordinator, load) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            InlineLandingCandidateCard(candidate = candidate, now = now, hasCoordinator = hasCoordinator, loadEvidence = load)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private val row = "inline-landing:cand-ui-1:steps:mac"
+
+    private fun assertHandedOver(line: String) {
+        compose.onNodeWithTag("$row:mark").assertTextEquals("◇")
+        compose.onNodeWithTag("$row:no-result").assertTextEquals(line)
+        compose.onNodeWithTag("$row:needs-decision").assertDoesNotExist()
+        compose.onNodeWithTag("$row:sub").assertDoesNotExist()
+        // The note is folded behind "Verifier's note ⌄" and opens in place.
+        compose.onNodeWithTag("$row:verifier-note:body").assertDoesNotExist()
+        compose.onNodeWithTag("$row:verifier-note").assertTextEquals("Verifier's note ⌄").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$row:verifier-note:body").assertTextEquals(macNote)
+        compose.onNodeWithTag("$row:verifier-note").assertTextEquals("Verifier's note ⌃")
+        // Its two files are the verifier's notes, not evidence for the owner: no tile.
+        compose.onNodeWithTag("inline-landing:cand-ui-1:evidence").assertDoesNotExist()
+    }
+
+    private fun assertOwnerDecides() {
+        compose.onNodeWithTag("$row:mark").assertTextEquals("◆")
+        compose.onNodeWithTag("$row:needs-decision").assertTextEquals("Needs a decision")
+        compose.onNodeWithTag("$row:sub").assertTextEquals(macNote)
+        compose.onNodeWithTag("$row:no-result").assertDoesNotExist()
+        compose.onNodeWithTag("$row:verifier-note").assertDoesNotExist()
+    }
+
+    @Test fun verifyingWithACoordinatorReadsNoResultYetWithTheNoteFolded() {
+        for (status in listOf(LandingPlanStepStatuses.NEEDS_OWNER, LandingPlanStepStatuses.INCONCLUSIVE)) {
+            show(noResultCandidate(LandingCandidateStates.VERIFYING, status = status), hasCoordinator = true)
+            assertHandedOver("No result from the verifier yet")
+        }
+    }
+
+    @Test fun anAwaitingReviewTheCoordinatorHoldsSaysTheCoordinatorIsHandlingIt() {
+        show(noResultCandidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.COORDINATOR), hasCoordinator = true)
+        compose.onNodeWithTag("inline-landing:cand-ui-1:approval").assertExists()
+        assertHandedOver("No result from the verifier · the coordinator is handling it")
+    }
+
+    @Test fun theOwnerHoldingItOrNoCoordinatorGetsTheAmberMarkThePillAndTheWholeNote() {
+        show(noResultCandidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.OWNER), hasCoordinator = true)
+        assertOwnerDecides()
+        show(noResultCandidate(LandingCandidateStates.VERIFYING, status = LandingPlanStepStatuses.INCONCLUSIVE), hasCoordinator = false)
+        assertOwnerDecides()
+        // The owner's to decide: its files are evidence again.
+        compose.onNodeWithTag("inline-landing:cand-ui-1:evidence:mac").assertExists()
+    }
+
+    @Test fun theEvidenceRowMergesOneStepsFilesAndDrawsOnlyStoredPictures() {
+        val base = sampleCandidate(LandingCandidateStates.VERIFYING, allPassed = true)
+        val steps = base.plan!!.steps.map {
+            if (it.id == "s3") it.copy(evidenceFileIds = listOf("shot-1", "shot-2", "notes-1", "shot-1")) else it
+        } + sampleSteps()[0].copy(id = "s5", name = "Copy review", kind = LandingPlanStepKinds.AGENT_CHECK,
+            status = LandingPlanStepStatuses.PASSED, evidenceFileIds = listOf("notes-2"))
+        val candidate = base.copy(plan = base.plan!!.copy(steps = steps))
+        val asked = mutableListOf<String>()
+        // Only "shot-*" files are stored pictures; "notes-*" are text, and "shot-2" is stored under no name.
+        show(candidate, hasCoordinator = true) { id ->
+            asked += id
+            if (id.startsWith("shot")) LandingEvidencePicture(picture(), if (id == "shot-1") "menu-bar.png" else "") else null
+        }
+        val tag = "inline-landing:cand-ui-1:evidence"
+        compose.onNodeWithTag(tag).assertExists()
+        compose.onNodeWithTag("$tag:s3").assertExists()
+        compose.onNodeWithTag("$tag:s3:name").assertTextEquals("menu-bar.png +1")
+        compose.onNodeWithTag("$tag:s3:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
+        // One tile per step: no second tile for the same text, none for a step whose only file is not a picture.
+        compose.onAllNodes(hasTestTagStartingWith("$tag:s3")).assertCountEquals(3)
+        compose.onNodeWithTag("$tag:s5").assertDoesNotExist()
+        assertEquals(listOf("shot-1", "shot-2", "notes-1", "notes-2"), asked)
+
+        // Nothing stored as a picture: no row at all.
+        show(candidate, hasCoordinator = true) { null }
+        compose.onNodeWithTag(tag).assertDoesNotExist()
+        // No reader: no row.
+        show(candidate, hasCoordinator = true, load = null)
+        compose.onNodeWithTag(tag).assertDoesNotExist()
+    }
+
+    private fun hasTestTagStartingWith(prefix: String) = SemanticsMatcher("testTag starts with $prefix") {
+        val key = androidx.compose.ui.semantics.SemanticsProperties.TestTag
+        key in it.config && it.config[key].startsWith(prefix)
+    }
+
     @Test fun parseReceiptReadsSubmitCandidateToolResponse() {
         val receipt = InlineLandingCalls.parseReceipt(
-            """{"candidateId":"cand-99","landingId":"land-99","landingSessionId":"sess-99","upstreamRef":"refs/heads/main","policyRevision":4,"state":"PREPARING","sourceTaskIds":["t1","t2"]}""",
+            """{"projectId":"proj-99","candidateId":"cand-99","landingId":"land-99","landingSessionId":"sess-99","upstreamRef":"refs/heads/main","policyRevision":4,"state":"PREPARING","sourceTaskIds":["t1","t2"]}""",
         )!!
+        assertEquals("proj-99", receipt.projectId)
         assertEquals("cand-99", receipt.candidateId)
         assertEquals("sess-99", receipt.landingSessionId)
         assertEquals("main", receipt.targetBranch)
         assertEquals(2, receipt.taskCount)
+    }
+
+    @Test fun inlineToolRowFollowsSmartCatchUpLineageToActiveDescendant() {
+        val c1 = sampleCandidate(LandingCandidateStates.SUPERSEDED).copy(id = "cand-old")
+        val c2 = sampleCandidate(LandingCandidateStates.VERIFYING).copy(
+            id = "cand-child",
+            catchUpFromId = "cand-old",
+            catchUpAttempt = 1,
+        )
+        val callEvent = RunEvent(
+            "tool_use",
+            10L,
+            buildJsonObject {
+                put("id", "toolu_1")
+                put("name", "mcp__orbit__landing_submit_candidate")
+                putJsonArray("taskIds") { }
+            },
+        )
+        val resultEvent = RunEvent(
+            "tool_result",
+            11L,
+            buildJsonObject {
+                put("toolUseId", "toolu_1")
+                put("content", """{"projectId":"proj-1","candidateId":"cand-old","state":"PREPARING","upstreamRef":"refs/heads/main"}""")
+            },
+        )
+        val row = TranscriptRow(callEvent, result = resultEvent)
+        val host = LandingCandidateHost(
+            candidates = mapOf(c1.id to c1, c2.id to c2),
+            lineageByAncestor = mapOf(c1.id to c2),
+            activeCandidate = c2,
+            projectId = "proj-1",
+        )
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalLandingCandidates provides host) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            InlineLandingToolRowView(row = row, highlighted = false, open = {})
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // Displays descendant C2 (with its Smart Catch-Up banner) instead of freezing on superseded C1.
+        compose.onNodeWithTag("inline-landing:cand-child:live").assertExists()
+        compose.onNodeWithTag("inline-landing:cand-child:catchup").assertExists()
+        compose.onNodeWithTag("inline-landing:cand-old:live").assertDoesNotExist()
+    }
+
+    @Test fun sessionCardsLandingApprovalRevealCardTriggersRevealOnTap() {
+        var revealed = false
+        val awaiting = sampleCandidate(
+            state = LandingCandidateStates.AWAITING_OWNER,
+            allPassed = true,
+            verdict = "PASS",
+            gateSummary = "All checks passed.",
+        )
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    LandingApprovalRevealCard(candidate = awaiting, onReveal = { revealed = true })
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "landing-approval:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("Ready to merge into main · 4 tasks")
+        compose.onNodeWithTag("$tag:review", useUnmergedTree = true).assertTextEquals("Review ›")
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitForIdle()
+        assertTrue(revealed)
     }
 }

@@ -45,6 +45,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/criterion-landing-fully-applied.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -169,6 +170,7 @@ test('a landing whose commits the target already had is read as the work being t
         workDir: `/srv/fully-applied-${label}`,
       },
     });
+    await reconcileMachineFromWorkspace(prisma, workspaceId);
     const projectId = randomUUID();
     await prisma.project.create({ data: { id: projectId, ownerId, title: `${label}: the project` } });
     const line = `project/${projectId}`;

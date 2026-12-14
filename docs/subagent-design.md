@@ -441,28 +441,42 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
 - **B. 默认开**，Optimize For = Cost。Agent 设置里可关。
 - **C. 一轮结束时还有后台 SubAgent**：会话保持 Running，SubAgent 结束时唤醒父会话，与 `bg_run` 一致；停放推迟到它们结束。
 
-## 10. 跨 workspace 的 SubAgent（owner，2026-11-11 追加）
+## 10. Cross-machine and cross-workspace SubAgents
 
-例：`orbit-develop`（HPC）上的会话把「在 Mac 上跑 iOS 构建和测试」交给 `orbit-macos`（Mac mini）。两台机器没有共同的
-工作目录，所以跨 workspace 的 SubAgent 与同机的有三点不同。owner 已定：**只回文字，不带改动**；**点名或按能力自动选**；
-**加进本项目**。
+For a self-contained job such as building iOS on a Mac, use `delegate`. An attached GitHub machine can exchange changes
+with the parent through a temporary Git ref. A legacy handoff to a separate workspace still returns text and optional
+uploaded artifacts, not working-tree changes.
 
-### 10.1 选哪个 workspace
+### 10.1 Placement
 
-| # | 条件 | 结果 |
-|---|---|---|
-| 1 | `delegate(workspace="orbit-macos")` | 点名的那个 |
-| 2 | `delegate(needs=["os:darwin"])` 或定义文件 `needs:` | 在候选 workspace 里选：同一 owner、启用、`repoUrl` 与父会话的 workspace 相同、runner 在线且报告了全部所需能力；多个时按额度余量，再按 Agents 列表顺序 |
-| 3 | 都没写 | 父会话本机（§5，同一 cwd） |
+| Request | Placement |
+|---|---|
+| `delegate(machine="mac-mini")` | Name or ID of an attached machine on the current GitHub workspace. Do not combine with `workspace` or `needs`. |
+| `delegate(workspace="orbit-macos")` | Explicit separate workspace of the same owner, even for a different repository. Legacy handoff. |
+| `delegate(needs=["os:darwin"])` or definition `needs:` | Prefer the current runner if it meets the needs, then a ready, online, automatically schedulable GitHub attachment that meets capability and model requirements, in attachment order. |
+| No placement request | Run locally in the parent's cwd (§5). |
 
-- owner 决策（2026-11-17）：点名 `workspace` 可选同一 owner 的任意仓库，不比较 `repoUrl`（任一为空也允许）；仅按 `needs` 自动选取时仍限父会话同一仓库。
-- runner 目前不报告操作系统；runner 任务要加上 `os:<GOOS>`（`os:darwin`、`os:linux`）。其他能力沿用 `Runner.capabilities`。
-- 目标 workspace 的 Agent 必须开着 SubAgents（`subagentsEnabled`），并发上限按**目标**会话树算在父会话的上限里。
+With one GitHub attachment, an unmet `needs` can fall back to the legacy same-repository workspace search. Local-folder
+(`MACHINE`) workspaces retain the legacy search. A multi-machine GitHub workspace with no eligible attachment reports
+what the attachments lacked instead of searching other workspaces. Runners advertise their OS as `os:<GOOS>`.
 
-### 10.2 在哪里跑、改动去哪
+### 10.2 Working trees and returned changes
 
-- 服务端把 SubAgent 派给目标 runner；目标 runner 在该 workspace 的 workDir 上建一个**临时的、detached 的 worktree**
-  （目标 workspace 自己的 HEAD），子引擎在里面跑；结束后整个删掉。
+**Synced GitHub handoff.** The parent must use an isolated session worktree and both runners must advertise
+`workspace-machine-sync/v1`. The parent checks the handoff for secrets and files over 50 MiB, checkpoints vetted
+uncommitted changes, and pushes only `refs/orbit/sync/<session>/<run>`. The target waits for the published base SHA,
+fetches that ref and verifies the base before opening a detached worktree. A writable target vets its changes,
+reports withheld paths, and pushes its result to the same ref with `--force-with-lease` against the published base.
+Read-only runs do not write back. Only one writable synced run per parent session can be in progress.
+
+The parent fetches and verifies the reported result SHA. It fast-forwards only if its HEAD still matches the
+checkpoint and its working tree is clean. Otherwise it keeps the result under `refs/orbit/received/` and reports how
+to apply it. Normal cleanup deletes the remote ref with a lease. Runners also sweep attached GitHub clones daily,
+deleting a handoff ref only when the server confirms its run ended at least 24 hours ago and its advertised tip still
+matches. Live, unknown, and recently ended runs are left alone. A synced resume returns to the original attachment
+with the retained conversation and a fresh parent checkpoint.
+
+**Legacy handoff.** The target creates a temporary detached worktree from its own HEAD and removes it afterward.
 - **workDir 不是 git 仓库**（owner 决策 2026-11-19）：
   - **只读的 SubAgent**（`type: explore`，或定义文件 `readonly: true`）**就地跑**：子引擎直接在 workDir 里跑，不建也不删
     worktree。claim 带 `inPlace: true`；目标 runner 不管自己读到的定义怎么写，一律按只读起子引擎（Claude 去掉
@@ -488,9 +502,8 @@ P1 不路由，所以可以先把最难的部分（同 cwd 子进程、事件内
   - `file_fetch` 也带 `?subagentRunId=<run>`（2026-11-28）：描述和字节两个请求都按上面的规则放行，所以父 Agent 可以先
     `file_upload` 一个文件（比如补丁），把 id 写进 prompt，远程子 Agent 再 `file_fetch` 取回，下载时校验 sha256。
     其他 Orbit 写操作没有放开：服务端仍只认托管父会话的 runner。
-- 看不到父会话未提交的改动：工具描述里写明「remote SubAgents run on that workspace's own HEAD and return text only」，
-  父 Agent 需要它看到新代码时，自己先提交并推送（或者在 prompt 里写清楚）。
-- **续跑**：worktree 随结束删掉，对话留下。结束与崩溃恢复（以及空闲 GC）时一并清理非对话临时文件
+- A legacy run cannot see uncommitted parent changes. Commit and push first, or pass an uploaded artifact via `file_fetch`.
+- **Legacy resume**：worktree 随结束删掉，对话留下。结束与崩溃恢复（以及空闲 GC）时一并清理非对话临时文件
   （`antigravity-cli/brain/*/scratch`、残留 OAuth token 副本、`<runId>/` 与 `scratch/` 中非引擎续跑状态的目录，以及嵌套或锁定的
   git worktree），保留各引擎续跑所需状态（Antigravity `conversations/*.db` 与 `brain/*` 产物、Codex `meta.json` + `codex-home`、
   Cursor `cursor/`、DSH `dsh-home/`）。目标 runner 把结束的运行记成 `ended`（`remote-subagents/<runId>/run.json`：

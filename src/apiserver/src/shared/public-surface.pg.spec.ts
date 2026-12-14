@@ -106,7 +106,8 @@ const LINK_FIELDS = ['kind', 'include', 'sharedAt'];
 // phase, released, lastTurnOutcome and waitingOn (plan step 5.1, sessions/session-phase.ts) are the shared
 // header's as every session payload's: words about the state the root already shows, never what is asked.
 // endReason and workFinished (plan phase 5) likewise: the stored end word and one boolean, no cause and no error.
-const STATE_FIELDS = ['waitingOnOwner', 'phase', 'released', 'lastTurnOutcome', 'waitingOn', 'endReason', 'workFinished'];
+// holdReason too: an enum naming a hold (a paused account), never the error it is read from.
+const STATE_FIELDS = ['waitingOnOwner', 'phase', 'released', 'lastTurnOutcome', 'waitingOn', 'holdReason', 'endReason', 'workFinished'];
 
 type Json = Record<string, any>;
 type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer; json: Json };

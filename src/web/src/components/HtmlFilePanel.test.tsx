@@ -146,7 +146,7 @@ describe('the panel', () => {
   });
 
   async function renderPanel(props: Partial<Parameters<typeof HtmlFilePanel>[0]> = {}) {
-    const all = { file: file(), back: null, onClose: vi.fn(), expanded: false, onExpandedChange: vi.fn(), ...props };
+    const all = { file: file(), onClose: vi.fn(), expanded: false, onExpandedChange: vi.fn(), ...props };
     await act(async () => root.render(<HtmlFilePanel {...all} />));
     await settle();
     return all;
@@ -182,11 +182,15 @@ describe('the panel', () => {
 
   it('leads back to the project page it took the place of', async () => {
     const onBack = vi.fn();
-    await renderPanel({ back: { label: 'Remove Waiting on you', onBack } });
+    const { rightSlot } = await import('../lib/rightSlot');
+    rightSlot.open({ id: 'project', backLabel: 'Remove Waiting on you', onEvict: vi.fn() }, 'replace');
+    rightSlot.open({ id: 'html', onEvict: onBack }, 'push');
+    await renderPanel();
     const back = container.querySelector<HTMLButtonElement>('.html-panel-back')!;
     expect(back.getAttribute('aria-label')).toBe('Back to Remove Waiting on you');
     await act(async () => back.click());
     expect(onBack).toHaveBeenCalledTimes(1);
+    act(() => rightSlot.closeAll());
   });
 
   it('expands over the conversation, and closes', async () => {

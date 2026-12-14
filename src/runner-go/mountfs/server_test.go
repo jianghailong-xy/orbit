@@ -97,8 +97,15 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	rand.Read(cfg.MountID[:])
 	s, err := New(cfg)
 	mustOK(t, err)
-	t.Cleanup(s.Close)
 	d := &fakeDaemon{t: t, s: s, next: 1, epoch: 1}
+	t.Cleanup(func() {
+		// The daemon goes with the test. An ended mount leaves its stream for the daemon to close
+		// (Server.writer), so closing it first spares every test the 2 s fallback.
+		if d.link != nil {
+			d.link.Close()
+		}
+		s.Close()
+	})
 	host, peer := relayPair()
 	host.latency, peer.latency = latency, latency
 	host.gate = new(sync.Mutex)
@@ -303,5 +310,47 @@ func TestPongOvertakesQueuedReadData(t *testing.T) {
 			}
 			replies++
 		}
+	}
+}
+
+// The runner's END reaches the daemon before the stream closes. Closing a link at once can lose what
+// was just written to it: this relay drops what its far side has not read, as a cut relay does, and
+// TCP resets a socket closed with input unread. So an ended mount reads on and leaves the stream for
+// the daemon to close; it closes the stream itself only after endLinger.
+func TestEndBeforeStreamCloses(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(d *fakeDaemon)
+	}{
+		{"protocol-error", func(d *fakeDaemon) {
+			m := d.makeRequest(OpCreate, RequestBody{Name: "f", Mode: 0600})
+			m.Floor = m.ID + 1 // ID_BELOW_FLOOR
+			d.send(m)
+			d.send(d.makeRequest(OpGetattr, RequestBody{})) // pipelined behind it: read, never answered
+		}},
+		{"unmount", func(d *fakeDaemon) { go d.s.Close() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := daemon(t, Config{tune: tuning{endLinger: time.Minute}})
+			tc.end(d)
+			<-d.s.Done()
+			select {
+			case <-d.host.done:
+				t.Fatal("the runner closed the stream before the daemon read its END")
+			case <-time.After(200 * time.Millisecond):
+			}
+			d.until(MsgTypeEnd)
+			for _, m := range d.events {
+				if m.Type == MsgTypeReply {
+					t.Fatalf("a reply after the mount ended: %+v", m)
+				}
+			}
+			d.link.Close()
+			select {
+			case <-d.lost:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the daemon's close did not take the stream down")
+			}
+		})
 	}
 }

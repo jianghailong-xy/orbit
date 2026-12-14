@@ -229,6 +229,9 @@ public struct SharedPool: Codable, Equatable, Sendable, Identifiable {
     public let window: SharedPoolWindow?
     public let people: [SharedPoolPerson]
     public let keys: [SharedPoolKey]
+    /// The only models of the runner's Codex catalogue the pool's ChatGPT accounts' plans allow, when the
+    /// server knows them (apiserver codex-pool-models.ts); nil: the whole catalogue.
+    public var offeredModels: [String]? = nil
 
     public init(id: String, slug: String, label: String, engine: String = "codex", shared: Bool = true,
                 logins: [CodexLogin] = [],
@@ -269,6 +272,7 @@ public struct SharedPool: Codable, Equatable, Sendable, Identifiable {
             .compactMap(\.value) ?? []
         keys = try c.decodeIfPresent([LossyDecodable<SharedPoolKey>].self, forKey: .keys)?
             .compactMap(\.value) ?? []
+        offeredModels = (try? c.decodeIfPresent([String].self, forKey: .offeredModels)) ?? nil
     }
 }
 

@@ -194,10 +194,10 @@ const headerKeys = (projectUuid: string) => {
     // Ahead of the panorama because that is where the card sits: beside the blockers, above the
     // command centre, since both answer "what is standing in this project's way".
     ['project', id, 'open-items'],
-    // The candidate waiting to be merged into main, read by the confirmation card that sits in the
-    // same place (§3.6). Its card also reads the open items and the document — both under keys the
-    // page already holds, so it adds exactly this one entry.
+    // Legacy promotion read registered by ProjectOpenItems alongside the active Agent-First
+    // landing candidate slot (which takes over <ProjectPageBlock name="promotion">).
     ['project', id, 'promotion'],
+    ['project-landings', id, 'active'],
     ['project', id, 'panorama'],
     // Shared by the overview's manual-start summary and the Run queue; still one cache entry.
     ['project', id, 'panorama', 'ready', 5],
@@ -328,7 +328,7 @@ describe('ProjectsPage', () => {
     ]);
     const startSource = readFileSync(fileURLToPath(new URL('../components/CoordinatorChange.tsx', import.meta.url)), 'utf8');
     expect([...startSource.matchAll(API_CALL)].map((m) => m[1].trim().replace(/,$/, ''))).toEqual([
-      "`/projects/${encodeURIComponent(projectId)}/coordinator/replace`, { method: 'POST', body: workspaceId ? { workspaceId } : {} }",
+      "`/projects/${encodeURIComponent(projectId)}/coordinator/replace`, { method: 'POST', body: { ...(workspaceId ? { workspaceId } : {}), ...(successor ? { successor } : {}), ...(message ? { message } : {}) } }",
     ]);
     // The status write that moved to lib/projectDone.ts keeps its exact shape there: PATCH, with a
     // body carrying nothing but the status being claimed.

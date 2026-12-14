@@ -258,7 +258,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 val door = door
                 val endpoint = if (target != null) {
                     check(detail.flag("enabled") != false) { "Workspace is disabled." }
-                    if (target.chat != null && door != null) CHAT_CREATE + door.createPath.joinToString("/") else "create"
+                    if (target.coordinatorFor != null) COORDINATOR_REPLACE + target.coordinatorFor
+                    else if (target.chat != null && door != null) CHAT_CREATE + door.createPath.joinToString("/") else "create"
                 } else sendEndpoint(detail)
                 val raw = draft.text.trim()
                 val shell = raw.startsWith("!")
@@ -274,6 +275,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     val config = state.value.draft.resumeConfig
                     door!!.createBody(content, id, if (config["model"] == null && seedModel != null) JsonObject(config + ("model" to JsonPrimitive(seedModel))) else config,
                         draft.attachments.mapNotNull { it.remoteId })
+                } else if (endpoint.startsWith(COORDINATOR_REPLACE)) {
+                    buildReplaceBody(detail, content, seedModel)
                 } else if (target != null) {
                     buildCreateBody(detail, content, shell, draft.attachments, seedModel, id)
                 } else buildJsonObject {
@@ -436,7 +439,9 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         val sent = accepted.text("turnId")?.takeIf { bubble && accepted.text("routedToSessionId") == null && accepted.text("kind") != "steer" &&
             accepted.text("placement") != "queued" && pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
         val createdSeed = created?.let { id ->
-            val opening = if (bubble && pending.body.flag("shell") != true && (pending.words.isNotBlank() || pending.attachments.isNotEmpty()))
+            // A replaced coordinator opens on the platform's words; the owner's are queued after them, so they are no opening.
+            val opening = if (bubble && !pending.endpoint.startsWith(COORDINATOR_REPLACE) && pending.body.flag("shell") != true &&
+                (pending.words.isNotBlank() || pending.attachments.isNotEmpty()))
                 SentMessage("", pending.words, pending.attachments, afterSeq = 0L, opening = true) else null
             CreatedSessionSeed(id, accepted, opening, state.value.catalog)
         }
@@ -627,12 +632,14 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         mutable.update { it.copy(catalogLoading = true, catalogError = null) }
         launch {
             try {
-                val catalog = threeTries { api.catalog(api.detail()) }
+                // A draft's machine pick (§9.4) is the runner its catalog is read from; Auto reads the recommended machine's.
+                val catalog = threeTries { api.catalog(ComposerMachine.withPick(api.detail(), state.value.draft.resumeConfig)) }
                 mutable.update { it.copy(catalog = catalog, catalogError = null) }
                 onCatalogLoaded(catalog)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                mutable.update { if (it.catalog != null) it else it.copy(catalogError = directoryError(e)) }
+                // A workspace with no machine to read says so (§9.4), not that Orbit could not be reached.
+                mutable.update { if (it.catalog != null) it else it.copy(catalogError = if (e.message == io.orbitd.android.directory.WorkspaceMachinesCopy.NO_MACHINES) e.message else directoryError(e)) }
             } finally {
                 mutable.update { it.copy(catalogLoading = false) }
             }
@@ -653,7 +660,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 mutable.update { if (it.catalog !== shown) it else it.copy(catalog = updated) }
                 onCatalogLoaded(updated)
             } else if (now.catalogError != null) {
-                val catalog = api.catalog(api.detail())
+                val catalog = api.catalog(ComposerMachine.withPick(api.detail(), now.draft.resumeConfig))
                 mutable.update { if (it.catalogLoading || it.catalog != null) it else it.copy(catalog = catalog, catalogError = null) }
                 onCatalogLoaded(catalog)
             }
@@ -678,6 +685,26 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
     } else api.detail()
 
+    /** A coordinator draft's Send (board coordinator-replace-model ⑦): where the next coordinator runs, what the draft shows it
+     *  running on — engine, credential, model and effort — and the owner's words, which the server queues after its opening. */
+    private fun buildReplaceBody(detail: JsonObject, content: String, seedModel: String?): JsonObject {
+        val config = state.value.draft.resumeConfig
+        val effective = JsonObject(detail + config)
+        val engine = state.value.catalog?.engineOf(effective)
+            ?: ProviderEngines.sessionEngine(effective.text("engine") ?: effective.text("lastEngine"), effective.text("provider"), emptyList())
+        val provider = config.text("provider") ?: detail.text("lastProvider") ?: detail.text("provider")
+        return buildJsonObject {
+            put("workspaceId", target!!.workspaceId)
+            putJsonObject("successor") {
+                put("engine", engine)
+                provider?.let { put("provider", it) }
+                (config.text("model") ?: seedModel)?.let { put("model", it) }
+                config.text("effort")?.takeIf { it.isNotEmpty() }?.let { put("effort", it) }
+            }
+            put("message", content)
+        }
+    }
+
     private fun buildCreateBody(
         detail: JsonObject,
         content: String,
@@ -688,8 +715,11 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     ): JsonObject {
         val config = state.value.draft.resumeConfig
         return buildJsonObject {
-            config.filterKeys { it != "account" }.forEach { (k, v) -> put(k, v) }
+            config.filterKeys { it != "account" && it != ComposerMachine.PICK }.forEach { (k, v) -> put(k, v) }
             if (config["model"] == null) seedModel?.let { put("model", it) }
+            // Auto sends no machine and the server places the session in priority order; only an explicit pick of a machine still
+            // attached pins it there (docs/workspace-machines-design.md §9.4).
+            ComposerMachine.override(config, ComposerMachine.machines(detail))?.let { put(ComposerMachine.PICK, it.runnerId) }
             // The press's PendingSend id: POST /sessions answers a repeat of it with the session the first made, so Retry is safe.
             put("clientRequestId", clientRequestId)
             put("workspaceId", target!!.workspaceId)
@@ -762,6 +792,18 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             withTimeoutOrNull(10_000) { state.first { it.loaded } } ?: return@launch
             putBack(words)
         }
+    }
+
+    /** The draft's machine (§9.4): a runner pins its first message there, null is Auto, which sends none. An account picked was the
+     * previous machine's, so it goes, and the catalog — engines, models, accounts — is read again from the machine now chosen. */
+    fun pickMachine(runnerId: String?) {
+        if (target == null || state.value.busy || state.value.draft.pending != null || state.value.draft.createdSessionId != null) return
+        mutable.update {
+            val rest = it.draft.resumeConfig - ComposerMachine.PICK - "account"
+            it.copy(draft = it.draft.copy(resumeConfig = JsonObject(if (runnerId == null) rest else rest + (ComposerMachine.PICK to JsonPrimitive(runnerId)))))
+        }
+        launch { persist() }
+        loadCatalog()
     }
 
     fun hold(values: JsonObject) {

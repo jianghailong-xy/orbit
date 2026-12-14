@@ -1,5 +1,7 @@
 package io.orbitd.android.reader
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,16 +16,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.taskprojects.canWrite
@@ -35,9 +45,10 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Polls live landing candidates for a Coordinator session that has invoked `landing_submit_candidate`
- * and builds the [LandingCandidateHost] provided via [LocalLandingCandidates]. Extracted from
- * [SessionReader] to keep that composable's bytecode compact.
+ * Polls live landing candidates for a Coordinator session (or any session that has invoked
+ * `landing_submit_candidate`), follows Smart Catch-Up lineage via
+ * `GET /projects/:id/landings?candidateId=<id>`, and builds the [LandingCandidateHost] provided via
+ * [LocalLandingCandidates]. Extracted from [SessionReader] to keep that composable's bytecode compact.
  */
 @Composable
 internal fun rememberLandingCandidateHost(
@@ -46,42 +57,113 @@ internal fun rememberLandingCandidateHost(
     sessionId: String?,
     events: List<RunEvent>,
     sessionDetail: JsonObject?,
+    isCoordinator: Boolean = false,
+    openItems: JsonObject? = null,
+    snapshotReads: Long = 0L,
+    fallbackProjectId: String? = null,
 ): LandingCandidateHost {
     val signature = remember(events) { InlineLandingCalls.signature(events) }
     var candidates by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
-    val projectId = sessionDetail?.string("projectId")
+    var lineageByAncestor by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
+    var polledActive by remember(handle, sessionId) { mutableStateOf<ProjectLandingCandidate?>(null) }
+    val sessionProjectId = sessionDetail?.string("projectId")
         ?: (sessionDetail?.get("project") as? JsonObject)?.string("id")
         ?: (sessionDetail?.get("projectMembership") as? JsonObject)?.string("projectId")
+        ?: fallbackProjectId
+    val projectId = remember(events, sessionProjectId) {
+        InlineLandingCalls.extractProjectId(events, sessionProjectId)
+    }
+    val openItemsAwaiting = remember(openItems) { ProjectOpenItemLandings.awaitingLandingCandidate(openItems) }
     val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
-    LaunchedEffect(handle, projectId, signature) {
-        if (signature.isEmpty() || projectId.isNullOrBlank()) {
+    val currentEvents by rememberUpdatedState(events)
+    // A coordinator's own conversation is the project's coordinator; any other reads the project once to learn whether it has one.
+    var projectHasCoordinator by remember(handle, projectId) { mutableStateOf(false) }
+    LaunchedEffect(handle, projectId, isCoordinator, signature.isEmpty()) {
+        if (isCoordinator || signature.isEmpty() || projectId.isNullOrBlank()) return@LaunchedEffect
+        projectHasCoordinator = try {
+            projectApi.document(projectId).text("coordinatorSessionId") != null
+        } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { false }
+    }
+    val hasCoordinator = isCoordinator || projectHasCoordinator
+    LaunchedEffect(handle, projectId, signature, isCoordinator, snapshotReads) {
+        if ((!isCoordinator && signature.isEmpty()) || projectId.isNullOrBlank()) {
             candidates = emptyMap()
+            lineageByAncestor = emptyMap()
+            polledActive = null
             return@LaunchedEffect
         }
         while (true) {
             try {
-                val res = projectApi.landings(projectId)
-                candidates = res.candidates.associateBy { it.id }
-                if (res.candidates.isNotEmpty() && res.candidates.all { it.isTerminal }) break
+                val res = if (signature.isNotEmpty()) {
+                    projectApi.landings(projectId)
+                } else {
+                    projectApi.landings(projectId, state = "active")
+                }
+                val merged = LinkedHashMap<String, ProjectLandingCandidate>(res.candidates.size)
+                res.candidates.forEach { merged[it.id] = it }
+                val nextLineage = LinkedHashMap<String, ProjectLandingCandidate>()
+                val receipts = InlineLandingCalls.mountedReceipts(currentEvents, projectId)
+                for (receipt in receipts) {
+                    val resolved = InlineLandingCalls.resolveLineage(receipt.candidateId, merged.values)
+                    if (resolved == null || resolved.state == LandingCandidateStates.SUPERSEDED) {
+                        val queryProjectId = receipt.projectId?.takeIf { it.isNotBlank() } ?: projectId
+                        val byId = try {
+                            projectApi.landings(queryProjectId, candidateId = receipt.candidateId)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (byId != null) {
+                            byId.candidates.forEach { merged[it.id] = it }
+                            byId.latestInLineage?.let { descendant ->
+                                merged[descendant.id] = descendant
+                                val key = ObjectId.canonical(receipt.candidateId) ?: receipt.candidateId
+                                nextLineage[key] = descendant
+                            }
+                        }
+                    }
+                }
+                val liveActive = merged.values.firstOrNull { !it.isTerminal }
+                candidates = merged
+                lineageByAncestor = nextLineage
+                polledActive = liveActive
+                val anyMountedLive = receipts.any { r ->
+                    val c = InlineLandingCalls.resolveLineage(r.candidateId, merged.values, nextLineage)
+                    c == null || !c.isTerminal
+                }
+                if (liveActive == null && !anyMountedLive) break
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { break }
             delay(4_000)
         }
     }
-    return remember(candidates, projectId, projectApi) {
+    val effectiveCandidates = remember(candidates, openItemsAwaiting) {
+        if (openItemsAwaiting == null || candidates.containsKey(openItemsAwaiting.id)) candidates
+        else candidates + (openItemsAwaiting.id to openItemsAwaiting)
+    }
+    val effectiveActive = polledActive ?: openItemsAwaiting
+    return remember(effectiveCandidates, lineageByAncestor, effectiveActive, projectId, projectApi, hasCoordinator) {
         LandingCandidateHost(
-            candidates = candidates,
+            hasCoordinator = hasCoordinator,
+            loadEvidence = projectApi::evidencePicture,
+            candidates = effectiveCandidates,
+            lineageByAncestor = lineageByAncestor,
+            activeCandidate = effectiveActive,
             projectId = projectId,
             onApprove = projectId?.let { pid ->
                 { candidate ->
                     try {
                         val updated = projectApi.approveLandingCandidate(
-                            pid,
+                            candidate.projectId.ifBlank { pid },
                             candidate.id,
                             candidate.candidateTreeSha.orEmpty(),
                             candidate.policyRevision,
                         )
-                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        if (updated != null) {
+                            candidates = candidates + (updated.id to updated)
+                            polledActive = updated.takeUnless { it.isTerminal }
+                        }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (err: Exception) { failureReason(err) }
@@ -90,8 +172,11 @@ internal fun rememberLandingCandidateHost(
             onDecline = projectId?.let { pid ->
                 { candidate ->
                     try {
-                        val updated = projectApi.declineLandingCandidate(pid, candidate.id)
-                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        val updated = projectApi.declineLandingCandidate(candidate.projectId.ifBlank { pid }, candidate.id)
+                        if (updated != null) {
+                            candidates = candidates + (updated.id to updated)
+                            polledActive = updated.takeUnless { it.isTerminal }
+                        }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (err: Exception) { failureReason(err) }
@@ -100,8 +185,11 @@ internal fun rememberLandingCandidateHost(
             onCancel = projectId?.let { pid ->
                 { candidate ->
                     try {
-                        val updated = projectApi.cancelLandingCandidate(pid, candidate.id)
-                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        val updated = projectApi.cancelLandingCandidate(candidate.projectId.ifBlank { pid }, candidate.id)
+                        if (updated != null) {
+                            candidates = candidates + (updated.id to updated)
+                            polledActive = updated.takeUnless { it.isTerminal }
+                        }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (err: Exception) { failureReason(err) }
@@ -125,7 +213,9 @@ internal fun InlineLandingToolRowView(
     val host = LocalLandingCandidates.current
     val input = row.event.fields["input"] as? JsonObject
     val resultText = row.result?.let { contentText(it.fields["content"]) ?: it.fields.string("result") }
-    val receipt = remember(resultText, input) { InlineLandingCalls.parseReceipt(resultText, input) }
+    val receipt = remember(resultText, input, host.projectId) {
+        InlineLandingCalls.parseReceipt(resultText, input, host.projectId)
+    }
     val candidate = receipt?.let { host.find(it.candidateId) ?: it.toFallbackCandidate(host.projectId.orEmpty()) }
         ?: ProjectLandingCandidate(
             id = row.event.toolId() ?: row.key,
@@ -151,6 +241,8 @@ internal fun InlineLandingToolRowView(
             onApprove = host.onApprove,
             onDecline = host.onDecline,
             onCancel = host.onCancel,
+            hasCoordinator = host.hasCoordinator,
+            loadEvidence = host.loadEvidence,
         )
     }
 }
@@ -171,9 +263,14 @@ internal fun InlineLandingCandidateCard(
     onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
     now: Instant = Instant.now(),
     modifier: Modifier = Modifier,
+    /** Whether the candidate's project has a coordinator: a check left without a result is its to take over while verifying. */
+    hasCoordinator: Boolean = false,
+    /** Reads one evidence file as a stored picture, or null when it is not one; no reader draws no evidence. */
+    loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val tag = "inline-landing:${candidate.id}"
+    val evidence = remember(candidate, hasCoordinator) { LandingNoResult.evidence(candidate, hasCoordinator) }
     val accent = MaterialTheme.colorScheme.primary
     val success = LocalOrbitColors.current.success
     val warning = LocalOrbitColors.current.needsYou
@@ -277,7 +374,8 @@ internal fun InlineLandingCandidateCard(
                 if (expanded) {
                     HorizontalDivider(color = success.copy(alpha = 0.2f))
                     CandidatePolicyAgentBox(candidate, isTurn2 = true, onOpenSession = onOpenSession, tag = "$tag:turn2")
-                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps")
+                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
+                    LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
                 }
             }
             return
@@ -315,7 +413,7 @@ internal fun InlineLandingCandidateCard(
             ) {
                 val heading = when {
                     isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
-                    isFailed -> "✕ ${LandingCandidateCopy.landingBlocked(candidate.failureCode ?: LandingCandidateCopy.statePill(candidate.state))}"
+                    isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
                     else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
                 }
                 Text(
@@ -342,15 +440,20 @@ internal fun InlineLandingCandidateCard(
                 tag = "$tag:policy-agent",
             )
 
-            // Step rows (in-flight / failed) or compact summary (approval)
+            // Step rows (in-flight / failed) or compact summary (approval); an approval with a check that needs a decision keeps
+            // its rows too, so the owner sees which check and who holds it.
             if (isApproval) {
                 val summary = InlineLandingCalls.compactReceiptSummary(candidate)
                 if (summary.isNotEmpty()) {
                     Text(summary, Modifier.testTag("$tag:summary"), style = MaterialTheme.typography.bodySmall, color = muted)
                 }
+                if (candidate.plan?.steps.orEmpty().any { it.needsDecision }) {
+                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
+                }
             } else {
-                CandidateStepsList(candidate, onOpenSession, now, "$tag:steps")
+                CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator)
             }
+            LandingEvidenceRow(evidence, loadEvidence, "$tag:evidence")
 
             // Smart Catch-Up badge if child candidate
             if (candidate.isCatchUp) {
@@ -550,6 +653,7 @@ internal fun CandidateStepsList(
     onOpenSession: (String) -> Unit,
     now: Instant,
     tag: String,
+    hasCoordinator: Boolean = false,
 ) {
     val steps = candidate.plan?.steps.orEmpty()
     if (steps.isEmpty()) return
@@ -568,6 +672,7 @@ internal fun CandidateStepsList(
                 onOpenSession = onOpenSession,
                 now = now,
                 tag = "$tag:${step.id.ifEmpty { idx.toString() }}",
+                noResultLine = LandingNoResult.line(candidate, step, hasCoordinator),
             )
         }
     }
@@ -579,14 +684,22 @@ internal fun CandidateStepRow(
     onOpenSession: (String) -> Unit,
     now: Instant,
     tag: String,
+    /** [LandingNoResult.line]: set, the check is not the owner's to decide yet — one neutral line, the note folded, no pill. */
+    noResultLine: String? = null,
 ) {
     val success = LocalOrbitColors.current.success
     val warning = LocalOrbitColors.current.needsYou
     val danger = MaterialTheme.colorScheme.error
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val handedOver = noResultLine != null
+    // A rule that needs a person's judgment is not a failure: amber ◆ and the full note, never the red ✕ (board frame ⑥).
+    val needsDecision = step.needsDecision && !handedOver
+    var noteOpen by rememberSaveable(tag) { mutableStateOf(false) }
 
     val (mark, markColor) = when {
+        handedOver -> "◇" to muted
+        needsDecision -> "◆" to warning
         step.isPassed -> "✓" to success
         step.isFailed -> "✕" to danger
         step.isRunning -> "↻" to accent
@@ -599,12 +712,14 @@ internal fun CandidateStepRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .then(if (needsDecision) Modifier.background(warning.copy(alpha = 0.07f)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(mark, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = markColor)
+        Text(mark, Modifier.testTag("$tag:mark"), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = markColor)
         Text(
             if (step.isAgentCheck) LandingCandidateCopy.badgeAgent else LandingCandidateCopy.badgeShell,
             Modifier
@@ -615,35 +730,68 @@ internal fun CandidateStepRow(
             color = badgeInk,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                step.name,
-                Modifier.testTag("$tag:name"),
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val sub = when {
-                step.isQuiet -> LandingCandidateCopy.quietFor(((step.quietSeconds ?: 900) / 60).coerceAtLeast(1))
-                !step.summary.isNullOrBlank() -> step.summary
-                step.isShell && !step.spec?.command.isNullOrBlank() -> step.spec!!.command
-                step.isAgentCheck && step.isRunning -> LandingCandidateCopy.readOnlyVerifierLive
-                else -> step.why.takeIf { it.isNotBlank() }
-            }
-            sub?.let {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    it,
-                    Modifier.testTag("$tag:sub"),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = if (step.isShell && step.summary.isNullOrBlank()) FontFamily.Monospace else FontFamily.Default,
-                    ),
-                    color = when {
-                        step.isFailed -> danger
-                        step.isQuiet -> warning
-                        else -> muted
-                    },
+                    step.name,
+                    Modifier.testTag("$tag:name"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val sandbox = step.spec?.sandbox
+                if (step.isShell && sandbox != null) {
+                    SandboxBadge(sandbox, Modifier.align(Alignment.CenterVertically).testTag("$tag:sandbox"))
+                }
+                if (needsDecision) {
+                    Box(Modifier.align(Alignment.CenterVertically)) { StatusPill(LandingCandidateCopy.needsADecision, warning, "$tag:needs-decision") }
+                }
+            }
+            if (noResultLine != null) {
+                Text(noResultLine, Modifier.testTag("$tag:no-result"), style = MaterialTheme.typography.labelSmall, color = muted)
+                step.summary?.takeIf { it.isNotBlank() }?.let { note ->
+                    Text(
+                        "${LandingCandidateCopy.verifierNote} ${if (noteOpen) "⌃" else "⌄"}",
+                        Modifier.clickable(role = Role.Button) { noteOpen = !noteOpen }.padding(vertical = 2.dp).testTag("$tag:verifier-note"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                    )
+                    AnimatedVisibility(noteOpen) {
+                        Text(note, Modifier.testTag("$tag:verifier-note:body"), style = MaterialTheme.typography.labelSmall, color = muted)
+                    }
+                }
+            } else if (needsDecision) {
+                // The owner decides: the whole note, untruncated.
+                (step.summary?.takeIf { it.isNotBlank() } ?: step.why.takeIf { it.isNotBlank() })?.let {
+                    Text(it, Modifier.testTag("$tag:sub"), style = MaterialTheme.typography.labelSmall, color = muted)
+                }
+            } else {
+                val sub = when {
+                    step.isQuiet -> LandingCandidateCopy.quietFor(((step.quietSeconds ?: 900) / 60).coerceAtLeast(1))
+                    !step.summary.isNullOrBlank() -> step.summary
+                    step.isShell && !step.spec?.command.isNullOrBlank() -> step.spec!!.command
+                    step.isAgentCheck && step.isRunning -> LandingCandidateCopy.readOnlyVerifierLive
+                    else -> step.why.takeIf { it.isNotBlank() }
+                }
+                sub?.let {
+                    Text(
+                        it,
+                        Modifier.testTag("$tag:sub"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = if (step.isShell && step.summary.isNullOrBlank()) FontFamily.Monospace else FontFamily.Default,
+                        ),
+                        color = when {
+                            step.isFailed -> danger
+                            step.isQuiet -> warning
+                            else -> muted
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -662,6 +810,102 @@ internal fun CandidateStepRow(
             }
         }
     }
+}
+
+/** One stored evidence picture and the name it was stored under. */
+internal class LandingEvidencePicture(val image: ImageBitmap, val name: String)
+
+/**
+ * The card's evidence row ([LandingNoResult.evidence]): a tile per step and text, drawn only once one of its files has loaded as a
+ * stored picture — a name with no stored file, or a file that is not a picture, draws nothing. "+N" counts the pictures behind it.
+ */
+@Composable
+internal fun LandingEvidenceRow(
+    tiles: List<LandingEvidenceTile>,
+    load: (suspend (String) -> LandingEvidencePicture?)?,
+    tag: String,
+) {
+    if (load == null || tiles.isEmpty()) return
+    val fileIds = remember(tiles) { tiles.flatMap { it.fileIds }.distinct() }
+    var loaded by remember(fileIds, load) { mutableStateOf<Map<String, LandingEvidencePicture?>>(emptyMap()) }
+    LaunchedEffect(fileIds, load) {
+        for (fileId in fileIds) {
+            val picture = try { load(fileId) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+            loaded = loaded + (fileId to picture)
+        }
+    }
+    val drawn = tiles.mapNotNull { tile -> tile.fileIds.mapNotNull { loaded[it] }.takeIf { it.isNotEmpty() }?.let { tile to it } }
+    if (drawn.isEmpty()) return
+    val success = LocalOrbitColors.current.success
+    val danger = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        drawn.forEach { (tile, pictures) ->
+            val tint = if (tile.failed) danger else success
+            Column(
+                Modifier
+                    .width(172.dp)
+                    .background(tint.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+                    .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                    .padding(8.dp)
+                    .testTag("$tag:${tile.stepId}"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val cover = pictures.first()
+                Image(
+                    bitmap = cover.image,
+                    contentDescription = cover.name.ifEmpty { tile.caption },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(6.dp)),
+                )
+                LandingNoResult.tileLabel(pictures.map { it.name })?.let {
+                    Text(
+                        it,
+                        Modifier.testTag("$tag:${tile.stepId}:name"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    tile.caption,
+                    Modifier.testTag("$tag:${tile.stepId}:caption"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (tile.failed) danger else muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The teal Sandbox badge on a SHELL step that runs in its own Orbit sandbox (§6.4.1); text only, like the other chips. */
+@Composable
+private fun SandboxBadge(sandbox: ShellStepSandboxSpec, modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val ink = if (dark) Color(0xFF67E8F9) else Color(0xFF0E7490)
+    val fill = if (dark) Color(0xFF22D3EE).copy(alpha = 0.18f) else Color(0xFF0891B2).copy(alpha = 0.13f)
+    val detail = LandingCandidateCopy.sandboxDetail(sandbox)
+    Text(
+        buildAnnotatedString {
+            append(LandingCandidateCopy.badgeSandbox)
+            if (detail != null) {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)) { append(" · $detail") }
+            }
+        },
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(fill)
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = ink,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable

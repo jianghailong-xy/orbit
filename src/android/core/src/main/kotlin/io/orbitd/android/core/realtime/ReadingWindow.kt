@@ -59,4 +59,26 @@ class TranscriptApi(private val api: OrbitApi, private val handle: SessionHandle
             query = listOf(query, "limit" to "200", "maxPayload" to "2048"))).body, EventPage.serializer())
     suspend fun full(seq: Long): RunEvent = Wire.decode(api.request(handle,
         ApiRequest(listOf("sessions", id, "events", "$seq", "full"), maxResponseBytes = 40L * 1024 * 1024)).body, RunEvent.serializer())
+    suspend fun searchEvents(q: String, limit: Int = 200): EventSearchResponse = Wire.decode(api.request(handle,
+        ApiRequest(listOf("sessions", id, "events", "search"),
+            query = listOf("q" to q, "limit" to "$limit"))).body, EventSearchResponse.serializer())
 }
+
+/** One matching event from `GET /sessions/:id/events/search` (web parity: `EventSearchHit`). */
+@Serializable
+data class EventSearchHit(
+    val seq: Long,
+    val type: String = "",
+    val toolName: String? = null,
+    val ts: String = "",
+    val snippet: String = "",
+)
+
+/** `GET /sessions/:id/events/search` response (web parity: `EventSearchResponse`). */
+@Serializable
+data class EventSearchResponse(
+    val q: String = "",
+    val total: Int = 0,
+    val totalCapped: Boolean = false,
+    val hits: List<EventSearchHit> = emptyList(),
+)

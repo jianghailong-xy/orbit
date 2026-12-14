@@ -207,6 +207,7 @@ var guideTopics = []guideTopic{
 		},
 		Rules: []string{
 			"The landing policy replaces the retired v1 landing check: there is no landingCheckCommand to set. Say what must be verified in policyText, and put a check that must always pass in hardGuardrails.",
+			"A long check declares its own limit: give the SHELL hard guardrail (or planned step) timeoutSeconds, up to the 3-hour default, rather than a timeout flag inside its command. A step stopped at its limit is reported as STEP_WALL_TIMEOUT, an infrastructure item for the coordinator, not a failed check.",
 			"Only the account owner edits the policy or approves, declines or cancels a candidate, in the Orbit app; no tool or command does it for them.",
 			"Under authority ASK_OWNER a candidate that passes waits in AWAITING_OWNER; under AUTOMATIC it lands. Wait for it with task_await or watch_create rather than polling project_landing_get.",
 		},
@@ -254,6 +255,7 @@ var guideTopics = []guideTopic{
 			{Op: "session_await", Optional: true, Why: "Be woken when it finishes a turn; end your turn after it."},
 		},
 		Rules: []string{
+			"For a self-contained handoff whose result belongs in this conversation, use the delegate tool. It does not require Session orchestration. " + delegatePlacementGuide,
 			"Session, agent and runner tools exist only while the account's Session orchestration switch is on. Without them do not try `orbit session`: record the work as a task (task-create), tell the user the switch is in Settings -> Session orchestration, and never claim a delegation.",
 			"Never open a session for what this turn can do, or for work already recorded as this session's task (R3). Work the user wants tracked is a task first: a session is one execution and can end, the task outlives it.",
 		},

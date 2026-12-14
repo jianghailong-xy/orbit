@@ -108,7 +108,7 @@ final class QueuedTurnCardsTests: XCTestCase {
 
     /// Everything on a `UserBubble` that is not a card: the turn's words and inputs, and how far it got.
     private static let notCards: Set<String> = [
-        "id", "text", "attachments", "ts", "clientTurnId", "turnId", "pending", "queued", "undelivered",
+        "id", "text", "attachments", "ts", "seq", "clientTurnId", "turnId", "pending", "queued", "undelivered",
         "note", "authoredByOrbit", "steer", "delivery", "withdrawable", "shell",
         "receipt", "deliveryCode", "deliveryReason", "opensTurn",
         // Settings › Translation: how far the owner's own message got in translation — their words,

@@ -170,10 +170,13 @@ final class TranslationWiringTests: XCTestCase {
         let mac = try source(app + "Views/SettingsMacCorePages.swift")
         XCTAssertTrue(mac.contains("SettingsMacSection(title: TranslationCopy.title) {"))
         XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)"))
-        XCTAssertTrue(mac.contains("Picker(TranslationCopy.yourLanguage, selection: $translationLanguage)"))
-        XCTAssertTrue(mac.contains("Picker(TranslationCopy.agentsWorkIn, selection: $translationAgentLanguage)"))
-        XCTAssertEqual(mac.components(separatedBy: "ForEach(TranslationLanguage.allCases, id: \\.self) { Text($0.name).tag($0) }").count - 1, 2,
-                       "both pickers over the full list")
+        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.yourLanguage,"),
+                      "Your language is the web's select (MacWebSelect), not a system Picker")
+        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.agentsWorkIn,"),
+                      "Agents work in is the web's select (MacWebSelect) too")
+        XCTAssertTrue(mac.contains("private static var translationLanguageOptions: [MacWebSelect<TranslationLanguage>.Option]"))
+        XCTAssertTrue(mac.contains("TranslationLanguage.allCases.map { MacWebSelect<TranslationLanguage>.Option(value: $0, label: $0.name) }"),
+                      "both selects are over the full list")
         XCTAssertTrue(mac.contains("UpdatePreferencesRequest(translationAgentLanguage: translationAgentLanguage.rawValue)"))
         XCTAssertTrue(mac.contains("TranslationCopy.translateConversationsHint(translationAgentLanguage)"))
         XCTAssertTrue(mac.contains("translationAgentLanguage = SessionTranslation.agentLanguage(p)"))

@@ -303,6 +303,20 @@ func newOpenCodeServerPassword() (string, error) {
 	return hex.EncodeToString(secret[:]), nil
 }
 
+// openCodeServerAuthEnv layers per-session Basic Auth credentials onto a cloned
+// copy of baseEnv so neither the caller's slice nor --standalone fallback env is
+// mutated. OpenCode 2.5+ reads OPENCODE_PASSWORD before OPENCODE_SERVER_PASSWORD
+// (and strips both from spawned tool/MCP processes), so setting both prevents an
+// ambient OPENCODE_PASSWORD from hijacking auth on either `opencode serve` or
+// `opencode run --server=<url>`.
+func openCodeServerAuthEnv(baseEnv []string, password string) []string {
+	return replaceEnv(append([]string(nil), baseEnv...), map[string]string{
+		"OPENCODE_PASSWORD":        password,
+		"OPENCODE_SERVER_USERNAME": openCodeServerUsername,
+		"OPENCODE_SERVER_PASSWORD": password,
+	})
+}
+
 // openCodeLoopbackURL extracts and validates a loopback http://127.0.0.1:<port> URL
 // announced by `opencode serve --hostname 127.0.0.1 --port 0`.
 func openCodeLoopbackURL(line string) string {
@@ -331,10 +345,7 @@ func startOpenCodeRunningServer(
 	procCtx, cancel := context.WithCancel(lifeCtx)
 	cmd := engineCommandContext(procCtx, spec.BinPath, "serve", "--hostname", "127.0.0.1", "--port", "0")
 	cmd.Dir = spec.ExecDir
-	cmd.Env = replaceEnv(spec.BaseEnv, map[string]string{
-		"OPENCODE_SERVER_USERNAME": openCodeServerUsername,
-		"OPENCODE_SERVER_PASSWORD": password,
-	})
+	cmd.Env = openCodeServerAuthEnv(spec.BaseEnv, password)
 	configureSessionProcessTree(cmd)
 
 	stdoutR, stdoutW, err := os.Pipe()
