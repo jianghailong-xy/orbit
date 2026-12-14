@@ -311,16 +311,22 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
     }
     /** A message the box never held — the auto-retry card's Continue (A07-12) — sent as anything typed is: written to the outbox
-     * before the POST, replayed under the same clientTurnId, and handed back to the box only if the server refuses it. */
-    suspend fun sendMessage(text: String) {
+     * before the POST, replayed under the same clientTurnId, and handed back to the box only if the server refuses it. With [model] —
+     * the provider-error card's "Continue on <model>" — it goes out on that model, which the session then stays on. */
+    suspend fun sendMessage(text: String, model: String? = null) {
         if (!state.value.loaded || state.value.busy || state.value.waiting || state.value.draft.pending != null || target != null) return
         mutable.update { it.copy(busy = true, error = null, notice = null) }
         try {
             val endpoint = sendEndpoint(api.detail())
+            // A turn on a running session names no model: the session moves onto it first, as the model menu moves it.
+            if (model != null && endpoint != "resume") api.mutation("config", buildJsonObject { put("model", model) }, HttpMethod.PATCH)
             val config = state.value.draft.resumeConfig
             val id = UUID.randomUUID().toString()
             val body = buildJsonObject {
-                if (endpoint == "resume") { config.filterKeys { it != "account" }.forEach { (k, v) -> put(k, v) }; config["account"]?.let { put("account", it) } }
+                if (endpoint == "resume") {
+                    config.filterKeys { it != "account" }.forEach { (k, v) -> put(k, v) }; config["account"]?.let { put("account", it) }
+                    model?.let { put("model", it) }
+                }
                 put("clientTurnId", id); put("content", text); put("kind", "message"); putJsonArray("attachmentIds") {}
             }
             val pending = PendingSend(id, endpoint, body, text, afterSeq = seenSeq)

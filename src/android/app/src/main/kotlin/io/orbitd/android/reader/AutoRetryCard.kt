@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.CursorRuntime
+import io.orbitd.android.composer.text
 import io.orbitd.android.tasks.TaskRunConflictCard
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
@@ -116,6 +117,20 @@ internal fun AutoRetryCard(notice: AutoRetryNotice, console: SessionConsole) {
                 OutlinedButton(enabled = !console.retryInFlight && !composer.busy && !composer.waiting && composer.draft.pending == null,
                     onClick = console::retryLastMessage) { Text(title) }
                 s.retryNowNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). A row of its own, so the note
+        // under Retry ("this could fail again") is not read as said of the other model.
+        val next = if (s.offersOtherModel) composer.catalog?.models(console.engine, console.provider)?.let { rows ->
+            AutoRetryLogic.modelAfterCurrent(console.detail?.text("model").orEmpty(), rows) { it.text("value") }
+        } else null
+        next?.text("value")?.let { value ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Or another model:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(enabled = !console.retryInFlight && !composer.busy && !composer.waiting && composer.draft.pending == null,
+                    onClick = { console.retryOnModel(value) }, modifier = Modifier.testTag("auto-retry-other-model")) {
+                    Text(AutoRetryLogic.retryOnModelTitle(next.text("label") ?: value, s.continues))
+                }
             }
         }
         // Where the Retry was, so the answer arrives where the press did: another run has the task.

@@ -455,8 +455,22 @@ export type TransientWaitKind =
  */
 export type TransientWaitClearance = () => Promise<boolean>;
 
-/** What a step decided: stop the pass with an outcome, or go on from the row it committed. */
-type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind; cleared?: TransientWaitClearance } | { next: ManagedRunner };
+/**
+ * What a step decided: stop the pass with an outcome, or go on from the row it committed. `verified`, given with the
+ * row that just entered STARTING, is the volume and storage the same step read and checked a moment ago: the next
+ * step of the same pass starts the instance on them rather than reading them again (`starting`).
+ */
+type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind; cleared?: TransientWaitClearance } | { next: ManagedRunner; verified?: VerifiedVolume };
+
+/**
+ * Every promise settled, then the first rejection in the order given thrown, or the values: reads and writes sent side
+ * by side, of which none is left running, and none of whose failures goes unhandled, once the caller decides.
+ */
+async function settledInOrder<T extends readonly unknown[] | []>(work: T): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  const settled = await Promise.allSettled(work);
+  for (const result of settled) if (result.status === 'rejected') throw result.reason;
+  return settled.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as { -readonly [K in keyof T]: Awaited<T[K]> };
+}
 
 /** The states a RUNNING desire drives towards READY (and READY itself, watched). */
 const ACTIVE_STATES = ['REQUESTED', 'PROVISIONING', 'STARTING', 'READY', 'FENCING'] as const;
@@ -652,8 +666,9 @@ export class ManagedRunnerManager {
     }
     try {
       let mapping = leased;
+      let verified: VerifiedVolume | undefined;
       for (let steps = 0; steps < MAX_STEPS_PER_PASS; steps += 1) {
-        const step = await this.step(mapping);
+        const step = await this.step(mapping, verified);
         if ('done' in step) {
           if (step.done === 'WAITING' && step.transientWait) {
             this.onTransientWait?.(mappingId, step.transientWait, step.cleared);
@@ -661,6 +676,7 @@ export class ManagedRunnerManager {
           return step.done;
         }
         mapping = step.next;
+        verified = step.verified;
       }
       return 'WAITING';
     } finally {
@@ -670,7 +686,7 @@ export class ManagedRunnerManager {
     }
   }
 
-  private async step(mapping: ManagedRunner): Promise<Step> {
+  private async step(mapping: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
     // A disabled owner's mapping goes to sleep whatever it wants and whenever it was to be retried.
     // FAILED, deletion and the states nothing drives are left to the rules below.
     const disabled = mapping.desiredState !== 'DELETED' && DRIVEN_WHILE_DISABLED.has(mapping.managementState)
@@ -706,14 +722,14 @@ export class ManagedRunnerManager {
       }
     }
     try {
-      return await this.drive(mapping, disabled);
+      return await this.drive(mapping, disabled, verified);
     } catch (error) {
       if (error instanceof Superseded) return { done: 'SUPERSEDED' };
       throw error;
     }
   }
 
-  private async drive(mapping: ManagedRunner, ownerDisabled = false): Promise<Step> {
+  private async drive(mapping: ManagedRunner, ownerDisabled = false, verified?: VerifiedVolume): Promise<Step> {
     try {
       if (ownerDisabled) return await this.whileDisabled(mapping);
       switch (mapping.managementState) {
@@ -724,7 +740,7 @@ export class ManagedRunnerManager {
         case 'PROVISIONING':
           return await this.provisioning(mapping);
         case 'STARTING':
-          return await this.starting(mapping);
+          return await this.starting(mapping, verified);
         case 'FENCING':
           return (await this.replacePredecessor(mapping)) ?? { done: 'FENCING' };
         case 'DRAINING':
@@ -903,41 +919,102 @@ export class ManagedRunnerManager {
     return { done: 'WAITING_CAPACITY' };
   }
 
+  /**
+   * The data volume, then the generation's credentials, then the volume's storage, then STARTING. The volume and both
+   * credentials are read side by side, and the credentials are made as soon as the volume exists rather than once it is
+   * bound: they need nothing of it, so a claim still binding (a provisioner's RBD create, the PV controller's bind of a
+   * pool volume) is waited for with them in place, and the PVC-Bound re-kick goes straight on to the Pod. Once the
+   * volume is bound and its storage checked and recorded, the same step enters STARTING, handing `starting` what it
+   * read (`Step.verified`).
+   */
   private async provisioning(start: ManagedRunner): Promise<Step> {
-    const { mapping, volume } = await this.ensureVolume(start);
+    const drive = this.backend.driveMount;
+    const [{ mapping, volume }, credential, mount] = await settledInOrder([
+      this.ensureVolume(start),
+      start.pvcUid ? this.backend.readCredential(start) : Promise.resolve(null),
+      start.pvcUid && drive ? drive.read(start) : Promise.resolve(null),
+    ]);
     if (!mapping.pvcUid) return { next: await this.commit(mapping, { pvcUid: volume.uid, ...this.settled(mapping), ...this.roomMade(mapping) }) };
-    if (!volume.boundTo) return this.volumeWait(mapping, 'PVC_UNBOUND');
 
-    const backing = await this.backend.readBacking(volume);
-    if (!backing) return this.volumeWait(mapping, 'PV_UNREADABLE');
-    const backingProblem = this.backend.backingProblem(backing, mapping);
+    const prepared = await this.credentialsInPlace(mapping, credential, mount);
+    if ('step' in prepared) return prepared.step;
+    let current = prepared.mapping;
+    // Pending when read, and something was made since: the claim may have bound meanwhile, and is read once more.
+    const bound = volume.boundTo || !prepared.made ? volume : await this.readVolumeAgain(current);
+    if (!bound.boundTo) return this.volumeWait(current, 'PVC_UNBOUND');
+
+    const backing = await this.backend.readBacking(bound);
+    if (!backing) return this.volumeWait(current, 'PV_UNREADABLE');
+    const backingProblem = this.backend.backingProblem(backing, current);
     if (backingProblem) throw new ManagedRunnerConflict('PV_CONFLICT', backingProblem);
-    if (!mapping.pvUid || !mapping.volumeHandle) return { next: await this.recordBacking(mapping, backing) };
-
-    const retired = await this.replaceRetiredCredential(mapping);
-    if (retired) return retired;
-    const issued = await this.ensureCredential(mapping);
-    if (!issued.mapping.podUid) {
-      const adopted = await this.adoptCredential(issued.mapping, issued.credential);
-      if (adopted) return { next: adopted };
-    }
-    const drive = await this.ensureDriveMount(issued.mapping);
-    if (drive) return drive;
+    if (!current.pvUid || !current.volumeHandle) current = await this.recordBacking(current, backing);
     return {
-      next: await this.commit(issued.mapping, {
+      next: await this.commit(current, {
         managementState: 'STARTING',
         stateEnteredAt: this.now(),
-        lastError: this.restartReason(issued.mapping),
-        ...this.settled(issued.mapping),
-        ...this.roomMade(issued.mapping),
+        lastError: this.restartReason(current),
+        ...this.settled(current),
+        ...this.roomMade(current),
       }),
+      verified: { volume: bound, backing },
     };
   }
 
-  private async starting(start: ManagedRunner): Promise<Step> {
-    const storage = await this.verifyStorage(start);
+  /**
+   * The generation's bootstrap credential, its hash adopted by the runner row, and the drive's mount credential
+   * delivered, from the reads `provisioning` made (`found`, `mount`). A retired generation's bootstrap credential is
+   * removed first (`replaceRetiredCredential`). The two are independent and made side by side: the mount credential's
+   * delivery writes no mapping row, so it never races the bootstrap credential's commits on the revision. `made` says
+   * whether anything was created here.
+   */
+  private async credentialsInPlace(
+    mapping: ManagedRunner,
+    found: ManagedCredential | null,
+    mount: ManagedCredential | null,
+  ): Promise<{ step: Step } | { mapping: ManagedRunner; made: boolean }> {
+    const retired = await this.replaceRetiredCredential(mapping, found);
+    if (retired) return { step: retired };
+    const [issued, delivered] = await settledInOrder([this.bootstrapCredential(mapping, found), this.driveMountInPlace(mapping, mount)]);
+    if (delivered === 'PENDING') return { step: await this.waitWithin(issued.mapping, 'DRIVE_MOUNT_PENDING') };
+    return { mapping: issued.mapping, made: issued.issued || delivered === 'DELIVERED' };
+  }
+
+  /** The bootstrap credential (`ensureCredential`) and, before any instance exists, the runner row's adoption of it. */
+  private async bootstrapCredential(mapping: ManagedRunner, found: ManagedCredential | null): Promise<{ mapping: ManagedRunner; issued: boolean }> {
+    const ensured = await this.ensureCredential(mapping, found);
+    if (ensured.mapping.podUid) return ensured;
+    return { mapping: (await this.adoptCredential(ensured.mapping, ensured.credential)) ?? ensured.mapping, issued: ensured.issued };
+  }
+
+  /** The mapping's recorded volume read again, held to the same identity as `ensureVolume` holds it. */
+  private async readVolumeAgain(mapping: ManagedRunner): Promise<ManagedVolume> {
+    const volume = await this.backend.readVolume(mapping);
+    if (!volume) throw new ManagedRunnerConflict('PVC_MISSING', `${this.backend.terms.volume} ${mapping.pvcName} (${mapping.pvcUid}) is gone`);
+    const problem = this.backend.volumeProblem(volume, mapping);
+    if (problem) throw new ManagedRunnerConflict('PVC_CONFLICT', problem);
+    return volume;
+  }
+
+  /**
+   * The instance of the generation: created once nothing holds the volume and the guard is proved in force, then
+   * watched until READY. `verified` is the volume and storage the step before, in the same pass, read and checked
+   * (`provisioning`); otherwise they are read and checked here (`verifyStorage`). With no instance recorded, one is
+   * about to be made, so what its create needs — the volume's holders, the processes' image agreement, the image
+   * channel — is read beside the instance rather than after it; each is still decided on in the order below, and all
+   * of them before anything is created.
+   */
+  private async starting(start: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
+    const creating = !start.podUid;
+    const storageRead = verified ? this.recordVolumeMeasurement(start, verified.volume).then(() => verified) : this.verifyStorage(start);
+    const [storage, found, holders, skewed, channel] = await settledInOrder([
+      storageRead,
+      this.backend.readInstance(start),
+      creating ? storageRead.then((read) => this.backend.volumeHolders(read)) : Promise.resolve([]),
+      creating ? this.skewedPeers() : Promise.resolve(null),
+      creating ? this.imageChannel(start) : Promise.resolve(null),
+    ]);
     let mapping = start;
-    let instance = await this.backend.readInstance(mapping);
+    let instance = found;
     if (!instance && mapping.podUid) {
       // The recorded instance is gone, and nothing proves it stopped writing.
       return this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', this.goneUnproven(mapping));
@@ -951,10 +1028,8 @@ export class ManagedRunnerManager {
       // The one instance of this generation, created only on a volume nothing else holds (a backup's
       // helper container, an attachment left behind), and only where the backend's single-instance
       // guard is known to refuse any other.
-      const holders = await this.backend.volumeHolders(storage);
       if (holders.length > 0) return this.volumeInUse(mapping, holders.join(', '));
       // Read afresh before every create; a read that fails throws, and nothing is written or created.
-      const skewed = await this.skewedPeers();
       if (skewed) return this.imageSkew(mapping, skewed);
       const waited = (mapping.lastError as { code?: unknown } | null)?.code;
       if (waited === 'VOLUME_IN_USE' || waited === 'RUNNER_IMAGE_SKEW') {
@@ -965,11 +1040,10 @@ export class ManagedRunnerManager {
         });
       }
       // An account without Beta updates has its Pods made from the stable release's image, where one is pinned.
-      const channel = await this.imageChannel(mapping);
-      await this.backend.requireInstanceGuard(mapping, channel);
+      await this.backend.requireInstanceGuard(mapping, channel!);
       const begun = await this.beginOperation(mapping, 'CREATE_POD');
       try {
-        instance = await this.backend.createInstance(begun, channel);
+        instance = await this.backend.createInstance(begun, channel!);
       } catch (error) {
         // Refused for a holder that came after the look above, with nothing made: the same wait.
         if (error instanceof ManagedVolumeHeld) return this.volumeInUse(begun, error.detail, { resourceOperationState: 'COMPLETED' });
@@ -1963,12 +2037,11 @@ export class ManagedRunnerManager {
   }
 
   /**
-   * The bootstrap credential of a generation the gate retired: removed, by UID, before this
-   * generation's is issued under the same name. It stopped working when the generation advanced.
+   * The bootstrap credential of a generation the gate retired (`credential`, as just read): removed, by UID, before
+   * this generation's is issued under the same name. It stopped working when the generation advanced.
    */
-  private async replaceRetiredCredential(mapping: ManagedRunner): Promise<Step | null> {
+  private async replaceRetiredCredential(mapping: ManagedRunner, credential: ManagedCredential | null): Promise<Step | null> {
     if (mapping.podUid) return null;
-    const credential = await this.backend.readCredential(mapping);
     if (!credential || credential.generation === null || credential.generation >= mapping.generation) return null;
     // Not this runner's: ensureCredential reports the conflict.
     if (credential.ownerId !== mapping.ownerId || credential.runnerId !== mapping.runnerId) return null;
@@ -2399,12 +2472,15 @@ export class ManagedRunnerManager {
   }
 
   /**
-   * The bootstrap credential of the mapping's generation. A new one carries a fresh credential; once
-   * an instance has been started no new credential is ever issued under it here.
+   * The bootstrap credential of the mapping's generation (`found`, as just read). A new one carries a fresh credential;
+   * once an instance has been started no new credential is ever issued under it here.
    */
-  private async ensureCredential(mapping: ManagedRunner): Promise<{ mapping: ManagedRunner; credential: ManagedCredential }> {
+  private async ensureCredential(
+    mapping: ManagedRunner,
+    found: ManagedCredential | null,
+  ): Promise<{ mapping: ManagedRunner; credential: ManagedCredential; issued: boolean }> {
     let current = mapping;
-    let credential = await this.backend.readCredential(mapping);
+    let credential = found;
     if (!credential) {
       if (mapping.podUid) {
         const { terms } = this.backend;
@@ -2418,7 +2494,7 @@ export class ManagedRunnerManager {
     }
     const problem = this.backend.credentialProblem(credential, current);
     if (problem) throw new ManagedRunnerConflict('SECRET_CONFLICT', problem);
-    return { mapping: current, credential };
+    return { mapping: current, credential, issued: !found };
   }
 
   /**
@@ -2426,31 +2502,32 @@ export class ManagedRunnerManager {
    * instance of the generation is created (docs/drive-technical-design.md §4.3, §6.1): the CSI plugin reads
    * it when the kubelet publishes the drive. An older generation's is removed first. Issuing revokes every live mount
    * credential of the runner, this generation's included, so one that was issued and never delivered (a crash, a
-   * failed create) holds nothing. Null once it is in place, or where runners receive no drive.
+   * failed create) holds nothing. `found` is the read `provisioning` made. IN_PLACE when it already was (or where
+   * runners receive no drive), DELIVERED once delivered here, PENDING while another one under the name is removed: the
+   * caller waits (DRIVE_MOUNT_PENDING). It writes no mapping row.
    */
-  private async ensureDriveMount(mapping: ManagedRunner): Promise<Step | null> {
+  private async driveMountInPlace(mapping: ManagedRunner, found: ManagedCredential | null): Promise<'IN_PLACE' | 'DELIVERED' | 'PENDING'> {
     const drive = this.backend.driveMount;
-    if (!drive) return null;
-    const mine = (found: ManagedCredential) => found.ownerId === mapping.ownerId && found.runnerId === mapping.runnerId;
-    const current = (found: ManagedCredential) => mine(found) && found.generation === mapping.generation && !!found.token && !found.removing;
-    const found = await drive.read(mapping);
-    if (found && current(found)) return null;
+    if (!drive) return 'IN_PLACE';
+    const mine = (read: ManagedCredential) => read.ownerId === mapping.ownerId && read.runnerId === mapping.runnerId;
+    const current = (read: ManagedCredential) => mine(read) && read.generation === mapping.generation && !!read.token && !read.removing;
+    if (found && current(found)) return 'IN_PLACE';
     if (found && !mine(found)) {
       throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
     }
     if (found) {
-      if (found.removing) return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
+      if (found.removing) return 'PENDING';
       await drive.remove(mapping, found);
     }
     await revokeDriveMountCredentials(this.prisma, mapping.runnerId, mapping.generation + 1);
     const { token } = await issueDriveMountCredential(this.prisma, { ownerId: mapping.ownerId, runnerId: mapping.runnerId, generation: mapping.generation });
     const delivered = await drive.deliver(mapping, token);
     if (!mine(delivered)) throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
-    if (current(delivered) && delivered.token === token) return null;
+    if (current(delivered) && delivered.token === token) return 'DELIVERED';
     // Another one under the name (an older one not gone yet, or one whose credential the issue above revoked):
     // removed, and this generation's delivered on a later pass.
     if (!delivered.removing) await drive.remove(mapping, delivered);
-    return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
+    return 'PENDING';
   }
 
   /** An instance under the fixed name that is not this generation's is a conflict for an operator.

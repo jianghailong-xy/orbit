@@ -17,7 +17,9 @@
 #                 then the shared, apiserver and web tests
 #   gateway       go test -race ./... in src/link-gateway     (Go link gateway)
 #   agent-eval    scripts/agent-eval.sh deterministic          (Agent contract eval)
-#   go-runner     go test -timeout 30m ./... in src/runner-go  (Go runner)
+#   go-runner     go test -timeout $GO_TEST_TIMEOUT ./... in src/runner-go  (Go runner)
+#                   GO_TEST_TIMEOUT (default 30m; digits then s, m or h, else refused) and
+#                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment
 #   swift         swift test in src/macos/OrbitKit, in swift:6.1  (Swift core)
 #   pg            24 pg specs (or all, --pg-all) against a throwaway PostgreSQL
 #   images        docker build of both images, then scripts/image-boot-check.sh
@@ -53,7 +55,7 @@ while [ $# -gt 0 ]; do
     --pg-all) pg_all=1 ;;
     --images) with_images=1 ;;
     --list) printf '%s\n' "${all_jobs[@]}" images; exit 0 ;;
-    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) jobs+=("$1") ;;
   esac
@@ -159,9 +161,17 @@ for job in "${jobs[@]}"; do
     javascript)    need javascript node && run javascript js ;;
     gateway)       need gateway go && run gateway bash -c 'cd src/link-gateway && go test -race ./...' ;;
     agent-eval)    need agent-eval go && run agent-eval scripts/agent-eval.sh deterministic ;;
-    go-runner)     need go-runner go && run go-runner env -i PATH="$PATH" HOME="$HOME" \
+    go-runner)
+                   go_timeout=${GO_TEST_TIMEOUT:-30m}
+                   [[ $go_timeout =~ ^[0-9]+(s|m|h)$ ]] || {
+                     echo "GO_TEST_TIMEOUT=$go_timeout is not a Go duration (digits then s, m or h); refused" >&2
+                     exit 2; }
+                   need go-runner go && run go-runner env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
-                     bash -c 'cd src/runner-go && go test -timeout 30m ./...' ;;
+                     GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
+                     bash -c 'cd src/runner-go && if [ -n "$GO_TEST_SKIP" ]; then
+                       go test -timeout "$GO_TEST_TIMEOUT" -skip "$GO_TEST_SKIP" ./...
+                     else go test -timeout "$GO_TEST_TIMEOUT" ./...; fi' ;;
     swift)         need swift docker && { mkdir -p "$swift_scratch";
                      run swift docker run --rm --memory=8g -v "$root":/w:ro -v "$swift_scratch":/sb \
                        -w /w/src/macos/OrbitKit swift:6.1 swift test --scratch-path /sb; } ;;
