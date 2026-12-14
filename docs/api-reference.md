@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 48 |
 | `user` | 630 |
 | `admin` | 48 |
-| `runner` | 288 |
+| `runner` | 289 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1018** |
+| **Total** | **1019** |
 
 ## Public routes
 
@@ -944,6 +944,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/projects/:id/integration/observe` | body `ObserveIntegrationDto`; path `id` | `RunnerProjectsController.observeIntegration` |
 | `POST` | `/api/runner/projects/:id/landing-policy/propose-change` | body `ProposeLandingPolicyChangeDto`; path `id` | `RunnerProjectsController.proposeLandingPolicyChange` |
 | `GET` | `/api/runner/projects/:id/landings` | path `id`; query `candidateId`, `followLineage`, `state` | `RunnerProjectsController.getProjectLandings` |
+| `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/amend` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.amendPolicyGatePlan` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/plan` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.submitPolicyGatePlan` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/policy-gate/verdict` | body `Object`; path `candidateId`, `id` | `RunnerProjectsController.recordPolicyGateVerdict` |
 | `POST` | `/api/runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result` | body `Object`; path `candidateId`, `id`, `stepId` | `RunnerProjectsController.reportLandingVerifierResult` |
