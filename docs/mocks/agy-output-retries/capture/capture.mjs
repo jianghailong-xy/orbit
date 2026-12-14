@@ -1,4 +1,4 @@
-// Real-build shots for the agy output-retries board: today's two raw lines vs the one line the runner sends now.
+// Real-build shots for the agy output-retries board: today's two raw lines vs the auto-retry card it gets now.
 //   node capture.mjs <dist> <outDir> <scene,...>
 // Run with cwd = a tree's src/web, so @playwright/test and @orbit/shared resolve from that tree.
 import { chromium } from '@playwright/test';
@@ -31,8 +31,6 @@ const workspace = {
   lastEngine: 'antigravity', lastProvider: 'antigravity', provider: 'antigravity', lastModel: 'gemini-4-neon', model: null, effort: null,
 };
 const SAID = 'agent executor error: generating and executing: A response attempt was discarded due to a generation error Output retries exhausted after 4 attempts';
-// What the runner sends from bbfe232fd0 on (antigravity.go agyOutputRetriesExhaustedText).
-const NOW_SAYS = 'The model failed to produce a usable reply, so Antigravity stopped this turn (Output retries exhausted after 4 attempts). Send a message to carry on from where it stopped; if it keeps happening, switch to another model.';
 const head = [
   { seq: 1, type: 'user', ts: before(12), payload: { text: 'Add a CSV export to the monthly report page and cover it with a test.' } },
   { seq: 2, type: 'system', ts: before(12), payload: { subtype: 'init', provider: 'antigravity' } },
@@ -44,20 +42,22 @@ const tail = (seq) => ({ seq, type: 'turn_end', ts: iso(NOW - 30_000), payload: 
 const TODAY = [...head,
   { seq: 6, type: 'system', ts: iso(NOW - 31_000), payload: { stderr: 'Output retries exhausted after 4 attempts\n' } },
   { seq: 7, type: 'error', ts: iso(NOW - 30_000), payload: { message: SAID } }, tail(8)];
-const AFTER = [...head, { seq: 6, type: 'error', ts: iso(NOW - 30_000), payload: { message: NOW_SAYS } }, tail(7)];
-function sessionOf(n, events, error) {
+// From 7d6adfaae8 the runner reports agy's whole sentence once (its stderr echo held back) and the server arms the retry.
+const AFTER = [...head, { seq: 6, type: 'error', ts: iso(NOW - 30_000), payload: { message: SAID } }, tail(7)];
+function sessionOf(n, events, error, { retryAt = null, retryAttempts = 0 } = {}) {
   return {
     id: uid(10 + n), workspaceId: workspace.id, workspace, runnerId: runner.id, assignedRunnerId: runner.id,
     title: 'Monthly report CSV export', status: 'FAILED', runState: 'FAILED', lifecycleState: 'OPEN',
     provider: 'antigravity', engine: 'antigravity', model: 'gemini-4-neon', effort: null, numTurns: 1,
-    permissionMode: 'bypassPermissions', retryAt: null, retryAttempts: 0,
+    permissionMode: 'bypassPermissions', retryAt, retryAttempts,
     error, createdAt: before(13), updatedAt: iso(NOW - 30_000), startedAt: before(13), lastTurnAt: iso(NOW - 30_000), shareToken: null,
     events,
   };
 }
 const SCENES = [
   { name: 'today', session: sessionOf(1, TODAY, SAID) },
-  { name: 'after', session: sessionOf(2, AFTER, NOW_SAYS) },
+  { name: 'armed', session: sessionOf(2, AFTER, SAID, { retryAt: iso(NOW + 28_000), retryAttempts: 0 }) },
+  { name: 'gaveup', session: sessionOf(3, AFTER, SAID, { retryAt: null, retryAttempts: 3 }) },
 ].filter((s) => !only.length || only.includes(s.name));
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -96,7 +96,7 @@ for (const s of SCENES) {
     return route.fallback();
   });
   await page.goto(`/sessions/${one.id}`);
-  await page.locator('.chat-error').first().waitFor({ timeout: 60_000 });
+  await page.locator('.chat-error, .chat-quota').first().waitFor({ timeout: 60_000 });
   await page.locator('#boot').waitFor({ state: 'detached', timeout: 60_000 }).catch(() => {});
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1500);

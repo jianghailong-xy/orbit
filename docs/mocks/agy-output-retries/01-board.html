@@ -28,14 +28,14 @@
   .b-part ol, .b-part ul { margin: 6px 0 0; padding-left: 22px; }
   .b-part li { margin: 4px 0; }
   .b-muted { color: #5b6270; }
-  .b-crop { height: 400px; overflow: hidden; border: 1px solid #d5d8de; border-radius: 10px; background: #fff; }
+  .b-crop { height: 600px; overflow: hidden; border: 1px solid #d5d8de; border-radius: 10px; background: #fff; }
   .b-crop img { border: 0; border-radius: 0; }
 </style>
 </head>
 <body>
 
 <section class="b-part" id="part-1">
-  <h1>Antigravity「Output retries exhausted」：两行红字 → 一句说清楚的话</h1>
+  <h1>Antigravity「Output retries exhausted」：两行红字 → 和 Claude 一样自动重试</h1>
   <p class="b-sub">起因：你 12-13 截图里的两行红字。agy 自己的报错——Google 模型连续 4 次没生成出可用回复，agy 放弃了这一轮。Orbit 原样转发了它的两种说法，也没说该干什么。</p>
   <div class="b-card">
     <table class="b-tl">
@@ -48,37 +48,34 @@
 </section>
 
 <section class="b-part" id="part-2">
-  <h2>① 今天 vs ② 现在（bbfe232fd0，只改 runner，三端界面零改动）</h2>
-  <p class="b-sub">两张都是当前 web 的真实构建截图，同一份 fixture，只差 runner 发来的事件。示例对话是编的，错误原文是你截图里的那条。</p>
+  <h2>① 今天 vs ② 自动重试中 vs ③ 3 次都失败（7d6adfaae8，界面零新增，用的是 Claude 那张卡）</h2>
+  <p class="b-sub">三张都是真实 web 构建截图，同一份 fixture：① 用改动前的构建，②③ 用含这次 shared 名单改动的构建。示例对话是编的，错误原文是你截图里的那条。</p>
   <div class="b-row">
-    <figure class="b-fig"><figcaption><span class="b-num red">1</span>今天：两行红字，都是 agy 原话</figcaption>
+    <figure class="b-fig"><figcaption><span class="b-num red">1</span>今天：两行红字，会话停住</figcaption>
       <div class="b-crop"><img src="shots/1-today.png"></div>
-      <div class="b-note">用户看不出是谁的错、做到哪了、该怎么办。</div></figure>
-    <figure class="b-fig"><figcaption><span class="b-num">2</span>现在：一行，说清发生了什么和怎么办</figcaption>
-      <div class="b-crop"><img src="shots/2-after.png"></div>
-      <div class="b-note">stderr 那句不再进对话（runner 只记日志）；原话保留在括号里；给出两条路：发消息接着做，反复出现就换模型。</div></figure>
+      <div class="b-note">用户看不出是谁的错、该怎么办，只能自己再发一次。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">2</span>现在：Provider unavailable · Retrying in 28 sec</figcaption>
+      <div class="b-crop"><img src="shots/2-armed.png"></div>
+      <div class="b-note">服务器按 Claude 的节奏自动重发原消息，最多 3 次，可以关掉页面；开关能关；"Retry now anyway" 立即重发。agy 原话在灰框里，只出现一次（stderr 那句 runner 只记日志）。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">3</span>3 次都失败 → 交还给你</figcaption>
+      <div class="b-crop"><img src="shots/3-gaveup.png"></div>
+      <div class="b-note">琥珀色 "Auto-retry gave up · Retry now"，和 Claude 完全相同。</div></figure>
   </div>
-  <p class="b-muted" style="margin:14px 0 0">为什么不自动重发：这一轮里工具可能已经跑过（截图里"Used 1 tool"），自动重发可能重复执行。和 Google 半路 404 的处理一致。</p>
 </section>
 
 <section class="b-part" id="part-3">
-  <h2>待定 · 要你拍板：要不要再往前走一步</h2>
-  <div class="b-ab">
-    <div class="b-card">
-      <h2 style="font-size:17px">方案 A：到此为止<span class="b-rec">推荐</span></h2>
-      <ul>
-        <li>已提交，runner 发版后三端自动生效。</li>
-        <li>不足：仍是红色"错误"；下面那句 "Session failed. Send a message to resume this session." 和新句子的建议重复。</li>
-      </ul>
-    </div>
-    <div class="b-card">
-      <h2 style="font-size:17px">方案 B：给按钮</h2>
-      <ul>
-        <li>这一行改成卡片，带 <b>Continue</b>（替你发 "continue"）和 <b>Switch model</b>（和额度卡一样的换模型入口）。</li>
-        <li>代价：web + macOS/iOS + Android 三端各加一张卡和测试；还要 runner 给这类失败打一个分类，客户端才认得出。</li>
-        <li>值不值得取决于它出现得多不多——目前只见过你这一次。</li>
-      </ul>
-    </div>
+  <h2>为什么可以照搬 Claude 的重试</h2>
+  <div class="b-card">
+    <ul>
+      <li>之前顾虑"这一轮工具可能已经跑过，重发会重复执行"。但 Claude 的重试本来就会重发这种轮次：服务器把原消息发回<b>同一个续接的对话</b>，模型看得到自己已经跑过的工具，接着做。agy 也是续接同一个对话，所以同样成立。</li>
+      <li>改动：shared（web + 服务器共用）、macOS/iOS、Android 三份可重试名单各加一行 agy 原话前缀，各带测试；runner 改为上报 agy 完整原话（只收到短句时补上前缀），这样服务器才认得出来。</li>
+      <li>已验证：runner 测试、shared 65 个测试、Android EngineErrors + 名单对齐测试（20 个）通过；macOS 测试在 Mac 上跑。</li>
+    </ul>
+    <p style="margin:14px 0 6px"><b>要你知道</b></p>
+    <ul class="b-muted">
+      <li>卡片文案是通用的 "The Antigravity CLI API could not answer"，没有专门说"模型生成失败"。如果以后反复出现、要换模型才好，可以再给这类加 "Switch model"。</li>
+      <li>runner 和服务器（shared 名单）都要发版才生效；只发 runner 不发服务器，会只剩一行 agy 原话、不会自动重试。</li>
+    </ul>
   </div>
 </section>
 
