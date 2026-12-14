@@ -2017,6 +2017,7 @@ private struct MacSessionSearchButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                 Text("Search sessions")
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("⌘K")
                     .font(.orbitMeta)

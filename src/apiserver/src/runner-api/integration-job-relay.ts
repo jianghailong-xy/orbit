@@ -756,6 +756,7 @@ async function readCandidateCommandFields(
         command?: string;
         cwd?: string;
         expectedExitCode?: number;
+        timeoutSeconds?: number;
         sandbox?: ShellStepSandboxSpec | null;
       };
       if (typeof spec.command === 'string') {
@@ -764,6 +765,7 @@ async function readCandidateCommandFields(
           command: spec.command,
           ...(typeof spec.cwd === 'string' ? { cwd: spec.cwd } : {}),
           ...(typeof spec.expectedExitCode === 'number' ? { expectedExitCode: spec.expectedExitCode } : {}),
+          ...(typeof spec.timeoutSeconds === 'number' ? { timeoutSeconds: spec.timeoutSeconds } : {}),
           ...(spec.sandbox && typeof spec.sandbox === 'object' ? { sandbox: spec.sandbox } : {}),
         };
       }

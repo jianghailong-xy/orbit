@@ -149,6 +149,8 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     candidateCommitSha: '3f1c2a9111111111111111111111111111111111',
     candidateTreeSha: '5e5bfca111111111111111111111111111111111',
     candidateRef: 'refs/heads/orbit/candidate/cand-inline-1',
+    currentJobId: 'job-shell-1',
+    currentJobState: 'RUNNING',
     state: 'VERIFYING',
     failureCode: null,
     catchUpFromId: null,

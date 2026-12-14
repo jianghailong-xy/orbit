@@ -15,6 +15,7 @@ import {
   ACCESS_TOKEN_REFRESH_WINDOW_MS,
   accountName,
   codexUsageSnapshot,
+  codexVersionFromUserAgent,
   loginBackendBase,
   loginForwardedHeaders,
   loginMissingReason,
@@ -28,6 +29,13 @@ import {
   usageLimitResetAt,
 } from './codex-login-gateway';
 import { CodexLoginService } from './codex-login.service';
+import {
+  accountModels,
+  parseCodexModels,
+  planModelRefusal,
+  planModelRefusalMessage,
+  readPoolOfferedModels,
+} from './codex-pool-models';
 import { responseCostMicros } from './openai-prices';
 import {
   credentialOwnerDisabled,
@@ -51,8 +59,22 @@ import { decryptSecret, encryptSecret } from './provider-crypto';
 import { readResponsesEvent, type ResponsesOutcome } from './responses-stream-tap';
 import { servesKeptSubagent } from './kept-subagent-gateway';
 
+/** A header's first value. */
+const firstHeader = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);
+
+/** The model codex's request body names, if it is codex's JSON. */
+function modelOf(body: Buffer): string | null {
+  const model = (parseJson(body) as { model?: unknown } | undefined)?.model;
+  return typeof model === 'string' && model ? model : null;
+}
+
 /** How long a refresh may take before the request that needed it is answered 502. */
 const REFRESH_TIMEOUT_MS = 15_000;
+
+/** How long a read of an account's models (`GET /codex/models`) may take. */
+const MODELS_TIMEOUT_MS = 10_000;
+/** How soon the same account's models, on the same plan, are asked for again after a read that failed. */
+const MODELS_RETRY_MS = 10 * 60_000;
 
 /** A 429 that is the subscription's limit, which a wait mends — `usage_not_included` is a plan, not a limit. */
 const SPENT = new Set([...SPENT_ERROR_CODES].filter((code) => code !== 'usage_not_included'));
@@ -75,11 +97,15 @@ export interface GatewayLogin {
   spentUntil: Date | null;
   pausedAt?: Date | null;
   pausedUntil?: Date | null;
+  /** Its plan, and the models the backend listed for it under `modelsPlan` (migration 2297). */
+  plan?: string | null;
+  models?: unknown;
+  modelsPlan?: string | null;
 }
 
 const LOGIN_SELECT = {
   accountId: true, userId: true, email: true, state: true, accessTokenEnc: true, expiresAt: true,
-  spentUntil: true, pausedAt: true, pausedUntil: true,
+  spentUntil: true, pausedAt: true, pausedUntil: true, plan: true, models: true, modelsPlan: true,
 } as const;
 
 /** What a refresh came to. */
@@ -139,6 +165,12 @@ type Refreshed =
  *   picks the account until it passes and the failed turn's retry waits for that instead of a ladder.
  * - WHAT IT USED: the usage each answer ends with, per session and hour, into PoolLoginLedger, with the
  *   x-codex-* window reading the answer carried.
+ * - WHAT THE ACCOUNT MAY RUN (migration 2297, codex-pool-models.ts): a turn on an account with no model list
+ *   read under its current plan — never read, or its plan rewritten by a refresh since — has the backend's
+ *   `GET /codex/models` read on that account in the background (readModels), which is what the pool's
+ *   pickers and routing offer from. A turn the backend refuses because the account's plan does not include
+ *   its model has the list read again and is answered 400 in words that say so — the plan, the model, what
+ *   the pool can run, and what to do — and the session is owed the same line, in place of the backend's own.
  *
  * No database connection is held while a response streams: every read and every write is made before the
  * answer starts — the refresh's included — or handed to the ledger's batch.
@@ -149,6 +181,9 @@ export class PoolLoginGatewayService {
   private readonly agent = new HttpsAgent({ keepAlive: true, maxSockets: 256 });
   /** The refresh in flight for each account, which every request that needs one in this process shares. */
   private readonly refreshing = new Map<string, Promise<Refreshed>>();
+  /** When each (pool, account, plan)'s models were last asked for in the background, so a failing read is not
+   *  repeated on every turn. */
+  private readonly modelReads = new Map<string, number>();
   private readonly notices: PoolNotices;
 
   constructor(
@@ -200,6 +235,16 @@ export class PoolLoginGatewayService {
     if (!answer) return;
     const status = answer.response.statusCode ?? 502;
     const reading = this.readUsage(caller, login, answer, now);
+    const version = turn ? codexVersionFromUserAgent(firstHeader(req.headers['user-agent'])) : undefined;
+    const notInPlan = turn && answer.body ? planModelRefusal(status, parseJson(answer.body)) : null;
+    if (notInPlan) {
+      await this.notInPlan(res, caller, login, notInPlan.model ?? modelOf(body) ?? 'this model', version);
+      this.log.log(`session ${caller.sessionId} account ${account}: ${req.method} ${target.path} → ${status} (model not in the account's plan) in ${Date.now() - started}ms`);
+      return;
+    }
+    if (turn && !accountModels({ state: login.state, plan: login.plan ?? null, models: login.models, modelsPlan: login.modelsPlan ?? null })) {
+      this.readModelsSoon(caller.poolId, login.accountId, login.plan ?? null, version);
+    }
     if (answer.body) {
       const outcome = await this.answeredWhole(caller, login, answer, reading, now);
       this.record(caller, login, outcome, now);
@@ -312,6 +357,81 @@ export class PoolLoginGatewayService {
       return null;
     }
     return result;
+  }
+
+  /**
+   * The backend refused the turn's model for this account's plan: the account's models read again (the
+   * plan may have changed under its list), and the turn answered 400 in words naming the account's plan,
+   * the model, what the pool can run and what to do — the line the session is owed too, as a spent
+   * account's is.
+   */
+  private async notInPlan(res: Response, caller: GatewayCaller, login: GatewayLogin, model: string, version: string | undefined) {
+    await this.readModels(caller.poolId, login.accountId, version);
+    const current = await this.prisma.poolCodexLogin.findUnique({
+      where: { poolId_accountId: { poolId: caller.poolId, accountId: login.accountId } },
+      select: { plan: true },
+    });
+    const offered = (await readPoolOfferedModels(this.prisma, caller.poolId))?.filter((slug) => slug !== model) ?? null;
+    const message = planModelRefusalMessage(login, caller.poolLabel, current?.plan ?? login.plan ?? null, model, offered);
+    await this.owe(caller, message);
+    refuse(res, 400, 'orbit_pool_model_not_in_plan', message);
+  }
+
+  /** readModels in the background, at most once per MODELS_RETRY_MS for the same account and plan. */
+  private readModelsSoon(poolId: string, accountId: string, plan: string | null, version: string | undefined): void {
+    const key = `${poolId}|${accountId}|${plan ?? ''}`;
+    const last = this.modelReads.get(key);
+    if (last !== undefined && Date.now() - last < MODELS_RETRY_MS) return;
+    this.modelReads.set(key, Date.now());
+    void this.readModels(poolId, accountId, version);
+  }
+
+  /**
+   * The models the Codex backend says this account may run — `GET /codex/models` on the account's own
+   * credential, as the codex CLI asks it when signed in itself (recorded: codex-chatgpt-startup-recording.json),
+   * with `client_version` the codex the turn came from — recorded with the plan the account is on now
+   * (CodexLoginService.recordModels). Null, recording nothing, when the account cannot be asked (gone,
+   * signed out, its access token expired — a refresh is a turn's to make) or the answer lists none. Never
+   * throws, and nothing of the credential reaches its log lines.
+   */
+  async readModels(poolId: string, accountId: string, version?: string): Promise<string[] | null> {
+    const account = maskedAccount(accountId);
+    try {
+      const row = await this.prisma.poolCodexLogin.findUnique({
+        where: { poolId_accountId: { poolId, accountId } },
+        select: { accessTokenEnc: true, expiresAt: true, state: true, plan: true },
+      });
+      if (!row || row.state !== 'ACTIVE' || row.expiresAt.getTime() <= Date.now()) return null;
+      const target = new URL(`${this.upstream}/models`);
+      if (version) target.searchParams.set('client_version', version);
+      const headers: Record<string, string> = {
+        accept: 'application/json',
+        authorization: `Bearer ${decryptSecret(row.accessTokenEnc)}`,
+        'chatgpt-account-id': accountId,
+        originator: 'codex_cli_rs',
+        ...(version ? { version } : {}),
+      };
+      const { status, body } = await new Promise<{ status: number; body: Buffer }>((resolve, reject) => {
+        const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+        const request = send(target, { method: 'GET', headers, ...(target.protocol === 'https:' ? { agent: this.agent } : {}) }, (response) => {
+          readAll(response).then((read) => resolve({ status: response.statusCode ?? 0, body: read }), reject);
+        });
+        request.on('error', reject);
+        request.setTimeout(MODELS_TIMEOUT_MS, () => request.destroy(new Error('the backend went quiet')));
+        request.end();
+      });
+      const models = status >= 200 && status < 300 ? parseCodexModels(parseJson(body)) : null;
+      if (!models) {
+        this.log.warn(`account ${account}: its models could not be read (the backend answered ${status})`);
+        return null;
+      }
+      await this.logins.recordModels(poolId, accountId, row.plan, models, new Date());
+      this.log.log(`account ${account} (${row.plan ?? 'unknown'} plan): ${models.length} models`);
+      return models;
+    } catch (e) {
+      this.log.warn(`account ${account}: its models could not be read: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /** The subscription's windows the answer's headers carry, into the ledger; null when it carries none. */

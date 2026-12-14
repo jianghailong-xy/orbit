@@ -34,6 +34,8 @@ internal object EngineErrors {
         "exceeded retry limit, last status: 429 too many requests",
         // Antigravity losing the connection to Google before the model answered (droppedConnectionErrorPrefix).
         "agent executor error: generating and executing: request failed: ",
+        // Antigravity giving up a turn after the model's reply failed to generate on every attempt.
+        "agent executor error: generating and executing: a response attempt was discarded due to a generation error",
         // Antigravity refusing to start on a model and effort Google's model list briefly did not offer.
         "invalid model selection (")
 

@@ -189,6 +189,8 @@ func (c *cloner) startLocked(request CloneRequest) {
 		defer c.wg.Done()
 		defer cancel()
 		c.changed()
+		// A clone is a new checkout on the volume: not while the startup volume check is looking at them.
+		awaitStartupVolume(ctx, "the clone of workspace "+request.WorkspaceID)
 		report := cloneWorkDir(ctx, request, c.machine, func(progress int) {
 			c.mu.Lock()
 			job.report.Progress = &progress

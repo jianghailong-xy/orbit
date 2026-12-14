@@ -1578,7 +1578,7 @@ model Workspace {
   // The machine (Runner) this workspace lives on, set when `orbit register` mints it;
   // null for hand-made config workspaces. Cascade so unregistering a machine drops them.
   runnerId            String?   @map("runner_id") @db.Uuid
-  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: SetNull)
   // The project directory the runtime runs in for this workspace, and its coding-tool key.
   workDir             String?   @map("work_dir")
   // The workspace's repository, used to bootstrap a project's ProjectCodebase binding. The
@@ -1969,6 +1969,60 @@ model ManagedRunner {
   @@unique([runnerId, ownerId], map: "managed_runner_runner_id_owner_id_key")
   @@unique([defaultWorkspaceId, ownerId], map: "managed_runner_default_workspace_id_owner_id_key")
   @@map("managed_runner")
+}
+
+/// One blank data volume made ahead of any signup (Tier 5A, migration 2303, docs/managed-runner-volume-pool.md):
+/// created under its own claim `mr-pool-<id>`, formatted and initialized by an init Pod (`mr-pool-init-<id>`, the
+/// runner image's `init-volume`) with no user data, its claim deleted so the Retained PV is Released, then claimed
+/// once — by one mapping, for good — and reserved for that mapping's fixed-name claim `mr-data-<runner uuid>`, which
+/// binds to it through `spec.volumeName`. A trigger keeps a volume's identity and its mapping, once recorded, and lets
+/// the state only go forward (PREPARING → READY → CLAIMED → BOUND, or FAILED), so no volume a mapping was given ever
+/// returns to the pool. Written only by the manager (managed-volume-pool.ts); never exposed.
+model ManagedVolumePool {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  /// The environment and the volume shape it was made for: a claim takes only a volume of the profile's current
+  /// storage class and capacity, which the PV controller would otherwise refuse to bind.
+  clusterKey     String                 @map("cluster_key")
+  namespace      String
+  storageClass   String                 @map("storage_class")
+  capacity       String
+  state          ManagedVolumePoolState @default(PREPARING)
+  /// The pool claim `mr-pool-<id>` and the PV it was provisioned, as first observed.
+  claimUid       String?                @unique @map("claim_uid")
+  pvName         String?                @unique @map("pv_name")
+  pvUid          String?                @unique @map("pv_uid")
+  volumeHandle   String?                @unique @map("volume_handle")
+  /// The init Pod, and when it ended Succeeded: the volume is formatted and holds the runner's empty home.
+  initPodUid     String?                @map("init_pod_uid")
+  initializedAt  DateTime?              @map("initialized_at") @db.Timestamptz(3)
+  /// When its claim was gone and its PV Released: ready to be claimed.
+  readyAt        DateTime?              @map("ready_at") @db.Timestamptz(3)
+  /// The one mapping that claimed it, and that mapping's runner, whose claim name the PV is reserved for.
+  mappingId      String?                @unique @map("mapping_id") @db.Uuid
+  runnerId       String?                @map("runner_id") @db.Uuid
+  claimedAt      DateTime?              @map("claimed_at") @db.Timestamptz(3)
+  /// When the mapping recorded the PV as its own: the PVC was bound to exactly this PV.
+  boundAt        DateTime?              @map("bound_at") @db.Timestamptz(3)
+  lastError      String?                @map("last_error")
+  /// The manager replica filling it until `leaseExpiresAt` (PREPARING only).
+  leaseHolder    String?                @map("lease_holder")
+  leaseExpiresAt DateTime?              @map("lease_expires_at") @db.Timestamptz(3)
+  stateEnteredAt DateTime               @default(now()) @map("state_entered_at") @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([clusterKey, namespace, state, readyAt], map: "managed_volume_pool_location_state_idx")
+  @@map("managed_volume_pool")
+}
+
+enum ManagedVolumePoolState {
+  PREPARING
+  READY
+  CLAIMED
+  BOUND
+  FAILED
+
+  @@map("managed_volume_pool_state")
 }
 
 /// The fixed capacity budget of one managed runner environment and what is reserved from it now
@@ -9029,6 +9083,12 @@ model PoolCodexLogin {
   throttledUntil  DateTime?    @map("throttled_until")
   usage           Json?
   usageReadAt     DateTime?    @map("usage_read_at")
+  // Migration 2297, written by the pool gateway: the model slugs the Codex backend's `GET /codex/models`
+  // listed for this account, and the `plan` it was read under — a list read under another plan than the
+  // account's current one counts as unread (codex-pool-models.ts).
+  models          Json?
+  modelsPlan      String?      @map("models_plan")
+  modelsReadAt    DateTime?    @map("models_read_at")
   createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt       DateTime     @updatedAt @map("updated_at")
 
