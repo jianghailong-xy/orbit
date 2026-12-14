@@ -607,6 +607,8 @@ object LandingCandidateCopy {
     const val notNow = "Not now"
     const val expand = "Expand"
     const val collapse = "Collapse"
+    const val details = "Details"
+    const val landingDetails = "Landing details"
     const val openTaskSession = "Open task session"
 
     const val stagePrepare = "Prepare"
@@ -683,6 +685,7 @@ object LandingCandidateCopy {
     fun verifiedEqualsLanded(tree7: String) = "verified tree $tree7 == landed tree $tree7"
     fun allChecksVerified(count: Int, sha7: String) = "All $count ${if (count == 1) "check" else "checks"} verified on tree $sha7"
     fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
+    fun moreRunning(count: Int) = "+ $count more running"
     fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
     fun landingBlocked(reason: String) = "Landing blocked · $reason"
     /** A failed candidate's title: a sandbox that never ran its step says so instead of the bare code. */

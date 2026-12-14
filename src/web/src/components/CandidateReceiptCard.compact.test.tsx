@@ -111,9 +111,9 @@ describe('the compact card in the conversation', () => {
     expect(card.textContent).toContain('Landing into main');
     expect(card.querySelector('[data-stage-strip="true"]')).not.toBeNull();
     expect(card.querySelector('[data-running-step="s5"]')?.textContent).toContain('Run native unit and UI tests on iPhone');
-    expect(card.textContent).toContain(COMPACT.MORE_RUNNING(1));
+    expect(card.textContent).toContain(COPY.MORE_RUNNING(1));
     expect(hostButton(COPY.CANCEL)).toBeDefined();
-    expect(hostButton(`${COMPACT.DETAILS} ›`)).toBeDefined();
+    expect(hostButton(`${COPY.DETAILS} ›`)).toBeDefined();
     expect(host.querySelector('[data-candidate-steps="true"]')).toBeNull();
     expect(host.querySelector('[data-policy-turn]')).toBeNull();
     expect(popup()).toBeNull();
@@ -121,7 +121,7 @@ describe('the compact card in the conversation', () => {
 
   it('Details opens the full card in a popup: every check, the policy box, Cancel landing', async () => {
     await mount(verifying());
-    await click(hostButton(`${COMPACT.DETAILS} ›`));
+    await click(hostButton(`${COPY.DETAILS} ›`));
     const dialog = popup();
     expect(dialog).not.toBeNull();
     expect(dialog!.querySelector('[data-candidate-steps="true"]')?.querySelectorAll('[data-step-kind]').length).toBe(7);
@@ -191,7 +191,7 @@ describe('the compact card in the conversation', () => {
     ));
     expect(host.textContent).toContain('6 Shell ✓');
     expect(host.querySelector('[data-stage-strip="true"]')).toBeNull();
-    await click(hostButton(`${COMPACT.DETAILS} ›`));
+    await click(hostButton(`${COPY.DETAILS} ›`));
     expect(popup()?.querySelectorAll('[data-step-kind="SHELL"]').length).toBe(6);
   });
 });

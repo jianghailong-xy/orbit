@@ -14,6 +14,7 @@ struct InlineLandingCandidateCardView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
     @State private var candidate: ProjectLandingCandidate?
+    @State private var hasCoordinator = false
     @State private var expandedWhenSettled = false
     @State private var acting = false
     @State private var actionError: String?
@@ -46,7 +47,7 @@ struct InlineLandingCandidateCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             toolHeaderBar
             if let candidate {
-                if candidate.state == .landed && !expandedWhenSettled {
+                if isCompactPhone && candidate.state == .landed && !expandedWhenSettled {
                     compactSettledReceipt(candidate)
                 } else {
                     LandingCandidateReceiptView(
@@ -54,12 +55,14 @@ struct InlineLandingCandidateCardView: View {
                         now: Date(),
                         acting: acting,
                         actionError: actionError,
+                        hasCoordinator: hasCoordinator,
                         showStageStrip: true,
+                        chatCard: true,
                         onApprove: candidate.state == .awaitingOwner && candidate.ownerMayMerge
                             ? { approve(candidate) } : nil,
                         onDecline: candidate.state == .awaitingOwner ? { decline(candidate) } : nil,
                         onCancel: candidate.state.isCancellable ? { cancel(candidate) } : nil)
-                    if candidate.state == .landed {
+                    if isCompactPhone && candidate.state == .landed {
                         Button("\(InlineLandingCopy.collapse) ⌃") {
                             withAnimation(.easeInOut(duration: 0.15)) { expandedWhenSettled = false }
                         }
@@ -160,10 +163,19 @@ struct InlineLandingCandidateCardView: View {
 
     private func pollCandidate() async {
         guard let api, !call.projectId.isEmpty else { return }
+        hasCoordinator = false
+        var loadedCoordinator = false
         while !Task.isCancelled {
             if let resp = try? await api.projectLandingCandidates(call.projectId, candidateId: call.candidateId) {
                 if let match = call.candidateId.flatMap({ id in resp.candidates.first(where: { $0.id == id }) })
                     ?? resp.candidates.first {
+                    if !loadedCoordinator, !match.state.isTerminal, match.state != .awaitingOwner,
+                       match.plan?.steps.contains(where: InlineLandingCopy.stepLeftWithoutResult) == true,
+                       let project = try? await api.projectCriteria(projectID: call.projectId) {
+                        hasCoordinator = project.coordinatorSessionId?.isEmpty == false
+                        loadedCoordinator = true
+                    }
+                    guard !Task.isCancelled else { return }
                     candidate = match
                     if match.state.isTerminal { return }
                 }

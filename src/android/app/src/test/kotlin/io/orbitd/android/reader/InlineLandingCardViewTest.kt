@@ -479,9 +479,123 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
 
         // Displays descendant C2 (with its Smart Catch-Up banner) instead of freezing on superseded C1.
-        compose.onNodeWithTag("inline-landing:cand-child:live").assertExists()
-        compose.onNodeWithTag("inline-landing:cand-child:catchup").assertExists()
-        compose.onNodeWithTag("inline-landing:cand-old:live").assertDoesNotExist()
+        compose.onNodeWithTag("inline-landing:cand-child:compact").assertExists()
+        compose.onNodeWithTag("inline-landing:cand-child:catchup", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("inline-landing:cand-old:compact").assertDoesNotExist()
+    }
+
+    // The conversation's card is compact in every state; its details open in a sheet (board landing-card-compact-popup).
+
+    private fun showCompact(
+        candidate: ProjectLandingCandidate,
+        opened: MutableList<String> = mutableListOf(),
+        onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
+        onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    ) {
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(
+                            candidate = candidate,
+                            onOpenSession = { opened += it },
+                            onApprove = onApprove,
+                            onDecline = { null },
+                            onCancel = onCancel,
+                            now = now,
+                            compact = true,
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun compactChatCardNamesTheRunningCheckAndKeepsTheRowsInItsDetailsSheet() {
+        val opened = mutableListOf<String>()
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), opened, onCancel = { null })
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:compact").assertExists()
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextContains("Landing into main · 4 tasks batched", substring = true)
+        compose.onNodeWithTag("$tag:stages:verify", useUnmergedTree = true).assertTextEquals("↻ Verify 2/3")
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("Browser visual check · Settings & Start Card · 2m 22s")
+        compose.onNodeWithTag("$tag:cancel").assertExists()
+        compose.onNodeWithTag("$tag:steps:s1:kind").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:policy-agent").assertDoesNotExist()
+
+        compose.onNodeWithTag("$tag:details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:details-sheet").assertExists()
+        compose.onNodeWithTag("$tag:steps:s1:kind").assertTextEquals("SHELL")
+        compose.onNodeWithTag("$tag:policy-agent").assertExists()
+        // A session link in the sheet opens the session and closes the sheet.
+        compose.onNodeWithTag("$tag:steps:s3:action").assertTextEquals("Watch ›").performClick()
+        compose.waitForIdle()
+        assertEquals("sess-verifier-1", opened.last())
+        compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+    }
+
+    @Test fun compactChatCardCancelsWithoutOpeningAndATapOnTheCardOpensTheDetails() {
+        var cancelled = false
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), onCancel = { cancelled = true; null })
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:cancel").performClick()
+        compose.waitForIdle()
+        assertTrue(cancelled)
+        compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:details-sheet").assertExists()
+    }
+
+    @Test fun compactChatCardKeepsNotNowAndMergeOnTheCard() {
+        var approved = false
+        showCompact(
+            sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "PASS"),
+            onApprove = { approved = true; null },
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("✓ verified tree 5e5bfca")
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Not now")
+        compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main").performClick()
+        compose.waitForIdle()
+        assertTrue(approved)
+        compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+    }
+
+    @Test fun compactChatCardHidesMergeWhenOwnerActionsMergeIsFalse() {
+        showCompact(
+            sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "NEEDS_OWNER")
+                .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = false)),
+            onApprove = { null },
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Not now")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
+    @Test fun compactChatCardSaysWhatLandedAndOpensTheFullReceipt() {
+        showCompact(sampleCandidate(LandingCandidateStates.LANDED, allPassed = true, verdict = "PASS"))
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextContains("Landed into main · 3f1c2a9 · 4 tasks", substring = true)
+        compose.onNodeWithTag("$tag:stages", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextContains("Shell", substring = true)
+        compose.onNodeWithTag("$tag:details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:tree-seal").assertTextEquals("✓ verified tree 5e5bfca == landed tree 5e5bfca")
+        compose.onNodeWithTag("$tag:steps:s1:kind").assertExists()
+    }
+
+    @Test fun chatLineNamesTheFailedCheckAndTheQuietWait() {
+        val failedStep = sampleSteps()[0].copy(status = LandingPlanStepStatuses.FAILED, summary = "3 failed\nmore")
+        val failed = sampleCandidate(LandingCandidateStates.FAILED).let { it.copy(plan = it.plan!!.copy(steps = listOf(failedStep))) }
+        assertEquals(LandingChatLine.Failed("✕ Web typecheck & affected vitest — 3 failed"), InlineLandingCalls.chatLine(failed, now))
+        val quiet = sampleCandidate(LandingCandidateStates.VERIFYING).copy(quiet = true, quietSeconds = 360)
+        assertEquals(LandingChatLine.Quiet("Quiet for 6m"), InlineLandingCalls.chatLine(quiet, now))
+        val running = sampleCandidate(LandingCandidateStates.VERIFYING)
+        assertEquals(LandingChatLine.Running("Browser visual check · Settings & Start Card", "2m 22s", 0), InlineLandingCalls.chatLine(running, now))
     }
 
     @Test fun sessionCardsLandingApprovalRevealCardTriggersRevealOnTap() {

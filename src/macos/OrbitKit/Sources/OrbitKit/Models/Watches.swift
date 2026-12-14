@@ -299,6 +299,18 @@ public struct WatchTarget: Codable, Equatable, Sendable {
     /// target on it reads. Nil on a session that runs no task, on a task or session this account
     /// can't read, on every task target, and from a server older than the field.
     public var targetTask: WatchTargetTask? = nil
+    /// A session target that is a landing: how its landing settled and its project's coordinator. A
+    /// landing's run state reads AWAITING_INPUT for as long as it is open, so the strip words it by
+    /// this instead (`WatchProjection.stripGlyph`). Nil on every other target, and from an older server.
+    public var targetLanding: WatchTargetLanding? = nil
+}
+
+/// A landing target's own standing (`WatchTarget.targetLanding`).
+public struct WatchTargetLanding: Codable, Equatable, Sendable {
+    /// `project_landing.settled_as` (LANDED, MERGED, DECLINED, …); nil while the landing is open.
+    public let settledAs: String?
+    /// The landing's project's coordinator session, where a reader follows it; nil when it has none.
+    public let coordinatorSessionId: String?
 }
 
 /// The task a session target runs (`WatchTarget.targetTask`): its id, title and standing.

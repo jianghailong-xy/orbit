@@ -301,7 +301,12 @@ public enum DriveLogic {
     /// Markdown, PDFs, web pages, text and code — in the list's order, which the counter counts and ‹ › step through.
     /// Size doesn't take a file out: one too large to draw says so in the viewer, as on the web.
     public static func viewerFiles(_ rows: [DriveEntry]) -> [DriveEntry] {
-        rows.filter { $0.isFile && preview(name: $0.name, size: 0) != .none }
+        rows.filter(isViewable)
+    }
+
+    /// A file the viewer can show, as the web's `isViewableDriveEntry`: a plain click or Open shows it there.
+    public static func isViewable(_ entry: DriveEntry) -> Bool {
+        entry.isFile && preview(name: entry.name, size: 0) != .none
     }
 
     /// The viewer's counter, as the web's: "3 / 6".

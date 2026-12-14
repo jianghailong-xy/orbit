@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -243,6 +244,7 @@ internal fun InlineLandingToolRowView(
             onCancel = host.onCancel,
             hasCoordinator = host.hasCoordinator,
             loadEvidence = host.loadEvidence,
+            compact = true,
         )
     }
 }
@@ -267,6 +269,10 @@ internal fun InlineLandingCandidateCard(
     hasCoordinator: Boolean = false,
     /** Reads one evidence file as a stored picture, or null when it is not one; no reader draws no evidence. */
     loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
+    /** The conversation's card: compact in every state, the full card in a Details sheet (board landing-card-compact-popup). */
+    compact: Boolean = false,
+    /** A settled receipt drawn open (the Details sheet), not folded behind Expand. */
+    startExpanded: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val tag = "inline-landing:${candidate.id}"
@@ -277,7 +283,7 @@ internal fun InlineLandingCandidateCard(
     val danger = MaterialTheme.colorScheme.error
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    var expanded by rememberSaveable(candidate.id) { mutableStateOf(false) }
+    var expanded by rememberSaveable(candidate.id) { mutableStateOf(startExpanded) }
     var acting by remember(candidate.id) { mutableStateOf(false) }
     var actionError by remember(candidate.id) { mutableStateOf<String?>(null) }
 
@@ -292,6 +298,33 @@ internal fun InlineLandingCandidateCard(
                 acting = false
             }
         }
+    }
+
+    if (compact) {
+        CompactLandingCandidateCard(
+            candidate = candidate,
+            tag = tag,
+            now = now,
+            acting = acting,
+            actionError = actionError,
+            onApprove = onApprove?.let { { runAction(it) } },
+            onDecline = onDecline?.let { { runAction(it) } },
+            onCancel = onCancel?.let { { runAction(it) } },
+            modifier = modifier,
+        ) { close ->
+            InlineLandingCandidateCard(
+                candidate = candidate,
+                onOpenSession = { close(); onOpenSession(it) },
+                onApprove = onApprove,
+                onDecline = onDecline,
+                onCancel = onCancel,
+                now = now,
+                hasCoordinator = hasCoordinator,
+                loadEvidence = loadEvidence,
+                startExpanded = true,
+            )
+        }
+        return
     }
 
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -535,6 +568,177 @@ internal fun InlineLandingCandidateCard(
 
             actionError?.let { err ->
                 Text(err, Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelSmall, color = danger)
+            }
+        }
+    }
+}
+
+/**
+ * The conversation's landing card (board docs/mocks/landing-card-compact-popup): title, status pill, the five stage chips,
+ * one line and the one action, in every state. A tap anywhere on it, or Details, opens [details] in a bottom sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactLandingCandidateCard(
+    candidate: ProjectLandingCandidate,
+    tag: String,
+    now: Instant,
+    acting: Boolean,
+    actionError: String?,
+    onApprove: (() -> Unit)?,
+    onDecline: (() -> Unit)?,
+    onCancel: (() -> Unit)?,
+    modifier: Modifier,
+    details: @Composable (close: () -> Unit) -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val success = LocalOrbitColors.current.success
+    val warning = LocalOrbitColors.current.needsYou
+    val danger = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var detailsOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
+
+    val isApproval = candidate.isAwaitingOwner
+    val tint = when {
+        candidate.isLanded -> success
+        isApproval -> AgentTone
+        candidate.isFailed -> danger
+        else -> accent
+    }
+    val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
+    val heading = when {
+        candidate.isLanded -> "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, candidate.taskCount)}"
+        isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
+        candidate.isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
+        else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
+    }
+    val statusText = buildString {
+        append(LandingCandidateCopy.statePill(candidate.state))
+        if ((candidate.isLanded || (!candidate.isTerminal && !isApproval)) && elapsed != null) append(" · $elapsed")
+    }
+    val shape = RoundedCornerShape(12.dp)
+
+    Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            buildString {
+                append(LandingCandidateCopy.toolLabel)
+                if (candidate.taskCount > 0) append(" · ${candidate.taskCount} ${if (candidate.taskCount == 1) "task" else "tasks"}")
+            },
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+            color = muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(tint.copy(alpha = 0.06f), shape)
+                .border(1.dp, tint.copy(alpha = 0.30f), shape)
+                .clickable(role = Role.Button) { detailsOpen = true }
+                .padding(12.dp)
+                .testTag("$tag:compact"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    heading,
+                    Modifier.weight(1f).testTag("$tag:title"),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                StatusPill(statusText, tint, "$tag:status")
+            }
+            if (!candidate.isLanded) {
+                FiveStageProgressStrip(stages = InlineLandingCalls.stages(candidate), tag = "$tag:stages")
+            }
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (candidate.isCatchUp) {
+                    Text(
+                        "⚡ ${LandingCandidateCopy.smartCatchUpPrefix} · ${candidate.catchUpAttempt.coerceAtLeast(1)} of 3",
+                        Modifier.testTag("$tag:catchup"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = warning,
+                    )
+                }
+                val line = InlineLandingCalls.chatLine(candidate, now)
+                val (text, color, mono) = when (line) {
+                    is LandingChatLine.Running -> Triple(
+                        listOfNotNull(line.name, line.duration).joinToString(" · ") +
+                            if (line.more > 0) "  ${LandingCandidateCopy.moreRunning(line.more)}" else "",
+                        accent, false,
+                    )
+                    is LandingChatLine.Quiet -> Triple("${LandingCandidateCopy.badgeQuiet} · ${line.text}", warning, false)
+                    is LandingChatLine.Verified -> Triple("✓ ${line.text}", success, true)
+                    is LandingChatLine.Failed -> Triple(line.text, danger, false)
+                    is LandingChatLine.Plain -> Triple(line.text, muted, false)
+                }
+                Text(
+                    text,
+                    Modifier.weight(1f).testTag("$tag:line"),
+                    style = MaterialTheme.typography.labelSmall.let { if (mono) it.copy(fontFamily = FontFamily.Monospace) else it },
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isApproval) {
+                    OutlinedButton(
+                        onClick = { onDecline?.invoke() },
+                        enabled = !acting && onDecline != null,
+                        modifier = Modifier.testTag("$tag:decline"),
+                    ) { Text(LandingCandidateCopy.notNow) }
+                    if (candidate.ownerMayMerge) {
+                        Button(
+                            onClick = { onApprove?.invoke() },
+                            enabled = !acting && onApprove != null && !candidate.candidateTreeSha.isNullOrBlank(),
+                            modifier = Modifier.testTag("$tag:approve"),
+                        ) { Text(LandingCandidateCopy.mergeInto(candidate.targetBranch)) }
+                    }
+                } else if (!candidate.isTerminal && onCancel != null) {
+                    TextButton(
+                        onClick = { onCancel() },
+                        enabled = !acting,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("$tag:cancel"),
+                    ) { Text(LandingCandidateCopy.cancel) }
+                }
+                TextButton(
+                    onClick = { detailsOpen = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("$tag:details"),
+                ) { Text("${LandingCandidateCopy.details} ›") }
+            }
+        }
+        actionError?.let { err ->
+            Text(err, Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelSmall, color = danger)
+        }
+    }
+
+    if (detailsOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { detailsOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
+                    .testTag("$tag:details-sheet"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(LandingCandidateCopy.landingDetails, style = MaterialTheme.typography.titleMedium)
+                details { detailsOpen = false }
             }
         }
     }

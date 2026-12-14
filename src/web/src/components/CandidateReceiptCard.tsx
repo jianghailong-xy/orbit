@@ -1090,7 +1090,7 @@ export function CandidateReceiptCard({
       line = (
         <span className="candidate-compact-now" data-running-step={first.id}>
           {`${first.name}${dur ? ` · ${dur}` : ''}`}
-          {runningSteps.length > 1 ? <span className="candidate-foot-quiet">{` ${COMPACT.MORE_RUNNING(runningSteps.length - 1)}`}</span> : null}
+          {runningSteps.length > 1 ? <span className="candidate-foot-quiet">{` ${COPY.MORE_RUNNING(runningSteps.length - 1)}`}</span> : null}
         </span>
       );
     } else {
@@ -1159,7 +1159,7 @@ export function CandidateReceiptCard({
               <Button variant="primary" size="small" onClick={() => setDetailsOpen(true)}>{`${COMPACT.ANSWER} ›`}</Button>
             ) : (
               <button type="button" className="candidate-link-btn" data-landing-details="true" onClick={() => setDetailsOpen(true)}>
-                {`${COMPACT.DETAILS} ›`}
+                {`${COPY.DETAILS} ›`}
               </button>
             )}
           </span>
@@ -1168,7 +1168,7 @@ export function CandidateReceiptCard({
         <Dialog
           open={detailsOpen}
           onClose={() => setDetailsOpen(false)}
-          title={COMPACT.LANDING_DETAILS}
+          title={COPY.LANDING_DETAILS}
           width={760}
           className="candidate-details-dialog"
         >

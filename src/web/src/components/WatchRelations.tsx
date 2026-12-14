@@ -8,6 +8,7 @@ import {
   SESSION_TARGET_WORDS,
   STRIP_LABEL,
   STRIP_MANAGE,
+  STRIP_OPEN_COORDINATOR,
   STRIP_OPEN_SESSION,
   STRIP_OPEN_TASK,
   ago,
@@ -19,7 +20,9 @@ import {
   stripCounts,
   stripLine,
   stripStaleLine,
-  targetHref,
+  landingTargetWord,
+  LANDING_TARGET_SUCCESS,
+  stripTargetHref,
   targetName,
   waitedOn,
   waitsBeyondTasks,
@@ -246,8 +249,10 @@ export function SessionWatchStrip({ sessionId }: { sessionId: string }) {
           </div>
           <div className="ct-foot">
             {single && (
-              <Link to={targetHref(single.targetKind, single.targetResourceId)}>
-                {single.targetKind === 'SESSION' ? STRIP_OPEN_SESSION : STRIP_OPEN_TASK}
+              <Link to={stripTargetHref(single)}>
+                {single.targetLanding?.coordinatorSessionId
+                  ? STRIP_OPEN_COORDINATOR
+                  : single.targetKind === 'SESSION' ? STRIP_OPEN_SESSION : STRIP_OPEN_TASK}
               </Link>
             )}
             <Link to="/following">{STRIP_MANAGE}</Link>
@@ -279,6 +284,18 @@ function WatchTargetPill({ target }: { target: WatchTargetView }) {
   if (!standing) return null;
   if (target.targetKind === 'TASK') {
     return <TaskStatusPill status={standing.status} running={standing.running} queued={standing.queued} />;
+  }
+  // A landing's run state says AWAITING_INPUT for as long as it is open: it reads by its landing instead.
+  const landing = target.targetLanding;
+  if (landing) {
+    const settled = landing.settledAs;
+    const landingTone = settled == null ? 'todo' : LANDING_TARGET_SUCCESS.includes(settled) ? 'done' : 'cancelled';
+    return (
+      <span className={`status-pill ${landingTone}`}>
+        <span className="status-dot" />
+        {landingTargetWord(settled)}
+      </span>
+    );
   }
   const tone = SESSION_TARGET_TONE[standing.status] ?? 'cancelled';
   return (
@@ -319,7 +336,7 @@ function StripWatch({ watch, now, listsTargets }: { watch: WatchView; now: numbe
             key={`${t.targetKind}:${t.targetResourceId}`}
             className="ct-row"
             data-row-focus=""
-            to={targetHref(t.targetKind, t.targetResourceId)}
+            to={stripTargetHref(t)}
           >
             <span className="ct-pill">
               <WatchTargetPill target={t} />
