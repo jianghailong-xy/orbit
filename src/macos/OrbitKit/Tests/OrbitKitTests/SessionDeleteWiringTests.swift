@@ -148,7 +148,7 @@ final class SessionDeleteWiringTests: XCTestCase {
         let agents = code(try appSource("AgentsModel.swift"))
         let load = try slice(agents, from: "func loadSessions(agentID: String, view: SessionView, reset: Bool = false) async {",
                              to: "\n    }\n")
-        let read = try positions(["let read = try await api.listSessions(view: view)",
+        let read = try positions(["let read = try await sessionListReads.read(",
                                   "let all = SessionFilter.removing(trashing, from: read)",
                                   "assignIfChanged(\\.allSessions, all)",
                                   "SessionFilter.forAgent(all, agentID: agentID, view: view)"], in: load)

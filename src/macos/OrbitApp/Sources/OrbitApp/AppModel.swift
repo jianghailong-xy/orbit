@@ -4440,7 +4440,8 @@ final class AppModel {
                 try await api.listSessions(view: .open, projectId: address.projectID)
             }
             let completedRead = Task {
-                try await api.listSessions(view: .completed, projectId: address.projectID)
+                try await api.listSessions(view: .completed, projectId: address.projectID,
+                                       limit: SessionListPage.projectCap)
             }
             defer {
                 openRead.cancel()
@@ -4483,7 +4484,8 @@ final class AppModel {
         if poll.members != projectSessions { projectSessions = poll.members }
         guard poll.moved || Date().timeIntervalSince(readAt) >= SessionProjectMembers.completedRefresh else { return }
         do {
-            let rows = try await api.listSessions(view: .completed, projectId: address.projectID)
+            let rows = try await api.listSessions(view: .completed, projectId: address.projectID,
+                                                 limit: SessionListPage.projectCap)
             guard projectSessionsAddress == address, !Task.isCancelled else { return }
             let kept = SessionFilter.removing(trashingSessions, from: rows)
             let completed = SessionProjectMembers.members(of: address.projectID, in: kept)

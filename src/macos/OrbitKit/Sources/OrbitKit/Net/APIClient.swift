@@ -202,12 +202,19 @@ public final class APIClient: @unchecked Sendable {
     /// an answer: a project with nothing completed is common, and asking again under the old
     /// spelling only doubled that read, on every poll. (A pre-Completed server with nothing Open
     /// answers an empty list for Completed too, and keeps it.)
+    ///
+    /// Completed, Trash and All always carry a `limit` — `limit`, or a workspace page
+    /// (``SessionListPage/size``) when none is given: the server builds those lists whole on every
+    /// read, and the whole history of a large account took a minute to build. Open sends one only
+    /// when asked; its whole read is versioned.
     public func listSessions(view: SessionView = .open,
-                             runnerId: String? = nil, projectId: String? = nil,
-                             includeLanding: Bool = false) async throws -> [Session] {
+                             runnerId: String? = nil, workspaceId: String? = nil, projectId: String? = nil,
+                             includeLanding: Bool = false, limit: Int? = nil) async throws -> [Session] {
+        let limit = view == .open ? limit : (limit ?? SessionListPage.size)
         do {
             let sessions = try await listSessions(queryValue: view.queryValue, runnerId: runnerId,
-                                                  projectId: projectId, includeLanding: includeLanding)
+                                                  workspaceId: workspaceId, projectId: projectId,
+                                                  includeLanding: includeLanding, limit: limit)
             let matchesScope: Bool
             if view == .open {
                 matchesScope = true
@@ -225,7 +232,8 @@ public final class APIClient: @unchecked Sendable {
             // Fall through to the compatibility request.
         }
         return try await listSessions(queryValue: view.legacyQueryValue, runnerId: runnerId,
-                                      projectId: projectId, includeLanding: includeLanding)
+                                      workspaceId: workspaceId, projectId: projectId,
+                                      includeLanding: includeLanding, limit: limit)
     }
 
     /// How many rows `GET /sessions?view=<view>&limit=1` answers: 0 or 1. The welcome card's read of
@@ -242,11 +250,13 @@ public final class APIClient: @unchecked Sendable {
         init(from decoder: Decoder) throws {}
     }
 
-    private func listSessions(queryValue: String, runnerId: String?, projectId: String?,
-                              includeLanding: Bool = false) async throws -> [Session] {
+    private func listSessions(queryValue: String, runnerId: String?, workspaceId: String?, projectId: String?,
+                              includeLanding: Bool, limit: Int?) async throws -> [Session] {
         var q = [URLQueryItem(name: "view", value: queryValue)]
         if let runnerId { q.append(URLQueryItem(name: "runnerId", value: runnerId)) }
+        if let workspaceId { q.append(URLQueryItem(name: "workspaceId", value: workspaceId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
+        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
         // The project sessions page's own widening (§2.9 LS6): LANDING rows ride along, with the
         // subject summary their Landings group is folded from. Only ever with a project.
         if includeLanding, projectId != nil {

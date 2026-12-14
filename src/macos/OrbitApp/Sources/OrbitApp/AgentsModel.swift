@@ -103,6 +103,21 @@ final class AgentsModel {
     /// session updates in another workspace.
     private(set) var allProjectSessions: [Session] = []
     private(set) var sessionsLoading = false
+    /// How many rows a Completed / Trash / All read of this pane asks for: a page
+    /// (`SessionListPage.size`, as the web's list), grown a page at a time by Show more.
+    private(set) var sessionLimit = SessionListPage.size
+    /// The last Completed / Trash / All read answered a full page, so there is probably more behind it.
+    private(set) var hasMoreSessions = false
+    private(set) var loadingMoreSessions = false
+    /// The pane's Completed / Trash / All reads, one on the wire per list: a poll, a row action's
+    /// refresh and the page's own first read that fall together share it, and a read the client gave
+    /// up waiting for is not sent again at once (`SingleFlightRead`).
+    struct SessionListReadKey: Hashable {
+        let view: SessionView
+        let workspaceID: String
+        let limit: Int?
+    }
+    let sessionListReads = SingleFlightRead<SessionListReadKey, [Session]>()
     /// The last (agent, view) `loadSessions` ran for, so a row action can silently refresh the same
     /// list without the view having to thread the agent id / tab back in.
     private var lastSessionQuery: (agentID: String, view: SessionView)?
@@ -626,7 +641,11 @@ final class AgentsModel {
         // Only the initial (`reset`) fetch of a *different* list blanks; re-entering the same one
         // revalidates in place. Compare before overwriting `lastSessionQuery` with the new query.
         let sameList = lastSessionQuery.map { $0.agentID == agentID && $0.view == view } ?? false
-        if !sameList { cancelPendingOpenRowFlush() }
+        if !sameList {
+            cancelPendingOpenRowFlush()
+            sessionLimit = SessionListPage.size
+            assignIfChanged(\.hasMoreSessions, false)
+        }
         lastSessionQuery = (agentID, view)
         // Switching workspace or view doesn't stop a fetch already on the wire (the transport is
         // callback-based; task cancellation doesn't reach URLSession), so its late reply lands here
@@ -652,14 +671,34 @@ final class AgentsModel {
             if isCurrent() { adoptOpen(all, agentID: agentID) }
             return
         }
+        // Completed, Trash and All are read a page of this workspace at a time, as the web's list
+        // reads them: the server builds those lists whole on every read, with no version to answer
+        // an unchanged one from. Open stays the account's whole list, read as before.
+        let limit = view == .open ? nil : sessionLimit
+        let workspaceID = view == .open ? nil : agentID
+        let api = api
         do {
-            let read = try await api.listSessions(view: view)
-            guard isCurrent() else { return }
+            let read = try await sessionListReads.read(SessionListReadKey(view: view, workspaceID: agentID, limit: limit)) {
+                try await api.listSessions(view: view, workspaceId: workspaceID, limit: limit)
+            }
+            guard isCurrent(), view == .open || limit == sessionLimit else { return }
+            if let limit { assignIfChanged(\.hasMoreSessions, read.count >= limit) }
             let all = SessionFilter.removing(trashing, from: read)
             assignIfChanged(\.allSessions, all)
             assignIfChanged(\.agentSessions,
                             SessionFilter.forAgent(all, agentID: agentID, view: view))
+        } catch is SingleFlightRead<SessionListReadKey, [Session]>.CoolingDown {
+            // The identical read timed out moments ago and has said so; the rows on screen stay.
         } catch { if isCurrent() { assignIfChanged(\.errorText, friendly(error)) } }
+    }
+
+    /// Show more: the list on screen read again a page longer (Completed / Trash / All).
+    func loadMoreSessions() async {
+        guard let q = lastSessionQuery, q.view != .open, hasMoreSessions, !loadingMoreSessions else { return }
+        sessionLimit += SessionListPage.size
+        loadingMoreSessions = true
+        defer { loadingMoreSessions = false }
+        await loadSessions(agentID: q.agentID, view: q.view)
     }
 
     /// Silently refresh the currently-shown session list (after a pin/complete/delete row action).
