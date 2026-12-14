@@ -61,7 +61,23 @@ internal object AutoRetryLogic {
         val quotesRetryText: Boolean,
         /** The answer a press got when the task had moved on to another run: shown where the press was. */
         val takenOver: TaskRunHandoff.Conflict?,
+        /** The provider could not answer on the session's model, and another may: the card's "Or another model:" row, whose press
+         * re-sends on the composer's next model ([modelAfterCurrent]), which the session then stays on (docs/mocks/agy-output-retries,
+         * web and iOS parity). Wherever Retry is, except a quota (its window is the account's) and a dropped connection. */
+        val offersOtherModel: Boolean = false,
     )
+
+    /** The composer's next model after [current], wrapping round to the first — never `default` or [current] itself; null when
+     * [current] is not listed or nothing else is (web `modelAfterCurrent`). */
+    fun <T> modelAfterCurrent(current: String, options: List<T>, value: (T) -> String?): T? {
+        val at = options.indexOfFirst { value(it) == current }
+        if (at < 0) return null
+        val other = { option: T -> value(option).let { it != null && it != current && it != "default" } }
+        return options.drop(at + 1).firstOrNull(other) ?: options.take(at).firstOrNull(other)
+    }
+
+    /** The other-model button: "Retry on Gemini 3.1 Pro", or "Continue on …" on a card that continues. */
+    fun retryOnModelTitle(label: String, continues: Boolean) = "${if (continues) "Continue" else "Retry"} on $label"
 
     /**
      * @param live this card describes the current situation (not a settled outage, and a session to act through).
@@ -135,6 +151,7 @@ internal object AutoRetryLogic {
                 else "The API may still be failing — this could fail again.") else if (continues) "Sends “$continueMessage”" else null,
             quotesRetryText = live && !firing && hasRetryText && !notice.afterUserMsg && taken == null,
             takenOver = taken,
+            offersOtherModel = offered && !quota && !dropped,
         )
     }
 

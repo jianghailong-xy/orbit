@@ -109,6 +109,26 @@ public enum AutoRetryLogic {
         /// The Cursor CLI account a new session could start on instead, which the conversation can't
         /// move to yet (D5): the card's "start a new session on …". Nil without one.
         public var cursorElsewhere: String? = nil
+        /// The provider could not answer on the session's model, and another may: the card's "Or another
+        /// model:" row, whose press sends what Retry would on the composer's next model
+        /// (`modelAfterCurrent`), which the session then stays on (docs/mocks/agy-output-retries, web
+        /// parity). Offered wherever Retry is, except for a quota (its window is the account's) and a
+        /// dropped connection (no model fixes the runner's network).
+        public var offersOtherModel: Bool = false
+    }
+
+    /// The model a provider-error card offers to carry on with: the composer's next model after the
+    /// current one, wrapping round to the first, so the button names something the model menu offers too.
+    /// Nil when the current model is not listed or nothing else is (web `modelAfterCurrent`).
+    public static func modelAfterCurrent(_ current: String, in options: [ModelOption]) -> ModelOption? {
+        guard let at = options.firstIndex(where: { $0.id == current }) else { return nil }
+        let other = { (option: ModelOption) in option.id != current && option.id != "default" }
+        return options[(at + 1)...].first(where: other) ?? options[..<at].first(where: other)
+    }
+
+    /// The other-model button: "Retry on Gemini 3.1 Pro", or "Continue on …" on a card that continues.
+    public static func retryOnModelTitle(_ label: String, continues: Bool) -> String {
+        "\(continues ? "Continue" : "Retry") on \(label)"
     }
 
     /// - Parameters:
@@ -247,7 +267,8 @@ public enum AutoRetryLogic {
                 && takenOver == nil,
             takenOver: takenOver,
             cursorAnswer: cursor.map { cursorAnswer($0, message: notice.message, timeZone: timeZone) },
-            cursorElsewhere: cursor?.elsewhere)
+            cursorElsewhere: cursor?.elsewhere,
+            offersOtherModel: !quota && !dropped && live && !firing && (hasRetryText || continues) && takenOver == nil)
     }
 
     /// What Cursor answered, as the runner quoted it (`Cursor said: "…"`), and whose plan has nothing

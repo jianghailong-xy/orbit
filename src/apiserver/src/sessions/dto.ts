@@ -278,6 +278,10 @@ export interface RetryIdentityDto {
   /** With `provider` naming the built-in Codex or Claude engine: which of the runner's accounts of
    *  it, as SessionResumeDto.account. Ignored without a provider, as it is there. */
   account?: string;
+  /** The model the re-send runs on, as SessionResumeDto.model — the retry card's "Retry on <model>"
+   *  when the provider could not answer on the session's own (docs/mocks/agy-output-retries). The
+   *  session stays on it. Omitted, the session's model. */
+  model?: string;
 }
 
 export interface SessionRenameDto {
