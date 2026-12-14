@@ -133,6 +133,13 @@ func TestProbeEnginesFirstReadsAntigravityAccountsFromTheirStoredSignIns(t *test
 		t.Fatalf("accounts %+v, want Default and the added one signed in", reports[0].Accounts)
 	}
 
+	// With no sign-in saved there is nothing agy would have been asked, so nothing is left to ask.
+	signedOutHome := t.TempDir()
+	t.Setenv("ORBIT_HOME", signedOutHome)
+	if _, _, deferred := probeEnginesFirst([]engineSpec{spec}, dir); len(deferred) != 0 {
+		t.Fatalf("a signed-out Antigravity was left to ask in full: %v", deferred)
+	}
+
 	// A probe after the first one asks agy as it always has.
 	if _, _, deferred := probeEnginesWith([]engineSpec{spec}, dir, false); len(deferred) != 0 {
 		t.Fatalf("a full probe deferred %v", deferred)

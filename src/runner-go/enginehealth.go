@@ -154,7 +154,8 @@ func probeEngineWith(spec engineSpec, servicePath string, updates map[string]Eng
 	var accountsTook time.Duration
 	storedAuth = storedAuth && spec.bin == providerAntigravity
 	h := checkEngineWith(spec, servicePath, storedAuth)
-	storedAuth = storedAuth && h.installed
+	// Asked in full later only where agy would have been asked: a Google sign-in saved, Default's or an account's.
+	deferred := storedAuth && h.installed && h.authSource == "google"
 	report := EngineHealthReport{
 		Engine:            spec.bin,
 		Installed:         h.installed,
@@ -198,12 +199,15 @@ func probeEngineWith(spec engineSpec, servicePath string, updates map[string]Eng
 			kind.usageStatus = antigravitySlotStoredStatus
 		}
 		report.Accounts, usage = accountHealthWithUsage(kind, h.path, defaultAuth, h.kimiRegion)
+		for _, account := range report.Accounts {
+			deferred = deferred || storedAuth && account.ID != accountSlotDefaultID && account.Auth != "no"
+		}
 		accountsTook = time.Since(accountsStarted)
 		if len(usage) > 0 {
 			report.PlanUsage = withAccountUsage(report.PlanUsage, spec.bin, usage)
 		}
 	}
-	return report, accountsTook, storedAuth
+	return report, accountsTook, deferred
 }
 
 // accountHealth asks every added account slot on this machine whether it is signed in. An account's
