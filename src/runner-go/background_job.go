@@ -218,6 +218,8 @@ type bgJobStatus struct {
 	Reason string `json:"reason,omitempty"`
 	// Sandbox is the sandbox the command runs in, for a bg_run {sandbox} job.
 	Sandbox string `json:"sandbox,omitempty"`
+	// Approval is what became of the job's card; absent for a job the gate started without one.
+	Approval *bgJobApproval `json:"approval,omitempty"`
 }
 
 // bgJobOutput is one incremental read of a job's output file.
@@ -311,6 +313,9 @@ type bgJob struct {
 	// makes the answer owe the session a wake. Both are read and written under bgTailer.mu.
 	awaitingOwner      bool
 	ownerWaitAnnounced bool
+	// approval is what became of the job's card (bgJobApproval); nil for a job the gate started at once. Under
+	// bgTailer.mu.
+	approval *bgJobApproval
 	// kill ends the job's process group, and reap waits for its exited process and returns the exit
 	// code: through the exec.Cmd that started it, or by pid for a job adopted from its record.
 	kill func()
@@ -349,6 +354,10 @@ func (j *bgJob) statusLocked() bgJobStatus {
 	}
 	if j.status == bgStatusKilled {
 		st.Reason = j.killReason
+	}
+	if j.approval != nil {
+		approval := *j.approval
+		st.Approval = &approval
 	}
 	return st
 }
