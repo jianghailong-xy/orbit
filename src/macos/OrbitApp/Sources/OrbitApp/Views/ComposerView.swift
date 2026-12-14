@@ -976,6 +976,8 @@ struct ComposerView: View {
             // from a session opened a draft whose box never took the caret): ask on the next turn.
             if autoFocus { DispatchQueue.main.async { requestFocus() } }
             guard pasteMonitor == nil else { return }
+            // The box alone, not this view: a closure over `self` holds its focus and state storage.
+            let pasteState = pasteState
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard pasteState.focused,
                       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
@@ -1012,7 +1014,12 @@ struct ComposerView: View {
         // switch; `initial` seeds it on first appearance.
         .onChange(of: console.sessionID, initial: true) { _, _ in
             console.resetComposerHistoryNavigation()
-            pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
+            // Weakly, and the console alone: capturing `self` made the box and this view's state
+            // storage hold each other, and `leaks` found the pair alive after the composer closed.
+            let console = console
+            pasteState.attach = { [weak console] png in
+                Task { @MainActor in await console?.attachPastedImage(pngData: png) }
+            }
             mentionDismissed = nil
         }
         #else
