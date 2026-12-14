@@ -191,7 +191,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'policySessionId',
   'verifierSessionId',
   'reusedStepId',
-  // The step that replaced an AMENDED one, and the person who cleared a flagged injection (2294):
+  // The step that replaced an AMENDED one, and the person who cleared a flagged injection (2304):
   // addresses a reader follows, like reusedStepId and confirmedByUserId.
   'amendedByStepId',
   'injectionClearedByUserId',
