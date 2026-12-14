@@ -256,7 +256,7 @@ final class SessionListStreamDownPollTests: XCTestCase {
 
     /// The stream coming back is one read a second later, then the live safety read a minute after it.
     func testTheStreamComingBackIsOneRead() {
-        let read = reads(through: 200) { $0 < 100 }
+        let read = reads(through: 200) { $0 >= 100 }
         XCTAssertEqual(read, [15, 45, 101, 161])
     }
 
