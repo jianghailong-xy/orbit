@@ -892,7 +892,7 @@ func (s *Server) reader(st *stream) {
 	}
 }
 
-// lost records why the stream st went, unless it was already replaced or why was recorded.
+// lost records why the stream st went, unless st was already replaced: a detached stream says nothing more.
 func (s *Server) lost(st *stream, why string) {
 	s.mu.Lock()
 	if s.cur == st {
