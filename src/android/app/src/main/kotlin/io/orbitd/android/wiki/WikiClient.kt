@@ -44,8 +44,29 @@ internal class WikiClient(private val api: OrbitApi, private val handle: Session
         get(if (part > 0) spacePath(spaceId, "articles", slug, part.toString()) else spacePath(spaceId, "articles", slug), WikiArticle.serializer())
     suspend fun articleIndex(spaceId: String) = get(spacePath(spaceId, "article-index"), WikiArticleIndex.serializer())
     suspend fun topic(spaceId: String, slug: String) = get(spacePath(spaceId, "topics", slug), WikiTopicView.serializer())
-    suspend fun review(spaceId: String? = null): List<WikiChangeset> =
-        get(listOf("wiki", "review"), ListSerializer(WikiChangeset.serializer()), spaceId?.let { listOf("space" to it) }.orEmpty())
+    suspend fun review(spaceId: String? = null, pageSize: Int = 100): List<WikiChangeset> {
+        val items = mutableListOf<WikiChangeset>()
+        val seen = HashSet<String>()
+        var cursor: String? = null
+        while (true) {
+            val query = buildList {
+                spaceId?.let { add("space" to it) }
+                if (pageSize != 100) add("limit" to pageSize.toString())
+                cursor?.let { add("cursor" to it) }
+            }
+            val page = get(listOf("wiki", "review"), ListSerializer(WikiChangeset.serializer()), query)
+            var added = 0
+            for (row in page) {
+                if (seen.add(row.id)) {
+                    items += row
+                    added += 1
+                }
+            }
+            if (page.size < pageSize || added == 0) break
+            cursor = page.lastOrNull()?.id ?: break
+        }
+        return items
+    }
     suspend fun changeset(id: String): WikiChangesetView = WikiChangesetView.decode(json(listOf("wiki", "changesets", id)))
     suspend fun entry(id: String): WikiEntryDetail =
         WikiEntryDetail.decode(json(listOf("wiki", "entries", id), listOf("include" to "sources,history,exposure")))
