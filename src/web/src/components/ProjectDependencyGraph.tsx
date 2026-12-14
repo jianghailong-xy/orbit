@@ -50,7 +50,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  useStore,
+  useViewportStore,
   type Edge,
   type Node,
   type NodeProps,
@@ -96,6 +96,7 @@ import { projectDependencyGraphQuery } from '../lib/queries';
 import { PLAN_GRAPH_MIN_FIT, PLAN_GRAPH_READABLE_ZOOM, PLAN_PREVIEW_HEIGHT } from '../lib/startCardSystem';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import {
+  fitPadding,
   getTaskDependencyVisualState,
   type TaskDependencyVisualState,
 } from '../lib/taskDependencyGraph';
@@ -807,7 +808,7 @@ export function planProjectGraphViewport(
     canvas.height,
     MIN_ZOOM,
     1,
-    padding,
+    fitPadding(padding),
   );
   if (alwaysFit || fitted.zoom >= MIN_FIT_ZOOM || !overview.frontier) return { viewport: fitted, fitted: true };
 
@@ -882,7 +883,7 @@ export function startPlanGraphFits(
   if (overview.unitCount === 0) return false;
   const height = planStripHeight(overview.bounds, width, ceiling);
   if (height === undefined) return false;
-  const { zoom } = getViewportForBounds(overview.bounds, width, height, MIN_ZOOM, 1, STRIP_PADDING);
+  const { zoom } = getViewportForBounds(overview.bounds, width, height, MIN_ZOOM, 1, fitPadding(STRIP_PADDING));
   return zoom >= MIN_FIT_ZOOM;
 }
 
@@ -923,9 +924,9 @@ function ProjectCanvas({
   // A picture nobody can move: the card it lies on scrolls past it, and answers its press.
   const still = embedded || preview;
   const { setCenter, setViewport, getZoom } = useReactFlow();
-  const width = useStore((state) => state.width);
-  const height = useStore((state) => state.height);
-  const zoom = useStore((state) => state.transform[2]);
+  const width = useViewportStore((state) => state.width);
+  const height = useViewportStore((state) => state.height);
+  const zoom = useViewportStore((state) => state.transform[2]);
   const padding = fullScreen ? 0.2 : STRIP_PADDING;
   const plan = useMemo(
     () => planProjectGraphViewport(overview, { width, height }, padding, embedded, frontierAtTop && !fullScreen),
@@ -1014,7 +1015,7 @@ function ProjectCanvas({
           {panel}
         </Panel>
       )}
-      {!still && <Controls showInteractive={false} fitViewOptions={{ padding, maxZoom: 1 }} />}
+      {!still && <Controls showInteractive={false} fitViewOptions={{ padding: fitPadding(padding), maxZoom: 1 }} />}
       {fullScreen && overview.unitCount > MINIMAP_MIN_UNITS && (
         <MiniMap
           pannable
