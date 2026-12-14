@@ -345,7 +345,7 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     await mount(queueSession);
     await open();
     // The running and the waiting one lead; the four that ended for this session follow.
-    expect(rows().map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'QUEUED', 'FAILED', 'FAILED', 'FAILED', 'FAILED']);
+    expect(rows().map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'QUEUED', 'CANCELLED', 'CANCELLED', 'FAILED', 'FAILED']);
     const row = rowOf(waiting);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
     expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(
@@ -387,14 +387,14 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     expect(container.textContent).not.toContain('Delete');
   });
 
-  it('lists two waiting ones each with its own place, and a create stopped while it waited as failed', async () => {
+  it('lists two waiting ones each with its own place, and a create stopped while it waited as cancelled', async () => {
     vi.mocked(listSandboxes).mockResolvedValue(queue.listQueued);
     await mount(queueSession);
     await open();
     const queued = rows().filter((row) => row.dataset.sandboxState === 'QUEUED');
     expect(queued.map((row) => row.querySelector('.sandbox-facts')!.textContent!.match(/position (\d+)/)![1]).sort()).toEqual(['2', '3']);
     expect(queued.map((row) => row.querySelector('button')!.textContent)).toEqual(['Stop waiting', 'Stop waiting']);
-    expect(stateLine(queue.stopWaitingReply)).toBe('Failed');
+    expect(stateLine(queue.stopWaitingReply)).toBe('Cancelled: stopped by you');
     expect(timeLine(queue.stopWaitingReply, Date.now())).toBeNull();
   });
 });

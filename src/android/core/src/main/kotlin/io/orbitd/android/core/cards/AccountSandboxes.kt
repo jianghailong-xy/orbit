@@ -161,7 +161,7 @@ object AccountSandboxes {
 
     enum class DotKind { LIVE, PENDING, STOPPED, FAILED, PURGED }
 
-    val settledStates: Set<String> = setOf("RUNNING", "STOPPED", "FAILED", "PURGED")
+    val settledStates: Set<String> = setOf("RUNNING", "STOPPED", "CANCELLED", "FAILED", "PURGED")
     val meteredStates: Set<String> = setOf("RUNNING", "SEEDING")
     val startingStates: Set<String> = setOf("RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING")
     val pendingStates: Set<String> = setOf(
@@ -178,11 +178,11 @@ object AccountSandboxes {
 
     fun hasTransitioning(rows: List<AccountSandbox>): Boolean = rows.any { it.state !in settledStates }
 
-    /** Running and on their way first, then stopped, then failed, deleted last; newest first within each. */
+    /** Running and on their way first, then stopped and cancelled, then failed, deleted last; newest first within each. */
     fun groupRank(state: String): Int = when (state) {
         "PURGED" -> 3
         "FAILED" -> 2
-        "STOPPED" -> 1
+        "STOPPED", "CANCELLED" -> 1
         else -> 0
     }
 
@@ -202,7 +202,7 @@ object AccountSandboxes {
 
     /** Sandboxes turning the account switch off would stop: every one running or on its way to running. */
     fun stoppedByTurningOff(rows: List<AccountSandbox>): List<AccountSandbox> {
-        val inactive = setOf("STOPPING", "STOPPED", "FAILED", "PURGED")
+        val inactive = setOf("STOPPING", "STOPPED", "CANCELLED", "FAILED", "PURGED")
         return rows.filter { it.state !in inactive }
     }
 
@@ -266,7 +266,7 @@ object AccountSandboxes {
 
     fun stateLine(row: AccountSandbox): String {
         val word = STATE_WORDS[row.state] ?: row.state
-        if (row.state == "STOPPED" && row.stopReason != null) {
+        if ((row.state == "STOPPED" || row.state == "CANCELLED") && row.stopReason != null) {
             return "$word: ${STOP_WORDS[row.stopReason] ?: row.stopReason}"
         }
         return word
@@ -603,6 +603,7 @@ object AccountSandboxes {
         "RUNNING" to "Running",
         "STOPPING" to "Stopping",
         "STOPPED" to "Stopped",
+        "CANCELLED" to "Cancelled",
         "WAKING" to "Waking",
         "FAILED" to "Failed",
         "PURGED" to "Deleted",

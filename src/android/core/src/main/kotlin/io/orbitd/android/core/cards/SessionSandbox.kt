@@ -46,9 +46,9 @@ data class SessionSandbox(
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
-    /** Running first (those still coming up with them), then stopped and failed, then deleted. */
+    /** Running first (those still coming up with them), then stopped, cancelled and failed, then deleted. */
     internal val rank: Int
-        get() = if (deleted) 2 else if (state == "STOPPED" || state == "FAILED") 1 else 0
+        get() = if (deleted) 2 else if (state == "STOPPED" || state == "CANCELLED" || state == "FAILED") 1 else 0
 
     /** Between states (web `refetchInterval`): not settled and not running yet, so read again soon. */
     val transitioning: Boolean get() = rank == 0 && state != "RUNNING"
@@ -121,7 +121,9 @@ data class SessionSandbox(
             }
             return STATE_WORDS.getValue("PURGED")
         }
-        if (state == "STOPPED" && stopReason != null) return "Stopped: " + (STOP_WORDS[stopReason] ?: stopReason)
+        if ((state == "STOPPED" || state == "CANCELLED") && stopReason != null) {
+            return "${STATE_WORDS[state] ?: state}: ${STOP_WORDS[stopReason] ?: stopReason}"
+        }
         return STATE_WORDS[state] ?: state
     }
 
@@ -226,6 +228,7 @@ data class SessionSandbox(
             "RUNNING" to "Running",
             "STOPPING" to "Stopping",
             "STOPPED" to "Stopped",
+            "CANCELLED" to "Cancelled",
             "WAKING" to "Waking",
             "FAILED" to "Failed",
             "PURGED" to "Deleted",

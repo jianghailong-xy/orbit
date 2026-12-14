@@ -127,10 +127,11 @@ final class SessionSandboxTests: XCTestCase {
         XCTAssertEqual(queue.listQueued.compactMap(\.queuePosition).sorted(), [2, 3])
         // Listed with the running one, ahead of anything settled.
         let session = try XCTUnwrap(waiting.runsForSessionId)
-        XCTAssertEqual(SessionSandbox.ordered(queue.listRunningAndQueued, for: session).prefix(3).map(\.state), ["RUNNING", "QUEUED", "FAILED"])
-        // A create stopped while it waited is failed, with no place and no time.
-        XCTAssertEqual(queue.stopWaitingReply.stateLine(now: .now), "Failed")
+        XCTAssertEqual(SessionSandbox.ordered(queue.listRunningAndQueued, for: session).prefix(3).map(\.state), ["RUNNING", "QUEUED", "CANCELLED"])
+        // A create stopped while it waited is cancelled, with no place and no time.
+        XCTAssertEqual(queue.stopWaitingReply.stateLine(now: .now), "Cancelled: stopped by you")
         XCTAssertNil(queue.stopWaitingReply.timeLine(now: .now))
+        XCTAssertFalse(queue.stopWaitingReply.transitioning)
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { root.deleteLastPathComponent() }
         let band = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/Console/SessionSandboxesBand.swift"), encoding: .utf8)

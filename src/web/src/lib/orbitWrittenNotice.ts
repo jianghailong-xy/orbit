@@ -120,6 +120,10 @@ export function parseSandboxNotice(
       if (live.state === 'STOPPING') {
         title = 'Sandbox stopping';
         statusFact = 'Stopping';
+      } else if (live.state === 'CANCELLED') {
+        title = 'Sandbox cancelled';
+        summaryParts.push(stopWord ?? 'cancelled');
+        statusFact = stopWord ? `Cancelled: ${stopWord}` : 'Cancelled';
       } else if (live.state === 'FAILED') {
         title = 'Sandbox failed';
         tone = 'error';
@@ -210,6 +214,10 @@ export function parseSandboxNotice(
         title = 'Sandbox stopping';
         summary = 'Left queue · stopping';
         statusFact = 'Stopping';
+      } else if (live.state === 'CANCELLED') {
+        title = 'Sandbox cancelled';
+        summary = stopWord ? `Left queue · ${stopWord}` : 'Left queue · cancelled';
+        statusFact = stopWord ? `Cancelled: ${stopWord}` : 'Cancelled';
       } else if (live.state === 'FAILED') {
         title = 'Sandbox failed';
         summary = failureReason ? firstSentence(failureReason) : 'Left queue · failed';

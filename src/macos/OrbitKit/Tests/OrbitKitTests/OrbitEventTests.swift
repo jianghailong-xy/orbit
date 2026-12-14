@@ -240,6 +240,14 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertEqual(deletedLinux?.tone, .neutral)
         XCTAssertEqual(deletedLinux?.summary, "orbit-sandbox")
 
+        let cancelledLinux = OrbitEvent.parseWrittenNotice(Self.sandbox) { _ in
+            SessionSandbox(id: "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state: "CANCELLED", kind: "LINUX", stopReason: "AGENT")
+        }
+        XCTAssertEqual(cancelledLinux?.title, "Sandbox cancelled")
+        XCTAssertEqual(cancelledLinux?.tone, .neutral)
+        XCTAssertEqual(cancelledLinux?.summary, "orbit-sandbox · stopped by an agent")
+        XCTAssertEqual(cancelledLinux?.facts.first, OrbitEventFact(label: "Status", value: "Cancelled: stopped by an agent"))
+
         let failedSandbox = OrbitEvent.parseWrittenNotice(Self.sandbox) { _ in
             SessionSandbox(id: "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state: "FAILED", kind: "LINUX", failure: "STARTING: pod evicted.")
         }
@@ -271,6 +279,13 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertEqual(running?.title, "Sandbox running")
         XCTAssertEqual(running?.summary, "Left queue · running")
         XCTAssertEqual(running?.tone, .ok)
+
+        let cancelled = OrbitEvent.parseWrittenNotice(queuedText) { _ in
+            SessionSandbox(id: "3gV702ZoFMWO5M1Dh9i5Dx", state: "CANCELLED", kind: "LINUX", stopReason: "OWNER")
+        }
+        XCTAssertEqual(cancelled?.title, "Sandbox cancelled")
+        XCTAssertEqual(cancelled?.summary, "Left queue · stopped by you")
+        XCTAssertEqual(cancelled?.tone, .neutral)
 
         let failed = OrbitEvent.parseWrittenNotice(queuedText) { _ in
             SessionSandbox(id: "3gV702ZoFMWO5M1Dh9i5Dx", state: "FAILED", kind: "LINUX", failure: "SANDBOX_NO_CAPACITY: too large.")

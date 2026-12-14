@@ -32,10 +32,14 @@ class AccountSandboxesTest {
         assertTrue(AccountSandboxes.sandboxesOn(me["preferences"] as? JsonObject))
 
         val rows = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!)
-        assertEquals(5, rows.size)
+        assertEquals(6, rows.size)
 
         val ordered = AccountSandboxes.orderedHistory(rows)
-        assertEquals(listOf("RUNNING", "RUNNING", "STOPPED", "FAILED", "PURGED"), ordered.map { it.state })
+        assertEquals(listOf("RUNNING", "RUNNING", "CANCELLED", "STOPPED", "FAILED", "PURGED"), ordered.map { it.state })
+        assertEquals(AccountSandboxes.groupRank("STOPPED"), AccountSandboxes.groupRank("CANCELLED"))
+        assertTrue(AccountSandboxes.groupRank("CANCELLED") < AccountSandboxes.groupRank("FAILED"))
+        assertEquals(AccountSandboxes.DotKind.STOPPED, AccountSandboxes.dotKind("CANCELLED"))
+        assertTrue("CANCELLED" in AccountSandboxes.settledStates)
 
         val usage = AccountSandboxes.decodeUsage(cap["usageOff"]!!)
         val current = usage.months.first()
@@ -48,6 +52,8 @@ class AccountSandboxesTest {
         assertEquals(webBuilder.id, active[1].row.id)
 
         assertEquals(2, AccountSandboxes.stoppedByTurningOff(rows).size)
+        val cancelledRow = rows.first { it.state == "CANCELLED" }
+        assertTrue(AccountSandboxes.stoppedByTurningOff(listOf(cancelledRow)).isEmpty())
 
         val emptyUsage = AccountSandboxes.decodeUsage(cap["emptyUsage"]!!)
         assertEquals(0.0, emptyUsage.months.first().coreHours, 1e-9)
@@ -58,6 +64,7 @@ class AccountSandboxesTest {
         val cap = capture()
         val rows = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!)
         val running = rows.first { it.purpose?.contains("canary") == true }
+        val cancelled = rows.first { it.state == "CANCELLED" }
         val failed = rows.first { it.state == "FAILED" }
         val stopped = rows.first { it.state == "STOPPED" }
         val purged = rows.first { it.state == "PURGED" }
@@ -65,7 +72,9 @@ class AccountSandboxesTest {
         assertEquals("Run the apiserver pg specs for the canary fix", AccountSandboxes.billName(running))
         assertEquals("orbit-sandbox @eeeeeeeeeeee", AccountSandboxes.imageLine(running))
         assertEquals("1.2 GB of 20 GB", AccountSandboxes.accountDiskLine(running))
-        assertEquals("Failed: stopped (AGENT) before it first ran", AccountSandboxes.failureLine(failed))
+        assertEquals("Cancelled: stopped by an agent", AccountSandboxes.stateLine(cancelled))
+        assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(cancelled))
+        assertEquals("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB", AccountSandboxes.failureLine(failed))
         assertEquals("Stopped: its time ran out", AccountSandboxes.stateLine(stopped))
         assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(purged))
         assertEquals(

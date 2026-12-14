@@ -18,6 +18,8 @@ import {
   groupRank,
   historyLine,
   monthLabel,
+  orderSandboxes,
+  queuedCountLine,
   queuedLine,
   runningNowLine,
   sandboxResourceStrip,
@@ -96,6 +98,8 @@ describe('a sandbox of the account, in words', () => {
     expect(stoppedByTurningOff(captured.sandboxesStopping)).toEqual([]);
     expect(stoppedByTurningOff(captured.sandboxesOff)).toEqual([]);
     expect(stoppedByTurningOff([{ state: 'WAKING' }, { state: 'RESOLVING' }, { state: 'SEEDING' }] as AccountSandboxView[])).toHaveLength(3);
+    expect(stoppedByTurningOff([{ state: 'CANCELLED' }] as AccountSandboxView[])).toEqual([]);
+    expect(queuedCountLine([{ state: 'QUEUED' }, { state: 'CANCELLED' }])).toBe('1 queued');
   });
 });
 
@@ -151,20 +155,30 @@ describe('the bill\'s words', () => {
 });
 
 describe('All sandboxes\' order and failures', () => {
-  it('puts running ones first, then stopped, then failed, deleted last, keeping the list\'s order within each', () => {
+  it('puts running ones first, then stopped and cancelled, then failed, deleted last, keeping the list\'s order within each', () => {
     const ordered = captured.sandboxes
       .map((row, index) => ({ row, index }))
       .sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index)
       .map(({ row }) => row.state);
-    expect(ordered).toEqual(['RUNNING', 'RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
+    expect(ordered).toEqual(['RUNNING', 'RUNNING', 'CANCELLED', 'STOPPED', 'FAILED', 'PURGED']);
+    expect(groupRank({ state: 'CANCELLED' })).toBe(groupRank({ state: 'STOPPED' }));
+    expect(groupRank({ state: 'CANCELLED' })).toBeLessThan(groupRank({ state: 'FAILED' }));
     expect(groupRank({ state: 'STOPPING' })).toBe(groupRank({ state: 'RUNNING' }));
     expect(groupRank({ state: 'WAKING' })).toBe(groupRank({ state: 'RUNNING' }));
+    const panelOrder = orderSandboxes(captured.sandboxes).map((row) => row.state);
+    expect(panelOrder.slice(0, 2)).toEqual(['RUNNING', 'RUNNING']);
+    expect(panelOrder[5]).toBe('PURGED');
   });
 
-  it('says a failure in the server\'s words, without the state or code it starts with', () => {
+  it('shows cancelled sandboxes with their stop reason, and failures in the server\'s words', () => {
+    const cancelled = captured.sandboxes.find((row) => row.state === 'CANCELLED')!;
+    expect(stateLine(cancelled)).toBe('Cancelled: stopped by an agent');
+    expect(stateLine({ ...cancelled, stopReason: 'SESSION_ENDED' })).toBe('Cancelled: its session ended');
+    expect(timeLine(cancelled, Date.now())).toBeNull();
+
     const failed = captured.sandboxes.find((row) => row.state === 'FAILED')!;
-    expect(failed.failure).toMatch(/^RESOLVING: /);
-    expect(failureLine(failed)).toBe('Failed: stopped (AGENT) before it first ran');
+    expect(failed.failure).toMatch(/^UNPACKING: /);
+    expect(failureLine(failed)).toBe("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB");
     expect(failureLine({ ...failed, failure: 'SANDBOX_NO_CAPACITY: Orbit Cloud has no room for this sandbox right now.' })).toBe(
       'Failed: Orbit Cloud has no room for this sandbox right now',
     );

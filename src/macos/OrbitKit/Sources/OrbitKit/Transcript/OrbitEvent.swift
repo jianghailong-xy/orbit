@@ -183,6 +183,10 @@ public enum OrbitEvent {
                 if live.state == "STOPPING" {
                     title = "Sandbox stopping"
                     statusFact = "Stopping"
+                } else if live.state == "CANCELLED" {
+                    title = "Sandbox cancelled"
+                    summaryParts.append(stopWord ?? "cancelled")
+                    statusFact = stopWord.map { "Cancelled: \($0)" } ?? "Cancelled"
                 } else if live.state == "FAILED" {
                     title = "Sandbox failed"
                     tone = .error
@@ -273,6 +277,10 @@ public enum OrbitEvent {
                     title = "Sandbox stopping"
                     summary = "Left queue · stopping"
                     statusFact = "Stopping"
+                } else if live.state == "CANCELLED" {
+                    title = "Sandbox cancelled"
+                    summary = stopWord.map { "Left queue · \($0)" } ?? "Left queue · cancelled"
+                    statusFact = stopWord.map { "Cancelled: \($0)" } ?? "Cancelled"
                 } else if live.state == "FAILED" {
                     title = "Sandbox failed"
                     summary = failureReason.isEmpty ? "Left queue · failed" : firstSentence(failureReason)

@@ -44,7 +44,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     public var deleted: Bool { state == "PURGED" }
     private var rank: Int {
         if deleted { return 2 }
-        return state == "STOPPED" || state == "FAILED" ? 1 : 0
+        return state == "STOPPED" || state == "CANCELLED" || state == "FAILED" ? 1 : 0
     }
     public var transitioning: Bool { rank == 0 && state != "RUNNING" }
 
@@ -136,7 +136,9 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
             let seconds = now.timeIntervalSince(at)
             return seconds < 10 ? "Deleted just now" : "Deleted \(WatchProjection.duration(seconds)) ago"
         }
-        if state == "STOPPED", let reason = stopReason { return "Stopped: " + (Self.stopWords[reason] ?? reason) }
+        if (state == "STOPPED" || state == "CANCELLED"), let reason = stopReason {
+            return "\(Self.stateWords[state] ?? state): \(Self.stopWords[reason] ?? reason)"
+        }
         return Self.stateWords[state] ?? state
     }
 
@@ -159,6 +161,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         "RUNNING": "Running",
         "STOPPING": "Stopping",
         "STOPPED": "Stopped",
+        "CANCELLED": "Cancelled",
         "WAKING": "Waking",
         "FAILED": "Failed",
         "PURGED": "Deleted",

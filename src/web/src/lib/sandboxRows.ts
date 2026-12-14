@@ -19,6 +19,7 @@ const STATE_WORDS: Record<SandboxView['state'], string> = {
   RUNNING: 'Running',
   STOPPING: 'Stopping',
   STOPPED: 'Stopped',
+  CANCELLED: 'Cancelled',
   WAKING: 'Waking',
   FAILED: 'Failed',
   PURGED: 'Deleted',
@@ -56,15 +57,15 @@ const PURGE_WORDS: Record<SandboxPurgeReason, string> = {
 export function queuedCountLine(rows: ReadonlyArray<Pick<SandboxView, 'state'>>): string | null {
   const queued = rows.filter((row) => row.state === 'QUEUED').length;
   if (queued === 0) return null;
-  const running = rows.filter((row) => !['QUEUED', 'STOPPED', 'FAILED', 'PURGED'].includes(row.state)).length;
+  const running = rows.filter((row) => !['QUEUED', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state)).length;
   return [running > 0 && `${running} running`, `${queued} queued`].filter(Boolean).join(' · ');
 }
 
-/** Running first (those still coming up with them), then stopped and failed, then deleted; each group newest first. */
+/** Running first (those still coming up with them), then stopped, cancelled and failed, then deleted; each group newest first. */
 export function orderSandboxes(rows: readonly SandboxView[]): SandboxView[] {
   const rank = (row: SandboxView) => {
     if (row.state === 'PURGED') return 2;
-    return row.state === 'STOPPED' || row.state === 'FAILED' ? 1 : 0;
+    return row.state === 'STOPPED' || row.state === 'CANCELLED' || row.state === 'FAILED' ? 1 : 0;
   };
   return rows
     .map((row, index) => ({ row, index }))
@@ -113,7 +114,9 @@ export function stateLine(row: SandboxView): string {
     return row.stopReason ? `Stopped: ${STOP_WORDS[row.stopReason]} · Device discarded` : 'Device discarded';
   }
   const word = STATE_WORDS[row.state];
-  if (row.state === 'STOPPED' && row.stopReason) return `${word}: ${STOP_WORDS[row.stopReason]}`;
+  if ((row.state === 'STOPPED' || row.state === 'CANCELLED') && row.stopReason) {
+    return `${word}: ${STOP_WORDS[row.stopReason] ?? row.stopReason}`;
+  }
   return word;
 }
 
@@ -258,7 +261,7 @@ export function monthLabel(month: string): string {
 
 /** The sandboxes turning the account's switch off would stop: every one that runs or is on its way to running. */
 export function stoppedByTurningOff<T extends Pick<SandboxView, 'state'>>(rows: readonly T[]): T[] {
-  return rows.filter((row) => !['STOPPING', 'STOPPED', 'FAILED', 'PURGED'].includes(row.state));
+  return rows.filter((row) => !['STOPPING', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state));
 }
 
 /** The question the switch asks before it turns sandboxes off: how many will stop, and what is kept. */
@@ -278,12 +281,12 @@ export function turnOffQuestion(running: number, android = 0): { title: string; 
   };
 }
 
-/** Settings → Sandboxes' All sandboxes order: running and on their way first, then stopped, then failed, deleted
- *  last; the list's own order (newest first) within each. */
+/** Settings → Sandboxes' All sandboxes order: running and on their way first, then stopped and cancelled, then failed,
+ *  deleted last; the list's own order (newest first) within each. */
 export function groupRank(row: Pick<SandboxView, 'state'>): number {
   if (row.state === 'PURGED') return 3;
   if (row.state === 'FAILED') return 2;
-  if (row.state === 'STOPPED') return 1;
+  if (row.state === 'STOPPED' || row.state === 'CANCELLED') return 1;
   return 0;
 }
 

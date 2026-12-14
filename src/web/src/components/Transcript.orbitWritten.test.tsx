@@ -215,6 +215,9 @@ describe('a turn Orbit wrote in words of its own', () => {
       parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'STOPPING', kind: 'LINUX', stopReason: 'AGENT' })),
     ).toMatchObject({ title: 'Sandbox stopping', summary: 'orbit-sandbox', tone: 'neutral' });
     expect(
+      parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'CANCELLED', kind: 'LINUX', stopReason: 'AGENT' })),
+    ).toMatchObject({ title: 'Sandbox cancelled', summary: 'orbit-sandbox · stopped by an agent', tone: 'neutral' });
+    expect(
       parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'FAILED', kind: 'LINUX', failure: 'STARTING: pod evicted.' })),
     ).toMatchObject({ title: 'Sandbox failed', summary: 'orbit-sandbox · pod evicted', tone: 'error' });
   });
@@ -265,6 +268,9 @@ describe('a turn Orbit wrote in words of its own', () => {
     expect(
       parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'STOPPED', kind: 'LINUX', stopReason: 'OWNER' })),
     ).toMatchObject({ title: 'Sandbox stopped', summary: 'Left queue · stopped by you', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'CANCELLED', kind: 'LINUX', stopReason: 'OWNER' })),
+    ).toMatchObject({ title: 'Sandbox cancelled', summary: 'Left queue · stopped by you', tone: 'neutral' });
     expect(
       parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'FAILED', kind: 'LINUX', failure: 'SANDBOX_NO_CAPACITY: too large.' })),
     ).toMatchObject({ title: 'Sandbox failed', summary: 'too large', tone: 'error' });

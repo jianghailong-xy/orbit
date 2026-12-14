@@ -22,7 +22,7 @@ import { Popconfirm } from './ui/Popconfirm';
 import { useNow } from './WatchParts';
 
 const QUERY_KEY = 'sandboxes';
-const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
+const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
 
 /**
  * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox that runs for the

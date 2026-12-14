@@ -45,7 +45,6 @@ const BUILD = path.resolve(__dirname, '..');
 const FIXTURE = path.resolve(BUILD, '../../web/src/test/sandboxSettingsPayloads.json');
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 /**
  * Replaces the sandbox runtime a server builds: the real lifecycle of the spec's deployment (SPEC_ENVIRONMENT_ID), a
@@ -155,11 +154,12 @@ test('Settings → Sandboxes on the wire: the list, history, usage and the switc
   at(idle.purgeAt!.getTime() + MINUTE);
   assert.deepEqual(await w.lifecycle.purgeExpired(), [purged.id]);
 
-  // Five days ago: half a core for three hours in the owner's own terminal, stopped by its TTL, and kept.
-  at(real.getTime() - 5 * DAY);
+  // Last day of the previous month: half a core for three hours in the owner's own terminal, stopped by its TTL, and kept.
+  const lastMonth = Date.UTC(real.getUTCFullYear(), real.getUTCMonth(), 0, 9, 0, 0);
+  at(lastMonth);
   await ready();
   const kept = await w.running(user.id, null, { purpose: 'Try the release build on Ubuntu 24.04', imageRef: 'ubuntu:24.04', cpuMillis: 500, ttlMinutes: 240 });
-  at(real.getTime() - 5 * DAY + 3 * HOUR);
+  at(lastMonth + 3 * HOUR);
   await w.lifecycle.stop(user.id, kept.id, 'TTL');
   await w.drive(kept.id, 'STOPPED');
 
