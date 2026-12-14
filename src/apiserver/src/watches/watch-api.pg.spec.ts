@@ -1132,7 +1132,7 @@ test('a landing target says how its landing settled and names its project\'s coo
   // Without a coordinator, the landing still says how it stands, and names none.
   await h.sql.query(`UPDATE "project" SET "coordinator_session_id" = NULL WHERE "id" = $1`, [project]);
   const bare = await call(h, owner.bearer, 'GET', `/watches/${watch.id}`);
-  assert.deepEqual(landingOf(bare.body.targets).get(open), { settledAs: null, coordinatorSessionId: null }, 'no coordinator, none named');
+  assert.deepEqual(landingOf(bare.body.targets).get(open), { settledAs: null, coordinatorSessionId: null, coordinatorSessionPublicId: null }, 'no coordinator, none named');
 });
 
 // ── lifecycle ───────────────────────────────────────────────────────────────────────────────────
