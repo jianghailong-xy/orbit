@@ -80,6 +80,13 @@ const SCENES = [
   { name: '15-aligned-engines', open: 'engines' },
   { name: '16-aligned-picked', open: 'engine-picked' },
   { name: '17-aligned-models', open: 'models' },
+  // 18-21: picked the way the chat picks it: the engine chip opens the New Session list, the model chip the composer's menu.
+  { name: '18-chat-dialog', open: 'dialog' },
+  { name: '19-chat-engines', open: 'engines' },
+  { name: '20-chat-picked', open: 'engine-picked' },
+  { name: '21-chat-menu', open: 'chat-menu' },
+  { name: '22-chat-provider', open: 'chat-provider' },
+  { name: '23-chat-effort', open: 'chat-effort' },
 ].filter((s) => !process.env.SCENES || process.env.SCENES.split(',').includes(s.name.split('-')[0]));
 // SCENES=14,15 shoots only those.
 
@@ -129,14 +136,26 @@ async function shoot(browser, s) {
   }
   if (s.open === 'picked') await page.locator('[role="listbox"] [role="option"]', { hasText: /^Claude Code/ }).first().click();
   if (['engines', 'engine-picked', 'models'].includes(s.open)) {
-    await page.locator('.handoff-engine-trigger').click();
+    await page.locator('.handoff-engine-trigger, .handoff-chips .composer-model-chip').first().click();
     await page.locator('.np-pop .np-list').waitFor();
+  }
+  if (['engines', 'engine-picked', 'models'].includes(s.open) && await page.locator('.handoff-chip').count()) {
+    // (the chip layout has no Model field: the engine pick shows the model chip instead)
   }
   if (s.open === 'engine-picked' || s.open === 'models') {
     await page.locator('.np-pop .np-row', { hasText: /^Claude Code/ }).first().click();
-    await page.locator('.handoff-successor-field', { hasText: 'Model' }).waitFor();
+    await page.locator('.handoff-successor-field, .handoff-chips .composer-model-chip:nth-child(2)').first().waitFor();
   }
-  if (s.open === 'models') {
+  if (s.open.startsWith('chat-')) {
+    await page.locator('.handoff-chips .composer-model-chip').first().click();
+    await page.locator('.np-pop .np-row', { hasText: /^Claude Code/ }).first().click();
+    await page.locator('.handoff-chips .composer-model-chip').nth(1).click();
+    await page.locator('.composer-model-menu').waitFor();
+    if (s.open === 'chat-provider') await page.locator('.composer-model-menu [role="menuitem"]', { hasText: /^Provider/ }).click();
+    if (s.open === 'chat-effort') await page.locator('.composer-model-menu [role="menuitem"]', { hasText: /^Effort/ }).click();
+    await page.waitForTimeout(600);
+  }
+  if (s.open === 'models' && await page.locator('.handoff-successor-field').count()) {
     await page.locator('.handoff-successor-field', { hasText: 'Model' }).locator('[role="combobox"]').click();
     await page.locator('[role="listbox"] [role="option"]').first().waitFor();
   }

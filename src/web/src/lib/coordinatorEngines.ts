@@ -4,8 +4,8 @@ import { poolsAsProviders, providerPoolsQuery } from './providerPools';
 import { providersQuery, runnersQuery, workspacesQuery } from './queries';
 import { engineChoices, type ChoiceSources, type EngineChoice } from './sessionProviderChoices';
 import { sharedPoolAsProviderPool, sharedPoolsQuery } from './sharedPools';
-import { modelOptionsFor } from './workspaceDefaults';
-import type { SuccessorModels } from '../components/CoordinatorHandoff';
+import { effortOptionsFor, modelOptionsFor } from './workspaceDefaults';
+import type { SuccessorCatalog } from '../components/CoordinatorHandoff';
 
 /**
  * The engines a new coordinator could run on in this workspace: what the conversation's replace strip offers
@@ -16,8 +16,8 @@ export interface CoordinatorEngineChoices {
   engines: readonly EngineChoice[];
   /** The runner they are on, for the links that fix one that can't run. */
   runnerId: string;
-  /** The models of an engine on one of its credentials, from that runner's catalogue. */
-  models: SuccessorModels;
+  /** The models and efforts of an engine on one of its credentials, from that runner's catalogue. */
+  catalog: SuccessorCatalog;
 }
 
 export function useCoordinatorEngineChoices(workspaceId: string | null | undefined): CoordinatorEngineChoices {
@@ -31,7 +31,7 @@ export function useCoordinatorEngineChoices(workspaceId: string | null | undefin
     const list = <T,>(data: T[] | undefined): T[] => (Array.isArray(data) ? data : []);
     const workspace = list(workspaces.data).find((row) => row.id === workspaceId);
     const runner = workspace ? list(runners.data).find((row) => row.id === workspace.runnerId) : undefined;
-    if (!workspace || !runner) return { engines: [], runnerId: '', models: () => [] };
+    if (!workspace || !runner) return { engines: [], runnerId: '', catalog: { models: () => [], efforts: () => [] } };
     const pools = [...list(sharedPools.data).map(sharedPoolAsProviderPool), ...list(accountPools.data)];
     const sources: ChoiceSources = {
       configured: [...list(providers.data), ...poolsAsProviders(pools)],
@@ -49,7 +49,10 @@ export function useCoordinatorEngineChoices(workspaceId: string | null | undefin
     return {
       engines: engineChoices(sources),
       runnerId: runner.id,
-      models: (engine, provider) => modelOptionsFor(engine, provider, runner.modelCatalog, sources.configured),
+      catalog: {
+        models: (engine, provider) => modelOptionsFor(engine, provider, runner.modelCatalog, sources.configured),
+        efforts: (engine, provider, model) => effortOptionsFor(engine, provider, model, runner.modelCatalog, sources.configured),
+      },
     };
   }, [workspaceId, workspaces.data, runners.data, providers.data, accountPools.data, sharedPools.data]);
 }

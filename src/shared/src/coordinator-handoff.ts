@@ -134,6 +134,8 @@ export interface CoordinatorHandoffSuccessor {
   engine?: string | null;
   provider?: string | null;
   model?: string | null;
+  /** Picked in the web's model menu; not read by the server yet (board coordinator-replace-model row 6). */
+  effort?: string | null;
 }
 
 /** The body of `POST …/handoff`, `…/handoff/skip` and `…/handoff/retry`. A successor named here replaces the

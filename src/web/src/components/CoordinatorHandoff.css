@@ -30,17 +30,11 @@
 .handoff-successor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 10px; font-size: 12.5px; line-height: 1.6; color: var(--text-1); }
 .handoff-successor b { font-weight: 600; }
 .handoff-successor .sub { color: var(--text-3); font-size: 12px; }
-.handoff-successor-fields { display: grid; gap: 8px; margin-top: 6px; }
-.handoff-successor-field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; }
-.handoff-successor-field .orbit-select { width: 100%; min-width: 0; }
-.handoff-successor-field > .cap { color: var(--text-2); font-size: 12.5px; }
-.handoff-engine-trigger { display: flex; align-items: center; gap: 7px; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--border);
-  border-radius: 6px; background: var(--bg-raised, #fff); color: var(--text-1); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-.handoff-engine-trigger:hover:not(:disabled) { border-color: var(--brand); }
-.handoff-engine-trigger:disabled { cursor: not-allowed; opacity: 0.6; }
-.handoff-engine-trigger .value, .handoff-engine-trigger .placeholder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.handoff-engine-trigger .placeholder { color: var(--text-4); }
-.handoff-engine-trigger .chev { flex: none; font-size: 10px; color: var(--text-4); }
+.handoff-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; margin-left: -8px; }
+.handoff-chip { align-items: center; }
+.handoff-chip:hover:not(:disabled) { background: var(--bg-hover); }
+.handoff-chip .np-mark { flex: none; }
+.handoff-chip-chev { flex: none; font-size: 9px; color: var(--text-3); }
 .handoff-successor-choice { display: inline-flex; align-items: center; gap: 6px; }
 .handoff-successor-choice .np-mark { flex: none; }
 
