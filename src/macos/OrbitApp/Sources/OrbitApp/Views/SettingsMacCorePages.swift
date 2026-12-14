@@ -43,7 +43,6 @@ struct SettingsMacGeneralPage: View {
             .onChange(of: translationLanguage) { saveTranslationLanguage() }
             .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
             .onChange(of: bilingual) { saveBilingual() }
-            .onChange(of: betaUpdates) { saveBetaUpdates() }
             // Another client changed it: follow the account.
             .onChange(of: model.user?.preferences?.translationBilingual) {
                 bilingual = model.user?.preferences?.translationBilingual == true
@@ -51,6 +50,7 @@ struct SettingsMacGeneralPage: View {
             .onChange(of: model.user?.preferences?.cardFreeTaskCreates) {
                 cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
             }
+            .onChange(of: betaUpdates) { saveBetaUpdates() }
             .onChange(of: model.user?.preferences?.acceptBetaUpdates) {
                 betaUpdates = model.user?.preferences?.betaUpdatesOn ?? false
             }

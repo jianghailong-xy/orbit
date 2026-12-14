@@ -84,6 +84,7 @@ final class BetaUpdatesChannelTests: XCTestCase {
     }
 
     func testTheMacsOwnSwitchIsGone() throws {
+        // SettingsMacPage.swift holds the page list that SettingsAdminView.swift used to.
         for file in ["Views/SettingsMacPage.swift", "Views/SettingsMacCorePages.swift", "Views/SettingsMacShell.swift"] {
             let text = try appSource(file)
             XCTAssertFalse(text.contains("Receive beta updates"), "\(file) still draws the Mac's own switch")
