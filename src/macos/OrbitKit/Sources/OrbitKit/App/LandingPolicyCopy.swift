@@ -153,6 +153,11 @@ public enum InlineLandingCopy {
     public static let reportLink = "Report"
     public static let notesLink = "Notes"
     public static let screenshotLink = "Screenshot"
+    public static let noResult = "No result"
+    public static let noResultYet = "No result from the verifier yet"
+    public static let noResultCoordinatorHandles = "No result from the verifier · the coordinator is handling it"
+    public static let verifierNote = "Verifier's note"
+    public static let needsADecision = "Needs a decision"
     public static let prLink = "PR"
     public static let viewDiff = "View diff"
     public static let openTaskSession = "Open task session"
@@ -183,6 +188,39 @@ public enum InlineLandingCopy {
     public static let mergedIntoPrefix = "Merged into"
     public static let sentToCoordinator = "Sent to coordinator"
     public static let landingSubmitTitle = "landing_submit_candidate"
+
+    public static func stepLeftWithoutResult(_ step: ProjectLandingPlanStep) -> Bool {
+        step.kind == .agentCheck && (step.status == .needsOwner || step.status == .inconclusive)
+    }
+
+    public static func noResultLine(for step: ProjectLandingPlanStep, candidate: ProjectLandingCandidate,
+                                    hasCoordinator: Bool) -> String? {
+        guard !candidate.state.isTerminal, stepLeftWithoutResult(step) else { return nil }
+        if candidate.state == .awaitingOwner {
+            return candidate.reviewHolder == .coordinator ? noResultCoordinatorHandles : nil
+        }
+        return hasCoordinator ? noResultYet : nil
+    }
+
+    public struct EvidenceItem: Equatable, Sendable {
+        public let stepId: String
+        public let fileIds: [String]
+        public let caption: String
+        public let isFailure: Bool
+    }
+
+    public static func evidenceItems(for candidate: ProjectLandingCandidate, hasCoordinator: Bool) -> [EvidenceItem] {
+        (candidate.plan?.steps ?? []).compactMap { step in
+            guard noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator) == nil else { return nil }
+            var seen = Set<String>()
+            let fileIds = step.evidenceFileIds.filter { !$0.isEmpty && seen.insert($0).inserted }
+            guard !fileIds.isEmpty else { return nil }
+            let isFailure = step.status.isRed
+            let caption = step.summary.flatMap { $0.isEmpty ? nil : $0 }
+                ?? (isFailure ? "Annotated failing element" : "Verified evidence")
+            return EvidenceItem(stepId: step.id, fileIds: fileIds, caption: caption, isFailure: isFailure)
+        }
+    }
 
     public static func quietLabel(seconds: Int?) -> String {
         let mins = max(1, (seconds ?? 900) / 60)

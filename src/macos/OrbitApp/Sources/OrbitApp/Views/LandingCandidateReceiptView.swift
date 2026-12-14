@@ -84,6 +84,7 @@ struct LandingCandidateReceiptView: View {
     let now: Date
     let acting: Bool
     let actionError: String?
+    var hasCoordinator = false
     var routedTaskTitle: String? = nil
     var routedTaskSessionId: String? = nil
     var showStageStrip: Bool = false
@@ -119,15 +120,8 @@ struct LandingCandidateReceiptView: View {
         candidate.plan?.riskLevel == .high
     }
     private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
-        steps.flatMap { step in
-            step.evidenceFileIds.enumerated().map { idx, fileId in
-                LandingEvidenceThumbnailGrid.Item(
-                    fileId: fileId,
-                    title: step.evidenceFileIds.count == 1 ? step.name : "\(step.name) #\(idx + 1)",
-                    subtitle: step.summary,
-                    isFailure: step.status.isRed)
-            }
-        }
+        InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator)
+            .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
     var body: some View {
@@ -149,6 +143,7 @@ struct LandingCandidateReceiptView: View {
                 now: now,
                 acting: acting,
                 actionError: actionError,
+                hasCoordinator: hasCoordinator,
                 routedTaskTitle: routedTaskTitle,
                 routedTaskSessionId: routedTaskSessionId,
                 initialTab: initialTab,
@@ -434,8 +429,10 @@ struct LandingCandidateReceiptView: View {
     }
 
     private func compactStepRow(_ step: ProjectLandingPlanStep, isActiveHighlight: Bool) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step.status)
+        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator)
+        let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
+        return HStack(alignment: .top, spacing: 8) {
+            stepStatusGlyph(step, noResult: noResult)
                 .frame(width: 16, alignment: .center)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -466,6 +463,7 @@ struct LandingCandidateReceiptView: View {
                         .padding(.vertical, 1.5)
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
+                    if needsDecision { needsDecisionCapsule }
                     LandingSandboxBadge(step: step, detailed: false)
                     if step.fromHardGuardrail {
                         Text(InlineLandingCopy.hardGuardrailBadge)
@@ -481,7 +479,8 @@ struct LandingCandidateReceiptView: View {
                             .padding(.horizontal, 5).padding(.vertical, 1.5)
                             .background(Color.orange.opacity(0.14), in: Capsule())
                     }
-                    if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty,
+                    if !needsDecision, noResult == nil,
+                       let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty,
                        !step.status.isRed, !step.fromHardGuardrail && !step.quiet {
                         Text(detail)
                             .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitMeta)
@@ -489,7 +488,12 @@ struct LandingCandidateReceiptView: View {
                             .lineLimit(1)
                     }
                 }
-                if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty,
+                if InlineLandingCopy.stepLeftWithoutResult(step) {
+                    noResultStepDetail(line: noResult, note: step.summary)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty,
                    (step.status.isRed || step.fromHardGuardrail || step.quiet) {
                     Text(detail)
                         .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
@@ -836,8 +840,10 @@ struct LandingCandidateReceiptView: View {
     }
 
     private func stepRow(_ step: ProjectLandingPlanStep) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            stepStatusGlyph(step.status)
+        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator)
+        let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
+        return HStack(alignment: .top, spacing: 8) {
+            stepStatusGlyph(step, noResult: noResult)
                 .frame(width: 16, alignment: .center)
                 .padding(.top, 2)
             Text(step.kind == .agentCheck ? InlineLandingCopy.badgeAgent : InlineLandingCopy.badgeShell)
@@ -852,6 +858,7 @@ struct LandingCandidateReceiptView: View {
                     Text(step.name)
                         .font(.orbitSubtext.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
+                    if needsDecision { needsDecisionCapsule }
                     LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
                         Text(InlineLandingCopy.hardGuardrailBadge)
@@ -868,7 +875,12 @@ struct LandingCandidateReceiptView: View {
                             .background(Color.orange.opacity(0.14), in: Capsule())
                     }
                 }
-                if let detail = stepSubtitle(step), !detail.isEmpty {
+                if InlineLandingCopy.stepLeftWithoutResult(step) {
+                    noResultStepDetail(line: noResult, note: step.summary)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let detail = stepSubtitle(step), !detail.isEmpty {
                     Text(detail)
                         .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
                         .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
@@ -891,21 +903,6 @@ struct LandingCandidateReceiptView: View {
         .padding(.vertical, 8)
     }
 
-    @ViewBuilder private func stepStatusGlyph(_ status: LandingPlanStepStatus) -> some View {
-        switch status {
-        case .passed, .reused:
-            Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
-        case .running:
-            ProgressView().controlSize(.mini)
-        case .failed, .inconclusive:
-            Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
-        case .needsOwner:
-            Image(systemName: "diamond.fill").font(.orbitMicro).foregroundStyle(.purple)
-        default:
-            Circle().strokeBorder(Color.secondary, lineWidth: 1.2).frame(width: 8, height: 8)
-        }
-    }
-
     private func stepSubtitle(_ step: ProjectLandingPlanStep) -> String? {
         if let summary = step.summary, !summary.isEmpty { return summary }
         if step.status == .reused { return InlineLandingCopy.reusedFromPrior }
@@ -919,7 +916,7 @@ struct LandingCandidateReceiptView: View {
         if step.kind == .agentCheck, let verifierId = step.verifierSessionId, !verifierId.isEmpty {
             let label = step.status == .running
                 ? InlineLandingCopy.watchLink
-                : (step.status.isRed && !step.evidenceFileIds.isEmpty ? InlineLandingCopy.screenshotLink : InlineLandingCopy.reportLink)
+                : (step.status == .failed && !step.evidenceFileIds.isEmpty ? InlineLandingCopy.screenshotLink : InlineLandingCopy.reportLink)
             Button("\(label) ›") { openSession(verifierId) }
                 .buttonStyle(.borderless)
                 .font(.orbitMeta.weight(.semibold))
@@ -1051,6 +1048,7 @@ private struct LandingCandidateAuditSheet: View {
     let now: Date
     let acting: Bool
     let actionError: String?
+    let hasCoordinator: Bool
     let routedTaskTitle: String?
     let routedTaskSessionId: String?
     let onApprove: (() -> Void)?
@@ -1066,6 +1064,7 @@ private struct LandingCandidateAuditSheet: View {
          now: Date,
          acting: Bool,
          actionError: String?,
+         hasCoordinator: Bool,
          routedTaskTitle: String?,
          routedTaskSessionId: String?,
          initialTab: InlineLandingCompact.AuditTab,
@@ -1077,6 +1076,7 @@ private struct LandingCandidateAuditSheet: View {
         self.now = now
         self.acting = acting
         self.actionError = actionError
+        self.hasCoordinator = hasCoordinator
         self.routedTaskTitle = routedTaskTitle
         self.routedTaskSessionId = routedTaskSessionId
         self.onApprove = onApprove
@@ -1095,15 +1095,8 @@ private struct LandingCandidateAuditSheet: View {
     private var isBlocked: Bool { candidate.state == .failed || candidate.state == .conflict }
 
     private var evidenceItems: [LandingEvidenceThumbnailGrid.Item] {
-        steps.flatMap { step in
-            step.evidenceFileIds.enumerated().map { idx, fileId in
-                LandingEvidenceThumbnailGrid.Item(
-                    fileId: fileId,
-                    title: step.evidenceFileIds.count == 1 ? step.name : "\(step.name) #\(idx + 1)",
-                    subtitle: step.summary,
-                    isFailure: step.status.isRed)
-            }
-        }
+        InlineLandingCopy.evidenceItems(for: candidate, hasCoordinator: hasCoordinator)
+            .map(LandingEvidenceThumbnailGrid.Item.init)
     }
 
     private var sheetSubtitle: String {
@@ -1368,8 +1361,10 @@ private struct LandingCandidateAuditSheet: View {
     }
 
     private func sheetStepRow(_ step: ProjectLandingPlanStep) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            sheetStepGlyph(step.status)
+        let noResult = InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator)
+        let needsDecision = InlineLandingCopy.stepLeftWithoutResult(step) && noResult == nil
+        return HStack(alignment: .top, spacing: 8) {
+            stepStatusGlyph(step, noResult: noResult)
                 .frame(width: 16, alignment: .center)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
@@ -1392,7 +1387,7 @@ private struct LandingCandidateAuditSheet: View {
                         if step.kind == .agentCheck, let verifierId = step.verifierSessionId, !verifierId.isEmpty {
                             let label = step.status == .running
                                 ? InlineLandingCopy.watchLink
-                                : (step.status.isRed && !step.evidenceFileIds.isEmpty
+                                : (step.status == .failed && !step.evidenceFileIds.isEmpty
                                    ? InlineLandingCopy.screenshotLink
                                    : InlineLandingCopy.reportLink)
                             Button("\(label) ›") {
@@ -1411,6 +1406,7 @@ private struct LandingCandidateAuditSheet: View {
                         .padding(.horizontal, 5).padding(.vertical, 1.5)
                         .background((step.kind == .agentCheck ? Color.purple : Color.secondary).opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 4))
+                    if needsDecision { needsDecisionCapsule }
                     LandingSandboxBadge(step: step, detailed: true)
                     if step.fromHardGuardrail {
                         Text(InlineLandingCopy.hardGuardrailBadge)
@@ -1435,7 +1431,12 @@ private struct LandingCandidateAuditSheet: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty {
+                if InlineLandingCopy.stepLeftWithoutResult(step) {
+                    noResultStepDetail(line: noResult, note: step.summary)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let detail = InlineLandingCompact.compactStepSubtitle(step), !detail.isEmpty {
                     Text(detail)
                         .font(step.kind == .shell && step.summary == nil ? .orbitMono : .orbitLabel)
                         .foregroundStyle(step.status.isRed ? Color.red : Color.secondary)
@@ -1446,22 +1447,6 @@ private struct LandingCandidateAuditSheet: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(step.status == .running ? Color.accentColor.opacity(0.04) : Color.clear)
-    }
-
-    @ViewBuilder
-    private func sheetStepGlyph(_ status: LandingPlanStepStatus) -> some View {
-        switch status {
-        case .passed, .reused:
-            Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
-        case .running:
-            ProgressView().controlSize(.mini)
-        case .failed, .inconclusive:
-            Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
-        case .needsOwner:
-            Image(systemName: "diamond.fill").font(.orbitMicro).foregroundStyle(.purple)
-        default:
-            Circle().strokeBorder(Color.secondary, lineWidth: 1.2).frame(width: 8, height: 8)
-        }
     }
 
     @ViewBuilder
@@ -1534,6 +1519,53 @@ private struct LandingCandidateAuditSheet: View {
 
 /// The teal Sandbox badge on a SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1).
 /// `detailed` adds a custom image's last segment and a set cpu; the hover text carries the full reference.
+@ViewBuilder
+private func stepStatusGlyph(_ step: ProjectLandingPlanStep, noResult: String?) -> some View {
+    if noResult != nil {
+        Image(systemName: "diamond").font(.orbitMicro).foregroundStyle(.secondary)
+            .accessibilityLabel(InlineLandingCopy.noResult)
+    } else if InlineLandingCopy.stepLeftWithoutResult(step) {
+        Image(systemName: "diamond.fill").font(.orbitMicro).foregroundStyle(.orange)
+            .accessibilityLabel(InlineLandingCopy.needsADecision)
+    } else {
+        switch step.status {
+        case .passed, .reused:
+            Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
+        case .running:
+            ProgressView().controlSize(.mini)
+        case .failed, .inconclusive:
+            Image(systemName: "xmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.red)
+        case .needsOwner:
+            Image(systemName: "diamond.fill").font(.orbitMicro).foregroundStyle(.purple)
+        default:
+            Circle().strokeBorder(Color.secondary, lineWidth: 1.2).frame(width: 8, height: 8)
+        }
+    }
+}
+
+private var needsDecisionCapsule: some View {
+    Text(InlineLandingCopy.needsADecision)
+        .font(.orbitMicroLabel.weight(.semibold))
+        .foregroundStyle(.orange)
+        .padding(.horizontal, 5).padding(.vertical, 1.5)
+        .background(Color.orange.opacity(0.14), in: Capsule())
+        .fixedSize()
+}
+
+@ViewBuilder
+private func noResultStepDetail(line: String?, note: String?) -> some View {
+    if let line {
+        Text(line)
+        if let note, !note.isEmpty {
+            DisclosureGroup(InlineLandingCopy.verifierNote) {
+                Text(note).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    } else if let note, !note.isEmpty {
+        Text(note).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct LandingSandboxBadge: View {
     let step: ProjectLandingPlanStep
     let detailed: Bool
