@@ -442,8 +442,14 @@ export type TransientWaitKind =
   | 'AWAITING_RUNNING'
   | 'AWAITING_HEARTBEAT';
 
+/**
+ * A cheap read of whether the condition a transient wait waits on has cleared (`volumeReady` for a volume wait), which
+ * the worker repeats between passes so the mapping is driven on as soon as it holds rather than at the next poll.
+ */
+export type TransientWaitClearance = () => Promise<boolean>;
+
 /** What a step decided: stop the pass with an outcome, or go on from the row it committed. */
-type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind } | { next: ManagedRunner };
+type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind; cleared?: TransientWaitClearance } | { next: ManagedRunner };
 
 /** The states a RUNNING desire drives towards READY (and READY itself, watched). */
 const ACTIVE_STATES = ['REQUESTED', 'PROVISIONING', 'STARTING', 'READY', 'FENCING'] as const;
@@ -487,9 +493,11 @@ export class ManagedRunnerManager {
   /**
    * Called when `reconcile` ends in WAITING on a transient provisioning/starting condition
    * (unbound PVC, unreadable backing PV, removing instance/credential, or STARTING awaiting Pod
-   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick.
+   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick. `cleared`, given for a volume
+   * wait on a backend that can answer it cheaply, says when the wait is over: the worker probes it and drives the
+   * mapping at once when it holds (the PVC-Bound re-kick).
    */
-  onTransientWait?: (mappingId: string, kind: TransientWaitKind) => void;
+  onTransientWait?: (mappingId: string, kind: TransientWaitKind, cleared?: TransientWaitClearance) => void;
 
   /** On `backend`, with the profile's lifecycle budgets. */
   constructor(prisma: PrismaService, backend: ManagedRunnerBackend, profile: Pick<ManagedRunnerProfile, 'lifecycle'>, options?: ManagedRunnerManagerOptions);
@@ -638,7 +646,7 @@ export class ManagedRunnerManager {
         const step = await this.step(mapping);
         if ('done' in step) {
           if (step.done === 'WAITING' && step.transientWait) {
-            this.onTransientWait?.(mappingId, step.transientWait);
+            this.onTransientWait?.(mappingId, step.transientWait, step.cleared);
           }
           return step.done;
         }
@@ -888,10 +896,10 @@ export class ManagedRunnerManager {
   private async provisioning(start: ManagedRunner): Promise<Step> {
     const { mapping, volume } = await this.ensureVolume(start);
     if (!mapping.pvcUid) return { next: await this.commit(mapping, { pvcUid: volume.uid, ...this.settled(mapping), ...this.roomMade(mapping) }) };
-    if (!volume.boundTo) return this.waitWithin(mapping, 'PVC_UNBOUND');
+    if (!volume.boundTo) return this.volumeWait(mapping, 'PVC_UNBOUND');
 
     const backing = await this.backend.readBacking(volume);
-    if (!backing) return this.waitWithin(mapping, 'PV_UNREADABLE');
+    if (!backing) return this.volumeWait(mapping, 'PV_UNREADABLE');
     const backingProblem = this.backend.backingProblem(backing, mapping);
     if (backingProblem) throw new ManagedRunnerConflict('PV_CONFLICT', backingProblem);
     if (!mapping.pvUid || !mapping.volumeHandle) {
@@ -2644,6 +2652,17 @@ export class ManagedRunnerManager {
       nextAttemptAt: new Date(this.now().getTime() + this.profile.lifecycle.capacityRetrySeconds * 1000),
     });
     return { done: 'WAITING' };
+  }
+
+  /**
+   * Wait for the volume to bind and its backing to be readable, with the read that says when it has
+   * (`volumeReady`), so the worker drives the mapping on the moment it holds instead of at its next poll.
+   */
+  private async volumeWait(mapping: ManagedRunner, kind: 'PVC_UNBOUND' | 'PV_UNREADABLE'): Promise<Step> {
+    const step = await this.waitWithin(mapping, kind);
+    const backend = this.backend;
+    if (!('done' in step) || step.done !== 'WAITING' || !backend.volumeReady) return step;
+    return { ...step, cleared: () => backend.volumeReady!(mapping) };
   }
 
   /** Keep waiting, unless the startup deadline has passed. */

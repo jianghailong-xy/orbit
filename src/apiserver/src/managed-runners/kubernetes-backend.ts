@@ -307,6 +307,11 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return pv ? { uid: pv.metadata.uid!, handle: pv.spec.csi?.volumeHandle as string, pv } : null;
   }
 
+  async volumeReady(mapping: ManagedRunner): Promise<boolean> {
+    const volume = await this.readVolume(mapping);
+    return !!volume?.boundTo && (await this.readBacking(volume)) !== null;
+  }
+
   backingProblem(backing: KubeBacking, mapping: ManagedRunner): string | null {
     return pvIdentityProblem(backing.pv, mapping.pvcUid!, this.profile, { pvUid: mapping.pvUid, volumeHandle: mapping.volumeHandle });
   }
