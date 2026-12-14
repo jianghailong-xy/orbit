@@ -299,6 +299,45 @@ test("a dry-run DELETE says so in its body: the API server takes a DELETE's opti
   assert.deepEqual(JSON.parse(sent[0].body!), { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid: 'claim-uid-1' }, dryRun: ['All'] });
 });
 
+test("a UID-precondition DELETE's 409 is checked against the object: gone or still that object is no refusal, a successor is", async () => {
+  const pod = (uid: string) => json(200, { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'mr-x', uid }, spec: {} });
+  // What k3s's kine answered a DELETE that raced an update of the Pod, the Pod deleted all the same.
+  const noUid = json(409, {
+    kind: 'Status',
+    reason: 'Conflict',
+    message:
+      'Operation cannot be fulfilled on pods "mr-x": StorageError: invalid object, Code: 4, Key: /registry/pods/orbit-cloud-test/mr-x, ' +
+      'ResourceVersion: 0, AdditionalErrorMsg: Precondition failed: UID in precondition: pod-uid-1, UID in object meta: ',
+  });
+  const successor = json(409, {
+    kind: 'Status',
+    reason: 'Conflict',
+    message: 'Operation cannot be fulfilled on Pod "mr-x": the UID in the precondition (pod-uid-1) does not match the UID in record (pod-uid-2).',
+  });
+  const { sent, kube } = client(
+    ...[noUid, pod('pod-uid-1'), json(200, { kind: 'Status', status: 'Success' })], // still that Pod: sent again, deleted
+    ...[noUid, json(404, { kind: 'Status', reason: 'NotFound' })], // gone
+    ...[successor, pod('pod-uid-2')], // a successor: the 409 stands
+    json(409, { kind: 'Status', reason: 'Conflict', message: 'a conflict' }), // no UID precondition: nothing to check
+    ...[noUid, pod('pod-uid-1'), noUid, pod('pod-uid-1'), noUid], // still that Pod, three times: the 409 stands
+  );
+  const options = { uid: 'pod-uid-1', gracePeriodSeconds: 240 };
+  await kube.pods.delete('mr-x', options);
+  await kube.pods.delete('mr-x', options);
+  await assert.rejects(kube.pods.delete('mr-x', options), (e: unknown) => e instanceof KubeApiError && e.status === 409 && /\(pod-uid-2\)/.test(e.message));
+  await assert.rejects(kube.pods.delete('mr-x'), (e: unknown) => e instanceof KubeApiError && e.status === 409 && /a conflict/.test(e.message));
+  await assert.rejects(kube.pods.delete('mr-x', options), (e: unknown) => e instanceof KubeApiError && e.status === 409 && /UID in object meta: $/.test(e.message));
+  const [remove, read] = ['DELETE', 'GET'].map((method) => `${method} /api/v1/namespaces/orbit-cloud-test/pods/mr-x`);
+  assert.deepEqual(sent.map((r) => `${r.method} ${r.url.pathname}`), [
+    ...[remove, read, remove],
+    ...[remove, read],
+    ...[remove, read],
+    remove,
+    ...[remove, read, remove, read, remove],
+  ]);
+  assert.equal(sent[2].body, sent[0].body, 'sent again as it was: the same precondition, the same grace');
+});
+
 test("a refusal that is not a Status object keeps what the server said: the HTTP server's own 400, an HTML page cut short", async () => {
   const page = `<html>\n<head><title>502 Bad Gateway</title></head>\n<body>${'x'.repeat(400)}</body>\n</html>`;
   const { kube } = client({ status: 400, body: '400 Bad Request' }, { status: 502, body: page }, json(400, { kind: 'Status', code: 400 }));

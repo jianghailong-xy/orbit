@@ -127,6 +127,16 @@ function query(params: Record<string, string | undefined>): string {
 
 /** The most of an answer's body an error carries. */
 const ANSWER_EXCERPT_MAX = 300;
+
+/**
+ * How many times a DELETE with a UID precondition is sent again after a 409 while the object still has that UID. kine,
+ * k3s's datastore for a single server, can answer such a DELETE that raced an update of the object with "Precondition
+ * failed: UID in precondition: <uid>, UID in object meta: " (no UID at all), the object deleted all the same: 5 of 200
+ * races on k3s v1.37.2, none of 200 on its embedded etcd. Sent again, the same precondition can still delete only that
+ * one object; a successor under the name keeps its 409.
+ */
+const UID_CONFLICT_RECHECKS = 2;
+
 /**
  * The API's answer, refused: its Status object's reason and message when it sent one. Any other body — such as the
  * HTTP server's own plain-text "400 Bad Request" to a request it could not parse — goes into the message as it came,
@@ -250,9 +260,16 @@ export class KubeHttpClient implements ManagedKubeClient {
           ...(options?.gracePeriodSeconds !== undefined ? { gracePeriodSeconds: options.gracePeriodSeconds } : {}),
           ...(options?.dryRun ? { dryRun: ['All'] } : {}),
         });
-        const response = await this.send('DELETE', `${path}${query({ dryRun: options?.dryRun ? 'All' : undefined })}`, body);
-        if (response.status === 404) return;
-        if (response.status < 200 || response.status >= 300) throw apiError(response, `DELETE ${plural} ${name}`);
+        for (let rechecks = 0; ; rechecks += 1) {
+          const response = await this.send('DELETE', `${path}${query({ dryRun: options?.dryRun ? 'All' : undefined })}`, body);
+          if (response.status === 404 || (response.status >= 200 && response.status < 300)) return;
+          const refused = apiError(response, `DELETE ${plural} ${name}`);
+          if (response.status !== 409 || !options?.uid || rechecks === UID_CONFLICT_RECHECKS) throw refused;
+          // The UID precondition did not hold, the answer says; the object itself tells whether it is gone or a successor.
+          const current = await this.send('GET', path);
+          if (current.status === 404) return;
+          if (this.parse<T>(current, `GET ${plural} ${name}`).metadata.uid !== options.uid) throw refused;
+        }
       },
       list: async (options) => {
         const response = await this.send('GET', `${base}${query({ labelSelector: options?.labelSelector })}`);
