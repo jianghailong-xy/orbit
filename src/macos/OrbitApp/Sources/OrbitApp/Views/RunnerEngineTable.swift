@@ -209,6 +209,8 @@ struct RunnerEngineTableRow: View {
             Text(status.text)
                 .font(.orbitMeta)
                 .foregroundStyle(status.tone == .muted ? OrbitTokens.Palette.text2 : RunnerInk.status(status.tone))
+                .lineLimit(1)
+                .fixedSize()   // one line, as web's Badge: a long state ("Unsupported version") runs past the column
                 .padding(.horizontal, 8).padding(.vertical, 2)
                 .background(status.tone == .muted ? OrbitTokens.Palette.fillMuted : RunnerInk.status(status.tone).opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 4))
