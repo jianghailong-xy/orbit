@@ -1,0 +1,164 @@
+<!doctype html>
+<!-- Design mock: the iPhone composer's Send button at the 32pt disc composer-card-ios.html specifies,
+     with a 44pt hit area, against today's 28pt SF Symbol (ComposerView.swift sendGlyph, .title).
+     Drawn at 1pt = 1px on a 440pt-wide iPhone; rendered at 3x. Not shipped code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --tint: #0a84ff; }
+  body { margin: 0; background: #eef0f4; font-family: -apple-system, "SF Pro Text", Inter, "Nimbus Sans", Helvetica, Arial, sans-serif; color: #1f2329; }
+  .sheet { width: 1440px; padding: 28px 32px 36px; box-sizing: border-box; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  .lede { font-size: 13.5px; color: #4b5260; line-height: 1.55; max-width: 1300px; margin: 0; }
+  section.b-part { padding: 4px 0 8px; }
+  .row { display: grid; grid-template-columns: repeat(3, 440px); gap: 20px; margin-top: 18px; }
+  .col h3 { font-size: 14px; margin: 0 0 4px; }
+  .col p { font-size: 12.5px; color: #4b5260; line-height: 1.5; margin: 8px 0 0; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-right: 6px; vertical-align: 1px; }
+  .tag.now { background: #e5e7eb; color: #4b5260; } .tag.new { background: #dbeafe; color: #1d4ed8; }
+
+  .phone { width: 440px; padding: 14px 16px 18px; box-sizing: border-box; border-radius: 14px; }
+  .dark  { background: #000; --card: #1c1c1e; --stroke: rgba(255,255,255,.10); --label: #f2f2f7; --sec: #8e8e93; --track: #3a3a3c; --off: #3a3a3c; --offInk: #8e8e93; }
+  .light { background: #f2f2f7; --card: #fff; --stroke: rgba(0,0,0,.08); --label: #1c1c1e; --sec: #8e8e93; --track: #e5e5ea; --off: #d1d1d6; --offInk: #fff; --tint: #007aff; }
+  .card { background: var(--card); border: 1px solid var(--stroke); border-radius: 24px; }
+  .text { font-size: 17px; line-height: 22px; color: var(--label); padding: 14px 16px 10px; min-height: 22px; }
+  .text.ph { color: var(--sec); }
+  .tb { display: flex; align-items: center; gap: 8px; height: 46px; padding: 6px 8px 8px; box-sizing: border-box; font-size: 15px; color: var(--sec); white-space: nowrap; }
+  .tb .sp { flex: 1; }
+  .ic { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; color: var(--label); }
+  .model b { color: var(--label); font-weight: 600; } .model span { margin-left: 5px; }
+  .meters { display: flex; align-items: center; gap: 6px; }
+  .bar { width: 20px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; } .bar i { display: block; width: 22%; height: 100%; background: var(--tint); }
+  .opt { position: relative; flex: none; width: 32px; height: 26px; border-radius: 13px; display: grid; place-items: center; color: var(--tint); font-size: 15px; font-weight: 500;
+         background: color-mix(in srgb, var(--tint) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent); }
+  .opt.bare { background: none; box-shadow: none; width: 26px; color: var(--sec); font-size: 17px; }
+  /* today: arrow.up.circle.fill at .title ≈ 28pt ink inside the 32pt frame */
+  .send { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; }
+  .send .disc { border-radius: 50%; background: var(--tint); display: grid; place-items: center; }
+  .send.now .disc { width: 27px; height: 27px; }
+  .send.new .disc { width: 32px; height: 32px; }
+  .send.off .disc { background: var(--off); }
+  .send.off svg path { stroke: var(--offInk); }
+
+  /* hit-area overlays */
+  .hits .hit::after { content: ""; position: absolute; border: 1.5px dashed #ff453a; border-radius: 4px; pointer-events: none; }
+  .hits .ic.hit::after, .hits .send.now.hit::after { inset: 0; }
+  .hits .opt.hit::after { inset: -3px 0; }
+  .hits .send.new.hit::after { inset: -6px; border-color: #30d158; }
+  .hits .opt.bare.hit::after { inset: -3px -3px; }
+  .hits .hit .lab { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); font: 600 10.5px/1 Inter, "Nimbus Sans", sans-serif; color: #ff453a; white-space: nowrap; }
+  .hits .send.new.hit .lab { color: #30d158; top: calc(100% + 11px); }
+  .hits .tb { margin-bottom: 14px; }
+
+  .states { display: flex; gap: 10px; align-items: center; margin-top: 10px; font-size: 12px; color: #4b5260; }
+  .states .chip { display: flex; align-items: center; gap: 8px; background: #fff; border-radius: 10px; padding: 6px 10px; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
+</style>
+</head>
+<body>
+<div class="sheet">
+<h1>iPhone composer · Send at the size the card board specifies</h1>
+<p class="lede"><b>composer-card-ios.html</b> draws Send as a solid 32pt disc with a 16pt arrow, centred 24pt from the card's corner.
+The build draws the <code>arrow.up.circle.fill</code> symbol at <code>.title</code> instead: about 28pt of ink in a 32×32 tap frame, while the ✦ Optimize pill beside it is 32×26.
+Drawn at 1pt = 1px on a 440pt iPhone (your device), rendered at 3×. Dashed boxes mark tap areas: red = under 44pt, green = 44pt.</p>
+
+<section class="b-part">
+<div class="row">
+  <!-- A: today -->
+  <div class="col">
+    <h3><span class="tag now">TODAY</span>28pt symbol, 32pt tap</h3>
+    <div class="phone dark"><div class="card">
+      <div class="text">Deploy it</div>
+      <div class="tb">
+        <div class="ic"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 3.2v13.6M3.2 10h13.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+        <span>Auto</span><span class="sp"></span>
+        <span class="model"><b>Opus 5.5</b><span>Default</span></span>
+        <span class="meters"><span class="bar"><i></i></span><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--track)" stroke-width="2.3"/><circle cx="8" cy="8" r="6" fill="none" stroke="var(--tint)" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="37.7" stroke-dashoffset="30" transform="rotate(-90 8 8)"/></svg></span>
+        <span class="opt">✦</span>
+        <span class="send now"><span class="disc"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>
+      </div>
+    </div></div>
+    <p>Send's ink (27–28pt) is smaller than its own frame and no bigger than the tinted ✦ pill, so the row has no clear primary action.</p>
+  </div>
+  <!-- B: 32pt disc -->
+  <div class="col">
+    <h3><span class="tag new">B · RECOMMENDED</span>32pt disc, 44pt tap</h3>
+    <div class="phone dark"><div class="card">
+      <div class="text">Deploy it</div>
+      <div class="tb">
+        <div class="ic"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 3.2v13.6M3.2 10h13.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+        <span>Auto</span><span class="sp"></span>
+        <span class="model"><b>Opus 5.5</b><span>Default</span></span>
+        <span class="meters"><span class="bar"><i></i></span><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--track)" stroke-width="2.3"/><circle cx="8" cy="8" r="6" fill="none" stroke="var(--tint)" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="37.7" stroke-dashoffset="30" transform="rotate(-90 8 8)"/></svg></span>
+        <span class="opt">✦</span>
+        <span class="send new"><span class="disc"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>
+      </div>
+    </div></div>
+    <p>The board's disc: same footprint as the frame Send already has, so nothing else in the row moves. The tap area grows to 44pt invisibly (below).</p>
+  </div>
+  <!-- C: B + bare ✦ -->
+  <div class="col">
+    <h3><span class="tag new">C</span>B, and ✦ without its pill</h3>
+    <div class="phone dark"><div class="card">
+      <div class="text">Deploy it</div>
+      <div class="tb">
+        <div class="ic"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 3.2v13.6M3.2 10h13.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+        <span>Auto</span><span class="sp"></span>
+        <span class="model"><b>Opus 5.5</b><span>Default</span></span>
+        <span class="meters"><span class="bar"><i></i></span><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--track)" stroke-width="2.3"/><circle cx="8" cy="8" r="6" fill="none" stroke="var(--tint)" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="37.7" stroke-dashoffset="30" transform="rotate(-90 8 8)"/></svg></span>
+        <span class="opt bare">✦</span>
+        <span class="send new"><span class="disc"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>
+      </div>
+    </div></div>
+    <p>When folded to ✦ alone on a phone, Optimize drops the capsule and draws in the secondary colour like the other footer controls; Send is the only filled thing left. Departs from the optimizer board, which only drew the worded pill.</p>
+  </div>
+</div>
+</section>
+
+<section class="b-part">
+<div class="row hits">
+  <div class="col">
+    <h3>Tap areas · today</h3>
+    <div class="phone dark"><div class="card"><div class="tb">
+      <div class="ic hit"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 3.2v13.6M3.2 10h13.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="lab">32</span></div>
+      <span>Auto</span><span class="sp"></span><span class="model"><b>Opus 5.5</b><span>Default</span></span>
+      <span class="meters"><span class="bar"><i></i></span><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--track)" stroke-width="2.3"/></svg></span>
+      <span class="opt hit">✦<span class="lab">32×26</span></span>
+      <span class="send now hit"><span class="disc"><svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lab">32</span></span>
+    </div></div></div>
+    <p>8pt between the ✦ and Send boxes; a thumb landing a little left of Send opens Optimize.</p>
+  </div>
+  <div class="col">
+    <h3>Tap areas · B</h3>
+    <div class="phone dark"><div class="card"><div class="tb">
+      <div class="ic hit"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 3.2v13.6M3.2 10h13.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span class="lab">32</span></div>
+      <span>Auto</span><span class="sp"></span><span class="model"><b>Opus 5.5</b><span>Default</span></span>
+      <span class="meters"><span class="bar"><i></i></span><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--track)" stroke-width="2.3"/></svg></span>
+      <span class="opt hit">✦<span class="lab">32×26</span></span>
+      <span class="send new hit"><span class="disc"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lab">44</span></span>
+    </div></div></div>
+    <p>Send's tap area is 44×44 around the same centre (6pt past the disc each side), drawn above ✦ so the 2pt they share goes to Send. Layout is unchanged.</p>
+  </div>
+  <div class="col">
+    <h3>B · light, and its three states</h3>
+    <div class="phone light"><div class="card">
+      <div class="text">Deploy it</div>
+      <div class="tb">
+        <div class="ic"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 3.2v13.6M3.2 10h13.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+        <span>Auto</span><span class="sp"></span><span class="model"><b>Opus 5.5</b><span>Default</span></span>
+        <span class="meters"><span class="bar"><i></i></span><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--track)" stroke-width="2.3"/><circle cx="8" cy="8" r="6" fill="none" stroke="var(--tint)" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="37.7" stroke-dashoffset="30" transform="rotate(-90 8 8)"/></svg></span>
+        <span class="opt">✦</span>
+        <span class="send new"><span class="disc"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>
+      </div>
+    </div></div>
+    <div class="states light" style="background:none">
+      <span class="chip"><span class="send new off"><span class="disc"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>Empty</span>
+      <span class="chip"><span class="send new"><span class="disc"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 13.2V3.3M3.6 7.6L8 3.2l4.4 4.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>Draft</span>
+      <span class="chip"><span class="send new"><span class="disc"><svg width="12" height="12" viewBox="0 0 12 12"><rect x=".5" y=".5" width="11" height="11" rx="2.6" fill="#fff"/></svg></span></span>Running (Stop)</span>
+    </div>
+  </div>
+</div>
+</section>
+</div>
+</body>
+</html>
