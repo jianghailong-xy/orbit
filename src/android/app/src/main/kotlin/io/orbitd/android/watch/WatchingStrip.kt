@@ -128,7 +128,9 @@ private fun WatchBlock(watch: Watch, now: Instant, sessionTitle: (String?) -> St
 /** One target: where it stands in a column of its own, and its name. A tap opens its page. */
 @Composable
 private fun StripTargetRow(watch: Watch, target: WatchTarget, sessionTitle: (String?) -> String?, open: (OrbitRoute) -> Unit) {
-    val route = watchTargetRoute(target)
+    // A landing has no page of its own any more: it is followed in its project's coordinator.
+    val route = target.targetLanding?.coordinatorSessionId?.takeIf { target.state != WatchTargetState.GONE }
+        ?.let { OrbitRoute(Destination.SESSION, it, origin = Origin.LINK) } ?: watchTargetRoute(target)
     Row(Modifier.fillMaxWidth()
         .clickable(enabled = route != null, role = Role.Button, onClickLabel = "Opens it") { route?.let(open) }
         .alpha(if (route == null) 0.5f else 1f)

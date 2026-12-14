@@ -313,6 +313,22 @@ internal object WatchProjection {
     const val STRIP_MANAGE = "Manage in Watches ›"
     const val STRIP_OPEN_TASK = "Open task ›"
     const val STRIP_OPEN_SESSION = "Open session ›"
+    const val STRIP_OPEN_COORDINATOR = "Open coordinator ›"
+
+    /** A landing target's word, by how its landing settled, `OPEN` while it has not (the browser's `LANDING_TARGET_WORDS`). */
+    val LANDING_WORDS: Map<String, String> = mapOf(
+        "OPEN" to "Landing",
+        "LANDED" to "Landed",
+        "ALREADY_LANDED" to "Already landed",
+        "MERGED" to "Merged",
+        "NOTHING_TO_LAND" to "Nothing to land",
+        "HANDLED" to "Handled",
+        "DECLINED" to "Declined",
+        "CANCELLED" to "Landing cancelled",
+        "DELETED" to "Deleted",
+    )
+    /** The landing outcomes drawn green; every other one, and an open landing, is neutral. */
+    val LANDING_SUCCESS: Set<String> = setOf("LANDED", "ALREADY_LANDED", "MERGED")
     const val STRIP_RESUMES = "Resumes this session when"
     const val STRIP_PAUSED = "Paused · resumes this session when"
     const val STRIP_UNREAD = "its condition is met"
@@ -393,8 +409,17 @@ internal object WatchProjection {
         return WatchTaskPill.overlay(standing.running, standing.queued) ?: WatchTaskPill.of(standing.status)
     }
 
-    /** A session target's standing: the glyph its own header draws for its run state. */
+    /** A session target's standing: the glyph its own header draws for its run state — except a landing, whose run
+     * state reads AWAITING_INPUT for as long as it is open, and which says how its landing stands instead (board
+     * docs/mocks/watch-target-landing-word, option A). */
     fun stripGlyph(target: WatchTarget): WatchSessionGlyph? {
+        if (target.targetKind != WatchTargetKind.SESSION) return null
+        target.targetLanding?.let { landing ->
+            val settled = landing.settledAs ?: return WatchSessionGlyph("clock", WatchSessionGlyph.Tone.NEUTRAL, LANDING_WORDS.getValue("OPEN"))
+            val word = LANDING_WORDS[settled] ?: settled
+            return if (settled in LANDING_SUCCESS) WatchSessionGlyph("checkmark.circle.fill", WatchSessionGlyph.Tone.SUCCESS, word)
+            else WatchSessionGlyph("checkmark.circle", WatchSessionGlyph.Tone.NEUTRAL, word)
+        }
         val standing = target.targetStatus?.takeIf { target.targetKind == WatchTargetKind.SESSION } ?: return null
         return WatchSessionGlyph.of(standing.status)
     }
