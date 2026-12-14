@@ -35,6 +35,9 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
         Self.mostInFlight = max(Self.mostInFlight, Self.inFlight)
         let timesOut = Self.timesOut
         let rows = Self.rows
+        // Each scope's rows carry its own lifecycle, or the client takes the server for one that
+        // predates the scope and asks again under the legacy spelling.
+        let state = items.first { $0.name == "view" }?.value == "trash" ? "TRASH" : "COMPLETED"
         Self.lock.unlock()
         DispatchQueue.global().asyncAfter(deadline: .now() + Self.delay) { [self] in
             Self.lock.lock()
@@ -45,7 +48,7 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
                 return
             }
             let body = "[" + (0..<rows).map {
-                #"{"id":"S\#($0)","title":"Done","status":"SUCCEEDED","lifecycleState":"COMPLETED","agentId":"W1"}"#
+                #"{"id":"S\#($0)","title":"Done","status":"SUCCEEDED","lifecycleState":"\#(state)","agentId":"W1"}"#
             }.joined(separator: ",") + "]"
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
