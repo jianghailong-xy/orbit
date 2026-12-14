@@ -153,11 +153,19 @@ public enum InlineLandingCopy {
     public static let reportLink = "Report"
     public static let notesLink = "Notes"
     public static let screenshotLink = "Screenshot"
+    public static let noResult = "No result"
+    public static let noResultYet = "No result from the verifier yet"
+    public static let noResultCoordinatorHandles = "No result from the verifier · the coordinator is handling it"
+    public static let verifierNote = "Verifier's note"
+    public static let needsADecision = "Needs a decision"
     public static let prLink = "PR"
     public static let viewDiff = "View diff"
     public static let openTaskSession = "Open task session"
     public static let expand = "Expand"
     public static let collapse = "Collapse"
+    public static let details = "Details"
+    public static let landingDetails = "Landing details"
+    public static func moreRunning(_ count: Int) -> String { "+ \(count) more running" }
 
     // Actions
     public static let cancel = "Cancel"
@@ -183,6 +191,39 @@ public enum InlineLandingCopy {
     public static let mergedIntoPrefix = "Merged into"
     public static let sentToCoordinator = "Sent to coordinator"
     public static let landingSubmitTitle = "landing_submit_candidate"
+
+    public static func stepLeftWithoutResult(_ step: ProjectLandingPlanStep) -> Bool {
+        step.kind == .agentCheck && (step.status == .needsOwner || step.status == .inconclusive)
+    }
+
+    public static func noResultLine(for step: ProjectLandingPlanStep, candidate: ProjectLandingCandidate,
+                                    hasCoordinator: Bool) -> String? {
+        guard !candidate.state.isTerminal, stepLeftWithoutResult(step) else { return nil }
+        if candidate.state == .awaitingOwner {
+            return candidate.reviewHolder == .coordinator ? noResultCoordinatorHandles : nil
+        }
+        return hasCoordinator ? noResultYet : nil
+    }
+
+    public struct EvidenceItem: Equatable, Sendable {
+        public let stepId: String
+        public let fileIds: [String]
+        public let caption: String
+        public let isFailure: Bool
+    }
+
+    public static func evidenceItems(for candidate: ProjectLandingCandidate, hasCoordinator: Bool) -> [EvidenceItem] {
+        (candidate.plan?.steps ?? []).compactMap { step in
+            guard noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator) == nil else { return nil }
+            var seen = Set<String>()
+            let fileIds = step.evidenceFileIds.filter { !$0.isEmpty && seen.insert($0).inserted }
+            guard !fileIds.isEmpty else { return nil }
+            let isFailure = step.status.isRed
+            let caption = step.summary.flatMap { $0.isEmpty ? nil : $0 }
+                ?? (isFailure ? "Annotated failing element" : "Verified evidence")
+            return EvidenceItem(stepId: step.id, fileIds: fileIds, caption: caption, isFailure: isFailure)
+        }
+    }
 
     public static func quietLabel(seconds: Int?) -> String {
         let mins = max(1, (seconds ?? 900) / 60)
@@ -450,6 +491,44 @@ public enum InlineLandingCopy {
                 pill("judge", judgeLabel, .pending),
                 pill("land", stageLand, .pending),
             ]
+        }
+    }
+
+    /// The one line the conversation's compact card keeps under its stage chips
+    /// (board docs/mocks/landing-card-compact-popup); everything else is in the Details sheet.
+    public enum ChatLine: Equatable, Sendable {
+        case running(name: String, duration: String?, more: Int)
+        case quiet(String)
+        case verified(String)
+        case failed(String)
+        case plain(String)
+    }
+
+    public static func chatLine(for candidate: ProjectLandingCandidate, now: Date = Date()) -> ChatLine {
+        let steps = candidate.plan?.steps ?? []
+        let branch = shortBranch(candidate.upstreamRef)
+        let tree = candidate.candidateTreeSha.map(shortSha)
+        switch candidate.state {
+        case .landed:
+            let summary = settledSummaryLine(for: candidate)
+            if !summary.isEmpty { return .plain(summary) }
+            return candidate.candidateTreeSha.map { .verified(verifiedEqualsLanded($0)) } ?? .plain(gatePassed)
+        case .awaitingOwner:
+            return candidate.candidateTreeSha.map { .verified(verifiedTree($0)) } ?? .plain(awaitingYourApproval)
+        case .failed, .conflict:
+            if let step = steps.first(where: { $0.status.isRed }) {
+                let summary = step.summary?.split(separator: "\n").first.map(String.init)
+                return .failed("✕ \(step.name)\(summary.map { " — \($0)" } ?? "")")
+            }
+            return .plain([tree.map { "candidate tree \($0)" }, "\(nothingPushedPrefix) \(branch)"]
+                .compactMap { $0 }.joined(separator: " · "))
+        default:
+            if candidate.quiet { return .quiet(quietLabel(seconds: candidate.quietSeconds)) }
+            let running = steps.filter { $0.status == .running }
+            if let first = running.first {
+                return .running(name: first.name, duration: stepDuration(first, now: now), more: running.count - 1)
+            }
+            return .plain([tree.map { "candidate tree \($0)" }, livenessHealthy].compactMap { $0 }.joined(separator: " · "))
         }
     }
 

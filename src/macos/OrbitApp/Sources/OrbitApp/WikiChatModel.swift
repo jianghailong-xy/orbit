@@ -567,7 +567,7 @@ final class WikiChatModel {
             // Open from the list the host keeps, Completed one page of the session list's (design §3).
             let open = scheduledSessions
             let fab = lists[spaceID]?.fab ?? WikiChatFabCounts()
-            read = (try? await api.listSessions(view: .completed)).map { completed in
+            read = (try? await api.listSessions(view: .completed, limit: SessionListPage.scheduledHistory)).map { completed in
                 WikiChatList(spaceId: spaceID, fab: fab,
                              chats: ScheduledChatLogic.history(open: open, completed: completed, query: asked))
             }

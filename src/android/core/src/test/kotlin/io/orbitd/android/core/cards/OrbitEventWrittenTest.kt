@@ -67,6 +67,31 @@ class OrbitEventWrittenTest {
         assertEquals(OrbitEventTone.NEUTRAL, OrbitEvent.writtenTone("handoff note"))
     }
 
+    /** A Windows sandbox's running notice read against what the session's list says of it later (web `parseSandboxNotice`, W7). */
+    @Test
+    fun writtenNoticeReconcilesWindowsSandboxes() {
+        val text = "Sandbox 62IYPZY9VidKktIJZ8pazi is running, registry.example/win11@sha256:cccc (sha256:cccc), " +
+            "until 2026-12-10T19:05:23.839Z."
+        fun read(state: String, reason: String? = null) = OrbitEvent.parseWrittenNotice(text) {
+            SessionSandbox(
+                id = "62IYPZY9VidKktIJZ8pazi", state = state, runsForSessionId = null, createdAt = "",
+                purpose = null, imageRef = "", imageDigest = null, stopReason = reason,
+                purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 0,
+                kind = "WINDOWS", profile = "win11-dev",
+            )
+        }!!
+        assertEquals("Sandbox running", read("RUNNING").title)
+        assertEquals("Sandbox resetting", read("STOPPING").title)
+        assertEquals(OrbitEventFact("Status", "Resetting"), read("STOPPING").facts.first())
+        assertEquals("Sandbox stopping", read("STOPPING", "AGENT").title)
+        val purged = read("PURGED", "OWNER")
+        assertEquals("Sandbox stopped", purged.title)
+        assertEquals(OrbitEventTone.NEUTRAL, purged.tone)
+        assertEquals("win11 · stopped by you", purged.summary)
+        assertEquals(OrbitEventFact("Status", "Stopped: stopped by you · files deleted"), purged.facts.first())
+        assertEquals("win11 · files deleted", read("PURGED").summary)
+    }
+
     @Test
     fun writtenNoticeReconcilesStoppedAndroidAndLinuxSandboxes() {
         val androidText = "Sandbox 75CHP4WrmhsOyviO4Mp58v is running, 10.66.0.3:30500/orbit-android-api36-phone@sha256:495b " +

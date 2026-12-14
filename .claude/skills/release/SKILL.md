@@ -127,7 +127,19 @@ Publish the Orbit Cloud runner image of release tag v<version> on this host. Ans
 the first step that fails; do not improvise around a guard. Never push to git, never tag, never deploy.
 
 1. The tag is on origin: `git -C /root/orbit fetch --quiet origin "refs/tags/v<version>:refs/tags/v<version>"`.
-2. W=/dev/shm/wkdir-publish-cloud-runner-<version>; `git -C /root/orbit worktree add --detach "$W" "v<version>"`.
+2. First clear stale worktrees: of the /dev/shm/wkdir-* older than a day, remove those that no process holds open
+   (`lsof` names nothing under them), and no others. Take one `lsof -b` listing, not `lsof +D`, which stats every
+   mount and hangs on a dead FUSE one. If lsof is missing or fails, remove none.
+     if open="$(timeout 120 lsof -b -w -nP -Fn)"; then
+       find /dev/shm -maxdepth 1 -type d -name 'wkdir-*' -mmin +1440 | while read -r d; do
+         if grep -qxF "n$d" <<<"$open" || grep -qF "n$d/" <<<"$open"; then echo "in use: $d"
+         else echo "removing $d"; git -C /root/orbit worktree remove --force "$d"; fi
+       done
+     else
+       echo "lsof failed: removing none"
+     fi
+     git -C /root/orbit worktree prune
+   Then W=/dev/shm/wkdir-publish-cloud-runner-<version>; `git -C /root/orbit worktree add --detach "$W" "v<version>"`.
    Do not check out or change anything in /root/orbit itself.
 3. `cd "$W" && ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh v<version>`. It builds from
    the tag's commit (several minutes, about 4.4 GiB) and pushes, or says the image is in the registry already. It
@@ -135,7 +147,8 @@ the first step that fails; do not improvise around a guard. Never push to git, n
    Then, in the same checkout, `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh v<version>`:
    it publishes `orbit-sandbox` and `orbit-sandbox-base` (sandboxes' default and run-Pod images) and must end with
    a `✓` line for each, naming its digest.
-4. `git -C /root/orbit worktree remove --force "$W"`.
+4. Always, whether step 3 succeeded or stopped (once step 2 has made $W): `git -C /root/orbit worktree remove --force
+   "$W"`, then `git -C /root/orbit worktree prune`. Do this before handing back a failure too.
 5. Hand back: whether each image was built or already there, the digests it printed (runner, orbit-sandbox, orbit-sandbox-base), and on failure the last 40 lines.
 ```
 

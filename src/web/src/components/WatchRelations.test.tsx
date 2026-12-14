@@ -428,6 +428,72 @@ describe('a session’s Followed by', () => {
     ]);
   });
 
+  it('says a landing target by its landing, not "Waiting for your reply", and opens its coordinator', async () => {
+    const awaiting = { status: 'AWAITING_INPUT', running: false, queued: false };
+    serve([
+      watch('W', {
+        predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'SESSION_TURN_SETTLED' },
+        targets: [
+          target('SESSION', 'S_OPEN', {
+            targetTitle: 'Land into main · #25',
+            targetStatus: awaiting,
+            targetLanding: { settledAs: null, coordinatorSessionId: 'S_COORD' },
+          }),
+          target('SESSION', 'S_MERGED', {
+            targetTitle: 'Land into main · #24',
+            targetStatus: { status: 'SUCCEEDED', running: false, queued: false },
+            targetLanding: { settledAs: 'MERGED', coordinatorSessionId: 'S_COORD' },
+          }),
+          target('SESSION', 'S_ALONE', {
+            targetTitle: 'Land a task',
+            targetStatus: awaiting,
+            targetLanding: { settledAs: null, coordinatorSessionId: null },
+          }),
+        ],
+        ...resumes('S_ME'),
+      }),
+    ]);
+    await mount(<SessionWatchStrip sessionId="S_ME" />);
+    const strip = container!.querySelector('.watch-strip')!;
+    await click(strip.querySelector('.bg-tray-row'), 'the strip');
+    const rows = [...strip.querySelectorAll('a.ct-row')].map((a) => [
+      a.querySelector('.status-pill')?.textContent,
+      a.querySelector('.status-pill')?.className,
+      a.getAttribute('href'),
+    ]);
+    expect(rows).toEqual([
+      ['Landing', 'status-pill todo', '/sessions/S_COORD'],
+      ['Merged', 'status-pill done', '/sessions/S_COORD'],
+      // A landing whose project has no coordinator keeps its own address.
+      ['Landing', 'status-pill todo', '/sessions/S_ALONE'],
+    ]);
+    expect(strip.textContent).not.toContain('Waiting for your reply');
+  });
+
+  it('names a lone landing target by its landing and leads the foot to its coordinator', async () => {
+    serve([
+      watch('W1', {
+        lastEvaluatedAt: at(-MINUTE),
+        predicate: { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'SESSION_TURN_SETTLED' },
+        targets: [target('SESSION', 'S1', {
+          targetTitle: 'Land into main · #25',
+          ...run('AWAITING_INPUT'),
+          targetLanding: { settledAs: null, coordinatorSessionId: 'S_COORD' },
+        })],
+        ...resumes('S_ME'),
+      }),
+    ]);
+    await mount(<SessionWatchStrip sessionId="S_ME" />);
+    const strip = container!.querySelector('.watch-strip')!;
+    expect(strip.querySelector('.bg-tray-row .status-pill')?.textContent).toBe('Landing');
+    await click(strip.querySelector('.bg-tray-row'), 'the strip');
+    const links = [...strip.querySelectorAll<HTMLAnchorElement>('.ct-foot a')];
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Open coordinator ›', '/sessions/S_COORD'],
+      ['Manage in Watches ›', '/following'],
+    ]);
+  });
+
   it('says so under a watch nobody has checked for more than three minutes', async () => {
     const strip = async (lastEvaluatedAt: string) => {
       serve([

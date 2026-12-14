@@ -1,0 +1,54 @@
+#include <tunables/global>
+
+# The Windows sandbox Pod's vm container (docs/windows-sandbox-design.md §4): containerd's own container profile as k3s
+# v1.37.2's containerd renders it on workstation, with one change, qualified by W1b. "deny mount," is replaced by the
+# operations passt 0.0~git20250503.587980c's isolate_prefork() performs (isolation.c 318-349), in its own new user and
+# mount namespace. Re-qualify on any passt, containerd or kernel upgrade: a passt that needs more fails closed.
+profile orbit-win-passt flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  network,
+  capability,
+  file,
+  umount,
+  # Host (privileged) processes may send signals to container processes.
+  signal (receive) peer=unconfined,
+  # runc may send signals to container processes.
+  signal (receive) peer=runc,
+  # crun may send signals to container processes.
+  signal (receive) peer=crun,
+  # Manager may send signals to container processes ({{.DaemonProfile}}: k3s's containerd runs unconfined).
+  signal (receive) peer=unconfined,
+  # Container processes may send signals amongst themselves.
+  signal (send,receive) peer=orbit-win-passt,
+
+  deny @{PROC}/* w,   # deny write for all files directly in /proc (not in a subdir)
+  # deny write to files not in /proc/<number>/** or /proc/sys/**
+  deny @{PROC}/{[^1-9/],[^1-9/][^0-9/],[^1-9s/][^0-9y/][^0-9s/],[^1-9/][^0-9/][^0-9/][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,  # deny /proc/sys except /proc/sys/k* (effectively /proc/sys/kernel)
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,  # deny everything except shm* in /proc/sys/kernel/
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+
+  # Replaces "deny mount,". passt, in its own new user and mount namespace:
+  #   mount("", "/", "", MS_UNBINDABLE | MS_REC, NULL)
+  mount options=(rw, runbindable) -> /,
+  #   mount("", "/tmp", "tmpfs", MS_NODEV | MS_NOEXEC | MS_NOSUID | MS_RDONLY, "nr_inodes=2,nr_blocks=0")
+  mount fstype=tmpfs options=(ro, nosuid, nodev, noexec) -> /tmp/,
+  #   chdir("/tmp"); pivot_root(".", ".")
+  pivot_root oldroot=/tmp/ /tmp/,
+  #   umount2(".", MNT_DETACH | UMOUNT_NOFOLLOW) is covered by the template's "umount," above.
+
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+
+  # allow processes within the container to trace each other,
+  # provided all other LSM and yama setting allow it.
+  ptrace (trace,tracedby,read,readby) peer=orbit-win-passt,
+}

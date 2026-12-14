@@ -874,29 +874,43 @@ private struct SessionSettingsPage: View {
     @State private var betaUpdates = false
     @State private var seeded = false
 
+    // One long modifier chain does not type-check in reasonable time in an iOS Release
+    // archive (v0.2.2-beta.19), so the body is split into pieces the compiler takes one at a time.
     var body: some View {
+        followsAccount(savesSwitches(savesSessionDefaults(form)))
+    }
+
+    private var form: some View {
         Form {
             ForEach(SessionSettings.groups, id: \.self) { group in
-                switch group {
-                case .row(let row):
-                    Section {
-                        control(row).settingRow(Self.key(row))
-                        SettingChangedLineView(key: Self.key(row))
-                    } footer: {
-                        Text(SessionSettings.footer(row))
-                    }
-                case .translation:
-                    translationSection
-                case .promptOptimizer:
-                    promptOptimizerSection
-                case .updates:
-                    updatesSection
-                }
+                groupSection(group)
             }
         }
         .settingsAnchorScroll()
         .navigationTitle(SettingsPage.general.title)
         .onAppear(perform: seed)
+    }
+
+    @ViewBuilder private func groupSection(_ group: SessionSettings.Group) -> some View {
+        switch group {
+        case .row(let row):
+            Section {
+                control(row).settingRow(Self.key(row))
+                SettingChangedLineView(key: Self.key(row))
+            } footer: {
+                Text(SessionSettings.footer(row))
+            }
+        case .translation:
+            translationSection
+        case .promptOptimizer:
+            promptOptimizerSection
+        case .updates:
+            updatesSection
+        }
+    }
+
+    private func savesSessionDefaults(_ content: some View) -> some View {
+        content
         .onChange(of: permMode) { _, value in
             let saved = model.user?.preferences?.defaultPermissionMode
                 ?? AgentDefaults.defaultPermissionMode.rawValue
@@ -915,6 +929,10 @@ private struct SessionSettingsPage: View {
             guard (model.user?.preferences?.showRecaps ?? true) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(recaps: value)) }
         }
+    }
+
+    private func savesSwitches(_ content: some View) -> some View {
+        content
         .onChange(of: translation) { _, value in
             guard (model.user?.preferences?.translationEnabled ?? false) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(translationEnabled: value)) }
@@ -933,7 +951,11 @@ private struct SessionSettingsPage: View {
             guard (model.user?.preferences?.betaUpdatesOn ?? false) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(acceptBetaUpdates: value)) }
         }
+    }
+
+    private func followsAccount(_ content: some View) -> some View {
         // Another client changed it: follow the account.
+        content
         .onChange(of: model.user?.preferences?.translationBilingual) { _, value in bilingual = value == true }
         .onChange(of: model.user?.preferences?.acceptBetaUpdates) { _, value in betaUpdates = value == true }
     }

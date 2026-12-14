@@ -259,6 +259,22 @@ export interface WatchTargetView {
    * older server.
    */
   targetTask?: WatchTargetTaskView | null;
+  /**
+   * A SESSION target that is a landing (`sessions.kind` LANDING): how its landing settled and where its
+   * project's coordinator talks about it. A landing session's own run state is AWAITING_INPUT for as
+   * long as it is open, so a client reads this instead of `targetStatus` (board
+   * docs/mocks/watch-target-landing-word, option A). Null on every other target; absent from an older
+   * server.
+   */
+  targetLanding?: WatchTargetLandingView | null;
+}
+
+/** A landing target's own standing (`WatchTargetView.targetLanding`). */
+export interface WatchTargetLandingView {
+  /** `project_landing.settled_as` (LANDED, MERGED, DECLINED, …); null while the landing is open. */
+  settledAs: string | null;
+  /** The landing's project's coordinator session, where a reader follows it; null when it has none. */
+  coordinatorSessionId: string | null;
 }
 
 /** The task a session target runs (`WatchTargetView.targetTask`): its id, title and standing. */
