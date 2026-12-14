@@ -7,6 +7,11 @@
 </p>
 
 <p align="center">
+  <a href="README.md">English</a> ·
+  简体中文
+</p>
+
+<p align="center">
   <a href="https://github.com/jianghailong-xy/orbit/releases"><img alt="GitHub release" src="https://img.shields.io/github/v/release/jianghailong-xy/orbit?include_prereleases&sort=semver"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-3370ff"></a>
   <a href="https://github.com/jianghailong-xy/orbit/actions/workflows/client.yml"><img alt="Native client CI" src="https://github.com/jianghailong-xy/orbit/actions/workflows/client.yml/badge.svg"></a>
@@ -20,8 +25,7 @@
   <a href="docs/README.md">文档</a> ·
   <a href="docs/self-hosting.md">自托管</a> ·
   <a href="SECURITY.md">安全</a> ·
-  <a href="CHANGELOG.md">更新日志</a> ·
-  <a href="README.md">English</a>
+  <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 <p align="center">
