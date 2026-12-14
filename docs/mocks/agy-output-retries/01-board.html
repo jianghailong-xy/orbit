@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>Antigravity Output retries exhausted</title>
+<style>
+  body { margin: 0; background: #eef0f3; color: #1f2329; }
+  .b-part { font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; padding: 28px 36px 32px; background: #eef0f3; width: 1328px; }
+  .b-part h1 { font-size: 26px; margin: 0 0 6px; }
+  .b-part h2 { font-size: 20px; margin: 0 0 12px; }
+  .b-sub { color: #5b6270; margin: 0 0 18px; }
+  .b-card { background: #fff; border: 1px solid #d5d8de; border-radius: 12px; padding: 18px 22px; }
+  .b-tl { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .b-tl td, .b-tl th { border-bottom: 1px solid #eceef2; padding: 7px 10px; text-align: left; vertical-align: top; }
+  .b-tl th { color: #5b6270; font-weight: 600; }
+  .b-tl code, .b-part code { font: 12.5px/1.5 "JetBrains Mono", monospace; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+  .b-hot { color: #c0392b; font-weight: 600; }
+  .b-row { display: flex; gap: 22px; align-items: flex-start; }
+  .b-fig { margin: 0; flex: 1; }
+  .b-fig img { width: 100%; border: 1px solid #d5d8de; border-radius: 10px; background: #fff; display: block; }
+  .b-fig figcaption { font-weight: 600; margin-bottom: 8px; }
+  .b-fig .b-note { font-weight: 400; color: #5b6270; font-size: 13.5px; margin-top: 8px; }
+  .b-num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; background: #2563eb; color: #fff; font-size: 13px; align-items: center; justify-content: center; margin-right: 6px; }
+  .b-num.red { background: #c0392b; }
+  .b-ab { display: flex; gap: 22px; }
+  .b-ab > div { flex: 1; }
+  .b-rec { display: inline-block; background: #e8f0fe; color: #1d4ed8; border-radius: 6px; padding: 1px 8px; font-size: 13px; font-weight: 600; margin-left: 6px; }
+  .b-part ol, .b-part ul { margin: 6px 0 0; padding-left: 22px; }
+  .b-part li { margin: 4px 0; }
+  .b-muted { color: #5b6270; }
+  .b-crop { height: 400px; overflow: hidden; border: 1px solid #d5d8de; border-radius: 10px; background: #fff; }
+  .b-crop img { border: 0; border-radius: 0; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Antigravity「Output retries exhausted」：两行红字 → 一句说清楚的话</h1>
+  <p class="b-sub">起因：你 12-13 截图里的两行红字。agy 自己的报错——Google 模型连续 4 次没生成出可用回复，agy 放弃了这一轮。Orbit 原样转发了它的两种说法，也没说该干什么。</p>
+  <div class="b-card">
+    <table class="b-tl">
+      <tr><th style="width:180px">哪一行</th><th>从哪来</th><th>说明</th></tr>
+      <tr><td><span class="b-hot">✖ Output retries exhausted after 4 attempts</span></td><td>agy 的 stderr → runner 原样发成 <code>system.stderr</code></td><td>web 把没有日志前缀的 stderr 画成 ✖ 红行（<code>engineStderr</code>）。</td></tr>
+      <tr><td><span class="b-hot">✖ agent executor error: generating and executing: A response attempt was discarded…</span></td><td>agy 在 ACP 里发的 ⚠ 文本 → 这一轮的 <code>error</code></td><td>同一件事的长版。两句都在 agy 二进制里（<code>Output retries exhausted after %d attempts</code>）。</td></tr>
+    </table>
+    <p style="margin:14px 0 0">⚠ 生产库近 40 天没有这条错误，你那个会话应该在工作部署上，所以"第一行来自 stderr"是从代码推的，没有真实样本验证。</p>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>① 今天 vs ② 现在（bbfe232fd0，只改 runner，三端界面零改动）</h2>
+  <p class="b-sub">两张都是当前 web 的真实构建截图，同一份 fixture，只差 runner 发来的事件。示例对话是编的，错误原文是你截图里的那条。</p>
+  <div class="b-row">
+    <figure class="b-fig"><figcaption><span class="b-num red">1</span>今天：两行红字，都是 agy 原话</figcaption>
+      <div class="b-crop"><img src="shots/1-today.png"></div>
+      <div class="b-note">用户看不出是谁的错、做到哪了、该怎么办。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">2</span>现在：一行，说清发生了什么和怎么办</figcaption>
+      <div class="b-crop"><img src="shots/2-after.png"></div>
+      <div class="b-note">stderr 那句不再进对话（runner 只记日志）；原话保留在括号里；给出两条路：发消息接着做，反复出现就换模型。</div></figure>
+  </div>
+  <p class="b-muted" style="margin:14px 0 0">为什么不自动重发：这一轮里工具可能已经跑过（截图里"Used 1 tool"），自动重发可能重复执行。和 Google 半路 404 的处理一致。</p>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>待定 · 要你拍板：要不要再往前走一步</h2>
+  <div class="b-ab">
+    <div class="b-card">
+      <h2 style="font-size:17px">方案 A：到此为止<span class="b-rec">推荐</span></h2>
+      <ul>
+        <li>已提交，runner 发版后三端自动生效。</li>
+        <li>不足：仍是红色"错误"；下面那句 "Session failed. Send a message to resume this session." 和新句子的建议重复。</li>
+      </ul>
+    </div>
+    <div class="b-card">
+      <h2 style="font-size:17px">方案 B：给按钮</h2>
+      <ul>
+        <li>这一行改成卡片，带 <b>Continue</b>（替你发 "continue"）和 <b>Switch model</b>（和额度卡一样的换模型入口）。</li>
+        <li>代价：web + macOS/iOS + Android 三端各加一张卡和测试；还要 runner 给这类失败打一个分类，客户端才认得出。</li>
+        <li>值不值得取决于它出现得多不多——目前只见过你这一次。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>
