@@ -9,6 +9,8 @@ import { api } from '../api';
 import {
   INLINE_LANDING_COPY as COPY,
   OWNER_REVIEW_LANDING_COPY as REVIEW,
+  amendedPlanSteps,
+  candidateOwnerActions,
   candidateStagePills,
   ownerReviewMode,
 } from '../lib/landingPolicy';
@@ -297,5 +299,116 @@ describe('ownerReviewMode', () => {
     expect(ownerReviewMode(n1Candidate({ ownerActions: { merge: false, decline: true, clearInjection: false } }), null)).toBeNull();
     expect(ownerReviewMode(n1Candidate({ ownerBrief: null }), null)).toBeNull();
     expect(ownerReviewMode(e2Candidate(), null)).toBe('untrusted');
+  });
+});
+
+describe('§3.6 / §10 extras: a queued approval, a landing that moved on, a replaced step', () => {
+  it('approvalQueued draws "Approved · lands after the landing ahead" and no Merge', async () => {
+    await mount(n1Candidate({ approvalQueued: true }));
+    expect(host.querySelector('[data-approval-queued]')?.textContent).toBe(`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`);
+    expect(buttonLabels()).not.toContain(COPY.MERGE_INTO('main'));
+    // The owner's decision frame stays: what changes for them is still shown.
+    expect(host.querySelector('[data-review-mode="decision"]')).not.toBeNull();
+    expect(candidateOwnerActions(n1Candidate({ approvalQueued: true }))?.merge).toBe(false);
+  });
+
+  it('a Merge the server queues turns into the queued line at once, never a press that did nothing', async () => {
+    await mount(n1Candidate());
+    apiMock.mockImplementation(async (path: string) => {
+      if (String(path).endsWith('/approve')) {
+        return {
+          candidateId: WIKOVA_CANDIDATE_ID, state: 'AWAITING_OWNER', landJobId: null,
+          candidateTreeSha: 'x', policyRevision: 4, approvalQueued: true,
+        };
+      }
+      if (path === '/projects/P') return { name: 'P' };
+      return { needsYou: [], withCoordinator: [] };
+    });
+    const merge = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === COPY.MERGE_INTO('main'));
+    await act(async () => { merge!.click(); });
+    expect(apiMock.mock.calls.some(([path]) => String(path).endsWith('/approve'))).toBe(true);
+    expect(cardText()).toContain(REVIEW.APPROVED_WAITS_FOR_LINE);
+    expect(buttonLabels()).not.toContain(COPY.MERGE_INTO('main'));
+    expect(host.querySelector('.ui-alert, [role="alert"]')).toBeNull();
+  });
+
+  it('a superseded candidate draws "This landing moved on" with a link to the newer one and no buttons', async () => {
+    await mount(n1Candidate({ state: 'SUPERSEDED', ownerActions: null, reviewHolder: null, replacedByCandidateId: '35NewerCandidate0001' }));
+    expect(host.querySelector('[data-moved-on]')).not.toBeNull();
+    expect(cardText()).toContain(REVIEW.MOVED_ON);
+    const link = host.querySelector('[data-new-landing="35NewerCandidate0001"]');
+    expect(link?.textContent).toBe(`${REVIEW.NEWER_LANDING} ›`);
+    // The newer-landing link is the card's only control.
+    expect(buttonLabels()).toEqual([`${REVIEW.NEWER_LANDING} ›`]);
+    expect(cardText()).not.toContain(REVIEW.WHAT_CHANGES_FOR_YOU);
+  });
+
+  it('the compact conversation card of a superseded candidate moved on too, with no Cancel', async () => {
+    const candidate = n1Candidate({ state: 'SUPERSEDED', ownerActions: null, reviewHolder: null, replacedByCandidateId: '35NewerCandidate0001' });
+    apiMock.mockImplementation(async () => ({ candidates: [] }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <CandidateReceiptCard candidate={candidate} projectId="P" variant="inline" compact now={WIKOVA_NOW} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    expect(cardText()).toContain(REVIEW.MOVED_ON);
+    expect(buttonLabels()).toEqual([`${REVIEW.NEWER_LANDING} ›`]);
+  });
+
+  it('a press on a stale card (CANDIDATE_NOT_AWAITING_OWNER) reads "This landing moved on", not an error', async () => {
+    await mount(n1Candidate());
+    apiMock.mockImplementation(async (path: string) => {
+      if (String(path).endsWith('/approve')) {
+        throw Object.assign(new Error('Candidate is not awaiting owner'), { status: 409, code: 'CANDIDATE_NOT_AWAITING_OWNER' });
+      }
+      return { candidates: [], needsYou: [], withCoordinator: [] };
+    });
+    const merge = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === COPY.MERGE_INTO('main'));
+    await act(async () => { merge!.click(); });
+    expect(cardText()).toContain(REVIEW.MOVED_ON);
+    expect(cardText()).not.toContain('Action could not be completed');
+    expect(buttonLabels()).not.toContain(COPY.MERGE_INTO('main'));
+  });
+
+  it('an AMENDED step is listed in the reviewer\'s fold as replaced, naming the step that replaced it', async () => {
+    const amended: ProjectLandingPlanStepDto = {
+      ...WIKOVA_SHELL_STEPS[1]!, id: 'gofmt-old', name: 'gofmt clean on modified Go files', status: 'AMENDED', amendedByStepId: 'gofmt-new',
+    };
+    const replacement: ProjectLandingPlanStepDto = {
+      ...WIKOVA_SHELL_STEPS[1]!, id: 'gofmt-new', name: 'No new gofmt drift on changed Go files', status: 'PASSED', planRevision: 2,
+    };
+    const dropped: ProjectLandingPlanStepDto = { ...WIKOVA_SHELL_STEPS[2]!, id: 'dropped', name: 'Whole-repo lint', status: 'AMENDED', amendedByStepId: null };
+    const candidate = n1Candidate();
+    candidate.plan = { ...candidate.plan!, steps: [WIKOVA_SHELL_STEPS[0]!, amended, dropped, replacement, AGENT_PASSED] };
+    await mount(candidate);
+    // Not among the steps: the current plan leaves it out.
+    expect(host.querySelector('[data-candidate-steps] [data-step-status="AMENDED"]')).toBeNull();
+    expect(host.querySelector('[data-amended-steps]')).toBeNull();
+    const show = host.querySelector('[data-reviewer-fold] button') as HTMLButtonElement;
+    await act(async () => { show.click(); });
+    const rows = [...host.querySelectorAll('[data-amended-step]')].map((li) => li.textContent);
+    expect(rows).toEqual([
+      `gofmt clean on modified Go files — ${REVIEW.REPLACED_BY_STEP('No new gofmt drift on changed Go files')}`,
+      `Whole-repo lint — ${REVIEW.REPLACED_BY_REVIEWER}`,
+    ]);
+  });
+
+  it('amendedPlanSteps falls back to the plan\'s amendment record when a step carries no amendedByStepId', () => {
+    const amended: ProjectLandingPlanStepDto = { ...WIKOVA_SHELL_STEPS[1]!, id: 'old', name: 'Old', status: 'AMENDED' };
+    const next: ProjectLandingPlanStepDto = { ...WIKOVA_SHELL_STEPS[1]!, id: 'new', name: 'New', status: 'PENDING' };
+    const candidate = wikovaCandidate({}, [amended, next]);
+    candidate.plan = {
+      ...candidate.plan!,
+      amendments: [{ round: 1, reason: 'whole files', replaced: [{ stepId: 'old', byStepId: 'new', why: 'changed lines only' }], at: '2026-12-12T02:00:00.000Z' }],
+    };
+    expect(amendedPlanSteps(candidate).map((a) => [a.step.id, a.replacedBy])).toEqual([['old', 'New']]);
   });
 });

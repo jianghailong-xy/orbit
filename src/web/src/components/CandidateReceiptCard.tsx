@@ -19,6 +19,7 @@ import {
   COMPACT_LANDING_COPY as COMPACT,
   INLINE_LANDING_COPY as COPY,
   OWNER_REVIEW_LANDING_COPY as REVIEW,
+  amendedPlanSteps,
   approveLandingCandidate,
   boundLandingQuestion,
   cancelLandingCandidate,
@@ -33,6 +34,7 @@ import {
   formatDurationSeconds,
   isAgentsFixing,
   isCandidateTerminal,
+  isLandingMovedOn,
   ownerReviewMode,
   ownerReviewStagePills,
   projectLandingsQuery,
@@ -275,6 +277,32 @@ function firstSentence(text: string | null | undefined): string | null {
   return (match ? match[1]! : trimmed).replace(/[.!?]$/, '');
 }
 
+/** Opens the landing that took this one's place: its session once read, else its card below in this chat. */
+function NewLandingLink({
+  candidateId,
+  sessionId,
+  label,
+  onOpenSession,
+}: {
+  candidateId: string;
+  sessionId: string | null;
+  label: string;
+  onOpenSession?: (sessionId: string) => void;
+}): JSX.Element {
+  return sessionId ? (
+    <SessionLinkAction sessionId={sessionId} label={`${label} ›`} onOpenSession={onOpenSession} />
+  ) : (
+    <button
+      type="button"
+      className="candidate-link-btn"
+      data-new-landing={candidateId}
+      onClick={() => document.querySelector(`[data-candidate-id="${CSS.escape(candidateId)}"]`)?.scrollIntoView({ block: 'center' })}
+    >
+      {`${label} ›`}
+    </button>
+  );
+}
+
 /** What the coordinator did with a decline (board frame G), from the server's own fields. */
 function DeclinedCoordinatorLine({
   candidate,
@@ -291,18 +319,13 @@ function DeclinedCoordinatorLine({
     body = <><strong>{REVIEW.COORDINATOR_STOPPED}</strong>{` ${REVIEW.COORDINATOR_STOPPED_TAIL}`}</>;
   } else if (candidate.replacedByCandidateId) {
     body = <><strong>{REVIEW.COORDINATOR_REVISING}</strong>{` ${REVIEW.COORDINATOR_REVISING_TAIL}`}</>;
-    const replacement = candidate.replacedByCandidateId;
-    action = newLandingSessionId ? (
-      <SessionLinkAction sessionId={newLandingSessionId} label={`${REVIEW.NEW_LANDING} ›`} onOpenSession={onOpenSession} />
-    ) : (
-      // Until its landing session is read, the new landing is found where it is drawn: below in this chat.
-      <button
-        type="button"
-        className="candidate-link-btn"
-        onClick={() => document.querySelector(`[data-candidate-id="${CSS.escape(replacement)}"]`)?.scrollIntoView({ block: 'center' })}
-      >
-        {`${REVIEW.NEW_LANDING} ›`}
-      </button>
+    action = (
+      <NewLandingLink
+        candidateId={candidate.replacedByCandidateId}
+        sessionId={newLandingSessionId}
+        label={REVIEW.NEW_LANDING}
+        onOpenSession={onOpenSession}
+      />
     );
   } else {
     body = <><strong>{REVIEW.COORDINATOR_NOTIFIED}</strong>{` ${REVIEW.COORDINATOR_NOTIFIED_TAIL}`}</>;
@@ -522,8 +545,11 @@ export function CandidateReceiptCard({
 }): JSX.Element {
   const qc = useQueryClient();
   const [localCandidate, setLocalCandidate] = useState<ProjectLandingCandidateDto | null>(null);
+  // A press on a stale card (CANDIDATE_NOT_AWAITING_OWNER) reads "This landing moved on" until the refetch arrives.
+  const [staleCard, setStaleCard] = useState(false);
   useEffect(() => {
     setLocalCandidate(null);
+    setStaleCard(false);
   }, [initial]);
   const candidate = localCandidate && localCandidate.id === initial.id ? localCandidate : initial;
   const [expanded, setExpanded] = useState<boolean>(() =>
@@ -547,6 +573,7 @@ export function CandidateReceiptCard({
 
   const isAwaiting = candidate.state === 'AWAITING_OWNER';
   const isDeclined = candidate.state === 'DECLINED';
+  const movedOn = staleCard || isLandingMovedOn(candidate);
   const coordinatorHeld = isAwaiting && candidate.reviewHolder === 'COORDINATOR';
 
   // The coordinator's question bound to this candidate (frame D) is one of the owner's open items.
@@ -570,8 +597,8 @@ export function CandidateReceiptCard({
     enabled: (mode === 'coordinator' || verifyingWithoutResult || agentsFixing) && Boolean(projectId),
   });
 
-  // Frame G's "New landing ›" opens the resubmission's own landing.
-  const replacementId = isDeclined ? (candidate.replacedByCandidateId ?? null) : null;
+  // Frame G's "New landing ›" and a moved-on card's "Newer landing ›" open the resubmission's own landing.
+  const replacementId = isDeclined || movedOn ? (candidate.replacedByCandidateId ?? null) : null;
   const replacement = useQuery({
     ...projectLandingsQuery(projectId, replacementId),
     enabled: Boolean(replacementId && projectId),
@@ -589,18 +616,34 @@ export function CandidateReceiptCard({
     onSettled?.();
   };
 
+  // The card was stale (superseded, settled, or acted on elsewhere): not a refused decision, so no error.
+  const onOwnerActionError = (err: Error) => {
+    if ((err as { code?: string }).code === 'CANDIDATE_NOT_AWAITING_OWNER') {
+      setActionError(null);
+      setStaleCard(true);
+      invalidate();
+      return;
+    }
+    setActionError(err.message);
+  };
+
   const approve = useMutation({
     mutationFn: () =>
       approveLandingCandidate(projectId, candidate.id, {
         candidateTreeSha: candidate.candidateTreeSha ?? '',
         policyRevision: candidate.policyRevision,
       }),
-    onSuccess: (updated) => {
+    // The door answers with a receipt: LANDING now, or AWAITING_OWNER with the approval queued (J1 busy).
+    onSuccess: (receipt) => {
       setActionError(null);
-      setLocalCandidate(updated);
+      setLocalCandidate({
+        ...candidate,
+        state: receipt.state,
+        approvalQueued: receipt.approvalQueued === true,
+      });
       invalidate();
     },
-    onError: (err: Error) => setActionError(err.message),
+    onError: onOwnerActionError,
   });
 
   const decline = useMutation({
@@ -614,7 +657,7 @@ export function CandidateReceiptCard({
     },
     onError: (err: Error) => {
       setDeclineOpen(false);
-      setActionError(err.message);
+      onOwnerActionError(err);
     },
   });
 
@@ -625,7 +668,7 @@ export function CandidateReceiptCard({
       setLocalCandidate(updated);
       invalidate();
     },
-    onError: (err: Error) => setActionError(err.message),
+    onError: onOwnerActionError,
   });
 
   const cancel = useMutation({
@@ -886,6 +929,7 @@ export function CandidateReceiptCard({
     </div>
   ) : null;
 
+  const amendedSteps = amendedPlanSteps(candidate);
   const policyBoxes = (
     <>
       {candidate.plan ? (
@@ -918,6 +962,16 @@ export function CandidateReceiptCard({
             <ul className="candidate-policy-findings">
               {candidate.plan.staticDiffFindings.map((finding, idx) => (
                 <li key={idx}>{finding}</li>
+              ))}
+            </ul>
+          ) : null}
+          {amendedSteps.length > 0 ? (
+            <ul className="candidate-policy-findings" data-amended-steps="true">
+              {amendedSteps.map(({ step, replacedBy }) => (
+                <li key={step.id} data-amended-step={step.id}>
+                  <s>{step.name}</s>
+                  {` — ${replacedBy ? REVIEW.REPLACED_BY_STEP(replacedBy) : REVIEW.REPLACED_BY_REVIEWER}`}
+                </li>
               ))}
             </ul>
           ) : null}
@@ -1019,6 +1073,9 @@ export function CandidateReceiptCard({
           {REVIEW.LET_AGENTS_CONTINUE}
         </Button>
       ) : null}
+      {candidate.approvalQueued ? (
+        <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
+      ) : null}
       {ownerActions.merge ? (
         <Button
           variant="primary"
@@ -1094,6 +1151,41 @@ export function CandidateReceiptCard({
       : isFailed
         ? 'is-failed'
         : 'is-running';
+
+  // ── A landing a newer one took over (superseded or re-gated): one line and a link, no buttons ──
+  if (movedOn) {
+    return (
+      <section
+        className={`candidate-receipt-card is-moved-on${compact ? ' is-compact-card' : ''}`}
+        data-candidate-id={candidate.id}
+        data-candidate-state={candidate.state}
+        data-moved-on="true"
+        data-collapsed="true"
+      >
+        <div className="candidate-receipt-head">
+          <div className="candidate-receipt-title">
+            <span className="candidate-handling-glyph" aria-hidden="true">↷</span>
+            <span>{REVIEW.MOVED_ON}</span>
+          </div>
+        </div>
+        <div className="candidate-receipt-foot">
+          <span className="candidate-foot-quiet">
+            {`${REVIEW.MOVED_ON_LINE} ${treeSha7 ? REVIEW.TREE_NOTHING_PUSHED(treeSha7, branch) : COPY.NOTHING_PUSHED(branch)}`}
+          </span>
+          {replacementId ? (
+            <span className="candidate-actions">
+              <NewLandingLink
+                candidateId={replacementId}
+                sessionId={newLandingSessionId}
+                label={REVIEW.NEWER_LANDING}
+                onOpenSession={onOpenSession}
+              />
+            </span>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
 
   if (compact) {
     // The conversation keeps one small card in every state; its details open in a popup (board

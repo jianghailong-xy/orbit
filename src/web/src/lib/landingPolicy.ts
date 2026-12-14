@@ -276,6 +276,13 @@ export const OWNER_REVIEW_LANDING_COPY = {
       toRun > 0 ? `${toRun} ${toRun === 1 ? 'check' : 'checks'} still to run` : null,
     ].filter(Boolean).join(' · '),
   NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU: 'Nothing for you to do · not in Needs you',
+  // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+  APPROVED_WAITS_FOR_LINE: 'Approved · lands after the landing ahead',
+  MOVED_ON: 'This landing moved on',
+  MOVED_ON_LINE: 'A newer landing of this work took its place.',
+  NEWER_LANDING: 'Newer landing',
+  REPLACED_BY_REVIEWER: 'Replaced by the reviewer',
+  REPLACED_BY_STEP: (stepName: string): string => `Replaced by the reviewer with “${stepName}”`,
 } as const;
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────────────────────
@@ -459,7 +466,35 @@ const LEGACY_OWNER_ACTIONS: LandingCandidateOwnerActions = { merge: true, declin
 /** The buttons the owner may press on this candidate, as the server computed them; null when none. */
 export function candidateOwnerActions(candidate: ProjectLandingCandidateDto): LandingCandidateOwnerActions | null {
   if (candidate.state !== 'AWAITING_OWNER') return null;
-  return candidate.ownerActions === undefined ? LEGACY_OWNER_ACTIONS : candidate.ownerActions;
+  const actions = candidate.ownerActions === undefined ? LEGACY_OWNER_ACTIONS : candidate.ownerActions;
+  // An approval already queued behind the landing ahead (§3.6) is not pressed twice.
+  return actions && candidate.approvalQueued ? { ...actions, merge: false } : actions;
+}
+
+/** A landing that a newer one took over (superseded, or re-gated under a new policy revision): "This landing moved on". */
+export function isLandingMovedOn(candidate: Pick<ProjectLandingCandidateDto, 'state'>): boolean {
+  return candidate.state === 'SUPERSEDED';
+}
+
+/**
+ * The steps the reviewer replaced (`AMENDED`), each with the name of the step that replaced it; null
+ * when the amendment dropped it. They stay in the reviewer's fold as history and are never counted.
+ */
+export function amendedPlanSteps(
+  candidate: ProjectLandingCandidateDto,
+): Array<{ step: ProjectLandingPlanStepDto; replacedBy: string | null }> {
+  const all = candidate.plan?.steps ?? [];
+  const byId = new Map(all.map((s) => [s.id, s]));
+  const fromAmendments = new Map<string, string | null>();
+  for (const round of candidate.plan?.amendments ?? []) {
+    for (const r of round.replaced) fromAmendments.set(r.stepId, r.byStepId);
+  }
+  return all
+    .filter((s) => s.status === 'AMENDED')
+    .map((step) => {
+      const byStepId = step.amendedByStepId ?? fromAmendments.get(step.id) ?? null;
+      return { step, replacedBy: byStepId ? (byId.get(byStepId)?.name ?? null) : null };
+    });
 }
 
 /** "What changes for you": the reviewer's brief for the owner, falling back to the plan's owner note. */
@@ -489,7 +524,8 @@ export function ownerReviewMode(
   if (candidate.state !== 'AWAITING_OWNER') return null;
   if (candidate.reviewHolder === 'COORDINATOR') return boundQuestion ? 'question' : 'coordinator';
   if (candidate.needsOwnerReason === 'PROMPT_INJECTION') return 'untrusted';
-  if (!candidateOwnerActions(candidate)?.merge) return null;
+  // A queued approval keeps its decision frame: the card then says it lands after the landing ahead.
+  if (!candidateOwnerActions(candidate)?.merge && !candidate.approvalQueued) return null;
   if (candidate.gateVerdict === 'NEEDS_OWNER') return 'decision';
   if (candidate.gateVerdict === 'PASS' && candidateOwnerBrief(candidate)) return 'decision';
   return null;
@@ -914,12 +950,23 @@ export function activeLandingsPollInterval(
   return integrationActive || hasLiveCandidate ? 4_000 : false;
 }
 
+/** What the approve door answers (`LandingCandidateService.approveCandidate`): a receipt, not the candidate. */
+export interface ApproveLandingCandidateReceipt {
+  candidateId: string;
+  state: 'LANDING' | 'AWAITING_OWNER';
+  landJobId: string | null;
+  candidateTreeSha: string;
+  policyRevision: number;
+  /** Set when another landing holds the line (J1): the approval is recorded and lands when it frees. */
+  approvalQueued?: true;
+}
+
 export function approveLandingCandidate(
   projectId: string,
   candidateId: string,
   body: ApproveLandingCandidateBody,
-): Promise<ProjectLandingCandidateDto> {
-  return api<ProjectLandingCandidateDto>(
+): Promise<ApproveLandingCandidateReceipt> {
+  return api<ApproveLandingCandidateReceipt>(
     `/projects/${encodeURIComponent(projectId)}/landings/${encodeURIComponent(candidateId)}/approve`,
     { method: 'POST', body },
   );
