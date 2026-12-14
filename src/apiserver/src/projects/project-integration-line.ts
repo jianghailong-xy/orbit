@@ -65,7 +65,6 @@ import {
   IN_FLIGHT_JOB_STATES,
   IN_FLIGHT_JOB_STATES_SQL,
   LIVE_CANDIDATE_STATES_SQL,
-  MOVING_CANDIDATE_STATES,
   MOVING_CANDIDATE_STATES_SQL,
 } from './in-flight-job-states';
 import { computeCandidateQuiet, isPolicySessionEnded } from './landing-candidate';
@@ -288,7 +287,7 @@ export async function readProjectListBindings(
       : null);
     if (!line) continue;
     const lead = inFlight.get(row.projectId)?.[0];
-    const inFlightView = lead ? inFlightOf(lead) : overlay?.syntheticInFlight;
+    const inFlightView = lead ? inFlightOf(lead) : undefined;
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
@@ -462,7 +461,7 @@ export async function readProjectIntegrationView(
     queuedCount: jobs.filter((job) => job.state === 'QUEUED').length,
     mergeCheckOnTip: lastLandingCheck(newest?.checks),
     landTasks,
-    inFlight: lead ? inFlightOf(lead) : (overlay?.syntheticInFlight ?? null),
+    inFlight: lead ? inFlightOf(lead) : null,
     inFlightJobs: jobs,
     activeCandidate: overlay?.activeCandidate ?? null,
   };
@@ -1031,7 +1030,6 @@ async function readTypicalCheckMs(
  */
 interface ProjectCandidateOverlay {
   activeCandidate: ProjectListActiveCandidate<Date>;
-  syntheticInFlight: ProjectIntegrationInFlight<Date> | null;
 }
 
 function parseJsonDate(value: unknown): Date | null {
@@ -1041,46 +1039,6 @@ function parseJsonDate(value: unknown): Date | null {
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
   return null;
-}
-
-function syntheticCandidatePhase(state: string): IntegrationJobPhase {
-  switch (state) {
-    case 'PREPARING':
-      return 'FETCH';
-    case 'VERIFYING':
-      return 'VERIFY';
-    case 'LANDING':
-    case 'PULL_REQUEST':
-      return 'PUSH';
-    default:
-      return 'CHECK';
-  }
-}
-
-function syntheticCandidateStageTitle(
-  state: string,
-  shortUpstreamRef: string,
-  completedSteps: number,
-  totalSteps: number,
-): string {
-  switch (state) {
-    case 'PREPARING':
-      return 'Preparing landing candidate';
-    case 'PLANNING':
-      return 'Policy Gate planning checks';
-    case 'VERIFYING':
-      return totalSteps > 0
-        ? `Verifying landing (${completedSteps}/${totalSteps})`
-        : 'Verifying landing candidate';
-    case 'JUDGING':
-      return 'Policy Gate judging landing';
-    case 'LANDING':
-      return `Landing onto ${shortUpstreamRef}`;
-    case 'PULL_REQUEST':
-      return `Waiting on pull request for ${shortUpstreamRef}`;
-    default:
-      return 'Landing candidate';
-  }
 }
 
 function parseRunningSteps(raw: unknown): Array<{ status: string; outputMovedAt: Date | null; startedAt: Date | null }> {
@@ -1495,25 +1453,7 @@ async function readInFlightJobsForProjects(
         quiet,
         quietSeconds,
       };
-      const isMoving = (MOVING_CANDIDATE_STATES as readonly string[]).includes(state);
-      const isPr = state === 'PULL_REQUEST';
-      const syntheticInFlight: ProjectIntegrationInFlight<Date> | null =
-        isMoving && !row.liveCandidateActiveJobId
-          ? {
-              taskTitle: syntheticCandidateStageTitle(state, shortUpstreamRef, completedSteps, totalSteps),
-              kind: state === 'PREPARING' ? 'PREPARE_CANDIDATE' : 'LAND_CANDIDATE',
-              phase: syntheticCandidatePhase(state),
-              state: isPr ? 'PULL_REQUEST' : 'RUNNING',
-              startedAt: row.liveCandidateCreatedAt,
-              heartbeatAt: row.liveCandidatePolicySessionLastTurnAt ?? row.liveCandidatePolicySessionUpdatedAt ?? null,
-              landingSessionId: row.liveCandidateLandingSessionId ?? policySessionId,
-              taskId: null,
-              promotionId: null,
-              liveness: isPr ? null : (quiet ? 'LEASE_EXPIRED' : 'LIVE'),
-              blockingReason: null,
-            }
-          : null;
-      candidatesByProject.set(row.projectId, { activeCandidate, syntheticInFlight });
+      candidatesByProject.set(row.projectId, { activeCandidate });
     }
   }
 

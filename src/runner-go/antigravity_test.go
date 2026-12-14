@@ -759,15 +759,13 @@ func TestAntigravityRefusesACheckoutThatBringsItsOwnHooksOrMCP(t *testing.T) {
 		if err := os.WriteFile(at, []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		for _, mode := range []string{"default", "acceptEdits", "plan", "dontAsk"} {
+		for _, mode := range []string{"default", "acceptEdits", "plan", "dontAsk", "auto"} {
 			if err := guardAntigravityProjectConfig(sub, mode); err == nil || !strings.Contains(err.Error(), at) {
 				t.Fatalf("%s in %s mode: %v", at, mode, err)
 			}
 		}
-		for _, mode := range []string{"auto", "bypassPermissions"} {
-			if err := guardAntigravityProjectConfig(sub, mode); err != nil {
-				t.Fatalf("%s mode refused: %v", mode, err)
-			}
+		if err := guardAntigravityProjectConfig(sub, "bypassPermissions"); err != nil {
+			t.Fatalf("bypassPermissions mode refused: %v", err)
 		}
 		_ = os.Remove(at)
 	}

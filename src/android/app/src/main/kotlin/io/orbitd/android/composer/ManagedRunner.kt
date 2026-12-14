@@ -154,11 +154,11 @@ object ManagedRunner {
         "NOT_PROVISIONED" -> if (status.canEnsure) "setup" else "notOffered"
         "REQUESTED", "PROVISIONING", "STARTING" -> when {
             status.reasonCode == MODEL_UNAVAILABLE -> "modelUnavailable"
-            status.initialProvider == null -> "preparing"
-            // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is starting again —
-            // unless there is no environment to start it in, which only an operator fixes.
+            // No environment to start it in: only an operator fixes that, first start or not.
             status.reasonCode == MANAGED_RUNNER_UNAVAILABLE -> "waitingOperator"
-            else -> "waking"
+            // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is starting again.
+            status.initialProvider != null -> "waking"
+            else -> "preparing"
         }
         "WAITING_CAPACITY" -> "waitingCapacity"
         "READY" -> if (status.usable) "available" else "unresponsive"

@@ -85,6 +85,10 @@ supplied by its own owners does the same with that owner's tooling.
    | PersistentVolumes (cluster) | get |
    | VolumeAttachments (cluster) | list |
 
+   With the pool of blank volumes (the profile's `volumePool`, [its page](managed-runner-volume-pool.md)), also
+   PersistentVolumeClaims `delete` and PersistentVolumes `patch`, each guarded by the second admission configuration
+   (`volume-pool-admission-webhook.template.json`); without it, neither.
+
    Give the manager a JSON kubeconfig with one context, the API server's address and CA, and that ServiceAccount's
    token, mode 0600 on the apiserver host. `kubectl auth can-i --as=system:serviceaccount:NS:NAME …` must answer `no`
    for everything else (in the lab `single-writer.py identity` prints the table: no `update` or `list` of Pods, no

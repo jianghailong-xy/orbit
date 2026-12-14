@@ -34,6 +34,10 @@ public enum DshRuntime {
     /// Its engine page on a machine that can run it (board iOS 1 ⑥): a session runs on the DeepSeek key
     /// it was started with — any of the user's, not a key of Harness's own.
     public static let readyLine = "Ready · each session uses the DeepSeek key it was started with"
+    /// Under a ready row of the Mac's Engines table: why it says Uses API keys (web `DSH_KEY_ONLY_HINT`).
+    public static let keyOnlyHint = "Runs only on a DeepSeek key — it has no sign-in of its own."
+    /// Under a row of a machine without it, in place of a version (web `DshRunnerStatus`).
+    public static let notInstalledMeta = "Not installed — Orbit can install it here"
     /// Its engine page's footer (board iOS 1 ⑦), in place of the other engines' words about sign-ins
     /// living on the machine: Harness has none.
     public static let enginePageFooter =

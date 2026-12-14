@@ -76,6 +76,19 @@ func antigravitySlotUsageStatus(ctx context.Context, binPath, dir string) (authS
 	return probe.auth, probe.usage
 }
 
+// antigravitySlotStoredStatus is antigravitySlotUsageStatus from the account's stored sign-in alone, without asking
+// agy and so without its quota: the engine probe's first answer (antigravityStoredAuth).
+func antigravitySlotStoredStatus(_ context.Context, _ string, dir string) (authState, *PlanUsage) {
+	info, err := os.Stat(antigravityTokenFile(dir))
+	switch {
+	case err != nil && errors.Is(err, fs.ErrNotExist), err == nil && info.IsDir():
+		return authNo, nil
+	case err != nil, info.Size() == 0:
+		return authUnknown, nil
+	}
+	return authYes, nil
+}
+
 // antigravitySessionGoogleDir is the Gemini directory of the account a session runs on: the one its
 // environment names, when that is one of this runner's Antigravity accounts, else Default's. A
 // directory that is not one of them is refused rather than read: the session's copy of a sign-in is

@@ -70,7 +70,7 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .accessTokens: return "Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password."
         case .github: return "Clone your repositories into workspaces, and land work back to them."
         case .machines: return "Where your agents run, and whose model quota they spend."
-        case .thisMac: return "Manage the background Orbit runner on this Mac, its network proxy, and local logs."
+        case .thisMac: return "Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs."
         case .updates: return "How this app keeps itself up to date."
         }
     }

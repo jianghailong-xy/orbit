@@ -100,6 +100,21 @@ test('on: NOT_PROVISIONED offers ensure only when the environment is available',
   assert.equal(unavailable.reason?.code, 'MANAGED_RUNNER_UNAVAILABLE');
 });
 
+test('on without a usable environment: that is the reason, before a stored cause, and no next try is promised', () => {
+  const restarting = mapping({
+    managementState: 'REQUESTED',
+    initialProvider: 'claude',
+    nextAttemptAt: new Date(NOW.getTime() + 20_000),
+    lastError: { ...managedRunnerReason('POD_RESTARTING_STORAGE_FULL'), detail: 'x' },
+  });
+  const status = managedRunnerStatus({ enabled: true, available: false, mapping: restarting, runner: null, now: NOW, heartbeatFreshMs: FRESH });
+  assert.equal(status.reason?.code, 'MANAGED_RUNNER_UNAVAILABLE');
+  assert.equal(status.nextAttemptAt, null);
+  // With the environment usable, the stored cause is the reason, as before.
+  const usable = managedRunnerStatus({ enabled: true, available: true, mapping: restarting, runner: null, now: NOW, heartbeatFreshMs: FRESH });
+  assert.equal(usable.reason?.code, 'POD_RESTARTING_STORAGE_FULL');
+});
+
 test('usable is READY with a fresh, non-offline heartbeat; a stale one is unusable, not dead', () => {
   const at = (runner: ReturnType<typeof beat> | null, state: ManagedRunner['managementState'] = 'READY') =>
     managedRunnerStatus({ enabled: true, available: true, mapping: mapping({ managementState: state }), runner, now: NOW, heartbeatFreshMs: FRESH });

@@ -24,19 +24,39 @@ import {
   TEST_MANAGER_USERNAME,
   testManagedRunnerProfile,
 } from '../test-support/managed-runner-profile.fixture';
-import type { Pod } from './kube-client';
+import type { PersistentVolume, Pod } from './kube-client';
 import {
   MANAGED_ADMISSION_DENIAL_MARKER,
   admissionReviewResponse,
   decidePodAdmission,
+  decideVolumePoolClaimDelete,
+  decideVolumePoolPvUpdate,
   podImages,
   type PodAdmissionDecision,
   type PodAdmissionMapping,
   type PodAdmissionRequest,
+  type VolumeAdmissionRequest,
+  type VolumePoolAdmissionRow,
 } from './managed-runner-admission';
-import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard, reviewPodAdmission } from './managed-runner-admission.controller';
+import {
+  ManagedRunnerAdmissionController,
+  ManagedRunnerAdmissionGuard,
+  reviewPodAdmission,
+  reviewVolumePoolAdmission,
+} from './managed-runner-admission.controller';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
-import { buildManagedPod, managedPodName, managedPvcName, managedSecretName } from './managed-runner-resources';
+import {
+  OWNER_ANNOTATION,
+  RUNNER_ANNOTATION,
+  buildManagedPod,
+  buildVolumePoolInitPod,
+  managedPodName,
+  managedPvcName,
+  managedSecretName,
+  reservedClaimRef,
+  volumePoolClaimName,
+  volumePoolInitPodName,
+} from './managed-runner-resources';
 
 const OWNER = '11111111-1111-4111-8111-111111111111';
 const RUNNER = '22222222-2222-4222-8222-222222222222';
@@ -630,4 +650,256 @@ test('a Pod without init-volume (omitted or empty initContainers) is admitted an
   const debugged = structuredClone(before);
   debugged.spec.ephemeralContainers = [{ name: 'debugger', image: profile.runner.image }];
   refusedWith(decide(update(debugged, 'ephemeralcontainers'), recorded), 'EPHEMERAL_CONTAINER', 'adding ephemeral container without initContainers');
+});
+
+// ---- the pool of blank volumes (Tier 5A, managed-volume-pool.ts) ------------------------------------------------
+
+const POOL = '55555555-5555-4555-8555-555555555555';
+const OTHER_POOL = '66666666-6666-4666-8666-666666666666';
+const CLAIM_UID = '77777777-7777-4777-8777-777777777777';
+const PV_UID = '88888888-8888-4888-8888-888888888888';
+const PV_NAME = 'pvc-77777777-7777-4777-8777-777777777777';
+
+function poolRow(overrides: Partial<VolumePoolAdmissionRow> = {}): VolumePoolAdmissionRow {
+  return { id: POOL, state: 'PREPARING', claimUid: CLAIM_UID, pvName: PV_NAME, pvUid: PV_UID, initializedAt: null, runnerId: null, ...overrides };
+}
+
+function decidePool(request: PodAdmissionRequest, row: VolumePoolAdmissionRow | null = poolRow()): PodAdmissionDecision {
+  return decidePodAdmission(request, new Map(), policy, new Map([[POOL, row]]));
+}
+
+test("a pool volume's init Pod is admitted only from the manager, under its fixed name, while its row is prepared, and only as built", () => {
+  const built = buildVolumePoolInitPod(POOL, profile);
+  assert.deepEqual(decidePool(create(built)), { allowed: true, reason: 'AUTHORIZED' });
+  // The runner's own Pod is decided as ever beside the pool.
+  assert.deepEqual(decidePodAdmission(create(authorizedPod()), new Map([[managedPvcName(RUNNER), reserved()]]), policy, new Map([[POOL, poolRow()]])),
+    { allowed: true, reason: 'AUTHORIZED' });
+
+  refusedWith(decidePool(create(built, 'system:serviceaccount:orbit-cloud-test:default')), 'NOT_THE_MANAGER', 'another identity');
+  const renamed = buildVolumePoolInitPod(POOL, profile);
+  renamed.metadata.name = volumePoolInitPodName(OTHER_POOL);
+  refusedWith(decidePool(create(renamed)), 'NOT_THE_FIXED_NAME', 'another pool volume\'s Pod name on this claim');
+  refusedWith(decidePool(create(built), null), 'NO_SUCH_POOL_VOLUME', 'no row');
+  for (const [label, row] of [
+    ['READY', poolRow({ state: 'READY', initializedAt: new Date() })],
+    ['CLAIMED', poolRow({ state: 'CLAIMED', initializedAt: new Date(), runnerId: RUNNER })],
+    ['BOUND', poolRow({ state: 'BOUND', initializedAt: new Date(), runnerId: RUNNER })],
+    ['FAILED', poolRow({ state: 'FAILED' })],
+    ['initialized', poolRow({ initializedAt: new Date() })],
+    ['no claim recorded', poolRow({ claimUid: null })],
+  ] as const) {
+    refusedWith(decidePool(create(built), row), 'NOT_RESERVED', label);
+  }
+
+  /** The init Pod's one container, to change in place. */
+  const first = (pod: Pod) => (pod.spec.containers as Array<Record<string, any>>)[0];
+  // Anything a runner, an operator or a tenant could use the claim for is not the init Pod.
+  const variants: Array<[string, (pod: Pod) => void]> = [
+    ['an environment', (pod) => { first(pod).env = [{ name: 'A', value: 'b' }]; }],
+    ['a command', (pod) => { first(pod).command = ['/bin/sh']; }],
+    ['other args', (pod) => { first(pod).args = ['run']; }],
+    ['another image', (pod) => { first(pod).image = 'busybox'; }],
+    ['privileged', (pod) => { first(pod).securityContext.privileged = true; }],
+    ['escalation', (pod) => { first(pod).securityContext.allowPrivilegeEscalation = true; }],
+    ['another capability', (pod) => { first(pod).securityContext.capabilities.add.push('SYS_ADMIN'); }],
+    ['a service account token', (pod) => { delete pod.spec.automountServiceAccountToken; }],
+    ['the host network', (pod) => { pod.spec.hostNetwork = true; }],
+    ['a second volume', (pod) => { pod.spec.volumes!.push({ name: 'token', secret: { secretName: managedSecretName(RUNNER) } } as never); }],
+    ['a read-only twist on the claim', (pod) => { (pod.spec.volumes![0].persistentVolumeClaim as Record<string, unknown>).readOnly = true; }],
+    ['a mount elsewhere', (pod) => { first(pod).volumeMounts[0].mountPath = '/data'; }],
+    ['a second container', (pod) => { (pod.spec.containers as unknown[]).push({ ...first(pod), name: 'shell' }); }],
+    ['an init container', (pod) => { pod.spec.initContainers = [{ ...first(pod), name: 'first' }]; }],
+    ['the runner label', (pod) => { pod.metadata.labels = { ...pod.metadata.labels, [RUNNER_ANNOTATION]: RUNNER }; }],
+    ['a runner\'s identity', (pod) => { pod.metadata.annotations = { [OWNER_ANNOTATION]: OWNER }; }],
+  ];
+  for (const [label, change] of variants) {
+    const pod = buildVolumePoolInitPod(POOL, profile);
+    change(pod);
+    const decision = decidePool(create(pod));
+    assert.equal(decision.allowed, false, `${label}: admitted`);
+    assert.ok(['NOT_THE_TEMPLATE', 'RUNNER_LABEL_NOT_MANAGED'].includes((decision as { code: string }).code), `${label}: ${JSON.stringify(decision)}`);
+  }
+
+  // One Pod, one volume: a pool claim beside a runner's data claim is two managed volumes.
+  const both = buildVolumePoolInitPod(POOL, profile);
+  both.spec.volumes!.push({ name: 'data', persistentVolumeClaim: { claimName: managedPvcName(RUNNER) } });
+  refusedWith(decidePodAdmission(create(both), new Map([[managedPvcName(RUNNER), reserved()]]), policy, new Map([[POOL, poolRow()]])),
+    'MULTIPLE_MANAGED_CLAIMS', 'a pool claim and a data claim');
+
+  // Updates change nothing that matters; the API server's own status writes pass.
+  const update = (after: Pod) => create(after, TEST_MANAGER_USERNAME, { operation: 'UPDATE', oldObject: built });
+  assert.deepEqual(decidePool(update(buildVolumePoolInitPod(POOL, profile))), { allowed: true, reason: 'UNCHANGED' });
+  refusedWith(decidePool(update(buildVolumePoolInitPod(POOL, profile, 'busybox'))), 'IMMUTABLE_IDENTITY', 'an image swapped by update');
+  refusedWith(decidePool(create(built, TEST_MANAGER_USERNAME, { operation: 'DELETE' })), 'UNEXPECTED_OPERATION', 'not a create or update');
+});
+
+function claimDelete(name: string, uid: string | undefined = CLAIM_UID, extra: Partial<VolumeAdmissionRequest> = {}): VolumeAdmissionRequest {
+  return {
+    uid: 'review-uid',
+    resource: { group: '', version: 'v1', resource: 'persistentvolumeclaims' },
+    operation: 'DELETE',
+    namespace: NS,
+    name,
+    userInfo: { username: TEST_MANAGER_USERNAME },
+    object: null,
+    oldObject: { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name, ...(uid ? { uid } : {}) }, spec: {} },
+    ...extra,
+  };
+}
+
+test("the manager deletes only a pool volume's own claim, once its volume is initialized or the fill failed — never a runner's", () => {
+  const claim = volumePoolClaimName(POOL);
+  const initialized = poolRow({ initializedAt: new Date() });
+  assert.deepEqual(decideVolumePoolClaimDelete(claimDelete(claim), initialized, policy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(decideVolumePoolClaimDelete(claimDelete(claim), poolRow({ state: 'FAILED' }), policy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(decideVolumePoolClaimDelete(claimDelete(claim), poolRow({ state: 'FAILED', claimUid: null }), policy), { allowed: true, reason: 'AUTHORIZED' });
+
+  refusedWith(decideVolumePoolClaimDelete(claimDelete(claim), poolRow(), policy), 'NOT_RELEASABLE', 'not initialized yet: its init Pod may still need it');
+  refusedWith(decideVolumePoolClaimDelete(claimDelete(claim, 'another-uid'), initialized, policy), 'NOT_RELEASABLE', 'a successor under the name');
+  refusedWith(decideVolumePoolClaimDelete(claimDelete(claim, 'another-uid'), poolRow({ state: 'FAILED' }), policy), 'NOT_RELEASABLE', 'failed, but another claim');
+  for (const state of ['READY', 'CLAIMED', 'BOUND'] as const) {
+    refusedWith(decideVolumePoolClaimDelete(claimDelete(claim), poolRow({ state, initializedAt: new Date(), runnerId: RUNNER }), policy), 'NOT_RELEASABLE', state);
+  }
+  refusedWith(decideVolumePoolClaimDelete(claimDelete(claim), null, policy), 'NO_SUCH_POOL_VOLUME', 'no row');
+  refusedWith(decideVolumePoolClaimDelete(claimDelete(managedPvcName(RUNNER)), initialized, policy), 'DATA_VOLUME', 'a runner\'s data volume');
+  refusedWith(decideVolumePoolClaimDelete(claimDelete('scratch'), null, policy), 'NOT_A_POOL_CLAIM', 'any other claim');
+  refusedWith(decideVolumePoolClaimDelete(claimDelete(claim, CLAIM_UID, { operation: 'UPDATE' }), initialized, policy), 'UNEXPECTED_OPERATION', 'an update');
+
+  // Not the manager's, or not in its namespace: not this guard's business (its template sends only the manager's).
+  assert.deepEqual(decideVolumePoolClaimDelete(claimDelete(managedPvcName(RUNNER), CLAIM_UID, { userInfo: { username: 'operator' } }), null, policy),
+    { allowed: true, reason: 'NOT_MANAGED' });
+  assert.deepEqual(decideVolumePoolClaimDelete(claimDelete(managedPvcName(RUNNER), CLAIM_UID, { namespace: 'elsewhere' }), null, policy),
+    { allowed: true, reason: 'NOT_MANAGED' });
+});
+
+/** A pool volume's PV as the PV controller leaves it once the pool's claim is deleted: Released, retained. */
+function releasedPv(claimRef: PersistentVolume['spec']['claimRef'] = { kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace: NS, name: volumePoolClaimName(POOL), uid: CLAIM_UID, resourceVersion: '41' }): PersistentVolume {
+  return {
+    apiVersion: 'v1',
+    kind: 'PersistentVolume',
+    metadata: { name: PV_NAME, uid: PV_UID, annotations: { 'pv.kubernetes.io/provisioned-by': 'rbd.csi.ceph.com' }, finalizers: ['kubernetes.io/pv-protection'] },
+    spec: {
+      storageClassName: profile.storage.className,
+      persistentVolumeReclaimPolicy: 'Retain',
+      csi: { driver: 'rbd.csi.ceph.com', volumeHandle: '0001-0009-rook-ceph-0000000000000001-blank' },
+      ...(claimRef ? { claimRef } : {}),
+    },
+    status: { phase: 'Released' },
+  };
+}
+
+function pvUpdate(after: PersistentVolume, before: PersistentVolume = releasedPv(), extra: Partial<VolumeAdmissionRequest> = {}): VolumeAdmissionRequest {
+  return {
+    uid: 'review-uid',
+    resource: { group: '', version: 'v1', resource: 'persistentvolumes' },
+    operation: 'UPDATE',
+    name: before.metadata.name,
+    userInfo: { username: TEST_MANAGER_USERNAME },
+    object: after,
+    oldObject: before,
+    ...extra,
+  };
+}
+
+test("the manager's one PV change: a claimed pool volume's PV reserved for its runner's fixed-name claim, with no UID, nothing else", () => {
+  const claimed = poolRow({ state: 'CLAIMED', initializedAt: new Date(), runnerId: RUNNER });
+  const reservedFor = (runnerId: string, namespace = NS): PersistentVolume => ({ ...releasedPv(), spec: { ...releasedPv().spec, claimRef: reservedClaimRef(runnerId, namespace) } });
+  assert.deepEqual(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER)), claimed, policy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER), reservedFor(RUNNER)), claimed, policy), { allowed: true, reason: 'UNCHANGED' });
+
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(OTHER_RUNNER)), claimed, policy), 'NOT_THE_RESERVED_CLAIM', 'another runner\'s claim');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER, 'elsewhere')), claimed, policy), 'NOT_THE_RESERVED_CLAIM', 'another namespace');
+  const withUid = reservedFor(RUNNER);
+  withUid.spec.claimRef = { ...withUid.spec.claimRef!, uid: PVC_UID };
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(withUid), claimed, policy), 'NOT_THE_RESERVED_CLAIM', 'bound outright to a claim UID');
+  const cleared = releasedPv();
+  delete cleared.spec.claimRef;
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(cleared), claimed, policy), 'NOT_THE_RESERVED_CLAIM', 'set free for any claim');
+
+  for (const [label, row] of [
+    ['READY', poolRow({ state: 'READY', initializedAt: new Date() })],
+    ['BOUND', poolRow({ state: 'BOUND', initializedAt: new Date(), runnerId: RUNNER })],
+    ['FAILED', poolRow({ state: 'FAILED', runnerId: RUNNER })],
+  ] as const) {
+    refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER)), row, policy), 'NOT_CLAIMED', label);
+  }
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER)), null, policy), 'NOT_A_POOL_VOLUME', 'a PV no pool row records');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER)), { ...claimed, pvUid: 'another-pv' }, policy), 'NOT_A_POOL_VOLUME', 'another row\'s PV');
+
+  // A tenant's volume, bound to its own claim, is never moved, whatever row is named.
+  const tenants = releasedPv({ kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace: NS, name: managedPvcName(OTHER_RUNNER), uid: PVC_UID });
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate({ ...tenants, spec: { ...tenants.spec, claimRef: reservedClaimRef(RUNNER, NS) } }, tenants), claimed, policy),
+    'NOT_THE_POOL_CLAIM', 'a PV held by a runner\'s claim');
+  const stale = releasedPv({ ...releasedPv().spec.claimRef!, uid: 'an-earlier-claim' });
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER), stale), claimed, policy), 'NOT_THE_POOL_CLAIM', 'held by another claim of the name');
+
+  const deleting = reservedFor(RUNNER);
+  deleting.spec.persistentVolumeReclaimPolicy = 'Delete';
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(deleting), claimed, policy), 'IMMUTABLE_IDENTITY', 'the reclaim policy');
+  const relabelled = reservedFor(RUNNER);
+  relabelled.metadata = { ...relabelled.metadata, labels: { team: 'x' } };
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(relabelled), claimed, policy), 'IMMUTABLE_IDENTITY', 'its labels');
+  const rehandled = reservedFor(RUNNER);
+  rehandled.spec.csi = { ...rehandled.spec.csi, volumeHandle: 'another-image' };
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(rehandled), claimed, policy), 'IMMUTABLE_IDENTITY', 'its volume handle');
+
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER), releasedPv(), { subResource: 'status' }), claimed, policy), 'UNEXPECTED_OPERATION', 'its status');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER), releasedPv(), { operation: 'DELETE' }), claimed, policy), 'UNEXPECTED_OPERATION', 'a delete');
+  refusedWith(decideVolumePoolPvUpdate(pvUpdate(reservedFor(RUNNER), releasedPv(), { object: null }), claimed, policy), 'MALFORMED_REQUEST', 'no PV after');
+  // The PV controller's own binding, and anybody else's change, is not this guard's business.
+  assert.deepEqual(decideVolumePoolPvUpdate(pvUpdate(withUid, reservedFor(RUNNER), { userInfo: { username: 'system:serviceaccount:kube-system:persistent-volume-binder' } }), null, policy),
+    { allowed: true, reason: 'NOT_MANAGED' });
+});
+
+test('the volume guard reads the pool row by the claim\'s name or the PV\'s UID, in this location, and the controller sends claims and PVs to it', async () => {
+  const reads: unknown[] = [];
+  const row = poolRow({ state: 'CLAIMED', initializedAt: new Date(), runnerId: RUNNER });
+  const prisma = {
+    managedRunner: { findMany: async () => [] },
+    managedVolumePool: {
+      findFirst: async (query: unknown) => {
+        reads.push(query);
+        return row;
+      },
+    },
+  };
+  const location = { clusterKey: profile.clusterKey, namespace: NS };
+  const reservedFor = { ...releasedPv(), spec: { ...releasedPv().spec, claimRef: reservedClaimRef(RUNNER, NS) } };
+  assert.deepEqual(await reviewVolumePoolAdmission(prisma as never, profile, pvUpdate(reservedFor)), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual((reads[0] as { where: unknown }).where, { pvUid: PV_UID, ...location });
+  const refused = await reviewVolumePoolAdmission(prisma as never, profile, claimDelete(volumePoolClaimName(POOL)));
+  assert.equal(refused.allowed, false, 'a claimed volume\'s claim is not the pool\'s to delete');
+  assert.deepEqual((reads[1] as { where: unknown }).where, { id: POOL, ...location });
+  // Somebody else's request reads nothing.
+  await reviewVolumePoolAdmission(prisma as never, profile, claimDelete(volumePoolClaimName(POOL), CLAIM_UID, { userInfo: { username: 'operator' } }));
+  assert.equal(reads.length, 2);
+
+  const controller = new ManagedRunnerAdmissionController(prisma as never, available);
+  const said: string[] = [];
+  controller.log = { log: (line: string) => said.push(line), warn: (line: string) => said.push(line) } as never;
+  const review = (request: unknown) => ({ apiVersion: 'admission.k8s.io/v1', kind: 'AdmissionReview', request });
+  const answer = await controller.review(review(claimDelete(managedPvcName(RUNNER))) as never);
+  assert.equal(answer.response.allowed, false);
+  assert.match(String((answer.response as { status?: { message?: string } }).status?.message), new RegExp(`^${MANAGED_ADMISSION_DENIAL_MARKER}: DATA_VOLUME: `));
+  assert.match(said[0], /^refused DELETE of PersistentVolumeClaim [^/]+\/mr-data-[0-9a-f-]+ by system:serviceaccount:\S+: DATA_VOLUME: /);
+});
+
+test('the volume guard\'s template: the manager\'s claim deletes and PV updates only, failurePolicy Fail, the same route', () => {
+  const template = JSON.parse(readFileSync(path.join(DEPLOY, 'admission/volume-pool-admission-webhook.template.json'), 'utf8'));
+  assert.equal(template.kind, 'ValidatingWebhookConfiguration');
+  assert.equal(template.apiVersion, 'admissionregistration.k8s.io/v1');
+  assert.equal(template.webhooks.length, 1);
+  const [webhook] = template.webhooks;
+  assert.equal(webhook.failurePolicy, 'Fail', 'a guard that cannot answer refuses the manager\'s change');
+  assert.equal(webhook.sideEffects, 'None', 'so the pool\'s dry-run probe reaches it');
+  assert.deepEqual(webhook.admissionReviewVersions, ['v1']);
+  assert.deepEqual(webhook.rules, [
+    { apiGroups: [''], apiVersions: ['v1'], operations: ['DELETE'], resources: ['persistentvolumeclaims'], scope: 'Namespaced' },
+    { apiGroups: [''], apiVersions: ['v1'], operations: ['UPDATE'], resources: ['persistentvolumes'], scope: 'Cluster' },
+  ]);
+  // The manager's requests alone: the PV controller's bindings, everywhere in the cluster, never wait on Orbit.
+  assert.deepEqual(webhook.matchConditions, [{ name: 'manager-only', expression: "request.userInfo.username == '__MANAGER_USERNAME__'" }]);
+  assert.deepEqual(Object.keys(webhook.namespaceSelector.matchLabels), ['kubernetes.io/metadata.name']);
+  const route = `/api/${Reflect.getMetadata(PATH_METADATA, ManagedRunnerAdmissionController)}`;
+  assert.equal(new URL(webhook.clientConfig.url.replace('__AUTHORIZED_TEST_ORBIT_HOST__', 'orbit.invalid')).pathname, route);
 });
