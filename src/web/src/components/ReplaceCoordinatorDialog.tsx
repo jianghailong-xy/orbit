@@ -46,7 +46,7 @@ export function ReplaceCoordinatorDialog({
   onClose: () => void;
   onReplaced: (result: CoordinatorResult) => void;
 }) {
-  const engines = useCoordinatorEngineChoices(workspaceId);
+  const { engines, runnerId, models } = useCoordinatorEngineChoices(workspaceId);
   const outgoing = useQuery(sessionQuery(sessionId));
   const row = outgoing.data as { engine?: string | null; provider?: string | null; error?: string | null; lastTurnOutcome?: string | null } | undefined;
   const failed = row?.lastTurnOutcome === 'FAILED' ? failedSuccessorModelOf(row) : null;
@@ -90,7 +90,7 @@ export function ReplaceCoordinatorDialog({
     >
       <p className="handoff-confirm-body">{outgoingOpen ? copy.bodyOpen : copy.bodyFinished}</p>
       {engines.length > 0 && (
-        <SuccessorPicker engines={engines} successor={successor} failed={failed} onChange={setSuccessor} disabled={busy} />
+        <SuccessorPicker engines={engines} runnerId={runnerId} models={models} successor={successor} failed={failed} onChange={setSuccessor} disabled={busy} />
       )}
       {error && <div className="orbit-confirm-error" role="alert">{error}</div>}
     </Dialog>

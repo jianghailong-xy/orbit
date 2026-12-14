@@ -233,9 +233,15 @@ export const COORDINATOR_HANDOFF_COPY = {
   /** When this coordinator failed on its model, nothing is preselected: the field asks for a pick, and its
    *  own model is listed but greyed, with the reason it can't run (board coordinator-replace-model, A). */
   successorPick: 'Pick a model…',
+  successorPickEngine: 'Pick an engine…',
   successorFailed: (label: string, reason: string): string => `${label} (this one) · ${reason}`,
   successorQuotaUsedUp: 'Quota used up',
   successorSignedOut: 'Signed out',
+  /** The three fields of the picker, as a new session picks them: engine, then the account it spends, then the model. */
+  successorEngine: 'Engine',
+  successorAccount: 'Account',
+  successorModel: 'Model',
+  successorModelDefault: (label: string): string => `Default · ${label}`,
   /** A handoff press the server refused: the toast's title on web, the lead of the line on the phones and the Mac. */
   refused: "Couldn't hand over",
 } as const;

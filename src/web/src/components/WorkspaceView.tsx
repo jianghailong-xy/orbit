@@ -89,6 +89,7 @@ import {
   CoordinatorHandoffReceivedCard,
   coordinatorHandoffRequest,
   failedSuccessorModelOf,
+  type SuccessorModels,
   type ContextActionsProps,
   type CoordinatorHandoffAction,
 } from './CoordinatorHandoff';
@@ -9941,6 +9942,11 @@ export function WorkspaceView({
     && slashItems.some((it) => it.type === 'command' && it.name === 'compact');
   const [handoffConfirm, setHandoffConfirm] = useState<{ projectId: string; projectTitle: string; running: boolean } | null>(null);
   const handoffEngines = useMemo(() => engineChoices(choiceSources), [choiceSources]);
+  // The new coordinator's Model field: the runner's catalogue for the engine and account picked.
+  const handoffModels = useCallback<SuccessorModels>(
+    (engine, provider) => modelOptionsFor(engine, provider, choiceSources.modelCatalog, choiceSources.configured),
+    [choiceSources],
+  );
   // The outgoing coordinator the owner handed over from here: once its successor exists, go there.
   const [followHandoff, setFollowHandoff] = useState<string | null>(null);
   const handoffAction = useMutation({
@@ -13864,6 +13870,8 @@ export function WorkspaceView({
                   key={`${selectedId}:${coordinatorHandoff.startedAt}`}
                   handoff={coordinatorHandoff}
                   engines={handoffEngines}
+            runnerId={runner.id}
+            models={handoffModels}
                   busy={handoffAction.isPending}
                   onRetry={(successor) => runHandoffAction('retry', successor)}
                   onSkip={(successor) => runHandoffAction('skip', successor)}
@@ -14118,6 +14126,8 @@ export function WorkspaceView({
             }
             startingCoordinator={replaceCoordinatorMutation.isPending}
             engines={handoffEngines}
+            runnerId={runner.id}
+            models={handoffModels}
             failedModel={coordinatorFailedModel}
           />
         )}
@@ -14450,6 +14460,8 @@ export function WorkspaceView({
             projectTitle={handoffConfirm.projectTitle}
             running={handoffConfirm.running}
             engines={handoffEngines}
+            runnerId={runner.id}
+            models={handoffModels}
             onClose={() => setHandoffConfirm(null)}
             onHandOver={async (successor) => {
               if (!selectedId) return;

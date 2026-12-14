@@ -18,8 +18,12 @@ import {
   type SessionCoordinatorHandoffReceived,
 } from '@orbit/shared';
 import { api } from '../api';
-import type { EngineChoice } from '../lib/sessionProviderChoices';
-import { BrandMark } from './NewSessionProviderHero';
+import { DownOutlined } from '@ant-design/icons';
+import type { AgentProvider } from '@orbit/shared';
+import { brandForProvider, providerNameOn, type EngineChoice, type ProviderChoice } from '../lib/sessionProviderChoices';
+import type { ModelOption } from '../lib/workspaceDefaults';
+import { ModelOptionName } from './ModelOptionName';
+import { BrandMark, EngineList } from './NewSessionProviderHero';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Popover } from './ui/Popover';
@@ -155,76 +159,126 @@ export function failedSuccessorModelOf(
   return reason ? { engine: session.engine, provider: session.provider ?? null, reason } : null;
 }
 
-export function SuccessorPicker({ engines, successor, stored, failed, onChange, disabled }: {
+/** The models of an engine on one of its credentials (modelOptionsFor over the runner's catalogue). */
+export type SuccessorModels = (engine: AgentProvider, provider: string) => readonly ModelOption[];
+
+/**
+ * What a new coordinator runs on, picked the way a new session picks it: the engine from the New Session
+ * hero's own list (EngineList), then the account it spends and the model, as the composer's model menu offers
+ * them. Nothing picked is "Same as this one" — unless this one failed on its model, which is then listed
+ * greyed with why, and a pick is required (board coordinator-replace-model).
+ */
+export function SuccessorPicker({ engines, successor, stored, failed, onChange, disabled, runnerId = '', models }: {
   engines: readonly EngineChoice[];
   successor: CoordinatorHandoffSuccessor | undefined;
   stored?: CoordinatorHandoffSuccessor | null;
   failed?: FailedSuccessorModel | null;
   onChange: (successor?: CoordinatorHandoffSuccessor) => void;
   disabled?: boolean;
+  /** The runner the engines are on, for the links that fix an engine that can't run. */
+  runnerId?: string;
+  /** The Model field's choices; without it the field is left out and the engine's default runs. */
+  models?: SuccessorModels;
 }) {
   const id = useId();
-  const choices = engines.map<{
-    value: string;
-    label: string;
-    disabled: boolean;
-    engine?: EngineChoice;
-    pick?: CoordinatorHandoffSuccessor;
-  }>((engine) => {
-    const credential = engine.provider;
-    const label = credential && credential.slug !== engine.slug ? `${engine.label} via ${credential.label}` : engine.label;
-    const isFailed = !!failed && failed.engine === engine.slug && (!failed.provider || failed.provider === credential?.slug);
-    return {
-      value: engine.slug,
-      label: isFailed ? COPY.successorFailed(label, failed!.reason) : engine.unavailable ? `${label} · ${engine.unavailable}` : label,
-      disabled: isFailed || !!engine.unavailable || !credential,
-      engine,
-      pick: credential ? { engine: engine.slug, provider: credential.slug } : undefined,
-    };
-  });
-  const valueOf = (target?: CoordinatorHandoffSuccessor | null) => choices.find(({ pick }) => pick && target &&
-    pick.engine === target.engine && pick.provider === target.provider && (pick.model ?? null) === (target.model ?? null))?.value;
-  if (stored && !valueOf(stored)) {
-    const engine = engines.find((choice) => choice.slug === stored.engine);
-    const provider = engine?.providers.find((choice) => choice.slug === stored.provider);
-    const unavailable = provider?.unavailable ?? (stored.provider && !provider ? 'Unavailable' : undefined);
-    const label = [
-      engine?.label ?? stored.engine,
-      stored.provider !== stored.engine ? provider?.label ?? stored.provider : undefined,
-      stored.model,
-      unavailable,
-    ].filter(Boolean).join(' · ');
-    choices.push({ value: 'stored', label, disabled: !!unavailable, engine, pick: stored });
-  }
+  const [open, setOpen] = useState(false);
+  const isFailed = (engine: string, provider?: string | null) =>
+    !!failed && failed.engine === engine && (!failed.provider || failed.provider === provider);
+  const pickable = (choice: ProviderChoice | null | undefined, engine: string): choice is ProviderChoice =>
+    !!choice && !choice.unavailable && !isFailed(engine, choice.slug);
+  // Where a pick of an engine lands: where it would land for a new session, unless that is the one that failed.
+  const landing = (engine: EngineChoice) =>
+    pickable(engine.provider, engine.slug) ? engine.provider : engine.providers.find((choice) => pickable(choice, engine.slug));
   // The failed model is listed even when this runner offers it no landing, so the reader sees why it's out.
-  if (failed && !choices.some((choice) => choice.engine?.slug === failed.engine)) {
-    const engine = engines.find((choice) => choice.slug === failed.engine);
-    const label = engine?.label ?? (isEngine(failed.engine) ? ENGINE_CLI_NAMES[failed.engine] : failed.engine);
-    choices.unshift({ value: 'failed', label: COPY.successorFailed(label, failed.reason), disabled: true, engine });
+  const listed: EngineChoice[] = [...engines];
+  if (failed && isEngine(failed.engine) && !listed.some((engine) => engine.slug === failed.engine)) {
+    const label = ENGINE_CLI_NAMES[failed.engine];
+    listed.unshift({ slug: failed.engine, label, ...brandForProvider(failed.engine, label), providers: [], provider: null });
   }
-  const renderChoice = (key: string, label: string) => {
-    const engine = choices.find((choice) => choice.value === key)?.engine;
-    return engine ? <span className="handoff-successor-choice"><BrandMark choice={engine} size={16} />{label}</span> : label;
-  };
+  const blocked = (engine: EngineChoice) =>
+    failed?.engine === engine.slug && !landing(engine) ? COPY.successorFailed('', failed.reason).replace(/^ /, '') : null;
+
+  // `stored` needs no row of its own: the trigger names whatever is picked, listed here or not.
+  void stored;
+  const shown = successor;
+  const engine = shown?.engine ? listed.find((choice) => choice.slug === shown.engine) : undefined;
+  const provider = engine?.providers.find((choice) => choice.slug === shown?.provider);
+  const engineLabel = engine?.label ?? (shown?.engine && isEngine(shown.engine) ? ENGINE_CLI_NAMES[shown.engine] : shown?.engine);
+  const modelOptions = engine && shown?.provider && models ? models(engine.slug, shown.provider) : [];
+
+  const sameRow = !failed && (
+    <button type="button" className={`np-row${shown ? '' : ' on'}`} data-row-focus="" onClick={() => { setOpen(false); onChange(undefined); }}>
+      <span className="np-plus">=</span>
+      <span className="np-row-name">{COPY.successorKeep}</span>
+    </button>
+  );
+  const trigger = (
+    <button type="button" className="handoff-engine-trigger" disabled={disabled} aria-labelledby={id} aria-haspopup="menu" aria-expanded={open}>
+      {engine ? <BrandMark choice={engine} size={18} /> : null}
+      <span className={engineLabel ? 'value' : 'placeholder'}>{engineLabel ?? (failed ? COPY.successorPickEngine : COPY.successorKeep)}</span>
+      <DownOutlined className="chev" />
+    </button>
+  );
   return (
     <div className="handoff-successor">
       <b id={id}>{COPY.successorRowTitle}</b>
       <span id={`${id}-detail`} className="sub">{COPY.successorRowDetail}</span>
-      <Select
-        aria-labelledby={id}
-        aria-describedby={`${id}-detail`}
-        size="small"
-        disabled={disabled}
-        options={failed ? choices : [{ value: 'keep', label: COPY.successorKeep }, ...choices]}
-        value={valueOf(successor) ?? (failed ? null : 'keep')}
-        placeholder={failed ? COPY.successorPick : undefined}
-        onValueChange={(key) => {
-          const pick = choices.find((choice) => choice.value === key)?.pick;
-          if (key === 'keep' || pick) onChange(pick);
-        }}
-        renderOption={(option) => renderChoice(option.value, option.label)}
-        renderValue={(key, option) => renderChoice(key, option?.label ?? key)}
-      />
+      <div className="handoff-successor-fields">
+        <label className="handoff-successor-field">
+          <span className="cap">{COPY.successorEngine}</span>
+          {disabled ? trigger : (
+            <Popover title={null} trigger={trigger} side="bottom" align="start" open={open} onOpenChange={setOpen} arrow={false} popupClassName="np-pop">
+              <EngineList
+                engines={listed}
+                current={(shown?.engine as AgentProvider | undefined) ?? null}
+                runnerId={runnerId}
+                blocked={blocked}
+                head={sameRow}
+                onLeave={() => setOpen(false)}
+                onPick={(picked) => {
+                  setOpen(false);
+                  const to = landing(picked);
+                  if (to) onChange({ engine: picked.slug, provider: to.slug });
+                }}
+              />
+            </Popover>
+          )}
+        </label>
+        {engine && engine.providers.length > 1 && (
+          <label className="handoff-successor-field">
+            <span className="cap">{COPY.successorAccount}</span>
+            <Select
+              disabled={disabled}
+              matchTriggerWidth={false}
+              options={engine.providers.map((choice) => ({
+                value: choice.slug,
+                label: isFailed(engine.slug, choice.slug)
+                  ? COPY.successorFailed(providerNameOn(engine.slug, choice), failed!.reason)
+                  : choice.unavailable ? `${providerNameOn(engine.slug, choice)} · ${choice.unavailable}` : providerNameOn(engine.slug, choice),
+                disabled: !pickable(choice, engine.slug),
+              }))}
+              value={shown?.provider ?? null}
+              onValueChange={(slug) => slug && onChange({ engine: engine.slug, provider: slug })}
+            />
+          </label>
+        )}
+        {engine && provider && modelOptions.length > 0 && (
+          <label className="handoff-successor-field">
+            <span className="cap">{COPY.successorModel}</span>
+            <Select
+              disabled={disabled}
+              matchTriggerWidth={false}
+              options={[{ value: '', label: COPY.successorModelDefault(provider.modelLabel) }, ...modelOptions.map(({ value, label }) => ({ value, label }))]}
+              value={shown?.model ?? ''}
+              onValueChange={(model) => onChange({ engine: engine.slug, provider: provider.slug, ...(model ? { model } : {}) })}
+              renderOption={(option) => {
+                const full = modelOptions.find((row) => row.value === option.value);
+                return full ? <ModelOptionName option={full} /> : option.label;
+              }}
+            />
+          </label>
+        )}
+      </div>
     </div>
   );
 }
@@ -234,6 +288,8 @@ export function CoordinatorHandoffConfirm({
   projectTitle,
   running,
   engines,
+  runnerId,
+  models,
   onClose,
   onHandOver,
 }: {
@@ -241,6 +297,8 @@ export function CoordinatorHandoffConfirm({
   projectTitle: string;
   running: boolean;
   engines: readonly EngineChoice[];
+  runnerId?: string;
+  models?: SuccessorModels;
   onClose: () => void;
   onHandOver: (successor?: CoordinatorHandoffSuccessor) => Promise<unknown>;
 }) {
@@ -299,7 +357,7 @@ export function CoordinatorHandoffConfirm({
           </li>
         )}
       </ul>
-      <SuccessorPicker engines={engines} successor={successor} onChange={setSuccessor} disabled={busy} />
+      <SuccessorPicker engines={engines} runnerId={runnerId} models={models} successor={successor} onChange={setSuccessor} disabled={busy} />
       {error && <div className="orbit-confirm-error" role="alert">{error}</div>}
     </Dialog>
   );
@@ -360,6 +418,8 @@ export function CoordinatorHandoffProgress({
 export function CoordinatorHandoffFailure({
   handoff,
   engines,
+  runnerId,
+  models,
   busy,
   onRetry,
   onSkip,
@@ -367,6 +427,8 @@ export function CoordinatorHandoffFailure({
 }: {
   handoff: SessionCoordinatorHandoff;
   engines: readonly EngineChoice[];
+  runnerId?: string;
+  models?: SuccessorModels;
   busy?: boolean;
   /** null: "Same as this one", which clears the handoff's saved pick. */
   onRetry: (successor: CoordinatorHandoffSuccessor | null) => void;
@@ -383,7 +445,7 @@ export function CoordinatorHandoffFailure({
       <ErrorIcon />
       <div className="grow">
         {handoff.failureReason ?? coordinatorHandoffFailureSentence(handoff.failureCode ?? 'TURN_FAILED')}
-        <SuccessorPicker engines={engines} successor={successor ?? undefined} stored={handoff.successor} onChange={(next) => setPick(next ?? null)} disabled={busy} />
+        <SuccessorPicker engines={engines} runnerId={runnerId} models={models} successor={successor ?? undefined} stored={handoff.successor} onChange={(next) => setPick(next ?? null)} disabled={busy} />
         <span className="row">
           {!replaceFailed && <Button size="small" disabled={busy} onClick={() => onRetry(successor)}>{COPY.tryAgain}</Button>}
           <Button size="small" disabled={busy} onClick={() => onSkip(successor)}>{COPY.handOverWithoutNote}</Button>

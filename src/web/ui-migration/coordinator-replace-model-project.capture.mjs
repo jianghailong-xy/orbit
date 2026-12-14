@@ -29,7 +29,7 @@ const runner = {
     { engine: 'kimi', installed: true, auth: 'no' },
   ],
   modelCatalog: {
-    claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5' }],
+    claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5' }, { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { value: 'claude-haiku-5-5', label: 'Haiku 5.5' }],
     antigravity: [{ value: 'gemini-4-neon', label: 'Gemini 4 Neon' }],
   },
 };
@@ -64,12 +64,24 @@ const status = {
   },
 };
 
+/** An Anthropic API key that runs on Claude Code: a second account under it, so the Account field has a choice. */
+const anthropicKey = {
+  slug: 'anthropic-work', label: 'Anthropic · work', runtime: 'claude', presetSlug: 'anthropic', engines: ['claude'], modelsFromRuntime: true,
+  defaultModel: 'claude-opus-5-5', models: runner.modelCatalog.claude,
+};
+
+// 10-13: the first prototype (one dropdown of engines). 14-17: the picker as a new session picks (engine list, account, model).
 const SCENES = [
   { name: '10-project-menu', open: 'menu' },
   { name: '11-project-dialog', open: 'dialog' },
   { name: '12-project-picker-open', open: 'picker' },
   { name: '13-project-picked', open: 'picked' },
-];
+  { name: '14-aligned-dialog', open: 'dialog' },
+  { name: '15-aligned-engines', open: 'engines' },
+  { name: '16-aligned-picked', open: 'engine-picked' },
+  { name: '17-aligned-models', open: 'models' },
+].filter((s) => !process.env.SCENES || process.env.SCENES.split(',').includes(s.name.split('-')[0]));
+// SCENES=14,15 shoots only those.
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
 const server = createServer((req, res) => {
@@ -95,6 +107,7 @@ async function shoot(browser, s) {
     if (path === '/api/runners') return json([runner]);
     if (path === '/api/workspaces') return json([workspace]);
     if (path === `/api/sessions/${session.id}`) return json(session);
+    if (path === '/api/providers') return json([anthropicKey]);
     return route.fallback();
   });
   await page.goto(`/projects/${PROJECT}`);
@@ -115,9 +128,23 @@ async function shoot(browser, s) {
     await page.locator('[role="listbox"] [role="option"]').first().waitFor();
   }
   if (s.open === 'picked') await page.locator('[role="listbox"] [role="option"]', { hasText: /^Claude Code/ }).first().click();
+  if (['engines', 'engine-picked', 'models'].includes(s.open)) {
+    await page.locator('.handoff-engine-trigger').click();
+    await page.locator('.np-pop .np-list').waitFor();
+  }
+  if (s.open === 'engine-picked' || s.open === 'models') {
+    await page.locator('.np-pop .np-row', { hasText: /^Claude Code/ }).first().click();
+    await page.locator('.handoff-successor-field', { hasText: 'Model' }).waitFor();
+  }
+  if (s.open === 'models') {
+    await page.locator('.handoff-successor-field', { hasText: 'Model' }).locator('[role="combobox"]').click();
+    await page.locator('[role="listbox"] [role="option"]').first().waitFor();
+  }
   await page.waitForTimeout(500);
   const seen = await page.evaluate(() => ({
     dialog: document.querySelector('[role="dialog"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+    engines: [...document.querySelectorAll('.np-pop .np-row')].map((o) => o.textContent.trim()),
+    fields: [...document.querySelectorAll('.handoff-successor-field')].map((o) => o.textContent.trim()),
     options: [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => `${o.textContent.trim()}${o.getAttribute('aria-disabled') === 'true' || o.hasAttribute('data-disabled') ? ' [disabled]' : ''}`),
     confirmDisabled: [...document.querySelectorAll('[role="dialog"] button')].filter((b) => b.disabled).map((b) => b.textContent.trim()),
   }));
