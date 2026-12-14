@@ -741,8 +741,6 @@ if [ "$GIT_PULL" -eq 1 ]; then
     echo "==> The pull changed this script; running the new one"
     rm -rf "$LOCK_DIR"
     trap - EXIT
-    rm -rf "$LOCK_DIR"
-    trap - EXIT
     exec "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" "${ORIGINAL_ARGS[@]+"${ORIGINAL_ARGS[@]}"}" --no-pull
   fi
 fi
