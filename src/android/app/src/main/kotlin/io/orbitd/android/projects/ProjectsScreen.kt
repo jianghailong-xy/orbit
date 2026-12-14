@@ -580,6 +580,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                             catch (err: Exception) { failureReason(err) }
                         },
                         now = now,
+                        hasCoordinator = doc.text("coordinatorSessionId") != null,
+                        loadEvidence = api::evidencePicture,
                     )
                 }
             }
