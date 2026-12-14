@@ -27,6 +27,12 @@
     "`sessionWords`: a session target's run state → the word its pill says, the one its own",
     "header's glyph says for that run state.",
     "",
+    "`landingWords`: a landing session target (`targetLanding`) → the word its pill says instead,",
+    "keyed by its `settledAs`, `OPEN` while it has not settled: a landing's run state reads",
+    "AWAITING_INPUT for as long as it is open, which is no reply anyone owes. `landingSuccess` are",
+    "the outcomes drawn green; every other one is neutral. `openCoordinator`: the foot's way out",
+    "when the one target is a landing, which opens its project's coordinator.",
+    "",
     "`rows`: the live RESUME_SESSION watches one session is the observer of → what its session list",
     "row says about the wait: `word`, the header's word, which the row's glyph says as its tooltip,",
     "and `line`, the row's second line — the strip's folded line in one string. One live target left",
@@ -769,5 +775,18 @@
     "SUCCEEDED": "Finished",
     "FAILED": "Failed",
     "ENDED": "Ended"
-  }
+  },
+  "landingWords": {
+    "OPEN": "Landing",
+    "LANDED": "Landed",
+    "ALREADY_LANDED": "Already landed",
+    "MERGED": "Merged",
+    "NOTHING_TO_LAND": "Nothing to land",
+    "HANDLED": "Handled",
+    "DECLINED": "Declined",
+    "CANCELLED": "Landing cancelled",
+    "DELETED": "Deleted"
+  },
+  "landingSuccess": ["LANDED", "ALREADY_LANDED", "MERGED"],
+  "openCoordinator": "Open coordinator ›"
 }
