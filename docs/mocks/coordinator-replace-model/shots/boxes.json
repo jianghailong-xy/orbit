@@ -326,5 +326,32 @@
       "height": 900
     },
     "marks": {}
+  },
+  "15-aligned-engines": {
+    "clip": {
+      "x": 0,
+      "y": 0,
+      "width": 1420,
+      "height": 900
+    },
+    "marks": {}
+  },
+  "16-aligned-picked": {
+    "clip": {
+      "x": 0,
+      "y": 0,
+      "width": 1420,
+      "height": 900
+    },
+    "marks": {}
+  },
+  "17-aligned-models": {
+    "clip": {
+      "x": 0,
+      "y": 0,
+      "width": 1420,
+      "height": 900
+    },
+    "marks": {}
   }
 }

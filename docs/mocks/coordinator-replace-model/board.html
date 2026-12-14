@@ -101,6 +101,7 @@
   <ol class="b-steps">
     <li><b>Built · Field width</b> (⑨): the strip’s select is capped at 420 px.</li>
     <li><b>Built · A</b> (⑦ ⑧): the strip reads the failed turn’s error the way the “Usage limit reached” card does (quota used up, or signed out), drops the default, greys “this one” and keeps the button disabled until a pick. Web only.</li>
+    <li><b>Proposal · Picked like a new session</b> (row ⑤, board-7): replaces the dropdown of ③ and ④ everywhere it shows.</li>
     <li><b>Prototype · Project page</b> (row ④, board-6): its “Start a new coordinator” buttons (card menu, progress row) open a dialog with the same picker. On this branch, not merged.</li>
     <li><b>Not built · macOS, iOS, Android</b> show the same strip; the server change already serves them once they send a model.</li>
   </ol>
@@ -110,6 +111,12 @@
   <h2>④ Prototype: the project page <span>the commit after 6682fb2bbc, not merged</span></h2>
   <p class="b-sub">The coordinator card’s menu (and the progress row’s press when the coordinator ended) opens a dialog with the same picker as the strip, on the runner of the project’s coordination workspace. Same rule as A: after a failure on its model, no default, “this one” greyed, the button waits for a pick.</p>
   <div class="b-frames" data-row="project"></div>
+</section>
+
+<section class="b-part" id="part-7">
+  <h2>⑤ Proposal: picked the way a new session picks <span>on the branch, not merged</span></h2>
+  <p class="b-sub">Instead of one dropdown, the picker reuses the new session’s own pieces: the <b>engine list is the New Session card’s list</b> (the same component, moved out so both use it), and under it <b>Account</b> and <b>Model</b> come from the same functions as the composer’s model menu. The same rule as A: the failed model is greyed with its reason, and nothing is preselected. The same picker shows in the session’s strip and in the handoff dialog.</p>
+  <div class="b-frames" data-row="aligned"></div>
 </section>
 
 <script type="module">
@@ -145,6 +152,14 @@ const FRAMES = {
       notes: [[11, '“Pick a model…”, nothing preselected; “Antigravity CLI (this one) · Quota used up” greyed, with the runner’s other engines.']] },
     { shot: '13-project-picked', tag: ['rec', 'Claude Code picked'], marks: [{ n: 12, x: 496, y: 301, w: 430, h: 70 }],
       notes: [[12, '<b>Complete and start a new one</b> is enabled once there is a pick; the new coordinator opens on Claude Code.']] },
+  ],
+  aligned: [
+    { shot: '15-aligned-engines', tag: ['rec', 'Engine: the New Session list'], marks: [{ n: 13, x: 569, y: 342, w: 323, h: 294 }],
+      notes: [[13, 'Row for row what “New session” shows: brand mark, the model each engine lands on, why one can’t run (as a link to fix it), and “Connect a provider…”. Antigravity reads “(this one) · Quota used up”.']] },
+    { shot: '16-aligned-picked', tag: ['rec', 'Engine picked'], marks: [{ n: 14, x: 569, y: 307, w: 356, h: 112 }],
+      notes: [[14, '<b>Account</b> (shown when the engine has more than one: its own sign-in, a pool, a key) and <b>Model</b> (“Default · Opus 5.5” unless changed). The failed account is greyed in Account, so Antigravity on another account stays possible.']] },
+    { shot: '17-aligned-models', tag: ['rec', 'Model list'], marks: [{ n: 15, x: 569, y: 386, w: 356, h: 36 }],
+      notes: [[15, 'The runner’s models for that engine and account, from the same function the composer uses. Not offered here: effort and fast mode (the server would need an effort field).']] },
   ],
 };
 const boxes = await (await fetch('shots/boxes.json')).json();
