@@ -23,7 +23,7 @@ var autoGitWorktreeList = regexp.MustCompile(`\bgit\s+worktree\s+list\b`)
 
 // Check actual shell redirections, including those in pipelines and command
 // substitutions. A quoted '>' in data is not an output operation.
-func autoRedirectsWithinRoots(command, workspace string) bool {
+func autoRedirectsWithinRoots(command, workspace string, extraRoots ...string) bool {
 	if !strings.Contains(command, ">") {
 		return true
 	}
@@ -31,7 +31,7 @@ func autoRedirectsWithinRoots(command, workspace string) bool {
 	if err != nil {
 		return false
 	}
-	roots := dshWritableRoots(workspace)
+	roots := append(dshWritableRoots(workspace), nonEmptyStrings(extraRoots...)...)
 	allowed := true
 	changedDir := false
 	syntax.Walk(tree, func(node syntax.Node) bool {
@@ -126,27 +126,31 @@ func autoRedirectAllowed(redir *syntax.Redirect, workspace string, roots []strin
 // read it, while any high-impact marker anywhere in the command (including
 // inline scripts, $(…) substitutions, or unterminated heredocs) still goes to
 // an approval card.
-func autoRoutineCommand(command, workspace string, sandboxInForce bool) bool {
+func autoRoutineCommand(command, workspace string, sandboxInForce bool, extraRoots ...string) bool {
 	command = strings.TrimSpace(command)
 	if command == "" || !filepath.IsAbs(workspace) {
 		return false
 	}
 	if sandboxInForce {
-		if autoSandboxHighImpact.MatchString(command) || !autoRedirectsWithinRoots(command, workspace) {
+		if autoSandboxHighImpact.MatchString(command) || !autoRedirectsWithinRoots(command, workspace, extraRoots...) {
 			return false
 		}
 		// Normalize script string arguments as well as shell words, so e.g. ['git', 'push']
 		// and os.system("git push") meet the same markers as a shell invocation.
 		text := strings.Join(strings.Fields(strings.NewReplacer("'", " ", "\"", " ", "(", ";", ")", " ",
 			"[", ";", "]", " ", ",", " ").Replace(command)), " ")
-		tempRoots := dshWritableRoots(workspace)[1:]
+		// The markers read the line with its quotes and backslashes taken out too, as the shell reads the
+		// words: g''it push, git pu\sh and d\ocker run name git push and docker run.
+		bare := strings.NewReplacer("'", "", "\"", "", `\`, "").Replace(command)
+		tempRoots := append(dshWritableRoots(workspace)[1:], nonEmptyStrings(extraRoots...)...)
 		if codexAutoCommandNeedsApprovalWithInline(autoGitWorktreeList.ReplaceAllString(command, "git-worktree-list"), tempRoots, true) ||
 			codexAutoCommandNeedsApprovalWithInline(autoGitWorktreeList.ReplaceAllString(text, "git-worktree-list"), tempRoots, true) ||
-			autoSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) {
+			autoSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) ||
+			autoSandboxHighImpact.MatchString(bare) || dshContainerCommand.MatchString(bare) {
 			return false
 		}
 		for _, pattern := range dshToolGatePatterns {
-			if pattern.MatchString(command) || pattern.MatchString(text) {
+			if pattern.MatchString(command) || pattern.MatchString(text) || pattern.MatchString(bare) {
 				return false
 			}
 		}
@@ -175,8 +179,5 @@ func autoRoutineCommand(command, workspace string, sandboxInForce bool) bool {
 		}
 		return true
 	}
-	allowed, decided := codexAutoApproval(codexApprovalRequest{}, map[string]interface{}{"command": command, "cwd": workspace},
-		codexAutoApprovalContext{workspaceRoots: []string{workspace}})
-	return allowed && decided && dshToolGateMatch(command) == "" && !dshContainerCommand.MatchString(command) &&
-		dshCommandStaysInWorkspace(command, workspace, workspace)
+	return routineShellCommandAllowed(command, workspace, workspace, extraRoots...)
 }

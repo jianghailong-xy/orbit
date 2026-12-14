@@ -63,7 +63,8 @@ export type ManagedRunnerDisplayKind =
 export interface ManagedRunnerDisplay {
   kind: ManagedRunnerDisplayKind;
   title: string;
-  /** The server's reason sentence when it gave one, else the state's own sentence. */
+  /** The server's reason sentence when it gave one; else, while a resize waits or restarts it (`resize`), the server's
+   *  sentence of what it restarts at and what it waits for; else the state's own sentence. */
   detail: string;
   /** Offer Retry — POST /managed-runner/retry with the read revision: FAILED, and the server allows it. */
   retry: boolean;
@@ -342,6 +343,8 @@ function displayKind(status: ManagedRunnerStatus): ManagedRunnerDisplayKind | nu
     case 'PROVISIONING':
     case 'STARTING':
       if (status.reason?.code === MODEL_UNAVAILABLE) return 'modelUnavailable';
+      // No environment to start it in: only an operator fixes that, first start or not.
+      if (status.reason?.code === MANAGED_RUNNER_UNAVAILABLE) return 'waitingOperator';
       // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is
       // starting again.
       return status.initialProvider ? 'waking' : 'preparing';
@@ -352,8 +355,9 @@ function displayKind(status: ManagedRunnerStatus): ManagedRunnerDisplayKind | nu
     case 'DRAINING':
       return 'stopping';
     case 'SLEEPING':
-      // Demand sets the desired state back to RUNNING before the manager's next pass moves it.
-      return status.desiredState === 'RUNNING' ? 'waking' : 'sleeping';
+      // Demand sets the desired state back to RUNNING before the manager's next pass moves it. A wake the
+      // server would not perform (no environment, a disabled account) leaves it asleep.
+      return status.desiredState === 'RUNNING' && status.actions.canWake ? 'waking' : 'sleeping';
     case 'FENCING':
       return 'waitingOperator';
     case 'FAILED':
@@ -382,7 +386,7 @@ export function managedRunnerDisplay(status: ManagedRunnerStatus | null | undefi
   return {
     kind,
     title: MANAGED_RUNNER_COPY.title[kind],
-    detail: (kind !== 'available' && reason?.message) || MANAGED_RUNNER_COPY.detail[kind],
+    detail: (kind !== 'available' && reason?.message) || resizeDetail(kind, status) || MANAGED_RUNNER_COPY.detail[kind],
     retry: status.managementState === 'FAILED' && status.actions.canRetry,
     ensure: status.managementState === 'NOT_PROVISIONED' && status.actions.canEnsure,
     signIn: reason?.code === MODEL_UNAVAILABLE && !!status.runnerId,
@@ -390,6 +394,13 @@ export function managedRunnerDisplay(status: ManagedRunnerStatus | null | undefi
     startsNewSession: acceptsWork && !!firstSessionProvider(status),
     moving: !frozen && MOVING.has(kind),
   };
+}
+
+/** A resize's sentence while it waits (READY: `available`) or restarts (its drain: `stopping`), which is not a sleep. */
+function resizeDetail(kind: ManagedRunnerDisplayKind, status: ManagedRunnerStatus): string | null {
+  const resize = status.resize;
+  if (!resize) return null;
+  return (kind === 'available' && resize.phase === 'waiting') || (kind === 'stopping' && resize.phase === 'restarting') ? resize.message : null;
 }
 
 /**

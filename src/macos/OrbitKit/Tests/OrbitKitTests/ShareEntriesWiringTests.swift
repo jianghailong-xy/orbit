@@ -127,7 +127,9 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertTrue(mac.contains("HStack(spacing: 14)"), "web's 14pt gap between ⋯ and Share")
         XCTAssertTrue(mac.contains(".frame(width: 30, height: 30)"), "web's 30×30 Share button")
         let band = try slice(console, from: "private func transcriptAndBand(", to: "private func composerBand(")
-        XCTAssertTrue(band.contains("macHeader\n"), "the console draws its header over the transcript")
+        // 1568b7dc87: the header is the transcript's top inset, its fade's room under it.
+        XCTAssertTrue(band.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                        macHeader.padding(.bottom, Self.headerFade)"),
+                      "the console draws its header over the transcript")
         XCTAssertFalse(body.contains("ToolbarItem(placement: .primaryAction)"),
                        "no session action is left in the Mac's window toolbar")
 

@@ -26,6 +26,18 @@ public enum WorkspaceActivityLogic {
         Set(sessions.compactMap { QueuedDiskLow.holds($0) ? ($0.agent?.id ?? $0.agentId) : nil })
     }
 
+    /// How many of each workspace's sessions a full runner holds (`QueuedCapacity.heldByFullRunner`): the
+    /// workspace row's waiting clock while nothing there runs, and the list header's `N waiting` chip
+    /// (board docs/mocks/queue-on-folder-and-workspace). Workspaces with none are absent.
+    public static func capacityHeldByWorkspace(_ sessions: [Session]) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for session in sessions where QueuedCapacity.heldByFullRunner(session) {
+            guard let id = session.agent?.id ?? session.agentId else { continue }
+            counts[id, default: 0] += 1
+        }
+        return counts
+    }
+
     /// One session's half of `runningWorkspaceIDs`: its row draws the spinner. A folder row reads
     /// the same answer for the sessions filed in it (`SessionFolderGrouping`).
     static func isRunning(_ session: Session) -> Bool {

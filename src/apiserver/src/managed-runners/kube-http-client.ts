@@ -182,6 +182,12 @@ export class KubeHttpClient implements ManagedKubeClient {
     return this.parse<PersistentVolume>(response, `GET persistentvolume ${name}`);
   }
 
+  /** A JSON Patch of one PV: all its operations, or none when a `test` fails. */
+  async patchPersistentVolume(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolume> {
+    const response = await this.send('PATCH', `/api/v1/persistentvolumes/${objectName(name)}`, JSON.stringify(operations), 'application/json-patch+json');
+    return this.parse<PersistentVolume>(response, `PATCH persistentvolume ${name}`);
+  }
+
   /** Whether a cluster-scoped object exists at `path` (a 404 is no; any other refusal is thrown). */
   async clusterObjectExists(path: string, what: string): Promise<boolean> {
     const response = await this.send('GET', path);
@@ -231,7 +237,7 @@ export class KubeHttpClient implements ManagedKubeClient {
           ...(options?.uid ? { preconditions: { uid: options.uid } } : {}),
           ...(options?.gracePeriodSeconds !== undefined ? { gracePeriodSeconds: options.gracePeriodSeconds } : {}),
         };
-        const response = await this.send('DELETE', `${base}/${objectName(name)}`, JSON.stringify(body));
+        const response = await this.send('DELETE', `${base}/${objectName(name)}${query({ dryRun: options?.dryRun ? 'All' : undefined })}`, JSON.stringify(body));
         if (response.status === 404) return;
         if (response.status < 200 || response.status >= 300) throw apiError(response, `DELETE ${plural} ${name}`);
       },

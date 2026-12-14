@@ -19,6 +19,13 @@ public enum SessionWaitingOn: String, Codable, Sendable {
     case wake = "WAKE"
 }
 
+/// Why a held session is held (`holdReason`), beside `waitingOn` HOLD; nil for the generic On hold. A value
+/// this client does not know decodes as nil (LenientSessionField), so a newer server's reason reads On hold.
+public enum SessionHoldReason: String, Codable, Sendable {
+    /// The account it runs on was paused by hand: switching accounts, or resuming that one, lets it start.
+    case accountPaused = "ACCOUNT_PAUSED"
+}
+
 /// The additive session fields can be missing or carry a value from a newer server.
 /// Keep the field optional without making the surrounding payload fail to decode.
 @propertyWrapper

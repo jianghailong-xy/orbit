@@ -16,6 +16,7 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/stage-task-fluid-topology.pg.spec.ts
  */
+import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -116,6 +117,7 @@ async function createRunnerWorkspace(
       enableWorktree: true,
     },
   });
+  await reconcileMachineFromWorkspace(prisma, workspaceId);
   return { runnerId, runnerToken, workspaceId };
 }
 

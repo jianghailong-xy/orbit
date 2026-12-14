@@ -86,6 +86,10 @@ export interface ProviderPool {
   /** A shared pool (sharedPoolAsProviderPool): the whole of it as its page reads it — its people, its
    *  rules and the viewer's place in it. Absent on an account pool of the user's own. */
   shared?: SharedPool;
+  /** A Codex pool's: the only models of the runner's Codex catalogue its ChatGPT accounts' plans allow,
+   *  as the backend listed them per account (codex-pool-models.ts). Absent while the server does not
+   *  know — and from an older server — and the pool offers the whole catalogue. */
+  offeredModels?: string[];
 }
 
 /** Under ['providers'], so every provider change — a key, a pool, a quota the server re-read, an
@@ -165,6 +169,7 @@ export const poolsAsProviders = (pools: readonly ProviderPool[]): ConfiguredProv
     modelsFromRuntime: true,
     planUsage: null,
     ...(pool.engines && !pool.shared ? { engines: pool.engines } : {}),
+    ...(pool.offeredModels ? { offeredModels: pool.offeredModels } : {}),
   }));
 
 /**

@@ -215,6 +215,9 @@ final class WikiChatWiringTests: XCTestCase {
         let transcript = code(try source("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(transcript.contains("init(wikiChat console: ConsoleModel) {\n        self.console = console\n        self.hidesStickyQuestion = true"))
         let conversation = try slice(views, from: "struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
+        // No "Idle · Open · date" band in any panel: the init turns it off and nothing after it turns it back on.
+        XCTAssertTrue(transcript.contains("self.showsStatusBar = false\n        self.panelGutters = true"))
+        XCTAssertFalse(conversation.contains("showsStatusBar"), "the panel's transcript draws no state band")
         assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".environment(registry.attachments)",
                                    ".environment(console.createdTasks)", ".environment(approvalReviewDrafts)",
                                    ".environment(\\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })",

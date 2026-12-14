@@ -28,6 +28,11 @@ final class AppSectionTests: XCTestCase {
         XCTAssertFalse(AppSection.allCases.map(\.title).contains("Providers"))
     }
 
+    /// The Apple clients have no user-management section: accounts are managed on the web.
+    func testThereIsNoAdminSection() {
+        XCTAssertNil(AppSection(rawValue: "admin"))
+    }
+
     func testEverySectionHasTitleAndIcon() {
         for s in AppSection.allCases {
             XCTAssertFalse(s.title.isEmpty, "\(s) missing title")

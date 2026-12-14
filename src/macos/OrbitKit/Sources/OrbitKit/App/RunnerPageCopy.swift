@@ -55,8 +55,6 @@ public enum RunnerPageCopy {
     public static func runnerDiskFree(free: String) -> String { "\(free) GB free" }
 
     public static let RUNNER_MAX_CONCURRENT = "Max Concurrent"
-    /// Max Concurrent's dialog: when a change takes effect. The unit after the number says what it counts.
-    public static let RUNNER_MAX_CONCURRENT_HINT = "Applies to the next session it picks up — no restart."
     /// After the dialog's number: what it counts.
     public static let RUNNER_MAX_CONCURRENT_UNIT = "sessions at once"
     /// The web dialog's − and + beside its field.
@@ -76,7 +74,7 @@ public enum RunnerPageCopy {
     public static let RUNNER_KEEP_FREE_20_GB = "20 GB"
     public static let RUNNER_KEEP_FREE_50_GB = "50 GB"
     public static let RUNNER_CAPACITY_FOOTER =
-        "Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and "
+        "Below Keep Free, new sessions and "
         + "task runs wait until space frees up, and finished worktrees are cleaned up sooner."
 
     public static func runnerGb(amount: String) -> String { "\(amount) GB" }
@@ -103,6 +101,16 @@ public enum RunnerPageCopy {
     public static let RUNNER_ENGINES_FOOTER =
         "Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends "
         + "that subscription, nothing to paste."
+    /// The foot of a machine's Engines card (web's EngineKeysFooter): with no key on the account, the other way
+    /// to run the engines above.
+    public static let ENGINE_KEYS_OR = "Or"
+    public static let ENGINE_KEYS_LEAD = "Run any engine above on an API key"
+    public static let ENGINE_KEYS_REST =
+        "instead of a sign-in: keys are on your account, work on every machine, and are billed per token."
+    public static let ENGINE_KEYS_CONNECT = "Connect a provider"
+    /// With keys on the account: how many, whose, and which engines installed here they run.
+    public static let ENGINE_KEYS_TAG = "Keys"
+    public static let ENGINE_KEYS_MANAGE = "Manage"
     /// A hosted runner's: its CLIs are fixed in Orbit's image, which moves with each Orbit release, not every 30 min.
     public static let RUNNER_ENGINES_MANAGED_FOOTER =
         "Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends "
@@ -177,6 +185,12 @@ public enum RunnerPageCopy {
     public static func managedBuildNamed(name: String) -> String { "the \(name) build" }
     /// `build` is the build's name with its first letter capital: `The Nov 18 build`.
     public static func managedUpdateAvailableTitle(build: String) -> String { "\(build) is available" }
+    /// A runner the account's Beta updates holds back from a newer beta (`betaHeld`, docs/runner-beta-updates-design.md): the
+    /// line in its Update card's place, and the button that opens the Beta updates row.
+    public static func runnerBetaHeldTitle(latest: String) -> String {
+        "Beta \(latest) available · Beta updates are off"
+    }
+    public static let RUNNER_BETA_HELD_ACTION = "Beta updates…"
     /// Orbit Cloud's machine row while a newer build waits: the update dot's word and its tooltip.
     public static let MANAGED_UPDATE_ROW_LABEL = "Update"
     public static let MANAGED_UPDATE_ROW_TITLE = "A new build is available"

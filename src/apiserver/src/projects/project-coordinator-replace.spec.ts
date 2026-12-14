@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { COORDINATOR_UNAVAILABLE_CODE, ProjectsService } from './projects.service';
 
@@ -169,6 +169,14 @@ function store(
     },
   };
 
+  /** The engine, provider and model each created session was asked for (absent: the anchor's). */
+  const picks: Array<{ engine?: string; provider?: string; model?: string; effort?: string }> = [];
+  /** Turns queued in a session after its opening: the owner's first message. */
+  const turns: Array<{ sessionId: string; content: string; intent?: string; openedFirst: boolean }> = [];
+  const refusesTurn = { on: false };
+  /** A start `assertStartResolves` refuses, standing in for a pick with no credential. */
+  const refusesStart = { engine: null as string | null };
+
   /** Every session this call ended, in order. */
   const completed: string[] = [];
   /** What each of those completions was asked, in the same order. */
@@ -185,12 +193,21 @@ function store(
       if (row && row.completedAt == null) row.completedAt = new Date('2026-09-07T10:00:00.000Z');
       return { ok: true };
     },
+    assertStartResolves: async (_owner: string, target: { engine?: string | null }) => {
+      if (target.engine && target.engine === refusesStart.engine) throw new BadRequestException('provider is not configured');
+    },
     create: async (
       _owner: string,
-      dto: { workspaceId: string; title: string },
+      dto: { workspaceId: string; title: string; engine?: string; provider?: string; model?: string; effort?: string },
       opts?: { titleManagedByProject?: boolean },
     ) => {
       created.push({ workspaceId: dto.workspaceId, title: dto.title });
+      picks.push({
+        ...(dto.engine ? { engine: dto.engine } : {}),
+        ...(dto.provider ? { provider: dto.provider } : {}),
+        ...(dto.model ? { model: dto.model } : {}),
+        ...(dto.effort ? { effort: dto.effort } : {}),
+      });
       sessions.push(
         sessionRow({
           id: OPENED,
@@ -200,12 +217,18 @@ function store(
       );
       return { id: OPENED };
     },
+    createTurn: async (owner: string, sessionId: string, dto: { content: string; intent?: string }) => {
+      assert.equal(owner, OWNER);
+      if (refusesTurn.on) throw new ConflictException('session is not accepting turns');
+      turns.push({ sessionId, content: dto.content, intent: dto.intent, openedFirst: find(sessionId) != null });
+      return { ok: true };
+    },
     remove: async () => assert.fail('no case here loses the coordinator race'),
   };
 
   const acceptance = { criteriaSummary: async () => ({ total: 0, passed: 0, lastRunAt: null, criteria: [] }) };
   const service = new ProjectsService(prisma as never, acceptance as never, sessionsService as never);
-  return { service, project, sessions, writes, created, completed, completeOpts, watches };
+  return { service, project, sessions, writes, created, completed, completeOpts, watches, picks, refusesStart, turns, refusesTurn };
 }
 
 async function thrown(work: () => Promise<unknown>): Promise<unknown> {
@@ -242,6 +265,103 @@ test('a COMPLETED coordinator is replaced, in the workspace it already ran in', 
   assert.equal(previous.completedAt, COMPLETED_AT);
   // What it does lose is the project's name — one project, one managed title.
   assert.equal(previous.titleManagedByProject, false);
+});
+
+// ── What the replacement runs on ────────────────────────────────────────────────────────────
+
+test('a replace that names a model opens the new coordinator on it, not on the last one\'s', async () => {
+  // The last coordinator's model may be why it is being replaced: a quota that resets in a day.
+  const { service, project, completed, picks } = store(sessionRow());
+
+  await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, {
+    engine: 'claude', provider: 'claude', model: 'claude-opus-5-5',
+  });
+
+  assert.deepEqual(picks, [{ engine: 'claude', provider: 'claude', model: 'claude-opus-5-5' }]);
+  assert.deepEqual(completed, [STANDING]);
+  assert.equal(project.coordinatorSessionId, OPENED);
+});
+
+test('a replace without a pick leaves the model to the previous coordinator\'s anchor', async () => {
+  const { service, picks } = store(sessionRow());
+
+  await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, null);
+
+  assert.deepEqual(picks, [{}]);
+});
+
+test('a replace carries the effort picked on the New Session page', async () => {
+  const { service, picks } = store(sessionRow());
+
+  await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, {
+    engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high',
+  });
+
+  assert.deepEqual(picks, [{ engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' }]);
+});
+
+test('an effort that is not a string refuses before anything ends', async () => {
+  const { service, project, completed } = store(sessionRow());
+
+  const refusal = await thrown(() =>
+    service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, { engine: 'claude', effort: 3 }));
+
+  assert.ok(refusal instanceof BadRequestException);
+  assert.deepEqual(completed, []);
+  assert.equal(project.coordinatorSessionId, STANDING);
+});
+
+// ── The owner's first instruction ───────────────────────────────────────────────────────────
+
+test('the owner\'s first message is queued as their own turn after the new coordinator\'s opening', async () => {
+  // The opening is the platform's words (promptByOrbit); the owner's draft is theirs, so it is a
+  // turn of its own, queued behind the opening, never pasted into it.
+  const { service, project, turns } = store(sessionRow());
+
+  const replaced = await service.coordinator(
+    OWNER, PROJECT, undefined, 'replace', undefined, { engine: 'claude' }, '  Pick up the landing first.  ');
+
+  assert.deepEqual(turns, [
+    { sessionId: OPENED, content: 'Pick up the landing first.', intent: 'NEXT_TURN', openedFirst: true },
+  ]);
+  assert.equal(replaced.firstMessageQueued, true);
+  assert.equal(project.coordinatorSessionId, OPENED);
+});
+
+test('a blank first message queues nothing and says nothing about it', async () => {
+  const { service, turns } = store(sessionRow());
+
+  const replaced = await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, null, '   ');
+
+  assert.deepEqual(turns, []);
+  assert.equal('firstMessageQueued' in replaced, false);
+});
+
+test('a first message the new coordinator refuses is reported, and the swap stands', async () => {
+  // By then the old coordinator is completed and the new one is the project's: undoing that over
+  // one message would leave the project with neither.
+  const { service, project, completed, refusesTurn } = store(sessionRow());
+  refusesTurn.on = true;
+
+  const replaced = await service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, null, 'Go on.');
+
+  assert.equal(replaced.firstMessageQueued, false);
+  assert.equal(replaced.sessionId, OPENED);
+  assert.deepEqual(completed, [STANDING]);
+  assert.equal(project.coordinatorSessionId, OPENED);
+});
+
+test('a pick that cannot start refuses before the open coordinator is completed', async () => {
+  const { service, project, completed, created, refusesStart } = store(sessionRow());
+  refusesStart.engine = 'codex';
+
+  const refusal = await thrown(() =>
+    service.coordinator(OWNER, PROJECT, undefined, 'replace', undefined, { engine: 'codex', provider: 'codex' }));
+
+  assert.ok(refusal instanceof BadRequestException);
+  assert.deepEqual(completed, []);
+  assert.deepEqual(created, []);
+  assert.equal(project.coordinatorSessionId, STANDING);
 });
 
 test('a row completed under the legacy mirror alone is just as finished', async () => {

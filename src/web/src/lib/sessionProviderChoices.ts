@@ -724,6 +724,28 @@ export function engineChoices(sources: ChoiceSources, preferred: readonly Engine
   });
 }
 
+/**
+ * The engines with one pair taken out of play for a reason of its own, as the hero lists an engine that can't run:
+ * a new coordinator's draft does not open on the model the one before it just failed on (a quota, a sign-in). The
+ * engine keeps its other credentials, and lands on one of them; with none left it carries the reason.
+ */
+export function blockEngineChoices(
+  engines: EngineChoice[],
+  blocked: { engine: string; provider?: string | null; reason: string } | null,
+): EngineChoice[] {
+  if (!blocked) return engines;
+  const mark = (choice: ProviderChoice): ProviderChoice =>
+    !blocked.provider || choice.slug === blocked.provider ? { ...choice, unavailable: blocked.reason } : choice;
+  return engines.map((engine) => {
+    if (engine.slug !== blocked.engine) return engine;
+    const providers = engine.providers.map(mark);
+    const current = engine.provider ? mark(engine.provider) : null;
+    const ready = (current && !current.unavailable ? current : null) ?? providers.find((choice) => !choice.unavailable);
+    if (ready) return { ...engine, providers, provider: ready };
+    return { ...engine, providers, provider: current, unavailable: blocked.reason };
+  });
+}
+
 /** The hero's current engine: `engine` landing on `provider` — the draft's pick, or what the workspace
  *  last ran on — even where that provider is not one of the credentials listed for it (a key since
  *  removed), which is then drawn as it is rather than silently replaced. */

@@ -447,6 +447,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion with nothing written.',
   },
   {
+    at: 'projects/landing-candidate.service.ts#surfaceOwnerReviewsDue',
+    shape: 'TX_BARE',
+    locks: 'Plain reads, without a lock, of the AWAITING_OWNER candidates the coordinator holds, their OPEN NEEDS_OWNER coordinator item and any OPEN COORDINATOR_QUESTION bound to them. Then, per due candidate, one transaction: a guarded UPDATE of project_landing_candidate (rank 60) by (id, state AWAITING_OWNER, owner_review_holder COORDINATOR) to holder OWNER, and, only when that moved the row, one UPDATE of its OPEN project_open_item by dedupe key (rank 60) to RESOLVED / HANDLED by PLATFORM (settleOwnerReviewItemsInTx). No session row is locked.',
+    identity: 'The candidate row\'s own guard: holder COORDINATOR and state AWAITING_OWNER in the UPDATE\'s WHERE, so two replicas at one tick move a candidate once and the item is closed only by the one that moved it.',
+    isolation: '',
+    attempts: 1,
+    replay: 'Not retried, deliberately: nobody waits on the sweep, and the reaper\'s next tick asks again from the committed rows, which is all a retry would do. A failure rolls the transaction back whole, leaving the candidate with the coordinator and its item open, exactly as before the tick.',
+    effects: 'After commit only: the owner\'s push for an AWAITING_OWNER candidate (PushService.notifyLandingCandidateAwaitingOwner) and a badge sync. No turn, session, wake, delivery or job write.',
+    answer: 'Nobody waits on it: a failure reaches the reaper tick, which logs it; nothing was written and the next tick asks again.',
+  },
+  {
     at: 'projects/policy-gate.service.ts#submitPlan',
     shape: 'TX_RETRIED',
     locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60), read of prior PASSED steps for REUSED verification, project_landing_plan INSERT (rank 60, unique on candidate_id), project_landing_plan_step INSERTs (rank 60), launchStageInTx (rank-60 LANDING_STEP_SHELL job INSERTs and deterministic verifier_session_id pre-allocation), and candidate UPDATE to VERIFYING or JUDGING. No session row is locked.',
@@ -460,7 +471,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/policy-gate.service.ts#advanceAfterStepFinished',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), reads plan and steps, then rank-60 UPDATEs/INSERTs for short-circuiting SKIPPED_UPSTREAM_FAIL, launching next stage (launchStageInTx), advancing to JUDGING, or transitioning to FAILED (STEP_OUTPUT_STALLED) with openCandidateExceptionItemInTx. No session row is locked.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), reads plan and steps, then rank-60 UPDATEs/INSERTs for short-circuiting SKIPPED_UPSTREAM_FAIL, launching next stage (launchStageInTx), advancing to JUDGING, or transitioning to FAILED (STEP_OUTPUT_STALLED / STEP_WALL_TIMEOUT / STEP_SANDBOX_FAILED) with openCandidateExceptionItemInTx. No session row is locked.',
     identity: 'Candidate in VERIFYING and current step statuses read under the candidate row lock.',
     isolation: '',
     attempts: 4,
@@ -3313,6 +3324,31 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside.',
     answer: 'No request waits on it: the worker logs the exhausted conflict, and its next pass fails the mapping, or puts it to sleep, again.',
   },
+  // ── The pool of blank data volumes (migration 2303, Tier 5A, managed-volume-pool.ts). Two more units: a new
+  //    mapping's claim of a READY volume, and the bind that settles it. Nothing else holds a managed_volume_pool row
+  //    and a managed_runner row in one transaction, and the pool's own fills write only their PREPARING rows.
+  {
+    at: 'managed-runners/managed-runner-manager.ts#claimPooledVolume',
+    shape: 'TX_RETRIED',
+    locks: 'managed_volume_pool by id (ManagedVolumePool.take: one conditional UPDATE, READY to CLAIMED, of the oldest READY volume of the location; its BEFORE UPDATE trigger managed_volume_pool_forward_only reads only the row itself), then managed_runner by id (a compare-and-set on revision and lease holder: CREATE_PVC begun, volume_initialized_at set). Two claims after one volume meet on its row: the second waits for the first to end, re-evaluates `state = READY`, matches nothing and tries the next. recordBacking takes the same two relations the other way round, but only a row CLAIMED by its own mapping, which a claim never takes; nothing else takes a mapping and then a pool row. Neither UPDATE changes a foreign key: the pool row has none.',
+    identity: 'The mapping revision and lease the pass read: a superseded pass matches no row and rolls its claim back (Superseded). The volume is claimed once: the trigger keeps a row\'s mapping once set, and mapping_id is unique.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt claimed and began nothing; the re-run reads the READY volumes again and claims one that is still READY. With none READY it writes nothing and answers null, and the claim is provisioned on demand.',
+    effects: 'None inside. The PV is reserved for the mapping\'s claim (a JSON patch) and the claim created after commit; a pass that stops between the two finds the CLAIMED row (claimOf) and goes on with it.',
+    answer: 'No request waits on it: the worker logs the exhausted conflict, and its next pass claims again, or provisions on demand.',
+  },
+  {
+    at: 'managed-runners/managed-runner-manager.ts#recordBacking',
+    shape: 'TX_RETRIED',
+    locks: 'managed_runner by id (a compare-and-set on revision and lease holder: the PV UID and volume handle recorded), then managed_volume_pool by id (ManagedVolumePool.settle: the row CLAIMED by that mapping, to BOUND or FAILED). Taken only when the mapping holds a CLAIMED pool volume; otherwise it is the ordinary commit. No other unit takes a pool row CLAIMED by a mapping (claimPooledVolume takes READY rows only, the fills PREPARING ones), so the reverse order of claimPooledVolume closes no cycle.',
+    identity: 'The mapping revision and lease the pass read: a superseded pass matches no row and settles nothing. The settle matches only a row still CLAIMED.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt recorded and settled nothing; the re-run records the same PV, read before the closure, and settles the same row the same way.',
+    effects: 'None inside. The claim and its PV were read before the closure.',
+    answer: 'No request waits on it: the worker logs the exhausted conflict, and its next pass reads the PV again and records it then.',
+  },
   // ── An administrator's switch of a managed runner's data volume to a restored one (no migration). One
   //    more unit, in the order fallAsleep keeps: the mapping row first, by a compare-and-set, then the
   //    runner row, then the capacity pool row, and last the audit row, which locks nothing else.
@@ -3339,6 +3375,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     replay: 'A rolled-back attempt recorded neither the request nor its activity row; the re-run writes both from the same reads, once. A miss of the compare-and-set ends the closure with nothing written.',
     effects: 'None inside. The manager is kicked after the commit; it, not the request, asks the backend to stop or drain the instance.',
     answer: 'Typed 503 from the global boundary after transient retry exhaustion; the owner asks again, which finds the request recorded (answered with the status as it stands) or answers the revision it is at.',
+  },
+  {
+    at: 'managed-runners/managed-runner-size-admin.controller.ts#write',
+    shape: 'TX_RETRIED',
+    locks: "One plain read of the account's live managed_runner row, then a conditional UPDATE of that row by id while not deleted (its four size columns, and the revision bumped so a manager pass that read the older one is Superseded), then one INSERT of an `activity` row with the size before and after, which has no foreign key and no trigger. The mapping row is the only row locked; the account's user row is read before the closure. Neither statement changes a key.",
+    identity: 'The account and the size the administrator asked for (null to clear), checked before the closure. Setting the same size again writes it again, with a new set-at and a second activity row: each request is its own record.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt recorded neither the size nor its activity row; the re-run reads the mapping again and writes both once. A mapping deleted meanwhile matches no row and the closure ends in a 409 with nothing written.',
+    effects: 'None. The size is only stored; nothing builds or restarts a runner from it here.',
+    answer: 'Typed 503 from the global boundary after transient retry exhaustion; the administrator asks again.',
   },
   // ── Orbit Wiki (migration 0307, docs/wiki-design.md §4). Every unit below locks wiki rows and
   //    nothing else: 0307's header works through why the wiki's children reach their owner through
@@ -4198,6 +4245,8 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'projects/landing-session.ts#openCandidateLanding', under: 'projects/landing-candidate.service.ts#createCandidate: one project_landing INSERT (rank 60) with subject CANDIDATE and pre-generated container sessionId' },
   { at: 'projects/policy-gate.service.ts#launchStageInTx', under: 'projects/policy-gate.service.ts#submitPlan and #advanceAfterStepFinished under the candidate FOR UPDATE lock (rank 60): inserts LANDING_STEP_SHELL project_integration_job rows and updates project_landing_plan_step rows to RUNNING with integrationJobId or pre-allocated deterministic verifierSessionId' },
   { at: 'projects/landing-fix-handoff.ts#openCandidateFailureItemInTx', under: 'projects/landing-candidate.service.ts#onPrepareCompleted, #handleUpstreamMoved, #failCandidateWithRouting, and projects/policy-gate.service.ts#advanceAfterStepFinished, #recordVerdict, #handlePolicyGateSessionEnded, #failCandidateOnGateSpawnError under the candidate FOR UPDATE lock (rank 60): plain reads of candidate, plan steps, shell logs, verifier attachments, task/work session W4/W8 eligibility, and project coordinator session, then one idempotent project_open_item INSERT (rank 60) with frozen stepReceipts and verifier evidenceFiles' },
+  { at: 'projects/landing-fix-handoff.ts#openCandidateNeedsOwnerItemInTx', under: 'projects/policy-gate.service.ts#recordVerdict under the candidate FOR UPDATE lock (rank 60), for a NEEDS_OWNER verdict with reason OWNER_JUDGMENT on a project with a coordinator: plain reads of the OPEN item by its dedupe key, the plan steps, shell logs and verifier attachments, then one idempotent project_open_item INSERT (rank 60) assigned to the COORDINATOR with frozen stepReceipts and verifier evidenceFiles' },
+  { at: 'projects/landing-owner-review.ts#settleOwnerReviewItemsInTx', under: 'projects/landing-candidate.service.ts#approveCandidate under the candidate FOR UPDATE lock (rank 60), #surfaceOwnerReviewsDue after its guarded candidate UPDATE (rank 60), and #settleOwnerReviewItemPostCommit on its own after a terminal transition has committed: one UPDATE of the OPEN project_open_item by (project_id, dedupe key IE:candidate:<id>:NEEDS_OWNER) (rank 60), a no-op when none is open' },
   { at: 'projects/landing-fix-handoff.ts#createNextCandidateGenerationAfterStageInTx', under: 'runner-api/integration-job-relay.ts#applyIntegrationJobResult when a W7-triggered STAGE_TASK settles LANDED/ALREADY_LANDED (rank 60): plain reads of prior candidate, codebase, policy, project, and active-candidate check (migration 2274), then openCandidateLanding (project_landing INSERT, rank 60), deterministic-id project_landing_candidate INSERT (rank 60), and PREPARE_CANDIDATE project_integration_job INSERT (rank 60); idempotent on stageJobId' },
   { at: 'users/account-purge.ts#eraseRows', under: "users/account-purge.ts#purge, whose transaction it is: everything that unit's `locks` describe after the read of the sha256, in that order" },
   { at: 'managed-runners/sandbox-account-deletion.ts#deleteAccountSandboxRows', under: "users/account-purge.ts#eraseRows, after its `user` row FOR UPDATE, and users/admin.controller.ts#deleteUser: one DELETE of the account's managed_sandbox rows that name no Pod and no volume, cascading to their managed_sandbox_exec rows" },
@@ -4303,6 +4352,8 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // transaction that records or clears the mapping's share.
   { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted' },
   { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch' },
+  { at: 'managed-runners/managed-volume-pool.ts#take', under: 'managed-runners/managed-runner-manager.ts#claimPooledVolume' },
+  { at: 'managed-runners/managed-volume-pool.ts#settle', under: 'managed-runners/managed-runner-manager.ts#recordBacking' },
   // Sandbox admission (docs/sandbox-design.md §5): the rows' own reservations, each written only inside the account's
   // unit; no pool row (the totals are the namespace's ResourceQuota).
   { at: 'managed-runners/managed-sandbox-capacity.ts#createSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
@@ -5113,6 +5164,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "providers/codex-login.service.ts#markSignedOut", class: "ONE_ROW_CAS", statements: 1, note: "ACTIVE to SIGNED_OUT on one account of one pool, by (pool_id, account_id), for the pool gateway on an upstream 401 (P3-b): an account already signed out, or one signed in again meanwhile, matches nothing, and the pool's other accounts are not in its selection. One conditional UPDATE; no trigger on pool_codex_login fires on `state`." },
   { at: "providers/codex-login.service.ts#markSpent", class: "ONE_ROW_BY_KEY", statements: 1, note: "The Codex backend's 429 `usage_limit_reached` recorded on the account it names (migration 0324): one UPDATE by (pool_id, account_id) of `spent_until` — the reset the backend named — and the window reading that came with it, awaited by the login pools' gateway before the 429 goes back so the retry its turn arms reads it. updateMany rather than update so an account taken out of the pool meanwhile is a no-op, not an error. No trigger on pool_codex_login; the publish that follows is outside any transaction." },
   { at: "providers/codex-login.service.ts#clearSpent", class: "ONE_ROW_CAS", statements: 1, note: "The backend took a request on an account marked spent: `spent_until` back to NULL on that one row, conditioned on its being set, so an account never marked writes nothing. Issued off the stream's path, after its end; one lost only leaves a mark whose time has passed, which no reader counts." },
+  { at: "providers/codex-login.service.ts#recordModels", class: "ONE_ROW_BY_KEY", statements: 1, note: "What the Codex backend's `GET /codex/models` listed for one ChatGPT account of a Codex pool (migration 2297), read by the pool gateway on the account's own credential: one UPDATE by (pool_id, account_id) of `models`, `models_plan` (the account's plan when read) and `models_read_at`. Read before by the same key only to tell whether anything changed, so the pool's people are told to re-read their providers just then. updateMany rather than update so an account taken out of the pool meanwhile is a no-op, not an error. No trigger on pool_codex_login fires on these columns; issued off any request's path, outside any transaction." },
   { at: "providers/codex-login.service.ts#markThrottled", class: "ONE_ROW_BY_KEY", statements: 1, note: "A rate limit the Codex backend answered and the pool gateway's own wait did not outlast (migration 0382), recorded on the account it is about before the 429 goes back to codex — which does not retry one. One UPDATE by (pool_id, account_id) of `throttled_until`, a mark of minutes rather than the reset `spent_until` holds, so no claim chooses the account until it passes and the failed turn's retry arms at that moment instead of a fixed ladder. updateMany rather than update so an account taken out of the pool meanwhile is a no-op, not an error. No trigger on pool_codex_login fires on this column; the publish that follows is outside any transaction, and the write itself is awaited before the answer goes back, before any stream." },
   { at: "providers/providers.service.ts#addPoolMember", class: "INSERT", statements: 1, note: "One INSERT ... ON CONFLICT DO NOTHING (createMany with skipDuplicates) on the member's primary key, so adding a member twice leaves one row. Both of the row's foreign keys carry owner_id (migration 0265), so a pool or provider of another owner, or a shared provider, fails the insert itself." },
   { at: "providers/providers.service.ts#create", class: "INSERT", statements: 1, note: "Migration 0265's BEFORE trigger also takes a transaction-scoped advisory lock on the slug and reads provider_pool; a slug a pool took first is a P2002, which withFreeSlug answers by re-picking, exactly as it answers another provider taking it first." },
@@ -5406,6 +5458,15 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   // A managed runner's volume as its backend measured it (migration 0480).
   { at: 'managed-runners/managed-runner-manager.ts#recordImageOutdated', class: 'ONE_ROW_CAS', statements: 1, note: 'What the READY pass found of the image, kept for the owner\'s status (`update`): `image_outdated_since`, `current_image_sha` and `current_image_version` on the mapping by id, only while this replica holds its lease, and only when they differ from the ones the pass read. A predicate write of its own columns: it leaves `revision` alone, so no step\'s compare-and-set misses for it, and nothing decides on them. A lease lost meanwhile matches nothing, and the next pass records them again.' },
   { at: 'managed-runners/managed-runner-manager.ts#recordVolumeMeasurement', class: 'ONE_ROW_CAS', statements: 1, note: 'What the backend measured of the recorded volume, kept for the runner\'s heartbeat: `volume_measurement` on the mapping by id, only while this replica holds its lease, and only when the figures differ from the ones the pass read. A predicate write of its own column: it leaves `revision` alone, so no step\'s compare-and-set misses for it. A lease lost meanwhile matches nothing, and the next pass reads the volume again.' },
+  // The pool of blank data volumes (migration 2303): a fill's row, its lease and what it observed, each one row by id
+  // under a predicate; and a claimed volume its mapping will not use. None is retried here: a pass that loses one
+  // looks again on the next, within the fill's deadline.
+  { at: 'managed-runners/managed-volume-pool.ts#startFill', class: 'INSERT', statements: 1, note: 'A new PREPARING row of the location, when fewer than the pool\'s size are READY or on their way and the failure budget is not spent. Two replicas starting one at once meet on the partial unique index managed_volume_pool_one_preparing_key: the second\'s INSERT fails P2002 and is let go, so one fill runs per location. No foreign key.' },
+  { at: 'managed-runners/managed-volume-pool.ts#lease', class: 'ONE_ROW_CAS', statements: 1, note: 'Take or keep a fill\'s lease: its row by id, only while PREPARING and the lease free, this replica\'s or expired.' },
+  { at: 'managed-runners/managed-volume-pool.ts#fill', class: 'ONE_ROW_CAS', statements: 1, note: 'Give a fill\'s lease back after its steps: its row by id, only while this replica holds it. One lost expires on its own.' },
+  { at: 'managed-runners/managed-volume-pool.ts#record', class: 'ONE_ROW_CAS', statements: 1, note: 'What a fill observed (its claim, its PV, its init Pod, its initialization; READY at the end): its row by id, only while PREPARING and under this replica\'s lease. The trigger keeps every identity column once set and the state going forward only.' },
+  { at: 'managed-runners/managed-volume-pool.ts#giveUp', class: 'ONE_ROW_CAS', statements: 1, note: 'A fill given up: its row by id to FAILED with its reason, only while PREPARING and under this replica\'s lease; its init Pod and claim are deleted after, outside the database.' },
+  { at: 'managed-runners/managed-volume-pool.ts#drop', class: 'ONE_ROW_CAS', statements: 1, note: 'A claimed volume whose PV could not be reserved for its mapping\'s claim: its row by id, CLAIMED to FAILED. FAILED is final, so the volume is never offered again; its mapping provisions on demand.' },
   { at: 'workspaces/main-checkout.service.ts#read', class: 'INSERT', statements: 1, note: 'A snapshot read queued for the runner: one INSERT of a main_checkout_request row (op snapshot), its workspace FOR KEY SHARE through the foreign key. A read asked twice is two reads; each expires on its own.' },
   { at: 'workspaces/main-checkout.service.ts#dispatch', class: 'MANY_ROWS', statements: 1, note: "The heartbeat's claim: one UPDATE of every pending, unexpired request of the runner to claimed. A row is claimed once — the second replica's UPDATE re-checks state = pending after the first commits and matches nothing." },
   { at: 'workspaces/main-checkout.service.ts#snapshotAnswer', class: 'ONE_ROW_CAS', statements: 1, note: "A runner's snapshot answer: one UPDATE by (id, runner_id, op) predicated on the read not being finished. Twice is once." },
@@ -5464,6 +5525,7 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"executable_runtime_expectation","trigger":"executable_runtime_expectation_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_append_only","event":"BEFORE UPDATE OR DELETE","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":[]},
   {"table":"executable_runtime_expectation_event","trigger":"executable_runtime_expectation_event_insert_guard","event":"BEFORE INSERT","kind":"ROW/STATEMENT","since":"0202_completion_ack_persistent_coordinator","takes":["executable_runtime_expectation LOCK"]},
+  {"table":"managed_volume_pool","trigger":"managed_volume_pool_forward_only","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"2303_managed_volume_pool","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_antigravity_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"0367_antigravity_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_cursor_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0426_cursor_engine","takes":[]},
@@ -5474,8 +5536,8 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"model_provider","trigger":"model_provider_builtin_opencode_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"0080_opencode_runtime","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_orbit_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"0436_landing_sessions","takes":[]},
   {"table":"model_provider","trigger":"model_provider_builtin_orbit_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"0436_landing_sessions","takes":[]},
-  {"table":"model_provider","trigger":"model_provider_builtin_pi_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"2280_pi_engine","takes":[]},
-  {"table":"model_provider","trigger":"model_provider_builtin_pi_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"2280_pi_engine","takes":[]},
+  {"table":"model_provider","trigger":"model_provider_builtin_pi_guard_delete","event":"BEFORE DELETE","kind":"ROW/STATEMENT","since":"2304_pi_engine","takes":[]},
+  {"table":"model_provider","trigger":"model_provider_builtin_pi_guard_rename","event":"BEFORE UPDATE","kind":"ROW/STATEMENT","since":"2304_pi_engine","takes":[]},
   {"table":"model_provider","trigger":"model_provider_dispatch_slug_guard","event":"BEFORE INSERT OR UPDATE OF \"slug\"","kind":"ROW/STATEMENT","since":"0265_provider_pool","takes":[]},
   {"table":"owner_request","trigger":"owner_request_open_list_epoch_delete","event":"AFTER DELETE","kind":"ROW/STATEMENT","since":"0591_open_list_owner_requests_and_moves","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
   {"table":"owner_request","trigger":"owner_request_open_list_epoch_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"0591_open_list_owner_requests_and_moves","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
@@ -5572,7 +5634,7 @@ export const TRIGGER_WRITE_SOURCES: readonly TriggerWriteSource[] = [
   {"table":"session","trigger":"session_open_list_epoch_insert","event":"AFTER INSERT","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
   {"table":"session","trigger":"session_open_list_epoch_update","event":"AFTER UPDATE","kind":"ROW/STATEMENT","since":"0484_open_list_epoch","takes":["open_list_epoch LOCK","open_list_epoch WRITE"]},
   {"table":"session","trigger":"session_opencode_runner_claim_guard","event":"BEFORE UPDATE OF \"turn_state\"","kind":"ROW/STATEMENT","since":"0080_opencode_runtime","takes":[]},
-  {"table":"session","trigger":"session_pi_runner_acquisition_guard","event":"BEFORE UPDATE OF \"turn_state\", \"inbox_lease_owner\", \"inbox_lease_generation\"","kind":"ROW/STATEMENT","since":"2280_pi_engine","takes":["runner LOCK"]},
+  {"table":"session","trigger":"session_pi_runner_acquisition_guard","event":"BEFORE UPDATE OF \"turn_state\", \"inbox_lease_owner\", \"inbox_lease_generation\"","kind":"ROW/STATEMENT","since":"2304_pi_engine","takes":["runner LOCK"]},
   {"table":"session","trigger":"session_project_capacity_serialize_insert_delete","event":"BEFORE INSERT OR DELETE","kind":"ROW/STATEMENT","since":"0122_project_dispatch_boundary","takes":["project WRITE"]},
   {"table":"session","trigger":"session_project_capacity_serialize_update","event":"BEFORE UPDATE OF \"task_id\", \"deleted_at\", \"finished_at\"","kind":"ROW/STATEMENT","since":"0122_project_dispatch_boundary","takes":["project WRITE"]},
   {"table":"session","trigger":"session_request_asker_stopped","event":"AFTER UPDATE OF \"turn_state\", \"end_reason\", \"retry_at\", \"retry_attempts\", \"retry_claimed_at\", \"finished_at\", \"last_turn_outcome\", \"completed_at\", \"archived_at\", \"deleted_at\"","kind":"ROW/STATEMENT","since":"0366_session_retry_claim_lease","takes":["session_request WRITE"]},

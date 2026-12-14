@@ -153,6 +153,13 @@ data class ProjectLandingPolicy(
     val effectiveGuardrailCount: Int get() = hardGuardrails.size + (if (legacyMergeCheckGuardrail != null) 1 else 0)
 }
 
+/** Where a sandboxed SHELL step runs (§6.4.1): no image means the default image, no cpu the default size. */
+@Serializable
+data class ShellStepSandboxSpec(
+    val image: String? = null,
+    val cpu: Double? = null,
+)
+
 /** Specification of one step inside `ProjectLandingPlanStep.spec` (§6.4). */
 @Serializable
 data class InspectionStepSpec(
@@ -168,6 +175,8 @@ data class InspectionStepSpec(
     val expectedEvidence: String? = null,
     val why: String = "",
     val fromHardGuardrail: Boolean = false,
+    /** Present when the step runs in its own Orbit sandbox rather than on the runner host. */
+    val sandbox: ShellStepSandboxSpec? = null,
 )
 
 @Serializable
@@ -496,9 +505,13 @@ object LandingPolicyCopy {
     const val changeKeep = "Keep it"
     const val changeChat = "Chat about this"
     const val changeDeclinePlaceholder = "Why? The coordinator reads this."
-    const val changeCurrentLabel = "Current policy"
     const val changeProposedLabel = "Proposed policy"
-    const val changeAuthorityLabel = "Into main"
+    const val changeViewChanges = "Changes"
+    const val changeViewProposed = "Proposed"
+    const val changeViewPrevious = "Previous"
+    const val changeTextUnchanged = "Policy text unchanged"
+    const val changeReasonLead = "Coordinator says"
+    const val changeAuthorityLabel = "Proposed merge setting for main"
     const val changeGuardrailsLabel = "Hard guardrails"
     const val changeNoPreviousPolicy = "No policy sealed yet."
     const val changeFoot = "Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates."
@@ -538,11 +551,14 @@ object LandingCandidateCopy {
     const val badgeAgent = "AGENT"
     const val badgeGithub = "GITHUB"
     const val badgeReused = "REUSED"
+    const val badgeSandbox = "Sandbox"
+    const val sandboxTitleDefault = "Runs in a fresh Orbit sandbox (default image)."
     const val badgeQuiet = "QUIET"
 
     const val landingBlockedBase = "Landing blocked"
     const val landingBlockedAgent = "Landing blocked · Agent check failed"
     const val landingBlockedShell = "Landing blocked · Shell check failed"
+    const val landingBlockedSandbox = "Landing blocked · Sandbox couldn't run a check"
     const val landingBlockedConflict = "Landing blocked · Conflict"
 
     const val policyAgentIndependentGate = "POLICY AGENT · INDEPENDENT GATE"
@@ -557,6 +573,9 @@ object LandingCandidateCopy {
 
     const val intentionallySkippedHead = "INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)"
     const val smartCatchUpPrefix = "Smart Catch-Up"
+    const val noActiveJob = "No active job"
+    const val verificationPending = "Verification pending"
+    const val awaitingJobResult = "Waiting for job result to be applied"
     const val livenessHealthy = "Liveness healthy · no static timeout"
     const val livenessHealthyCompact = "liveness healthy"
     const val readOnlyVerifierLive = "Read-only verifier · live"
@@ -587,6 +606,15 @@ object LandingCandidateCopy {
     fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
     fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
     fun landingBlocked(reason: String) = "Landing blocked · $reason"
+    /** A failed candidate's title: a sandbox that never ran its step says so instead of the bare code. */
+    fun blockedTitle(failureCode: String?, fallback: String) =
+        if (failureCode == "STEP_SANDBOX_FAILED") landingBlockedSandbox else landingBlocked(failureCode ?: fallback)
+    /** "2 CPU", "0.5 CPU" — the way web prints a step sandbox's cpu. */
+    fun sandboxCpu(cpu: Double) = if (cpu % 1.0 == 0.0) "${cpu.toLong()} CPU" else "$cpu CPU"
+    /** The Sandbox badge's detail: a custom image's last path segment and a set cpu; null for the defaults. */
+    fun sandboxDetail(sandbox: ShellStepSandboxSpec): String? =
+        listOfNotNull(sandbox.image?.substringAfterLast('/'), sandbox.cpu?.let { sandboxCpu(it) })
+            .joinToString(" · ").ifEmpty { null }
     fun autoRoutedToTaskSession(title: String) = "Auto-routed to task session “$title”: Fixing on its own branch with the failing evidence attached. Orbit will re-verify once it commits."
     fun screenshotsCount(count: Int) = "$count ${if (count == 1) "screenshot" else "screenshots"}"
     fun catchUpBanner(attempt: Int, branch: String) =

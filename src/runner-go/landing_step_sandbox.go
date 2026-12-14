@@ -1,0 +1,389 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"path"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A sandboxed LANDING_STEP_SHELL (docs/design/agent-first-landing.md §6.4.1): the plan asked for the step's command to
+// run in a Linux Orbit Sandbox instead of on this host. The runner
+//
+//  1. asks the control plane for this claim's sandbox (POST /runner/integration-jobs/:id/sandbox) and waits for it to
+//     be RUNNING, at most landingStepSandboxProvisionCap, giving a sandbox that failed to start one fresh retry;
+//  2. seeds it with the candidate commit's bare tree: `git archive` of the commit this host verified, copied into
+//     /work, then committed there so a later `git status` has something to compare with. Nothing else goes in — no
+//     host overlay, no installed dependencies — and nothing of this host's checkout is read;
+//  3. runs the command in /work[/cwd], its output through the same integrationOutput, idle-output kill and wall-clock
+//     ceiling as a host step, killing the command by its id on every way the step ends early;
+//  4. checks that the command left /work's HEAD and tracked files as the seed made them (CHECK_MUTATED_TREE).
+//
+// The control plane deletes the sandbox when the result arrives, so nothing here deletes it. A sandbox that cannot be
+// had, or a seed that cannot be copied, ends the step ERROR with SANDBOX_PROVISION_FAILED or SANDBOX_SEED_FAILED: the
+// command never ran, and the control plane routes the failure to the Coordinator, never to the change's author.
+
+// landingStepSandboxCapabilityV1 says this runner runs a sandboxed SHELL step in its sandbox. A runner without it is
+// never handed one (integration-job-relay.ts claimOne), so an older runner never runs such a step on its host.
+const landingStepSandboxCapabilityV1 = "landing-step-sandbox/v1"
+
+const (
+	// landingStepSandboxProvisionCap bounds the wait for a RUNNING sandbox: a queued sandbox has no deadline of its
+	// own (S35), and resolve, provision, unpack and start can take a quarter of an hour.
+	landingStepSandboxProvisionCap = 25 * time.Minute
+	landingStepSandboxPoll         = 5 * time.Second
+	// landingStepSandboxAskErrors is how many asks in a row may fail before the provision is given up.
+	landingStepSandboxAskErrors = 5
+	// landingStepSandboxWorkDir is where the tree is seeded and the command runs.
+	landingStepSandboxWorkDir = "/work"
+
+	sandboxProvisionFailedCode = "SANDBOX_PROVISION_FAILED"
+	sandboxSeedFailedCode      = "SANDBOX_SEED_FAILED"
+)
+
+// landingStepSandbox is what a sandboxed step needs of the control plane and of its sandbox.
+type landingStepSandbox interface {
+	// provision asks for this claim's sandbox; fresh deletes the claim's sandbox and makes another.
+	provision(ctx context.Context, fresh bool) (*LandingStepSandboxResponse, error)
+	// copyIn extracts the tar write produces into dir in the sandbox.
+	copyIn(ctx context.Context, sandboxID, dir string, write func(io.Writer) error) error
+	// run runs argv in dir and answers its exit status. Ended by ctx, it kills the command in the sandbox and answers
+	// ctx's error.
+	run(ctx context.Context, sandboxID string, argv []string, dir string, stdout, stderr io.Writer) (int, error)
+	// mount serves root, read-write, at landingStepSandboxMountDir in the sandbox (tree "mount"), and answers once
+	// the sandbox sees it.
+	mount(ctx context.Context, sandboxID, root string) (landingStepMount, error)
+}
+
+// transportLandingStepSandbox is the runner's: the control plane's door, and the sandbox's exec socket reached with
+// the runner's own credential and no session, which is what a landing step's sandbox lets in.
+type transportLandingStepSandbox struct {
+	t   *Transport
+	job IntegrationJobCommand
+}
+
+func (s transportLandingStepSandbox) provision(ctx context.Context, fresh bool) (*LandingStepSandboxResponse, error) {
+	var out LandingStepSandboxResponse
+	err := s.t.do(ctx, "POST", "/runner/integration-jobs/"+s.job.JobID+"/sandbox", LandingStepSandboxRequest{
+		ClaimGeneration: s.job.ClaimGeneration,
+		LeaseOwner:      s.job.LeaseOwner,
+		Fresh:           fresh,
+	}, &out, 60*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (s transportLandingStepSandbox) client(sandboxID string, stdout, stderr io.Writer) *sandboxExecClient {
+	return newSandboxExecClientFor(s.t, sandboxID, "", strings.NewReader(""), stdout, stderr)
+}
+
+func (s transportLandingStepSandbox) copyIn(ctx context.Context, sandboxID, dir string, write func(io.Writer) error) error {
+	var notes bytes.Buffer
+	if err := streamIntoSandbox(ctx, s.client(sandboxID, io.Discard, &notes), dir, write); err != nil {
+		if n := strings.TrimSpace(notes.String()); n != "" {
+			return fmt.Errorf("%w (%s)", err, clip(n, 500))
+		}
+		return err
+	}
+	return nil
+}
+
+func (s transportLandingStepSandbox) run(ctx context.Context, sandboxID string, argv []string, dir string, stdout, stderr io.Writer) (int, error) {
+	c := s.client(sandboxID, stdout, stderr)
+	var mu sync.Mutex
+	commandID := ""
+	c.onCommandID = func(id string) {
+		mu.Lock()
+		commandID = id
+		mu.Unlock()
+	}
+	code := runSandboxExecUntil(ctx, c, sandboxExecOptions{id: sandboxID, argv: argv, cwd: dir})
+	if ctx.Err() == nil {
+		return code, nil
+	}
+	mu.Lock()
+	id := commandID
+	mu.Unlock()
+	if id != "" {
+		kctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := killSandboxCommand(kctx, s.client(sandboxID, io.Discard, io.Discard), id); err != nil {
+			logln("landing step: could not kill command", id, "in sandbox", sandboxID, ":", err)
+		}
+	}
+	return code, ctx.Err()
+}
+
+// landingStepShellInSandbox runs a sandboxed step after the FETCH that verified its commit and tree (result).
+func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, result integrationResult, report integrationReporter, progress *integrationProgress) integrationResult {
+	step := cmd.ShellStep
+	infra := func(code, detail string) integrationResult {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "CHECK", code
+		result.ErrorDetail = map[string]any{"planStepId": cmd.PlanStepID, "stepName": step.Name, "detail": detail}
+		return result
+	}
+	report("CHECK", nil)
+
+	// The cwd is checked against the commit here, where git has it, rather than by the command failing to start.
+	workDir := landingStepSandboxWorkDir
+	if cwd := strings.Trim(strings.TrimSpace(step.Cwd), "/"); cwd != "" && cwd != "." {
+		clean := path.Clean(cwd)
+		if clean == ".." || strings.HasPrefix(clean, "../") || path.IsAbs(cwd) {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "CHECK", "CHECK_TREE_UNPREPARED"
+			result.ErrorDetail = map[string]any{"planStepId": cmd.PlanStepID, "cwd": step.Cwd, "detail": "shellStep.cwd escapes the candidate tree"}
+			return result
+		}
+		if kind, err := git(repoRoot, "cat-file", "-t", result.TestedSha+":"+clean); err != nil || strings.TrimSpace(kind) != "tree" {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "CHECK", "CHECK_TREE_UNPREPARED"
+			result.ErrorDetail = map[string]any{"planStepId": cmd.PlanStepID, "cwd": step.Cwd, "detail": fmt.Sprintf("shellStep.cwd %q is not a directory in the candidate commit", step.Cwd)}
+			return result
+		}
+		workDir = landingStepSandboxWorkDir + "/" + clean
+	}
+
+	sb := cmd.stepSandbox
+	if sb == nil {
+		return infra(sandboxProvisionFailedCode, "this runner has no way to reach a sandbox")
+	}
+	sandboxID, failure := awaitLandingStepSandbox(stop, sb, cmd.sandboxPoll)
+	if stop.Err() != nil {
+		return integrationStoppedResult(stop, "CHECK")
+	}
+	if failure != "" {
+		return infra(sandboxProvisionFailedCode, failure)
+	}
+
+	if step.Sandbox.Tree == landingStepTreeMount {
+		return landingStepShellOnMount(stop, cmd, repoRoot, scratch, sandboxID, workDir, result, progress, infra)
+	}
+
+	// ── seed: the commit's bare tree, committed in /work so its state after the command can be compared ──────────
+	seedErr := copyLandingStepTree(stop, sb, sandboxID, func(w io.Writer) error {
+		archive := exec.CommandContext(stop, "git", "-C", repoRoot, "archive", "--format=tar", result.TestedSha)
+		var stderr bytes.Buffer
+		archive.Stdout, archive.Stderr = w, &stderr
+		if err := archive.Run(); err != nil {
+			return fmt.Errorf("git archive %s: %v %s", result.TestedSha, err, strings.TrimSpace(stderr.String()))
+		}
+		return nil
+	})
+	if stop.Err() != nil {
+		return integrationStoppedResult(stop, "CHECK")
+	}
+	if seedErr != nil {
+		return infra(sandboxSeedFailedCode, "copying the candidate tree into the sandbox: "+seedErr.Error())
+	}
+	var seedOut, seedErrOut bytes.Buffer
+	code, err := sb.run(stop, sandboxID, []string{"sh", "-c", landingStepSeedScript}, landingStepSandboxWorkDir, &seedOut, &seedErrOut)
+	if stop.Err() != nil {
+		return integrationStoppedResult(stop, "CHECK")
+	}
+	seedHead := strings.TrimSpace(seedOut.String())
+	if err != nil || code != 0 || !fullSha.MatchString(seedHead) {
+		detail := strings.TrimSpace(seedErrOut.String() + "\n" + seedOut.String())
+		if code == 127 {
+			detail = "the sandbox's image has no git, which the step's tree check needs: " + detail
+		}
+		return infra(sandboxSeedFailedCode, fmt.Sprintf("recording the seeded tree in the sandbox (exit %d): %s", code, clip(detail, 1000)))
+	}
+
+	outcome, ended, ok := runLandingStepCommand(stop, cmd, sb, sandboxID, workDir, result, progress)
+	if !ok {
+		return ended
+	}
+	result.Checks = []IntegrationCheckResult{outcome}
+
+	// CHECK_MUTATED_TREE, in the sandbox: the seed's commit still checked out, and no tracked file changed.
+	var after, afterErr bytes.Buffer
+	code, err = sb.run(stop, sandboxID, []string{"sh", "-c", landingStepMutationScript}, landingStepSandboxWorkDir, &after, &afterErr)
+	if stop.Err() != nil {
+		return integrationStoppedResult(stop, "CHECK")
+	}
+	lines := strings.SplitN(after.String(), "\n", 2)
+	head := strings.TrimSpace(lines[0])
+	dirty := ""
+	if len(lines) > 1 {
+		dirty = strings.TrimSpace(lines[1])
+	}
+	if err != nil || code != 0 {
+		return infra(sandboxSeedFailedCode, fmt.Sprintf("reading the tree's state after the step (exit %d): %s", code, clip(strings.TrimSpace(afterErr.String()), 1000)))
+	}
+	if head != seedHead || dirty != "" {
+		return landingStepMutatedTree(cmd, result, head, seedHead, dirty)
+	}
+
+	if outcome.ExitCode == nil || *outcome.ExitCode != outcome.ExpectedExitCode {
+		result.State, result.Phase = "CHECK_FAILED", "CHECK"
+		return result
+	}
+	result.State, result.Phase = "READY", "CHECK"
+	return result
+}
+
+// runLandingStepCommand runs the step's command in the sandbox under the same limits as on the host. ok is false when
+// the step ended there (stopped, or past a limit), with ended its result.
+func runLandingStepCommand(stop context.Context, cmd IntegrationJobCommand, sb landingStepSandbox, sandboxID, workDir string, result integrationResult, progress *integrationProgress) (outcome IntegrationCheckResult, ended integrationResult, ok bool) {
+	step := cmd.ShellStep
+	// ── the command, under the same limits as on the host ────────────────────────────────────────────────────
+	expectedExit := 0
+	if step.ExpectedExitCode != nil {
+		expectedExit = *step.ExpectedExitCode
+	}
+	idleLimit := cmd.idleOutputTimeout
+	if idleLimit <= 0 {
+		idleLimit = landingStepIdleOutputTimeout
+	}
+	hardCeiling := landingStepWallCeiling(cmd)
+	started := time.Now()
+	const wireCheckName = "LANDING_CHECK"
+	currentCheck := &IntegrationJobCurrentCheck{
+		Name:          wireCheckName,
+		Index:         1,
+		Count:         1,
+		BudgetSeconds: int(hardCeiling / time.Second),
+		StartedAt:     started.UTC().Format(time.RFC3339Nano),
+	}
+	var exitCode int
+	output, runErr, stopErr, limitCause := runStepWithIdleLimit(stop, idleLimit, hardCeiling,
+		func(out *integrationOutput) {
+			if progress != nil {
+				progress.beginStep("CHECK", "", currentCheck, out)
+				progress.uploadOutput(out, IntegrationJobOutputCheck{Name: wireCheckName, Index: 1})
+			}
+		},
+		func(ctx context.Context, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
+			out := newIntegrationOutput()
+			onStart(out)
+			code, err := sb.run(ctx, sandboxID, landingStepCommandArgv(step.Command), workDir, out, out)
+			out.closeSink()
+			exitCode = code
+			switch cause := integrationCauseOutcome(ctx); cause {
+			case errIntegrationCancelled, errIntegrationClaimLost, errIntegrationInterrupted:
+				return out, err, cause
+			}
+			return out, err, nil
+		},
+	)
+	if progress != nil {
+		progress.endStep()
+	}
+	outcome = IntegrationCheckResult{
+		Name:             wireCheckName,
+		Command:          step.Command,
+		ExpectedExitCode: expectedExit,
+		DurationMs:       time.Since(started).Milliseconds(),
+		OutputTail:       output.text(progress.redactor()),
+	}
+	if stopErr != nil {
+		return outcome, integrationStepEnded(stopErr, "CHECK"), false
+	}
+	if limited, ok := landingStepLimitResult(cmd, result, &outcome, output, limitCause, idleLimit, hardCeiling, progress); ok {
+		return outcome, limited, false
+	}
+	if runErr != nil {
+		outcome.OutputTail = tailOf(outcome.OutputTail+"\n"+runErr.Error(), integrationOutputTail)
+	} else {
+		outcome.ExitCode = &exitCode
+	}
+	addFailureLines(&outcome, output, 1, progress)
+	return outcome, result, true
+}
+
+// copyLandingStepTree copies the tree into /work, starting over when the copy's connection drops mid-stream, as a
+// session's seed does (sandboxSeeder.copy): every attempt sends the same archive, which the sandbox extracts over
+// what a cut attempt left, by name. A refusal, a non-zero exit in the sandbox or a failing `git archive` is not a
+// dropped connection and ends the seed at once.
+func copyLandingStepTree(stop context.Context, sb landingStepSandbox, sandboxID string, write func(io.Writer) error) error {
+	for attempt := 1; ; attempt++ {
+		err := sb.copyIn(stop, sandboxID, landingStepSandboxWorkDir, write)
+		var lost *copyConnectionLost
+		if err == nil || !errors.As(err, &lost) || attempt >= sandboxSeedCopyAttempts {
+			if err != nil && attempt > 1 {
+				return fmt.Errorf("%w (after %d attempts)", err, attempt)
+			}
+			return err
+		}
+		wait := sandboxSeedRetryWait(attempt - 1)
+		logln(fmt.Sprintf("landing step: the copy into sandbox %s lost its connection (%v); copying it again in %s (attempt %d of %d)",
+			sandboxID, lost, wait, attempt+1, sandboxSeedCopyAttempts))
+		select {
+		case <-stop.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
+}
+
+// awaitLandingStepSandbox asks for the claim's sandbox until it is RUNNING. It answers the sandbox, or why there is
+// none. A sandbox that FAILED to start is given one fresh retry.
+func awaitLandingStepSandbox(stop context.Context, sb landingStepSandbox, poll time.Duration) (string, string) {
+	if poll <= 0 {
+		poll = landingStepSandboxPoll
+	}
+	deadline := time.Now().Add(landingStepSandboxProvisionCap)
+	fresh, retried, errs := false, false, 0
+	lastState := ""
+	for {
+		resp, err := sb.provision(stop, fresh)
+		fresh = false
+		switch {
+		case stop.Err() != nil:
+			return "", ""
+		case err != nil:
+			// A 4xx is an answer, not a hiccup: the claim moved on (409, 404, and the job's stop follows), sandboxes
+			// are off for the account, or the step is no sandbox step. Asking again changes none of them.
+			var refused *transportHTTPError
+			if errors.As(err, &refused) && (refused.permanent || (refused.statusCode >= 400 && refused.statusCode < 500 && refused.statusCode != 408 && refused.statusCode != 429)) {
+				return "", "the control plane refused the sandbox: " + err.Error()
+			}
+			if errs++; errs >= landingStepSandboxAskErrors {
+				return "", "asking for the sandbox failed " + fmt.Sprint(errs) + " times: " + err.Error()
+			}
+		case resp.State == "RUNNING":
+			return resp.SandboxID, ""
+		case resp.State == "FAILED":
+			if retried {
+				return "", "the sandbox failed to start twice: " + resp.Failure
+			}
+			retried, fresh, errs = true, true, 0
+			logln("landing step: sandbox", resp.SandboxID, "failed to start (", resp.Failure, "); asking for another")
+			continue
+		default:
+			errs, lastState = 0, resp.State
+		}
+		if time.Now().After(deadline) {
+			return "", fmt.Sprintf("the sandbox was not running after %s (last %s)", landingStepSandboxProvisionCap, lastState)
+		}
+		select {
+		case <-stop.Done():
+			return "", ""
+		case <-time.After(poll):
+		}
+	}
+}
+
+// landingStepSeedScript turns the copied tree into one commit and prints it: the state the step's command must leave
+// as it found it. `add -f`, because a tracked file a .gitignore matches is still the commit's.
+const landingStepSeedScript = `set -e
+git init -q .
+git add -A -f .
+git -c user.name=orbit -c user.email=orbit@localhost -c commit.gpgsign=false commit -q --no-verify --allow-empty -m "landing candidate"
+git rev-parse HEAD`
+
+// landingStepMutationScript prints HEAD, then every tracked file that differs from it.
+const landingStepMutationScript = `set -e
+git rev-parse HEAD
+git status --porcelain --untracked-files=no`
+
+// landingStepCommandArgv runs the command as the host does, under `bash -lc`, or `sh -c` in an image without bash.
+func landingStepCommandArgv(command string) []string {
+	return []string{"sh", "-c", `if command -v bash >/dev/null 2>&1; then exec bash -lc "$1"; else exec sh -c "$1"; fi`, "landing-step", command}
+}

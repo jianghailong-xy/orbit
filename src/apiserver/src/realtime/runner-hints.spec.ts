@@ -10,6 +10,12 @@ import { SessionsService } from '../sessions/sessions.service';
 import { MemoryNats } from '../test-support/memory-nats';
 import { RealtimeService } from './realtime.service';
 import {
+  countNatsReconnect,
+  renderRunnerHintsMetrics,
+  resetRunnerHintsMetrics,
+  setNatsConnected,
+} from './runner-hints-metrics';
+import {
   INSTANCE_HEADER,
   RunnerHints,
   runnerHintMessage,
@@ -433,4 +439,28 @@ test('the apiserver processes reach each other on the hints\' connection, while 
   assert.equal(nats.listeners(HELD_SUBJECT), 0);
   assert.equal(nats.sent.length, 1);
   await off.onModuleDestroy();
+});
+
+test('NATS metrics stay absent while hints are off and track connection state, reconnects, published and dropped hints when on', async () => {
+  resetRunnerHintsMetrics();
+  assert.equal(renderRunnerHintsMetrics(), '', 'absent when hints are not enabled');
+
+  const bus = fakeBus(true);
+  const { hints } = hintsOver(bus);
+  hints.claim(RUNNER_A);
+  bus.up = false;
+  setNatsConnected(false);
+  hints.claim(RUNNER_B);
+  bus.up = true;
+  setNatsConnected(true);
+  countNatsReconnect();
+
+  const text = renderRunnerHintsMetrics();
+  assert.match(text, /^orbit_nats_connected 1$/m);
+  assert.match(text, /^orbit_nats_reconnects_total 1$/m);
+  assert.match(text, /^orbit_nats_hints_published_total 1$/m);
+  assert.match(text, /^orbit_nats_hints_dropped_total 1$/m);
+
+  await hints.onModuleDestroy();
+  resetRunnerHintsMetrics();
 });

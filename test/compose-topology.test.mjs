@@ -672,6 +672,14 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_BASE_BACKUP_INTERVAL: "${ORBIT_BASE_BACKUP_INTERVAL:-86400}"',
     '      ORBIT_BASE_BACKUP_KEEP: "${ORBIT_BASE_BACKUP_KEEP:-2}"',
   ],
+  // Multi-machine workspaces (project 35CjAc5RKiCV02rda8jNh, T7 35Cjbpk6Cgyelk3wW51QX): owner Gate G1 ruling
+  // 35D6Sy6QkfVwt1gUT3ulL (2026-12-11T23:55:51Z). The switch stays false unless the host's .env sets it.
+  // No service, mount, or port is added. Task 35EKyLEBdLnu8lwU94fzC added the second switch, ORBIT_MULTI_MACHINE_ATTACH
+  // (Gate G3), right after it, also false unless the host's .env sets it: without the line, .env never reached the apiserver.
+  [
+    '      ORBIT_MULTI_MACHINE_READS: "${ORBIT_MULTI_MACHINE_READS:-false}"',
+    '      ORBIT_MULTI_MACHINE_ATTACH: "${ORBIT_MULTI_MACHINE_ATTACH:-false}"',
+  ],
   // Managed runners on this host's Docker (2026-10-17, the top of this file): the switch, off unless the
   // host's .env says true; the profile's fixed path; and the directory holding the profile and the Docker
   // channel's token and socket, read-only, with /dev/null standing in where .env names none, so that an
@@ -999,6 +1007,7 @@ test('(o) the runner link gateway is exactly the service the runner link project
     '    image: orbit-link-gateway:local',
     '    container_name: orbit-link-gateway',
     '    restart: unless-stopped',
+    '    mem_limit: 512m',
     '    env_file: ["${RUNNER_LINK_ENV_FILE:-/dev/null}"]',
     '    stop_grace_period: 90s',
     '    read_only: true',
@@ -1056,6 +1065,7 @@ test('(p) the runner link\'s NATS is exactly the service the runner link project
     '    image: nats:2.15-alpine',
     '    container_name: orbit-nats',
     '    restart: unless-stopped',
+    '    mem_limit: 256m',
     '    read_only: true',
     '    cap_drop: [ALL]',
     '    security_opt: ["no-new-privileges:true"]',
@@ -1109,6 +1119,8 @@ test('(q) the runner link\'s NATS configuration is exactly the one task B4 added
   assert.deepEqual(lines, [
     'port: 4222',
     'http_port: 8222',
+    'ping_interval: 30s',
+    'ping_max: 2',
     'authorization {',
     'users: [',
     '{',

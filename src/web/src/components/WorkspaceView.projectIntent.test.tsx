@@ -4,9 +4,10 @@ import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { encodeId } from '../lib/idCodec';
+import { encodeId, routeId } from '../lib/idCodec';
+import { projectDetailsQuery } from '../lib/queries';
 import type { Runner } from './TasksSidePanel';
 
 vi.mock('../api', async (importOriginal) => {
@@ -49,8 +50,11 @@ async function waitForUi(assertion: () => void): Promise<void> {
   });
 }
 
+let navigateTo: NavigateFunction | null = null;
+
 function LocationProbe() {
   const location = useLocation();
+  navigateTo = useNavigate();
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
 
@@ -231,6 +235,96 @@ describe('New Session project intent', () => {
     expect(mountedContainer().querySelector('.composer-project-intent')).toBeNull();
     expect(mountedContainer().querySelector('.np-title')).toBeNull();
     expect(container?.querySelector('.np-current-model')).toBeNull();
+  });
+});
+
+const PROJECT_ID = '0195c0de-0000-7000-8000-0000000000a1';
+const OPENED_ID = '0195c0de-0000-7000-8000-0000000000b2';
+
+describe('New Session coordinator intent (board coordinator-replace-model ⑦)', () => {
+  /** The project the page starts the next coordinator for, and the replace it sends. */
+  function serveProject(writes: Array<[string, unknown]>) {
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, init?: unknown) => {
+      // The route id is read back in either spelling (routeId), so both are this project.
+      const project = (rest: string) => path === `/projects/${PROJECT_ID}${rest}` || path === `/projects/${encodeId(PROJECT_ID)}${rest}`;
+      if (project('')) {
+        return Promise.resolve({ id: PROJECT_ID, title: 'Website Revamp', coordinatorWorkspaceId: WORKSPACE_ID });
+      }
+      if (project('/coordinator/status')) {
+        return Promise.resolve({ coordination: { sessionId: null } });
+      }
+      if (project('/coordinator/replace')) {
+        writes.push([path, init]);
+        return Promise.resolve({ sessionId: OPENED_ID, created: true, workspaceId: WORKSPACE_ID, movedWatches: 0 });
+      }
+      return base(path, init as never);
+    }) as typeof api);
+  }
+
+  const entry = `${NEW_SESSION_PATH}?intent=coordinator&coordinatorFor=${PROJECT_ID}`;
+  const READY = '#Website Revamp Take over coordinating this project: read where it stands, report it, and carry on from there.';
+
+  it('names the project in the banner and opens on a draft ready to send', async () => {
+    serveProject([]);
+    await mount(entry, 'Start a new session');
+
+    await waitForUi(() =>
+      expect(one('.composer-project-intent b').textContent).toBe('◧ This starts a new coordinator for Website Revamp'),
+    );
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
+  });
+
+  it('sends the draft through the replace door, with the pick, and opens the new coordinator', async () => {
+    const writes: Array<[string, unknown]> = [];
+    serveProject(writes);
+    await mount(entry, 'Start a new session');
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
+
+    const textarea = one('textarea') as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(textarea, '#Website Revamp pick up the landing first');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitForUi(() => expect((one('.composer-send') as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => one('.composer-send').click());
+
+    await waitForUi(() => expect(writes).toHaveLength(1));
+    const body = (writes[0][1] as { method: string; body: { workspaceId?: string; successor?: { engine?: string }; message?: string } });
+    expect(body.method).toBe('POST');
+    expect(body.body.message).toContain('pick up the landing first');
+    expect(body.body.successor?.engine).toBe('claude');
+    // No ordinary session is created beside it.
+    expect(apiMock.mock.calls.some(([path, init]) => path === '/sessions' && init)).toBe(false);
+    await waitForUi(() => expect(one('[data-testid="location"]').textContent).toBe(`/sessions/${encodeId(OPENED_ID)}`));
+  });
+
+  it('keeps the ready draft when the page is reached from a conversation', async () => {
+    // The strip's Start is pressed inside a session: the draft target switches from it to the new
+    // draft in the same commit the project's title can arrive in, and the switch restores the empty
+    // draft it switches to. The prefill has to land after it.
+    serveProject([]);
+    await mount(`/sessions/${encodeId(OPENED_ID)}`, 'Start a new session').catch(() => {});
+    // Read already, as the project page it was pressed from has it: the title is there on the first
+    // render of the draft, in the same commit as the switch.
+    client!.setQueryData(projectDetailsQuery(routeId(PROJECT_ID)!).queryKey, {
+      id: PROJECT_ID,
+      title: 'Website Revamp',
+      coordinatorWorkspaceId: WORKSPACE_ID,
+    });
+    await act(async () => navigateTo!(entry));
+
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
+  });
+
+  it('leaves for the project page when the reader keeps the current coordinator', async () => {
+    serveProject([]);
+    await mount(entry, 'Start a new session');
+
+    await waitForUi(() => expect(one('button[aria-label="Keep the current coordinator"]')).toBeTruthy());
+    await act(async () => one('button[aria-label="Keep the current coordinator"]').click());
+    await waitForUi(() => expect(one('[data-testid="location"]').textContent).toBe(`/projects/${encodeId(PROJECT_ID)}`));
   });
 });
 

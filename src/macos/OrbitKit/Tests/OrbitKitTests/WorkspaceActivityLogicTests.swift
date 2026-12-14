@@ -31,6 +31,25 @@ final class WorkspaceActivityLogicTests: XCTestCase {
         XCTAssertEqual(ids, ["running", "self-driven"])
     }
 
+    /// The waiting clock and the header chip count only what a full runner holds (board
+    /// queue-on-folder-and-workspace): not plain Queued, not a full run or batch.
+    func testCapacityHeldByWorkspaceCountsOnlyAFullRunnersHolds() {
+        func queued(_ id: String, _ workspace: String, _ reason: String?) -> Session {
+            var s = session(id, state: .queued, agentID: workspace)
+            s.queuedReason = reason
+            return s
+        }
+        XCTAssertEqual(WorkspaceActivityLogic.capacityHeldByWorkspace([
+            queued("a", "ios", "runner_at_capacity"),
+            queued("b", "ios", "runner_at_capacity"),
+            queued("c", "web", "runner_at_capacity"),
+            queued("plain", "android", nil),
+            queued("run", "android", "tree_at_capacity"),
+            queued("batch", "android", "batch_at_capacity"),
+            session("running", state: .running, agentID: "android"),
+        ]), ["ios": 2, "web": 1])
+    }
+
     func testRunningWorkspaceIDsPrefersNestedOwnerAndFallsBackToFlatID() {
         let ids = WorkspaceActivityLogic.runningWorkspaceIDs([
             session("nested", state: .running, agentID: "stale", nestedAgentID: "nested"),

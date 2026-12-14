@@ -308,8 +308,13 @@ internal val DirectorySession.displayRunState: RunState get() {
     return effectiveRunState
 }
 
-/** The queued word: "On hold" while the server says the turn is held (OrbitKit `Session.queueWord`). */
-internal val DirectorySession.queueWord: String get() = if (waitingOn == "HOLD") SessionLineCopy.onHold else SessionLineCopy.queued
+/** The queued word: "On hold" while the server says the turn is held, "Account paused" where its paused account holds it (OrbitKit
+ * `Session.queueWord`). */
+internal val DirectorySession.queueWord: String get() = when {
+    waitingOn != "HOLD" -> SessionLineCopy.queued
+    holdReason == "ACCOUNT_PAUSED" -> SessionMark.ACCOUNT_PAUSED.word
+    else -> SessionLineCopy.onHold
+}
 
 /** Held for its runner's Claude region (docs/claude-region-check-contract.md §10, §11; web `claudeRegionHeld`): queued, with a region
  * refusal as its error. Its message waits, and nothing is working on it. */

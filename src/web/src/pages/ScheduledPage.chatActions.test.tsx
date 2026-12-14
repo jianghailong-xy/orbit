@@ -241,7 +241,7 @@ describe('the selected row rides along as a chip (design §2.4)', () => {
     openChat = 'S-open';
   });
 
-  it('shows the selected row as a removable chip, swaps it with the selection, and sends it as context.scheduleId', async () => {
+  it('shows the selected row as a removable chip and sends it as context.scheduleId; a row picked closes the chat', async () => {
     await open(`/scheduled?chat=S-open&id=${CODEX.id}`);
     const chip = document.querySelector('.wk-chat-chip[data-kind="schedule"]')!;
     expect(chip.textContent).toContain('Codex stable check');
@@ -252,9 +252,12 @@ describe('the selected row rides along as a chip (design §2.4)', () => {
     // After a send the chip is on again for the next message.
     expect(document.querySelector('.wk-chat-chip[data-kind="schedule"]')).toBeTruthy();
 
+    // One right-hand column (owner 2026-12-13): the chat holds it, and the selected row's inspector is set aside.
+    expect(document.querySelector('.sched-inspector'), 'no inspector beside the chat').toBeNull();
     const other = LIST_ROWS.find((row) => row.id !== CODEX.id)!;
     await press(document.querySelector(`.sched-row[data-row$=":${other.id}"]`));
-    expect(document.querySelector('.wk-chat-chip[data-kind="schedule"]')!.textContent).toContain(other.title);
+    expect(document.querySelector('.wk-chat-panel'), 'a row picked closes the chat').toBeNull();
+    expect(document.querySelector('.sched-inspector'), 'and its inspector takes the column').toBeTruthy();
   });
 
   it('a chip crossed out is not sent, and the filter rides as context.scheduleFilter', async () => {

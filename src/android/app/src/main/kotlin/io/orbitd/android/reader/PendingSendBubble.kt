@@ -37,7 +37,7 @@ internal fun PendingSendBubble(words: String, attachments: List<StagedAttachment
     UserTurnColumn(Modifier.testTag(if (sending) "pending-send:sending" else "pending-send:not-sent")) {
         Box(Modifier.alpha(if (sending) DIMMED else 1f)) {
             androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SentAttachments(attachments, open)
+                SentAttachments(attachments, open, hasFollowingText = words.isNotBlank())
                 if (words.isNotBlank()) UserWordsBubble(words, null, open)
             }
         }
@@ -63,14 +63,14 @@ internal fun PendingSendBubble(words: String, attachments: List<StagedAttachment
 @Composable
 internal fun SentBubble(words: String, attachments: List<StagedAttachment>, open: (String) -> Unit) {
     UserTurnColumn(Modifier.testTag("pending-send:sent")) {
-        SentAttachments(attachments, open)
+        SentAttachments(attachments, open, hasFollowingText = words.isNotBlank())
         if (words.isNotBlank()) UserWordsBubble(words, null, open)
     }
 }
 
 @Composable
-private fun SentAttachments(attachments: List<StagedAttachment>, open: (String) -> Unit) {
-    UserTurnAttachments(attachments.mapNotNull { a -> a.remoteId?.let { SentFile("orbit-attachment:$it", a.name, a.mime) } }, open)
+private fun SentAttachments(attachments: List<StagedAttachment>, open: (String) -> Unit, hasFollowingText: Boolean = false) {
+    UserTurnAttachments(attachments.mapNotNull { a -> a.remoteId?.let { SentFile("orbit-attachment:$it", a.name, a.mime) } }, open, hasFollowingText = hasFollowingText)
 }
 
 @Composable

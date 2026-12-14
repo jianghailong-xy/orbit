@@ -210,6 +210,60 @@
   margin: 0;
 }
 
+.landing-policy-change-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.landing-policy-change-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.landing-policy-change-summary {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.landing-policy-change-note {
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+  margin: 0 0 4px;
+}
+
+.landing-policy-change-text + .landing-policy-change-text {
+  margin-top: 6px;
+}
+
+.landing-policy-change-text ins {
+  text-decoration: none;
+  color: #0e6b2a;
+  background: rgba(52, 199, 89, 0.2);
+  box-shadow: inset 0 -1.5px 0 rgba(52, 199, 89, 0.7);
+  border-radius: 3px;
+}
+
+.landing-policy-change-text del {
+  color: #a1262b;
+  background: rgba(229, 72, 77, 0.12);
+  text-decoration-color: rgba(229, 72, 77, 0.8);
+  border-radius: 3px;
+}
+
+[data-theme='dark'] .landing-policy-change-text ins {
+  color: #7ee2a0;
+  background: rgba(52, 199, 89, 0.22);
+}
+
+[data-theme='dark'] .landing-policy-change-text del {
+  color: #ff9a9e;
+  background: rgba(229, 72, 77, 0.18);
+}
+
 /* ── Inline Live Landing Card & Landings Window Candidate Receipt (§11.3–11.4) ──────── */
 
 .inline-landing-wrap {
@@ -506,6 +560,22 @@
   color: #b91c1c;
 }
 
+.candidate-step-note {
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-step-note > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.candidate-step-note-body {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .candidate-step-right {
   flex: none;
   display: inline-flex;
@@ -535,6 +605,36 @@
   font-weight: 600;
   color: #15803d;
   background: rgba(22, 163, 74, 0.12);
+}
+
+/* A SHELL step that runs in its own Orbit sandbox (agent-first-landing.md §6.4.1) */
+.candidate-sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 1px 7px 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #0e7490;
+  background: rgba(8, 145, 178, 0.12);
+}
+
+.candidate-sandbox-badge svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.candidate-sandbox-image {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-weight: 500;
 }
 
 /* Intentionally skipped box */
@@ -597,18 +697,6 @@
   object-fit: cover;
   border-radius: 6px;
   background: var(--surface-2, rgba(15, 23, 42, 0.05));
-}
-
-.candidate-evidence-placeholder {
-  width: 100%;
-  height: 72px;
-  border-radius: 6px;
-  background: var(--surface-2, rgba(15, 23, 42, 0.05));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  color: var(--text-2, #6b7280);
 }
 
 .candidate-evidence-name {
@@ -687,4 +775,290 @@
   border-radius: 8px;
   border: 1px solid rgba(220, 38, 38, 0.22);
   background: rgba(220, 38, 38, 0.04);
+}
+
+/* ── NEEDS_OWNER reviews and declines (board docs/mocks/landing-card-needs-owner, frames C–G) ── */
+/* Amber means a person's judgment is needed; red is kept for real failures and untrusted content. */
+.candidate-receipt-card.is-review {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: color-mix(in srgb, var(--surface, #fff) 97%, #f59e0b);
+}
+
+.candidate-receipt-card.is-review-urgent {
+  border-color: rgba(220, 38, 38, 0.38);
+}
+
+.candidate-receipt-card.is-declined {
+  border-color: var(--border, rgba(15, 23, 42, 0.14));
+  background: var(--surface-2, #fafafa);
+  gap: 10px;
+}
+
+.candidate-status-pill.is-review {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.24);
+}
+
+.candidate-status-pill.is-review-urgent {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.12);
+}
+
+.candidate-status-pill.is-declined {
+  color: var(--text-2, #4b5563);
+  background: var(--fill-2, rgba(15, 23, 42, 0.08));
+}
+
+.candidate-stage-pill.is-decision {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.candidate-stage-pill.is-decision-urgent {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.32);
+}
+
+.candidate-handling-glyph,
+.candidate-title-diamond {
+  color: #d97706;
+}
+
+.candidate-title-diamond.is-urgent {
+  color: #dc2626;
+}
+
+.candidate-step-glyph.is-decision {
+  color: #d97706;
+  line-height: 1;
+}
+
+.candidate-step-glyph.is-waiting {
+  color: var(--text-3, #9ca3af);
+  line-height: 1;
+  width: 13px;
+  text-align: center;
+}
+
+.candidate-step-row.is-needs-decision {
+  background: rgba(245, 158, 11, 0.07);
+}
+
+.candidate-decision-chip {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.candidate-problem {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.09);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.candidate-problem.is-urgent {
+  border-color: rgba(220, 38, 38, 0.3);
+  background: rgba(220, 38, 38, 0.06);
+}
+
+.candidate-coordinator-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.12);
+}
+
+.candidate-coordinator-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.1));
+  border-radius: 10px;
+  font-size: 13px;
+  background: var(--surface, #fff);
+}
+
+.candidate-coordinator-row.is-slim {
+  padding: 8px 10px;
+}
+
+.candidate-coordinator-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.candidate-coordinator-sub {
+  font-size: 12.5px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-reviewer-fold {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(124, 58, 237, 0.25);
+  border-radius: 10px;
+  background: rgba(124, 58, 237, 0.04);
+  font-size: 12.5px;
+}
+
+.candidate-reviewer-fold-title {
+  flex: none;
+  font-weight: 600;
+  color: #6d28d9;
+}
+
+.candidate-reviewer-fold-summary {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2, #6b7280);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-foot-quiet {
+  font-size: 12.5px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-link-btn.is-quiet {
+  color: var(--text-2, #6b7280);
+}
+
+/* D · the coordinator's question, inside the card */
+.candidate-question {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px;
+  border: 1.5px solid rgba(245, 158, 11, 0.7);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.candidate-question-from {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-question-text {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.candidate-question-options,
+.candidate-decline-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.candidate-question-option,
+.candidate-decline-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border, rgba(15, 23, 42, 0.12));
+  border-radius: 9px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.candidate-question-option.is-chosen,
+.candidate-decline-option.is-chosen {
+  border-color: var(--accent, #2563eb);
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.candidate-question-option input,
+.candidate-decline-option input {
+  margin-top: 3px;
+}
+
+.candidate-question-recommended {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.14);
+}
+
+.candidate-question-why,
+.candidate-decline-hint {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-question-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.candidate-question-tree,
+.candidate-declined-tree {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  color: var(--text-2, #6b7280);
+}
+
+/* F · Decline dialog */
+.candidate-decline-dialog .candidate-decline-note {
+  margin-top: 10px;
+}
+
+/* G · Declined receipt */
+.candidate-declined-mark {
+  color: var(--text-2, #6b7280);
+  font-weight: 700;
+}
+
+.candidate-declined-reason {
+  padding-left: 22px;
+  font-size: 13.5px;
+  font-style: italic;
+  color: var(--text-1, #374151);
+}
+
+[data-theme='dark'] .candidate-status-pill.is-review { color: #fcd34d; }
+[data-theme='dark'] .candidate-decision-chip,
+[data-theme='dark'] .candidate-stage-pill.is-decision { color: #fbbf24; }
+
+.candidate-step-row.is-folded .candidate-step-main {
+  min-width: 0;
+}
+
+.candidate-step-row.is-folded .candidate-step-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
