@@ -2738,9 +2738,9 @@ struct NewSessionView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             (Text(CoordinatorDraftCopy.banner(project: intent.title))
                 .fontWeight(.semibold)
-                .foregroundStyle(OrbitTokens.Palette.text1)
+                .foregroundStyle(CoordinatorIntentStyle.text1)
              + Text(" " + CoordinatorDraftCopy.detail)
-                .foregroundStyle(OrbitTokens.Palette.text2))
+                .foregroundStyle(CoordinatorIntentStyle.text2))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button {
@@ -2748,18 +2748,18 @@ struct NewSessionView: View {
                 app.openProject(intent.projectID)
             } label: { Text("✕") }
                 .buttonStyle(.plain)
-                .foregroundStyle(OrbitTokens.Palette.text3)
+                .foregroundStyle(CoordinatorIntentStyle.text3)
                 .help(CoordinatorDraftCopy.keep)
                 .accessibilityLabel(CoordinatorDraftCopy.keep)
                 .accessibilityIdentifier("coordinator-intent-keep")
         }
-        .font(.orbitNote)
+        .font(CoordinatorIntentStyle.font)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(OrbitTokens.Palette.brandTint,
-                    in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
-            .strokeBorder(OrbitTokens.Palette.brandBorder, lineWidth: 1))
+        .background(CoordinatorIntentStyle.tint,
+                    in: RoundedRectangle(cornerRadius: CoordinatorIntentStyle.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: CoordinatorIntentStyle.radius, style: .continuous)
+            .strokeBorder(CoordinatorIntentStyle.border, lineWidth: 1))
         .padding(.bottom, 8)
         .accessibilityIdentifier("coordinator-intent")
     }
@@ -3948,3 +3948,25 @@ private struct MacWaitingChip: View {
     }
 }
 #endif
+
+/// The coordinator strip's look: the Mac's tokens, and the system's own colours and Dynamic Type on iOS, which
+/// compiles these views without `OrbitTokens`.
+private enum CoordinatorIntentStyle {
+    #if os(macOS)
+    static let text1 = OrbitTokens.Palette.text1
+    static let text2 = OrbitTokens.Palette.text2
+    static let text3 = OrbitTokens.Palette.text3
+    static let tint = OrbitTokens.Palette.brandTint
+    static let border = OrbitTokens.Palette.brandBorder
+    static let radius = OrbitTokens.Radius.field
+    static let font: Font = .orbitNote
+    #else
+    static let text1 = Color.primary
+    static let text2 = Color.secondary
+    static let text3 = Color.secondary.opacity(0.7)
+    static let tint = Color.accentColor.opacity(0.08)
+    static let border = Color.accentColor.opacity(0.25)
+    static let radius: CGFloat = 10
+    static let font: Font = .footnote
+    #endif
+}
