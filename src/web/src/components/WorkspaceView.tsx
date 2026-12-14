@@ -13981,6 +13981,8 @@ export function WorkspaceView({
                     // A sleeping managed runner takes work (sending wakes it): never "Runner offline".
                     runnerTakesWork,
                     !resumable ? selectedResumeBlockedCopy : null,
+                    // Orbit Cloud that takes no work (an unusable environment mid-wake, a disabled account) is never "Runner offline".
+                    !!managed,
                   )}
                 </div>
               )}
