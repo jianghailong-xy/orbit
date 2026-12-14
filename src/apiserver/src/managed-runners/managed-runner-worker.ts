@@ -214,6 +214,13 @@ export class ManagedRunnerWorker {
       await this.drainExpedited();
       await this.reconcileOne(manager, id);
     }
+    // The pool of blank volumes, where the profile keeps one, after the mappings: a fill never delays a runner.
+    await this.drainExpedited();
+    try {
+      await manager.replenishVolumePool?.();
+    } catch (error) {
+      this.log.error(`managed runner volume pool: ${(error as Error).message}`);
+    }
   }
 
   /** The expedited mappings, each once, until none is left. */

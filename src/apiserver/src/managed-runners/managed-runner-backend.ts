@@ -344,8 +344,12 @@ export interface ManagedRunnerBackend {
 
   // ── the data volume: ensured, read, retained ──
   readVolume(mapping: ManagedRunner): Promise<ManagedVolume | null>;
-  /** Create the mapping's volume (create once, see above). */
-  createVolume(mapping: ManagedRunner): Promise<ManagedVolume>;
+  /**
+   * Create the mapping's volume (create once, see above). `volumeName`: the blank pool volume reserved for it
+   * (managed-volume-pool.ts), which the claim names, instead of one provisioned for it; a backend without a pool never
+   * receives one.
+   */
+  createVolume(mapping: ManagedRunner, options?: { volumeName?: string }): Promise<ManagedVolume>;
   /** Why the volume found under the mapping's name is not its data volume, or null when it is. A recorded UID must match. */
   volumeProblem(volume: ManagedVolume, mapping: ManagedRunner): string | null;
   /** The storage a bound volume names, or null when it is not there (yet). */

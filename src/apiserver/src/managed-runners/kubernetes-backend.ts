@@ -294,8 +294,9 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return pvc ? volumeOf(pvc) : null;
   }
 
-  async createVolume(mapping: ManagedRunner): Promise<KubeVolume> {
-    return volumeOf(await this.createOrReadBack(this.kube.persistentVolumeClaims, buildManagedPvc(this.identity(mapping), this.profile)));
+  async createVolume(mapping: ManagedRunner, options: { volumeName?: string } = {}): Promise<KubeVolume> {
+    const pvc = buildManagedPvc(this.identity(mapping), this.profile, options.volumeName);
+    return volumeOf(await this.createOrReadBack(this.kube.persistentVolumeClaims, pvc));
   }
 
   volumeProblem(volume: KubeVolume, mapping: ManagedRunner): string | null {

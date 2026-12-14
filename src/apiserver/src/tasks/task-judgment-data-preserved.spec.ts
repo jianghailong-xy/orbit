@@ -3986,7 +3986,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2293_landing_candidate_decline_reason',
       // 2297 adds three nullable columns to `pool_codex_login` (models, models_plan, models_read_at). No row is
       // written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2297_pool_codex_login_models'],
+      '2297_pool_codex_login_models',
+      // 2303 creates the empty `managed_volume_pool` table (the blank data volumes of Tier 5A) with its enum, indexes,
+      // CHECK and its own forward-only BEFORE UPDATE trigger and function. No row is written, and no task, preserved
+      // relation, preserved trigger or function, or DONE fence is named.
+      '2303_managed_volume_pool'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
