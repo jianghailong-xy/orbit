@@ -304,67 +304,117 @@ export class KubeHttpClient implements ManagedKubeClient {
   }
 }
 
+/** One request over `agent` (false: a connection of its own). */
+function sendOnce(request: KubeTransportRequest, agent: https.Agent | false): Promise<KubeTransportResponse> {
+  return new Promise((resolve, reject) => {
+    let reached = false;
+    const lost = (what: string) => (reached ? new KubeAmbiguousError(what) : new KubeUnreachableError(what));
+    const req = https.request(
+      request.url,
+      { method: request.method, headers: request.headers, ...request.tls, agent },
+      (res) => {
+        const parts: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => parts.push(chunk));
+        res.on('end', () => {
+          clearTimeout(timer);
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8') });
+        });
+        res.on('error', (error) => req.destroy(error));
+      },
+    );
+    // A kept connection's TLS session is already up: the request is sent on it at once.
+    req.on('socket', (socket) => {
+      if (req.reusedSocket) reached = true;
+      else socket.once('secureConnect', () => (reached = true));
+    });
+    const timer = setTimeout(() => req.destroy(lost(`${request.method} ${request.url.pathname} timed out`)), request.timeoutMs);
+    req.on('error', (error) => {
+      clearTimeout(timer);
+      if (agent && req.reusedSocket && request.method === 'GET' && !(error instanceof KubeAmbiguousError)) {
+        reject(new KeptConnectionLost(error.message));
+        return;
+      }
+      reject(error instanceof KubeAmbiguousError ? error : lost(`${request.method} ${request.url.pathname} failed: ${error.message}`));
+    });
+    if (request.body !== undefined) req.write(request.body);
+    req.end();
+  });
+}
+
+/**
+ * How long a connection to the API server is kept open with no request on it: short, so a kept connection is seldom one
+ * the server closed while it sat idle (one that is, is handled by `httpsTransport`), and long enough to span a pass.
+ */
+export const KUBE_KEPT_CONNECTION_IDLE_MS = 30_000;
+
+/**
+ * The connections requests go over, kept open between requests to the same API server with the same TLS material (the
+ * agent keys its pool by them), as client-go keeps its own: a request on a kept connection costs one round trip, not
+ * a TCP connect and a TLS handshake first. From the production apiserver host to orbit-ws03's API server, on
+ * 2026-12-14, a GET took 24 ms (median; 85 ms p99) on a new connection and 8 ms (23 ms) on a kept one. Requests carry
+ * their CA, certificate and key (`KubeTls`) and nothing else: node:https keeps no connection a request brought its own
+ * `checkServerIdentity` to.
+ */
+const keptConnections = new https.Agent({ keepAlive: true, timeout: KUBE_KEPT_CONNECTION_IDLE_MS });
+
+/** A GET whose kept connection failed: sent again, on a new connection. */
+class KeptConnectionLost extends Error {}
+
 /**
  * node:https, with the deadline as a timer of its own: the socket timeout alone is an idle timeout.
  * A request goes out only once the TLS session is up, so whatever ends it before then — refused,
- * reset, timed out, a name that does not resolve — never reached the API server.
+ * reset, timed out, a name that does not resolve — never reached the API server. A request on a kept connection
+ * (one an earlier request opened) may have reached it, whatever ends it. A GET that fails there is sent once more on
+ * a new connection — the server may have closed the kept one while it sat idle; any other request is ambiguous, and
+ * the manager reads it back before it tries again. A watch has a connection of its own.
  */
-export const httpsTransport: KubeTransport = {
-  request(request) {
-    return new Promise((resolve, reject) => {
-      let reached = false;
-      const lost = (what: string) => (reached ? new KubeAmbiguousError(what) : new KubeUnreachableError(what));
-      const req = https.request(
-        request.url,
-        { method: request.method, headers: request.headers, ...request.tls, agent: false },
-        (res) => {
-          const parts: Buffer[] = [];
-          res.on('data', (chunk: Buffer) => parts.push(chunk));
-          res.on('end', () => {
-            clearTimeout(timer);
-            resolve({ status: res.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8') });
-          });
-          res.on('error', (error) => req.destroy(error));
-        },
-      );
-      req.on('socket', (socket) => socket.once('secureConnect', () => (reached = true)));
-      const timer = setTimeout(() => req.destroy(lost(`${request.method} ${request.url.pathname} timed out`)), request.timeoutMs);
-      req.on('error', (error) => {
-        clearTimeout(timer);
-        reject(error instanceof KubeAmbiguousError ? error : lost(`${request.method} ${request.url.pathname} failed: ${error.message}`));
-      });
-      if (request.body !== undefined) req.write(request.body);
-      req.end();
+export const httpsTransport: KubeTransport = kubeHttpsTransport(keptConnections);
+
+/** `httpsTransport` over the connections of `agent`: the specs' own keep-alive agent, for servers of their own. */
+export function kubeHttpsTransport(agent: https.Agent): KubeTransport {
+  return {
+    request: (request) =>
+      sendOnce(request, agent).catch((error: unknown) => {
+        if (!(error instanceof KeptConnectionLost)) throw error;
+        // Once more through the agent, which opens a new connection and keeps it; should that find another kept one
+        // lost too, on a connection of its own.
+        return sendOnce(request, agent).catch((again: unknown) => {
+          if (again instanceof KeptConnectionLost) return sendOnce(request, false);
+          throw again;
+        });
+      }),
+    stream: watchStream,
+  };
+}
+
+/** A watch: a long GET on a connection of its own, its 2xx body handed over chunk by chunk. */
+function watchStream(request: KubeTransportRequest, onChunk: (chunk: string) => void): ReturnType<KubeTransport['stream']> {
+  let req: ReturnType<typeof https.request> | undefined;
+  const done = new Promise<KubeTransportResponse>((resolve, reject) => {
+    req = https.request(request.url, { method: request.method, headers: request.headers, ...request.tls, agent: false }, (res) => {
+      const status = res.statusCode ?? 0;
+      const parts: Buffer[] = [];
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => (status >= 200 && status < 300 ? onChunk(chunk) : parts.push(Buffer.from(chunk))));
+      res.on('end', () => resolve({ status, body: Buffer.concat(parts).toString('utf8') }));
+      res.on('close', () => resolve({ status, body: '' }));
     });
-  },
-  stream(request, onChunk) {
-    let req: ReturnType<typeof https.request> | undefined;
-    const done = new Promise<KubeTransportResponse>((resolve, reject) => {
-      req = https.request(request.url, { method: request.method, headers: request.headers, ...request.tls, agent: false }, (res) => {
-        const status = res.statusCode ?? 0;
-        const parts: Buffer[] = [];
-        res.setEncoding('utf8');
-        res.on('data', (chunk: string) => (status >= 200 && status < 300 ? onChunk(chunk) : parts.push(Buffer.from(chunk))));
-        res.on('end', () => resolve({ status, body: Buffer.concat(parts).toString('utf8') }));
-        res.on('close', () => resolve({ status, body: '' }));
-      });
-      req.on('error', (error) => {
-        // Stopping a watch is how it normally ends; anything else broke it.
-        if (aborted) resolve({ status: 200, body: '' });
-        else reject(new KubeAmbiguousError(`watch failed: ${error.message}`));
-      });
-      req.end();
+    req.on('error', (error) => {
+      // Stopping a watch is how it normally ends; anything else broke it.
+      if (aborted) resolve({ status: 200, body: '' });
+      else reject(new KubeAmbiguousError(`watch failed: ${error.message}`));
     });
-    let aborted = false;
-    return {
-      abort: () => {
-        aborted = true;
-        req?.destroy();
-      },
-      done,
-    };
-  },
-};
+    req.end();
+  });
+  let aborted = false;
+  return {
+    abort: () => {
+      aborted = true;
+      req?.destroy();
+    },
+    done,
+  };
+}
 
 /** The entry of a kubeconfig list called `name`, exactly; never a default, never the current one. */
 function named(list: unknown, key: 'cluster' | 'user' | 'context', name: string): Record<string, unknown> {
