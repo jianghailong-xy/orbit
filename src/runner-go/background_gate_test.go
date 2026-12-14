@@ -23,6 +23,9 @@ type gateCards struct {
 	filed  []map[string]interface{}
 	answer map[string]ApprovalDecisionResponse
 	srv    *httptest.Server
+	// answers, when set, is the server answering a card itself as it is filed (a standing workspace rule): nil
+	// leaves it PENDING for the test.
+	answers func(command string) *ApprovalDecisionResponse
 }
 
 func newGateCards(t *testing.T) *gateCards {
@@ -38,6 +41,12 @@ func newGateCards(t *testing.T) *gateCards {
 			c.filed = append(c.filed, body)
 			id := fmt.Sprintf("card-%d", len(c.filed))
 			c.answer[id] = ApprovalDecisionResponse{ID: id, Status: "PENDING"}
+			if input, _ := body["input"].(map[string]interface{}); c.answers != nil {
+				if answer := c.answers(getString(input, "command")); answer != nil {
+					answer.ID = id
+					c.answer[id] = *answer
+				}
+			}
 			_, _ = fmt.Fprintf(w, `{"id":%q,"status":"PENDING"}`, id)
 		case strings.Contains(r.URL.Path, "/approvals/"):
 			_ = json.NewEncoder(w).Encode(c.answer[r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]])
