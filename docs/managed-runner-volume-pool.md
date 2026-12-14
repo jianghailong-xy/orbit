@@ -47,6 +47,14 @@ CREATE_PVC: the row CLAIMED by its mapping, and the mapping's `volumeInitialized
 `spec.volumeName`. The PV controller binds the two at once; the re-kick sees it within 250 ms. When the mapping records
 the PV, the row is BOUND in the same transaction.
 
+The refill waits for the runner it served. While a runner that took a pool volume less than 60 s ago
+(`VOLUME_POOL_REFILL_HOLD_MS`) is still starting (REQUESTED, WAITING_CAPACITY, PROVISIONING or STARTING, wanted running),
+no fill starts and no fill under way makes its init Pod: a fill's format shares the node with the new runner's own map
+and mount, which one production signup measured at 5.90 s against 1.80 s uncontended (12-14). The refill starts on the
+first pass after that runner is READY, FAILED, deleted or gone, or after the 60 s, whichever is first. The hold is read
+from the database on each pass (the row's `claimed_at` and `mapping_id`, the mapping's state), so a restarted or
+another apiserver process keeps it, and every claim is still followed by a refill.
+
 Nothing waits on the pool. None READY, the pool off, a PV that is gone or cannot be reserved: the claim is provisioned on
 demand, as before, and its first Pod initializes it. A volume that could not be reserved is FAILED and never offered
 again.
