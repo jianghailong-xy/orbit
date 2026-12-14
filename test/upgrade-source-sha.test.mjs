@@ -77,6 +77,7 @@ test('an explicit source SHA is required exactly where the build cannot resolve 
   const run = (sourceSHA) => {
     const env = {
       ...process.env,
+      ORBIT_UPGRADE_LOCK: path.join(fixture, 'upgrade.lock'),
       PATH: `${fixture}:${process.env.PATH}`,
       // Keep git from walking out of the fixture and answering with some enclosing repo's
       // HEAD when the fixture is the source archive that has no metadata of its own.
@@ -193,6 +194,7 @@ ${LINK_GATEWAY_ANSWERS}`);
   try {
     const env = {
       ...process.env,
+      ORBIT_UPGRADE_LOCK: path.join(fixture, 'upgrade.lock'),
       PATH: `${fixture}:${process.env.PATH}`,
       ORBIT_FAKE_DOCKER_LOG: dockerLog,
       ...LINK_OF_ITS_OWN,
@@ -253,6 +255,7 @@ ${LINK_GATEWAY_ANSWERS}`);
     chmodSync(fakeDocker, 0o755);
     const env = {
       ...process.env,
+      ORBIT_UPGRADE_LOCK: path.join(fixture, 'upgrade.lock'),
       PATH: `${fixture}:${process.env.PATH}`,
       ORBIT_FAKE_DOCKER_LOG: dockerLog,
       ...LINK_OF_ITS_OWN,
@@ -369,6 +372,7 @@ for (const relative of ['.claude/skills/upgrade/upgrade.sh', '.agents/skills/upg
     chmodSync(fakeDocker, 0o755);
     const env = {
       ...process.env,
+      ORBIT_UPGRADE_LOCK: path.join(fixture, 'upgrade.lock'),
       PATH: `${fixture}:${process.env.PATH}`,
       ORBIT_FAKE_DOCKER_LOG: dockerLog,
       ...LINK_OF_ITS_OWN,
