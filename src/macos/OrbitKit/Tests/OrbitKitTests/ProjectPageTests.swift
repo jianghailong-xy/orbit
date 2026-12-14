@@ -1150,4 +1150,41 @@ final class ProjectAPIClientTests: XCTestCase {
             #"POST /api/projects/p1/coordinator/replace {"workspaceId":"w2"}"#,
         ])
     }
+
+    /// The New Session draft's Send (board coordinator-replace-model ⑦): where, what it runs on, and the
+    /// owner's first instruction, in one replace.
+    func testReplacingFromTheDraftSendsThePickAndTheFirstMessage() async throws {
+        let log = ProjectRequestLog()
+        ProjectAPIURLProtocol.handler = { request in
+            log.record(request)
+            guard request.httpMethod == "POST", request.url?.path == "/api/projects/p1/coordinator/replace" else {
+                return (404, "")
+            }
+            return (201, #"{"sessionId":"s2","created":true,"workspaceId":"w2"}"#)
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ProjectAPIURLProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore(),
+                            session: URLSession(configuration: configuration))
+
+        _ = try await api.replaceProjectCoordinator(
+            "p1", workspaceID: "w2",
+            successor: ReplaceCoordinatorSuccessor(engine: "claude", provider: "claude", model: "claude-opus-5-5",
+                                                   effort: "high"),
+            message: "Pick up the landing first.")
+        // What is left out is not sent as null.
+        _ = try await api.replaceProjectCoordinator("p1", successor: ReplaceCoordinatorSuccessor(engine: "codex"))
+
+        XCTAssertEqual(log.all, [
+            #"POST /api/projects/p1/coordinator/replace {"message":"Pick up the landing first.","successor":{"effort":"high","engine":"claude","model":"claude-opus-5-5","provider":"claude"},"workspaceId":"w2"}"#,
+            #"POST /api/projects/p1/coordinator/replace {"successor":{"engine":"codex"}}"#,
+        ])
+    }
+
+    func testTheCoordinatorDraftOpensReadyToSend() {
+        XCTAssertEqual(CoordinatorDraftCopy.takeOverPrompt(project: "Website Revamp"),
+                       "#Website Revamp Take over coordinating this project: read where it stands, report it, and carry on from there.")
+        XCTAssertEqual(CoordinatorDraftCopy.banner(project: "Website Revamp"),
+                       "◧ This starts a new coordinator for Website Revamp")
+    }
 }

@@ -609,6 +609,9 @@ final class ConsoleModel {
     /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
     /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
     var composerRefs: [String: ComposerPickedReference] = [:]
+    /// Draft only: the project this draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).
+    /// Its Send replaces that project's coordinator instead of creating a session.
+    var coordinatorForProjectID: String?
     /// Current caret UTF-16 offset reported by the iOS text view; nil reads the end of `composerText`.
     var composerCaretUTF16: Int? = nil
     /// One-shot caret offset requested after inserting a picked chip; consumed by `GrowingTextEditor`.
@@ -4786,6 +4789,10 @@ final class ConsoleModel {
             if shell { clearComposerDraft() }
             return
         }
+        if let projectID = coordinatorForProjectID, !shell {
+            await replaceCoordinator(projectID, in: agent, firstMessage: materializedText)
+            return
+        }
         let attachmentIds = pendingAttachments.compactMap(\.remoteID)
         // A message is drawn as the bubble it will be and waits there for its session (a `!cmd` does not).
         if !shell {
@@ -4828,6 +4835,32 @@ final class ConsoleModel {
             draftSessionCreated(session)
         } catch {
             statusMessage = "Couldn't start the session — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Start a new coordinator's Send (board coordinator-replace-model ⑦): the server completes the current
+    /// coordinator, starts the next one in this workspace on what the draft shows, and queues the draft after its
+    /// opening. Then the draft goes to the new conversation, as any first message does.
+    private func replaceCoordinator(_ projectID: String, in agent: Agent, firstMessage: String) async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        statusMessage = nil
+        do {
+            let opened = try await api.replaceProjectCoordinator(
+                projectID, workspaceID: agent.id,
+                successor: ReplaceCoordinatorSuccessor(
+                    engine: engine, provider: provider,
+                    model: providerCapabilitiesResolved ? modelID : nil,
+                    effort: effort.rawValue.isEmpty ? nil : effort.rawValue),
+                message: firstMessage)
+            let session = try await api.session(opened.sessionId)
+            coordinatorForProjectID = nil
+            clearComposerDraft()
+            composerHistory.reset()
+            draftSessionCreated(session)
+        } catch {
+            statusMessage = CoordinatorDraftCopy.failed(APIClient.failureReason(error))
         }
     }
 
