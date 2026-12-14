@@ -27,9 +27,17 @@ struct LandingEvidenceThumbnailGrid: View {
         }
     }
 
-    private struct Picture {
+    struct Picture {
         let image: PlatformImage
         let name: String?
+
+        init?(_ file: FetchedAttachment?) {
+            guard let file, file.mime?.hasPrefix("image/") == true,
+                  let image = PlatformImage(data: file.data) else { return nil }
+            self.image = image
+            let name = file.fileName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.name = name?.isEmpty == false ? name : nil
+        }
     }
 
     let items: [Item]
@@ -144,10 +152,7 @@ struct LandingEvidenceThumbnailGrid: View {
         for fileId in items.flatMap(\.fileIds) where !resolvedFileIds.contains(fileId) {
             let file = try? await api.downloadAttachmentWithMetadata(fileId)
             guard !Task.isCancelled else { return }
-            if let file, file.mime?.hasPrefix("image/") == true, let image = PlatformImage(data: file.data) {
-                let name = file.fileName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                pictures[fileId] = Picture(image: image, name: name?.isEmpty == false ? name : nil)
-            }
+            pictures[fileId] = Picture(file)
             resolvedFileIds.insert(fileId)
         }
     }
