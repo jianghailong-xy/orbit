@@ -727,6 +727,12 @@ leaves, today's reading (`release_cause` is a failure cause), `status = 'FAILED'
 | B4 1405: B1 rewritten to `end_not_honored` | t | t | t | t |
 | R1 revived after a failed turn, not yet answered (`PENDING`) | f | f | **t** | t |
 
+Since 2026-12-14, N1's turn in flight records `CANCELLED` (and the session's copy with it): the engine's own report of
+that turn is sent under the session's context, which the end cancels, so the runner's finalize is the only record of
+it, and without this the turn read `ANSWERED` with no outcome while W7's identical cut-off read `CANCELLED`. Only the
+turn in flight: a turn still queued never ran and is drained with none. The FAILED_TURN hold
+(`runner-api/run-release.ts`) is left as it is. No failure reading changes: an end asked has `end_reason` set.
+
 What follows from it:
 
 - `status = 'FAILED'` gives today's answer on every row the tip's writers produce, which is what 1406
