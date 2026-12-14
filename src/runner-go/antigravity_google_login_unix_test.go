@@ -601,3 +601,17 @@ func TestAntigravityGoogleContractAuthorizationLinkThenCancel(t *testing.T) {
 		t.Fatal("cancelling before submission must not create a token")
 	}
 }
+
+// agy 1.5.30 renamed the first login method from "1. Google OAuth" to "1. Continue with Google";
+// the relay must still choose it, once (bytes captured from agy 1.5.30 on Linux under the relay's PTY).
+func TestAntigravityGoogleLoginMenuContinueWithGoogle(t *testing.T) {
+	o := &antigravityGoogleLoginOutput{}
+	menu := "\r\n Welcome to the \x1b[38;5;69mAntigravity CLI\x1b[m. You are currently not signed in.\r\n\r\n" +
+		" Select login method:\r\n > 1. Continue with Google\r\n\x1b[4G2. Use enterprise SSO\r\n\r\n" +
+		"\x1b[4G\x1b[94;1m↑/↓\x1b[90;22m Navigate · \x1b[94;1menter\x1b[90;22m Select\x1b[m"
+	_, _ = o.Write([]byte(menu))
+	_, _ = o.Write([]byte(menu))
+	if len(o.actions) != 1 || o.actions[0] != "\r" {
+		t.Fatalf("actions = %q, want one Enter on the 1.5.30 login menu", o.actions)
+	}
+}

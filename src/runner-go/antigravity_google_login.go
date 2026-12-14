@@ -144,6 +144,8 @@ func (o *antigravityGoogleLoginOutput) Write(p []byte) (int, error) {
 		{"Terms of Service & Data Use", "[Done]", termsKeys},
 		{"Do you trust the contents of this project?", "Yes, I trust this folder", "\r"},
 		{"Select login method:", "1. Google OAuth", "\r"},
+		// agy 1.5.30 renamed the first entry; seen[marker] keeps the page to one Enter either way.
+		{"Select login method:", "1. Continue with Google", "\r"},
 	} {
 		if strings.Contains(text, page.marker) && strings.Contains(text, page.ready) && !o.seen[page.marker] {
 			o.seen[page.marker] = true
