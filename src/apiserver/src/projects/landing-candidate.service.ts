@@ -165,6 +165,7 @@ type StrandedCandidateJob = {
   candidateState: 'PREPARING' | 'VERIFYING' | 'LANDING';
   stepId: string | null;
   stepStatus: string | null;
+  stepSummary: string | null;
   stageIndex: number;
 } & (CandidateJobSettledEvent | {
   jobId: null;
@@ -2351,7 +2352,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     return db.$queryRaw<StrandedCandidateJob[]>`
       SELECT c.id AS "candidateId", c.state AS "candidateState", c.owner_id AS "ownerId",
              c.project_id AS "projectId", c.landing_id AS "landingId", s.id AS "stepId",
-             s.status AS "stepStatus", s.stage_index AS "stageIndex",
+             s.status AS "stepStatus", s.summary AS "stepSummary", s.stage_index AS "stageIndex",
              j.id AS "jobId", j.kind, j.state, j.upstream_sha AS "upstreamSha", j.tested_sha AS "testedSha",
              j.tested_tree_sha AS "testedTreeSha", j.landed_sha AS "landedSha", j.pull_request_id AS "pullRequestId",
              j.error_code AS "errorCode", j.error_detail AS "errorDetail", j.checks, j.conflicts
@@ -2423,7 +2424,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       // A crash can also fall between the step commit and advancing its stage.
       await this.policyGate.advanceAfterStepFinished(job.ownerId, job.candidateId, job.stageIndex, {
         stalled: job.errorCode === 'STEP_OUTPUT_STALLED',
+        wallTimeout: job.errorCode === 'STEP_WALL_TIMEOUT',
         sandboxFailed: job.errorCode === 'SANDBOX_PROVISION_FAILED' || job.errorCode === 'SANDBOX_SEED_FAILED',
+        stallSummary: job.stepSummary ?? undefined,
       });
     } else {
       await this.onIntegrationJobSettled(job, job.candidateId);

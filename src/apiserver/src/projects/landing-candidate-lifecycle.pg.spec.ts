@@ -1651,5 +1651,37 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
         assert.equal(result.state, scenario === 'running' ? 'PREPARING' : 'LANDED');
       }
     }
+
+    // A step the runner stopped at its wall-clock ceiling, settled before the crash, is replayed as
+    // STEP_WALL_TIMEOUT (infrastructure, to the coordinator), not as an ordinary failed check.
+    {
+      const key = `recovery-${randomUUID()}`;
+      const c = await seedCandidate({ state: 'VERIFYING', serialKey: key, stepStatus: 'FAILED' });
+      const summary = 'STEP_WALL_TIMEOUT: Step "go test" ran for 45m and hit its wall-clock ceiling of 45m.';
+      const job = await prisma.projectIntegrationJob.create({
+        data: {
+          projectId, codebaseId, ownerId, landingId: c.landingId, serialKey: key, kind: 'LANDING_STEP_SHELL',
+          targetRef: 'refs/heads/main', upstreamRef: 'refs/heads/main', sourceRef: 'refs/heads/work',
+          idempotencyKey: key, state: 'CHECK_FAILED', errorCode: 'STEP_WALL_TIMEOUT', finishedAt: new Date(),
+        },
+      });
+      await prisma.projectLandingPlanStep.update({
+        where: { id: c.stepId },
+        data: { integrationJobId: job.id, summary, finishedAt: new Date() },
+      });
+      await candidates.reconcileCandidateJobs(afterGrace);
+      const result = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: c.candidateId } });
+      assert.equal(result.state, 'FAILED');
+      assert.equal(result.failureCode, 'STEP_WALL_TIMEOUT');
+      assert.equal(result.gateVerdict, null);
+      const items = await prisma.projectOpenItem.findMany({
+        where: { projectId, ownerId, payload: { path: ['candidateId'], equals: c.candidateId } },
+      });
+      assert.equal(items.length, 1);
+      assert.equal(items[0].assignee, 'COORDINATOR');
+      const payload = items[0].payload as { failureCode: string; detail: string };
+      assert.equal(payload.failureCode, 'STEP_WALL_TIMEOUT');
+      assert.equal(payload.detail, summary);
+    }
   });
 });
