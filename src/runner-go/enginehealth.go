@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"sort"
 	"strings"
@@ -76,6 +77,20 @@ type engineProbeTiming struct {
 
 // probeEnginesTimed is probeEngines with each engine's timing, in the specs' order.
 func probeEnginesTimed(specs []engineSpec, servicePath string) ([]EngineHealthReport, []engineProbeTiming) {
+	reports, timings, _ := probeEnginesWith(specs, servicePath, false)
+	return reports, timings
+}
+
+// probeEnginesFirst is the engine probe's first answer, which a managed runner's first heartbeat waits for
+// (managedStartupBeat): probeEnginesTimed, but an engine whose sign-in check is slow even when it is signed in is
+// answered from its stored sign-in (antigravityStoredAuth), without its quota, and named in deferred, to be asked in
+// full right after. A signed-in Antigravity was the slowest engine of every heavy wake, 3.9–5.9 s (production,
+// 2026-12-13).
+func probeEnginesFirst(specs []engineSpec, servicePath string) (reports []EngineHealthReport, timings []engineProbeTiming, deferred []string) {
+	return probeEnginesWith(specs, servicePath, true)
+}
+
+func probeEnginesWith(specs []engineSpec, servicePath string, storedAuth bool) ([]EngineHealthReport, []engineProbeTiming, []string) {
 	// What the updater last managed to do here, read fresh each probe: the update loop and
 	// `orbit engine-update` both write it, and neither can reach into this snapshot.
 	updates := loadEngineUpdateLog()
@@ -84,18 +99,25 @@ func probeEnginesTimed(specs []engineSpec, servicePath string) ([]EngineHealthRe
 	// start in production on 2026-11-25, the sum of every CLI's start; at once it is about the slowest one's.
 	out := make([]EngineHealthReport, len(specs))
 	timings := make([]engineProbeTiming, len(specs))
+	stored := make([]bool, len(specs))
 	var wg sync.WaitGroup
 	for i, spec := range specs {
 		wg.Add(1)
 		go func(i int, spec engineSpec) {
 			defer wg.Done()
 			started := time.Now()
-			out[i], timings[i].accounts = probeEngine(spec, servicePath, updates)
+			out[i], timings[i].accounts, stored[i] = probeEngineWith(spec, servicePath, updates, storedAuth)
 			timings[i].total = time.Since(started)
 		}(i, spec)
 	}
 	wg.Wait()
-	return out, timings
+	var deferred []string
+	for i, spec := range specs {
+		if stored[i] {
+			deferred = append(deferred, spec.bin)
+		}
+	}
+	return out, timings, deferred
 }
 
 // engineProbeTimingLine is what the runner logs of its first engine probe: how long it took, and each engine's share,
@@ -122,8 +144,17 @@ func roundedDuration(d time.Duration) string {
 
 // probeEngine is probeEngines' answer for one engine, and how long it spent asking the engine's added accounts.
 func probeEngine(spec engineSpec, servicePath string, updates map[string]EngineUpdateReport) (EngineHealthReport, time.Duration) {
+	report, accountsTook, _ := probeEngineWith(spec, servicePath, updates, false)
+	return report, accountsTook
+}
+
+// probeEngineWith is probeEngine, which for storedAuth answers an installed Antigravity's sign-ins, its own and its
+// accounts', from their stored files (antigravityStoredAuth), and says so: that answer is still to be asked in full.
+func probeEngineWith(spec engineSpec, servicePath string, updates map[string]EngineUpdateReport, storedAuth bool) (EngineHealthReport, time.Duration, bool) {
 	var accountsTook time.Duration
-	h := checkEngine(spec, servicePath)
+	storedAuth = storedAuth && spec.bin == providerAntigravity
+	h := checkEngineWith(spec, servicePath, storedAuth)
+	storedAuth = storedAuth && h.installed
 	report := EngineHealthReport{
 		Engine:            spec.bin,
 		Installed:         h.installed,
@@ -163,13 +194,16 @@ func probeEngine(spec engineSpec, servicePath string, updates map[string]EngineU
 		}
 		var usage map[string]*PlanUsage
 		accountsStarted := time.Now()
+		if storedAuth {
+			kind.usageStatus = antigravitySlotStoredStatus
+		}
 		report.Accounts, usage = accountHealthWithUsage(kind, h.path, defaultAuth, h.kimiRegion)
 		accountsTook = time.Since(accountsStarted)
 		if len(usage) > 0 {
 			report.PlanUsage = withAccountUsage(report.PlanUsage, spec.bin, usage)
 		}
 	}
-	return report, accountsTook
+	return report, accountsTook, storedAuth
 }
 
 // accountHealth asks every added account slot on this machine whether it is signed in. An account's
@@ -395,6 +429,9 @@ type engineHealthProbe struct {
 	done chan struct{}
 	// Whether the first probe's timing has been logged (engineProbeTimingLine); kept under refreshMu.
 	timingLogged bool
+	// Told once the engines the first answer left to ask in full (probeEnginesFirst) have answered, so that the
+	// heartbeat carries their answer now rather than at the next tick. Nil in tests.
+	onDeferredAnswer func()
 	// What run also starts at its start and on every tick: the Claude region check (claude_region.go),
 	// on a goroutine of its own, so that a proxy slow to answer never holds the probe up. Nil where
 	// nothing checks, as in tests.
@@ -424,15 +461,26 @@ func (p *engineHealthProbe) refresh() {
 
 func (p *engineHealthProbe) refreshLocked() {
 	var next []EngineHealthReport
+	var deferred []string
 	if p.probe != nil {
 		next = p.probe()
 	} else {
 		started := time.Now()
 		var timings []engineProbeTiming
-		next, timings = probeEnginesTimed(engineSpecs, serviceLoginPath())
+		if !p.timingLogged {
+			// The first answer, which a managed runner's first heartbeat waits for: the slow sign-in checks are
+			// asked right after it (probeEnginesFirst).
+			next, timings, deferred = probeEnginesFirst(engineSpecs, serviceLoginPath())
+		} else {
+			next, timings = probeEnginesTimed(engineSpecs, serviceLoginPath())
+		}
 		if !p.timingLogged {
 			p.timingLogged = true
-			logln(engineProbeTimingLine(time.Since(started), engineSpecs, timings))
+			line := engineProbeTimingLine(time.Since(started), engineSpecs, timings)
+			if len(deferred) > 0 {
+				line += "; asking " + strings.Join(deferred, ", ") + " in full next"
+			}
+			logln(line)
 		}
 	}
 	p.mu.Lock()
@@ -450,6 +498,23 @@ func (p *engineHealthProbe) refreshLocked() {
 	}
 	if p.planChangedSinceLastProbe(next) && p.onPlanChange != nil {
 		p.onPlanChange()
+	}
+	if len(deferred) > 0 {
+		// Off this goroutine, which holds refreshMu: each waits for this refresh to return.
+		go p.completeDeferred(deferred)
+	}
+}
+
+// completeDeferred asks in full the engines the first answer answered from their stored sign-ins (probeEnginesFirst),
+// and has the heartbeat carry what they say at once.
+func (p *engineHealthProbe) completeDeferred(engines []string) {
+	started := time.Now()
+	for _, engine := range engines {
+		p.refreshEngine(engine)
+	}
+	logln(fmt.Sprintf("engine probe: %s answered in full %s after the first answer", strings.Join(engines, ", "), roundedDuration(time.Since(started))))
+	if p.onDeferredAnswer != nil {
+		p.onDeferredAnswer()
 	}
 }
 
