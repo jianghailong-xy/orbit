@@ -488,6 +488,16 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
   });
 }
 
+/** The conversation's compact landing card and its details popup (board docs/mocks/landing-card-compact-popup).
+ *  Web only for now, so outside the three-client INLINE_LANDING_COPY lock: move these into it when the Mac and
+ *  Android cards follow. */
+export const COMPACT_LANDING_COPY = {
+  DETAILS: 'Details',
+  ANSWER: 'Answer',
+  LANDING_DETAILS: 'Landing details',
+  MORE_RUNNING: (n: number) => `+ ${n} more running`,
+} as const;
+
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */
 export function candidateStagePills(candidate: ProjectLandingCandidateDto): CandidateStagePill[] {
   const steps = candidate.plan?.steps ?? [];

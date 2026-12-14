@@ -1,0 +1,208 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="file:///root/.orbit/worktrees/01a27403-405a-748a-ae5f-5c83d4f2cb9e/src/web/src/index.css"><link rel="stylesheet" href="file:///root/.orbit/worktrees/01a27403-405a-748a-ae5f-5c83d4f2cb9e/src/web/src/components/LandingPolicy.css">
+<link rel="stylesheet" href="file:///root/.orbit/worktrees/01a27403-405a-748a-ae5f-5c83d4f2cb9e/src/web/src/components/ui/foundation.css">
+<style>
+body{margin:0;background:#eef0f3;font-family:Inter,'Noto Sans SC',sans-serif;color:#111827}
+.mono{font-family:'JetBrains Mono',monospace;font-size:11.5px} .dim{color:#6b7280}
+.board{width:1880px;padding:40px 44px 48px;background:#eef0f3;display:flex;flex-direction:column;gap:28px}
+h1{font-size:28px;margin:0} .lede{font-size:15px;color:#4b5563;margin-top:6px;max-width:1400px;line-height:1.5}
+.sec{background:#fff;border-radius:16px;padding:24px 28px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.sec-h{font-size:19px;font-weight:700;margin:0 0 16px;display:flex;gap:10px;align-items:center}
+.tag{font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px} .tag.today{background:#fee2e2;color:#b91c1c} .tag.new{background:#dcfce7;color:#15803d}
+.cols{display:grid;gap:26px} .c2{grid-template-columns:1fr 1fr} .c3{grid-template-columns:1fr 1fr 1fr}
+.frame-h{font-size:14px;font-weight:700;margin-bottom:4px} .frame-s{font-size:12.5px;color:#6b7280;margin-bottom:10px;line-height:1.45}
+.notes{display:flex;flex-direction:column;gap:9px} .note{display:flex;gap:10px;font-size:13.5px;line-height:1.5}
+.mk{flex:none;width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.mk.g{background:#16a34a}
+.markpin{position:absolute;z-index:5;width:24px;height:24px;border-radius:50%;background:#16a34a;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px #fff}
+.markpin.r{background:#dc2626}
+.candidate-receipt-card{position:relative}
+.mock-compact{cursor:pointer}
+.mock-compact:hover{box-shadow:0 0 0 2px rgba(37,99,235,.18)}
+.mock-details{font-size:13px;color:#2563eb;font-weight:600;margin-left:14px;white-space:nowrap}
+.mock-now{color:#1d4ed8} .mock-err{color:#b91c1c} .mock-spin{color:#2563eb}
+.mock-btn{font:600 13px Inter;border:1px solid #d1d5db;background:#fff;border-radius:7px;padding:4px 11px;margin-left:8px}
+.mock-btn.primary{background:#2563eb;border-color:#2563eb;color:#fff} .mock-btn.danger{color:#dc2626;border-color:#fecaca}
+.inline-landing-tool-bar{font-size:13px;color:#6b7280;margin:0 0 6px} .inline-landing-tool-name{font-family:'JetBrains Mono',monospace;color:#111827;font-weight:600}
+.mock-today{}
+.mock-chat{position:relative;height:1180px;background:#f8f9fb;border:1px solid #e5e7eb;border-radius:14px;padding:22px 26px;overflow:hidden}
+.mock-chat-msg{font-size:14px;margin-bottom:12px} .mock-dimmed{opacity:.9}
+.mock-scrim{position:absolute;inset:0;background:rgba(17,24,39,.38)}
+.mock-modal{position:absolute;left:50%;top:60px;transform:translateX(-50%);width:760px;max-height:1060px;background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.28);display:flex;flex-direction:column}
+.mock-modal-head{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 22px 12px;border-bottom:1px solid #eef0f3}
+.mock-modal-title{font-size:17px;font-weight:700} .mock-close{color:#6b7280;font-size:16px} .mock-live{color:#16a34a}
+.mock-modal-body{padding:14px 22px;overflow:hidden;flex:1}
+.mock-modal-foot{display:flex;justify-content:space-between;align-items:center;padding:12px 22px;border-top:1px solid #eef0f3;font-size:13px;color:#6b7280}
+.mock-tasks{font-size:13px;color:#374151;background:#f9fafb;border-radius:9px;padding:9px 12px;margin:10px 0}
+.stack{display:flex;flex-direction:column;gap:22px}
+table.rules{border-collapse:collapse;width:100%;font-size:13px} .rules th,.rules td{border-bottom:1px solid #e5e7eb;padding:9px 10px;text-align:left;vertical-align:top;line-height:1.45} .rules th{background:#f9fafb;font-size:12px;color:#4b5563}
+.q{border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.5} .q b.n{color:#b45309}
+</style></head><body><div class="board">
+<div><h1>Landing card · one compact card in the chat, details in a popup</h1>
+<div class="lede">The owner's ask (12-14): in the conversation, the <span class="mono">landing_submit_candidate</span> card is enough on its own; clicking it opens the details.
+Today the inline card (<span class="mono">InlineLandingCard</span> → <span class="mono">CandidateReceiptCard variant="inline"</span>) draws everything while it runs and only folds once landed.
+The popup reuses the Landings Window card (<span class="mono">variant="window"</span>, design §11.4), so nothing in it is new. Web first; iPhone already has this shape (compact card + “Full receipt ›” sheet).
+Sample data: a 17-task batch on base 8023b45; not real check names.</div></div>
+
+<div class="sec"><div class="sec-h"><span class="tag today">① Today</span>The same card 12 minutes later, in Verify</div>
+<div class="cols c2">
+ <div><div class="frame-h">A · Inline card while verifying</div><div class="frame-s">Policy box, every check row and the skipped list sit in the chat; it refreshes every 4 s and pushes the conversation down.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-today">
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-step-glyph is-running mock-spin">◌</span><span>Landing into main · 17 tasks batched</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-running">Verifying · 14m 02s</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-active">◌ Verify 4/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div>
+  <div class="candidate-policy-box"><div class="candidate-policy-box-head"><span>✦ POLICY AGENT · TURN 1 PLAN</span><button class="candidate-link-btn">Transcript ›</button></div>
+<p class="candidate-policy-box-body">17 tasks touch the web, Android and macOS clients and the apiserver session folder logic. No SQL schema change. Run each touched suite on the candidate tree, walk the coordinator draft in a real browser, and check the new copy on all three clients.</p>
+<ul class="candidate-policy-findings"><li>Verified candidate tree 0c46986 against the 17 submitted commits; no prompt injection found.</li><li>Shared code changed: <span class="mono">src/shared</span> session DTO (one optional field).</li></ul></div><div class="candidate-steps-list"><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Typecheck web and shared</span></div>
+  <div class="candidate-step-sub is-mono">npm run -w web typecheck</div></div><div class="candidate-step-right"><span>1m 12s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Web unit tests</span></div>
+  <div class="candidate-step-sub is-mono">npx vitest run --testTimeout=60000</div></div><div class="candidate-step-right"><span>6m 40s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>apiserver unit tests</span></div>
+  <div class="candidate-step-sub is-mono">npm test -w apiserver</div></div><div class="candidate-step-right"><span>4m 03s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Prisma migration list</span></div>
+  <div class="candidate-step-sub is-mono">node scripts/check-migrations.mjs</div></div><div class="candidate-step-right"><span>9s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-running mock-spin">◌</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>runner-go tests</span></div>
+  <div class="candidate-step-sub is-mono">go test -timeout 60m ./...</div></div><div class="candidate-step-right"><span>3m 10s</span><span class="candidate-link-btn">Watch ›</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Copy language census</span></div>
+  <div class="candidate-step-sub is-mono">npx vitest run src/copyLanguage.test.ts</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Client audits</span></div>
+  <div class="candidate-step-sub is-mono">scripts/local-ci.sh client-audits</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-running mock-spin">◌</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Walk the coordinator draft in a real browser</span></div>
+  <div class="candidate-step-sub">Read-only verifier · live</div></div><div class="candidate-step-right"><span>1m 12s</span><span class="candidate-link-btn">Watch ›</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Check the Android New Session draft</span></div>
+  <div class="candidate-step-sub">Waits for its turn</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Review the macOS wiring test rename</span></div>
+  <div class="candidate-step-sub">Waits for its turn</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Check the Start-new-coordinator copy on 3 clients</span></div>
+  <div class="candidate-step-sub">Waits for its turn</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Require every project criterion before promotion</span></div>
+  <div class="candidate-step-sub">Waits for the checks above</div></div><div class="candidate-step-right"></div></div></div><div class="candidate-skipped-box"><div class="candidate-skipped-head">INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)</div>
+<ul class="candidate-skipped-list"><li><strong>iOS Simulator build</strong> — no file under src/ios changed.</li><li><strong>pg specs</strong> — no migration or SQL in the diff.</li></ul></div>
+  <div class="candidate-receipt-foot"><span>candidate tree 0c46986 · liveness healthy</span><button class="candidate-link-btn">Cancel</button></div></section></div>
+ <div class="notes" style="padding-top:40px">
+  <div class="note"><span class="mk">1</span><div><b>It grows with the batch.</b> 12 checks here; each new row, sub-line and timer moves everything below it while you read.</div></div>
+  <div class="note"><span class="mk">2</span><div><b>The answer to “where is it?” is one chip</b> (<i>Verify 4/12</i>); the rest is reference you open when something goes wrong.</div></div>
+  <div class="note"><span class="mk">3</span><div><b>Two shapes for one card.</b> Landed folds to a one-line receipt with “Expand ⌄”, which then grows the card back in place; declined has its own “Show checks ⌄”.</div></div>
+ </div>
+</div></div>
+
+<div class="sec"><div class="sec-h"><span class="tag new">② Proposal</span>Inline is always the compact card · the whole card opens the details</div>
+<div class="cols c3">
+ <div><div class="frame-h">H1 · Planning</div><div class="frame-s">The owner's screenshot, plus “Details ›”. The whole card is the click target; Cancel does its own thing.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact "><span class="markpin" style="right:-10px;top:-10px">1</span>
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-step-glyph is-running mock-spin">◌</span><span>Landing into main · 17 tasks batched</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-running">Planning · 1m 38s</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-active">◌ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Verify</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div>
+  <div class="candidate-receipt-foot"><span>Policy Agent is planning the checks</span><span class="candidate-actions"><button class="candidate-link-btn">Cancel</button><span class="mock-details">Details ›</span></span></div></section></div>
+ <div><div class="frame-h">H2 · Verifying</div><div class="frame-s">The status line names what is running now, so the card answers “where is it” without opening.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact "><span class="markpin" style="left:300px;top:52px">2</span>
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-step-glyph is-running mock-spin">◌</span><span>Landing into main · 17 tasks batched</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-running">Verifying · 14m 02s</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-active">◌ Verify 4/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div>
+  <div class="candidate-receipt-foot"><span><span class="mock-now">◌ runner-go tests · 3m 10s</span> <span class="dim">+ 1 more running</span></span><span class="candidate-actions"><button class="candidate-link-btn">Cancel</button><span class="mock-details">Details ›</span></span></div></section></div>
+ <div><div class="frame-h">H3 · Quiet</div><div class="frame-s">The quiet badge stays on the card: it is a warning, not detail.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact ">
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-step-glyph is-running mock-spin">◌</span><span>Landing into main · 17 tasks batched</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-running">Verifying · 31m 40s</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-active">◌ Verify 9/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div>
+  <div class="candidate-receipt-foot"><span><span class="candidate-quiet-badge">Quiet · no output for 6m</span></span><span class="candidate-actions"><button class="candidate-link-btn">Cancel</button><span class="mock-details">Details ›</span></span></div></section></div>
+ <div><div class="frame-h">H4 · Ready to merge</div><div class="frame-s">Owner buttons stay on the card: merging is one click, not two.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact is-awaiting"><span class="markpin" style="right:-10px;top:-10px">3</span>
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span>◆</span><span>Ready to merge into main · 17 tasks</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-awaiting">Awaiting your approval</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Verify 12/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Judge PASS</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-awaiting">◆ Approve</span></div>
+  <div class="candidate-receipt-foot"><span><span class="candidate-tree-seal">✓ verified tree 0c46986</span></span><span class="candidate-actions"><button class="mock-btn">Decline…</button><button class="mock-btn primary">Merge into main</button><span class="mock-details">Details ›</span></span></div></section></div>
+ <div><div class="frame-h">H5 · Blocked</div><div class="frame-s">One line names the check that failed; its log and the rest are in the popup.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact is-failed"><span class="markpin" style="left:330px;top:122px">4</span>
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-step-glyph is-failed">✕</span><span>Landing blocked · Shell check failed</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45 · nothing pushed to main</div></div><span class="candidate-status-pill is-failed">SHELL_FAILED</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-failed">✕ Verify 6/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div>
+  <div class="candidate-receipt-foot"><span><span class="mock-err">✕ Web unit tests — 3 failed in Transcript.test.tsx</span></span><span class="candidate-actions"><span class="mock-details">Details ›</span></span></div></section></div>
+ <div><div class="frame-h">H6 · Coordinator handling (frame C)</div><div class="frame-s">One line of “why”, and the link to the coordinator. Steps and reviewer fold move to the popup.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact is-review">
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-handling-glyph">◐</span><span>Coordinator is sorting out one check</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-review">Coordinator handling</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Verify 11/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-decision">◆ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div>
+  <div class="candidate-receipt-foot"><span><span class="dim">Why: the Android check has no result — no emulator reached</span></span><span class="candidate-actions"><button class="candidate-link-btn">Open conversation ›</button><span class="mock-details">Details ›</span></span></div></section></div>
+ <div><div class="frame-h">H7 · One question (frame D)</div><div class="frame-s">The question's first line, and “Answer ›” opens the popup at the question form.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact is-review"><span class="markpin" style="right:-10px;top:-10px">5</span>
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-title-diamond">◆</span><span>One question before landing into main</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-review">Needs you</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Verify 11/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-decision">◆ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-decision">◆ Your answer</span></div>
+  <div class="candidate-receipt-foot"><span><span><b>Coordinator asks:</b> land without the Android walk?</span></span><span class="candidate-actions"><button class="mock-btn primary">Answer ›</button></span></div></section></div>
+ <div><div class="frame-h">H8 · Landed</div><div class="frame-s">Today's compact receipt; “Expand ⌄” becomes “Details ›”, so every state opens the same way.</div><div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card is-landed mock-compact">
+  <div class="candidate-receipt-head"><span class="candidate-receipt-title"><span class="candidate-step-glyph is-ok">✓</span><span>Landed into main · 17 tasks · 5be21a0</span></span>
+  <span class="candidate-status-pill is-landed">Automatically · 52m</span></div>
+  <div class="candidate-receipt-foot"><span class="candidate-tree-seal">✓ verified tree 0c46986 = landed tree</span><span class="candidate-actions"><span class="mock-details">Details ›</span></span></div>
+  <div class="candidate-settled-summary">7 Shell ✓ · 5 Agent ✓ (2 screenshots) · Policy Agent signed PASS</div></section></div>
+ <div class="notes" style="padding-top:26px">
+  <div class="note"><span class="mk g">1</span><div><b>“Details ›”</b> on every state; hover ring + pointer on the card; Enter opens it from the keyboard.</div></div>
+  <div class="note"><span class="mk g">2</span><div><b>One live line.</b> The step that is running now (or how many), from the plan the card already polls.</div></div>
+  <div class="note"><span class="mk g">3</span><div><b>Decisions stay one click.</b> Decline… / Merge into main stay on the card.</div></div>
+  <div class="note"><span class="mk g">4</span><div><b>Failure names the check</b> and its first error line, in red, without opening.</div></div>
+  <div class="note"><span class="mk g">5</span><div><b>A question opens the popup</b> at the question; the card is too small for 3 options.</div></div>
+ </div>
+</div></div>
+
+<div class="sec"><div class="sec-h"><span class="tag new">② Proposal</span>The popup: the Landings Window card, live, over the chat</div>
+<div class="cols c2">
+ <div><div class="frame-h">P · Details popup (clicked H2)</div><div class="frame-s">A modal over the conversation, 760 px wide, body scrolls. It keeps polling every 4 s while open. Esc or ✕ closes it; Merge/Decline in it keep it open and show the result.</div><div class="mock-chat">
+ <div class="mock-chat-msg">Submitted the 17 coordinator-draft tasks for landing.</div>
+ <div class="inline-landing-tool-bar"><span><span class="inline-landing-tool-name">landing_submit_candidate</span> · 17 tasks</span></div><section class="candidate-receipt-card mock-compact mock-dimmed "><span class="markpin" style="left:300px;top:52px">2</span>
+  <div class="candidate-receipt-head"><div><div class="candidate-receipt-title"><span class="candidate-step-glyph is-running mock-spin">◌</span><span>Landing into main · 17 tasks batched</span></div>
+  <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45</div></div><span class="candidate-status-pill is-running">Verifying · 14m 02s</span></div>
+  <div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-active">◌ Verify 4/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div>
+  <div class="candidate-receipt-foot"><span><span class="mock-now">◌ runner-go tests · 3m 10s</span> <span class="dim">+ 1 more running</span></span><span class="candidate-actions"><button class="candidate-link-btn">Cancel</button><span class="mock-details">Details ›</span></span></div></section>
+ <div class="mock-scrim"></div>
+ <div class="mock-modal">
+  <div class="mock-modal-head"><div><div class="mock-modal-title">Landing into main · 17 tasks batched</div>
+   <div class="candidate-receipt-meta">candidate tree 0c46986 · base 8023b45 · <span class="mock-live">● live</span></div></div><span class="mock-close">✕</span></div>
+  <div class="mock-modal-body">
+   <section class="candidate-receipt-card" style="border:none;box-shadow:none;padding:0">
+    <div style="display:flex;justify-content:space-between;align-items:center"><div class="candidate-stage-strip"><span class="candidate-stage-pill is-done">✓ Prepare</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-done">✓ Plan</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill is-active">◌ Verify 4/12</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Judge</span><span class="candidate-stage-arrow">→</span><span class="candidate-stage-pill ">○ Land</span></div><span class="candidate-status-pill is-running">Verifying · 14m 02s</span></div>
+    <div class="mock-tasks"><b>17 tasks</b> · Coordinator draft caret · New coordinator keeps the folder · Android Start a new coordinator · macOS wiring tests · … <span class="candidate-link-btn">All 17 ›</span></div>
+    <div class="candidate-policy-box"><div class="candidate-policy-box-head"><span>✦ POLICY AGENT · TURN 1 PLAN</span><button class="candidate-link-btn">Transcript ›</button></div>
+<p class="candidate-policy-box-body">17 tasks touch the web, Android and macOS clients and the apiserver session folder logic. No SQL schema change. Run each touched suite on the candidate tree, walk the coordinator draft in a real browser, and check the new copy on all three clients.</p>
+<ul class="candidate-policy-findings"><li>Verified candidate tree 0c46986 against the 17 submitted commits; no prompt injection found.</li><li>Shared code changed: <span class="mono">src/shared</span> session DTO (one optional field).</li></ul></div><div class="candidate-steps-list"><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Typecheck web and shared</span></div>
+  <div class="candidate-step-sub is-mono">npm run -w web typecheck</div></div><div class="candidate-step-right"><span>1m 12s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Web unit tests</span></div>
+  <div class="candidate-step-sub is-mono">npx vitest run --testTimeout=60000</div></div><div class="candidate-step-right"><span>6m 40s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>apiserver unit tests</span></div>
+  <div class="candidate-step-sub is-mono">npm test -w apiserver</div></div><div class="candidate-step-right"><span>4m 03s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-ok">✓</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Prisma migration list</span></div>
+  <div class="candidate-step-sub is-mono">node scripts/check-migrations.mjs</div></div><div class="candidate-step-right"><span>9s</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-running mock-spin">◌</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>runner-go tests</span></div>
+  <div class="candidate-step-sub is-mono">go test -timeout 60m ./...</div></div><div class="candidate-step-right"><span>3m 10s</span><span class="candidate-link-btn">Watch ›</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Copy language census</span></div>
+  <div class="candidate-step-sub is-mono">npx vitest run src/copyLanguage.test.ts</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-shell">SHELL</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Client audits</span></div>
+  <div class="candidate-step-sub is-mono">scripts/local-ci.sh client-audits</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-running mock-spin">◌</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Walk the coordinator draft in a real browser</span></div>
+  <div class="candidate-step-sub">Read-only verifier · live</div></div><div class="candidate-step-right"><span>1m 12s</span><span class="candidate-link-btn">Watch ›</span></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Check the Android New Session draft</span></div>
+  <div class="candidate-step-sub">Waits for its turn</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Review the macOS wiring test rename</span></div>
+  <div class="candidate-step-sub">Waits for its turn</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Check the Start-new-coordinator copy on 3 clients</span></div>
+  <div class="candidate-step-sub">Waits for its turn</div></div><div class="candidate-step-right"></div></div><div class="candidate-step-row "><span class="candidate-step-glyph is-waiting">○</span><span class="candidate-step-kind is-agent">AGENT</span>
+  <div class="candidate-step-main"><div class="candidate-step-name"><span>Require every project criterion before promotion</span></div>
+  <div class="candidate-step-sub">Waits for the checks above</div></div><div class="candidate-step-right"></div></div></div><div class="candidate-skipped-box"><div class="candidate-skipped-head">INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)</div>
+<ul class="candidate-skipped-list"><li><strong>iOS Simulator build</strong> — no file under src/ios changed.</li><li><strong>pg specs</strong> — no migration or SQL in the diff.</li></ul></div>
+   </section>
+  </div>
+  <div class="mock-modal-foot"><span>Liveness healthy · no static timeout</span><span class="candidate-actions"><button class="candidate-link-btn">Open landing session ›</button><button class="mock-btn danger">Cancel landing</button></span></div>
+ </div>
+</div></div>
+ <div class="stack" style="padding-top:40px">
+  <div class="notes">
+   <div class="note"><span class="mk g">6</span><div><b>Same card as the Landings Window</b> (<span class="mono">variant="window"</span>): policy boxes, every check with Watch/Report, skipped list, evidence, reviewer sign-off. No new detail UI.</div></div>
+   <div class="note"><span class="mk g">7</span><div><b>New in the popup:</b> the 17 task names (today you only see the count) and “Open landing session ›”, the transcript of the whole landing.</div></div>
+   <div class="note"><span class="mk g">8</span><div><b>Live while open.</b> The poll lives in <span class="mono">InlineLandingCard</span>; the popup is its child, so both read the same query and the card behind stays in step.</div></div>
+  </div>
+  <table class="rules"><tr><th>On the card (always)</th><th>Only in the popup</th></tr>
+   <tr><td>Title, tree/base, status pill, 5 stage chips with counts</td><td>Policy Agent plan and sign-off boxes</td></tr>
+   <tr><td>One live or “why” line (running step · failed check · why it stopped)</td><td>Every check row, its sub-line, Watch/Report</td></tr>
+   <tr><td>Quiet badge, Smart Catch-Up as one chip</td><td>Smart Catch-Up banner text, reused steps</td></tr>
+   <tr><td>The one action: Cancel · Decline…/Merge · Open conversation · Answer ›</td><td>Intentionally skipped list, evidence screenshots, task list</td></tr>
+  </table>
+  <div class="sec-h" style="margin-top:10px">For you to decide</div>
+  <div class="q"><b class="n">Q1 · Merge on the card.</b> A (rec): Decline… / Merge stay on the card. B: only in the popup (the card stays smaller; merging is two clicks).</div>
+  <div class="q"><b class="n">Q2 · Popup or session.</b> A (rec): a popup over the chat. B: open the landing session in the side pane instead (no modal, but you leave the chat).</div>
+  <div class="q"><b class="n">Q3 · Live line.</b> A (rec): name the running step (H2). B: chips only (Verify 4/12), no line.</div>
+  <div class="q"><b class="n">Q4 · Rollout.</b> A (rec): web first; then Mac and Android follow iPhone's “Full receipt ›” sheet. B: all clients at once.</div>
+ </div>
+</div></div>
+</div></body></html>
