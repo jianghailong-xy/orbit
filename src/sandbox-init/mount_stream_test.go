@@ -465,3 +465,98 @@ func TestMountPingsWhileTheRunnerStillSends(t *testing.T) {
 		}
 	}
 }
+
+// The drill of 2026-12-14 (candidate 54qGEUcgSjx1Wup235de44): a sandbox slow to take a 7.7 MB TREE held the
+// runner's PONGs for over 20 s, while TREE chunks of 92 KB kept arriving. Four PINGs went at once and one more with
+// each chunk, so the daemon had 16 unanswered within 4 s and then said nothing: the runner took the stream as lost
+// after 10 s, and again on every reattach. While the runner's messages arrive the daemon must keep saying it is
+// alive, at most a few seconds apart, without asking for more PONGs than the runner takes; once the runner is
+// silent, it must say nothing more, so that a runner that stopped hearing it still finds the stream lost.
+func TestMountKeepsTalkingWhileATreeHoldsThePongs(t *testing.T) {
+	r, q := newTreeRig(t, testOpen())
+	r.autoPong.Store(false)
+	r.d.mu.Lock()
+	now := r.d.now()
+	r.d.now = func() time.Time { return now }
+	r.d.mu.Unlock()
+	const pongDelay = 25 * time.Second
+	sentPings := map[int64]bool{}
+	var pending []int64
+	lastSaid, worstGap, keepalives := now, time.Duration(0), 0
+	said := func(at time.Time) { worstGap, lastSaid = max(worstGap, at.Sub(lastSaid)), at }
+	drain := func(at time.Time) {
+		for {
+			select {
+			case m := <-r.events:
+				if m.Type != msgTypeBarrier || m.ID != 0 {
+					t.Fatalf("the daemon sent type %d op %d id %d", m.Type, m.Op, m.ID)
+				}
+				keepalives++
+				said(at)
+			default:
+				return
+			}
+		}
+	}
+	tick := func() {
+		r.d.mu.Lock()
+		now = now.Add(mountPingPeriod)
+		r.d.tick()
+		if len(r.d.pings) > maxWaitingPings {
+			t.Errorf("%d PINGs unanswered", len(r.d.pings))
+		}
+		for clock := range r.d.pings {
+			if !sentPings[clock] {
+				sentPings[clock] = true
+				pending = append(pending, clock)
+				said(now)
+			}
+		}
+		at := now
+		r.d.mu.Unlock()
+		r.until(t, func() bool { return len(r.d.stream.queue) == 0 }) // what tick sent is on its way to the runner
+		time.Sleep(5 * time.Millisecond)
+		drain(at)
+		for len(pending) > 0 && at.Sub(time.Unix(0, pending[0])) >= pongDelay {
+			r.send(t, &mountMessage{Type: msgTypePong, Body: &pingBody{Clock: pending[0]}})
+			clock := pending[0]
+			pending = pending[1:]
+			r.until(t, func() bool { _, waiting := r.d.pings[clock]; return !waiting })
+		}
+	}
+	root := fixture("", 1, unix.S_IFDIR|0755, 0)
+	for i := range 160 { // one chunk a tick: 40 s of TREE
+		entries := []pathEntry{fixture("f"+strconv.Itoa(i), uint64(i+2), unix.S_IFREG|0644, 1)}
+		if i == 0 {
+			entries = append([]pathEntry{root}, entries...)
+		}
+		r.d.mu.Lock()
+		now = now.Add(time.Nanosecond) // marks this chunk's arrival in lastHeard
+		chunk := now
+		r.d.mu.Unlock()
+		r.send(t, &mountMessage{Type: msgTypeReply, Op: opTree, ID: q.ID, Flags: flagMore, Body: &replyBody{Tree: entries}})
+		r.until(t, func() bool { return r.d.lastHeard.Equal(chunk) })
+		tick()
+	}
+	t.Logf("worst gap %v; %d PINGs and %d keepalives in 40 s of TREE", worstGap, len(sentPings), keepalives)
+	if worstGap > 2*time.Second {
+		t.Fatalf("the daemon said nothing for %v while the TREE was arriving", worstGap)
+	}
+	// With the runner silent, nothing but PINGs, and at most four unanswered.
+	r.d.mu.Lock()
+	clear(r.d.pings)
+	r.d.mu.Unlock()
+	for range 80 {
+		r.d.mu.Lock()
+		now = now.Add(mountPingPeriod)
+		r.d.tick()
+		n := len(r.d.pings)
+		r.d.mu.Unlock()
+		if n > 4 {
+			t.Fatalf("%d unanswered PINGs with the runner silent", n)
+		}
+	}
+	r.until(t, func() bool { return len(r.d.stream.queue) == 0 })
+	time.Sleep(50 * time.Millisecond)
+	r.quiet(t)
+}
