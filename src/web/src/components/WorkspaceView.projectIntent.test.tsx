@@ -105,6 +105,18 @@ beforeEach(() => {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   }));
+  // A /sessions/<id> mount opens the session's event stream; jsdom has no EventSource.
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    },
+  );
   vi.stubGlobal(
     'ResizeObserver',
     class {
