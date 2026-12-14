@@ -36,6 +36,43 @@ import org.junit.Test
 class LandingVisibilityPhase2Test {
     private val now = Instant.parse("2026-12-11T04:30:00Z")
 
+    @Test fun ownerReviewModeUsesTheWebPrecedenceAndOnlyAQuestionBoundToThisCandidate() {
+        val awaiting = ProjectLandingCandidate.decode(Json.parseToJsonElement("""
+            {"id":"c1","state":"AWAITING_OWNER","reviewHolder":"COORDINATOR","needsOwnerReason":"PROMPT_INJECTION",
+             "gateVerdict":"NEEDS_OWNER","declineReason":"Needs changes: revise","declineReasonKind":"NEEDS_CHANGES",
+             "replacedByCandidateId":"c2"}
+        """.trimIndent()).jsonObject)!!
+        val items = Json.parseToJsonElement("""
+            {"needsYou":[
+              {"kind":"COORDINATOR_QUESTION","itemId":"wrong","landingApproval":{"candidateId":"other"},
+               "question":{"question":"Wrong question","options":[]}},
+              {"kind":"COORDINATOR_QUESTION","itemId":"right","landingApproval":{"candidateId":"c1","candidateTreeSha":"01e76c4aa"},
+               "question":{"question":"Which way?","recommendedOption":1,"options":[{"label":"First"},{"label":"Second"}]}}
+            ]}
+        """.trimIndent()).jsonObject
+        val question = requireNotNull(LandingReviewQuestion.bound(items, awaiting.id))
+        assertEquals("right", question.itemId)
+        assertEquals("01e76c4", question.tree)
+        assertEquals(listOf(1, 0), question.optionOrder)
+        assertNull(LandingReviewQuestion.bound(items, "unrelated"))
+
+        assertEquals(OwnerReviewMode.QUESTION, ownerReviewMode(awaiting, question))
+        assertEquals(OwnerReviewMode.COORDINATOR, ownerReviewMode(awaiting, null))
+        val heldByOwner = awaiting.copy(reviewHolder = LandingReviewHolders.OWNER)
+        assertEquals(OwnerReviewMode.UNTRUSTED, ownerReviewMode(heldByOwner, question))
+        assertEquals(OwnerReviewMode.OWNER_REVIEW, ownerReviewMode(heldByOwner.copy(needsOwnerReason = "OWNER_JUDGMENT"), null))
+        assertNull(ownerReviewMode(heldByOwner.copy(needsOwnerReason = null, gateVerdict = "PASS"), null))
+        assertNull(ownerReviewMode(awaiting.copy(state = LandingCandidateStates.DECLINED), question))
+        assertEquals(LandingStageState.PENDING, InlineLandingCalls.reviewStages(awaiting, OwnerReviewMode.COORDINATOR).last().state)
+        assertEquals(LandingStageChip("land", "Your answer", LandingStageState.DECISION),
+            InlineLandingCalls.reviewStages(awaiting, OwnerReviewMode.QUESTION).last())
+        assertEquals(LandingStageChip("land", "Your decision", LandingStageState.DECISION_URGENT),
+            InlineLandingCalls.reviewStages(heldByOwner, OwnerReviewMode.UNTRUSTED).last())
+        assertEquals("Needs changes: revise", awaiting.declineReason)
+        assertEquals("NEEDS_CHANGES", awaiting.declineReasonKind)
+        assertEquals("c2", awaiting.replacedByCandidateId)
+    }
+
     private fun integrationWithCandidate(
         state: String,
         upstreamRef: String = "main",

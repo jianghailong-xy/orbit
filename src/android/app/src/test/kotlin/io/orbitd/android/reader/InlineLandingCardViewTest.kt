@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
  * Compose UI & logic tests for the inline Live Landing Card in Coordinator Chat (§11.3, mockup
  * `05-coordinator-chat-inline-landing.png`): in-flight 5-stage progress strip, Policy Agent
  * Turn 1/Turn 2 notes with `Transcript ›`, live `SHELL`/`AGENT` rows (`Log ›`/`Watch ›`),
- * inline `Not now` / `Merge into main`, and auto-collapsed settled receipt.
+ * inline `Decline…` / `Merge into main`, and auto-collapsed settled receipt.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h1400dp")
@@ -184,9 +184,9 @@ class InlineLandingCardViewTest {
         assertTrue(cancelled)
     }
 
-    @Test fun awaitingOwnerCardShowsTurn2SignOffAndInlineNotNowAndMergeButtons() {
+    @Test fun awaitingOwnerCardShowsTurn2SignOffAndInlineDeclineAndMergeButtons() {
         var approved = false
-        var declined = false
+        var declined: Pair<LandingDeclineKind, String>? = null
         val candidate = sampleCandidate(
             state = LandingCandidateStates.AWAITING_OWNER,
             allPassed = true,
@@ -201,7 +201,7 @@ class InlineLandingCardViewTest {
                         InlineLandingCandidateCard(
                             candidate = candidate,
                             onApprove = { approved = true; null },
-                            onDecline = { declined = true; null },
+                            onDecline = { _, kind, reason -> declined = kind to reason; null },
                             now = now,
                         )
                     }
@@ -217,9 +217,16 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:policy-agent:verdict").assertTextEquals("Verdict: PASS")
         compose.onNodeWithTag("$tag:verified-tree").assertTextEquals("✓ verified tree 5e5bfca")
 
-        compose.onNodeWithTag("$tag:decline").assertTextEquals("Not now").performClick()
+        compose.onNodeWithText("Not now").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:steps:shell").assertExists()
+        compose.onNodeWithTag("$tag:steps:s1").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…").performScrollTo().performClick()
+        assertNull(declined)
+        compose.onNodeWithText("Don't land this work", substring = true).performClick()
+        compose.onNodeWithTag("landing-decline-note").performTextInput(" Stop for now ")
+        compose.onNodeWithText("Decline").performClick()
         compose.waitForIdle()
-        assertTrue(declined)
+        assertEquals(LandingDeclineKind.DO_NOT_LAND to "Don't land this work: Stop for now", declined)
 
         compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main").performClick()
         compose.waitForIdle()
