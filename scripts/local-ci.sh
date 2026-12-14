@@ -152,13 +152,16 @@ for job in "${jobs[@]}"; do
                    # fd 3 is this script's stdout: the progress lines go to it as well as to the
                    # log, so a caller that kills a step with no output sees each finished test.
                    # go test and the filter get it closed, so no process they leave behind holds it.
+                   # Written through fd 3 itself, not tee /dev/fd/3: reopening a file there starts at
+                   # offset 0 and overwrites the lines this script has already written.
                    need go-runner go && run go-runner env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
                      GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
                      bash -c 'set -o pipefail; set -- -timeout "$GO_TEST_TIMEOUT"
                        [ -z "$GO_TEST_SKIP" ] || set -- "$@" -skip "$GO_TEST_SKIP"
                        (cd src/runner-go && go test -json "$@" ./... 3>&-) 2>&1 |
-                         go run scripts/ci/go-test-progress.go 3>&- | tee /dev/fd/3' 3>&1 ;;
+                         go run scripts/ci/go-test-progress.go 3>&- |
+                         while IFS= read -r l || [ -n "$l" ]; do printf "%s\n" "$l"; printf "%s\n" "$l" >&3; done' 3>&1 ;;
     swift)         need swift docker && { mkdir -p "$swift_scratch";
                      run swift docker run --rm --memory=8g -v "$root":/w:ro -v "$swift_scratch":/sb \
                        -w /w/src/macos/OrbitKit swift:6.1 swift test --scratch-path /sb; } ;;
