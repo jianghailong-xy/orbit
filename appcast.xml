@@ -3,6 +3,17 @@
     <channel>
         <title>Orbit</title>
         <item>
+            <title>0.2.2-beta.17</title>
+            <pubDate>Mon, 14 Dec 2026 07:53:50 +0000</pubDate>
+            <link>https://orbitd.io</link>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>21641</sparkle:version>
+            <sparkle:shortVersionString>0.2.2-beta.17</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://dl.orbitd.io/macos/v0.2.2-beta.17/Orbitd-v0.2.2-beta.17-arm64.zip" length="50304056" type="application/octet-stream" sparkle:edSignature="ILvPr6ObIXKZbUwYHd+77P+KyaIIDIas+squHaGmCaHaVQTnxZEA/e5QUyzScTHw0L6cI6JNnO0G5zwyXRN5BA=="/>
+        </item>
+        <item>
             <title>0.2.2-beta.16</title>
             <pubDate>Mon, 14 Dec 2026 03:40:47 +0000</pubDate>
             <link>https://orbitd.io</link>
