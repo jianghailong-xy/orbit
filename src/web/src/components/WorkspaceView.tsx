@@ -7682,7 +7682,8 @@ export function WorkspaceView({
       clientTurnId: string;
     }> => {
       const { content, images: imgs, shell } = vars;
-      const intent: SessionTurnIntent = shell ? 'NEXT_TURN' : (vars.intent ?? 'NEXT_TURN');
+      // Undefined: the server places the message (a `!` command always waits for the next turn).
+      const intent: SessionTurnIntent | undefined = shell ? 'NEXT_TURN' : vars.intent;
       if (selectedTrashed)
         throw new Error('Restore this session to Open before sending a message');
       if (selectedMissing) throw new Error('Session not found');
@@ -9651,7 +9652,9 @@ export function WorkspaceView({
   );
 
   const onSend = (intentOverride?: SessionTurnIntent): void => {
-    const intent = intentOverride ?? defaultSendIntent;
+    // Only "queue for next turn" (⌥Enter, a held Send) names an intent: otherwise the server places
+    // the message — into the running turn, behind what waits, or into the turn that is starting.
+    const intent = intentOverride;
     const c = text.trim();
     if (send.isPending) return;
     const commandName = slashCommandName(c);
