@@ -56,6 +56,8 @@ function makeCandidate(over: Partial<ProjectLandingCandidateDto> = {}): ProjectL
     sourceCommits: [],
     candidateCommitSha: '2222222bbbbbbb',
     candidateTreeSha: '3333333ccccccc',
+    currentJobId: 'job-shell-1',
+    currentJobState: 'RUNNING',
     state: 'VERIFYING',
     policyRevision: 2,
     policySessionId: POLICY_SESSION_ID,

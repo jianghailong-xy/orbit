@@ -268,6 +268,9 @@ struct NeedsYouCountCapsule: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Color.orange.opacity(0.15), in: Capsule())
+            // Its ideal width, always: a row's long preview line otherwise squeezes the digit
+            // out and leaves an empty amber disc.
+            .fixedSize()
             .accessibilityLabel("\(count) waiting for you")
     }
 }
@@ -2017,6 +2020,7 @@ private struct MacSessionSearchButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                 Text("Search sessions")
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("⌘K")
                     .font(.orbitMeta)

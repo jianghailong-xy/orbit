@@ -123,6 +123,16 @@ export function readHandoffSuccessor(raw: unknown): CoordinatorHandoffSuccessor 
   return out.engine || out.provider || out.model ? out : null;
 }
 
+/** The effort a plain replace's successor names (`successor.effort`), trimmed; null when none or blank. Not kept on a
+ *  handoff row: a handoff names engine, provider and model only. */
+export function successorEffort(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = (raw as Record<string, unknown>).effort;
+  if (value == null) return null;
+  if (typeof value !== 'string') throw new BadRequestException('successor.effort must be a string');
+  return value.trim() || null;
+}
+
 /** The row's columns for a successor; all null when none is named. */
 export function successorColumns(successor: CoordinatorHandoffSuccessor | null) {
   return {

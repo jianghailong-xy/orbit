@@ -12,7 +12,8 @@ import type {
   ProjectLandingPlanStepDto,
   ProjectOpenItemRow,
 } from '@orbit/shared';
-import { api, fetchAttachmentObjectUrl } from '../api';
+import { api, fetchAttachment } from '../api';
+import { userFileUrl } from '../lib/userFile';
 import { encodeId } from '../lib/idCodec';
 import {
   INLINE_LANDING_COPY as COPY,
@@ -34,6 +35,7 @@ import {
   shellStepSandboxBadge,
   shortSha,
   stepDurationLabel,
+  stepLeftWithoutResult,
   stepNeedsDecision,
   stepWaitsUpstream,
 } from '../lib/landingPolicy';
@@ -49,47 +51,57 @@ import { Textarea } from './ui/Textarea';
 import './LandingPolicy.css';
 
 export interface EvidenceThumbnailItem {
-  fileId: string;
-  fileName?: string | null;
+  /** Every file of one step whose entries carry this same text: they draw as one card. */
+  fileIds: readonly string[];
   caption?: string | null;
   failed?: boolean;
 }
 
+/** What one evidence file turned out to be: a picture with its stored name, or nothing to draw. */
+type LoadedEvidence = { kind: 'image'; url: string; name: string } | { kind: 'none' };
+
 /**
- * Renders authenticated evidence image thumbnails (using `fetchAttachmentObjectUrl`) with a click-to-zoom
- * `ImagePreview` lightbox. Falls back gracefully to a labeled tile while loading or when offline/in jsdom.
+ * Renders authenticated evidence image thumbnails with a click-to-zoom `ImagePreview` lightbox. A card is
+ * drawn only once one of its files has loaded and is an image: a name with no stored file, or a file that
+ * is not a picture, draws nothing (no grey tile with a made-up file name).
  */
 export function EvidenceThumbnailStrip({
   items,
 }: {
   items: readonly EvidenceThumbnailItem[];
 }): JSX.Element | null {
-  const [urls, setUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, LoadedEvidence>>(() => new Map());
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const held = useRef<Set<string>>(new Set());
   const asked = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let active = true;
+    const settle = (fileId: string, value: LoadedEvidence) =>
+      setLoaded((prev) => new Map(prev).set(fileId, value));
     for (const item of items) {
-      if (!item.fileId || asked.current.has(item.fileId)) continue;
-      asked.current.add(item.fileId);
-      fetchAttachmentObjectUrl(item.fileId)
-        .then((url) => {
-          if (!active) {
-            if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
-            return;
-          }
-          held.current.add(url);
-          setUrls((prev) => {
-            const next = new Map(prev);
-            next.set(item.fileId, url);
-            return next;
+      for (const fileId of item.fileIds) {
+        if (!fileId || asked.current.has(fileId)) continue;
+        asked.current.add(fileId);
+        fetchAttachment(fileId)
+          .then(async ({ blob, mime, fileName }) => {
+            if (!mime.startsWith('image/')) {
+              if (active) settle(fileId, { kind: 'none' });
+              return;
+            }
+            const url = await userFileUrl(blob);
+            if (!active) {
+              if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
+              return;
+            }
+            held.current.add(url);
+            settle(fileId, { kind: 'image', url, name: fileName?.trim() || '' });
+          })
+          .catch(() => {
+            // No stored file (or offline): nothing is drawn for it.
+            if (active) settle(fileId, { kind: 'none' });
           });
-        })
-        .catch(() => {
-          // Graceful fallback tile stays visible if attachment bytes cannot be loaded.
-        });
+      }
     }
     return () => {
       active = false;
@@ -103,28 +115,36 @@ export function EvidenceThumbnailStrip({
     held.current.clear();
   }, []);
 
-  if (items.length === 0) return null;
+  const cards = items
+    .map((item) => ({
+      item,
+      images: item.fileIds
+        .map((id) => loaded.get(id))
+        .filter((l): l is Extract<LoadedEvidence, { kind: 'image' }> => l?.kind === 'image'),
+    }))
+    .filter((card) => card.images.length > 0);
+  if (cards.length === 0) return null;
+  const pictures = cards.flatMap((card) => card.images.map((image) => ({ image, caption: card.item.caption })));
 
+  let first = 0;
   return (
     <>
       <div className="candidate-evidence-grid" data-evidence-strip="true">
-        {items.map((item, index) => {
-          const url = urls.get(item.fileId);
-          const label = item.fileName?.trim() || `evidence-${index + 1}.png`;
+        {cards.map(({ item, images }) => {
+          const at = first;
+          first += images.length;
+          const cover = images[0]!;
+          const label = images.length > 1 ? `${cover.name || 'Screenshot'} +${images.length - 1}` : cover.name;
           return (
             <button
-              key={`${item.fileId}-${index}`}
+              key={item.fileIds.join(',')}
               type="button"
               className={`candidate-evidence-tile${item.failed ? ' is-failed' : ''}`}
-              data-evidence-file={item.fileId}
-              onClick={() => setPreviewIndex(index)}
+              data-evidence-file={item.fileIds.join(' ')}
+              onClick={() => setPreviewIndex(at)}
             >
-              {url ? (
-                <img className="candidate-evidence-thumb" src={url} alt={label} />
-              ) : (
-                <div className="candidate-evidence-placeholder">{label}</div>
-              )}
-              <span className="candidate-evidence-name">{label}</span>
+              <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || 'Screenshot'} />
+              {label ? <span className="candidate-evidence-name">{label}</span> : null}
               {item.caption ? <span className="candidate-evidence-caption">{item.caption}</span> : null}
             </button>
           );
@@ -136,12 +156,9 @@ export function EvidenceThumbnailStrip({
           onClose={() => setPreviewIndex(null)}
           current={previewIndex}
           onCurrentChange={setPreviewIndex}
-          group={items.length > 1}
-          items={items.map((item, idx) => ({
-            src: urls.get(item.fileId),
-            alt: item.fileName?.trim() || `evidence-${idx + 1}.png`,
-          }))}
-          caption={items[previewIndex]?.caption || items[previewIndex]?.fileName || undefined}
+          group={pictures.length > 1}
+          items={pictures.map(({ image, caption }) => ({ src: image.url, alt: image.name || caption || 'Screenshot' }))}
+          caption={pictures[previewIndex]?.caption || pictures[previewIndex]?.image.name || undefined}
         />
       ) : null}
     </>
@@ -191,19 +208,21 @@ function SessionLinkAction({
   );
 }
 
-function candidateEvidenceItems(candidate: ProjectLandingCandidateDto): EvidenceThumbnailItem[] {
+/**
+ * The evidence cards of a candidate's steps: one card per step and text, so two entries of one step that
+ * carry the same text draw once. A step the coordinator handles (`stepLeftToCoordinator`) draws none: its
+ * verifier note is not evidence for the owner.
+ */
+function candidateEvidenceItems(
+  candidate: ProjectLandingCandidateDto,
+  leftToCoordinator: (step: ProjectLandingPlanStepDto) => boolean,
+): EvidenceThumbnailItem[] {
   const out: EvidenceThumbnailItem[] = [];
   for (const step of candidate.plan?.steps ?? []) {
+    if (step.evidenceFileIds.length === 0 || leftToCoordinator(step)) continue;
     const failed = step.status === 'FAILED' || step.status === 'INCONCLUSIVE';
-    for (let idx = 0; idx < step.evidenceFileIds.length; idx += 1) {
-      const fileId = step.evidenceFileIds[idx]!;
-      out.push({
-        fileId,
-        fileName: `${step.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'evidence'}-${idx + 1}.png`,
-        caption: step.summary || (failed ? 'Annotated failing element' : 'Verified evidence'),
-        failed,
-      });
-    }
+    const caption = step.summary || (failed ? 'Annotated failing element' : 'Verified evidence');
+    out.push({ fileIds: [...new Set(step.evidenceFileIds)], caption, failed });
   }
   return out;
 }
@@ -517,12 +536,15 @@ export function CandidateReceiptCard({
   const boundQuestion = coordinatorHeld ? boundLandingQuestion(openItems.data?.needsYou, candidate.id) : null;
   const mode = ownerReviewMode(candidate, boundQuestion);
 
-  // Frame C names the coordinator and opens its conversation.
+  // Frame C names the coordinator and opens its conversation. While the candidate verifies, a check left
+  // without a result also reads whether the project has a coordinator to take it over.
+  const verifyingWithoutResult = !isAwaiting && !isCandidateTerminal(candidate.state)
+    && (candidate.plan?.steps ?? []).some(stepLeftWithoutResult);
   const project = useQuery({
     queryKey: ['project', projectId],
     meta: { entities: ['project', 'task'] },
     queryFn: () => api<CandidateProjectView>(`/projects/${encodeURIComponent(projectId)}`),
-    enabled: mode === 'coordinator' && Boolean(projectId),
+    enabled: (mode === 'coordinator' || verifyingWithoutResult) && Boolean(projectId),
   });
 
   // Frame G's "New landing ›" opens the resubmission's own landing.
@@ -592,11 +614,33 @@ export function CandidateReceiptCard({
   const steps = candidate.plan?.steps ?? [];
   const shellCount = steps.filter((s) => s.kind === 'SHELL').length;
   const agentCount = steps.filter((s) => s.kind === 'AGENT_CHECK').length;
-  const evidenceItems = candidateEvidenceItems(candidate);
   const reusedSteps = steps.filter((s) => s.status === 'REUSED');
   const terminal = isCandidateTerminal(candidate.state);
+  // A check the verifier left without a result (it could not run it, or could not decide) is not the
+  // owner's to decide while the candidate still verifies in a project with a coordinator (nobody holds it
+  // yet), or once the coordinator holds it: one line, the note folded, no "Needs a decision" cue. The
+  // owner holding it, or a project with no coordinator, keeps the full note and the cue.
+  const noResultLine = (step: ProjectLandingPlanStepDto): string | null => {
+    if (terminal || !stepLeftWithoutResult(step)) return null;
+    if (isAwaiting) return candidate.reviewHolder === 'COORDINATOR' ? REVIEW.NO_RESULT_COORDINATOR_HANDLES : null;
+    return project.data?.coordinatorSessionId ? REVIEW.NO_RESULT_YET : null;
+  };
+  const leftToCoordinator = (step: ProjectLandingPlanStepDto): boolean => noResultLine(step) !== null;
+  const evidenceItems = candidateEvidenceItems(candidate, leftToCoordinator);
   const isLanded = candidate.state === 'LANDED';
   const isFailed = candidate.state === 'FAILED' || candidate.state === 'CONFLICT' || candidate.state === 'DECLINED';
+  const hasActiveJob = Boolean(candidate.currentJobId && ['QUEUED', 'RUNNING', 'PULL_REQUEST'].includes(candidate.currentJobState ?? ''));
+  const verifierRunning = candidate.state === 'VERIFYING' && steps.some(step => step.kind === 'AGENT_CHECK' && step.status === 'RUNNING');
+  let waitingLabel: string | null = null;
+  if (!hasActiveJob && !verifierRunning && (candidate.state === 'PREPARING' || candidate.state === 'LANDING' || candidate.state === 'VERIFYING')) {
+    if (candidate.currentJobId && candidate.currentJobState) {
+      waitingLabel = COPY.AWAITING_JOB_RESULT;
+    } else if (candidate.state !== 'VERIFYING') {
+      waitingLabel = COPY.NO_ACTIVE_JOB;
+    } else {
+      waitingLabel = COPY.VERIFICATION_PENDING;
+    }
+  }
   const isRunning = !terminal && !isAwaiting;
   const hasAgentFailure = steps.some((s) => s.kind === 'AGENT_CHECK' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
   const hasShellFailure = steps.some((s) => s.kind === 'SHELL' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
@@ -653,10 +697,16 @@ export function CandidateReceiptCard({
   // ── Shared pieces ─────────────────────────────────────────────────────────────────────────────
   const stepRow = (step: ProjectLandingPlanStepDto): JSX.Element => {
     const waits = folded && stepWaitsUpstream(step);
-    const sub = waits ? { text: REVIEW.WAITS_FOR_CHECK_ABOVE, mono: false, error: false } : stepSummaryLine(step);
+    const noResult = waits ? null : noResultLine(step);
+    const handedOver = noResult !== null;
+    const sub = waits
+      ? { text: REVIEW.WAITS_FOR_CHECK_ABOVE, mono: false, error: false }
+      : noResult !== null
+        ? { text: noResult, mono: false, error: false }
+        : stepSummaryLine(step);
     const stepDur = waits ? null : stepDurationLabel(step, now);
     const stepFailed = step.status === 'FAILED';
-    const needsDecision = stepNeedsDecision(step);
+    const needsDecision = stepNeedsDecision(step) && !handedOver;
     const sandbox = shellStepSandboxBadge(step);
     return (
       <div
@@ -667,6 +717,10 @@ export function CandidateReceiptCard({
       >
         {waits ? (
           <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.WAITS_FOR_CHECK_ABOVE}>○</span>
+        ) : handedOver ? (
+          <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.NO_RESULT}>◇</span>
+        ) : !hasActiveJob && step.kind === 'SHELL' && step.status === 'RUNNING' ? (
+          <span className="candidate-step-glyph" aria-label={COPY.NO_ACTIVE_JOB}>○</span>
         ) : (
           <StepStatusGlyph status={step.status} />
         )}
@@ -690,7 +744,7 @@ export function CandidateReceiptCard({
             {step.status === 'REUSED' ? (
               <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
             ) : null}
-            {step.quiet ? (
+            {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
               <span className="candidate-quiet-badge" data-quiet="true">
                 {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds)}`}
               </span>
@@ -700,6 +754,12 @@ export function CandidateReceiptCard({
             <div className={`candidate-step-sub${sub.mono ? ' is-mono' : ''}${sub.error ? ' is-error' : ''}`}>
               {sub.text}
             </div>
+          ) : null}
+          {handedOver && step.summary ? (
+            <details className="candidate-step-note" data-verifier-note="true">
+              <summary>{REVIEW.VERIFIER_NOTE}</summary>
+              <div className="candidate-step-note-body">{step.summary}</div>
+            </details>
           ) : null}
         </div>
         <div className="candidate-step-right">
@@ -961,7 +1021,10 @@ export function CandidateReceiptCard({
   // ── C / D / E / owner review of a NEEDS_OWNER verdict ─────────────────────────────────────────
   if (mode !== null) {
     const decisionStep = steps.find(stepNeedsDecision);
-    const why = candidate.gateSummary?.trim() || decisionStep?.summary?.trim() || null;
+    // A step the coordinator handles gives "Why it stopped" its first sentence only; the rest is in its note.
+    const why = candidate.gateSummary?.trim()
+      || (decisionStep && leftToCoordinator(decisionStep) ? firstSentence(decisionStep.summary) : decisionStep?.summary?.trim())
+      || null;
     const urgent = mode === 'untrusted';
     const coordinatorSessionId = project.data?.coordinatorSessionId ?? null;
     const projectName = project.data?.name?.trim() || null;
@@ -1096,7 +1159,7 @@ export function CandidateReceiptCard({
       ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
       : isFailed
         ? (candidate.failureCode ?? candidate.state)
-        : `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
+        : waitingLabel ?? `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
 
   const pillClass = isLanded
     ? 'is-landed'
@@ -1121,7 +1184,7 @@ export function CandidateReceiptCard({
               <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
             ) : isFailed ? (
               <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
-            ) : isRunning ? (
+            ) : isRunning && !waitingLabel ? (
               <LoadingOutlined className="candidate-step-glyph is-running" spin aria-hidden="true" />
             ) : (
               <span aria-hidden="true">◆</span>
@@ -1200,7 +1263,7 @@ export function CandidateReceiptCard({
         ) : isRunning ? (
           <>
             <span>
-              {candidate.quiet ? (
+              {waitingLabel ? null : hasActiveJob && candidate.quiet ? (
                 <span className="candidate-quiet-badge" data-quiet="true">
                   {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds)}`}
                 </span>

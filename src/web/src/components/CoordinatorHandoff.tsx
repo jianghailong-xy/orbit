@@ -7,7 +7,9 @@ import {
   coordinatorHandoffFailureSentence,
   coordinatorPendingWaitLine,
   ENGINE_CLI_NAMES,
+  isAuthErrorText,
   isEngine,
+  isUsageLimitErrorText,
   type CoordinatorHandoffRequest,
   type CoordinatorHandoffSuccessor,
   type CoordinatorHandoffView,
@@ -137,6 +139,20 @@ export interface FailedSuccessorModel {
   engine: string;
   provider?: string | null;
   reason: string;
+}
+
+/** The model a failed coordinator ran out on or lost its sign-in for, read off its error the way the transcript's
+ *  usage-limit card reads it; null when it failed for another reason (board coordinator-replace-model, decided A). */
+export function failedSuccessorModelOf(
+  session: { engine?: string | null; provider?: string | null; error?: string | null } | null | undefined,
+): FailedSuccessorModel | null {
+  if (!session?.engine) return null;
+  const reason = isUsageLimitErrorText(session.error)
+    ? COPY.successorQuotaUsedUp
+    : isAuthErrorText(session.error)
+      ? COPY.successorSignedOut
+      : null;
+  return reason ? { engine: session.engine, provider: session.provider ?? null, reason } : null;
 }
 
 export function SuccessorPicker({ engines, successor, stored, failed, onChange, disabled }: {

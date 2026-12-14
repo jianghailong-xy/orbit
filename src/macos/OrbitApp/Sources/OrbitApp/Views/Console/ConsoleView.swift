@@ -2372,9 +2372,9 @@ struct TranscriptView: View {
     /// The web's gutters (board docs/mocks/macos-web-alignment, session row "Transcript width"): its replies start
     /// 32 from the panel's column edge and its bubbles end 20 short of the other, where the table's own cell inset
     /// (`OrbitTokens.Space.listInset`) already gives 8 of each.
-    private static let rowLeading = OrbitTokens.Space.paneGutter + 12 - OrbitTokens.Space.listInset
-    private static let rowTrailing = OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset
-    private static let panelGutter = 14 - OrbitTokens.Space.listInset
+    private static var rowLeading: CGFloat { OrbitTokens.Space.paneGutter + OrbitTextScale.points(12) - OrbitTokens.Space.listInset }
+    private static var rowTrailing: CGFloat { OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset }
+    private static var panelGutter: CGFloat { OrbitTextScale.points(14) - OrbitTokens.Space.listInset }
     #else
     private static let rowLeading: CGFloat = 16
     private static let rowTrailing: CGFloat = 16

@@ -13,6 +13,7 @@ import { test } from 'node:test';
 
 import {
   CreatorType,
+  Prisma,
   ProjectStatus,
   RunnerStatus,
   SessionDispatchOrigin,
@@ -1333,6 +1334,135 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
     } finally {
       double.failCreate.message = null;
       await prisma.runner.update({ where: { id: runner.id }, data: { status: RunnerStatus.ONLINE } });
+    }
+  });
+
+  // ── (10) Orbit's own step limits are infrastructure, not a verdict: STEP_WALL_TIMEOUT beside STEP_OUTPUT_STALLED ──
+  await t.test('(10) a step the runner stopped at its declared wall ceiling (STEP_WALL_TIMEOUT) fails the candidate on the infrastructure with a Coordinator item naming the step, ceiling and run time, never VERDICT_FAIL; STEP_OUTPUT_STALLED is unchanged', async () => {
+    const guard = { kind: 'SHELL', name: 'Fast gate floor', command: 'npm run fast-gate', timeoutSeconds: 2700 };
+    const before = await prisma.projectLandingPolicy.findUniqueOrThrow({ where: { projectId }, select: { hardGuardrails: true } });
+    await prisma.projectLandingPolicy.update({ where: { projectId }, data: { hardGuardrails: [guard] } });
+    try {
+      const planWith = (guardStep: Record<string, unknown>) => ({
+        riskLevel: 'LOW',
+        rationale: 'Run the guardrail, then the suite.',
+        staticDiffFindings: [],
+        wikiSourcesUsed: [],
+        stages: [
+          { stageIndex: 0, steps: [{ kind: 'SHELL', id: 'guard', name: 'Fast gate floor', command: 'npm run fast-gate', why: 'guardrail', ...guardStep }] },
+          { stageIndex: 1, steps: [{ kind: 'SHELL', id: 'suite', name: 'Suite', command: 'npm run suite', why: 'after the guardrail' }] },
+        ],
+        explicitlySkipped: [],
+      });
+      const preparedCandidate = async (commit: string) => {
+        const c = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
+        const prep = await candidates.onPrepareCompleted({
+          ownerId, candidateId: c.candidateId, outcome: 'READY', baseSha: SHA('a'), candidateCommitSha: SHA(commit), candidateTreeSha: SHA(commit),
+        });
+        assert.equal(prep.state, 'PLANNING');
+        return { ...c, gateSessionId: prep.policySessionId! };
+      };
+      const assertInfrastructureFailure = async (candidateId: string, failureCode: string) => {
+        const cand = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: candidateId } });
+        assert.equal(cand.state, 'FAILED');
+        assert.equal(cand.failureCode, failureCode);
+        assert.notEqual(cand.failureCode, 'VERDICT_FAIL');
+        assert.equal(cand.gateVerdict, null, 'no gate verdict is recorded: the gate never judged');
+        const steps = await prisma.projectLandingPlanStep.findMany({ where: { candidateId }, orderBy: { stageIndex: 'asc' } });
+        assert.deepEqual(steps.map((s) => s.status), ['FAILED', 'SKIPPED_UPSTREAM_FAIL']);
+        const items = await prisma.projectOpenItem.findMany({ where: { projectId, ownerId, payload: { path: ['candidateId'], equals: candidateId } } });
+        assert.equal(items.length, 1);
+        assert.equal(items[0].kind, 'INTEGRATION_ERROR');
+        assert.equal(items[0].assignee, 'COORDINATOR');
+        assert.equal(items[0].taskId, null, 'never routed to a task author');
+        const payload = items[0].payload as { failureCode: string; failureMode: string; detail: string };
+        assert.equal(payload.failureCode, failureCode);
+        assert.equal(payload.failureMode, failureCode);
+        return { step: steps[0], item: items[0], payload };
+      };
+
+      // ── STEP_WALL_TIMEOUT, through the runner's own result ──
+      const wall = await preparedCandidate('4');
+      // The guardrail's ceiling is part of it as the owner confirmed it: a step without it does not satisfy the guardrail.
+      await assert.rejects(
+        () => policyGate.submitPlan({ ownerId, projectId, candidateId: wall.candidateId, actingSessionId: wall.gateSessionId, rawPlan: planWith({}) }),
+        (err: unknown) => JSON.stringify(err).includes('HARD_GUARDRAIL_MISSING'),
+      );
+      const submitted = await policyGate.submitPlan({
+        ownerId, projectId, candidateId: wall.candidateId, actingSessionId: wall.gateSessionId, rawPlan: planWith({ timeoutSeconds: 2700 }),
+      });
+      assert.equal(submitted.candidateState, 'VERIFYING');
+      const guardStep = await prisma.projectLandingPlanStep.findFirstOrThrow({ where: { candidateId: wall.candidateId, stageIndex: 0 } });
+      assert.equal(guardStep.fromHardGuardrail, true);
+      assert.equal((guardStep.spec as { timeoutSeconds?: number }).timeoutSeconds, 2700);
+
+      // The declared ceiling is what the runner is handed. A dispatch claims the oldest queued job, and earlier cases
+      // settled their steps without claiming theirs, so claim until this step's job comes up.
+      let cmd: Awaited<ReturnType<typeof relay.dispatch>>[number] | undefined;
+      for (let i = 0; i < 50 && !cmd; i += 1) {
+        const claimed = await relay.dispatch({
+          runnerId: runner.id, leaseOwner: 'lease-p1c-wall', draining: false, capabilities: ['integration-job/v1', 'integration-progress/v2'],
+        });
+        if (claimed.length === 0) break;
+        cmd = claimed.find((c) => c.jobId === guardStep.integrationJobId);
+      }
+      assert.ok(cmd, 'the guardrail step is handed out');
+      assert.equal(cmd.shellStep?.timeoutSeconds, 2700);
+
+      const turnsBefore = double.turnsCreated.length;
+      const sessionsBefore = double.createdSessions.length;
+      const applied = await relay.applyResult(guardStep.integrationJobId!, runner.id, {
+        claimGeneration: cmd.claimGeneration,
+        leaseOwner: 'lease-p1c-wall',
+        state: 'CHECK_FAILED',
+        phase: 'CHECK',
+        errorCode: 'STEP_WALL_TIMEOUT',
+        errorDetail: {
+          planStepId: guardStep.id,
+          stepName: 'Fast gate floor',
+          wallCeilingSeconds: 2700,
+          outputTail: '=== RUN   TestSlow',
+          detail: 'step exceeded 45m0s hard wall-clock ceiling; process group killed',
+        },
+        checks: [{ name: 'LANDING_CHECK', command: 'npm run fast-gate', expectedExitCode: 0, exitCode: null, timedOut: true, durationMs: 2_700_400, outputTail: '=== RUN   TestSlow' }],
+      }, ownerId);
+      assert.equal(applied.answer.accepted, true);
+      await candidates.onIntegrationJobSettled(applied.after!.candidateJobResult!);
+
+      const wallFailure = await assertInfrastructureFailure(wall.candidateId, 'STEP_WALL_TIMEOUT');
+      assert.equal(wallFailure.item.title, 'Landing verification step hit its wall-clock ceiling');
+      for (const text of [wallFailure.step.summary ?? '', wallFailure.payload.detail]) {
+        assert.match(text, /^STEP_WALL_TIMEOUT: /);
+        assert.match(text, /Step "Fast gate floor"/, 'names the step');
+        assert.match(text, /ceiling of 45m/, 'names the ceiling');
+        assert.match(text, /ran for 45m/, 'names how long it ran');
+        assert.match(text, /not a failing check/);
+      }
+      assert.equal(double.turnsCreated.length, turnsBefore, 'no JUDGING turn');
+      assert.equal(double.createdSessions.length, sessionsBefore, 'no JUDGING session');
+
+      // ── STEP_OUTPUT_STALLED, as before ──
+      const stall = await preparedCandidate('5');
+      await policyGate.submitPlan({
+        ownerId, projectId, candidateId: stall.candidateId, actingSessionId: stall.gateSessionId, rawPlan: planWith({ timeoutSeconds: 2700 }),
+      });
+      const stallStep = await prisma.projectLandingPlanStep.findFirstOrThrow({ where: { candidateId: stall.candidateId, stageIndex: 0 } });
+      await candidates.onShellStepCompleted({
+        ownerId,
+        integrationJobId: stallStep.integrationJobId!,
+        jobState: 'CHECK_FAILED',
+        errorCode: 'STEP_OUTPUT_STALLED',
+        summary: 'step produced zero stdout/stderr bytes for 30m0s; process group killed',
+      });
+      const stalled = await assertInfrastructureFailure(stall.candidateId, 'STEP_OUTPUT_STALLED');
+      assert.equal(stalled.item.title, 'Landing verification step stalled with no output');
+      assert.equal(stalled.step.summary, 'STEP_OUTPUT_STALLED: step produced zero stdout/stderr bytes for 30m0s; process group killed');
+      assert.equal(stalled.payload.detail, stalled.step.summary);
+    } finally {
+      await prisma.projectLandingPolicy.update({
+        where: { projectId },
+        data: { hardGuardrails: before.hardGuardrails as Prisma.InputJsonValue },
+      });
     }
   });
 });

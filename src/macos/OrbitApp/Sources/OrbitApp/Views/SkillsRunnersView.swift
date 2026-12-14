@@ -1468,7 +1468,8 @@ struct RunnerDetailContent: View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: 0) {
             RunnerEngineTableRow(runners: runners, health: health, runner: runner, offline: offline, now: now,
-                                 open: RunnerEngineRow.opensPage(health, runner: runner)
+                                 // DeepSeek Harness's row carries its own Install and Add key, as the web's does.
+                                 open: health.engine != "dsh" && RunnerEngineRow.opensPage(health, runner: runner)
                                     ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil,
                                  show: { show($0) })
             if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {

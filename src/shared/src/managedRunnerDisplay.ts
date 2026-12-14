@@ -343,10 +343,11 @@ function displayKind(status: ManagedRunnerStatus): ManagedRunnerDisplayKind | nu
     case 'PROVISIONING':
     case 'STARTING':
       if (status.reason?.code === MODEL_UNAVAILABLE) return 'modelUnavailable';
+      // No environment to start it in: only an operator fixes that, first start or not.
+      if (status.reason?.code === MANAGED_RUNNER_UNAVAILABLE) return 'waitingOperator';
       // `initialProvider` is recorded when the runner becomes READY and kept: starting with one is
-      // starting again — unless there is no environment to start it in, which only an operator fixes.
-      if (!status.initialProvider) return 'preparing';
-      return status.reason?.code === MANAGED_RUNNER_UNAVAILABLE ? 'waitingOperator' : 'waking';
+      // starting again.
+      return status.initialProvider ? 'waking' : 'preparing';
     case 'WAITING_CAPACITY':
       return 'waitingCapacity';
     case 'READY':
