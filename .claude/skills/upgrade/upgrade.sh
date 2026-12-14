@@ -666,7 +666,7 @@ pgbackup_up() {
 # mkdir cannot, so the holder's pid goes in the directory and a lock whose holder is gone counts
 # as stale and is taken over. Without that, one Ctrl-C during a long build would wedge every
 # future upgrade — a worse failure than the one being fixed.
-LOCK_DIR="/tmp/orbit-upgrade.lock"
+LOCK_DIR="${ORBIT_UPGRADE_LOCK:-/tmp/orbit-upgrade.lock}"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   LOCK_PID="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
   if [ -n "$LOCK_PID" ] && kill -0 "$LOCK_PID" 2>/dev/null; then
