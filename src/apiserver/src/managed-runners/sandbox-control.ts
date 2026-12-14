@@ -109,7 +109,8 @@ const TURN_OFF_STOPS: ManagedSandbox['state'][] = ['RESOLVING', 'PROVISIONING', 
 const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DONT_ASK];
 
 export class SandboxCreateDto {
-  @IsOptional() @IsIn(['LINUX', 'ANDROID']) kind?: 'LINUX' | 'ANDROID';
+  @IsOptional() @IsIn(['LINUX', 'ANDROID', 'WINDOWS']) kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
+  /** A curated profile of its kind: Android's `api36-phone` (default) or `api36-tablet`, Windows' `win11-dev` (its default and only profile). */
   @IsOptional() @IsString() profile?: string;
   /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
   @IsOptional() @IsString() purpose?: string | null;
@@ -191,7 +192,7 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
   const queued = row.state === 'QUEUED';
   const landingStepId = extractLandingStepIdFromPurpose(row.purpose);
   return {
-    id: row.id, kind: row.kind, profile: row.androidProfile,
+    id: row.id, kind: row.kind, profile: row.androidProfile ?? row.windowsProfile,
     state: row.state,
     purpose: row.purpose,
     imageRef: row.imageRef,
@@ -802,7 +803,7 @@ export class SandboxControl {
     const stopped: string[] = [];
     try {
       const rows = await inSandboxAccount(this.prisma, accountId, (tx) =>
-        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: 'ANDROID', state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
+        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: { in: ['ANDROID', 'WINDOWS'] }, state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
       for (const { id } of rows) {
         await lifecycle.stop(accountId, id, 'TURNED_OFF_IN_SETTINGS');
         stopped.push(id);

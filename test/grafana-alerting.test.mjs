@@ -261,8 +261,20 @@ test('the Kubernetes dashboard reads what the rules read, and CPU and memory by 
   assert.match(queries, /sum by \(namespace, phase\) \(kube_pod_status_phase\)/);
   for (const panel of dashboard.panels) {
     assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
-    assert.ok(panel.targets.length > 0, panel.title);
+    if (panel.type !== 'row') assert.ok(panel.targets.length > 0, panel.title);
   }
+  // Node capacity: what each node offers, what Running and Pending Pods reserve, and what is in use, each panel explained.
+  const row = dashboard.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Node capacity');
+  assert.ok(row >= 0, 'no Node capacity row');
+  const capacity = dashboard.panels.slice(row + 1);
+  const capacityQueries = capacity.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of ['kube_node_status_allocatable', 'kube_pod_container_resource_requests', 'node_cpu_usage_seconds_total', 'node_memory_working_set_bytes']) {
+    assert.match(capacityQueries, new RegExp(`\\b${family}\\b`), `no Node capacity panel reads ${family}`);
+  }
+  for (const expr of capacityQueries.split('\n').filter((expr) => expr.includes('kube_pod_container_resource_requests'))) {
+    assert.ok(expr.includes('kube_pod_status_phase{phase=~"Running|Pending"} == 1'), expr);
+  }
+  for (const panel of capacity) assert.match(panel.description ?? '', /scheduler places a Pod by reservations/, panel.title);
   // Of the kubelet's /metrics, Prometheus keeps the volume statistics alone: a panel or a rule reads no other family of it.
   const exprs = queries + [...read(`${dir}/rules.yml`).matchAll(/expr: '(.*)', instant/g)].map((m) => m[1]).join('\n');
   assert.deepEqual([...new Set([...exprs.matchAll(/\bkubelet_\w+/g)].map((m) => m[0]))].filter((name) => !name.startsWith('kubelet_volume_stats_')), []);
