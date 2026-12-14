@@ -1542,6 +1542,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                     onCancel = landingCandidateHost.onCancel,
                                     hasCoordinator = landingCandidateHost.hasCoordinator,
                                     loadEvidence = landingCandidateHost.loadEvidence,
+                                    compact = true,
                                 )
                             }
                         }
