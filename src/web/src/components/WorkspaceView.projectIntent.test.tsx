@@ -234,6 +234,77 @@ describe('New Session project intent', () => {
   });
 });
 
+const PROJECT_ID = '0195c0de-0000-7000-8000-0000000000a1';
+const OPENED_ID = '0195c0de-0000-7000-8000-0000000000b2';
+
+describe('New Session coordinator intent (board coordinator-replace-model ⑦)', () => {
+  /** The project the page starts the next coordinator for, and the replace it sends. */
+  function serveProject(writes: Array<[string, unknown]>) {
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, init?: unknown) => {
+      // The route id is read back in either spelling (routeId), so both are this project.
+      const project = (rest: string) => path === `/projects/${PROJECT_ID}${rest}` || path === `/projects/${encodeId(PROJECT_ID)}${rest}`;
+      if (project('')) {
+        return Promise.resolve({ id: PROJECT_ID, title: 'Website Revamp', coordinatorWorkspaceId: WORKSPACE_ID });
+      }
+      if (project('/coordinator/status')) {
+        return Promise.resolve({ coordination: { sessionId: null } });
+      }
+      if (project('/coordinator/replace')) {
+        writes.push([path, init]);
+        return Promise.resolve({ sessionId: OPENED_ID, created: true, workspaceId: WORKSPACE_ID, movedWatches: 0 });
+      }
+      return base(path, init as never);
+    }) as typeof api);
+  }
+
+  const entry = `${NEW_SESSION_PATH}?intent=coordinator&coordinatorFor=${PROJECT_ID}`;
+
+  it('names the project in the banner and references it in the draft', async () => {
+    serveProject([]);
+    await mount(entry, 'Start a new session');
+
+    await waitForUi(() =>
+      expect(one('.composer-project-intent b').textContent).toBe('◧ This starts a new coordinator for Website Revamp'),
+    );
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe('#Website Revamp '));
+  });
+
+  it('sends the draft through the replace door, with the pick, and opens the new coordinator', async () => {
+    const writes: Array<[string, unknown]> = [];
+    serveProject(writes);
+    await mount(entry, 'Start a new session');
+    await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe('#Website Revamp '));
+
+    const textarea = one('textarea') as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(textarea, '#Website Revamp pick up the landing first');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitForUi(() => expect((one('.composer-send') as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => one('.composer-send').click());
+
+    await waitForUi(() => expect(writes).toHaveLength(1));
+    const body = (writes[0][1] as { method: string; body: { workspaceId?: string; successor?: { engine?: string }; message?: string } });
+    expect(body.method).toBe('POST');
+    expect(body.body.message).toContain('pick up the landing first');
+    expect(body.body.successor?.engine).toBe('claude');
+    // No ordinary session is created beside it.
+    expect(apiMock.mock.calls.some(([path, init]) => path === '/sessions' && init)).toBe(false);
+    await waitForUi(() => expect(one('[data-testid="location"]').textContent).toBe(`/sessions/${encodeId(OPENED_ID)}`));
+  });
+
+  it('leaves for the project page when the reader keeps the current coordinator', async () => {
+    serveProject([]);
+    await mount(entry, 'Start a new session');
+
+    await waitForUi(() => expect(one('button[aria-label="Keep the current coordinator"]')).toBeTruthy());
+    await act(async () => one('button[aria-label="Keep the current coordinator"]').click());
+    await waitForUi(() => expect(one('[data-testid="location"]').textContent).toBe(`/projects/${encodeId(PROJECT_ID)}`));
+  });
+});
+
 describe('the existing composer control inventory', () => {
   it('still defines exactly three toolbar pills and the four fields behind the model control', () => {
     // Visibility is state-dependent (Workspace belongs to an unlocked draft; Provider to a

@@ -120,6 +120,19 @@ final class LaunchAtLoginModelTests: XCTestCase {
         XCTAssertNil(model.errorMessage)
     }
 
+    func testNeverRegisteredInstalledAppReportingNotFoundCanEnable() {
+        // SMAppService.mainApp reports .notFound for an installed app that was never registered.
+        let service = FakeLaunchAtLoginService(status: .notFound)
+        let model = LaunchAtLoginModel(service: service)
+        XCTAssertTrue(model.canToggle)
+        XCTAssertFalse(model.isEnabled)
+
+        model.setEnabled(true)
+        XCTAssertEqual(service.registerCalls, 1)
+        XCTAssertEqual(model.status, .enabled)
+        XCTAssertNil(model.errorMessage)
+    }
+
     func testUnbundledServiceReportsUnavailableAndIgnoresToggle() {
         let liveUnbundled = SystemLaunchAtLoginService(isBundledApp: { false })
         XCTAssertEqual(liveUnbundled.status, .unavailable)

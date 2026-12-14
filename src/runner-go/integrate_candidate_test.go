@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -704,6 +705,78 @@ func TestIntegrateCandidateLandDirectJ2SecretScanPRFallbackAndCleanup(t *testing
 		}
 		if res.UpstreamMovedCommits == nil || res.UpstreamMovedCommits.Total != 1 {
 			t.Fatalf("upstreamMovedCommits = %+v, want 1 commit", res.UpstreamMovedCommits)
+		}
+	})
+}
+
+// TestLandingStepDeclaredWallCeiling holds a SHELL step's declared timeoutSeconds (agent-first-landing.md §7.3) to what
+// the runner enforces: it arrives on the wire as shellStep.timeoutSeconds, it is the ceiling the step is stopped at, and
+// the STEP_WALL_TIMEOUT it reports names that ceiling. Left out, or past 3 hours, the 3-hour default applies.
+func TestLandingStepDeclaredWallCeiling(t *testing.T) {
+	t.Parallel()
+
+	t.Run("the ceiling a step runs under", func(t *testing.T) {
+		step := func(seconds int) IntegrationJobCommand {
+			return IntegrationJobCommand{ShellStep: &IntegrationShellStepSpec{Name: "s", Command: "true", TimeoutSeconds: seconds}}
+		}
+		for _, tc := range []struct {
+			cmd  IntegrationJobCommand
+			want time.Duration
+		}{
+			{IntegrationJobCommand{}, landingStepHardWallCeiling},
+			{step(0), landingStepHardWallCeiling},
+			{step(2700), 45 * time.Minute},
+			{step(10_800), 3 * time.Hour},
+			{step(10_801), landingStepHardWallCeiling},
+		} {
+			if got := landingStepWallCeiling(tc.cmd); got != tc.want {
+				t.Fatalf("timeoutSeconds %v: ceiling %s, want %s", tc.cmd.ShellStep, got, tc.want)
+			}
+		}
+		withTestOverride := step(2700)
+		withTestOverride.hardWallCeiling = time.Second
+		if got := landingStepWallCeiling(withTestOverride); got != time.Second {
+			t.Fatalf("a test's hardWallCeiling must still win, got %s", got)
+		}
+	})
+
+	t.Run("a declared ceiling from the wire stops the step and is reported", func(t *testing.T) {
+		r := newIntegrationRepo(t)
+		candSha := r.originRev("refs/heads/main")
+		candTree := strings.TrimSpace(mustGit(t, r.work, "rev-parse", candSha+"^{tree}"))
+		candRef := "refs/heads/orbit/candidate/cand-declared-ceiling"
+		mustGit(t, r.work, "push", "origin", candSha+":"+candRef)
+
+		var cmd IntegrationJobCommand
+		wire := `{"jobId":"job-declared-ceiling","kind":"LANDING_STEP_SHELL","planStepId":"step-declared-ceiling",` +
+			`"shellStep":{"name":"go suite","command":"while true; do echo alive; sleep 0.1; done","timeoutSeconds":1}}`
+		if err := json.Unmarshal([]byte(wire), &cmd); err != nil {
+			t.Fatal(err)
+		}
+		if cmd.ShellStep == nil || cmd.ShellStep.TimeoutSeconds != 1 {
+			t.Fatalf("shellStep.timeoutSeconds did not decode: %+v", cmd.ShellStep)
+		}
+		cmd.WorkDir, cmd.RemoteName, cmd.RefAuthority = r.work, "origin", "REMOTE"
+		cmd.CandidateID, cmd.CandidateRef, cmd.CandidateCommitSha, cmd.CandidateTreeSha = "cand-declared-ceiling", candRef, candSha, candTree
+		cmd.scratchRoot = t.TempDir()
+		// No test override of the ceiling: only the declared timeoutSeconds can stop this chatty command.
+
+		started := time.Now()
+		res := runIntegrationJob(cmd, silent)
+		if res.State != "CHECK_FAILED" || res.ErrorCode != stepWallTimeoutCode {
+			t.Fatalf("result = %s/%s %v, want CHECK_FAILED/%s", res.State, res.ErrorCode, res.ErrorDetail, stepWallTimeoutCode)
+		}
+		if elapsed := time.Since(started); elapsed > 2*time.Minute {
+			t.Fatalf("the step ran %s: the declared 1 s ceiling was not the one enforced", elapsed)
+		}
+		if got := res.ErrorDetail["wallCeilingSeconds"]; got != 1 {
+			t.Fatalf("errorDetail.wallCeilingSeconds = %v, want 1", got)
+		}
+		if got := res.ErrorDetail["stepName"]; got != "go suite" {
+			t.Fatalf("errorDetail.stepName = %v", got)
+		}
+		if len(res.Checks) != 1 || !res.Checks[0].TimedOut || res.Checks[0].DurationMs < 1000 {
+			t.Fatalf("checks = %+v, want one timed-out check that ran at least the 1 s ceiling", res.Checks)
 		}
 	})
 }

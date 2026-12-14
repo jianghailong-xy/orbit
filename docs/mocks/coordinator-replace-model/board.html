@@ -101,9 +101,36 @@
   <ol class="b-steps">
     <li><b>Built · Field width</b> (⑨): the strip’s select is capped at 420 px.</li>
     <li><b>Built · A</b> (⑦ ⑧): the strip reads the failed turn’s error the way the “Usage limit reached” card does (quota used up, or signed out), drops the default, greys “this one” and keeps the button disabled until a pick. Web only.</li>
-    <li><b>Not built · Project page.</b> Its “Start a new coordinator” buttons (project card menu, progress row) still send no model, and that page has no engine list. Either they send you to the coordinator’s strip, or the page loads the runner’s engines and gets the same picker. A separate change.</li>
+    <li><b>Proposal · Start opens the New Session page</b> (row ⑦, board-9): replaces every in-dialog picker.</li>
+    <li><b>Proposal · Picked like the chat</b> (row ⑥, board-8): the engine chip and the composer’s model chip and menu; replaces ⑤.</li>
+    <li><b>Proposal · Picked like a new session</b> (row ⑤, board-7): replaces the dropdown of ③ and ④ everywhere it shows.</li>
+    <li><b>Prototype · Project page</b> (row ④, board-6): its “Start a new coordinator” buttons (card menu, progress row) open a dialog with the same picker. On this branch, not merged.</li>
     <li><b>Not built · macOS, iOS, Android</b> show the same strip; the server change already serves them once they send a model.</li>
   </ol>
+</section>
+
+<section class="b-part" id="part-6">
+  <h2>④ Prototype: the project page <span>the commit after 6682fb2bbc, not merged</span></h2>
+  <p class="b-sub">The coordinator card’s menu (and the progress row’s press when the coordinator ended) opens a dialog with the same picker as the strip, on the runner of the project’s coordination workspace. Same rule as A: after a failure on its model, no default, “this one” greyed, the button waits for a pick.</p>
+  <div class="b-frames" data-row="project"></div>
+</section>
+
+<section class="b-part" id="part-7">
+  <h2>⑤ Proposal: picked the way a new session picks <span>on the branch, not merged</span></h2>
+  <p class="b-sub">Instead of one dropdown, the picker reuses the new session’s own pieces: the <b>engine list is the New Session card’s list</b> (the same component, moved out so both use it), and under it <b>Account</b> and <b>Model</b> come from the same functions as the composer’s model menu. The same rule as A: the failed model is greyed with its reason, and nothing is preselected. The same picker shows in the session’s strip and in the handoff dialog.</p>
+  <div class="b-frames" data-row="aligned"></div>
+</section>
+
+<section class="b-part" id="part-8">
+  <h2>⑥ Proposal: picked the way the chat picks <span>on the branch, not merged · replaces ⑤</span></h2>
+  <p class="b-sub">Two chips under “New coordinator runs on”, as in the chat: the <b>engine chip</b> opens the New Session engine list, and the <b>model chip</b> (“Opus 5.5 Default”, the composer’s own chip) opens the composer’s own model menu — the same code, <code>composerModelMenuItems</code>, now in its own module that the session page, the wiki chat and this picker import. Rule A still holds: “Pick an engine…”, the failed one greyed with why.</p>
+  <div class="b-frames" data-row="chat"></div>
+</section>
+
+<section class="b-part" id="part-9">
+  <h2>⑦ Proposal: Start opens the New Session page <span>on the branch, not merged · replaces ③–⑥</span></h2>
+  <p class="b-sub">“Start a new coordinator” (project card menu, progress row, the session’s strip) no longer asks anything: it opens the coordination workspace’s <b>ordinary New Session page</b>, framed as this project’s next coordinator. Every choice a new session has is there, with no picker of its own: the engine card, and the composer’s model chip (Provider, model, Effort, Speed) and mode. Nothing ends until <b>Send</b>, which completes the current coordinator and starts the new one on what was picked; ✕ goes back to the project.</p>
+  <div class="b-frames" data-row="page"></div>
 </section>
 
 <script type="module">
@@ -131,6 +158,39 @@ const FRAMES = {
       notes: [[8, '“Antigravity CLI (this one) · Quota used up”, greyed like the other engines that can’t run.']] },
     { shot: '9-proposal-picked', tag: ['rec', 'Claude Code picked'], marks: [{ n: 9, box: 'picker' }],
       notes: [[9, 'A field’s width (420 px). Pressing now completes this conversation and opens the new coordinator on Claude Code.']] },
+  ],
+  project: [
+    { shot: '10-project-menu', tag: ['rec', 'Card menu'], marks: [{ n: 10, x: 1018, y: 483, w: 328, h: 114 }],
+      notes: [[10, 'The same menu item as today. It used to ask “are you sure” and reopen on the old model; now it opens the dialog.']] },
+    { shot: '12-project-picker-open', tag: ['rec', 'Dialog, picker open'], marks: [{ n: 11, x: 496, y: 329, w: 430, h: 285 }],
+      notes: [[11, '“Pick a model…”, nothing preselected; “Antigravity CLI (this one) · Quota used up” greyed, with the runner’s other engines.']] },
+    { shot: '13-project-picked', tag: ['rec', 'Claude Code picked'], marks: [{ n: 12, x: 496, y: 301, w: 430, h: 70 }],
+      notes: [[12, '<b>Complete and start a new one</b> is enabled once there is a pick; the new coordinator opens on Claude Code.']] },
+  ],
+  aligned: [
+    { shot: '15-aligned-engines', tag: ['rec', 'Engine: the New Session list'], marks: [{ n: 13, x: 569, y: 342, w: 323, h: 294 }],
+      notes: [[13, 'Row for row what “New session” shows: brand mark, the model each engine lands on, why one can’t run (as a link to fix it), and “Connect a provider…”. Antigravity reads “(this one) · Quota used up”.']] },
+    { shot: '16-aligned-picked', tag: ['rec', 'Engine picked'], marks: [{ n: 14, x: 569, y: 307, w: 356, h: 112 }],
+      notes: [[14, '<b>Account</b> (shown when the engine has more than one: its own sign-in, a pool, a key) and <b>Model</b> (“Default · Opus 5.5” unless changed). The failed account is greyed in Account, so Antigravity on another account stays possible.']] },
+    { shot: '17-aligned-models', tag: ['rec', 'Model list'], marks: [{ n: 15, x: 569, y: 386, w: 356, h: 36 }],
+      notes: [[15, 'The runner’s models for that engine and account, from the same function the composer uses. Not offered here: effort and fast mode (the server would need an effort field).']] },
+  ],
+  chat: [
+    { shot: '19-chat-engines', tag: ['rec', 'Engine chip'], marks: [{ n: 16, x: 17, y: 140, w: 324, h: 320 }],
+      notes: [[16, 'The New Session list, as in ⑤. Nothing picked after a failure on its model: the chip reads “Pick an engine…”.']] },
+    { shot: '21-chat-menu', tag: ['rec', 'Model chip: the composer’s menu'], marks: [{ n: 17, x: 148, y: 140, w: 202, h: 298 }],
+      notes: [[17, 'Exactly the chat’s menu: the engine as its title, Provider, the models with a check, Effort.']] },
+    { shot: '22-chat-provider', tag: ['rec', 'Provider'], marks: [{ n: 18, x: 341, y: 212, w: 177, h: 94 }],
+      notes: [[18, 'The engine’s credentials (its own sign-in, a key, a pool). Under the engine that failed, the credential that ran out is greyed with “(this one) · Quota used up” (not pictured). <span class="b-bad">Effort is offered but the server doesn’t take it yet</span>: a small server change if this is the design.']] },
+  ],
+  page: [
+    { shot: '24-page', tag: ['rec', 'After the press'], marks: [{ n: 19, x: 873, y: 298, w: 268, h: 174 }, { n: 20, x: 622, y: 730, w: 769, h: 145 }],
+      notes: [[19, 'It does not open on the model that ran out: the card’s existing fallback line says “Antigravity CLI can’t run: Quota used up” and lands on Claude Code.'],
+              [20, 'A strip like “This will create a new project”, saying what Send does, and the draft already holds a <b>#Orbit UI migration</b> reference to write the first instruction after.']] },
+    { shot: '25-page-engines', tag: ['rec', 'Engine card'], marks: [{ n: 21, x: 845, y: 404, w: 323, h: 261 }],
+      notes: [[21, 'The New Session engine list itself. (Antigravity is absent only because this test runner doesn’t list it; where it is listed, its row reads “Quota used up”.)']] },
+    { shot: '26-page-model', tag: ['rec', 'Model chip'], marks: [{ n: 22, x: 1094, y: 524, w: 199, h: 309 }],
+      notes: [[22, 'The composer’s own menu: Provider, the models, Effort, Speed. <span class="b-bad">Server work left:</span> effort and the first instruction are sent but not used yet; the instruction should arrive as your own first message after the coordinator’s opening.']] },
   ],
 };
 const boxes = await (await fetch('shots/boxes.json')).json();

@@ -63,7 +63,7 @@ struct CollapsedSidebarRail: View {
             .frame(maxWidth: .infinity)
             .frame(height: OrbitTokens.Sidebar.brandHeight)
             ScrollView(.vertical) {
-                VStack(spacing: 4) {
+                VStack(spacing: OrbitTextScale.points(4)) {
                     if !isFullScreen {
                         CollapsedRailToggleItem(action: onToggleSidebar)
                     }
@@ -80,7 +80,7 @@ struct CollapsedSidebarRail: View {
                         Rectangle()
                             .fill(OrbitTokens.Palette.borderSubtle)
                             .frame(width: OrbitTokens.Sidebar.railDividerWidth, height: 1)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, OrbitTextScale.points(4))
                     }
 
                     ForEach(workspaces) { agent in
@@ -113,7 +113,7 @@ struct CollapsedSidebarRail: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, OrbitTextScale.points(8))
             }
             .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
@@ -280,16 +280,16 @@ struct CollapsedRailWorkspaceItem: View {
             // cut out cleanly from the avatar with a canvas ring.
             Circle()
                 .fill(OrbitTokens.Palette.brand)
-                .frame(width: 6, height: 6)
+                .frame(width: OrbitTextScale.points(6), height: OrbitTextScale.points(6))
                 .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
+                .padding(.trailing, OrbitTextScale.points(4))
+                .padding(.bottom, OrbitTextScale.points(4))
                 .accessibilityLabel("Session running")
         case .offline:
             Image(systemName: "wifi.slash")
                 .font(.orbitMicroLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text3)
-                .padding(2)
+                .padding(OrbitTextScale.points(2))
                 .background(OrbitTokens.Palette.canvas, in: Circle())
                 .padding(.trailing, 1)
                 .padding(.bottom, 1)
@@ -299,8 +299,8 @@ struct CollapsedRailWorkspaceItem: View {
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.warningSolid)
                 .background(OrbitTokens.Palette.canvas, in: Circle())
-                .padding(.trailing, 2)
-                .padding(.bottom, 2)
+                .padding(.trailing, OrbitTextScale.points(2))
+                .padding(.bottom, OrbitTextScale.points(2))
                 .accessibilityLabel(QueuedDiskLow.title)
         case .managed(let tone):
             let fill: Color = {
@@ -312,10 +312,10 @@ struct CollapsedRailWorkspaceItem: View {
             }()
             Circle()
                 .fill(fill)
-                .frame(width: 8, height: 8)
+                .frame(width: OrbitTextScale.points(8), height: OrbitTextScale.points(8))
                 .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
-                .padding(.trailing, 3)
-                .padding(.bottom, 3)
+                .padding(.trailing, OrbitTextScale.points(3))
+                .padding(.bottom, OrbitTextScale.points(3))
         case nil:
             EmptyView()
         }
@@ -331,8 +331,8 @@ struct CollapsedRailNeedsYouBadge: View {
             .font(.orbitBadge.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(Color.white)
-            .padding(.horizontal, 4)
-            .frame(minWidth: 16, minHeight: 16)
+            .padding(.horizontal, OrbitTextScale.points(4))
+            .frame(minWidth: OrbitTextScale.points(16), minHeight: OrbitTextScale.points(16))
             .background(OrbitTokens.Palette.warningSolid, in: Capsule())
             .accessibilityLabel("\(count) waiting on you")
     }
