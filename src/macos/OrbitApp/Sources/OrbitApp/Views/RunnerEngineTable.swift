@@ -51,7 +51,7 @@ struct RunnerEngineTableRow: View {
                 // Open, the status and quota are each account's, on its own row (web: an open head has
                 // no columns for them).
                 pill(expanded ? nil : status)
-                    .frame(width: 120, alignment: .leading)
+                    .frame(width: 140, alignment: .leading)
                 Text(expanded ? "" : isDsh ? "—" : quota(windows))
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text3)
@@ -264,7 +264,7 @@ struct RunnerEngineTableRow: View {
             .frame(width: 190, alignment: .leading)
             .opacity(paused ? 0.6 : 1)
             pill(line.envKey ? RunnerPageFormat.Status(text: "env key", tone: .muted) : status)
-                .frame(width: 120, alignment: .leading)
+                .frame(width: 140, alignment: .leading)
                 .opacity(paused ? 0.6 : 1)
             Text(line.auth == "yes" ? quota(window.map { [$0] } ?? []) : "")
                 .font(.orbitMeta)
