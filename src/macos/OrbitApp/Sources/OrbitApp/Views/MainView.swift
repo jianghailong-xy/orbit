@@ -42,8 +42,11 @@ struct MainView: View {
     @State private var macTaskSidebarRoomy = false
     /// The sidebar's width as dragged on the Mac, starting at the web's 280pt rail.
     @State private var macSidebarWidth: CGFloat = MacChromeLayout.webSidebarWidth
-    /// `macSidebarWidth` is kept at actual size; it is drawn at the text size (⌘+ / ⌘−), so the rail grows with its words.
-    private var macSidebarDrawnWidth: CGFloat { OrbitTextScale.points(macSidebarWidth) }
+    /// The main window's width, which caps how far the rail grows with the text size.
+    @State private var macWindowWidth: CGFloat = 0
+    /// `macSidebarWidth` is kept at actual size; it is drawn at the text size (⌘+ / ⌘−), so the rail grows with its
+    /// words, up to a quarter of the window.
+    private var macSidebarDrawnWidth: CGFloat { OrbitTextScale.column(macSidebarWidth, share: 0.25, of: macWindowWidth) }
     /// Whether the main window is currently in native macOS fullscreen (traffic lights hidden).
     @State private var macWindowFullScreen = false
     /// True during a sidebar collapse/expand animation so `MacPagePanel` defers intermediate
@@ -121,7 +124,8 @@ struct MainView: View {
                             macSidebarContent
                                 .frame(width: macSidebarDrawnWidth)
                                 .overlay(alignment: .trailing) {
-                                    SidebarResizeHandle(width: OrbitTextScale.scaled($macSidebarWidth),
+                                    SidebarResizeHandle(width: Binding(get: { macSidebarDrawnWidth },
+                                                                       set: { macSidebarWidth = $0 / OrbitTextScale.shared.factor }),
                                                         range: OrbitTextScale.points(OrbitTokens.Sidebar.minWidth)...OrbitTextScale.points(OrbitTokens.Sidebar.maxWidth))
                                 }
                                 .transition(.opacity)
@@ -269,6 +273,8 @@ struct MainView: View {
         #endif
         #if os(iOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        #else
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macWindowWidth = $0 }
         #endif
         .onAppear {
             columnVisibility = sidebarVisible ? .all : .doubleColumn
@@ -910,8 +916,12 @@ enum MacChromeLayout {
     static let horizonCenterY: CGFloat = 30
     /// Total height of the sidebar's top chrome band (8pt top offset + 44pt row = 52pt, matching body start).
     static let sidebarTopBarHeight: CGFloat = 52
-    /// Height of the unified header band inside `MacPagePanel` (y_card = 0..44pt -> y_window = 8..52pt).
-    static let panelHeaderHeight: CGFloat = 44
+    /// Height of the unified header band inside `MacPagePanel` (y_card = 0..44pt -> y_window = 8..52pt). It grows with
+    /// the text size (⌘+ / ⌘−), so a column's or page's title keeps room above what it heads.
+    static var panelHeaderHeight: CGFloat { OrbitTextScale.points(44) }
+    /// The open sidebar's top row (`[🔍] [◧]`), level with the traffic lights: window chrome, so it keeps its
+    /// size at every text size.
+    static let sidebarTopRowHeight: CGFloat = 44
     /// Where the web's page starts inside the framed card: the panel's 1pt edge and the page's 24pt top padding
     /// (`.page`, the session column), 33pt down the window. The web draws its page heads there, under the traffic
     /// lights' horizon rather than on it, so a page whose web head is a padded page starts its head at this inset
@@ -1025,8 +1035,8 @@ private struct SidebarBrandRow: View {
         }
         .padding(.leading, OrbitTextScale.points(16))
         .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
-        .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.top, OrbitTokens.Space.panelGap)
+        .frame(height: MacChromeLayout.sidebarTopRowHeight)
+        .padding(.top, 8)
     }
 }
 
@@ -1039,7 +1049,7 @@ struct SidebarToggleButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "sidebar.leading")
-                .font(.orbitSidebarIcon)
+                .font(.orbitChromeGlyph)
                 .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                 .frame(width: 28, height: 28)
                 .background(
@@ -1063,7 +1073,7 @@ private struct SidebarSearchButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "magnifyingglass")
-                .font(.orbitSidebarIcon)
+                .font(.orbitChromeGlyph)
                 .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                 .frame(width: 28, height: 28)
                 .background(
@@ -1631,6 +1641,8 @@ struct MacPagePanel: View {
     @State private var listWidths: [AppSection: CGFloat] = [:]
     /// The window's width, for the task panel's share of it (web `52vw`).
     @State private var windowWidth: CGFloat = 1100
+    /// The panel's own width, which caps how far the list column grows with the text size.
+    @State private var panelWidth: CGFloat = 0
     /// Width of the right-hand Project Sessions panel, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
     /// Dragged width of the docked Task right sidebar, persisted across launches (web `orbit.taskDetailWidth`).
@@ -1848,7 +1860,7 @@ struct MacPagePanel: View {
             ? MacChromeLayout.collapsedAgentsListExtraWidth : 0
         let baseWidth = listWidths[section] ?? range.ideal
         // The list column's widths are kept at actual size and drawn at the text size (⌘+ / ⌘−).
-        let width = OrbitTextScale.points(baseWidth) + extraListWidth
+        let width = OrbitTextScale.column(baseWidth, share: 0.35, of: panelWidth) + extraListWidth
         let showsProjectColumnHost = section == .agents
             && !model.composingAgentSession
             && model.guestSessionID == nil
@@ -1928,7 +1940,7 @@ struct MacPagePanel: View {
                 }
                 if detail && !scheduleColumn {
                     if !pageOnly && !filePreviewExpanded {
-                        ListColumnDivider(width: Binding(get: { OrbitTextScale.points(listWidths[section] ?? range.ideal) + extraListWidth },
+                        ListColumnDivider(width: Binding(get: { width },
                                                          set: { listWidths[section] = max(range.min, ($0 - extraListWidth) / OrbitTextScale.shared.factor) }),
                                           range: (OrbitTextScale.points(range.min) + extraListWidth)...(OrbitTextScale.points(range.max) + extraListWidth))
                     }
@@ -2118,6 +2130,7 @@ struct MacPagePanel: View {
         } action: { panelWidth in
             if panelWidth >= 0 { schedulePanelWidth.value = panelWidth }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { panelWidth = $0 }
         .onGeometryChange(for: CGFloat.self) { proxy in
             section == .agents
                 ? max(0, proxy.size.width - (pageOnly ? 0 : width) - leadingInset - panelInset)

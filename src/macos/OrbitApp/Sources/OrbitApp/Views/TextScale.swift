@@ -35,6 +35,14 @@ final class OrbitTextScale: @unchecked Sendable {
     /// A token's point size at the current text size.
     static func points(_ size: CGFloat) -> CGFloat { size * shared.factor }
 
+    /// A column's width at the current text size, kept to `share` of the `total` it sits in once it has grown
+    /// past its actual size, so a large text size never squeezes the conversation beside it to a sliver.
+    static func column(_ base: CGFloat, share: CGFloat, of total: CGFloat) -> CGFloat {
+        let grown = points(base)
+        guard total > 0 else { return grown }
+        return min(grown, max(base, total * share))
+    }
+
     /// A width kept at actual size, read and written at the current text size: what a resize handle
     /// drags, so the stored value means the same at any text size.
     static func scaled(_ width: Binding<CGFloat>) -> Binding<CGFloat> {
