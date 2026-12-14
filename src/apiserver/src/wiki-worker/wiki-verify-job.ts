@@ -12,6 +12,7 @@ import {
   wikiVerifyCandidates,
   wikiVerifyPrompt,
   wikiVerifyRetrySuffix,
+  type WikiVerifyRepoEvidence,
 } from './wiki-verify';
 
 /**
@@ -106,6 +107,18 @@ export interface WikiVerifyTarget {
    * `jobs.carry`), since the replay's list no longer holds the op. Awaited before the pass goes on.
    */
   recorded?: (verdict: string) => Promise<void>;
+  /**
+   * Include verifying negative ops (`retire`/`supersede`) from still-active sessions when adopting: set by
+   * `WikiMaintainRun` once it holds an `origin/main` git snapshot so interactive repo-backed negative ops do not
+   * wait for their session to end.
+   */
+  includeActiveNegativeOps?: boolean;
+  /**
+   * Optional `origin/main` repository evidence reader supplied by `WikiMaintainRun` once `snapshot !== null`.
+   * Negative ops (`retire`/`supersede`) lacking DB-readable `owner_words` or landed `merge_receipt` grounding
+   * are deferred (left `decision = 'verifying'`, honoring `noClock`) whenever this is absent.
+   */
+  repoVerify?: (item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>;
 }
 
 /** What one pass did, as the job's report holds it (the runner's own summary, `--json`'s shape). */
@@ -166,7 +179,15 @@ export async function verifyWikiOps(
   const max = target.max ?? 0;
   let after: string | null = null;
   for (;;) {
-    const page = await readPage(wiki, principal, context.job.spaceId, after, target.adopt === true, target.promptedBy);
+    const page = await readPage(
+      wiki,
+      principal,
+      context.job.spaceId,
+      after,
+      target.adopt === true,
+      target.promptedBy,
+      target.includeActiveNegativeOps === true,
+    );
     report.mode = page.mode;
     if (page.mode !== 'automatic') {
       if (page.items.length > 0) {
@@ -177,9 +198,27 @@ export async function verifyWikiOps(
     }
     for (const item of page.items) {
       if (max > 0 && report.looked >= max) return report;
+      const isNegative = item.op === 'retire' || item.op === 'supersede';
+      if (isNegative && !item.negativeGrounding && !target.repoVerify) {
+        // Repo-backed negative ops stay verifying (honoring noClock) for WikiMaintainRun once snapshot !== null.
+        context.log(`op ${item.opId} (${item.entry.title}): deferred — requires origin/main snapshot verification`);
+        continue;
+      }
       report.looked += 1;
       const unit = target.refused ? `${item.opId}#retry` : item.opId;
-      const stop = await verifyOneOp(context, wiki, principal, model, item, unit, target.refused?.get(item.opId) ?? '', report, target.adopt === true, target.recorded);
+      const stop = await verifyOneOp(
+        context,
+        wiki,
+        principal,
+        model,
+        item,
+        unit,
+        target.refused?.get(item.opId) ?? '',
+        report,
+        target.adopt === true,
+        target.recorded,
+        isNegative && !item.negativeGrounding ? target.repoVerify : undefined,
+      );
       if (stop) return report;
     }
     if (page.next === null) return report;
@@ -204,9 +243,11 @@ async function verifyOneOp(
   report: WikiVerifyReport,
   adopt: boolean,
   recorded?: (verdict: string) => Promise<void>,
+  repoVerify?: (item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>,
 ): Promise<boolean> {
+  const repo = repoVerify ? await repoVerify(item) : null;
   const candidates = wikiVerifyCandidates(item);
-  let prompt = wikiVerifyPrompt(item, candidates);
+  let prompt = wikiVerifyPrompt(item, candidates, repo?.evidence ?? null);
   if (refused !== '') prompt += wikiVerifyRetrySuffix(refused, candidates);
   const fail = (why: string, answerRefused = ''): void => {
     report.failed += 1;
@@ -242,7 +283,7 @@ async function verifyOneOp(
     model,
     ...(parsed.verdict.duplicateOf === null ? {} : { duplicateOf: parsed.verdict.duplicateOf }),
   };
-  const done = await writeVerdict(wiki, principal, context.job.spaceId, verdict, adopt);
+  const done = await writeVerdict(wiki, principal, context.job.spaceId, verdict, adopt, repo?.grounded === true);
   const outcome = done.outcomes[0];
   if (!outcome) {
     fail('the server recorded nothing for it');
@@ -282,9 +323,16 @@ async function readPage(
   after: string | null,
   adopt: boolean,
   promptedBy?: boolean,
+  includeActiveNegativeOps = false,
 ): Promise<{ mode: string; items: WikiVerificationItem[]; next: string | null }> {
   try {
-    const page = await wiki.listVerifications(principal, spaceId, { after, limit: WIKI_VERIFY_JOB.pageSize, adopt, promptedBy });
+    const page = await wiki.listVerifications(principal, spaceId, {
+      after,
+      limit: WIKI_VERIFY_JOB.pageSize,
+      adopt,
+      promptedBy,
+      ...(includeActiveNegativeOps ? { includeActiveNegativeOps: true } : {}),
+    });
     return { mode: page.mode, items: page.items, next: page.next };
   } catch (error) {
     throw asContent(error, 'the verification list could not be read');
@@ -301,11 +349,15 @@ async function writeVerdict(
   spaceId: string,
   verdict: Record<string, unknown>,
   adopt: boolean,
+  originMainEvidence = false,
 ): Promise<Awaited<ReturnType<WikiService['recordVerifications']>>> {
   try {
     // What the model wrote goes to the shared writer without any U+0000 (contract `jobs.serverWrites`): Postgres keeps
     // none, and a model may copy one out of the code it was shown — the runner gate drops it from a report the same way.
-    return await wiki.recordVerifications(principal, spaceId, [stripNul(verdict)], { adopt });
+    return await wiki.recordVerifications(principal, spaceId, [stripNul(verdict)], {
+      adopt,
+      ...(originMainEvidence ? { originMainEvidence: true } : {}),
+    });
   } catch (error) {
     throw asContent(error, 'the verdict could not be recorded');
   }

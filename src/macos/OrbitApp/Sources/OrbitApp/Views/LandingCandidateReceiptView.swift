@@ -1717,7 +1717,7 @@ private struct LandingSandboxBadge: View {
         if step.kind == .shell, let sandbox = step.spec?.sandbox {
             HStack(spacing: 3) {
                 Image(systemName: "shippingbox")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.orbitMicro.weight(.semibold))
                 Text(InlineLandingCopy.badgeSandbox)
                 if detailed, let detail = InlineLandingCopy.sandboxDetail(sandbox) {
                     Text("· \(detail)")

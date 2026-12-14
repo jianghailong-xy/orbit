@@ -44,6 +44,7 @@ import { ServiceTokenAuthorizer } from '../runner-api/service-token.authorizer';
 import { RunnerWikiController } from '../runner-api/runner-wiki.controller';
 import { RealtimeService } from '../realtime/realtime.service';
 import { WikiController } from './wiki.controller';
+import { WikiExpirySweeper } from './wiki-expiry';
 import { WikiRetrieval } from './wiki-retrieval';
 import { normalizeRepoUrl, slugFromText, WikiRefusalError, WikiService } from './wiki.service';
 import { recordToolCall } from './wiki-tool-call-fixture';
@@ -1517,6 +1518,69 @@ test('0307 · a space reads back what it holds', { skip, concurrency: 1, timeout
     assert.equal(filtered.body.length, 0);
   });
 
+  await t.test('GET /runner/wiki/entries/:id exposes openChallenges [{ opId, reason, createdAt }] for P1 answersChallenge', async () => {
+    const owner = await account(h, 'open-challenges');
+    const machine = await runner(h, owner.id);
+    const ws = await workspace(h, owner.id, { repoUrl: 'github.com/orbit/open-challenges.git' });
+    const ses = await session(h, owner.id, { workspaceId: ws, runnerId: machine.id });
+    const tool = await toolCall(h, ses, 'Bash', 'open challenge evidence');
+
+    // Create an active owner entry first.
+    const created = await call(h, { bearer: owner.bearer }, 'POST', '/wiki/spaces', {
+      slug: `oc-${randomUUID().slice(0, 8)}`,
+      title: 'Open Challenges Space',
+    });
+    expectStatus(created, 201, 'space created');
+    const spaceId = created.body.id as string;
+    await h.prisma.wikiSpaceWorkspace.create({
+      data: { ownerId: owner.id, spaceId: toUuid(spaceId), workspaceId: ws },
+    });
+
+    const added = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spaceId}/changesets`, {
+      rationale: 'seed entry',
+      ops: [addOp({ title: 'Entry for open challenge test', summary: 'Initial summary' }, [{ kind: 'tool_call', ref: tool, quote: 'open challenge evidence' }])],
+    });
+    expectStatus(added, 200, 'owner entry added');
+    const entryId = added.body.ops[0].entryId as string;
+
+    const before = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'GET', `/runner/wiki/entries/${entryId}`);
+    expectStatus(before, 200, 'runner get before challenge');
+    assert.deepEqual(before.body.openChallenges, []);
+
+    const challenged = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'challenge entry',
+      ops: [
+        {
+          op: 'challenge',
+          entryId,
+          reason: 'Needs updated command flag.',
+          sources: [{ kind: 'tool_call', ref: tool, quote: 'open challenge evidence' }],
+        },
+      ],
+    });
+    expectStatus(challenged, 200, 'challenge filed');
+    const challengeOpId = challenged.body.ops[0].opId as string;
+
+    const during = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'GET', `/runner/wiki/entries/${entryId}`);
+    expectStatus(during, 200, 'runner get during challenge');
+    assert.equal(during.body.challenged, true);
+    assert.equal(during.body.openChallenges.length, 1);
+    assert.equal(during.body.openChallenges[0].opId, challengeOpId);
+    assert.equal(during.body.openChallenges[0].reason, 'Needs updated command flag.');
+    assert.ok(typeof during.body.openChallenges[0].createdAt === 'string' && during.body.openChallenges[0].createdAt.length > 0);
+
+    // Owner answers the challenge via Keep; openChallenges should clear.
+    const decided = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/changesets/${challenged.body.changesetId}/decide`, {
+      decisions: [{ opId: challengeOpId, action: 'reconfirm' }],
+    });
+    expectStatus(decided, 200, 'challenge answered');
+
+    const after = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'GET', `/runner/wiki/entries/${entryId}`);
+    expectStatus(after, 200, 'runner get after challenge');
+    assert.equal(after.body.challenged, false);
+    assert.deepEqual(after.body.openChallenges, []);
+  });
+
   await t.test('a waiting op carries the title of the entry it names, which no window of entries has to hold', async () => {
     const owner = await account(h, 'titles');
     const machine = await runner(h, owner.id);
@@ -1555,5 +1619,239 @@ test('0307 · a space reads back what it holds', { skip, concurrency: 1, timeout
     assert.equal(retire.entryId, entryId);
     assert.equal(retire.entryTitle, 'A pitfall the owner wrote long ago', 'a retire names the entry it would retire');
     assert.equal(ops.find((op) => op.op === 'add').entryTitle, null, 'an add names no entry');
+  });
+
+  await t.test('listReview paginates past 100 changesets with cursor and offset so Review matches pendingOps', async () => {
+    const owner = await account(h, 'review-page');
+    const stranger = await account(h, 'review-page-stranger');
+    const ws = await workspace(h, owner.id, { repoUrl: 'github.com/orbit/review-page.git' });
+    const spaceRes = await call(h, { bearer: owner.bearer }, 'GET', '/wiki/spaces');
+    expectStatus(spaceRes, 200, 'list spaces');
+    const spacePubId = spaceRes.body[0].id as string;
+    const spaceId = toUuid(spacePubId);
+    const seedEntry = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spacePubId}/changesets`, {
+      rationale: 'seed entry for review pagination',
+      ops: [{ op: 'add', entry: draftOf({ title: 'Entry referenced by paginated review ops' }) }],
+    });
+    expectStatus(seedEntry, 200, 'seed entry');
+    const seedEntryUuid = toUuid(seedEntry.body.ops[0].entryId as string);
+    // Insert 105 pending changesets (1 pending op each) directly so we exercise past the 100-row page boundary.
+    const baseMs = Date.now() - 200_000;
+    const createdIds: string[] = [];
+    for (let i = 0; i < 105; i += 1) {
+      const csId = randomUUID();
+      createdIds.push(csId);
+      const createdAt = new Date(baseMs + i * 1_000);
+      await h.sql.query(
+        `INSERT INTO "wiki_changeset" ("id","owner_id","space_id","origin","status","expires_at","created_at")
+         VALUES ($1,$2,$3,'maintenance','pending',now() + interval '14 days',$4)`,
+        [csId, owner.id, spaceId, createdAt],
+      );
+      await h.sql.query(
+        `INSERT INTO "wiki_changeset_op" ("id","changeset_id","owner_id","seq","op","entry_id","payload","decision")
+         VALUES (gen_random_uuid(),$1,$2,0,'challenge',$3,'{"reason":"anchor check"}'::jsonb,'pending')`,
+        [csId, owner.id, seedEntryUuid],
+      );
+    }
+
+    const spacesAfter = await call(h, { bearer: owner.bearer }, 'GET', '/wiki/spaces');
+    expectStatus(spacesAfter, 200, 'list spaces with pendingOps');
+    assert.equal(spacesAfter.body[0].pendingOps, 105, 'badge count sees all 105 pending ops');
+
+    // Cursor pagination walks every changeset with no duplicates and no silent 100 truncation.
+    const collected: Array<{ id: string }> = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const url = cursor ? `/wiki/review?space=${spaceRes.body[0].id}&cursor=${encodeURIComponent(cursor)}` : `/wiki/review?space=${spaceRes.body[0].id}`;
+      const page = await call(h, { bearer: owner.bearer }, 'GET', url);
+      expectStatus(page, 200, 'review page');
+      const rows = page.body as Array<{ id: string }>;
+      collected.push(...rows);
+      if (rows.length < 100) break;
+      cursor = rows[rows.length - 1].id;
+    }
+    assert.equal(collected.length, 105, 'paginated review returns all 105 changesets');
+    assert.equal(new Set(collected.map((r) => r.id)).size, 105, 'no duplicates across pages');
+    assert.equal(toUuid(collected[0].id), createdIds[104], 'newest first');
+    assert.equal(toUuid(collected[104].id), createdIds[0], 'oldest last');
+
+    // Offset pagination with custom limit also returns the exact slice.
+    const sliced = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/review?space=${spaceRes.body[0].id}&limit=10&offset=100`);
+    expectStatus(sliced, 200, 'offset slice');
+    assert.equal((sliced.body as unknown[]).length, 5);
+    assert.equal(toUuid((sliced.body as Array<{ id: string }>)[4].id), createdIds[0]);
+
+    // Cross-tenant cursor isolation: another account passing our cursor gets an empty list, never our rows.
+    const cross = await call(h, { bearer: stranger.bearer }, 'GET', `/wiki/review?cursor=${encodeURIComponent(collected[0].id)}`);
+    expectStatus(cross, 200, 'cross-tenant cursor');
+    assert.deepEqual(cross.body, []);
+  });
+
+  await t.test('pendingInSpace quota excludes op=challenge so >30 open challenges never 429-starve ordinary proposals', async () => {
+    const owner = await account(h, 'challenge-quota');
+    const machine = await runner(h, owner.id);
+    const ws = await workspace(h, owner.id, { repoUrl: 'github.com/orbit/challenge-quota.git' });
+    const ses = await session(h, owner.id, { workspaceId: ws, runnerId: machine.id });
+    const tool = await toolCall(h, ses, 'Bash', 'quota evidence text');
+    const spaceRes = await call(h, { bearer: owner.bearer }, 'GET', '/wiki/spaces');
+    expectStatus(spaceRes, 200, 'list spaces');
+    const spacePubId = spaceRes.body[0].id as string;
+    const spaceId = toUuid(spacePubId);
+
+    const owned = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spacePubId}/changesets`, {
+      rationale: 'seed entry to retire/amend',
+      ops: [{ op: 'add', entry: draftOf({ title: 'Entry to maintain despite 35 open challenges' }) }],
+    });
+    expectStatus(owned, 200, 'owner entry created');
+    const entryId = owned.body.ops[0].entryId as string;
+    const entryUuid = toUuid(entryId);
+
+    // Seed 35 open challenge ops (> pendingOpsPerSpace = 30).
+    for (let i = 0; i < WIKI_LIMITS.pendingOpsPerSpace + 5; i += 1) {
+      const csId = randomUUID();
+      await h.sql.query(
+        `INSERT INTO "wiki_changeset" ("id","owner_id","space_id","origin","status","expires_at")
+         VALUES ($1,$2,$3,'maintenance','pending',now() + interval '14 days')`,
+        [csId, owner.id, spaceId],
+      );
+      await h.sql.query(
+        `INSERT INTO "wiki_changeset_op" ("id","changeset_id","owner_id","seq","op","entry_id","payload","decision")
+         VALUES (gen_random_uuid(),$1,$2,0,'challenge',$3,'{"reason":"anchor missing"}'::jsonb,'pending')`,
+        [csId, owner.id, entryUuid],
+      );
+    }
+
+    // Ordinary retire, amend, and supersede proposals must NOT be 429-starved by those 35 open challenges.
+    const amend = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'amend despite open challenges',
+      ops: [{
+        op: 'amend',
+        entryId,
+        baseRevision: 1,
+        changes: { summary: 'Updated summary while 35 challenges are open.' },
+        sources: [{ kind: 'tool_call', ref: tool, quote: 'quota evidence' }],
+      }],
+    });
+    expectStatus(amend, 200, 'amend is not starved by >30 challenges');
+    assert.equal(amend.body.ops[0].status, 'pending');
+
+    const retire = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'retire despite open challenges',
+      ops: [{ op: 'retire', entryId, baseRevision: 1, reason: 'obsolete' }],
+    });
+    expectStatus(retire, 200, 'retire is not starved by >30 challenges');
+    assert.equal(retire.body.ops[0].status, 'pending');
+
+    // Fill the remaining 28 non-challenge pending slots to verify the 30-op cap still holds for ordinary ops.
+    const fillerCs = randomUUID();
+    await h.sql.query(
+      `INSERT INTO "wiki_changeset" ("id","owner_id","space_id","origin","status","expires_at")
+       VALUES ($1,$2,$3,'agent','pending',now() + interval '14 days')`,
+      [fillerCs, owner.id, spaceId],
+    );
+    for (let seq = 0; seq < WIKI_LIMITS.pendingOpsPerSpace - 2; seq += 1) {
+      await h.sql.query(
+        `INSERT INTO "wiki_changeset_op" ("id","changeset_id","owner_id","seq","op","payload","decision")
+         VALUES (gen_random_uuid(),$1,$2,$3,'add','{}'::jsonb,'pending')`,
+        [fillerCs, owner.id, seq],
+      );
+    }
+    const full = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: '31st non-challenge pending op',
+      ops: [addOp({ title: 'Over the 30 non-challenge limit' }, [{ kind: 'tool_call', ref: tool, quote: 'quota evidence' }])],
+    });
+    expectStatus(full, 429, '30 non-challenge pending ops still enforce WIKI_REVIEW_QUEUE_FULL');
+    assert.equal(full.body.ops[0].reasons[0].code, 'WIKI_REVIEW_QUEUE_FULL');
+  });
+
+  await t.test('WikiExpirySweeper expires non-challenge pending ops past expires_at and settles changesets while skipping op=challenge', async () => {
+    const owner = await account(h, 'expiry-sweeper');
+    const machine = await runner(h, owner.id);
+    const ws = await workspace(h, owner.id, { repoUrl: 'github.com/orbit/expiry-sweeper.git' });
+    const ses = await session(h, owner.id, { workspaceId: ws, runnerId: machine.id });
+    const tool = await toolCall(h, ses, 'Bash', 'expiry sweeper evidence');
+    const spaceRes = await call(h, { bearer: owner.bearer }, 'GET', '/wiki/spaces');
+    expectStatus(spaceRes, 200, 'list spaces');
+    const spacePubId = spaceRes.body[0].id as string;
+
+    const live = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spacePubId}/changesets`, {
+      rationale: 'live entry for challenge and retire',
+      ops: [{ op: 'add', entry: draftOf({ title: 'Live entry for expiry sweep' }) }],
+    });
+    expectStatus(live, 200, 'live entry');
+    const liveEntryId = live.body.ops[0].entryId as string;
+
+    // 1. A pending add changeset past expires_at -> op becomes expired, proposed entry becomes rejected, changeset settles.
+    const expiredAdd = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'will expire',
+      ops: [addOp({ title: 'Stale pending add' }, [{ kind: 'tool_call', ref: tool, quote: 'expiry sweeper' }])],
+    });
+    expectStatus(expiredAdd, 200, 'pending add');
+    const expiredAddCsId = toUuid(expiredAdd.body.changesetId as string);
+    const expiredAddOpId = toUuid(expiredAdd.body.ops[0].opId as string);
+    const expiredAddEntryId = toUuid(expiredAdd.body.ops[0].entryId as string);
+
+    // 2. A mixed changeset (pending retire + pending challenge) past expires_at -> retire expires, challenge stays pending, changeset stays pending.
+    const mixed = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'mixed challenge and retire',
+      ops: [
+        { op: 'retire', entryId: liveEntryId, baseRevision: 1, reason: 'stale retire' },
+        { op: 'challenge', entryId: liveEntryId, reason: 'anchor drifted' },
+      ],
+    });
+    expectStatus(mixed, 200, 'mixed changeset');
+    const mixedCsId = toUuid(mixed.body.changesetId as string);
+    const mixedRetireOpId = toUuid(mixed.body.ops[0].opId as string);
+    const mixedChallengeOpId = toUuid(mixed.body.ops[1].opId as string);
+
+    // 3. A future (unexpired) pending add changeset -> untouched by sweeper.
+    const freshAdd = await call(h, { runner: machine.token, headers: { 'x-orbit-session-id': ses } }, 'POST', '/runner/wiki/changesets', {
+      rationale: 'still fresh',
+      ops: [addOp({ title: 'Fresh pending add' }, [{ kind: 'tool_call', ref: tool, quote: 'expiry sweeper' }])],
+    });
+    expectStatus(freshAdd, 200, 'fresh add');
+    const freshAddCsId = toUuid(freshAdd.body.changesetId as string);
+    const freshAddOpId = toUuid(freshAdd.body.ops[0].opId as string);
+
+    // Backdate expires_at on expiredAdd and mixed so both are past now().
+    await h.sql.query(
+      `UPDATE "wiki_changeset" SET "expires_at" = now() - interval '1 hour' WHERE "id" = ANY($1::uuid[])`,
+      [[expiredAddCsId, mixedCsId]],
+    );
+
+    const sweeper = new WikiExpirySweeper(h.app.get(WikiService));
+    const swept = await sweeper.pass();
+    assert.ok(swept.expiredOps >= 2, `expected at least 2 expired ops, got ${swept.expiredOps}`);
+    assert.ok(swept.settledChangesets >= 1, `expected at least 1 settled changeset, got ${swept.settledChangesets}`);
+
+    // Verify expiredAdd: op expired, proposed entry rejected, changeset settled.
+    const addOpRow = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: expiredAddOpId } });
+    assert.equal(addOpRow.decision, 'expired');
+    assert.notEqual(addOpRow.decidedAt, null);
+    const addCsRow = await h.prisma.wikiChangeset.findFirstOrThrow({ where: { id: expiredAddCsId } });
+    assert.equal(addCsRow.status, 'settled');
+    assert.equal(addCsRow.expiresAt, null);
+    const addEntryRow = await h.prisma.wikiEntry.findFirstOrThrow({ where: { id: expiredAddEntryId } });
+    assert.equal(addEntryRow.status, 'rejected');
+
+    // Verify mixed: retire expired, challenge STILL pending, entry STILL challenged, changeset STILL pending.
+    const retireOpRow = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: mixedRetireOpId } });
+    assert.equal(retireOpRow.decision, 'expired');
+    const challengeOpRow = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: mixedChallengeOpId } });
+    assert.equal(challengeOpRow.decision, 'pending', 'op=challenge must NEVER be expired');
+    const mixedCsRow = await h.prisma.wikiChangeset.findFirstOrThrow({ where: { id: mixedCsId } });
+    assert.equal(mixedCsRow.status, 'pending', 'changeset holding an open challenge stays pending');
+    const liveRow = await h.prisma.wikiEntry.findFirstOrThrow({ where: { id: toUuid(liveEntryId) } });
+    assert.equal(liveRow.challenged, true, 'live entry stays challenged');
+
+    // Verify freshAdd: untouched.
+    const freshOpRow = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: freshAddOpId } });
+    assert.equal(freshOpRow.decision, 'pending');
+    const freshCsRow = await h.prisma.wikiChangeset.findFirstOrThrow({ where: { id: freshAddCsId } });
+    assert.equal(freshCsRow.status, 'pending');
+
+    // Second pass does not re-expire the leftover challenge changeset.
+    const second = await sweeper.pass();
+    assert.equal(second.expiredOps, 0, 'challenge-only expired changeset is skipped on subsequent passes');
   });
 });
