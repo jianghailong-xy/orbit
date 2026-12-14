@@ -461,10 +461,10 @@ async function readConfiguredProviders(
     orderBy: { accountId: 'asc' },
   });
   // A Codex pool's API keys, as far as whether one can run: with one, the pool runs the whole catalogue.
-  const poolKeys = await db.poolApiKey.findMany({
-    where: { poolId: { in: pools.filter((pool) => !pool.shared && pool.engine === AgentProvider.CODEX).map((pool) => pool.id) } },
-    select: { poolId: true, enabled: true, state: true },
-  });
+  const codexPoolIds = pools.filter((pool) => !pool.shared && pool.engine === AgentProvider.CODEX).map((pool) => pool.id);
+  const poolKeys = codexPoolIds.length
+    ? await db.poolApiKey.findMany({ where: { poolId: { in: codexPoolIds } }, select: { poolId: true, enabled: true, state: true } })
+    : [];
   const later = (at: Date | null) => at !== null && at > now;
   const openai = providerPreset('openai');
   const poolProviders = pools.map((pool): ConfiguredProvider => {
