@@ -1,5 +1,6 @@
 package io.orbitd.android.reader
 
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -177,6 +178,8 @@ class LandingOwnerReviewDeviceTest {
 
     private fun capture(name: String) {
         compose.waitForIdle()
+        // Compose idles before the emulator finishes activity and dialog window transitions.
+        SystemClock.sleep(1_000)
         val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         val directory = File(compose.activity.filesDir, "landing-owner-review-shots").apply { mkdirs() }
         File(directory, "$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

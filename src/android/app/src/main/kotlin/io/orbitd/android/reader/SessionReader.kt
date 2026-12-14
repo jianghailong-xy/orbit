@@ -542,7 +542,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         if (!isCoordinatorSession) null
         else landingCandidateHost.unanchoredLiveCandidate(state.window.events)
     }
-    val awaitingLandingCandidate = landingCandidateHost.activeCandidate?.takeIf { it.isAwaitingOwner }
+    val awaitingLandingCandidate = landingCandidateHost.activeCandidate?.takeIf { it.isWaitingForOwnerApproval }
     // What the needs-you bar counts in this conversation (iOS `ConsoleModel.openBelowRows`), and which way it lies from
     // the reader: the cards are drawn in the rail before the tail, so they are above only once the reader is past it. A question
     // answered here stops counting with the press, not with the read after it (A08-13).

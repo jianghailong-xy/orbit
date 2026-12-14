@@ -586,7 +586,7 @@ internal fun InlineLandingCandidateCard(
                 val quiet = reviewMode == OwnerReviewMode.COORDINATOR && !decideMyself
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = if (quiet) Arrangement.End else Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -601,16 +601,18 @@ internal fun InlineLandingCandidateCard(
                         candidate.shortTreeSha?.let { tree ->
                             Text(
                                 "✓ ${LandingCandidateCopy.verifiedTree(tree)}",
-                                Modifier.weight(1f).testTag("$tag:verified-tree"),
+                                Modifier.testTag("$tag:verified-tree"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                 color = success,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                         if (reviewMode != OwnerReviewMode.QUESTION) {
                             OutlinedButton(
                                 onClick = { declineOpen = true },
                                 enabled = !acting && onDecline != null,
-                                modifier = Modifier.padding(end = 6.dp).testTag("$tag:decline"),
+                                modifier = Modifier.testTag("$tag:decline"),
                             ) { Text(ReviewCopy.declineEllipsis) }
                             Button(
                                 onClick = { runAction(onApprove) },

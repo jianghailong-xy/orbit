@@ -573,5 +573,12 @@ class LandingVisibilityPhase2Test {
         )
         val below = NeedsYouLogic.belowRows("sess-coord", snapshot)
         assertTrue(below.any { it.rowId == "landing:cand-await-1" })
+
+        val coordinatorHeld = JsonObject(awaitingOpenItems + ("awaitingLandingCandidate" to JsonObject(
+            awaitingOpenItems.getValue("awaitingLandingCandidate").jsonObject +
+                ("reviewHolder" to JsonPrimitive(LandingReviewHolders.COORDINATOR)),
+        )))
+        val handlingSnapshot = snapshot.copy(standing = snapshot.standing + ("openItems" to coordinatorHeld))
+        assertFalse(NeedsYouLogic.belowRows("sess-coord", handlingSnapshot).any { it.rowId == "landing:cand-await-1" })
     }
 }

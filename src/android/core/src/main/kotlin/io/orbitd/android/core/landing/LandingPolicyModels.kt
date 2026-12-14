@@ -310,6 +310,7 @@ data class ProjectLandingCandidate(
     val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
     val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
     val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
+    val isWaitingForOwnerApproval: Boolean get() = isAwaitingOwner && reviewHolder != LandingReviewHolders.COORDINATOR
     val isLanded: Boolean get() = state == LandingCandidateStates.LANDED
     val isFailed: Boolean get() = state == LandingCandidateStates.FAILED || state == LandingCandidateStates.CONFLICT
     val isQuiet: Boolean get() = quiet == true
