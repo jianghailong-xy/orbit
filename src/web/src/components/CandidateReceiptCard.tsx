@@ -597,6 +597,9 @@ export function CandidateReceiptCard({
   const terminal = isCandidateTerminal(candidate.state);
   const isLanded = candidate.state === 'LANDED';
   const isFailed = candidate.state === 'FAILED' || candidate.state === 'CONFLICT' || candidate.state === 'DECLINED';
+  const hasActiveJob = Boolean(candidate.currentJobId && ['QUEUED', 'RUNNING', 'PULL_REQUEST'].includes(candidate.currentJobState ?? ''));
+  const missingJob = !hasActiveJob && (candidate.state === 'PREPARING' || candidate.state === 'LANDING'
+    || (candidate.state === 'VERIFYING' && !steps.some(s => s.kind === 'AGENT_CHECK' && s.status === 'RUNNING')));
   const isRunning = !terminal && !isAwaiting;
   const hasAgentFailure = steps.some((s) => s.kind === 'AGENT_CHECK' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
   const hasShellFailure = steps.some((s) => s.kind === 'SHELL' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
@@ -690,7 +693,7 @@ export function CandidateReceiptCard({
             {step.status === 'REUSED' ? (
               <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
             ) : null}
-            {step.quiet ? (
+            {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
               <span className="candidate-quiet-badge" data-quiet="true">
                 {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds)}`}
               </span>
@@ -1096,7 +1099,7 @@ export function CandidateReceiptCard({
       ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
       : isFailed
         ? (candidate.failureCode ?? candidate.state)
-        : `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
+        : missingJob ? 'Not progressing: no active job' : `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
 
   const pillClass = isLanded
     ? 'is-landed'
@@ -1121,7 +1124,7 @@ export function CandidateReceiptCard({
               <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
             ) : isFailed ? (
               <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
-            ) : isRunning ? (
+            ) : isRunning && !missingJob ? (
               <LoadingOutlined className="candidate-step-glyph is-running" spin aria-hidden="true" />
             ) : (
               <span aria-hidden="true">◆</span>
@@ -1197,10 +1200,10 @@ export function CandidateReceiptCard({
             </span>
             {ownerButtons}
           </>
-        ) : isRunning ? (
+        ) : missingJob ? null : isRunning ? (
           <>
             <span>
-              {candidate.quiet ? (
+              {hasActiveJob && candidate.quiet ? (
                 <span className="candidate-quiet-badge" data-quiet="true">
                   {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds)}`}
                 </span>

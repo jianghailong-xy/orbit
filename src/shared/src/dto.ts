@@ -6153,6 +6153,8 @@ export interface ProjectLandingPlanDto {
 
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
 export interface ProjectLandingCandidateDto {
+  currentJobId?: string | null;
+  currentJobState?: string | null;
   id: string;
   projectId: string;
   codebaseId: string;

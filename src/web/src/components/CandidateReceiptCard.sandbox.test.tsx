@@ -144,3 +144,14 @@ describe('CandidateReceiptCard Sandbox badge (agent-first-landing.md §6.4.1)', 
     expect(shellFailed.querySelector('.candidate-receipt-title')?.textContent).toContain('Landing blocked · Shell check failed');
   });
 });
+
+it('distinguishes a stranded prepare from a quiet runner job', () => {
+  const prepare = candidate([], { state: 'PREPARING', quiet: true, quietSeconds: 1200 });
+  const stranded = render(prepare);
+  expect(stranded.textContent).toContain('Not progressing: no active job');
+  expect(stranded.querySelector('.anticon-loading')).toBeNull();
+  expect(stranded.textContent).not.toContain('QUIET');
+  const running = render({ ...prepare, currentJobId: 'prepare-job', currentJobState: 'RUNNING' });
+  expect(running.textContent).toContain('QUIET');
+  expect(running.querySelector('.anticon-loading')).not.toBeNull();
+});

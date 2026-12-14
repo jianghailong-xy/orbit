@@ -669,7 +669,7 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
   assert.deepEqual(promoAttn?.map((i) => i.count), [1], 'project-list-attention must not double-count legacy PROMOTION_APPROVAL');
 });
 
-test('Agent-First Landing Phase 1: MOVING_CANDIDATE_STATES synthesize inFlight, report activeCandidate, and support state=active', {
+test('Agent-First Landing Phase 1: moving candidates without jobs omit inFlight, report activeCandidate, and support state=active', {
   skip,
   concurrency: 1,
   timeout: 300_000,
@@ -792,8 +792,7 @@ test('Agent-First Landing Phase 1: MOVING_CANDIDATE_STATES synthesize inFlight, 
 
   let binding = (await readProjectListBindings(db, [projectId])).get(projectId)?.integration;
   assert.equal(binding?.activeJobCount, 1);
-  assert.equal(binding?.inFlight?.state, 'RUNNING');
-  assert.equal(binding?.inFlight?.liveness, 'LIVE');
+  assert.equal(binding?.inFlight, undefined);
   assert.equal(binding?.activeCandidate?.candidateId, planningCandidateId);
   assert.equal(binding?.activeCandidate?.state, 'PLANNING');
   assert.equal(binding?.activeCandidate?.quiet, false);
@@ -802,7 +801,7 @@ test('Agent-First Landing Phase 1: MOVING_CANDIDATE_STATES synthesize inFlight, 
   const settingsView = projectIntegrationView(cbRow, 900, { id: projectId, title: 'Moving Project' });
   let intView = await readProjectIntegrationView(db, projectId, settingsView);
   assert.equal(intView.integratingCount, 1);
-  assert.equal(intView.inFlight?.liveness, 'LIVE');
+  assert.equal(intView.inFlight, null);
   assert.equal(intView.activeCandidate?.candidateId, planningCandidateId);
 
   // Mark policySession ended -> immediate quiet: true & synthesized inFlight.liveness: 'LEASE_EXPIRED'
@@ -812,7 +811,7 @@ test('Agent-First Landing Phase 1: MOVING_CANDIDATE_STATES synthesize inFlight, 
   });
   binding = (await readProjectListBindings(db, [projectId])).get(projectId)?.integration;
   assert.equal(binding?.activeCandidate?.quiet, true);
-  assert.equal(binding?.inFlight?.liveness, 'LEASE_EXPIRED');
+  assert.equal(binding?.inFlight, undefined);
 
   // 2. Move to VERIFYING with AGENT_CHECK only + outputMovedAt === null & old startedAt -> stepProgress + quiet
   const staleStartedAt = new Date(Date.now() - 25 * 60_000);
@@ -869,8 +868,7 @@ test('Agent-First Landing Phase 1: MOVING_CANDIDATE_STATES synthesize inFlight, 
   assert.deepEqual(intView.activeCandidate?.stepProgress, { completed: 1, total: 2 });
   assert.equal(intView.activeCandidate?.quiet, true);
   assert.ok((intView.activeCandidate?.quietSeconds ?? 0) >= 24 * 60);
-  assert.equal(intView.inFlight?.phase, 'VERIFY');
-  assert.equal(intView.inFlight?.liveness, 'LEASE_EXPIRED');
+  assert.equal(intView.inFlight, null);
 
   // 3. state=active query returns active candidates and excludes settled ones
   const settledCandidateId = randomUUID();

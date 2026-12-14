@@ -13,7 +13,7 @@ import { ownerReviewHolderOf } from './landing-owner-review';
 import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
-import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { isInFlightJobState } from './in-flight-job-states';
 import { computeCandidateQuiet, computeStepQuiet, isPolicySessionEnded } from './landing-candidate';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
@@ -163,7 +163,7 @@ export async function hydrateLandingCandidateDtos(
   const jobCheckLandingIds = [
     ...new Set(
       candidates
-        .filter((c) => c.state === 'PREPARING' || c.state === 'VERIFYING' || c.state === 'LANDING')
+        .filter((c) => c.state === 'PREPARING' || c.state === 'VERIFYING' || c.state === 'LANDING' || c.state === 'PULL_REQUEST')
         .map((c) => c.landingId),
     ),
   ];
@@ -208,11 +208,13 @@ export async function hydrateLandingCandidateDtos(
           where: {
             landingId: { in: jobCheckLandingIds },
             ownerId,
-            state: { in: [...IN_FLIGHT_JOB_STATES] },
-            kind: { not: 'OBSERVE_LANDING' },
+            kind: { in: ['PREPARE_CANDIDATE', 'LANDING_STEP_SHELL', 'LAND_CANDIDATE'] },
           },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: {
             landingId: true,
+            kind: true,
+            id: true,
             state: true,
             heartbeatAt: true,
             claimedAt: true,
@@ -326,7 +328,14 @@ export async function hydrateLandingCandidateDtos(
             }
         : null;
 
-    const activeJob = pickActiveJobForCandidate(jobsByLandingId.get(c.landingId) ?? []);
+    const stageJobs = (jobsByLandingId.get(c.landingId) ?? []).filter(job => {
+      if (c.state === 'PREPARING') return job.kind === 'PREPARE_CANDIDATE';
+      if (c.state === 'LANDING' || c.state === 'PULL_REQUEST') return job.kind === 'LAND_CANDIDATE';
+      return c.state === 'VERIFYING' && planStepsRows.some(step =>
+        step.status === 'RUNNING' && step.integrationJobId === job.id);
+    });
+    const activeJob = pickActiveJobForCandidate(stageJobs.filter(job => isInFlightJobState(job.state)));
+    const currentJob = activeJob ?? stageJobs[0];
     const { quiet, quietSeconds } = computeCandidateQuiet(
       {
         state: c.state,
@@ -345,6 +354,8 @@ export async function hydrateLandingCandidateDtos(
       projectId: c.projectId,
       codebaseId: c.codebaseId,
       landingId: c.landingId,
+      currentJobId: currentJob?.id ?? null,
+      currentJobState: currentJob?.state ?? null,
       landingSessionId: landingSessionById.get(c.landingId) ?? null,
       serialKey: c.serialKey,
       policyRevision: c.policyRevision,
