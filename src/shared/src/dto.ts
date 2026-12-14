@@ -4130,6 +4130,8 @@ export type ApprovalStatus = 'PENDING' | 'ALLOWED' | 'DENIED' | 'ABANDONED';
 /** A tool-permission request awaiting a human allow/deny (from claude's
  *  --permission-prompt-tool, served by the orbit MCP server). */
 export interface ApprovalInfo {
+  /** Live destination for a settled project spin-off card. */
+  createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;
   coordinatorFallback?: OwnerConfirmationNotReviewedReason | null;
   id: string;
@@ -4180,6 +4182,8 @@ export interface ApprovalCreateRequest {
    *  accepts the choice, only on a card that carries it, so a runner that would ignore the choice is
    *  never sent one. */
   acceptsStartAfterCreate?: boolean;
+  /** The runner understands pre-card ALREADY_COORDINATING and the spin-off recovery. */
+  acceptsNewCoordinator?: boolean;
 }
 
 /** A human's answers to an AskUserQuestion, keyed by question text → the selected
