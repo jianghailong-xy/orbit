@@ -212,6 +212,14 @@ describe('isRetryableApiErrorText', () => {
     expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(DROPPED_CONNECTION_ERROR_PREFIX);
   });
 
+  it('retries Antigravity giving up after the model’s reply failed to generate', () => {
+    // The owner's session, 2026-12-13.
+    const error =
+      'agent executor error: generating and executing: A response attempt was discarded due to a generation error Output retries exhausted after 4 attempts';
+    expect(isRetryableApiErrorText(error)).toBe(true);
+    expect(isRetryableApiErrorText(`The run failed with "${error}".`)).toBe(false);
+  });
+
   it('retries Antigravity refusing a model and effort that Google’s model list briefly left out', () => {
     // Production, 2026-12-09: the same flags started 12 seconds later.
     const error =

@@ -703,13 +703,18 @@ const agyEntityNotFoundText = "Google's server stopped this turn partway, answer
 // the ACP stderr writer holds that line back: the turn's error says it once.
 const agyOutputRetriesExhausted = "Output retries exhausted after "
 
-// agyOutputRetriesExhaustedText is what the transcript shows for it. Not re-sent automatically: tools may already
-// have run in the turn.
+// agyGenerationFailurePrefix is the start of agy's whole sentence for it. The server re-sends the turn on it, as it
+// does a Claude overload mid-turn, and shows the auto-retry card: RETRYABLE_ENGINE_ERROR_PREFIXES in @orbit/shared
+// (lowercase there).
+const agyGenerationFailurePrefix = "agent executor error: generating and executing: A response attempt was discarded due to a generation error"
+
+// agyOutputRetriesExhaustedText is the error the turn reports for it: agy's whole sentence, the prefix supplied
+// when only the bare "Output retries exhausted …" reached the runner, so the server knows it to retry.
 func agyOutputRetriesExhaustedText(said string) string {
-	tail := said[strings.Index(said, agyOutputRetriesExhausted):]
-	return "The model failed to produce a usable reply, so Antigravity stopped this turn (" +
-		strings.TrimSuffix(strings.TrimSpace(tail), ".") +
-		"). Send a message to carry on from where it stopped; if it keeps happening, switch to another model."
+	if strings.HasPrefix(said, agyGenerationFailurePrefix) {
+		return said
+	}
+	return agyGenerationFailurePrefix + " " + strings.TrimSpace(said[strings.Index(said, agyOutputRetriesExhausted):])
 }
 
 // antigravityErrorText is the reason a turn failed with, in the shape the clients key on: a rejected
