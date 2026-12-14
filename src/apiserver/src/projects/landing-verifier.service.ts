@@ -245,6 +245,29 @@ export class LandingVerifierService {
   }
 
   /**
+   * Delete a sandboxed `SHELL` step's sandboxes (§6.4.1) once its result is written or its candidate is torn down.
+   * A failure is logged, never thrown: the result is already committed, and the next claim's provision or the
+   * sandbox's own TTL takes what is left.
+   */
+  async deleteShellStepSandboxes(ownerId: string, landingStepId: string): Promise<string[]> {
+    if (!this.sandboxes) return [];
+    try {
+      return await this.sandboxes.deleteLandingShellStepSandboxes(ownerId, landingStepId);
+    } catch (error) {
+      this.logger.warn(
+        `failed to delete sandboxes for landing SHELL step ${landingStepId}: ${(error as Error)?.message ?? error}`,
+      );
+      return [];
+    }
+  }
+
+  /** Why a `SHELL` step cannot run in a sandbox for this owner now, or null (§6.4.1). */
+  async shellStepSandboxRefusal(ownerId: string): Promise<{ code: string; message: string } | null> {
+    if (!this.sandboxes) return { code: 'SANDBOXES_UNAVAILABLE', message: 'This Orbit server has no sandboxes.' };
+    return this.sandboxes.landingStepSandboxRefusal(ownerId);
+  }
+
+  /**
    * Spawn an isolated `LANDING_VERIFIER` session strictly on a post-commit edge using the
    * deterministic `plannedSessionId` already committed on `ProjectLandingPlanStep` (lock-order §60).
    */

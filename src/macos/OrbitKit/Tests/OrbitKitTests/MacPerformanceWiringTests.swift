@@ -364,4 +364,15 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertFalse(consoleModel.contains("URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })"),
                        "ConsoleModel must pass tokenAsync to URLSessionEventStream instead of synchronous token(for:)")
     }
+
+    func testRound15OffMainAvatarDecodeAndSymbolGlyphCache() throws {
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("DecodedPlatformImage(image: PlatformImage(data: data))"),
+                      "AppModel.refreshAvatar must decode avatar image bytes off the main actor")
+
+        let selectable = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/SelectableText.swift")
+        XCTAssertTrue(selectable.contains("private final class MacSymbolGlyphCache")
+                      && selectable.contains("MacSymbolGlyphCache.shared.glyph("),
+                      "SelectableText.symbolAttachment must cache configured SF Symbol NSImage glyphs")
+    }
 }

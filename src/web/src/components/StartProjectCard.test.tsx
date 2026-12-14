@@ -852,7 +852,7 @@ describe('the project branch the card names', () => {
 });
 
 describe('what the card says', () => {
-  it('asks in order: who asks, what done is, how it runs and what comes to the owner, the plan, and Start', async () => {
+  it('asks in order: who asks, how it runs and what comes to the owner, what done is, the plan, and Start', async () => {
     // With the graph's chunk out of reach the plan is its list, whose every word is asserted here.
     vi.spyOn(console, 'error').mockImplementation(() => {});
     planGraph.loads = false;
@@ -869,7 +869,7 @@ describe('what the card says', () => {
     expect(card().querySelector('.start-card-quote-text')?.textContent)
       .toBe('B and C both build on A — one branch checks them together before main.');
     // The three sections, in the order of the questions they answer.
-    expect(sections(card())).toEqual(['Done when · 4 criteria', 'How it runs', 'Plan · 5 tasks in 4 levels']);
+    expect(sections(card())).toEqual(['How it runs', 'Done when · 4 criteria', 'Plan · 5 tasks in 4 levels']);
     // Every criterion is on the card before anything is pressed, clamped until read in full — and
     // here nothing is cut, so there is nothing to open: no Read all, and no More under the words —
     // and what starting binds the project to under them.
@@ -877,7 +877,7 @@ describe('what the card says', () => {
       .toEqual(CRITERIA.map((c) => c.text));
     expect(card().querySelector('.settlement-card-read')).toBeNull();
     expect(card().querySelector('.start-card-quote .start-card-link')).toBeNull();
-    expect(card().querySelector('.start-card-note')?.textContent).toBe(startExplanation(4));
+    expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startExplanation(4));
     // How it runs opens with what the coordinator does with this merge check — no switch, no
     // Automatic — and what still comes to the owner.
     const panel = coordinatorPanel(card());
@@ -897,7 +897,7 @@ describe('what the card says', () => {
     expect(valueOf(card(), 'At most')).toBe('3 tasks at a time');
     expect(rowNames(card())).not.toContain('Landing check');
     expect(rowNames(card())).not.toContain('Merge check');
-    expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true));
+    expect(card().querySelectorAll('.start-card-note')[0]?.textContent).toBe(startHowItRunsNote(true));
     // The plan by level: what starts now, what runs side by side, and who confirms the last one.
     expect(levelsOf(card())).toEqual([
       '1A提醒规则做成两端共用的真源Now',
@@ -922,7 +922,7 @@ describe('what the card says', () => {
     const { card } = await delivered();
     expect(card().querySelector('[role="switch"]')).toBeNull();
     expect(coordinatorPanel(card()).querySelector('.start-card-hint')?.textContent).toBe(RUN_AUTOMATIC_ON_CHECKED);
-    expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true));
+    expect(card().querySelectorAll('.start-card-note')[0]?.textContent).toBe(startHowItRunsNote(true));
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });

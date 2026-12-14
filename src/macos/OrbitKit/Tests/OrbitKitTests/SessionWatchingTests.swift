@@ -123,22 +123,25 @@ final class SessionWatchingTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(summary([
             F.watch(id: "W1", predicate: F.any("TASK_TERMINAL"), targets: F.tasks(4)),
         ])).lineTargetWord, "any 1 of 4 tasks")
-        // A condition this build can't read states no threshold: the line counts the targets it can
-        // see and stops there. AT_LEAST is a predicateVersion 2 quorum and this client reads grammar
-        // 1, so on the watch the browser calls "2 of 4 tasks" this line says nothing about what the
-        // wait needs — "all 4 tasks" would be a requirement of this line's own, said about a
-        // condition the card beside it refuses to show, and the watch matches at two.
+        // A quorum (predicateVersion 2) states its own count, as the browser's line does: the watch
+        // matches at two, so "2 of 4 tasks" is what the wait needs.
         XCTAssertEqual(try XCTUnwrap(summary([
             F.watch(id: "W1", predicate: ["kind": "AT_LEAST", "count": 2, "over": "ALL_TARGETS",
                                           "leaf": "TASK_TERMINAL"],
                     targets: F.tasks(4), predicateVersion: 2),
-        ])).lineTargetWord, "4 tasks")
-        // A leaf a later grammar added is the same case, aggregation and all: this build reads ALL
-        // and still cannot read the leaf it quantifies, so it states no count of them.
+        ])).lineTargetWord, "2 of 4 tasks")
+        // A leaf a later grammar added is read like any other: ALL of them is all four.
         XCTAssertEqual(try XCTUnwrap(summary([
             F.watch(id: "W1", predicate: ["kind": "ALL", "over": "ALL_TARGETS",
                                           "leaf": "TASK_PROGRESS_AT_LEAST", "params": ["percent": 50]],
                     targets: F.tasks(4), predicateVersion: 2),
+        ])).lineTargetWord, "all 4 tasks")
+        // A condition this build can't read states no threshold: the line counts the targets it can
+        // see and stops there. "all 4 tasks" would be a requirement of this line's own, said about a
+        // condition the card beside it refuses to show.
+        XCTAssertEqual(try XCTUnwrap(summary([
+            F.watch(id: "W1", predicate: ["kind": "ALL", "over": "ALL_TARGETS", "leaf": "TASK_REOPENED"],
+                    targets: F.tasks(4), predicateVersion: 5),
         ])).lineTargetWord, "4 tasks")
         // A composite this build does read is not that case: nothing reduced it to one threshold, so
         // it asks for the whole set — the browser's `thresholdOf` rule for it too.

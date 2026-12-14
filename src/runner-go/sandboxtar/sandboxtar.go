@@ -25,7 +25,7 @@ import (
 
 const (
 	// MaxBytes is the most a copy moves, either way (SANDBOX_COPY_MAX_BYTES).
-	MaxBytes int64 = 2 << 30
+	MaxBytes int64 = 4 << 30
 	// MaxEntries is the most entries a copy out extracts.
 	MaxEntries = 1_000_000
 	// maxName is the longest entry name or link target a copy out takes.

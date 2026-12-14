@@ -41,14 +41,12 @@ private struct DriveChatLive: ViewModifier {
                 }
             }
             .onChange(of: sheet, initial: true) { _, sheet in
-                chat.asSheet = sheet
+                chat.asSheet = sheet || narrow
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
             }
             #if os(macOS)
-            // The web keeps the Drive chat closed until its button opens it in a window narrower than 1200
-            // (`WIKI_CHAT_WIDTH.docked`); the Mac measures the window by the detail column's right edge.
-            .onChange(of: chat.windowWidth > 0 && chat.windowWidth < 1200, initial: true) { _, narrow in
+            .onChange(of: narrow, initial: true) { _, narrow in
                 chat.asSheet = sheet || narrow
                 chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
             }
@@ -59,6 +57,18 @@ private struct DriveChatLive: ViewModifier {
             .onChange(of: chat.focusedSessionID) { _, _ in app.syncConsoleFocus() }
             .onAppear { app.syncConsoleFocus() }
             .onDisappear { app.syncConsoleFocus() }
+    }
+
+    /// The web keeps the Drive chat closed until Agents opens it in a window narrower than 1200
+    /// (`WIKI_CHAT_WIDTH.docked`); the Mac measures the window by the detail column's right edge. Before that width is
+    /// known (0) the window counts as narrow too, so the panel never opens by itself on a window that turns out
+    /// narrow; both handlers above read this one value, whichever of them runs last.
+    private var narrow: Bool {
+        #if os(macOS)
+        chat.windowWidth < 1200
+        #else
+        false
+        #endif
     }
 
     /// What the chips follow, as one value to watch.

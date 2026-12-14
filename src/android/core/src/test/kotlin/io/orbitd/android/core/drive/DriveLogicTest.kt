@@ -68,6 +68,33 @@ class DriveLogicTest {
         assertEquals(listOf("alpha", "Zeta", "file2.md", "file10.md"), sorted.map { it.name })
     }
 
+    @Test fun aJsonPreviewIsIndentedInItsOwnOrder() {
+        val minified = """{"events":[{"seq":161,"type":"tool_result","payload":{"text":"a, b: {c}","ok":true,"n":null}}],"empty":{},"none":[ ],"esc":"q\"x"}"""
+        assertEquals("""
+            {
+              "events": [
+                {
+                  "seq": 161,
+                  "type": "tool_result",
+                  "payload": {
+                    "text": "a, b: {c}",
+                    "ok": true,
+                    "n": null
+                  }
+                }
+              ],
+              "empty": {},
+              "none": [],
+              "esc": "q\"x"
+            }
+        """.trimIndent(), DriveLogic.previewText("guest-tail.JSON", minified))
+        // JSON cut at the preview's limit, or not JSON at all, stays as written; so does any other text.
+        val cut = """{"events":[{"seq":161"""
+        assertEquals(cut, DriveLogic.previewText("big.json", cut))
+        assertEquals("""{"a":1}""", DriveLogic.previewText("a.jsonl", """{"a":1}"""))
+        assertEquals("""{"a":1}""", DriveLogic.previewText("notes.txt", """{"a":1}"""))
+    }
+
     @Test fun previewsGoByKindAndSize() {
         assertEquals(DriveLogic.Preview.PICTURE, DriveLogic.preview("sign-in-v3.PNG", 1_200_000))
         assertEquals(DriveLogic.Preview.NONE, DriveLogic.preview("huge.png", 40L * 1024 * 1024))

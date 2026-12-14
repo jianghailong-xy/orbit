@@ -280,6 +280,45 @@ describe('following a target', () => {
       observerSessionId: 'S_COORD',
     });
   });
+
+  it('searches for the session once typing pauses, not once per letter', async () => {
+    const searched: string[] = [];
+    const hit = (q: string) => ({ q, contentSearched: false, total: 1, hits: [{ id: `S_${q || 'recent'}`, title: `Hit for ${q || 'recents'}`, agent: null }] });
+    serve(
+      Object.fromEntries(
+        ['', 'c', 'co', 'coo'].map((q) => [
+          `GET /sessions/search?q=${q}&limit=20`,
+          () => {
+            searched.push(q);
+            return hit(q);
+          },
+        ]),
+      ),
+    );
+    await open({ kind: 'create', targets: [{ kind: 'SESSION', id: 'S_TARGET' }] });
+    await choose('Resume a session');
+    const input = dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    await press(input, 'the session picker');
+    expect(searched).toEqual(['']);
+
+    for (const typed of ['c', 'co', 'coo']) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, typed);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    // Mid-typing the recents stay listed rather than "Searching…" over an empty list.
+    const offered = () => [...document.body.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent);
+    expect(offered()).toEqual(['Hit for recents']);
+
+    // Past the pause: one search, for what was typed last.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    await settle();
+    expect(offered()).toEqual(['Hit for coo']);
+    expect(searched).toEqual(['', 'coo']);
+  });
 });
 
 describe('editing a watch', () => {

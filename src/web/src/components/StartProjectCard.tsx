@@ -535,7 +535,7 @@ export function StartProjectCard({
     <div ref={ref} className="start-card">
       <div className="approval-body is-questions settlement-card-body">
         {/* Three parts, one under the other on the card: the project and who asks, the decision (the
-            coordinator's words, the criteria, how it runs) and the plan. A wide review sets the plan's
+            coordinator's words, how it runs, the criteria) and the plan. A wide review sets the plan's
             graph on the left of the decision under the project's name, so the graph is in view the
             moment it opens (`.start-review[data-layout='wide']`, docs/mocks/start-review-graph-left
             board 02). */}
@@ -561,37 +561,6 @@ export function StartProjectCard({
             {translated.foot}
           </div>
         ) : null}
-
-        {/* Done when: what a press confirms, open — each clamped to two lines, the toggle taking the
-            clamp off while the clamp hides anything. A folded list is an invitation to sign unread. */}
-        <div className="start-card-section">{startDoneWhenHead(items.length)}</div>
-        {items.length > 0 ? (
-          <>
-            <ol
-              ref={criteriaList}
-              id={listId}
-              className={criteriaOpen ? 'settlement-card-criteria is-open' : 'settlement-card-criteria'}
-            >
-              {items.map((item) => (
-                <li key={item.id} value={item.ordinal}>
-                  <span className="settlement-card-criterion">{item.text}</span>
-                </li>
-              ))}
-            </ol>
-            {criteriaOpen || criteriaHide ? (
-              <button
-                type="button"
-                className="settlement-card-read"
-                aria-expanded={criteriaOpen}
-                aria-controls={listId}
-                onClick={() => setCriteriaOpen((open) => !open)}
-              >
-                {criteriaOpen ? ACCEPTANCE_SHOW_LESS_LABEL : acceptanceReadLabel(items.length)}
-              </button>
-            ) : null}
-          </>
-        ) : null}
-        <p className="start-card-note">{startExplanation(items.length)}</p>
 
         {/* How it runs: what the coordinator does first, with what still comes to the owner under it,
             listed — then one row per setting: its name, its current value and a chevron.
@@ -876,6 +845,37 @@ export function StartProjectCard({
         <p className="start-card-note">
           {startHowItRunsNote(asked)}
         </p>
+
+        {/* Done when: what a press confirms, open — each clamped to two lines, the toggle taking the
+            clamp off while the clamp hides anything. A folded list is an invitation to sign unread. */}
+        <div className="start-card-section">{startDoneWhenHead(items.length)}</div>
+        {items.length > 0 ? (
+          <>
+            <ol
+              ref={criteriaList}
+              id={listId}
+              className={criteriaOpen ? 'settlement-card-criteria is-open' : 'settlement-card-criteria'}
+            >
+              {items.map((item) => (
+                <li key={item.id} value={item.ordinal}>
+                  <span className="settlement-card-criterion">{item.text}</span>
+                </li>
+              ))}
+            </ol>
+            {criteriaOpen || criteriaHide ? (
+              <button
+                type="button"
+                className="settlement-card-read"
+                aria-expanded={criteriaOpen}
+                aria-controls={listId}
+                onClick={() => setCriteriaOpen((open) => !open)}
+              >
+                {criteriaOpen ? ACCEPTANCE_SHOW_LESS_LABEL : acceptanceReadLabel(items.length)}
+              </button>
+            ) : null}
+          </>
+        ) : null}
+        <p className="start-card-note">{startExplanation(items.length)}</p>
         </div>
         <div className="start-card-side">
 

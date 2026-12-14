@@ -1,8 +1,8 @@
 # Board harness: Mac and web shots from one real apiserver
 
 Takes every board page (`pages.mjs`) on the web and on the native Mac app at 1100×720 and 1600×1000, from one
-dataset seeded into a real apiserver. Built for the gap inventory board (`../index.html`). The parity-check task
-reuses it.
+dataset seeded into a real apiserver. Built for the gap inventory board (`../index.html`). The parity check
+(`../parity/`, workflow `macos-web-parity.yml`) runs it and compares the pictures with the signed-off baseline.
 
 ## Run it on CI (the usual way)
 
@@ -34,6 +34,26 @@ build of the harness app, then about two minutes of shots).
    constraint that keeps a titled window on screen is turned off, because the runner's screen is 1024×768.
 5. `web-shots.mjs`: Playwright Chromium signs in with the owner's token, opens each page's address and writes
    `<page>-<size>-web.png` at the Mac window's pixel scale (1x on the runner).
+
+6. The Following cards (`pages.mjs` `FOLLOWING_CARD_PAGES`: `following-active`, `following-attention`,
+   `following-history`), last. `seed-following-cards.mjs` adds their watches only now, so every picture above is
+   of the board's dataset alone: a watch over five targets, conditions in the newer grammars (a quorum, progress
+   marks, a stall, a quiet job, a session that finished all its work), one that was stopped, one that expired
+   unheard, one that lost a target and one that lost them all. Then the Mac app is started again for those three
+   pages (it presses the page's tabs), and the web is shot at their addresses (`?tab=`). `following-more` also
+   presses the first card's "+N more", which unfolds the card's details in place.
+7. The Following states (`pages.mjs` `FOLLOWING_STATE_PAGES`), last of all. `seed-following-states.mjs` adds a watch
+   that resumes a session, a notification whose delivery is retrying, a wake refused because its session was moved to
+   Completed (not delivered) and a wake the owner withdrew from its session's queue. Their pages show the tab each
+   lands on, some with every on-screen Details pressed, and the three tabs in dark mode (`dark`: the web's browser
+   prefers dark; the Mac harness draws its window dark). The Mac harness finds "+N more" and Details by their words
+   on the window's own picture (Vision) and clicks them, the lowest first.
+8. The task panel states (`pages.mjs` `TASK_PANEL_PAGES`), after every other page. `seed-task-panel.mjs` adds a
+   running task of the Checkout v2 project with two runs (an older finished one and a live one that never
+   completes), a failed task with one run and its disagreeing acceptance round, and a live watch on the running
+   task. The pages: the live run's conversation with the task open beside it (shot at the 1800×1000 size the page
+   adds, so the web's 1640 px dock breakpoint is covered), the panel over the Tasks list, a task's own address, and
+   the failed task's panel.
 
 ## The dataset (`seed.mjs`)
 

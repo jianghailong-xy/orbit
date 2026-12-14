@@ -1,0 +1,238 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2200px;padding:44px 52px 56px;background:#f4f4f7}
+h1{font-size:32px;font-weight:700;margin-bottom:10px}
+.lede{font-size:16.5px;color:#55555c;line-height:1.6;margin-bottom:26px;max-width:2000px}
+h2{font-size:24px;font-weight:700;margin:6px 0 16px;padding-top:16px;border-top:2px solid #d6d6dc}
+code{font-family:'JetBrains Mono',monospace;font-size:.86em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:34px;align-items:flex-start;margin-bottom:38px;flex-wrap:wrap}
+.fr{display:flex;flex-direction:column}
+.fh{font-size:17px;font-weight:650;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.n{display:inline-flex;height:24px;padding:0 9px;border-radius:12px;border:2px solid #1c1c1e;font-size:13px;align-items:center;flex:none}
+.n.new{background:#0e7490;border-color:#0e7490;color:#fff}
+.cap{font-size:14px;line-height:1.6;color:#3a3a40;margin-top:10px}
+.cap b{color:#1c1c1e}
+.ghost{outline:2.5px dashed #e5372b;outline-offset:2px;border-radius:999px}
+.ghostr{outline:2.5px dashed #e5372b;outline-offset:2px;border-radius:5px}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+/* shared step pieces */
+.g{width:16px;flex:none;text-align:center;font-weight:700;margin-top:1px}
+.ok{color:#28a745}.bad{color:#e5372b}.run{color:#0a7aff}.wait{color:#8e8e93}
+.kind{font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;color:#6b6b72;background:rgba(120,120,128,.14);flex:none;letter-spacing:.02em}
+.sbx{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:600;padding:1.5px 6px 1.5px 5px;border-radius:999px;color:#0e7490;background:rgba(8,145,178,.13);white-space:nowrap;min-width:0;overflow:hidden}
+.sbx svg{width:10px;height:10px;flex:none}
+.sbx .im{font-family:'JetBrains Mono',monospace;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+.guard{font-size:10px;font-weight:600;padding:1.5px 6px;border-radius:999px;color:#6b6b72;background:rgba(120,120,128,.14)}
+/* Mac */
+.mac{width:720px;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);font-size:13px}
+.mbar{height:38px;background:#f6f6f8;border-bottom:1px solid #e5e5ea;display:flex;align-items:center;gap:8px;padding:0 14px;color:#6b6b72;font-size:12.5px}
+.mbar i{width:12px;height:12px;border-radius:6px;background:#ff5f57;display:inline-block}.mbar i:nth-child(2){background:#febc2e}.mbar i:nth-child(3){background:#28c840}
+.mbar span{margin-left:10px;font-weight:600;color:#3a3a40}
+.mbody{padding:16px 22px 20px;background:#fff}
+.card{border:1px solid rgba(0,122,255,.25);background:rgba(0,122,255,.035);border-radius:10px;padding:12px 14px}
+.card.red{border-color:rgba(229,55,43,.32);background:rgba(229,55,43,.04)}
+.ch{display:flex;align-items:center;gap:8px}
+.ch .t{font-weight:600;font-size:13.5px}
+.pill{margin-left:auto;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;color:#0a7aff;background:rgba(10,122,255,.12);white-space:nowrap}
+.pill.red{color:#e5372b;background:rgba(229,55,43,.12)}
+.meta{font-size:11px;color:#8a8a8e;margin:3px 0 10px 24px}
+.steps{border:1px solid rgba(120,120,128,.22);border-radius:8px;background:rgba(0,0,0,.015)}
+.st{display:flex;gap:8px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid rgba(120,120,128,.15)}
+.st:last-child{border-bottom:0}
+.st.hl{background:rgba(0,122,255,.04)}
+.sm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.nm{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;min-width:0}
+.sub{font-size:12px;color:#8a8a8e}
+.sub.err{color:#e5372b;font-family:inherit}
+.dur{font-size:11px;color:#8a8a8e;flex:none}
+.dur.run{color:#0a7aff}
+.tip{position:absolute;background:#fafafa;border:1px solid #c9c9cf;border-radius:5px;padding:3px 8px;font-size:11.5px;box-shadow:0 4px 12px rgba(0,0,0,.14);white-space:nowrap;color:#1c1c1e}
+/* iPhone */
+.phone{width:393px;height:600px;border-radius:44px;background:#fff;box-shadow:0 0 0 10px #1c1c1e,0 18px 40px rgba(0,0,0,.25);overflow:hidden;position:relative;font-size:15px;margin:10px}
+.phone.dark{background:#000;color:#fff}
+.sb{height:50px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 6px;font-weight:600;font-size:15px}
+.nav{height:44px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;border-bottom:.5px solid rgba(60,60,67,.18)}
+.phone.dark .nav{border-color:rgba(84,84,88,.6)}
+.chat{padding:12px 14px}
+.bub{font-size:15px;line-height:1.4;margin-bottom:12px;color:#3a3a40}
+.phone.dark .bub{color:#d1d1d6}
+.pc{border:1px solid rgba(0,122,255,.25);background:rgba(0,122,255,.035);border-radius:12px;padding:12px}
+.phone.dark .pc{border-color:rgba(10,132,255,.4);background:rgba(10,132,255,.08)}
+.pc .t{font-weight:600;font-size:15px}
+.pc .meta{margin-left:0;font-size:12px}
+.pst{display:flex;gap:8px;padding:9px 10px;border-bottom:1px solid rgba(120,120,128,.15)}
+.pst:last-child{border-bottom:0}
+.pst .l1{display:flex;align-items:baseline;gap:6px;font-weight:600;font-size:15px}
+.pst .l1 .dur{margin-left:auto;font-size:12px;font-weight:400}
+.pst .l2{display:flex;align-items:center;gap:5px;margin-top:3px;min-width:0}
+.pst .cmd{font-family:'JetBrains Mono',monospace;font-size:12px;color:#8a8a8e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.phone.dark .kind{color:#aeaeb2;background:rgba(120,120,128,.28)}
+.phone.dark .sbx{color:#67e8f9;background:rgba(34,211,238,.18)}
+.phone.dark .steps{border-color:rgba(84,84,88,.6);background:rgba(255,255,255,.03)}
+.phone.dark .pst{border-color:rgba(84,84,88,.5)}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:120px;background:#f2f2f7;border-radius:12px 12px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.18)}
+.grab{width:36px;height:5px;border-radius:3px;background:#c7c7cc;margin:6px auto 10px}
+.seg{margin:0 16px 14px;background:#e3e3e8;border-radius:8px;display:flex;padding:2px;font-size:13px;font-weight:600}
+.seg div{flex:1;text-align:center;padding:5px}.seg .on{background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.grp{margin:0 16px;background:#fff;border-radius:10px}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.25)}
+/* Android */
+.and{width:412px;height:520px;border-radius:28px;background:#fdfbff;box-shadow:0 0 0 9px #2b2b2f,0 18px 40px rgba(0,0,0,.25);overflow:hidden;font-family:Roboto,Inter,sans-serif;margin:10px}
+.and .sb{height:34px;font-size:13px;padding:0 22px 4px;font-weight:500}
+.atop{height:56px;display:flex;align-items:center;padding:0 16px;font-size:20px;font-weight:500;color:#1b1b1f}
+.ac{margin:8px 12px;border:1px solid rgba(26,115,232,.3);background:rgba(26,115,232,.06);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.ac.red{border-color:rgba(186,26,26,.3);background:rgba(186,26,26,.06)}
+.ah{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.ah .pill{font-size:11px}
+.ast{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(0,0,0,.07)}
+.ast:last-child{border-bottom:0}
+.ast .mk{font-weight:700;font-size:14px;width:12px}
+.ast .kind{font-family:Roboto,Inter,sans-serif;font-size:11px;font-weight:600;color:#45464f;background:#e1e2ec}
+.ast .nm{font-size:12.5px}
+.ast .sub{font-size:11px}
+.asb{display:inline-flex;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;color:#0e7490;background:rgba(8,145,178,.13);white-space:nowrap;overflow:hidden;min-width:0}
+.asb .im{font-family:'JetBrains Mono',monospace;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+/* tables */
+table{border-collapse:collapse;font-size:14px;background:#fff;border-radius:12px;overflow:hidden;width:100%}
+td,th{border-bottom:1px solid #e5e5ea;padding:9px 13px;text-align:left;vertical-align:top;line-height:1.55}
+th{background:#f8f8fa;font-weight:650}
+.panel{background:#fff;border-radius:14px;padding:18px 22px;font-size:14.5px;line-height:1.75}
+.panel h3{font-size:17px;margin-bottom:8px}
+.q b{color:#0e7490}
+</style></head><body><div class="board">
+<h1>Landing 卡片 · SHELL 步骤的 Sandbox 标记 —— Mac / iPhone / Android</h1>
+<div class="lede">Web 已按你选的推荐实现（<code>cad3c1cccc</code>）：在沙箱里跑的 SHELL 步骤带青色 “Sandbox” 徽章，自定义镜像显示最后一段 + CPU，沙箱起不来时标题改为 “Landing blocked · Sandbox couldn't run a check”。本板把同一规则搬到三个原生端。
+三端今天的步骤行都照代码画出：Mac 与 iPad 用完整行 <code>stepRow</code>（类型芯片在左），iPhone 聊天里用紧凑行 <code>compactStepRow</code>（芯片在第二行、和命令同排），点开是详情 sheet <code>sheetStepRow</code>；Android 用 <code>CandidateStepRow</code>。红色虚线 = 新增。界面文字英文，标注中文。</div>
+
+<h2>1 · Mac（iPad 同一布局）</h2>
+<div class="row">
+ <div class="fr"><div class="fh"><span class="n">① 今天</span>Coordinator 聊天里的候选卡</div>
+ <div class="mac"><div class="mbar"><i></i><i></i><i></i><span>Coordinator · Agent-First Landing</span></div><div class="mbody">
+  <div class="card"><div class="ch"><span class="run">◌</span><span class="t">Landing into main · 2 tasks batched</span><span class="pill">Verifying · 3m</span></div>
+  <div class="meta mono">candidate tree 3333333 · base 1111111</div>
+  <div class="steps">
+   <div class="st"><span class="g ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Typecheck</div><div class="sub mono">npm run typecheck</div></div><span class="dur">1m 30s</span></div>
+   <div class="st"><span class="g ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Unit tests</div><div class="sub mono">npm test</div></div><span class="dur">1m 30s</span></div>
+   <div class="st hl"><span class="g run">◌</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Integration tests</div><div class="sub mono">npm run test:integration</div></div><span class="dur run">2m 50s</span></div>
+  </div></div></div></div>
+ <div class="cap">三行长得一样：看不出后两步在沙箱里跑。</div></div>
+
+ <div class="fr"><div class="fh"><span class="n new">② 提案</span>徽章放步骤名后（同 web）</div>
+ <div class="mac" style="position:relative"><div class="mbar"><i></i><i></i><i></i><span>Coordinator · Agent-First Landing</span></div><div class="mbody">
+  <div class="card"><div class="ch"><span class="run">◌</span><span class="t">Landing into main · 2 tasks batched</span><span class="pill">Verifying · 3m</span></div>
+  <div class="meta mono">candidate tree 3333333 · base 1111111</div>
+  <div class="steps">
+   <div class="st"><span class="g ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Typecheck</div><div class="sub mono">npm run typecheck</div></div><span class="dur">1m 30s</span></div>
+   <div class="st"><span class="g ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Unit tests <span class="sbx ghost">BOX<span>Sandbox</span></span></div><div class="sub mono">npm test</div></div><span class="dur">1m 30s</span></div>
+   <div class="st hl"><span class="g run">◌</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Integration tests <span class="sbx ghost" id="hov">BOX<span>Sandbox</span><span class="im">· ci-node:22-bookworm · 2 CPU</span></span></div><div class="sub mono">npm run test:integration</div></div><span class="dur run">2m 50s</span></div>
+  </div></div></div>
+  <div class="tip" style="left:300px;top:262px">Runs in a fresh Orbit sandbox: ghcr.io/acme/ci-node:22-bookworm · 2 CPU</div></div>
+ <div class="cap">SF Symbol <code>shippingbox</code> + “Sandbox”，胶囊形，与 QUIET / 护栏徽章同排同形。自定义镜像写最后一段 + CPU；<b>悬停</b>（<code>.help</code>）显示完整引用。</div></div>
+</div>
+
+<h2>2 · iPhone（聊天里的紧凑行 + 详情 sheet）</h2>
+<div class="row">
+ <div class="fr"><div class="fh"><span class="n">① 今天</span>紧凑行</div>
+ <div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="nav">Coordinator</div><div class="chat">
+  <div class="bub">Two tasks are ready, so I submitted them as one landing candidate.</div>
+  <div class="pc"><div class="ch"><span class="run">◌</span><span class="t">Landing into main · 2 tasks</span><span class="pill">Verifying</span></div>
+  <div class="meta mono">tree 3333333 · base 1111111</div>
+  <div class="steps">
+   <div class="pst"><span class="g ok">✓</span><div class="sm"><div class="l1">Typecheck<span class="dur">1m 30s</span></div><div class="l2"><span class="kind">SHELL</span><span class="cmd">npm run typecheck</span></div></div></div>
+   <div class="pst"><span class="g ok">✓</span><div class="sm"><div class="l1">Unit tests<span class="dur">1m 30s</span></div><div class="l2"><span class="kind">SHELL</span><span class="cmd">npm test</span></div></div></div>
+   <div class="pst"><span class="g run">◌</span><div class="sm"><div class="l1">Integration tests<span class="dur run">2m 50s</span></div><div class="l2"><span class="kind">SHELL</span><span class="cmd">npm run test:integration</span></div></div></div>
+  </div></div></div></div></div>
+
+ <div class="fr"><div class="fh"><span class="n new">② 提案</span>紧凑行只写 “Sandbox”</div>
+ <div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="nav">Coordinator</div><div class="chat">
+  <div class="bub">Two tasks are ready, so I submitted them as one landing candidate.</div>
+  <div class="pc"><div class="ch"><span class="run">◌</span><span class="t">Landing into main · 2 tasks</span><span class="pill">Verifying</span></div>
+  <div class="meta mono">tree 3333333 · base 1111111</div>
+  <div class="steps">
+   <div class="pst"><span class="g ok">✓</span><div class="sm"><div class="l1">Typecheck<span class="dur">1m 30s</span></div><div class="l2"><span class="kind">SHELL</span><span class="cmd">npm run typecheck</span></div></div></div>
+   <div class="pst"><span class="g ok">✓</span><div class="sm"><div class="l1">Unit tests<span class="dur">1m 30s</span></div><div class="l2"><span class="kind">SHELL</span><span class="sbx ghost">BOX<span>Sandbox</span></span><span class="cmd">npm test</span></div></div></div>
+   <div class="pst"><span class="g run">◌</span><div class="sm"><div class="l1">Integration tests<span class="dur run">2m 50s</span></div><div class="l2"><span class="kind">SHELL</span><span class="sbx ghost">BOX<span>Sandbox</span></span><span class="cmd">npm run test:integration</span></div></div></div>
+  </div></div></div></div>
+ <div class="cap" style="width:413px">第二行本来就挤（芯片 + 命令，单行）。这里<b>只写 “Sandbox”</b>，镜像和 CPU 放进详情 sheet，命令少被截。</div></div>
+
+ <div class="fr"><div class="fh"><span class="n new">② 提案</span>点开卡片 → 详情 sheet</div>
+ <div class="phone"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="nav">Coordinator</div><div class="dim"></div>
+  <div class="sheet"><div class="grab"></div><div class="seg"><div class="on">Checks</div><div>Policy</div><div>Evidence</div></div>
+  <div class="grp steps" style="border:0">
+   <div class="pst"><span class="g ok">✓</span><div class="sm"><div class="l1">Unit tests<span class="dur">1m 30s</span></div><div class="l2"><span class="kind">SHELL</span><span class="sbx ghost">BOX<span>Sandbox</span></span></div><div class="cmd" style="margin-top:3px">npm test</div></div></div>
+   <div class="pst"><span class="g run">◌</span><div class="sm"><div class="l1">Integration tests<span class="dur run">2m 50s</span></div><div class="l2"><span class="kind">SHELL</span><span class="sbx ghost">BOX<span>Sandbox</span><span class="im">· ci-node:22-bookworm · 2 CPU</span></span></div><div class="cmd ghostr" style="margin-top:4px;white-space:normal">ghcr.io/acme/ci-node:22-bookworm</div><div class="cmd" style="margin-top:3px">npm run test:integration</div></div></div>
+  </div></div></div>
+ <div class="cap" style="width:413px">sheet 里有空间：徽章写镜像最后一段 + CPU；手机没有悬停，所以<b>完整引用单独一行</b>（仅自定义镜像时出现）。</div></div>
+
+ <div class="fr"><div class="fh"><span class="n new">② 提案</span>暗色</div>
+ <div class="phone dark"><div class="sb"><span>9:41</span><span>●●● ▮</span></div><div class="nav">Coordinator</div><div class="chat">
+  <div class="pc"><div class="ch"><span class="run" style="color:#0a84ff">◌</span><span class="t">Landing into main · 2 tasks</span><span class="pill" style="color:#0a84ff;background:rgba(10,132,255,.2)">Verifying</span></div>
+  <div class="meta mono">tree 3333333 · base 1111111</div>
+  <div class="steps">
+   <div class="pst"><span class="g ok" style="color:#30d158">✓</span><div class="sm"><div class="l1">Unit tests<span class="dur">1m 30s</span></div><div class="l2"><span class="kind">SHELL</span><span class="sbx ghost">BOX<span>Sandbox</span></span><span class="cmd">npm test</span></div></div></div>
+   <div class="pst"><span class="g" style="color:#0a84ff">◌</span><div class="sm"><div class="l1">Integration tests<span class="dur run" style="color:#0a84ff">2m 50s</span></div><div class="l2"><span class="kind">SHELL</span><span class="sbx ghost">BOX<span>Sandbox</span></span><span class="cmd">npm run test:integration</span></div></div></div>
+  </div></div></div></div>
+ <div class="cap" style="width:413px">原生端支持暗色：浅色 <code>#0E7490</code> 字 / 13% 底；暗色 <code>#67E8F9</code> 字 / 18% 底（一个 asset 颜色两套值）。</div></div>
+</div>
+
+<h2>3 · Android</h2>
+<div class="row">
+ <div class="fr"><div class="fh"><span class="n">① 今天</span><code>CandidateStepRow</code></div>
+ <div class="and"><div class="sb"><span>9:41</span><span>▾ ▮</span></div><div class="atop">Coordinator</div>
+  <div class="ac"><div class="ah">↻ Landing into main · 2 tasks<span class="pill">Verifying</span></div>
+  <div class="steps" style="background:#fff">
+   <div class="ast"><span class="mk ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Typecheck</div><div class="sub mono">npm run typecheck</div></div><span class="dur">1m 30s</span></div>
+   <div class="ast"><span class="mk ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Unit tests</div><div class="sub mono">npm test</div></div><span class="dur">1m 30s</span></div>
+   <div class="ast"><span class="mk run">↻</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Integration tests</div><div class="sub mono">npm run test:integration</div></div><span class="dur run">2m 50s</span></div>
+  </div></div></div></div>
+ <div class="fr"><div class="fh"><span class="n new">② 提案</span>名字后加徽章（放不下就换行）</div>
+ <div class="and"><div class="sb"><span>9:41</span><span>▾ ▮</span></div><div class="atop">Coordinator</div>
+  <div class="ac"><div class="ah">↻ Landing into main · 2 tasks<span class="pill">Verifying</span></div>
+  <div class="steps" style="background:#fff">
+   <div class="ast"><span class="mk ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Typecheck</div><div class="sub mono">npm run typecheck</div></div><span class="dur">1m 30s</span></div>
+   <div class="ast"><span class="mk ok">✓</span><span class="kind">SHELL</span><div class="sm"><div class="nm">Unit tests <span class="asb ghost">Sandbox</span></div><div class="sub mono">npm test</div></div><span class="dur">1m 30s</span></div>
+   <div class="ast"><span class="mk run">↻</span><span class="kind">SHELL</span><div class="sm"><div class="nm" style="flex-wrap:wrap">Integration tests <span class="asb ghost">Sandbox<span class="im">&nbsp;· ci-node:22-bookworm · 2 CPU</span></span></div><div class="sub mono">npm run test:integration</div></div><span class="dur run">2m 50s</span></div>
+  </div></div></div>
+ <div class="cap" style="width:432px">Android 的芯片全是纯文字（无图标库），徽章也<b>只用文字</b>。名字和徽章放进 <code>FlowRow</code>，窄时徽章换行；镜像名过长省略号截断。</div></div>
+ <div class="fr"><div class="fh"><span class="n new">② 提案</span>失败标题（三端）</div>
+ <table style="width:760px">
+ <tr><th style="width:120px">端</th><th>今天（STEP_SANDBOX_FAILED）</th><th>提案</th></tr>
+ <tr><td>Mac / iPhone</td><td>Landing blocked</td><td rowspan="2" style="vertical-align:middle"><b>Landing blocked · Sandbox couldn't run a check</b><br><span style="color:#6b6b72;font-size:13px">（与 web 同一串；右侧 pill 仍显示错误码；步骤下服务端摘要原样）</span></td></tr>
+ <tr><td>Android</td><td>✕ Landing blocked · STEP_SANDBOX_FAILED</td></tr>
+ </table>
+ <div class="cap" style="width:760px">今天 Mac/iPhone 只写 “Landing blocked”，Android 把错误码拼进标题；都没说出“命令根本没跑”。三端的字串已在 OrbitKit / Android 的 copy 文件里（随 web 提交加入，parity 测试锁定）。</div>
+ </div>
+</div>
+
+<h2>4 · 规则与改动</h2>
+<div class="row" style="flex-wrap:nowrap">
+<div style="flex:1.1"><table>
+<tr><th style="width:36%">情况</th><th>Mac / iPad</th><th>iPhone 紧凑行</th><th>iPhone sheet</th><th>Android</th></tr>
+<tr><td>无 <code>sandbox</code>（runner 主机）</td><td colspan="4">不变，无标记</td></tr>
+<tr><td>默认镜像</td><td colspan="4"><code>Sandbox</code></td></tr>
+<tr><td>自定义镜像 / CPU</td><td>· repo:tag · N CPU；悬停看全名</td><td>只 <code>Sandbox</code></td><td>· repo:tag · N CPU + 全名一行</td><td>· repo:tag · N CPU</td></tr>
+<tr><td>任何状态（含 RUNNING / FAILED / REUSED）</td><td colspan="4">都显示——说的是“在哪跑”，不是结果</td></tr>
+<tr><td>候选失败码 STEP_SANDBOX_FAILED</td><td colspan="4">标题 “Landing blocked · Sandbox couldn't run a check”</td></tr>
+</table></div>
+<div class="panel" style="flex:1"><h3>会改的文件</h3>
+<code>OrbitKit/Models/LandingPolicy.swift</code>：<code>LandingPlanStepSpec</code> 解码 <code>sandbox {image, cpu}</code>（今天被丢弃）<br>
+<code>OrbitKit/App/LandingPolicyCopy.swift</code>：徽章文字助手、<code>blockedTitle</code> 认 STEP_SANDBOX_FAILED<br>
+<code>OrbitApp/Views/LandingCandidateReceiptView.swift</code>：<code>stepRow</code> / <code>compactStepRow</code> / <code>sheetStepRow</code> 加徽章<br>
+<code>android/core/.../LandingPolicyModels.kt</code>：<code>InspectionStepSpec.sandbox</code>、标题<br>
+<code>android/app/.../InlineLandingCardView.kt</code>：<code>CandidateStepRow</code> 加徽章<br>
+测试：OrbitKit 解码 + 标题单测；Android 单测 + Compose 测试标签 <code>:sandbox</code>。Mac/iOS 构建与测试在 orbit-ws05 跑。</div>
+</div>
+
+<div class="panel"><h3>待你定</h3>
+<p class="q"><b>Q1 iPhone 紧凑行写多少</b>：A 只写 “Sandbox”，镜像/CPU 进 sheet（推荐）／ B 和 web 一样写全（命令会被截得更狠）。</p>
+<p class="q"><b>Q2 手机上完整镜像名</b>：A iPhone sheet 里单独一行，仅自定义镜像时（推荐）；Android 无 sheet，只显示最后一段／ B 两端都不显示全名。</p>
+<p class="q"><b>Q3 颜色</b>：A 三端都用 web 的青色 <code>#0E7490</code>，暗色 <code>#67E8F9</code>（推荐，跨端一致、小字够对比）／ B Apple 用系统 <code>.teal</code>（浅色下 10pt 字对比偏低）。</p>
+<p class="q" style="margin:0"><b>Q4 Android 图标</b>：A 纯文字，和它其他芯片一致（推荐）／ B 加一个盒子字形。</p>
+</div>
+</div>
+<script>
+const BOX='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 1.75 13.5 4.75v6.5L8 14.25 2.5 11.25v-6.5z"/><path d="M2.5 4.75 8 7.75l5.5-3M8 7.75v6.5"/></svg>';
+document.querySelectorAll('.sbx').forEach(e=>{e.innerHTML=e.innerHTML.replace('BOX',BOX)});
+</script>
+</body></html>

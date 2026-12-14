@@ -99,3 +99,28 @@ func TestAntigravityTurnCarriesFailureAndAdmission(t *testing.T) {
 		}
 	}
 }
+
+// agy giving up after the model's reply failed on every attempt (owner, 2026-12-13) is reported in agy's whole
+// sentence, which the server retries on, even when only the bare one arrived; its bare stderr echo is held back so
+// the transcript says it once.
+func TestAntigravityOutputRetriesExhausted(t *testing.T) {
+	const said = "agent executor error: generating and executing: A response attempt was discarded due to a generation error Output retries exhausted after 4 attempts"
+	want := said
+	for _, got := range []engineFailure{
+		antigravityTurnFailureOf(nil, said, time.Now()),
+		antigravityTurnFailureOf(nil, "Output retries exhausted after 4 attempts", time.Now()),
+	} {
+		if got.Kind != "" || got.Text != want {
+			t.Fatalf("got %+v", got)
+		}
+	}
+
+	var emitted []string
+	w := &agyACPStderrWriter{client: &agyACPClient{}, emit: func(_ string, p map[string]interface{}) {
+		emitted = append(emitted, p["stderr"].(string))
+	}}
+	_, _ = w.Write([]byte("Output retries exhausted after 4 attempts\nsomething else\n"))
+	if len(emitted) != 1 || emitted[0] != "something else\n" {
+		t.Fatalf("stderr emitted %q", emitted)
+	}
+}
