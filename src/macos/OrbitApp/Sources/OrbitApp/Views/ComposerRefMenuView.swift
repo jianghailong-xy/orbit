@@ -48,6 +48,10 @@ struct ComposerRefMenuView: View {
             }
         }
         .refMenuSurface(shape: shape)
+        // The card shows only while the composer holds the keyboard. Without this, a tap on a row
+        // lowered the keyboard first (`KeyboardDismissInstaller`), the card went with it, and the
+        // row's pick never fired.
+        .keepsKeyboardOpen()
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(heading)

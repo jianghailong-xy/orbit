@@ -1232,10 +1232,9 @@ func syncRemoteSubagentChanges(tree, workDir string, claim remoteSubagentClaim) 
 		return "", note, err
 	}
 	if index != "" {
-		args := []string{"-c", "commit.gpgsign=false"}
-		if gitIdentityMissing(tree) {
-			args = append(args, "-c", "user.name=Orbit", "-c", "user.email=orbit@localhost")
-		}
+		// Orbit's own sync commit always carries Orbit's identity; a machine's
+		// configured identity is the owner's, and can be private.
+		args := []string{"-c", "commit.gpgsign=false", "-c", "user.name=Orbit", "-c", "user.email=orbit@local"}
 		if _, err := git(tree, append(args, "commit", "--no-verify", "-m", "Sync remote SubAgent changes")...); err != nil {
 			return "", note, err
 		}

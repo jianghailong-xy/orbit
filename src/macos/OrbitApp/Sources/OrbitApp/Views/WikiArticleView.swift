@@ -154,13 +154,15 @@ struct WikiContentsRows: View {
     }
 
     private func macTopicGroup(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        // The web's `.wk-toc-cat`: its head 49pt under the row above's middle and 28pt over its first topic's, the
+        // topics 32pt apart (parity run 48240745584).
+        VStack(alignment: .leading, spacing: 0) {
             Text(group.title)
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .padding(.horizontal, 8)
-                .padding(.top, 14)
-                .padding(.bottom, 3)
+                .padding(.top, 18)
+                .padding(.bottom, 6)
             ForEach(group.topics) { topic in
                 macTopicRow(topic)
             }
@@ -278,6 +280,7 @@ struct WikiContentsRows: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(open == 0 ? Color.accentColor.opacity(0.10) : Color.clear)
+        .modifier(MacContentsColumnRow(on: macColumn, head: false))
         if let open {
             ForEach(topic.parts) { part in
                 Button { pick(.article(topic: topic.slug, part: part.part)) } label: {
@@ -357,6 +360,37 @@ struct WikiContentsRows: View {
         .listRowBackground(lit ? Color.accentColor.opacity(0.10) : Color.clear)
     }
 }
+
+#if os(macOS)
+/// The Mac column's category heads and topic rows on the web's lines (`.wk-toc-cat` and `.wk-toc-item`, owner ruling F,
+/// 2026-12-03): a row is 32 pt, as the column's other rows, and a head stands 24 pt under the row before it and 5 pt
+/// over its first topic, so "Other" is 254 down the window and its topics 282 and 314, as on the web. Only the
+/// vertical changes: the rows keep the column's leading and trailing edges they had.
+struct MacContentsColumnRow: ViewModifier {
+    static let rowHeight: CGFloat = 32
+    let on: Bool
+    let head: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .padding(.top, head ? 24 : 0)
+                .padding(.bottom, head ? 5 : 0)
+                .frame(minHeight: head ? nil : Self.rowHeight)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+        } else {
+            content
+        }
+    }
+}
+#else
+/// The phone's sheet and the iPad's column keep the system's rows.
+struct MacContentsColumnRow: ViewModifier {
+    let on: Bool
+    let head: Bool
+    func body(content: Content) -> some View { content }
+}
+#endif
 
 // MARK: - one article
 

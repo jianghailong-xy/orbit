@@ -62,6 +62,15 @@ export interface ManagedRunnerProfile {
    */
   files?: { namespace: string };
   /**
+   * Pre-warmed blank data volumes (Tier 5A, docs/managed-runner-volume-pool.md). Absent, or `size` 0: every new
+   * runner's volume is provisioned on demand, as before. `size` N (at most MANAGED_VOLUME_POOL_MAX): the manager keeps
+   * N formatted, initialized volumes of `storage` ready, and a new runner's fixed-name claim binds to one of them
+   * instead of waiting for a volume to be provisioned and formatted; when none is ready it is provisioned on demand.
+   * Needs the pool's RBAC and admission rules (deploy/managed-runner/admission/volume-pool-admission-webhook.template.json).
+   * Size 0 with the section kept finishes the fills already under way and claims nothing.
+   */
+  volumePool?: { size: number };
+  /**
    * Orbit Cloud sandboxes (docs/sandbox-design.md §3-§5). Absent, this environment has none. Present, it is the second
    * context the sandbox manager acts in, and every fact the sandbox tasks read from the profile. The switch
    * (managed-runner-sandbox-gate.ts) is separate: a profile carrying this does nothing while it is off.
@@ -88,8 +97,13 @@ export interface ManagedRunnerProfile {
      *  onto it. Only beside `stableImage`. */
     stableImageRevision?: string;
     /** The stable release `stableImage` was published for, `X.Y.Z`, as `imageVersion` is `image`'s. Only beside
-     *  `stableImage`: without it no runner on a beta is moved onto `stableImage` while it runs (decision B1). */
+     *  `stableImage`: without it no runner on a beta is moved onto `stableImage` while it runs (decision B1). With
+     *  `stableImagePinned`, a prerelease (`0.2.2-beta.17`) is accepted too. */
     stableImageVersion?: string;
+    /** `true`: the operator pinned `stableImage` (with its revision and version) by hand, and the two-stage deploy keeps
+     *  it rather than write the newest `vX.Y.Z` tag's image (deploy/managed-runner/README.md, "Pinning the stable
+     *  image"). Only beside `stableImage`. */
+    stableImagePinned?: boolean;
     /** The Orbit server the runner reports to: HTTPS, or HTTP to a loopback address. */
     serverUrl: string;
     /** Host names every runner Pod resolves to a private address of this deployment instead of asking DNS: the
@@ -370,6 +384,9 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const PLACEHOLDER = /REPLACE_ME|__[A-Z0-9_]+__|\$\{/;
 
 /** Validate a parsed profile. Every problem is reported, not just the first. */
+/** The most pre-warmed volumes a profile may keep (`volumePool.size`): a handful covers the signups of an hour. */
+export const MANAGED_VOLUME_POOL_MAX = 10;
+
 export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileResult {
   const problems: string[] = [];
   const at = (path: string): unknown =>
@@ -446,6 +463,7 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
       capacity: text('storage.capacity', QUANTITY, 'is not a quantity'),
     },
     ...(at('files') === undefined ? {} : { files: { namespace: text('files.namespace', DNS_LABEL, 'must be a DNS label') } }),
+    ...(at('volumePool') === undefined ? {} : { volumePool: { size: count('volumePool.size', 0, MANAGED_VOLUME_POOL_MAX) } }),
     ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, https, at, problems) }),
     runner: {
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
@@ -465,8 +483,14 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
         ? { stableImageRevision: text('runner.stableImageRevision', SOURCE_REVISION, 'must be a git commit SHA (7 to 40 lowercase hex)') }
         : {}),
       ...(at('runner.stableImageVersion') !== undefined
-        ? { stableImageVersion: text('runner.stableImageVersion', STABLE_RELEASE_VERSION, 'must be a stable release version, such as 0.2.0') }
+        ? {
+            stableImageVersion:
+              at('runner.stableImagePinned') === true
+                ? text('runner.stableImageVersion', RELEASE_VERSION, 'must be a release version, such as 0.2.0 or 0.2.2-beta.17')
+                : text('runner.stableImageVersion', STABLE_RELEASE_VERSION, 'must be a stable release version, such as 0.2.0 (a prerelease only with runner.stableImagePinned)'),
+          }
         : {}),
+      ...(at('runner.stableImagePinned') === true ? { stableImagePinned: true } : {}),
       serverUrl: https('runner.serverUrl', true),
       ...(at('runner.hostAliases') !== undefined ? { hostAliases: hostAliasesOf(at('runner.hostAliases'), at('runner.serverUrl'), problems) } : {}),
       maxConcurrent: count('runner.maxConcurrent', 1),
@@ -493,7 +517,9 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     },
     lifecycle: lifecycleOf(count, backoff),
   };
-  for (const field of ['stableImageRevision', 'stableImageVersion'] as const) {
+  const pinned = at('runner.stableImagePinned');
+  if (pinned !== undefined && typeof pinned !== 'boolean') problems.push('runner.stableImagePinned must be true or false');
+  for (const field of ['stableImageRevision', 'stableImageVersion', 'stableImagePinned'] as const) {
     if (at(`runner.${field}`) !== undefined && at('runner.stableImage') === undefined) problems.push(`runner.${field} is given without runner.stableImage`);
   }
   // The mount credential never enters the runner's namespace (§4.3): its Secret lives where only the plugin reads it.

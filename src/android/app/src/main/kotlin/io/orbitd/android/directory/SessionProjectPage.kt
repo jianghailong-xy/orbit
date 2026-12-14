@@ -703,6 +703,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                                 onDecline = { merge.declineCandidate(it) },
                                 onCancel = { merge.cancelCandidate(it) },
                                 now = now,
+                                hasCoordinator = project?.text("coordinatorSessionId") != null,
+                                loadEvidence = projects::evidencePicture,
                             )
                         }
                     }

@@ -52,6 +52,24 @@ class AutoRetryCardTest : ComposerShellTest() {
             ComposerShell.body("POST sessions/${ComposerShell.SESSION}/retry-message"))
     }
 
+    /** docs/mocks/agy-output-retries: a provider that could not answer on this model may on another — the card offers the composer's
+     * next one, and the re-send through the door carries it, which moves the session onto it. */
+    @Test fun aProviderErrorOffersTheNextModelAndRetriesOnIt() {
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
+            "version":"0.1.230","engines":[{"engine":"claude","installed":true,"auth":"yes"}],
+            "modelCatalog":{"claude":[{"value":"claude-opus-5-5","label":"Opus 5.5"},{"value":"claude-sonnet-5-5","label":"Sonnet 5.5"}]}}""")
+        failed(null, 3, user(1, "Run the migration"), assistant(2, "Starting."),
+            assistant(3, "API Error: 529 {\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}"))
+        signIn(); openSession()
+        awaitText("Auto-retry gave up")
+        await { has(button("Retry on Sonnet 5.5")) }
+        assertTrue(shows("Or another model:"))
+        compose.onNode(button("Retry on Sonnet 5.5")).performScrollTo().performClick()
+        await { ComposerShell.calls.any { it == "POST sessions/${ComposerShell.SESSION}/retry-message" } }
+        assertEquals("claude-sonnet-5-5",
+            ComposerShell.body("POST sessions/${ComposerShell.SESSION}/retry-message")?.get("model")?.jsonPrimitive?.content)
+    }
+
     /** A07-12: nothing of anybody's to re-send — the server says so — so every verb on the card is Continue, and the press sends the
      * platform's own sentence as the composer sends anything: outbox first, one clientTurnId. */
     @Test fun aLimitOnATurnNobodySentContinuesInsteadOfResending() {

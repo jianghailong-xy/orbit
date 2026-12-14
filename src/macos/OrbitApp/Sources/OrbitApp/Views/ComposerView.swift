@@ -887,8 +887,8 @@ struct ComposerView: View {
                 if showSlash {
                     slashMenu.offset(y: -(slashCardHeight + 6))
                 }
-                if showMention, let token = mentionToken {
-                    let rows = mentionRows
+                if let menu = openMention {
+                    let token = menu.token, rows = menu.rows
                     ComposerRefMenuView(
                         heading: ComposerReferences.mentionHeading(query: token, rows: rows),
                         query: token,
@@ -902,7 +902,7 @@ struct ComposerView: View {
                         onHeightChange: { height in
                             mentionCardHeight = height
                         },
-                        highlightedID: highlightedMentionID,
+                        highlightedID: highlightedMentionID(in: rows),
                         onHover: { row in
                             if let i = rows.firstIndex(of: row) { mentionIndex = i }
                         }
@@ -976,6 +976,8 @@ struct ComposerView: View {
             // from a session opened a draft whose box never took the caret): ask on the next turn.
             if autoFocus { DispatchQueue.main.async { requestFocus() } }
             guard pasteMonitor == nil else { return }
+            // The box alone, not this view: a closure over `self` holds its focus and state storage.
+            let pasteState = pasteState
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard pasteState.focused,
                       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
@@ -1012,7 +1014,12 @@ struct ComposerView: View {
         // switch; `initial` seeds it on first appearance.
         .onChange(of: console.sessionID, initial: true) { _, _ in
             console.resetComposerHistoryNavigation()
-            pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
+            // Weakly, and the console alone: capturing `self` made the box and this view's state
+            // storage hold each other, and `leaks` found the pair alive after the composer closed.
+            let console = console
+            pasteState.attach = { [weak console] png in
+                Task { @MainActor in await console?.attachPastedImage(pngData: png) }
+            }
             mentionDismissed = nil
         }
         #else
@@ -1176,6 +1183,15 @@ struct ComposerView: View {
                                            ? CursorRuntime.contextUnavailable : nil,
                                        modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
                                        actions: contextActions, plan: plan)
+                #if os(macOS)
+                // The Mac gauge carries the web's own 6pt chip padding, so the toolbar's 8pt
+                // spacing would leave it 4pt further from Send than the web's 4px gap.
+                .padding(.trailing, -4)
+                // The web's model chip keeps 8px of its own padding after the effort, then the 4px
+                // gap and the gauge's 6: 18pt from "Default" to the ring. The Mac's chip draws no
+                // padding, so the toolbar's 8 and the gauge's 6 left 13; the 5 it lacks go here.
+                .padding(.leading, 5)
+                #endif
             }
             // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
             if showsOptimize {
@@ -2633,9 +2649,8 @@ struct ComposerView: View {
         return rows.isEmpty ? (app.runners?.runners ?? []) : rows
     }
 
-    private var mentionRows: [ComposerRefMenuRow] {
-        guard let token = mentionToken else { return [] }
-        return ComposerReferences.mentionRows(
+    private func mentionRows(for token: String) -> [ComposerRefMenuRow] {
+        ComposerReferences.mentionRows(
             query: token,
             workspaces: app.orderedAgents,
             runners: mentionRunners,
@@ -2650,18 +2665,25 @@ struct ComposerView: View {
         return console.isMentionSessionsLoading(for: token)
     }
 
-    private var showMention: Bool {
+    private var showMention: Bool { openMention != nil }
+
+    /// The `@` menu's query and rows while it shows, nil while it doesn't. One read builds the rows
+    /// once: they filter every workspace, machine and session hit, and the body asked for them four
+    /// times over (open check, rows, highlight, search task) on every keystroke.
+    private var openMention: (token: String, rows: [ComposerRefMenuRow])? {
         guard boxFocused,
               let token = mentionToken,
-              token != mentionDismissed else { return false }
-        let rows = mentionRows
-        return !rows.isEmpty || mentionSessionsLoading || ComposerReferences.showsEmpty(query: token)
+              token != mentionDismissed else { return nil }
+        let rows = mentionRows(for: token)
+        guard !rows.isEmpty || console.isMentionSessionsLoading(for: token)
+                || ComposerReferences.showsEmpty(query: token) else { return nil }
+        return (token, rows)
     }
 
     /// Drives the debounced `/sessions/search` task while the `@` popup is open and no CJK / Pinyin
     /// IME composition is in flight.
     private var mentionSearchTaskID: String? {
-        guard showMention, !mentionComposingIME, let token = mentionToken else { return nil }
+        guard !mentionComposingIME, let token = openMention?.token else { return nil }
         return token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -2680,9 +2702,8 @@ struct ComposerView: View {
 
     /// The row Return and Tab pick on the Mac. iOS has no hardware-key path through its editor, so
     /// it draws no highlight.
-    private var highlightedMentionID: String? {
+    private func highlightedMentionID(in rows: [ComposerRefMenuRow]) -> String? {
         #if os(macOS)
-        let rows = mentionRows
         return rows.isEmpty ? nil : rows[min(mentionIndex, rows.count - 1)].id
         #else
         return nil
@@ -2704,8 +2725,7 @@ struct ComposerView: View {
 
     /// ↑/↓ while the `@` menu shows rows: move the highlight, wrapping, as the web's menu does.
     private func moveMention(_ delta: Int) -> KeyPress.Result {
-        guard showMention else { return .ignored }
-        let count = mentionRows.count
+        guard let count = openMention?.rows.count else { return .ignored }
         guard count > 0 else { return .ignored }
         mentionIndex = (min(mentionIndex, count - 1) + delta + count) % count
         return .handled
@@ -2713,8 +2733,7 @@ struct ComposerView: View {
 
     /// Return or Tab while the `@` menu shows rows: pick the highlighted one.
     private func pickHighlightedMention() -> Bool {
-        guard showMention else { return false }
-        let rows = mentionRows
+        guard let rows = openMention?.rows else { return false }
         guard !rows.isEmpty else { return false }
         pickMention(rows[min(mentionIndex, rows.count - 1)])
         return true

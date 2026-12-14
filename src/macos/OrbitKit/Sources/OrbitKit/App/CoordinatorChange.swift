@@ -207,3 +207,21 @@ public enum CoordinatorChangeListRow: Equatable, Sendable, Identifiable {
         }
     }
 }
+
+/// Start a new coordinator as a New Session draft (board coordinator-replace-model ⑦; the web's
+/// `?intent=coordinator`): the ordinary draft, framed as the project's next coordinator. Nothing is completed
+/// until its Send, which replaces the coordinator on what the draft picked, with the draft as its first
+/// instruction. The web's words (`WorkspaceView`, `CoordinatorChange.tsx`).
+public enum CoordinatorDraftCopy {
+    public static func banner(project: String) -> String { "◧ This starts a new coordinator for \(project)" }
+    public static let detail =
+        "— the current one is completed when you send. Pick what it runs on above, and say what it should pick up first"
+    /// The banner's ✕: the draft is left, and the coordinator stays as it is.
+    public static let keep = "Keep the current coordinator"
+    /// The first instruction the draft opens with, the project as a `#` reference: ready to send, so picking
+    /// the model and pressing Send is enough.
+    public static func takeOverPrompt(project: String) -> String {
+        "#\(project) Take over coordinating this project: read where it stands, report it, and carry on from there."
+    }
+    public static func failed(_ reason: String) -> String { "Couldn't start the new coordinator — \(reason)." }
+}

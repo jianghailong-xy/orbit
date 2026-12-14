@@ -202,12 +202,19 @@ public final class APIClient: @unchecked Sendable {
     /// an answer: a project with nothing completed is common, and asking again under the old
     /// spelling only doubled that read, on every poll. (A pre-Completed server with nothing Open
     /// answers an empty list for Completed too, and keeps it.)
+    ///
+    /// Completed, Trash and All always carry a `limit` — `limit`, or a workspace page
+    /// (``SessionListPage/size``) when none is given: the server builds those lists whole on every
+    /// read, and the whole history of a large account took a minute to build. Open sends one only
+    /// when asked; its whole read is versioned.
     public func listSessions(view: SessionView = .open,
-                             runnerId: String? = nil, projectId: String? = nil,
-                             includeLanding: Bool = false) async throws -> [Session] {
+                             runnerId: String? = nil, workspaceId: String? = nil, projectId: String? = nil,
+                             includeLanding: Bool = false, limit: Int? = nil) async throws -> [Session] {
+        let limit = view == .open ? limit : (limit ?? SessionListPage.size)
         do {
             let sessions = try await listSessions(queryValue: view.queryValue, runnerId: runnerId,
-                                                  projectId: projectId, includeLanding: includeLanding)
+                                                  workspaceId: workspaceId, projectId: projectId,
+                                                  includeLanding: includeLanding, limit: limit)
             let matchesScope: Bool
             if view == .open {
                 matchesScope = true
@@ -225,7 +232,21 @@ public final class APIClient: @unchecked Sendable {
             // Fall through to the compatibility request.
         }
         return try await listSessions(queryValue: view.legacyQueryValue, runnerId: runnerId,
-                                      projectId: projectId, includeLanding: includeLanding)
+                                      workspaceId: workspaceId, projectId: projectId,
+                                      includeLanding: includeLanding, limit: limit)
+    }
+
+    /// Where a workspace list's project rows go (`GET /sessions/project-placement`), for the projects
+    /// `projectIds` names, in `view` (Trash is read as Open, as the web reads it). See
+    /// ``ProjectPlacement``. An empty list asks nothing.
+    public func projectPlacement(view: SessionView, projectIds: [String]) async throws -> [ProjectPlacement] {
+        guard !projectIds.isEmpty else { return [] }
+        let scope = view == .trash ? SessionView.open : view
+        struct Answer: Decodable { let projects: [ProjectPlacement] }
+        let answer: Answer = try await get("sessions/project-placement",
+                                           query: [URLQueryItem(name: "view", value: scope.queryValue),
+                                                   URLQueryItem(name: "projectIds", value: projectIds.joined(separator: ","))])
+        return answer.projects
     }
 
     /// How many rows `GET /sessions?view=<view>&limit=1` answers: 0 or 1. The welcome card's read of
@@ -242,11 +263,13 @@ public final class APIClient: @unchecked Sendable {
         init(from decoder: Decoder) throws {}
     }
 
-    private func listSessions(queryValue: String, runnerId: String?, projectId: String?,
-                              includeLanding: Bool = false) async throws -> [Session] {
+    private func listSessions(queryValue: String, runnerId: String?, workspaceId: String?, projectId: String?,
+                              includeLanding: Bool, limit: Int?) async throws -> [Session] {
         var q = [URLQueryItem(name: "view", value: queryValue)]
         if let runnerId { q.append(URLQueryItem(name: "runnerId", value: runnerId)) }
+        if let workspaceId { q.append(URLQueryItem(name: "workspaceId", value: workspaceId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
+        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
         // The project sessions page's own widening (§2.9 LS6): LANDING rows ride along, with the
         // subject summary their Landings group is folded from. Only ever with a project.
         if includeLanding, projectId != nil {
@@ -641,9 +664,9 @@ public final class APIClient: @unchecked Sendable {
     /// derives one from the failed message, so a second press — a double tap, a response lost and sent
     /// again — is the turn already queued (criterion 19). Web parity: `resendSessionRetryMessage`.
     public func resendRetryMessage(sessionID: String, provider: String? = nil,
-                                   account: String? = nil) async throws -> TurnAccepted {
+                                   account: String? = nil, model: String? = nil) async throws -> TurnAccepted {
         try await post("sessions/\(sessionID)/retry-message",
-                       body: RetryResendRequest(provider: provider, account: account))
+                       body: RetryResendRequest(provider: provider, account: account, model: model))
     }
 
     /// Turn off / put back the retry a spent quota or a transient provider error armed on this
@@ -1684,11 +1707,18 @@ public final class APIClient: @unchecked Sendable {
     /// still open the server completes it first — the caller asks before pressing this. A workspace
     /// named opens the new one there, and the project is coordinated from it afterwards; none keeps
     /// the one the project is coordinated in, with no body, as before.
+    /// The New Session draft's Send also names what the new one runs on (`successor`) and the owner's first
+    /// instruction (`message`), queued after the coordinator's opening.
     public func replaceProjectCoordinator(_ projectID: String,
-                                          workspaceID: String? = nil) async throws -> ProjectCoordinatorOpened {
-        guard let workspaceID else { return try await postEmpty("projects/\(projectID)/coordinator/replace") }
+                                          workspaceID: String? = nil,
+                                          successor: ReplaceCoordinatorSuccessor? = nil,
+                                          message: String? = nil) async throws -> ProjectCoordinatorOpened {
+        guard workspaceID != nil || successor != nil || message != nil else {
+            return try await postEmpty("projects/\(projectID)/coordinator/replace")
+        }
         return try await post("projects/\(projectID)/coordinator/replace",
-                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID))
+                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID, successor: successor,
+                                                                     message: message))
     }
 
     /// The waits the project's coordinator would hand over — the confirm's "N pending waits move
@@ -1720,6 +1750,15 @@ public final class APIClient: @unchecked Sendable {
     public func createAgent(_ req: CreateAgentRequest) async throws -> Agent { try await post("agents", body: req) }
     public func updateAgent(_ id: String, _ req: UpdateAgentRequest) async throws -> Agent { try await patch("agents/\(id)", body: req) }
     public func deleteAgent(_ id: String) async throws { try await deleteRaw("agents/\(id)") }
+    /// What a workspace's sessions no longer ask about: the "always allow" answers that outlived the session they
+    /// were given in (GET /agents/:id/permission-rules).
+    public func workspacePermissionRules(_ id: String) async throws -> [WorkspacePermissionRule] {
+        try await get("agents/\(id)/permission-rules")
+    }
+    /// Revoke one standing grant: the workspace's sessions ask about that call again.
+    public func removeWorkspacePermissionRule(_ id: String, ruleID: String) async throws {
+        try await deleteRaw("agents/\(id)/permission-rules/\(ruleID)")
+    }
     public func reorderAgents(_ ids: [String]) async throws { try await postRaw("agents/reorder", body: ReorderAgentsRequest(ids: ids)) }
 
     public func previewMachine(in workspaceID: String, parameters: [String: String]) async throws -> WorkspaceMachinePreview {
@@ -2212,9 +2251,20 @@ public final class APIClient: @unchecked Sendable {
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
     /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
     /// page's runs beside each model's tier. Nil `since` is All time.
-    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
-        try await get("tasks/model-routing/report/subagents",
-                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    /// `agentId` narrows the runs to one workspace's (the web's Agent filter); nil reads every workspace's.
+    public func subagentRoutingReport(since: String?, agentId: String? = nil) async throws -> SubagentRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report/subagents", query: query)
+    }
+    /// The task runs' report for the same period and workspace (GET /tasks/model-routing/report): the Model routing
+    /// page's count of runs sent to a subscription behind pace.
+    public func taskRoutingReport(since: String?, agentId: String? = nil) async throws -> TaskRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report", query: query)
     }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.

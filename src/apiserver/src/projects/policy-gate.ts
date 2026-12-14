@@ -24,7 +24,7 @@ import { parseImageReference, SandboxImageRefused } from '../managed-runners/san
 import { ANCHOR_ROLE, previousCoordinatorAnchor, type AnchorSeed } from '../workspaces/start-anchor';
 import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspace-provider';
 import type { AttemptBudget } from './convergence-contract';
-import { effectiveHardGuardrails } from './project-landing-policy';
+import { effectiveHardGuardrails, landingStepTimeoutSeconds } from './project-landing-policy';
 
 /**
  * Pure Policy Gate logic: D2 two-turn validation, D5 model inheritance, AttemptBudget bounds,
@@ -564,7 +564,8 @@ function renderPlanningPrompt(
         ruler.push(
           `- [SHELL] ${g.name}: \`${g.command}\``
           + (g.cwd ? ` (cwd: ${g.cwd})` : '')
-          + (g.expectedExitCode !== undefined ? ` (expectedExitCode: ${g.expectedExitCode})` : ''),
+          + (g.expectedExitCode !== undefined ? ` (expectedExitCode: ${g.expectedExitCode})` : '')
+          + (g.timeoutSeconds !== undefined ? ` (timeoutSeconds: ${g.timeoutSeconds})` : ''),
         );
       } else {
         ruler.push('- [REQUIRE_GITHUB_PR] Must land via GitHub Pull Request.');
@@ -1110,6 +1111,7 @@ function validateShellStep(raw: Record<string, unknown>, path: string): ShellIns
     }
     expectedExitCode = raw.expectedExitCode;
   }
+  const timeoutSeconds = landingStepTimeoutSeconds(raw.timeoutSeconds, path);
   const sandbox = raw.sandbox === undefined || raw.sandbox === null
     ? undefined
     : validateShellStepSandbox(raw.sandbox, `${path}.sandbox`);
@@ -1131,6 +1133,7 @@ function validateShellStep(raw: Record<string, unknown>, path: string): ShellIns
     command,
     ...(cwd !== undefined ? { cwd } : {}),
     ...(expectedExitCode !== undefined ? { expectedExitCode } : {}),
+    ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
     ...(sandbox ? { sandbox } : {}),
     why,
     ...(raw.fromHardGuardrail === true ? { fromHardGuardrail: true } : {}),
@@ -1426,7 +1429,9 @@ export function enforceHardGuardrailsInPlan(
       if (gCwd !== sCwd) return false;
       const gExit = guardrail.expectedExitCode ?? 0;
       const sExit = step.expectedExitCode ?? 0;
-      return gExit === sExit;
+      if (gExit !== sExit) return false;
+      // The ceiling is part of the guardrail as the owner confirmed it: the step carries it as written, or neither has one.
+      return (guardrail.timeoutSeconds ?? null) === (step.timeoutSeconds ?? null);
     });
     if (!match) {
       missing.push(`${guardrail.name} (\`${guardrail.command}\`)`);

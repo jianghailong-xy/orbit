@@ -84,7 +84,7 @@ struct SessionListRow<Content: View>: View {
         .tag(subject.id)
         .contextMenu { LazyContextMenu(build: menu) }
         .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
-        // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
+        // The web's session row: 52 tall (main 59acdc1847), 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
         // and a faint full-row-width hairline inside the 20pt pane gutter.
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
@@ -239,10 +239,10 @@ private struct MacSessionRowHighlight: ViewModifier {
 
     private var isSelected: Bool {
         if let pick { return pick.ids.contains(sessionID) }
-        if let selectedID = app.selectedAgentSessionID,
-           selectedID == sessionID || PublicID.storageKey(selectedID) == sessionStorageKey {
-            return true
-        }
+        // This row's own cell: a switch redraws only the rows whose highlight changes.
+        if app.isHighlightedRow(storageKey: sessionStorageKey) { return true }
+        // A project row also lights for any member open in the conversation, so it (one of few) still
+        // follows the selection itself.
         guard let projectStorageKey, let selectedID = app.selectedAgentSessionID else { return false }
         guard let selectedProjectID = app.session(id: selectedID)?.projectMembership?.projectId else { return false }
         return PublicID.storageKey(selectedProjectID) == projectStorageKey
@@ -291,7 +291,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            .frame(width: 68)
+            .frame(width: OrbitTextScale.points(68))
             .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             .padding(.vertical, 1)
             .allowsHitTesting(false)
@@ -303,7 +303,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                     Image(systemName: "ellipsis")
                         .font(.orbitSidebarIcon)
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                        .frame(width: 32, height: 32)
+                        .frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))
                         .background(
                             RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                                 .fill(buttonFill)
@@ -311,7 +311,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("More actions")
-                .padding(.trailing, 8)
+                .padding(.trailing, OrbitTextScale.points(8))
             } else {
                 Menu {
                     LazyContextMenu(build: menu)
@@ -319,7 +319,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                     Image(systemName: "ellipsis")
                         .font(.orbitSidebarIcon)
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                        .frame(width: 32, height: 32)
+                        .frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))
                         .background(
                             RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                                 .fill(buttonFill)
@@ -328,7 +328,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                 }
                 .macPlainMenu()
                 .accessibilityLabel("More actions")
-                .padding(.trailing, 8)
+                .padding(.trailing, OrbitTextScale.points(8))
             }
         }
     }

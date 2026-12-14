@@ -80,6 +80,14 @@ final class KeyboardDismissMenuWiringTests: XCTestCase {
         XCTAssertTrue(addMenu.contains(".presentationCompactAdaptation(.popover)"))
     }
 
+    /// The `@` card shows only while the composer is editing, so a tap that lowered the keyboard
+    /// took the card away before its row could be picked.
+    func testMentionMenuOptsOutOfKeyboardDismiss() throws {
+        let menu = code(try source("Views/ComposerRefMenuView.swift"))
+        let body = try slice(menu, from: "var body: some View {", to: "private var header: some View {")
+        XCTAssertTrue(body.contains(".keepsKeyboardOpen()"))
+    }
+
     func testAddMenuPopoverDefersModalPickersUntilDismissed() throws {
         let composer = code(try source("Views/ComposerView.swift"))
         let popover = try slice(composer, from: "private var addMenuPopover: some View {", to: "private func addMenuRowButton")

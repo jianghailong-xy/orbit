@@ -543,7 +543,7 @@ struct SessionFolderPage: View {
             await app.agents?.loadSessions(agentID: address.agentID, view: view)
             await app.projects?.load()
             guard view != .open else { return }
-            await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {
+            await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await app.agents?.loadSessions(agentID: address.agentID, view: view)
             }
         }
@@ -594,6 +594,9 @@ struct SessionFolderPage: View {
                 ForEach(Array(timeSections.enumerated()), id: \.element.id) { index, section in
                     folderSection(index: index, section: section, projects: projectRows, marks: projectMarks)
                 }
+            }
+            if view != .open && !isSearching, let agents = app.agents, agents.hasMoreSessions {
+                SessionListShowMoreRow(agents: agents)
             }
         }
         .listStyle(.plain)

@@ -31,8 +31,9 @@ struct TasksListView: View {
             @Bindable var tasks = tasks
             Group {
                 #if os(macOS)
-                // Nothing selected: the web's table over the whole panel. Beside a task, the narrow list.
-                if rowNavigation == .selection && model.selectedTaskID == nil && model.taskOverPageID == nil {
+                // The web's table, over the whole panel or beside the open task's panel (`MacPagePanel`). Under a task
+                // opened over another page, the narrow list.
+                if rowNavigation == .selection && model.taskOverPageID == nil {
                     MacTasksTable(tasks: tasks, decorate: { row, task in AnyView(rowActions(row, tasks, task)) }) {
                         if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
                         if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
@@ -1202,7 +1203,12 @@ struct TaskDetailView: View {
 
     var body: some View {
         if let tasks = model.tasks, let id = model.selectedTaskID {
+            #if os(macOS)
+            // The Mac's Tasks page opens it beside the table, as the web's panel (`MacPagePanel`).
+            TaskDetailContent(tasks: tasks, taskID: id, besideTable: true).id(id)
+            #else
             TaskDetailContent(tasks: tasks, taskID: id).id(id)
+            #endif
         } else {
             ContentUnavailableView("Select a task", systemImage: "checklist",
                                    description: Text("Task details appear here."))
@@ -1244,6 +1250,9 @@ private struct TaskDetailContent: View {
     let taskID: String
     /// Shown over another page (see `TaskDetailPage.overPage`).
     var overPage = false
+    /// The Mac's Tasks page, beside the table: the web's panel, with its top bar (the presses, ⋮ and ✕) and Runs with
+    /// as chips (`macPanel`).
+    var besideTable = false
     /// Docked as a right sidebar beside a conversation (see `TaskDetailPage.docked`).
     var docked = false
     /// The conversation beside which this task is docked, if any.
@@ -1353,7 +1362,8 @@ private struct TaskDetailContent: View {
                 }
             }
             #endif
-            if !docked, let task = loadedTask {
+            // On the Mac's Tasks page the panel's own top bar holds ⋮ (`panelTopBar`), as the web's does.
+            if !docked && !macPanel, let task = loadedTask {
                 ToolbarItem(placement: .primaryAction) {
                     taskActionsMenu(task, icon: "ellipsis.circle")
                 }
@@ -1439,6 +1449,25 @@ private struct TaskDetailContent: View {
             guard case .success(let urls) = result else { return }
             Task { await addInputs(urls) }
         }
+    }
+
+    /// Drawn as the web's panel: beside the Mac's task table (`besideTable`), or over a page as the web's
+    /// `.project-task-panel` (`overPage`, not docked beside a conversation, owner ruling 2026-12-04 H). Never on the iPhone.
+    private var macPanel: Bool {
+        #if os(macOS)
+        besideTable || (overPage && !docked)
+        #else
+        false
+        #endif
+    }
+
+    /// The title: the web panel's 16 semibold (`.tdp-title`) beside the Mac's table, the page's own size elsewhere.
+    private var titleFont: Font {
+        #if os(macOS)
+        macPanel ? .orbitProjectCardTitle : .title2.weight(.bold)
+        #else
+        .title2.weight(.bold)
+        #endif
     }
 
     private var detailPollKey: String {
@@ -1629,9 +1658,11 @@ private struct TaskDetailContent: View {
             }
         } label: { isOpen in
             #if os(macOS)
-            MacMenuIconTrigger(systemImage: icon, isOpen: isOpen, size: docked ? 28 : 30, cornerRadius: 8,
+            // Beside the Mac's task table, the web panel's ⋮: upright, 32pt, in the second ink.
+            MacMenuIconTrigger(systemImage: icon, isOpen: isOpen, size: docked ? 28 : (macPanel ? 32 : 30), cornerRadius: 8,
                                font: docked ? .orbitLabel.weight(.medium) : .orbitGlyph,
-                               foreground: docked ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
+                               foreground: docked || macPanel ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
+                .rotationEffect(.degrees(macPanel ? 90 : 0))
             #else
             if docked {
                 Image(systemName: icon)
@@ -1684,9 +1715,91 @@ private struct TaskDetailContent: View {
         }
         .taskPageListStyle()
         .dockedListBackdrop(docked)
+        #if os(macOS)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if macPanel { panelTopBar(task) }
+        }
+        #endif
         .safeAreaInset(edge: .bottom) { composer(task) }
         .refreshable { await reload() }
     }
+
+    #if os(macOS)
+    /// The web panel's first row (`.tdp-toolbar`): the project on the left; on the right the presses — the owner's,
+    /// then Run now (or the way into the run going) as the web's primary button, its reason on hover — then ⋮ and ✕.
+    private func panelTopBar(_ task: TaskItem) -> some View {
+        let row = actionRow(task)
+        return HStack(spacing: 4) {
+            if let project = task.project { projectLine(project) }
+            Spacer(minLength: 8)
+            if let leading = row.leading { panelLeading(leading, task) }
+            if let trailing = row.trailing { panelTrailing(trailing, task) }
+            taskActionsMenu(task, icon: "ellipsis")
+                .fixedSize()
+                .help("More actions")
+            Button {
+                if overPage { model.closeTaskOverPage() } else { model.selectedTaskID = nil }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.orbitGlyph)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(overPage ? KeyboardShortcut.cancelAction : nil)
+            .accessibilityLabel("Close")
+            .help("Close")
+        }
+        .frame(minHeight: 32)
+        // Beside the table the panel reaches the window's top (MacPagePanel.taskSplit), so the card's own gap comes
+        // first; over a page the floating card already starts that gap down (`TaskOverPagePanel`).
+        .padding(.top, (overPage ? 0 : OrbitTokens.Space.panelGap) + 12)
+        .padding(.leading, 20)
+        .padding(.trailing, 12)
+        .padding(.bottom, -1)
+        .background(OrbitTokens.Palette.bgBase)
+    }
+
+    @ViewBuilder
+    private func panelLeading(_ leading: TaskDetailActionRow.Leading, _ task: TaskItem) -> some View {
+        switch leading {
+        case .waitingForConfirmation(let sessionID):
+            Button(OwnerConfirmations.waitingForConfirmation) { openRoute(.session(sessionID)) }
+                .buttonStyle(MacWebButtonStyle(kind: .link))
+        case .underReview(let sessionID):
+            Button(OwnerConfirmations.underReview) { openRoute(.session(sessionID)) }
+                .buttonStyle(MacWebButtonStyle(kind: .link))
+        case .confirmDone:
+            Button(OwnerConfirmations.confirmAction) { Task { _ = await tasks.confirmOwner(task.id) } }
+                .buttonStyle(MacWebButtonStyle())
+                .disabled(tasks.isMutating(task.id))
+        }
+    }
+
+    @ViewBuilder
+    private func panelTrailing(_ trailing: TaskDetailActionRow.Trailing, _ task: TaskItem) -> some View {
+        let hint = canStart(task) ? TaskDetailLogic.runNowHint(task) : runDisabledHint(task)
+        switch trailing {
+        case .openRun(let sessionID):
+            Button { if let sessionID { openRoute(.session(sessionID)) } } label: {
+                Label(TaskRunHandoff.openTheRun, systemImage: "arrow.right")
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+            .disabled(sessionID == nil)
+        case .runNow, .retry, .gate:
+            Button { Task { _ = await tasks.execute(task.id) } } label: {
+                Label(trailing == .gate ? TaskJudgmentCopy.gateActionLabel
+                      : trailing == .retry ? TaskRunHandoff.retryEntryLabel : TaskDetailCopy.runNow,
+                      systemImage: trailing == .gate ? "checkmark.shield"
+                      : trailing == .retry ? "arrow.clockwise" : "play.circle")
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .primary))
+            .disabled(!canStart(task) || tasks.isMutating(task.id))
+            .help(hint ?? "")
+        }
+    }
+    #endif
 
     /// One block of the task page. Which blocks are in the array is the logic's; this draws the one
     /// it was handed, so the List's ForEach closure holds no branch of its own.
@@ -1706,7 +1819,13 @@ private struct TaskDetailContent: View {
         case .verifier:
             verifierSection(task)
         case .now:
-            if let run = TaskDetailLogic.liveRun(task) { nowSection(task, run) }
+            if let run = TaskDetailLogic.liveRun(task) {
+                #if os(macOS)
+                if macPanel { webNowSection(task, run) } else { nowSection(task, run) }
+                #else
+                nowSection(task, run)
+                #endif
+            }
         case .evidence:
             if let latest = tasks.evidence.last { evidenceSection(task, latest) }
         case .landing:
@@ -1728,9 +1847,17 @@ private struct TaskDetailContent: View {
                 attributionSection(task)
             }
         case .followedBy:
+            #if os(macOS)
+            if macPanel { webFollowedBySection(task) } else { followedBySection(task) }
+            #else
             followedBySection(task)
+            #endif
         case .activity:
+            #if os(macOS)
+            if macPanel { webActivitySection(task) } else { activitySection(task) }
+            #else
             activitySection(task)
+            #endif
         }
     }
 
@@ -1740,7 +1867,7 @@ private struct TaskDetailContent: View {
             // are not listed on Tasks, so a task opened from a link names its project, and says so
             // when that project was cancelled — and that, then, no door starts this task.
             if let project = task.project {
-                projectLine(project)
+                if !macPanel { projectLine(project) }
                 if project.status == ProjectStatus.cancelled.rawValue {
                     Text(TaskDetailCopy.projectCancelledNote)
                         .font(.orbitLabel)
@@ -1749,7 +1876,7 @@ private struct TaskDetailContent: View {
                 }
             }
             Text(task.title)
-                .font(.title2.weight(.bold))
+                .font(titleFont)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             // The browser's status line: one status (with how long a run has been going), who has the
@@ -1784,7 +1911,10 @@ private struct TaskDetailContent: View {
             // How this row is judged, which nothing else on the page said.
             if let chip = TaskJudgment.chip(task) { judgmentChip(chip) }
         }
-        .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+        // In the Mac's panel the title follows its head row as closely as the web's (`.tdp-title`): with the inset
+        // list's own top margin, the 4 over it and the bar's 2 under it put it 7pt under the web's. Under the head the
+        // panel's first section (Now, or Done means) keeps the web's distance with 3pt more than the list's 4.
+        .listRowInsets(EdgeInsets(top: macPanel ? 0 : 4, leading: 4, bottom: macPanel ? 7 : 4, trailing: 4))
     }
 
     private func projectLine(_ project: TaskProjectRef) -> some View {
@@ -1937,7 +2067,8 @@ private struct TaskDetailContent: View {
     /// too long to share the row, so in that one state the two stack.
     @ViewBuilder
     private func actions(_ task: TaskItem) -> some View {
-        let row = actionRow(task)
+        // Beside the Mac's table the presses are the top bar's (`panelTopBar`), as the web's are.
+        let row = macPanel ? TaskDetailActionRow(leading: nil, trailing: nil) : actionRow(task)
         // A task that starts when its condition holds says so where a task says why it has not started
         // (docs/condition-triggers-design.md §6.2): "Waiting for: 3 or more OSDs are in", and the newest reading.
         if let waiting = ConditionDisplay.taskWaiting(task.startWhen, now: Date()) {
@@ -2242,7 +2373,51 @@ private struct TaskDetailContent: View {
 
     /// Who runs the task and on what, as one line at rest: tapping it opens the fields in a sheet
     /// (board 05 D), where the schedule and the inputs are too.
+    @ViewBuilder
     private func runsWithSection(_ task: TaskItem) -> some View {
+        #if os(macOS)
+        if macPanel { runsWithChips(task) } else { runsWithLine(task) }
+        #else
+        runsWithLine(task)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The web panel's Runs with (`.tdp-envelope`): the title with Edit at its right, one chip per field — its label in
+    /// grey, its value — wrapping, and the list and inputs under them.
+    private func runsWithChips(_ task: TaskItem) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                FlowLayout(spacing: 6) {
+                    // The web capitalises the provider at rest ("Sign-in on build-linux"); a name stays as it is.
+                    ForEach(envelopePairs(task).map {
+                        ($0.0, $0.0 == TaskDetailCopy.providerLabel ? $0.1.prefix(1).uppercased() + $0.1.dropFirst() : $0.1)
+                    }, id: \.0) { pair in
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(pair.0).fontWeight(.medium).foregroundStyle(OrbitTokens.Palette.text3)
+                            Text(pair.1).foregroundStyle(OrbitTokens.Palette.text1)
+                        }
+                        .font(.orbitNote)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(OrbitTokens.Palette.fillMuted,
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                }
+                Text(envelopeNote(task))
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+            }
+        } header: {
+            sectionHeader(TaskDetailCopy.runsWithHeading) {
+                Button("Edit") { editingEnvelope = true }
+                    .buttonStyle(MacWebButtonStyle(kind: .link))
+            }
+        }
+    }
+    #endif
+
+    private func runsWithLine(_ task: TaskItem) -> some View {
         Section {
             Button { editingEnvelope = true } label: {
                 HStack(spacing: 8) {
@@ -2264,11 +2439,11 @@ private struct TaskDetailContent: View {
         }
     }
 
-    /// `Agent orbit-develop · Engine Claude Code · Provider … · Model …`, labels in grey.
-    private func envelopeLine(_ task: TaskItem) -> Text {
+    /// Runs with's fields at rest: Agent, Engine, Provider, Model.
+    private func envelopePairs(_ task: TaskItem) -> [(String, String)] {
         let pin = runPin(task)
         let inheritedModel = pin.runsWithModel.map { runModelName($0, task) }
-        let pairs: [(String, String)] = [
+        return [
             ("Agent", task.assignee?.name ?? "Unassigned"),
             (TaskDetailCopy.engineLabel, ProviderEngines.cliName(pin.runEngine)),
             (TaskDetailCopy.providerLabel, providerSummary(task)),
@@ -2276,6 +2451,11 @@ private struct TaskDetailContent: View {
                 ?? (smartSelection
                     ? TaskDetailCopy.smartSelectionPlaceholder : inheritedModel ?? "Provider default")),
         ]
+    }
+
+    /// `Agent orbit-develop · Engine Claude Code · Provider … · Model …`, labels in grey.
+    private func envelopeLine(_ task: TaskItem) -> Text {
+        let pairs = envelopePairs(task)
         return pairs.enumerated().reduce(Text("")) { line, entry in
             let (index, pair) = entry
             let label = Text("\(pair.0) ").foregroundStyle(Color.secondary)
@@ -3527,7 +3707,11 @@ extension TaskDetailContent {
                 .accessibilityIdentifier("task-card-activity")
                 if cardActivityShown {
                     ForEach(TaskDetailLogic.activity(task, evidence: tasks.evidence)) { item in
+                        #if os(macOS)
+                        if docked { webActivityRow(item, task) } else { activityRow(item, task) }
+                        #else
                         activityRow(item, task)
+                        #endif
                     }
                 }
             }
@@ -3587,7 +3771,14 @@ extension TaskDetailContent {
     private func cardStateBlock(_ task: TaskItem, _ here: SessionRef, _ state: TaskRunCardState?) -> some View {
         switch state {
         case .running:
-            if let run = TaskDetailLogic.liveRun(task) { nowSection(task, run) }
+            if let run = TaskDetailLogic.liveRun(task) {
+                // Docked beside the conversation on the Mac, the web column's Now card (owner ruling 2026-12-04 G).
+                #if os(macOS)
+                if docked { webNowSection(task, run) } else { nowSection(task, run) }
+                #else
+                nowSection(task, run)
+                #endif
+            }
         case .needsYou:
             cardTinted(.orange) {
                 Text(TaskRunCardCopy.reviewTheEvidence).font(.orbitSubtext.weight(.semibold))
@@ -3901,14 +4092,340 @@ extension TaskDetailContent {
 }
 
 /// A person or an agent as the browser draws one beside its name: the initial on the accent's tint.
+#if os(macOS)
+/// `webClock`'s two formatters per locale and time zone. Building a `DateFormatter` costs far more than
+/// formatting with one, and the panel's Activity list formatted every row with two new ones per body pass.
+private enum WebClockFormatters {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: (DateFormatter, DateFormatter)] = [:]
+
+    static func pair(locale: Locale, timeZone: TimeZone) -> (day: DateFormatter, time: DateFormatter) {
+        let key = locale.identifier + "|" + timeZone.identifier
+        lock.lock()
+        defer { lock.unlock() }
+        if let hit = cache[key] { return hit }
+        func make(_ template: String) -> DateFormatter {
+            let f = DateFormatter()
+            f.locale = locale
+            f.timeZone = timeZone
+            f.setLocalizedDateFormatFromTemplate(template)
+            return f
+        }
+        let pair = (make("MMMd"), make("jmm"))
+        cache[key] = pair
+        return pair
+    }
+}
+
+// MARK: - the web panel's Now, Followed by and Activity (owner ruling 2026-12-04 I)
+
+/// The blocks the web's `TaskDetailPanel` draws, for the Mac's panel (`macPanel`): the Now card as a tinted box, the
+/// watches as `.watch-row` cards under "Followed by (N)", and Activity with the web's clock time leading each row.
+/// The iPhone keeps the page's own blocks.
+extension TaskDetailContent {
+    /// The web's `fmt`: short month, day, hour and minute in the reader's locale ("Dec 9, 5:10 AM"); "—" for none.
+    static func webClock(_ iso: String?, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
+        guard let iso, let date = RelativeTime.parse(iso) else { return "—" }
+        let (day, time) = WebClockFormatters.pair(locale: locale, timeZone: timeZone)
+        return "\(day.string(from: date)), \(time.string(from: date))"
+    }
+
+    /// `.tdp-now`: a 10pt-round box on `--brand-tint` with a `--brand-border` edge; the avatar, "<agent> is working"
+    /// and `Started Dec 9, 5:10 AM · Opus 5.5`, then the position it last reported.
+    func webNowSection(_ task: TaskItem, _ run: SessionRef) -> some View {
+        let name = run.agent?.name ?? task.assignee?.name ?? TaskDetailCopy.theAgent
+        let progress = TaskDetailLogic.progress(task)
+        let sub = ["Started \(Self.webClock(run.createdAt))", run.model.map { runModelName($0, task) }]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+        return Section {
+            Button { openRoute(.session(run.id)) } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        TaskAvatar(name: name, size: 24)
+                        // The web's line boxes: a 14 px title on a 21 px line, the 12 px sub on an 18 px one.
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(run.resolvedRunState == .running ? TaskDetailCopy.isWorking(name) : sessionLabel(run))
+                                .font(.orbitProseStrong)
+                                .foregroundStyle(OrbitTokens.Palette.text1)
+                                .frame(minHeight: 21)
+                            Text(sub)
+                                .font(.orbitLabel)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .lineLimit(1)
+                                .frame(minHeight: 18)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    if let progress {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                if let step = TaskDetailLogic.progressStep(progress) {
+                                    Text(step).font(.orbitSubtext.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
+                                }
+                                if let phase = progress.phase {
+                                    Text(phase).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(2)
+                                }
+                            }
+                            if let fraction = TaskDetailLogic.progressFraction(progress) {
+                                ProgressView(value: fraction).tint(.accentColor)
+                            }
+                            if let message = progress.message {
+                                Text(message).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text1)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let at = progress.lastProgressAt {
+                                Text("Last progress \(Self.webClock(at))")
+                                    .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 11)   // the web's 10 px padding inside its 1 px border
+                .padding(.horizontal, 13)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OrbitTokens.Palette.brandTint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.brandBorder, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            // The web's 41 pt from Now to its card; the Form row gives 38.
+            .padding(.top, 3)
+        } header: {
+            sectionHeader(TaskDetailCopy.nowHeading)
+        }
+    }
+
+    /// The web's `TaskFollowedBy`: "Followed by (N)" with Follow task at its right, each live watch as a
+    /// `.watch-row` card (state, condition, `Then notify you · 0 met · checked 2m ago · expires in 6d`, Open),
+    /// and the ended ones counted under them.
+    func webFollowedBySection(_ task: TaskItem) -> some View {
+        let store = model.watches
+        let followers = TaskDetailLogic.followers(of: task.id, in: store?.watches ?? [])
+        let now = Date()
+        return Section {
+            VStack(alignment: .leading, spacing: 6) {
+                if let store, !store.loadState.hasLoaded, store.loadState.loading {
+                    Text(TaskDetailCopy.loadingWatches).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
+                } else if let store, store.loadState.lastLoadFailed, !store.loadState.hasLoaded {
+                    Text(TaskDetailCopy.watchesUnavailable).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
+                } else if followers.live.isEmpty {
+                    Text(TaskDetailCopy.nothingWatching).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
+                } else {
+                    ForEach(followers.live) { watch in webWatchRow(watch, now: now) }
+                }
+                if followers.ended > 0 {
+                    Text(TaskDetailCopy.endedWatches(followers.ended))
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                        .padding(.top, 2)
+                }
+            }
+        } header: {
+            sectionHeader("\(TaskDetailCopy.followedByHeading) (\(followers.live.count))") {
+                Button { following = true } label: {
+                    Label(TaskDetailCopy.followTask, systemImage: "eye")
+                }
+                .buttonStyle(MacWebButtonStyle(small: true))
+                .disabled(store == nil)
+            }
+        }
+    }
+
+    /// `.watch-row`: the state pill, the condition in semibold over its line, and Open at the right, on a raised card.
+    private func webWatchRow(_ watch: Watch, now: Date) -> some View {
+        let problem = WatchProjection.cardProblem(for: watch)
+        let then: String
+        if let problem { then = problem.title }
+        else if watch.action == .notifyUser { then = "Then notify you" }
+        else {
+            then = "Then resume " + (watch.observerSessionId.flatMap { model.session(id: $0)?.title } ?? "the waiting session")
+        }
+        var parts = [then, WatchProjection.cardProgress(for: watch), "checked \(WatchProjection.cardAgo(watch.lastEvaluatedAt, now: now))"]
+        if WatchStateMachine.isLive(watch.state), let expiry = WatchProjection.cardExpiry(for: watch, now: now) {
+            parts.append("expires \(expiry.text)")
+        }
+        let edge: Color = problem?.tone == .error ? OrbitTokens.Palette.error.opacity(0.4)
+            : problem?.tone == .warning ? OrbitTokens.Palette.warningBorder : OrbitTokens.Palette.borderSubtle
+        let paused = watch.state == .paused
+        let ink = paused ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.brand
+        return HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Circle().fill(ink).frame(width: 6, height: 6)
+                Text(paused ? "Paused" : "Watching").font(.orbitCaps).foregroundStyle(ink)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 20)
+            .background(paused ? OrbitTokens.Palette.bgSunken : OrbitTokens.Palette.brandTint, in: Capsule())
+            .overlay(Capsule().strokeBorder(paused ? OrbitTokens.Palette.border : OrbitTokens.Palette.brandBorder))
+            .fixedSize()
+            VStack(alignment: .leading, spacing: 1) {
+                Text(WatchProjection.cardCondition(for: watch))
+                    .font(.orbitSubtext.weight(.semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                Text(parts.joined(separator: " · "))
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Open") { openRoute(.watch(watch.id)) }
+                .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
+        }
+        .padding(.vertical, 7)
+        .padding(.horizontal, 8)
+        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(edge, lineWidth: 1))
+    }
+
+    /// The web's Activity: one timeline, oldest first. A filed, evidence or decision row leads with its clock time in a
+    /// 96pt column (`.tdp-activity-row`); a run is the web's `.tdp-session` row; a comment its `.tdp-comment`.
+    func webActivitySection(_ task: TaskItem) -> some View {
+        Section {
+            ForEach(TaskDetailLogic.activity(task, evidence: tasks.evidence)) { item in
+                webActivityRow(item, task)
+            }
+        } header: {
+            sectionHeader(TaskDetailCopy.activityHeading)
+        }
+    }
+
+    @ViewBuilder
+    func webActivityRow(_ item: TaskActivityItem, _ task: TaskItem) -> some View {
+        switch item {
+        case .filed(let at):
+            let creator = TaskDetailLogic.creatorName(task, agents: model.agents?.items ?? [])
+                ?? tasks.item(task.id)?.creatorName
+            webTimedRow(at) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(TaskDetailCopy.filed).fontWeight(.semibold)
+                    if let creator { Text(" by \(creator)") }
+                    if let source = task.creatorSession {
+                        Text(" from ")
+                        Button { openRoute(.session(source.id)) } label: {
+                            Text(source.title ?? "Untitled session").foregroundStyle(OrbitTokens.Palette.brand).lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Go to the session that created this task")
+                    }
+                }
+            }
+        case .run(let session):
+            webRunRow(session, task)
+        case .comment(let comment):
+            webCommentRow(comment)
+        case .evidenceSubmitted(_, let at), .evidenceDecided(_, _, _, let at):
+            webTimedRow(at) { Text(TaskDetailLogic.activityText(item) ?? "").fontWeight(.semibold) }
+        }
+    }
+
+    private func webTimedRow<Content: View>(_ at: String?, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(Self.webClock(at))
+                .font(.orbitLabel)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .frame(minWidth: 96, alignment: .leading)
+            content()
+                .font(.orbitSubtext)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// `.tdp-session`: the state dot, the workspace (or "This conversation") over `Dec 8, 5:10 AM · Opus 5.5 · default
+    /// effort` and its tier tag, the state's badge at the right; a failed run on `--error-bg`. The row is the way in.
+    private func webRunRow(_ session: SessionRef, _ task: TaskItem) -> some View {
+        let route = TaskDetailLogic.runRoute(session, smartSelection: smartSelection)
+        let name: (String) -> String = { runModelName($0, task) }
+        let state = SessionDisplay.state(session.displayFacts)
+        let running = state.map { $0 == .running } ?? (session.resolvedRunState == .running)
+        let failed = (SessionDisplay.marks(session.displayFacts) ?? []).contains(.failed) || session.resolvedRunState == .failed
+        let here = hereSessionID.map { PublicID.storageKey($0) == PublicID.storageKey(session.id) } ?? false
+        let ranOn = TaskDetailLogic.runModelLine(session, smartSelection: smartSelection, modelLabel: name)
+        let dot: Color = running ? OrbitTokens.Palette.brand
+            : failed ? OrbitTokens.Palette.error
+            : session.resolvedRunState == .succeeded ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.text3.opacity(0.55)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button { if !here { openRoute(.session(session.id)) } } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(dot).frame(width: 8, height: 8)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(here ? "This conversation" : (session.agent?.name ?? session.title ?? "Untitled session"))
+                            .font(.orbitSubtext)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text([Self.webClock(session.createdAt), ranOn].compactMap { $0 }.joined(separator: " · "))
+                                .font(.orbitBadge)
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                                .lineLimit(1)
+                            if let route, route.applied { routeTierTag(route) }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(state?.word ?? sessionLabel(session))
+                        .font(.orbitBadge)
+                        .foregroundStyle(running ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                        .padding(.horizontal, 7)
+                        .frame(height: 18)
+                        .background(running ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgSunken, in: Capsule())
+                        .overlay(Capsule().strokeBorder(running ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border))
+                        .fixedSize()
+                    SessionMarkPills(marks: SessionDisplay.marks(session.displayFacts) ?? [])
+                }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 10)
+                .background(failed ? OrbitTokens.Palette.error.opacity(0.08) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let route, !route.applied {
+                Button {
+                    routeWhy = TaskRouteWhy(id: session.id, title: TaskDetailCopy.why(TaskDetailLogic.routePick(route, modelLabel: name)),
+                                            reasons: route.reasons, footer: TaskDetailLogic.routeWhyFooter(route))
+                } label: {
+                    Text(TaskDetailCopy.wouldHavePicked(TaskDetailLogic.routePick(route, modelLabel: name), level: route.level ?? ""))
+                        .font(.orbitLabel)
+                        .foregroundStyle(Color.purple)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 26)
+            }
+            if let relaxed = session.route?.relaxedRun { RelaxedRunNote(sentence: relaxed) }
+        }
+    }
+
+    /// `.tdp-comment`: the 24pt avatar, the author and the clock time, then the body.
+    private func webCommentRow(_ comment: TaskComment) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            TaskAvatar(name: comment.authorName, size: 24)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(comment.authorName ?? "Unknown").font(.orbitSubtext.weight(.semibold))
+                    Text(Self.webClock(comment.createdAt)).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                }
+                FoldableMarkdown(source: comment.body, foldedHeight: 140)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+#endif
+
 private struct TaskAvatar: View {
     let name: String?
+    /// 20 on the page; the web panel's Now card and comments draw theirs at 24 (`Avatar size={24}`).
+    var size: CGFloat = 20
 
     var body: some View {
         Text(String((name ?? "?").prefix(1)).uppercased())
             .font(.orbitMeta.weight(.bold))
             .foregroundStyle(Color.accentColor)
-            .frame(width: 20, height: 20)
+            .frame(width: size, height: size)
             .background(Color.accentColor.opacity(0.14), in: Circle())
             .accessibilityHidden(true)
     }

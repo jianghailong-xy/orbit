@@ -164,4 +164,20 @@ final class WorktreeCommitsTests: XCTestCase {
         XCTAssertTrue(review.contains(".onChange(of: start?.nonce)"),
                       "asking again for an open window selects what was picked this time")
     }
+
+    /// Board docs/mocks/macos-worktree-review-window/02-fullscreen (A): opened from a fullscreen session, a review
+    /// window floats in that Space instead of taking a fullscreen Space of its own.
+    func testReviewWindowsJoinAFullScreenOpenersSpace() throws {
+        let review = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/WorktreeReviewWindow.swift")
+        XCTAssertTrue(review.contains("window.collectionBehavior.insert([.fullScreenAuxiliary, .moveToActiveSpace])"),
+                      "a review window opened from fullscreen floats in that Space")
+        XCTAssertTrue(review.contains("(NSApp.keyWindow ?? NSApp.mainWindow)?.styleMask.contains(.fullScreen) == true"),
+                      "the rule follows the window the click came from")
+        XCTAssertTrue(review.contains("forName: NSWindow.didExitFullScreenNotification"),
+                      "leaving fullscreen makes the review windows ordinary again")
+        for key in ["ReviewWindows.worktreeWindowID + \":\" + sessionID", "ReviewWindows.mainCheckoutWindowID + \":\" + workspaceID"] {
+            XCTAssertTrue(review.contains(".background(ReviewWindowHook(key: \(key)))"),
+                          "both review windows follow the rule: \(key)")
+        }
+    }
 }

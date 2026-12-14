@@ -4,8 +4,10 @@
  * which takes the manager's own stop-report finalizer off once the Pod's stop is recorded; a read of
  * a PV, whose CSI volume handle is part of a data volume's identity; a list of VolumeAttachments,
  * which says whether that volume is still attached to a node; and a read of a ConfigMap, the only
- * way a fencing receipt reaches the manager (it can read one, never write one). Nothing else — no
- * cluster-scoped writes, no exec, no node or storage administration.
+ * way a fencing receipt reaches the manager (it can read one, never write one). With the pool of blank volumes on
+ * (docs/managed-runner-volume-pool.md), one cluster-scoped write besides: a JSON Patch of a pool PV's claimRef, which
+ * reserves it for one mapping's fixed-name claim and which the admission guard admits for nothing else. Nothing more —
+ * no exec, no node or storage administration.
  *
  * Two implementations: `kube-http-client.ts`, constructed only when the feature is enabled and an
  * explicit context and namespace are configured; and the test fake in
@@ -51,7 +53,7 @@ export interface PersistentVolume {
   metadata: KubeObjectMeta;
   spec: {
     storageClassName?: string;
-    claimRef?: { namespace?: string; name?: string; uid?: string };
+    claimRef?: { kind?: string; apiVersion?: string; namespace?: string; name?: string; uid?: string; resourceVersion?: string };
     /** Ceph-CSI states the RBD `pool` and `imageName` in `volumeAttributes`. */
     csi?: { driver?: string; volumeHandle?: string; volumeAttributes?: Record<string, string> };
     persistentVolumeReclaimPolicy?: string;
@@ -196,6 +198,8 @@ export interface KubeDeleteOptions {
   uid?: string;
   /** How long the kubelet gives the Pod's containers between SIGTERM and SIGKILL. Absent: the object's own. */
   gracePeriodSeconds?: number;
+  /** `dryRun=All`: admission runs and answers, nothing is deleted. */
+  dryRun?: boolean;
 }
 
 export interface KubeCreateOptions {
@@ -217,9 +221,9 @@ export interface KubeResource<T> {
   ): KubeWatch;
 }
 
-/** One JSON Patch operation (RFC 6902), of the two kinds a Pod's patch is made of. */
+/** One JSON Patch operation (RFC 6902): a Pod's patch tests and removes, a pool PV's tests and replaces. */
 export interface JsonPatchOperation {
-  op: 'test' | 'remove';
+  op: 'test' | 'remove' | 'replace';
   path: string;
   value?: unknown;
 }
@@ -250,6 +254,12 @@ export interface ManagedKubeClient {
   getPersistentVolume(name: string): Promise<PersistentVolume | null>;
   /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
   listVolumeAttachments(): Promise<VolumeAttachment[]>;
+  /**
+   * Cluster-scoped, and only with the pool on: a JSON Patch of the PV `name`, all operations or none. The manager's
+   * only use is reserving a pool PV's claimRef for one mapping's claim (managed-volume-pool.ts); the admission guard
+   * refuses it any other change, and any other PV.
+   */
+  patchPersistentVolume?(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolume>;
 }
 
 /** One exec in a Pod (`pods/exec`). */

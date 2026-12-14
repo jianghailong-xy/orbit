@@ -19,16 +19,17 @@ import (
 type fakeStepSandbox struct {
 	root string
 
-	mu        sync.Mutex
-	states    []string // what successive provisions answer; the last repeats
-	asks      int
-	freshAsks int
-	killed    int
-	copies    int
-	mountErr  error
-	mounts    int
-	drains    int
-	ends      int
+	mu         sync.Mutex
+	states     []string // what successive provisions answer; the last repeats
+	asks       int
+	freshAsks  int
+	killed     int
+	copies     int
+	dropCopies int // the first this many copies lose their connection part way, as a reset does
+	mountErr   error
+	mounts     int
+	drains     int
+	ends       int
 }
 
 // mount links the sandbox's /mnt/worktree to root: the command reads and writes the runner's checkout itself, as
@@ -87,7 +88,19 @@ func (f *fakeStepSandbox) path(dir string) string {
 func (f *fakeStepSandbox) copyIn(_ context.Context, _ string, dir string, write func(io.Writer) error) error {
 	f.mu.Lock()
 	f.copies++
+	drop := f.copies <= f.dropCopies
 	f.mu.Unlock()
+	if drop {
+		// Half a tar reaches /work, then the connection goes.
+		_ = write(io.Discard)
+		if err := os.MkdirAll(f.path(dir), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(f.path(dir), "partial"), []byte("cut"), 0o644); err != nil {
+			return err
+		}
+		return lostCopyConnection(io.EOF)
+	}
 	pr, pw := io.Pipe()
 	go func() { pw.CloseWithError(write(pw)) }()
 	tr := tar.NewReader(pr)
@@ -251,6 +264,21 @@ func TestLandingStepShellRunsInItsSandbox(t *testing.T) {
 		res = runIntegrationJob(job("twice", IntegrationShellStepSpec{Command: "true"}, sb), silent)
 		if res.State != "ERROR" || res.ErrorCode != sandboxProvisionFailedCode || len(res.Checks) != 0 {
 			t.Fatalf("result = %s %s %+v, want ERROR SANDBOX_PROVISION_FAILED with no check run", res.State, res.ErrorCode, res.Checks)
+		}
+	})
+
+	t.Run("a copy whose connection drops is started over; one that keeps dropping fails, saying so", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}, dropCopies: 1}
+		res := runIntegrationJob(job("copy-retry", IntegrationShellStepSpec{Command: "cat pkg/hello.txt"}, sb), silent)
+		if res.State != "READY" || sb.copies != 2 {
+			t.Fatalf("result = %s %s %v after %d copies, want READY after 2", res.State, res.ErrorCode, res.ErrorDetail, sb.copies)
+		}
+		sb = &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}, dropCopies: 99}
+		res = runIntegrationJob(job("copy-lost", IntegrationShellStepSpec{Command: "true"}, sb), silent)
+		detail, _ := res.ErrorDetail["detail"].(string)
+		if res.State != "ERROR" || res.ErrorCode != sandboxSeedFailedCode || sb.copies != sandboxSeedCopyAttempts ||
+			!strings.Contains(detail, "lost during the copy") || !strings.Contains(detail, "after 3 attempts") {
+			t.Fatalf("result = %s %s %q after %d copies, want SANDBOX_SEED_FAILED after %d", res.State, res.ErrorCode, detail, sb.copies, sandboxSeedCopyAttempts)
 		}
 	})
 

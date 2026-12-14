@@ -219,13 +219,22 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	str := func(description string) map[string]interface{} {
 		return map[string]interface{}{"type": "string", "description": description}
 	}
+	// A SHELL step's wall-clock ceiling (agent-first-landing.md §7.3), the same field on a hard guardrail and a planned step.
+	landingStepTimeoutSchema := map[string]interface{}{
+		"type": "integer", "minimum": 1, "maximum": maxLandingStepTimeoutSeconds,
+		"description": "SHELL only: how long the step may run, in seconds (at most 10800, the 3-hour default when left out). " +
+			"Orbit stops it there and reports STEP_WALL_TIMEOUT to the coordinator as an infrastructure failure, not a failing check. " +
+			"Declare a long step's limit here rather than as a timeout flag inside the command, which ends as an ordinary failure. " +
+			"A step that runs a hard guardrail carries the guardrail's timeoutSeconds as written.",
+	}
 	guardrailSchema := map[string]interface{}{
 		"type":        "object",
-		"description": "One hard guardrail: {kind: \"SHELL\", command, name} or {kind: \"REQUIRE_GITHUB_PR\"}.",
+		"description": "One hard guardrail: {kind: \"SHELL\", command, name, timeoutSeconds?} or {kind: \"REQUIRE_GITHUB_PR\"}.",
 		"properties": map[string]interface{}{
-			"kind":    map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
-			"name":    str("Display name for a SHELL guardrail."),
-			"command": str("Shell command for a SHELL guardrail."),
+			"kind":           map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
+			"name":           str("Display name for a SHELL guardrail."),
+			"command":        str("Shell command for a SHELL guardrail."),
+			"timeoutSeconds": landingStepTimeoutSchema,
 		},
 		"required": []string{"kind"},
 	}
@@ -234,7 +243,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	// Every kind needs kind, id, name and why; SHELL also needs command, AGENT_CHECK mode and instructions.
 	inspectionStepSchema := map[string]interface{}{
 		"type": "object",
-		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, sandbox?, fromHardGuardrail?}. " +
+		"description": "One verification step. SHELL: {kind, id, name, why, command, cwd?, expectedExitCode?, timeoutSeconds?, sandbox?, fromHardGuardrail?}. " +
 			"AGENT_CHECK: {kind, id, name, why, mode, instructions, expectedEvidence?, focusPaths?}.",
 		"properties": map[string]interface{}{
 			"kind": map[string]interface{}{
@@ -254,16 +263,22 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"type": "integer", "minimum": 0, "maximum": 255,
 				"description": "SHELL only: the exit code that passes (default 0).",
 			},
+			"timeoutSeconds": landingStepTimeoutSchema,
 			"sandbox": map[string]interface{}{
 				"type": "object",
 				"description": "SHELL only: run the command in a fresh Linux Orbit Sandbox instead of on the runner host, " +
-					"holding only the candidate commit's bare tree at /work (nothing installed; the command installs what it needs). " +
-					"{} for the default image and size. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
+					"holding only the candidate commit's tree (nothing installed; the command installs what it needs). " +
+					"{} for the default image and size, the tree copied to /work. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
 				"properties": map[string]interface{}{
 					"image": str("Optional Linux image reference; omitted, the server's default sandbox image."),
 					"cpu": map[string]interface{}{
 						"type": "number", "minimum": 0.5, "maximum": 4,
 						"description": "Optional CPU cores, in steps of 0.5; memory and disk follow.",
+					},
+					"tree": map[string]interface{}{
+						"type": "string", "enum": []string{"copy", "mount"},
+						"description": "How the tree reaches the sandbox. copy (default): copied to /work before the command starts, at most 4 GiB, the image needs git; reads at local disk speed. " +
+							"mount: the runner's checkout served read-write at /mnt/worktree over a FUSE mount, where the command runs; nothing copied first, first reads slower, no mmap, so keep binaries, caches and build outputs in $TMPDIR or $HOME.",
 					},
 				},
 				"additionalProperties": false,

@@ -225,14 +225,14 @@ type operationMeta struct {
 // reason. Four are the person's own account commands and one acts on a transcript on this
 // machine's disk; the rest run a model or move a file where an MCP caller has no equivalent door.
 var catalogMCPExemptions = map[string]string{
-	"session_import": "imports a Claude Code transcript from this machine's disk as a session: a runner's local work, not a control-plane call",
-	"wiki_import":    "imports a file or directory tree from this machine into the wiki: a runner's local read, not a control-plane call",
-	"wiki_verify":    "runs a model over a wiki entry on this runner: a runner's work, not a tool call",
+	"session_import":             "imports a Claude Code transcript from this machine's disk as a session: a runner's local work, not a control-plane call",
+	"wiki_import":                "imports a file or directory tree from this machine into the wiki: a runner's local read, not a control-plane call",
+	"wiki_verify":                "runs a model over a wiki entry on this runner: a runner's work, not a tool call",
 	"project_landing_policy_get": "the full policy view a person reads at a terminal; an agent reads the same policy as landingPolicy on project_get",
-	"login":          "signs this machine's account in; a person's own terminal act",
-	"logout":         "signs this machine's account out; a person's own terminal act",
-	"whoami":         "tells the person who this process acts as; there is no agent-session equivalent",
-	"api":            "calls any user REST route with the person's own token; a general escape hatch, not an agent operation",
+	"login":                      "signs this machine's account in; a person's own terminal act",
+	"logout":                     "signs this machine's account out; a person's own terminal act",
+	"whoami":                     "tells the person who this process acts as; there is no agent-session equivalent",
+	"api":                        "calls any user REST route with the person's own token; a general escape hatch, not an agent operation",
 }
 
 // catalogCLIExemptions records the MCP tools that deliberately have no CLI command, with the
@@ -973,11 +973,11 @@ func buildOperationCatalog() []*operation {
 					"The item must be in the same project and assigned to the owner or coordinating session; " +
 					"an item may have multiple fixing tasks.",
 			},
-			"handoff":                  handoffProp,
-			"parentTaskId":             parentTaskIDProp,
-			"acceptanceCriteria":       acceptanceCriteriaProp,
-			"criterionKey":             criterionKeyProp,
-			"codeless":                 createCodelessProp,
+			"handoff":            handoffProp,
+			"parentTaskId":       parentTaskIDProp,
+			"acceptanceCriteria": acceptanceCriteriaProp,
+			"criterionKey":       criterionKeyProp,
+			"codeless":           createCodelessProp,
 			"completionCriterion": map[string]interface{}{
 				"type":        "string",
 				"enum":        []string{"EXECUTABLE", "VERIFICATION", "EVIDENCE_JUDGMENT", "OWNER_CONFIRMED"},
@@ -1938,6 +1938,13 @@ func buildOperationCatalog() []*operation {
 									"kind":    map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
 									"name":    map[string]interface{}{"type": "string", "description": "SHELL: its display name."},
 									"command": map[string]interface{}{"type": "string", "description": "SHELL: the command to run."},
+									"timeoutSeconds": map[string]interface{}{
+										"type": "integer", "minimum": 1, "maximum": maxLandingStepTimeoutSeconds,
+										"description": "SHELL: how long the check may run, in seconds; leave it out for the " +
+											"3-hour default, which is also the most. Orbit stops it there and tells the " +
+											"coordinator it ran out of time rather than failed, which a timeout flag inside " +
+											"the command cannot do.",
+									},
 								},
 								"required": []string{"kind"},
 							},
@@ -2555,20 +2562,20 @@ func buildOperationCatalog() []*operation {
 					"type":        []string{"string", "null"},
 					"description": "Attach this task to an OPEN integration or TASK_FAILED item as its concrete fix. Omit to preserve the current link; pass null to detach it. The item must be in the same project and assigned to the owner or coordinating session.",
 				},
-				"handoff":                  updateHandoffProp,
-				"assigneeId":               map[string]interface{}{"type": []string{"string", "null"}},
-				"parentTaskId":             updateParentTaskIDProp,
-				"dueDate":                  map[string]interface{}{"type": []string{"string", "null"}},
-				"runAt":                    updateRunAtProp,
-				"engine":                   engineProp,
-				"provider":                 providerProp,
-				"model":                    modelProp,
-				"modelHint":                modelHintProp,
-				"modelHintReason":          modelHintReasonProp,
-				"acceptanceCriteria":       updateAcceptanceCriteriaProp,
-				"criterionKey":             updateCriterionKeyProp,
-				"codeless":                 updateCodelessProp,
-				"codelessReason":           codelessReasonProp,
+				"handoff":            updateHandoffProp,
+				"assigneeId":         map[string]interface{}{"type": []string{"string", "null"}},
+				"parentTaskId":       updateParentTaskIDProp,
+				"dueDate":            map[string]interface{}{"type": []string{"string", "null"}},
+				"runAt":              updateRunAtProp,
+				"engine":             engineProp,
+				"provider":           providerProp,
+				"model":              modelProp,
+				"modelHint":          modelHintProp,
+				"modelHintReason":    modelHintReasonProp,
+				"acceptanceCriteria": updateAcceptanceCriteriaProp,
+				"criterionKey":       updateCriterionKeyProp,
+				"codeless":           updateCodelessProp,
+				"codelessReason":     codelessReasonProp,
 				"completionCriterion": map[string]interface{}{
 					"type":        "string",
 					"enum":        []string{"EXECUTABLE", "VERIFICATION", "EVIDENCE_JUDGMENT", "OWNER_CONFIRMED"},
@@ -2967,6 +2974,7 @@ func buildOperationCatalog() []*operation {
 					"prompt":    promptDesc,
 					"agentId":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Which agent runs it (by id); defaults to the current agent."},
 					"agentName": map[string]interface{}{"type": "string", "description": "Route to an agent by name (e.g. from an @mention). Resolved to that owner's agent; ignored if agentId is set."},
+					"machineId": map[string]interface{}{"type": "string", "description": "Choose an attached machine by its id from agent_machine_list. Defaults to automatic placement when omitted. An unavailable or manual-only choice is refused without falling back to another machine."},
 					"title":     str,
 					"model":     str,
 					"engine": map[string]interface{}{
@@ -3970,7 +3978,9 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 		{
 			"name": "bg_run",
 			"description": "Run a command in the background, hosted by the Orbit runner rather than by this" +
-				" coding-engine process. Use this instead of Bash with run_in_background: a shell started that" +
+				" coding-engine process. A command that finishes in seconds — a quick read, a single check, a" +
+				" version probe — belongs in the shell tool, not a background job. Use this instead of Bash with" +
+				" run_in_background: a shell started that" +
 				" way is a child of the engine, so recycling the engine (idle TTL, memory pressure) kills it" +
 				" mid-build. A job started here ends only when it exits, when the session ends, or when you" +
 				" kill it. A merge of this session neither waits for it nor stops it: a merge lands only what" +
@@ -3984,7 +3994,9 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				" accepts a message mid-turn; new output and silence always wait for your next turn. Whether a job" +
 				" may start follows this session's permission mode: Plan and Don't Ask refuse it, Default and Accept" +
 				" Edits show the owner a card first, in which case this may answer that the job is waiting for them" +
-				" (status waiting_for_owner), and Auto and Bypass start it.",
+				" (status waiting_for_owner), Bypass starts it, and Auto starts it — except on DeepSeek Harness," +
+				" Cursor, Grok and Antigravity, where Auto starts a routine command and puts anything else to the" +
+				" owner on a card.",
 			"inputSchema": obj(map[string]interface{}{
 				"command": map[string]interface{}{
 					"type":        "string",
@@ -4338,7 +4350,7 @@ var ownerRequestCLICapabilities = []cliCapabilitySpec{
 }
 
 var sessionCLICapabilities = []cliCapabilitySpec{
-	{Tool: "session_create", Argv: []string{"orbit", "session", "create"}, Usage: "orbit session create (--prompt TEXT | --prompt-file -) [options]", Arguments: []string{"--prompt <text> | --prompt-file - (required)", "--agent-id <id> | --agent-name <name>", "--title <text>", "--model <model>", engineArgument(), "--provider <slug> (the credential: an engine's own sign-in, opencode, an account pool or an API key; orbit provider list names each with the engines it runs)", canonicalPermissionModeFlagSpec(), "--no-worktree (run in the agent's own checkout with no branch or worktree; for work that changes no code)", "--wait[=true|false]", "--request-id <id> (only to repeat a create whose answer you never saw: the id its failure named)", "--json"}, Mutates: true},
+	{Tool: "session_create", Argv: []string{"orbit", "session", "create"}, Usage: "orbit session create (--prompt TEXT | --prompt-file -) [options]", Arguments: []string{"--prompt <text> | --prompt-file - (required)", "--agent-id <id> | --agent-name <name>", "--machine-id <id> (choose an attached machine)", "--title <text>", "--model <model>", engineArgument(), "--provider <slug> (the credential: an engine's own sign-in, opencode, an account pool or an API key; orbit provider list names each with the engines it runs)", canonicalPermissionModeFlagSpec(), "--no-worktree (run in the agent's own checkout with no branch or worktree; for work that changes no code)", "--wait[=true|false]", "--request-id <id> (only to repeat a create whose answer you never saw: the id its failure named)", "--json"}, Mutates: true},
 	// No MCP tool stands behind this one, so its description is its own: the transcript it imports
 	// is on this machine's disk, which the CLI here reads, and an agent asked to bring a terminal's
 	// conversation into Orbit runs it as itself. The headless door below describes it for the

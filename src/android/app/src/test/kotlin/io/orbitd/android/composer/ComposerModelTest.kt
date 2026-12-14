@@ -81,6 +81,8 @@ class ComposerModelTest {
                     if (interruptAnswers.isNotEmpty()) return@HttpTransport interruptAnswers.removeAt(0)
                     "{}"
                 }
+                call.path.size == 4 && call.path.first() == "projects" && call.path.takeLast(2) == listOf("coordinator", "replace") ->
+                    """{"sessionId":"next-coordinator","created":true,"workspaceId":"w","movedWatches":0}"""
                 call.path == listOf("runners") -> if (failRunners-- > 0) throw NetworkException() else runners
                 call.path == listOf("providers") -> providers
                 call.path.first() == "providers" -> "[]"
@@ -144,6 +146,35 @@ class ComposerModelTest {
         stale.pickMachine("detached-runner"); runCurrent()
         stale.edit("stale", 5, 5); stale.send(); runCurrent()
         assertFalse("a machine no longer attached is not sent", createBody(createPosts(rig).last()).containsKey("assignedRunnerId"))
+    }
+
+    /** Board coordinator-replace-model ⑦: a coordinator draft is a draft of its own, and its Send replaces the project's coordinator
+     *  in the draft's workspace — on the credential, model and effort picked here, with the draft's words, chips as links — creating
+     *  no session of its own. The new coordinator is where the page goes next. */
+    @Test fun aCoordinatorDraftsSendReplacesTheCoordinatorWithThePickAndTheWords() = runTest {
+        val rig = Rig(this); rig.start()
+        val target = DraftTarget("w", coordinatorFor = "p1")
+        assertNotEquals("its draft is not the workspace's plain draft", DraftTarget("w").key, target.key)
+        val model = ComposerModel(rig.session, rig.handle, target.key, backgroundScope, target); runCurrent()
+        model.config(buildJsonObject { put("provider", "codex"); put("model", "live-model"); put("effort", "high") }); runCurrent()
+        val words = "#Website Revamp pick up the landing"
+        model.edit(words, words.length, words.length, mapOf("Website Revamp" to PickedReference(ReferenceKind.PROJECT, "p1"))); model.send(); runCurrent()
+
+        val replace = rig.calls.single { it.path == listOf("projects", "p1", "coordinator", "replace") }
+        val body = createBody(replace)
+        assertEquals("w", body.text("workspaceId"))
+        val successor = body["successor"]!!.jsonObject
+        assertEquals("codex", successor.text("engine")); assertEquals("codex", successor.text("provider"))
+        assertEquals("live-model", successor.text("model")); assertEquals("high", successor.text("effort"))
+        assertEquals("[Website Revamp](orbit-project:p1) pick up the landing", body.text("message"))
+        assertTrue("no session is created beside it", createPosts(rig).isEmpty())
+        assertEquals("next-coordinator", model.state.value.draft.createdSessionId)
+        assertNull("the owner's words are queued after the opening, not drawn as it", model.state.value.createdSeed?.opening)
+    }
+
+    @Test fun theCoordinatorDraftOpensReadyToSend() {
+        assertEquals("#Website Revamp Take over coordinating this project: read where it stands, report it, and carry on from there.",
+            io.orbitd.android.projects.CoordinatorDraft.takeOverPrompt("Website Revamp"))
     }
 
     /** The null-runner path (ComposerApi.catalog): a GitHub workspace whose machines are gone says so instead of "Runner is not assigned." */
@@ -322,6 +353,25 @@ class ComposerModelTest {
 
     // A runner whose catalogue has not answered for a model falls back to the known list, which has to name the current models:
     // without them, a session on one read as having no Auto (shared AUTO_CAPABLE_CLAUDE_MODELS).
+    // Incident 2026-12-13: a Codex pool whose only ChatGPT account had fallen to the free plan was offered gpt-6.3-astra. The
+    // server says what its accounts' plans allow (`offeredModels` on GET /providers/pools), and the picker keeps the runner's Codex
+    // catalogue to it; with none said, the catalogue stays whole (web workspaceDefaults `offeredOf`).
+    @Test fun aCodexPoolOffersOnlyWhatItsAccountsPlansAllow() {
+        fun obj(text: String) = Wire.json.parseToJsonElement(text).jsonObject
+        val runner = obj("""{"modelCatalog":{"codex":[{"value":"gpt-6.3-astra","label":"Astra"},{"value":"gpt-5.6-sol","label":"Sol"}]},
+            "runtimeDefaultModels":{"codex":"gpt-6.3-astra"}}""")
+        fun catalog(pool: String) = ComposerCatalog(runner, listOf(ProviderEngines.poolRow(obj(pool), ProviderEngines.CLAUDE)))
+        val free = catalog("""{"slug":"codex-pool","label":"Codex pool","engine":"codex","members":[],"offeredModels":["gpt-5.6-sol"]}""")
+        assertEquals(listOf("gpt-5.6-sol"), free.models("codex", "codex-pool").map { it.text("value") })
+        assertEquals("gpt-5.6-sol", free.defaultModel("codex", "codex-pool"))
+        val workspace = obj("""{"lastModel":"gpt-6.3-astra","lastEngine":"codex","lastProvider":"codex-pool"}""")
+        assertNull(free.liveLastModel("codex", "codex-pool", workspace))
+        val unread = catalog("""{"slug":"codex-pool","label":"Codex pool","engine":"codex","members":[]}""")
+        assertEquals(listOf("gpt-6.3-astra", "gpt-5.6-sol"), unread.models("codex", "codex-pool").map { it.text("value") })
+        assertEquals("gpt-6.3-astra", unread.defaultModel("codex", "codex-pool"))
+        assertEquals("gpt-6.3-astra", unread.liveLastModel("codex", "codex-pool", workspace))
+    }
+
     @Test fun currentClaudeModelsKeepAutoWhereTheCatalogIsSilent() {
         val silent = ComposerCatalog(Wire.json.parseToJsonElement("""{"modelCatalog":{}}""").jsonObject, emptyList())
         for (model in listOf("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5")) {

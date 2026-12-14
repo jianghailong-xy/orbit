@@ -268,6 +268,9 @@ struct NeedsYouCountCapsule: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Color.orange.opacity(0.15), in: Capsule())
+            // Its ideal width, always: a row's long preview line otherwise squeezes the digit
+            // out and leaves an empty amber disc.
+            .fixedSize()
             .accessibilityLabel("\(count) waiting for you")
     }
 }
@@ -623,6 +626,9 @@ struct AgentPanes: View {
                                 projectRows: projectRows, projectMarks: projectMarks)
             }
             #endif
+            if view != .open && !isSearching && agents.hasMoreSessions {
+                SessionListShowMoreRow(agents: agents)
+            }
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
@@ -755,15 +761,16 @@ struct AgentPanes: View {
         // the list was busiest: with several sessions running, the two cadences interleaved into a
         // near-continuous stream of whole-list decodes and list diffs.
         //
-        // Completed / Trash read the whole account's list, so their poll follows the control stream
-        // (`ViewPoll`): a row joining or moving in them is read a second later, otherwise once a
-        // minute while the stream is live; every 4 s while it is down; never while the app cannot be
-        // seen (docs/list-freshness-design.md §4 R6).
+        // Completed / Trash read a page of a list the server builds whole on every read, so their
+        // poll follows the control stream (`ViewPoll`): a row joining or moving in them is read a
+        // second later, otherwise once a minute while the stream is live; while it is down, after
+        // 15 s, then 30, 60 and every 120 s (`SessionListPage.streamDown`), and once when it is back;
+        // never while the app cannot be seen (docs/list-freshness-design.md §4 R6).
         .task(id: "\(agent.id)|\(view.rawValue)") {
             await agents.loadSessions(agentID: agent.id, view: view, reset: true)
             await app.projects?.load()
             guard view != .open else { return }
-            await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {
+            await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await agents.loadSessions(agentID: agent.id, view: view)
             }
         }
@@ -771,7 +778,9 @@ struct AgentPanes: View {
         // The list heads itself as the web's does: name, view menu, New session, search (`macListHeader`).
         // No window-toolbar items: New session, the view menu (with New Folder… and the workspace's settings)
         // and search are that head's, where the web has them.
-        .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
+        // -7: the plain List's own top inset, which the web's list does not have, so the first day heading sits
+        // 37.5 under the search field's middle as the web's (parity runs 48482277262 and 48490407608).
+        .safeAreaInset(edge: .top, spacing: -7) { macListHeader }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
@@ -988,16 +997,27 @@ struct AgentPanes: View {
         // `TitledListSection` with an unconditional `ForEach` — avoiding 3-way `_ConditionalContent`
         // and `Optional<ForEach>` `DynamicViewList` wrappers in `OutlineListCoordinator`.
         let folded = sectionFold(section.title)
+        // A head under rows (a section after the first, or the first under the folders) is the web's full
+        // `.session-section-head` (12 over, a 19 px line, 4 under: 35 tall), where the list's first head takes 2 over
+        // (`:first-child`). The Mac's 12-over head is the first one's height under the list's own top, so one under
+        // rows takes 2 more over and 3 more under: "Today" under the Working group on the web's line, and its rows too
+        // (task 35CVXGwW; they read 2 and 5 pt high on task-panel-run-card). The first head's words sat 2 pt low
+        // (ink 171 against 169): it gives 2 from over to under, so they rise and its rows stay.
+        let underRows = index > 0 || !foldersEmpty
         TitledListSection {
             ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
                 listRow(session, projects: projectRows, marks: projectMarks)
             }
         } title: {
-            if let folded {
-                foldSectionHeader(section.title, folded: folded)
-            } else {
-                Text(section.title).textCase(nil)
+            Group {
+                if let folded {
+                    foldSectionHeader(section.title, folded: folded)
+                } else {
+                    Text(section.title).textCase(nil)
+                }
             }
+            .padding(.top, underRows ? 2 : -2)
+            .padding(.bottom, underRows ? 3 : 2)
         }
         #else
         if index == 0, section.title == "Today", !Self.titlesToday {
@@ -1096,9 +1116,13 @@ struct AgentPanes: View {
                     Spacer(minLength: 8)
                     scopeMenu
                 }
+                // The 44pt band centred on the web's 40pt `.session-col-head`, at the web's page top: the workspace's
+                // name 53 down the window, as the web's.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
                 .padding(.leading, headerLeading)
                 .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+                .padding(.top, MacChromeLayout.webPageTop)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -1130,6 +1154,8 @@ struct AgentPanes: View {
                 trashLine
             }
             .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
+            // New session 2 under the 40pt head, as the web's (parity run 48490407608).
+            .padding(.top, 2)
             .padding(.bottom, 8)
         }
         .background(OrbitTokens.Palette.bgBase)
@@ -1206,9 +1232,12 @@ struct AgentPanes: View {
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
+        // Where the workspace's head sits: the band centred on the web's 40pt column head, at the web's page top.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 40))
         .padding(.leading, leadingPadding)
         .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+        .padding(.top, MacChromeLayout.webPageTop)
         head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
     }
 
@@ -1929,6 +1958,28 @@ struct AgentPanes: View {
     }
 }
 
+/// The last row of a Completed / Trash list that answered a full page: reads the list a page longer,
+/// as the web's list does when it is scrolled to its end. Those lists are read a page at a time
+/// because the server builds them whole on every read (`SessionListPage`).
+struct SessionListShowMoreRow: View {
+    let agents: AgentsModel
+
+    var body: some View {
+        Button {
+            Task { await agents.loadMoreSessions() }
+        } label: {
+            HStack {
+                Spacer()
+                if agents.loadingMoreSessions { ProgressView().controlSize(.small) }
+                Text(agents.loadingMoreSessions ? "Loading…" : "Show more")
+                Spacer()
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(agents.loadingMoreSessions)
+    }
+}
+
 /// A titled section of a session list — the workspace list's, a folder page's, and a project
 /// page's. The title is the section's first row rather than a `Section` header on both platforms:
 /// a plain list pins its section headers (`NSTableView` floating group rows on macOS, sticky
@@ -1995,6 +2046,7 @@ private struct MacSessionSearchButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                 Text("Search sessions")
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("⌘K")
                     .font(.orbitMeta)
@@ -2527,11 +2579,18 @@ struct NewSessionView: View {
                 #if os(macOS)
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
+                if let intent = app.coordinatorDraftIntent { coordinatorIntentStrip(intent) }
                 if let agents = app.agents {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
                 ComposerView(console: draft, autoFocus: focusesComposer)
             }
+        }
+        // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
+        // send — the project referenced and an instruction to take over — unless something is typed already.
+        .task(id: app.coordinatorDraftIntent) { adoptCoordinatorIntent() }
+        .onDisappear {
+            if !app.composingAgentSession, let intent = app.coordinatorDraftIntent { leaveCoordinatorIntent(intent) }
         }
         #if os(macOS)
         // The project intent is one-shot: gone once the first message is sent, and when the draft is left (a rebuild of
@@ -2697,6 +2756,60 @@ struct NewSessionView: View {
             .background(fill, in: Capsule())
             .overlay(Capsule().strokeBorder(stroke, lineWidth: 1))
             .accessibilityIdentifier("engine-switch-note")
+    }
+
+    /// The web's coordinator framing (`?intent=coordinator`, `.composer-project-intent`): which project's coordinator
+    /// the Send replaces, and ✕ to keep the current one, which goes back to the project's page.
+    private func coordinatorIntentStrip(_ intent: CoordinatorDraftIntent) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            (Text(CoordinatorDraftCopy.banner(project: intent.title))
+                .fontWeight(.semibold)
+                .foregroundStyle(CoordinatorIntentStyle.text1)
+             + Text(" " + CoordinatorDraftCopy.detail)
+                .foregroundStyle(CoordinatorIntentStyle.text2))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                leaveCoordinatorIntent(intent)
+                app.openProject(intent.projectID)
+            } label: { Text("✕") }
+                .buttonStyle(.plain)
+                .foregroundStyle(CoordinatorIntentStyle.text3)
+                .help(CoordinatorDraftCopy.keep)
+                .accessibilityLabel(CoordinatorDraftCopy.keep)
+                .accessibilityIdentifier("coordinator-intent-keep")
+        }
+        .font(CoordinatorIntentStyle.font)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(CoordinatorIntentStyle.tint,
+                    in: RoundedRectangle(cornerRadius: CoordinatorIntentStyle.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: CoordinatorIntentStyle.radius, style: .continuous)
+            .strokeBorder(CoordinatorIntentStyle.border, lineWidth: 1))
+        .padding(.bottom, 8)
+        .accessibilityIdentifier("coordinator-intent")
+    }
+
+    private func adoptCoordinatorIntent() {
+        guard let intent = app.coordinatorDraftIntent else {
+            draft.coordinatorForProjectID = nil
+            return
+        }
+        draft.coordinatorForProjectID = intent.projectID
+        guard draft.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        draft.composerText = CoordinatorDraftCopy.takeOverPrompt(project: intent.title)
+        draft.composerRefs[intent.title] = ComposerPickedReference(kind: .project, id: intent.projectID)
+    }
+
+    /// The intent goes, and so does the prefill if it is still untouched: a later plain draft here must not open on
+    /// an instruction meant for a coordinator.
+    private func leaveCoordinatorIntent(_ intent: CoordinatorDraftIntent) {
+        app.coordinatorDraftIntent = nil
+        draft.coordinatorForProjectID = nil
+        if draft.composerText == CoordinatorDraftCopy.takeOverPrompt(project: intent.title) {
+            draft.composerText = ""
+            draft.composerRefs[intent.title] = nil
+        }
     }
 
     #if os(macOS)
@@ -2922,6 +3035,8 @@ struct AgentSessionRow: View {
                         rowTime
                         SessionCoordinatorBadge(session: session)
                     }
+                    // The web's line heights (14 × 1.35 and 13 × 1.35), so the row is the web's 53.5 tall with its border.
+                    .frame(minHeight: 19)
                     HStack(spacing: 7) {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
                         // hover says the title and progress, and the context menu's Sessions opens it.
@@ -2936,6 +3051,7 @@ struct AgentSessionRow: View {
                             SessionMarkPills(marks: rowMarks)
                         }
                     }
+                    .frame(minHeight: 17.5)
                 }
                 if let n = session.pendingApprovals, n > 0 {
                     Text("\(n)").font(.orbitMeta.bold())
@@ -2945,6 +3061,8 @@ struct AgentSessionRow: View {
             }
             .padding(.horizontal, OrbitTokens.Space.listRowH)
             .padding(.vertical, OrbitTokens.Space.listRowV)
+            // The web row's 1px bottom border, which the hairline overlay draws inside this.
+            .padding(.bottom, 1)
         }
         #endif
     }
@@ -3856,3 +3974,25 @@ private struct MacWaitingChip: View {
     }
 }
 #endif
+
+/// The coordinator strip's look: the Mac's tokens, and the system's own colours and Dynamic Type on iOS, which
+/// compiles these views without `OrbitTokens`.
+private enum CoordinatorIntentStyle {
+    #if os(macOS)
+    static let text1 = OrbitTokens.Palette.text1
+    static let text2 = OrbitTokens.Palette.text2
+    static let text3 = OrbitTokens.Palette.text3
+    static let tint = OrbitTokens.Palette.brandTint
+    static let border = OrbitTokens.Palette.brandBorder
+    static let radius = OrbitTokens.Radius.field
+    static let font: Font = .orbitNote
+    #else
+    static let text1 = Color.primary
+    static let text2 = Color.secondary
+    static let text3 = Color.secondary.opacity(0.7)
+    static let tint = Color.accentColor.opacity(0.08)
+    static let border = Color.accentColor.opacity(0.25)
+    static let radius: CGFloat = 10
+    static let font: Font = .footnote
+    #endif
+}

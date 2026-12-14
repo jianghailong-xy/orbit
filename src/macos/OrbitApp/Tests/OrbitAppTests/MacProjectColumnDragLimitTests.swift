@@ -39,6 +39,15 @@ final class MacProjectColumnDragLimitTests: XCTestCase {
         print("SHOT \(name).png window=\(window.frame)")
     }
 
+    /// A `swift test` process is not the active app, and `makeKeyAndOrderFront` or `NSApp.activate`
+    /// does not make it one, so this window is never key. AppKit then takes each mouse-down as the
+    /// click that brings the window forward, and `NSHostingView` declines that click, so the drag
+    /// never reached `PanelGapDivider` and the width stayed at 320. Accepting the first click lets
+    /// the drag through as it goes through in the app's own key window.
+    private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
     /// The `MainView` shell on the Agents section: the sidebar's width of canvas, then `MacPagePanel`.
     private struct Shell: View {
         @State private var roomy = false
@@ -66,7 +75,7 @@ final class MacProjectColumnDragLimitTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 720),
                               styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Shell().environment(app))
+        window.contentView = FirstMouseHostingView(rootView: Shell().environment(app))
         window.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX, y: screen.visibleFrame.maxY - 760))
         window.makeKeyAndOrderFront(nil)
         pump(0.8)
@@ -127,8 +136,12 @@ final class MacProjectColumnDragLimitTests: XCTestCase {
         XCTAssertFalse(app.macProjectColumnOverlay, "the column still docks at its limit")
     }
 
+    /// The conversation's pane is what the 264 pt canvas, the 320 pt session list and their gaps leave, so a 1440 pt
+    /// window leaves it 840 pt: the conversation keeps 480 only with the column under its 480 pt
+    /// floor, and the floor wins. A 16-inch laptop's 1728 pt leaves it 1128 pt, where keeping the
+    /// conversation's 480 pt (column 647) stops the drag before half the window (864) does.
     func testALaptopWindowStopsWhereTheConversationKeeps480() throws {
-        try checkDragLimit(windowWidth: 1440, name: "a-1440")
+        try checkDragLimit(windowWidth: 1728, name: "a-1728")
     }
 
     func testAWideWindowStopsAtHalfTheWindow() throws {

@@ -11,9 +11,14 @@ struct ManagedRunnerUpdateSection: View {
     var onNotice: ((String) -> Void)? = nil
     @State private var asking: ManagedRunnerUpdateLogic.Confirmation?
     @State private var failure: String?
+    /// The machine page's row width (A26), set on its Form; zero leaves the card where the grouped style draws it.
+    @Environment(\.machineFormMinWidth) private var machineFormMinWidth
 
     var body: some View {
-        if let card = ManagedRunnerUpdateLogic.card(status: managedRunner.status, updated: managedRunner.updated,
+        // The account's Beta updates holds it back from a newer beta (docs/runner-beta-updates-design.md): that line, in this card's place.
+        if let latest = RunnerBetaHeld.held(managedRunner.status?.betaHeld) {
+            RunnerBetaHeldSection(latest: latest)
+        } else if let card = ManagedRunnerUpdateLogic.card(status: managedRunner.status, updated: managedRunner.updated,
                                                       pendingTurns: managedRunner.pending?.interruptedTurns) {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -56,6 +61,7 @@ struct ManagedRunnerUpdateSection: View {
                     }
                 }
             }
+            .modifier(MachineFormColumn(minWidth: machineFormMinWidth))
         }
     }
 

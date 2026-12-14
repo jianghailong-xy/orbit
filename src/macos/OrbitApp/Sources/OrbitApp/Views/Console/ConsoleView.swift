@@ -327,9 +327,12 @@ struct ConsoleView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
             }
         }
-        // Unified 44pt header band inside the invariant 8pt framed card (center_y = 30pt, body starts at y = 52pt),
-        // level with `AgentsView.macListHeader` and the window chrome with zero vertical shift on sidebar toggle.
+        // Unified 44pt header band inside the invariant 8pt framed card, with zero vertical shift on sidebar toggle,
+        // centred on the web's 30pt `.workspace-header` row, which starts 8 above the web's page top: the title 40 down
+        // the window, as the web's.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 30))
+        .padding(.top, MacChromeLayout.webPageTop - 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
         // Off the live tail, the transcript's jump-up pill, centred in the row (web `.workspace-header-jump`,
         // the owner 2026-12-09: in the title bar rather than over the messages).
@@ -475,13 +478,24 @@ struct ConsoleView: View {
     /// its capsule is (`BandGlassFramesKey`), for the band's glass to shrink to.
     @available(iOS 26.0, *)
     private func foldedPill(_ console: ConsoleModel, drawsGlass: Bool) -> some View {
+        // The pill hugs what it says, 72 points clear of each edge while that fits and 16 when it
+        // does not; past that a long draft or the line count is what gives way. Never a margin the
+        // pill can't keep: one with five marks and a six-figure line count came out wider than the
+        // screen, the band widened with it, and the whole conversation stood off the right edge
+        // while the band was folded (the owner's screenshot, 2026-12-13).
+        ViewThatFits(in: .horizontal) {
+            pill(console, drawsGlass: drawsGlass).padding(.horizontal, 72)
+            pill(console, drawsGlass: drawsGlass).padding(.horizontal, 16)
+        }
+        // Its foot is off the screen's edge, not the safe area's: the band stands on the
+        // safe area, so the pill reaches down into it by the difference.
+        .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
+    }
+
+    @available(iOS 26.0, *)
+    private func pill(_ console: ConsoleModel, drawsGlass: Bool) -> some View {
         FoldedBandBar(console: console, drawsGlass: drawsGlass, open: { bandOpened = true })
             .anchorPreference(key: BandGlassFramesKey.self, value: .bounds) { BandGlassFrames(pill: $0) }
-            // The pill hugs what it says; this only caps it, and a long draft is what gives way.
-            .padding(.horizontal, 72)
-            // Its foot is off the screen's edge, not the safe area's: the band stands on the
-            // safe area, so the pill reaches down into it by the difference.
-            .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
     }
 
     /// The band's one glass: the composer card's while the band is open, the pill's while it is folded.
@@ -578,6 +592,15 @@ struct ConsoleView: View {
                     },
                     resumingCoordinator: console.sending || console.retryInFlight,
                     onStartNewCoordinator: {
+                        // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦):
+                        // the owner picks what the next one runs on there, and its Send replaces this one.
+                        if let projectID = console.projectID, let workspaceID = console.agentID {
+                            appModel.startNewCoordinatorDraft(
+                                projectID: projectID,
+                                title: appModel.projects?.project(projectID)?.title ?? console.projectTitle,
+                                workspaceID: workspaceID)
+                            return
+                        }
                         guard !startingReplacementCoordinator else { return }
                         startingReplacementCoordinator = true
                         Task {
@@ -588,7 +611,8 @@ struct ConsoleView: View {
                             }
                         }
                     },
-                    startingCoordinator: startingReplacementCoordinator
+                    startingCoordinator: startingReplacementCoordinator,
+                    confirmReplace: console.projectID == nil || console.agentID == nil
                 )
                 .id("coord-wait:\(console.sessionID):\(waitingMode)")
                 .padding(.bottom, .composerBandGap)
@@ -740,6 +764,11 @@ struct ConsoleView: View {
                     .padding(.top, 4)
             }
         }
+        #if os(macOS)
+        // The web's side room: its composer card stands 21pt in from the conversation's edges, 5pt more than
+        // the band's 16 (449pt wide in a 1100pt window, not 458; parity run 48909308269, board row A34).
+        .padding(.horizontal, 5)
+        #endif
     }
 
     /// A press on the handoff's row: Skip the note, Cancel handover, or a failure's way out. The
@@ -1061,7 +1090,7 @@ struct ConsoleView: View {
                         let view: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open
                         if let baseURL = appModel.baseURL {
                             let api = APIClient(baseURL: baseURL, tokenStore: appModel.tokenStore)
-                            if let listed = try? await api.listSessions(view: view), !Task.isCancelled {
+                            if let listed = try? await api.listSessions(view: view, workspaceId: workspace.id), !Task.isCancelled {
                                 moveListed = listed.filter { ($0.agent?.id ?? $0.agentId) == workspace.id }
                             }
                         }
@@ -2340,6 +2369,11 @@ struct TranscriptView: View {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
         case .bottom:    return EdgeInsets()
         case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
+        #if os(macOS)
+        // The person's message stands under the turn foot above it with the web's room: the foot keeps 16 under
+        // itself, and the bubble's taller box (`UserBubbleView`) takes the rest (board row A8).
+        case .item(.user): return EdgeInsets(top: 0, leading: leading, bottom: 6, trailing: trailing)
+        #endif
         default:         return EdgeInsets(top: 6, leading: leading, bottom: 6, trailing: trailing)
         }
     }
@@ -2348,9 +2382,9 @@ struct TranscriptView: View {
     /// The web's gutters (board docs/mocks/macos-web-alignment, session row "Transcript width"): its replies start
     /// 32 from the panel's column edge and its bubbles end 20 short of the other, where the table's own cell inset
     /// (`OrbitTokens.Space.listInset`) already gives 8 of each.
-    private static let rowLeading = OrbitTokens.Space.paneGutter + 12 - OrbitTokens.Space.listInset
-    private static let rowTrailing = OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset
-    private static let panelGutter = 14 - OrbitTokens.Space.listInset
+    private static var rowLeading: CGFloat { OrbitTokens.Space.paneGutter + OrbitTextScale.points(12) - OrbitTokens.Space.listInset }
+    private static var rowTrailing: CGFloat { OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset }
+    private static var panelGutter: CGFloat { OrbitTextScale.points(14) - OrbitTokens.Space.listInset }
     #else
     private static let rowLeading: CGFloat = 16
     private static let rowTrailing: CGFloat = 16

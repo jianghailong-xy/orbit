@@ -177,19 +177,16 @@ public enum WatchProjection {
     /// The browser's `thresholdLine` over `thresholdOf` reads the same, and the two agree on every
     /// condition both of them can read.
     ///
-    /// A condition this build cannot read states no threshold: the line counts the targets it can
-    /// see instead ("4 tasks"). `AT_LEAST` is a predicateVersion 2 quorum — grammar 1 is ALL, ANY,
-    /// ALL_OF and ANY_OF, and `WatchContractTests` holds a quorum to being a term this client reads
-    /// without knowing — so on the AT_LEAST watch the browser states "2 of 4 tasks" and this line
-    /// can only count the four. It does **not** fall back to "all 4 tasks": that is a requirement of
-    /// the line's own, said about a condition the card right beside it refuses to show, and the
-    /// watch matches at two. A composite, which this build does read, keeps asking for the whole
-    /// set — the browser's rule for it too.
+    /// A quorum states its own count, "2 of 4 tasks", as the browser does. A condition this build
+    /// cannot read states no threshold: the line counts the targets it can see instead ("4 tasks").
+    /// It does **not** fall back to "all 4 tasks": that is a requirement of the line's own, said
+    /// about a condition the card right beside it refuses to show. A composite, which this build
+    /// does read, keeps asking for the whole set — the browser's rule for it too.
     public static func thresholdLabel(_ predicate: WatchPredicate, targets: [WatchTarget],
                                       watches: [Watch]) -> String {
         let kind: WatchTargetKind?
         switch predicate {
-        case .all(let leaf), .any(let leaf): kind = leaf.targetKind
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf): kind = leaf.targetKind
         case .allOf, .anyOf, .unknown: kind = nil
         }
         let of = kind.map { k in targets.filter { $0.targetKind == k }.count } ?? targets.count
@@ -198,6 +195,7 @@ public enum WatchProjection {
         guard predicate.isKnown else { return "\(of) \(noun)" }
         var needed = of
         if case .any = predicate, of > 0 { needed = 1 }
+        if case .atLeast(let count, _) = predicate { needed = min(count, of) }
         if needed == of { return "all \(of) \(noun)" }
         if needed == 1 { return "any 1 of \(of) \(noun)" }
         return "\(needed) of \(of) \(noun)"
@@ -233,19 +231,20 @@ public enum WatchProjection {
 
     /// The threshold the condition itself sets, over the targets it can read: how many of them have to
     /// meet the leaf (`needed`) and how many it reads at all (`of`). One target settles an ANY watch,
-    /// so it is done after the first — whatever the set it covers. A composite names no one leaf, and a
-    /// term this build can't read (v1's model is `.all/.any/.allOf/.anyOf/.unknown`) has no leaf to read
-    /// a kind from, so both ask for the whole set: the reading a caller had before it looked at the
-    /// predicate. Nothing here throws, the way `condition` says a sentence rather than failing on a
-    /// condition it cannot parse. The browser's `thresholdOf` is the same two numbers.
+    /// so it is done after the first — whatever the set it covers — and a quorum after its count. A
+    /// composite names no one leaf, and a term this build can't read has no leaf to read a kind from, so
+    /// both ask for the whole set: the reading a caller had before it looked at the predicate. Nothing
+    /// here throws, the way `condition` says a sentence rather than failing on a condition it cannot
+    /// parse. The browser's `thresholdOf` is the same two numbers.
     static func threshold(_ predicate: WatchPredicate, targets: [WatchTarget]) -> (needed: Int, of: Int) {
         let kind: WatchTargetKind?
         switch predicate {
-        case .all(let leaf), .any(let leaf): kind = leaf.targetKind
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf): kind = leaf.targetKind
         case .allOf, .anyOf, .unknown: kind = nil
         }
         let of = kind.map { k in targets.filter { $0.targetKind == k }.count } ?? targets.count
         if case .any = predicate, of > 0 { return (needed: 1, of: of) }
+        if case .atLeast(let count, _) = predicate { return (needed: min(count, of), of: of) }
         return (needed: of, of: of)
     }
 
@@ -266,12 +265,16 @@ public enum WatchProjection {
         case .taskTerminal: return "finished"
         case .taskFailed: return "failed"
         case .taskDone: return "done"
+        case .taskProgressAtLeast: return "reached their mark"
+        case .taskNoProgressFor: return "stalled"
+        case .sessionJobNoOutputFor: return "had a quiet job"
+        case .sessionQuiescent: return "finished all their work"
         case .unknown: return "met"
         }
     }
 
-    /// The condition as a sentence: "All tasks finish, or any task fails". A watch over one target
-    /// says "The task finishes" instead.
+    /// The condition as a sentence: "All tasks finish, or any task fails", "At least 2 tasks are done".
+    /// A watch over one target says "The task finishes" instead.
     public static func condition(_ predicate: WatchPredicate, targetCount: Int) -> String {
         let text = sentence(predicate, single: targetCount == 1, nested: false)
         return text.prefix(1).uppercased() + text.dropFirst()
@@ -283,6 +286,8 @@ public enum WatchProjection {
             return clause("all", leaf, single: single)
         case .any(let leaf):
             return clause("any", leaf, single: single)
+        case .atLeast(let count, let leaf):
+            return clause("at least", leaf, single: single, count: count)
         case .allOf(let operands):
             let text = operands.map { sentence($0, single: single, nested: true) }.joined(separator: " and ")
             return nested ? "(\(text))" : text
@@ -296,17 +301,22 @@ public enum WatchProjection {
 
     private static let unknownCondition = "a condition this version of Orbit can't show"
 
-    private static func clause(_ quantifier: String, _ leaf: WatchLeaf, single: Bool) -> String {
+    private static func clause(_ quantifier: String, _ leaf: WatchLeaf, single: Bool, count: Int = 0) -> String {
         let noun: String
         switch leaf.targetKind {
         case .task: noun = "task"
         case .session: noun = "session"
         case .unknown, nil: return unknownCondition
         }
-        // One target: ALL and ANY say the same thing about it.
+        // One target: ALL, ANY and a quorum say the same thing about it.
         if single { return "the \(noun) \(verb(leaf, singular: true))" }
-        return quantifier == "all" ? "all \(noun)s \(verb(leaf, singular: false))"
-                                   : "any \(noun) \(verb(leaf, singular: true))"
+        switch quantifier {
+        case "all": return "all \(noun)s \(verb(leaf, singular: false))"
+        case "any": return "any \(noun) \(verb(leaf, singular: true))"
+        default:
+            return count == 1 ? "at least 1 \(noun) \(verb(leaf, singular: true))"
+                              : "at least \(count) \(noun)s \(verb(leaf, singular: false))"
+        }
     }
 
     private static func verb(_ leaf: WatchLeaf, singular: Bool) -> String {
@@ -318,6 +328,9 @@ public enum WatchProjection {
         case .taskTerminal: return singular ? "finishes" : "finish"
         case .taskFailed: return singular ? "fails" : "fail"
         case .taskDone: return singular ? "is done" : "are done"
+        // The leaves of the later grammars, in the browser's words for them (`LEAF_COPY`).
+        case .taskProgressAtLeast, .taskNoProgressFor, .sessionJobNoOutputFor, .sessionQuiescent:
+            return stripVerb(leaf, many: !singular) ?? unknownCondition
         case .unknown: return unknownCondition
         }
     }
@@ -498,6 +511,10 @@ public enum WatchProjection {
         case .taskTerminal: return many ? "finish" : "finishes"
         case .taskDone: return many ? "are done" : "is done"
         case .taskFailed: return many ? "fail" : "fails"
+        case .taskProgressAtLeast: return many ? "reach their progress mark" : "reaches its progress mark"
+        case .taskNoProgressFor: return many ? "stall" : "stalls"
+        case .sessionJobNoOutputFor: return many ? "have a job that goes quiet" : "has a job that goes quiet"
+        case .sessionQuiescent: return many ? "finish all their work" : "finishes all its work"
         case .unknown: return nil
         }
     }
@@ -507,7 +524,7 @@ public enum WatchProjection {
     /// of finishing — so an ANY_OF naming both says the one.
     private static func oneTargetVerbs(_ predicate: WatchPredicate) -> String? {
         switch predicate {
-        case .all(let leaf), .any(let leaf):
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf):
             return stripVerb(leaf, many: false)
         case .allOf(let operands), .anyOf(let operands):
             let parts = operands.map(oneTargetVerbs)
@@ -531,6 +548,8 @@ public enum WatchProjection {
             return stripVerb(leaf, many: true).map { "all of them \($0)" }
         case .any(let leaf):
             return stripVerb(leaf, many: false).map { "any of them \($0)" }
+        case .atLeast(let count, let leaf):
+            return stripVerb(leaf, many: true).map { "\(count) of them \($0)" }
         case .allOf(let operands), .anyOf(let operands):
             let parts = operands.map(manyTargetsClause)
             guard !parts.isEmpty, !parts.contains(where: { $0 == nil }) else { return nil }

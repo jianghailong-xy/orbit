@@ -187,14 +187,26 @@ function nowhereToOpenStatus(): CoordinatorStatus {
   };
 }
 
+/** The same status with no workspace bound to the coordination: Start has no New Session page to
+ *  open, so it falls back to the replace dialog. */
+function unbound(s: CoordinatorStatus): CoordinatorStatus {
+  return {
+    ...s,
+    coordination: { ...s.coordination, workspaceId: null, workspaceIdAbsentReason: 'NO_COORDINATION_WORKSPACE' },
+  };
+}
+
 let container: HTMLDivElement;
 let root: Root;
 /** The route the section navigated to, read off the router rather than off a spy: what matters is
  *  where a reader ENDS UP, not which function was called with what. */
 let landedOn = '';
+let landedSearch = '';
 
 function Probe() {
-  landedOn = useLocation().pathname;
+  const location = useLocation();
+  landedOn = location.pathname;
+  landedSearch = location.search;
   return null;
 }
 
@@ -202,6 +214,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   apiMock.mockReset();
   landedOn = '';
+  landedSearch = '';
   // The dialogs and the select subscribe to breakpoints on mount, and jsdom ships no matchMedia.
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: false,
@@ -374,9 +387,33 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
     expect(landedOn).not.toBe(`/sessions/${POINTER}`);
   });
 
+  it.each([
+    ['completed', completedStatus],
+    ['still open', liveStatus],
+  ])('Start on a %s coordinator opens the New Session page as the project\'s next one, and sends nothing', async (_, status) => {
+    // Board coordinator-replace-model ⑦: what the new one runs on, and what it hears first, are
+    // picked on the New Session page; the replace is sent from there.
+    const posts: string[] = [];
+    serve(status(), (path) => {
+      posts.push(path);
+      return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
+    });
+    await mount(section());
+
+    await openCoordinatorMenu();
+    await pressAny(/Start a new coordinator/);
+
+    expect(posts).toEqual([]);
+    // No question first, even for an open conversation: the page's banner says the send completes it.
+    expect(document.body.textContent).not.toMatch(/Complete this conversation/i);
+    expect(landedOn).toBe('/workspaces/3CuIHiSJZBQ7nLVUwc7ekz/new');
+    expect(new URLSearchParams(landedSearch).get('intent')).toBe('coordinator');
+    expect(new URLSearchParams(landedSearch).get('coordinatorFor')).toBe(PROJECT);
+  });
+
   it('replaces a completed coordinator through the door that replaces, never the one that resolves', async () => {
     const posts: Array<[string, unknown]> = [];
-    serve(completedStatus(), (path) => {
+    serve(unbound(completedStatus()), (path) => {
       posts.push([path, apiMock.mock.calls.at(-1)?.[1]]);
       return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
     });
@@ -387,9 +424,11 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
     await openCoordinatorMenu();
     await pressAny(/Start a new coordinator/);
 
-    // Nothing to ask about — this conversation was already over, and the menu said what the press
-    // costs. The confirm is for the press that ENDS something.
+    // A dialog first, but not the one that ENDS something: this conversation was already over. It
+    // asks what the new one runs on (board coordinator-replace-model), and sends nothing yet.
     expect(document.body.textContent).not.toMatch(/Complete this conversation/i);
+    expect(posts).toEqual([]);
+    await pressAny(/^Start a new coordinator$/);
 
     // The distinction this endpoint exists for: `/coordinator` would have RESOLVED, handing back
     // the completed conversation the reader is trying to leave, and reported `created: false`.
@@ -417,9 +456,9 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
     expect(landedOn).toBe(`/sessions/${POINTER}`);
   });
 
-  it('says which press failed, and retries THAT one', async () => {
+  it('says which press failed, and a second press retries THAT one', async () => {
     const posts: string[] = [];
-    serve(completedStatus(), (path) => {
+    serve(unbound(completedStatus()), (path) => {
       posts.push(path);
       return Promise.reject(
         new ApiError(
@@ -432,17 +471,18 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
     await openCoordinatorMenu();
     await pressAny(/Start a new coordinator/);
+    await pressAny(/^Start a new coordinator$/);
 
-    // Named for the press that was made. "Coordinator could not be opened" would send the reader
-    // looking for a problem with a conversation that opens perfectly well.
-    expect(container.textContent).toContain('A new coordinator could not be started');
-    expect(container.textContent).toContain('try again');
+    // Named for the press that was made, in the dialog that made it. "Coordinator could not be
+    // opened" would send the reader looking for a problem with a conversation that opens perfectly well.
+    expect(document.body.textContent).toContain('A new coordinator could not be started');
+    expect(document.body.textContent).toContain('try again');
     // Not the landing repair: nothing is wrong with the workspace here.
     expect(buttonLabels()).not.toContain('Rebind workspace…');
 
-    // ...and Retry re-presses the REPLACEMENT. Sending it to the resolve-or-create door would
-    // answer a failed replacement by opening the conversation it was trying to leave.
-    await press(/Retry/);
+    // ...and pressing again re-presses the REPLACEMENT. Sending it to the resolve-or-create door
+    // would answer a failed replacement by opening the conversation it was trying to leave.
+    await pressAny(/^Start a new coordinator$/);
     expect(posts).toEqual([
       `/projects/${PROJECT}/coordinator/replace`,
       `/projects/${PROJECT}/coordinator/replace`,
@@ -451,7 +491,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
   it('asks before it ends a conversation that is still open, and says what the press does', async () => {
     const posts: string[] = [];
-    serve(liveStatus(), (path) => {
+    serve(unbound(liveStatus()), (path) => {
       posts.push(path);
       return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
     });
@@ -474,7 +514,7 @@ describe('ProjectCoordinatorSection — what a press costs', () => {
 
   it('keeps the coordinator when the question is answered the other way', async () => {
     const posts: string[] = [];
-    serve(liveStatus(), (path) => {
+    serve(unbound(liveStatus()), (path) => {
       posts.push(path);
       return Promise.resolve({ sessionId: SERVED, created: true, workspaceId: 'w1' });
     });

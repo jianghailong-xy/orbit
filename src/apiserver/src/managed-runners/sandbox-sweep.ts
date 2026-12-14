@@ -11,6 +11,7 @@ import { isEphemeralSandbox } from './managed-sandbox-capacity';
 import type { SandboxKubeClient } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
+import { isLandingShellStepSandbox } from './sandbox-control';
 import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
 import { sandboxSizes } from './sandbox-sizes';
 import { queuedNotice, spokenWait } from './sandbox-queue';
@@ -246,7 +247,9 @@ export class SandboxSweep {
   /**
    * The mounts of sandboxes still running whose mounting session has ended, or is deleted (plan §6.6.4): unmounted in
    * the sandbox, and the row ended EXITED, as an unmount ends it. One `ctl unmount` could not end stays for the next
-   * sweep; the settle pass ends it LOST once its daemon is gone (sandbox-exec.ts).
+   * sweep; the settle pass ends it LOST once its daemon is gone (sandbox-exec.ts). A landing SHELL step's mount has no
+   * session by design (agent-first-landing.md §6.4.1): its runner holds it for the step and the step's sandbox is
+   * deleted after it, so it is not a deleted session's and is left alone.
    */
   private async endedSessionMounts(report: SandboxSweepReport): Promise<void> {
     const rows = await this.prisma.managedSandboxExec.findMany({
@@ -254,11 +257,12 @@ export class SandboxSweep {
       select: {
         id: true, sandboxId: true, commandId: true, sessionId: true,
         session: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
-        sandbox: { select: { podName: true } },
+        sandbox: { select: { podName: true, purpose: true, createdBySessionId: true } },
       },
     });
     for (const row of rows) {
       if (row.commandId === null || (row.session !== null && !sessionHasEnded(row.session))) continue;
+      if (row.sessionId === null && isLandingShellStepSandbox(row.sandbox)) continue;
       try {
         if (!(await ctlUnmount(this.kube, row.sandbox.podName!, row.commandId))) {
           this.log.warn(`sandbox ${row.sandboxId}: mount ${row.commandId} of an ended session could not be unmounted; tried again next minute`);

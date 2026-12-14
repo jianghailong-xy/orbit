@@ -6,7 +6,7 @@ import OrbitKit
 #if os(macOS)
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
-    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, updates, github, machines, thisMac
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, secrets, github, machines, thisMac
     // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
     case apiKeys, pools, routing
     var id: String { rawValue }
@@ -28,7 +28,6 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "GitHub"
         case .machines: return "Machines & models"
         case .thisMac: return "This Mac"
-        case .updates: return "Updates"
         }
     }
 
@@ -49,7 +48,6 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .machines: return "desktopcomputer"
         case .thisMac: return "laptopcomputer"
-        case .updates: return "arrow.down.circle"
         }
     }
 
@@ -65,14 +63,27 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .apiKeys: return "Keys on your account, usable from every machine and billed per token."
         case .pools: return ProvidersOverview.accountPoolsDetail
         case .routing: return ModelRouting.description
-        case .profile: return "Your name, photo and password."
-        case .accessTokens: return "Tokens that let scripts and other tools use your account."
+        // The web's Profile page has a title and no line under it.
+        case .profile: return ""
+        case .accessTokens: return "Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password."
         case .github: return "Clone your repositories into workspaces, and land work back to them."
         case .machines: return "Where your agents run, and whose model quota they spend."
-        case .thisMac: return "Manage the background Orbit runner on this Mac, its network proxy, and local logs."
-        case .updates: return "How this app keeps itself up to date."
+        case .thisMac: return "Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs."
         }
     }
+}
+
+/// The one-line row descriptions the web's Settings pages draw (`PERSONAL_SETTINGS` in shared/src/settingsIndex.ts),
+/// where OrbitKit's `SettingsCopy` holds the longer hint the web keeps for the tooltip. Mac only.
+enum SettingsMacCopy {
+    static let defaultPermissionModeLine = "The mode a new session starts in, unless the composer picks another."
+    static let suggestedRepliesLine = "When a Claude turn ends, the empty message box offers what you'd probably type next."
+    static let sessionRecapsLine = "Session lists show a one-line summary of each conversation instead of its raw last reply."
+    static let letSessionsOrchestrateLine = "Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools."
+    static let defaultPermissionModeFull = "The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."
+    static let routeByTierLine = "Task runs and SubAgents run on a model of the tier their work needs."
+    static let runPinnedElsewhere = "Run pinned tasks elsewhere"
+    static let runPinnedElsewhereLine = "When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way."
 }
 
 extension View {

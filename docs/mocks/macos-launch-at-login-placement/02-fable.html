@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>macOS · Launch at login placement · 02</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eceef1; font: 14px/1.5 "Liberation Sans", "Droid Sans Fallback", sans-serif; color: #1d1f23; }
+  .b-part { padding: 28px 32px 32px; width: 1500px; background: #eceef1; }
+  .b-h1 { font-size: 26px; font-weight: 700; margin: 0 0 4px; }
+  .b-sub { color: #5d6470; margin: 0 0 22px; }
+  .b-row { display: flex; gap: 24px; align-items: flex-start; }
+  .b-col { flex: 1; min-width: 0; }
+  .b-tag { display: inline-block; font-weight: 700; font-size: 15px; margin-bottom: 8px; }
+  .b-tag .n { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; background: #1d1f23; color: #fff; font-size: 13px; align-items: center; justify-content: center; margin-right: 6px; }
+  .b-tag.rec .n { background: #1a7f37; }
+  .b-tag.no .n { background: #9aa0a8; }
+  /* Mac settings window */
+  .win { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.08); overflow: hidden; display: flex; height: 620px; }
+  .side { width: 150px; background: #f6f7f9; border-right: 1px solid #e3e5e8; padding: 12px 8px; font-size: 12.5px; }
+  .side .g { color: #8a9099; font-size: 11px; margin: 10px 8px 4px; }
+  .side .i { padding: 4px 8px; border-radius: 6px; color: #3a3f47; }
+  .side .i.sel { background: #e4e7ec; font-weight: 700; color: #1d1f23; }
+  .main { flex: 1; padding: 18px 20px; overflow: hidden; position: relative; }
+  .main h2 { margin: 0; font-size: 20px; }
+  .main .ps { color: #6b7280; font-size: 12.5px; margin: 2px 0 14px; }
+  .sec { font-weight: 700; font-size: 13.5px; margin: 12px 0 6px; }
+  .card { border: 1px solid #e3e5e8; border-radius: 10px; }
+  .r { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid #eef0f2; }
+  .r:first-child { border-top: 0; }
+  .r .t { flex: 1; min-width: 0; }
+  .r .t b { display: block; font-weight: 400; font-size: 13px; }
+  .r .t span { display: block; color: #6b7280; font-size: 11.5px; }
+  .sw { width: 34px; height: 20px; border-radius: 10px; background: #e5e7eb; position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .sw.on { background: #1d1f23; } .sw.on::after { left: 16px; }
+  .sel-box { font-size: 11.5px; border: 1px solid #d6d9de; border-radius: 6px; padding: 2px 8px; color: #3a3f47; flex: none; }
+  .hl { outline: 2.5px solid #e5484d; outline-offset: 3px; border-radius: 10px; }
+  .hl.good { outline-color: #1a7f37; }
+  .fold { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed #e5484d; }
+  .fold span { position: absolute; right: 8px; top: -20px; font-size: 11px; color: #e5484d; background: #fff; padding: 0 4px; }
+  .below { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(236,238,241,.55); }
+  .note { margin-top: 12px; font-size: 13.5px; color: #2c3138; }
+  .note li { margin: 3px 0; }
+  .b-why { margin-top: 26px; display: flex; gap: 24px; }
+  .b-why > div { flex: 1; background: #fff; border-radius: 10px; padding: 14px 18px; }
+  .b-why h3 { margin: 0 0 6px; font-size: 15px; }
+  .b-why ul { margin: 0; padding-left: 18px; }
+  .rec-badge { color: #1a7f37; font-weight: 700; }
+
+  /* 02-fable additions */
+  .b-part { width: 1560px; }
+  .win { height: 640px; }
+  .side .i { display: flex; align-items: center; justify-content: space-between; }
+  .dot { width: 7px; height: 7px; border-radius: 4px; background: #2da44e; flex: none; }
+  .sech { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 6px; }
+  .sech .sec { margin: 0; }
+  .pill { font-size: 11px; color: #1a7f37; background: #e6f4ea; border-radius: 9px; padding: 1px 8px; }
+  .btn { font-size: 11.5px; border: 1px solid #d6d9de; border-radius: 6px; padding: 2px 8px; color: #3a3f47; flex: none; background: #fff; }
+  .btn.dim { color: #a9aeb6; }
+  .val { font-size: 12px; color: #6b7280; flex: none; }
+  .amber { margin: 0 12px 10px; background: #fdf1dc; border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: #5c4313; }
+  .amber .btn { display: inline-block; margin-top: 6px; }
+  .state { font-size: 12.5px; font-weight: 700; color: #5d6470; margin: 14px 0 6px; }
+  .state:first-child { margin-top: 0; }
+  .panel { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.08); padding: 16px 18px; height: 640px; }
+  .desk { border-radius: 12px; height: 640px; background: linear-gradient(160deg,#c9d3e6,#e3d9e6); position: relative; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 8px 24px rgba(0,0,0,.08); }
+  .mbar { height: 24px; background: rgba(255,255,255,.55); display: flex; justify-content: flex-end; align-items: center; gap: 14px; padding: 0 14px; font-size: 11.5px; color: #1d1f23; }
+  .mbar .ic { width: 16px; height: 16px; border-radius: 8px; border: 2px solid #1d1f23; }
+  .tray { position: absolute; top: 30px; right: 22px; width: 308px; background: #fbfbfc; border-radius: 12px; box-shadow: 0 10px 34px rgba(0,0,0,.28); padding: 12px 8px 8px; font-size: 12.5px; }
+  .tray .hd { display: flex; justify-content: space-between; padding: 0 6px 10px; font-weight: 700; }
+  .tray .hd span { font-weight: 400; color: #8a9099; font-size: 11.5px; }
+  .tiles { display: flex; gap: 8px; padding: 0 4px; }
+  .tile { flex: 1; border: 1px solid #e3e5e8; border-radius: 10px; padding: 8px 10px; background: #fff; }
+  .tile b { display: block; font-size: 20px; }
+  .tile span { color: #6b7280; font-size: 11.5px; }
+  .rc { margin: 10px 4px 0; border: 1px solid #e3e5e8; border-radius: 10px; padding: 9px 10px; background: #fff; }
+  .rc .l1 { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 12px; }
+  .rc .l1 em { font-style: normal; font-weight: 400; color: #1a7f37; font-size: 11px; }
+  .rc .l1 i { font-style: normal; font-weight: 400; color: #6b7280; margin-left: auto; font-size: 11px; }
+  .rc .l2 { display: flex; gap: 6px; margin-top: 8px; }
+  .rc .l2 div { flex: 1; text-align: center; border: 1px solid #e3e5e8; border-radius: 7px; padding: 3px 0; font-size: 11.5px; }
+  .tdiv { border-top: 1px solid #e6e8eb; margin: 8px 6px 6px; }
+  .mi { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 6px; }
+  .mi span { color: #8a9099; }
+  .b-grid { margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .b-grid > div { background: #fff; border-radius: 10px; padding: 14px 18px; }
+  .b-grid h3 { margin: 0 0 6px; font-size: 15px; }
+  .b-grid ul, .b-grid ol { margin: 0; padding-left: 20px; }
+  .b-grid li { margin: 3px 0; }
+  .b-grid table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .b-grid td { padding: 3px 8px 3px 0; vertical-align: top; border-top: 1px solid #eef0f2; }
+  .b-grid tr:first-child td { border-top: 0; }
+  .b-grid td:first-child { white-space: nowrap; font-weight: 700; width: 120px; }
+  .cost { display: inline-block; font-size: 11px; border-radius: 8px; padding: 0 7px; background: #eef0f2; color: #5d6470; margin-right: 4px; }
+  code { font-size: 12px; }
+</style></head>
+<body>
+<section class="b-part" id="part-1">
+  <p class="b-h1">macOS 设置 · “Launch at login” 放在哪 · 第二版（换个角度）</p>
+  <p class="b-sub">上一版三个方案都在问“塞进哪个现成页面”。这一版先问用户真正想知道什么：<b>“我登录这台 Mac 之后，Orbit 的什么会自己起来？”</b> 答案有两样 —— 后台 runner（一直会）和 Orbitd 应用（可选）。两样放在一起回答，放在名字就写着“这台 Mac”的页面。</p>
+  <div class="b-row">
+    <!-- ① recommended -->
+    <div class="b-col" style="flex:1.25">
+      <div class="b-tag rec"><span class="n">1</span>推荐 · This Mac 页，一张 “At login” 卡同时讲 runner 和应用</div>
+      <div class="win">
+        <div class="side">
+          <div class="g">Personal</div>
+          <div class="i">General</div><div class="i">Notifications</div><div class="i">Appearance</div><div class="i">Shared links</div><div class="i">Access tokens</div><div class="i">Secrets</div><div class="i">Updates</div>
+          <div class="g">Integrations</div><div class="i">GitHub</div>
+          <div class="g">Machines</div><div class="i">Orbit Cloud</div><div class="i sel">This Mac <span class="dot"></span></div><div class="i">build-box</div>
+        </div>
+        <div class="main">
+          <h2>This Mac</h2><div class="ps">What runs on this Mac: the Orbitd app and the background runner.</div>
+          <div class="sech"><div class="sec">Local runner</div><span class="pill">Running</span></div>
+          <div class="card"><div class="r"><div class="t"><b>studio-mac</b><span>v0.2.2-beta.14 · connected to orbit.example.com</span></div><div class="btn dim">Start</div><div class="btn">Stop</div><div class="btn">Restart</div></div></div>
+          <div class="sec">At login</div>
+          <div class="card hl good">
+            <div class="r"><div class="t"><b>Runner</b><span>Starts on its own while this Mac is connected. Agents run even when Orbitd is closed.</span></div><div class="val">Always</div></div>
+            <div class="r"><div class="t"><b>Open Orbitd at login</b><span>Shows the window and the menu bar icon when you sign in to this Mac.</span></div><div class="sw on"></div></div>
+          </div>
+          <div class="sec">Network proxy</div>
+          <div class="card"><div class="r"><div class="t"><b>Use a proxy</b><span>Applies to the runner and the coding CLIs it starts.</span></div><div class="sw"></div></div></div>
+          <div class="sec">Log</div>
+          <div class="card"><div class="r"><div class="t"><span style="font-family:monospace">12:04:11 runner connected · 12:04:12 heartbeat ok</span></div></div></div>
+        </div>
+      </div>
+      <ul class="note">
+        <li>页名本身就是作用域：只对这台 Mac 生效、不跟账号走 —— 这正是 General 放不下它的原因。</li>
+        <li>上一版否掉 This Mac 的理由是“会和 runner 的开机启动混在一起”。其实不管放哪，用户都会问“不开这个，我的 agent 还跑吗？”；并排写出来才是把混淆消掉：runner 一行只读写 “Always”，应用一行才是开关。</li>
+        <li>托盘里 runner 卡片的 “Manage ›” 本来就跳到这页，路径现成。Updates 页恢复原样，只管更新。</li>
+      </ul>
+    </div>
+    <!-- ② states -->
+    <div class="b-col" style="flex:.85">
+      <div class="b-tag"><span class="n">2</span>这张卡的其余状态</div>
+      <div class="panel">
+        <div class="state">a · macOS 要用户批准（requiresApproval）</div>
+        <div class="card">
+          <div class="r"><div class="t"><b>Runner</b><span>Starts on its own while this Mac is connected.</span></div><div class="val">Always</div></div>
+          <div class="r"><div class="t"><b>Open Orbitd at login</b><span>Shows the window and the menu bar icon when you sign in to this Mac.</span></div><div class="sw on"></div></div>
+          <div class="amber">Allow Orbitd in System Settings › General › Login Items to finish turning this on.<br><span class="btn">Open Login Items…</span></div>
+        </div>
+        <div class="state">b · 这台 Mac 还没连成 runner</div>
+        <div class="card">
+          <div class="r"><div class="t"><b>Runner</b><span>Connect this Mac above to run agents here.</span></div><div class="val">Not connected</div></div>
+          <div class="r"><div class="t"><b>Open Orbitd at login</b><span>Shows the window and the menu bar icon when you sign in to this Mac.</span></div><div class="sw"></div></div>
+        </div>
+        <div class="state">c · 开发构建（swift run，unavailable）</div>
+        <div class="card">
+          <div class="r"><div class="t"><b>Runner</b><span>Starts on its own while this Mac is connected.</span></div><div class="val">Always</div></div>
+          <div class="r"><div class="t"><b style="color:#9aa0a8">Open Orbitd at login</b><span>Available when running the installed Orbitd app.</span></div><div class="sw" style="opacity:.5"></div></div>
+        </div>
+      </div>
+      <ul class="note">
+        <li>琥珀提示和 “Open Login Items…” 按钮沿用现有文案，贴在应用那一行下面。</li>
+        <li>没连 runner 时这页显示 “Connect this Mac”，卡片排在它下面，应用开关照常可用。</li>
+      </ul>
+    </div>
+    <!-- ③ runner-up -->
+    <div class="b-col" style="flex:.9">
+      <div class="b-tag no"><span class="n">3</span>备选 · 托盘菜单，Quit 上面一行</div>
+      <div class="desk">
+        <div class="mbar"><span class="ic"></span><span>Mon 14 Dec 12:04</span></div>
+        <div class="tray">
+          <div class="hd">Orbitd <span>orbit.example.com</span></div>
+          <div class="tiles"><div class="tile"><b>2</b><span>Need you</span></div><div class="tile"><b>5</b><span>Running · 1 queued</span></div></div>
+          <div class="rc"><div class="l1"><span class="dot"></span>studio-mac <em>Running</em><i>Manage ›</i></div><div class="l2"><div>Restart</div><div>Stop</div></div></div>
+          <div class="tdiv"></div>
+          <div class="mi">Open Orbitd <span>⌥Space</span></div>
+          <div class="mi">New Session… <span>⌘N</span></div>
+          <div class="mi">Search Sessions… <span>⌘K</span></div>
+          <div class="tdiv"></div>
+          <div class="mi hl" style="outline-offset:0">Launch at Login <span style="color:#1d1f23">✓</span></div>
+          <div class="mi">Quit Orbitd <span>⌘Q</span></div>
+        </div>
+      </div>
+      <ul class="note">
+        <li>菜单栏应用的老习惯：它和 Quit 是一对 —— Quit 是“现在走”，这一行是“下次自己回来”。</li>
+        <li>缺点：托盘是看状态的地方，不是设置；琥珀批准提示放不下；设置里搜不到，仍要在设置里留一个落点。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="b-grid">
+    <div>
+      <h3>从用户角度看</h3>
+      <ul>
+        <li>用户不是在找“一个开关该归哪类”，而是在两种时刻想起它：重启后菜单栏没有 Orbitd；或者登录时它自己弹出来、想关掉。两种时刻想的都是“这台 Mac 上的 Orbit”。</li>
+        <li>进设置后先看 General（所有 Mac 应用的惯例），但 Orbit 的 General 是和网页一致的“账号级会话默认值”，本机开关在里面是异类；其次会点的就是 This Mac，不会去点 Updates。</li>
+        <li>Orbit 比一般应用多一层：真正干活的 runner 已经自己开机启动。开关若孤零零放在别处，用户分不清它管的是“应用窗口”还是“agent 能不能跑”。</li>
+        <li>这个开关该不该存在：该。Dock › Options › Open at Login 也能做到，但知道的人少，而且要让菜单栏提醒在登录后就在，应用里得有一个明处。</li>
+      </ul>
+    </div>
+    <div>
+      <h3>别家怎么放（凭记忆整理，未逐一核对当前版本）</h3>
+      <table>
+        <tr><td>Docker Desktop</td><td>Settings › General 第一项 “Start Docker Desktop when you sign in”</td></tr>
+        <tr><td>Raycast</td><td>Settings › General “Launch Raycast at login”，首次引导里也问一次</td></tr>
+        <tr><td>1Password</td><td>Settings › General “Start at login”，紧挨 “Keep in the menu bar”</td></tr>
+        <tr><td>Dropbox</td><td>Preferences › General “Start Dropbox on system startup”</td></tr>
+        <tr><td>Tailscale</td><td>托盘菜单进 Settings，“Launch at login”；老版本直接是托盘里的勾选项</td></tr>
+        <tr><td>Slack</td><td>Mac 版应用内没有这个开关，靠 Dock › Options › Open at Login</td></tr>
+      </table>
+      <ul style="margin-top:6px"><li>共同点：都放在意思是“这个应用本身”的那一页。Orbit 里 General 这个名字对得上，含义对不上；含义对得上的是 This Mac。</li></ul>
+    </div>
+    <div>
+      <h3>待定 · 要你拍板</h3>
+      <ul>
+        <li><b>放哪</b> —— <span class="rec-badge">A（推荐）</span> 图 1：This Mac 页的 “At login” 卡，runner 和应用并排。<b>B</b> 图 3：托盘菜单 Quit 上面一行，设置搜索 “Launch” 时跳去 This Mac 的同一张卡（两处都有）。</li>
+        <li><b>要不要主动问一次</b> —— <span class="rec-badge">A（推荐）</span> 这次不加，开关默认关，先把位置定下来。<b>B</b> 首次登录后在托盘里出一张一次性卡片 “Open Orbitd when you sign in to this Mac?”（Turn on / Not now），多数人不进设置也能开上。</li>
+      </ul>
+    </div>
+    <div>
+      <h3>落地（按代价排）</h3>
+      <ol>
+        <li><span class="cost">小</span>把 <code>LaunchAtLoginMacSection</code> 从 Updates 页（<code>SettingsMacCorePages.swift</code>）挪到 <code>RunnerControlPane.swift</code>，已连接和未连接两种页面都放。</li>
+        <li><span class="cost">小</span>文案：<code>LaunchAtLogin.swift</code> 里卡名 “At login”、开关 “Open Orbitd at login” 和新提示；<code>SettingsMacPage.swift</code> 改 This Mac 副标题，Updates 副标题改回原样。</li>
+        <li><span class="cost">小</span><code>SettingsMacShell.swift</code>：设置搜索 “Launch”/“login” 从命中 Updates 改为命中 This Mac；改 OrbitKit 文案测试和位置测试。</li>
+        <li><span class="cost">中</span>Runner 只读行：按服务是否已安装显示 “Always” / “Not connected”；先核对 Stop 之后下次登录是否仍会自启，再定这行的措辞。</li>
+        <li><span class="cost">中</span>在 orbit-ws05 上跑 <code>swift test</code> / <code>swift build</code>，并截真机图确认三种状态。</li>
+      </ol>
+    </div>
+  </div>
+</section>
+</body></html>

@@ -62,9 +62,13 @@ data class DraftTarget(val workspaceId: String, val folderId: String? = null, va
     /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
     val chat: String? = null,
     /** What the draft reads in place of a workspace row, for a chat whose workspace is hidden or not made yet (the Drive chat's `cloud.seed`). */
-    val detail: JsonObject? = null) {
+    val detail: JsonObject? = null,
+    /** The project whose next coordinator this draft starts ([OrbitRoute.coordinatorFor]). Its draft is its own, so what it opens with
+     *  never reaches a plain draft of the workspace. */
+    val coordinatorFor: String? = null) {
     val isMachineDraft get() = runnerId != null && workspaceId.isEmpty()
     val key get() = if (isMachineDraft) "new-session:runner:${ObjectId.canonical(runnerId!!) ?: runnerId}"
+        else if (coordinatorFor != null) "new-coordinator:${ObjectId.canonical(coordinatorFor) ?: coordinatorFor}:${ObjectId.canonical(workspaceId) ?: workspaceId}"
         else if (chat != null) "new-chat:$chat:${ObjectId.canonical(workspaceId) ?: workspaceId}"
         else "new-session:${ObjectId.canonical(workspaceId) ?: workspaceId}:${folderId?.let(ObjectId::canonical) ?: folderId.orEmpty()}"
 }
@@ -312,10 +316,20 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         val row = row(provider)
         if (row != null) {
             val live = if (row.flag("modelsFromRuntime") == true && row.text("runtime") != ProviderEngines.DSH)
-                catalogRows(ProviderEngines.nativeEngine(row.text("runtime"))) else null
+                offeredOf(row, catalogRows(ProviderEngines.nativeEngine(row.text("runtime")))) else null
             return live ?: row.objects("models")
         }
         return catalogRows(engine).orEmpty()
+    }
+
+    /** The models a Codex pool's ChatGPT accounts' plans allow (`offeredModels` on GET /providers/pools, carried onto its row by
+     * [ProviderEngines.poolRow]), or null when the server names none and the whole catalogue is offered (web `offeredOf`). */
+    private fun offeredModels(row: JsonObject): List<String>? = (row["offeredModels"] as? JsonArray)?.let { row.strings("offeredModels") }
+
+    /** [live] kept to what [row] offers; a catalogue none of whose models it offers is none, and the row's own list follows. */
+    private fun offeredOf(row: JsonObject, live: List<JsonObject>?): List<JsonObject>? {
+        val offered = offeredModels(row) ?: return live
+        return live?.filter { it.text("value") in offered }?.takeIf { it.isNotEmpty() }
     }
 
     /** The model a session on [engine] with [provider] runs when nothing names one — the same pair-wise space as [models]; "" lets
@@ -331,7 +345,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             engine == ProviderEngines.CURSOR -> reported(ProviderEngines.CURSOR)
                 ?: models(engine, provider).firstOrNull { it.text("value") == CursorRuntime.AUTO_MODEL }?.text("value") ?: first
             row != null -> if (row.flag("modelsFromRuntime") == true && row.text("runtime") != ProviderEngines.DSH)
-                reported(ProviderEngines.nativeEngine(row.text("runtime"))) ?: first
+                reported(ProviderEngines.nativeEngine(row.text("runtime")))?.takeIf { offeredModels(row)?.contains(it) ?: true } ?: first
                 else row.text("defaultModel")?.takeIf { it.isNotEmpty() } ?: first
             engine == ProviderEngines.OPENCODE -> reported(ProviderEngines.OPENCODE)
             engine == ProviderEngines.GROK -> reported(ProviderEngines.GROK) ?: first ?: "default"
@@ -355,6 +369,8 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         val row = row(provider)
         if (model.isEmpty()) return if (row == null && engine == ProviderEngines.ANTIGRAVITY) null else model
         if (engine != ProviderEngines.DSH && row != null && row.flag("modelsFromRuntime") != true) return model
+        // A model a Codex pool's accounts' plans no longer allow is not one a draft starts on: the server would refuse it.
+        if (row != null && offeredModels(row)?.contains(model) == false) return null
         val judge = if (engine == ProviderEngines.DSH) engine else row?.let { ProviderEngines.nativeEngine(it.text("runtime")) } ?: engine
         val offered = catalogRows(judge).orEmpty()
         if (offered.isEmpty() || (runner["runtimeDefaultModels"] as? JsonObject)?.text(judge) == model) return model

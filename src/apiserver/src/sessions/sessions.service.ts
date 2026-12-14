@@ -1199,6 +1199,8 @@ export class SessionsService {
   private readonly openListDelta = new OpenListDeltaStore();
   /** Open lists built at a version, shared by the reads that ask for the same one (`sharedOpenList`). */
   private readonly openListBuilds = new Map<string, { builtAt: number; rows: Promise<unknown> }>();
+  /** The newest read of each unversioned list, while it runs or waits to (`coalescedList`). */
+  private readonly listReads = new Map<string, { started: boolean; rows: Promise<unknown> }>();
   /** How long a steer's withdrawal waits for the runner's answer (steer-withdraw.ts). A field so a
    *  spec can wait less for an answer it knows is not coming. */
   protected steerWithdrawWaitMs = STEER_WITHDRAW_WAIT_MS;
@@ -1614,7 +1616,10 @@ export class SessionsService {
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
     // settings of its own, which is what it will be.
     const newWorkspace = dto.newWorkspace == null ? null : await this.newWorkspaceFor(ownerId, dto, opts?.credential);
-    if (dto.machineId != null && !dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
+    if (dto.machineId != null) {
+      if (typeof dto.machineId !== 'string' || !dto.machineId.trim()) throw new BadRequestException('invalid machineId');
+      if (!dto.workspaceId) throw new BadRequestException('machineId requires workspaceId');
+    }
     // The owner's account-level permission default, materialized onto the session below when the
     // caller picked none. Task runs, coordinator judgments and the web/native composers name one.
     // The claim resolves session ?? account ?? auto anyway, so this doesn't change what the
@@ -1753,7 +1758,7 @@ export class SessionsService {
           assignedRunnerId: dto.assignedRunnerId, machineId: dto.machineId, ownerPick,
           forkRunnerId: source.forkRunnerId, taskId: dto.taskId,
         })
-      : await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!);
+      : { ...await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!), skippedMachines: [] };
     const assignedRunnerId = start.runnerId;
     const { engine: runtime } = start.columns;
     // Validate any compose-page image refs up front (caller's, still unscoped) so a bad
@@ -1849,6 +1854,7 @@ export class SessionsService {
         assignedRunnerId,
         // The machine it runs on (docs/workspace-machines-design.md §3.1 item 2), from this statement.
         workspaceMachineId,
+        ...(start.skippedMachines.length ? { skippedMachines: start.skippedMachines } : {}),
         taskId: dto.taskId,
         folderId,
         // §13.8: what this session is ABOUT, when it is not executing it. Mutually exclusive with
@@ -2811,6 +2817,8 @@ export class SessionsService {
     title: string;
     /** Wire name kept: `orbit mcp` renders this straight back to the calling model. */
     agentName: string | null;
+    workspaceMachineId?: string | null;
+    skippedMachines?: Prisma.JsonValue;
     /** The engine the child runs on, beside the credential it spends. */
     engine: string | null;
     provider: string;
@@ -3030,6 +3038,8 @@ export class SessionsService {
       filingState: created.filingState,
       title: created.title,
       agentName: targetWorkspace?.name ?? null,
+      workspaceMachineId: created.workspaceMachineId,
+      ...(created.skippedMachines ? { skippedMachines: created.skippedMachines } : {}),
       engine: created.engine,
       provider: created.provider,
       // Accepted onto a managed runner still coming up: the child waits for its machine. Said, so the
@@ -3382,6 +3392,7 @@ export class SessionsService {
       filingState: created.filingState,
       title: created.title,
       agentName: workspace.name,
+      workspaceMachineId: created.workspaceMachineId,
       engine: created.engine,
       provider: created.provider,
     };
@@ -3515,6 +3526,8 @@ export class SessionsService {
         effort: true,
         permissionMode: true,
         workspaceId: true,
+        workspaceMachineId: true,
+        skippedMachines: true,
         parentSessionId: true,
         taskId: true,
         assignedRunnerId: true,
@@ -4484,6 +4497,36 @@ export class SessionsService {
     return structuredClone((await entry.rows) as T);
   }
 
+  /**
+   * `list`'s answer for a list no version shares (Completed, Trash, All, a project's or the
+   * Scheduled runs folder's), read at most once at a time for the same owner and filters. A reader
+   * that arrives while a read runs is answered by the one that starts after it ends, which every
+   * reader arriving meanwhile shares: a read that began before a reader asked could miss a write it
+   * made just before asking, one that begins after cannot. So one running read and one waiting read
+   * at most, however many reads arrive. Without this a client re-asking for a big Completed list
+   * faster than it is built stacked one whole read per request: on 2026-12-13 a Mac re-read a
+   * ~14,000-session list ~1,700 times an hour, the reads held the database pool, the process ran out
+   * of heap every ~6 minutes, and every interactive transaction on the server failed to start
+   * ("Unable to start a transaction in the given time", ~600 an hour). A failed read fails the
+   * readers sharing it and is not kept. Each reader gets its own copy, as in `sharedOpenList`.
+   */
+  private async coalescedList<T>(key: string, read: () => Promise<T>): Promise<T> {
+    const current = this.listReads.get(key);
+    let entry: { started: boolean; rows: Promise<unknown> };
+    if (current && !current.started) {
+      entry = current;
+    } else {
+      const fresh = { started: false, rows: Promise.resolve<unknown>(undefined) };
+      const begin = () => { fresh.started = true; return read(); };
+      fresh.rows = current ? current.rows.then(begin, begin) : begin();
+      const forget = () => { if (this.listReads.get(key) === fresh) this.listReads.delete(key); };
+      fresh.rows.then(forget, forget);
+      this.listReads.set(key, fresh);
+      entry = fresh;
+    }
+    return structuredClone((await entry.rows) as T);
+  }
+
   /** The query `list` reads for these filters: the view it resolved to, and the row query's parts. */
   private listShape(
     ownerId: string,
@@ -4632,7 +4675,11 @@ export class SessionsService {
   ) {
     const { view, query } = this.listShape(ownerId, filters);
     if (version === undefined || view !== 'open' || filters.projectId !== undefined || filters.scheduled) {
-      return this.listRows(ownerId, query);
+      return this.coalescedList(JSON.stringify([
+        ownerId, view, filters.runnerId ?? null, filters.workspaceId ?? null, filters.tagId ?? null,
+        filters.projectId ?? null, filters.includeLanding ?? null, filters.confinedTo ?? null,
+        filters.limit ?? null, filters.scheduled ?? null,
+      ]), () => this.listRows(ownerId, query));
     }
     const limit = typeof filters.limit === 'number' && Number.isFinite(filters.limit) && filters.limit > 0
       ? Math.floor(filters.limit)

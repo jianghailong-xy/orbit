@@ -86,7 +86,7 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "macOS shell always paints canvas behind the invariant framed card"
         )
         XCTAssertTrue(
-            macShell.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : railShown ? railWidth : 0")
+            macShell.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarDrawnWidth : railShown ? railWidth : 0")
                 && macShell.contains(".frame(width: sidebarContainerWidth, alignment: .leading)")
                 && macShell.contains(".clipped()")
                 && macShell.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)\n                .ignoresSafeArea(.container, edges: .top)"),
@@ -175,13 +175,13 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         )
         XCTAssertTrue(
             brandRow.contains("@Environment(\\.macWindowFullScreen)")
-                && brandRow.contains(".padding(.leading, 16)"),
-            "SidebarBrandRow must adapt between windowed and fullscreen with the brand lockup at the natural 16pt leading inset"
+                && brandRow.contains(".padding(.leading, OrbitTextScale.points(16))"),
+            "SidebarBrandRow must adapt between windowed and fullscreen with the brand lockup at the natural 16pt leading inset scaled with text"
         )
         XCTAssertTrue(
-            brandRow.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
-                && brandRow.contains(".padding(.top, OrbitTokens.Space.panelGap)"),
-            "SidebarBrandRow matches MacPagePanel's 8pt + 44pt = 52pt vertical grid (center_y = 30pt, body starts at y = 52pt)"
+            brandRow.contains(".frame(height: MacChromeLayout.sidebarTopRowHeight)")
+                && brandRow.contains(".padding(.top, 8)"),
+            "SidebarBrandRow keeps the window-chrome row at 8pt + 44pt = 52pt at default text size (center_y = 30pt, body starts at y = 52pt) without growing with text"
         )
         let searchRange = try XCTUnwrap(brandRow.range(of: "SidebarSearchButton { model.searchOpen = true }"))
         let toggleRange = try XCTUnwrap(brandRow.range(of: "SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)"))

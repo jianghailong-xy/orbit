@@ -30,6 +30,26 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     /// Settings last changed from a conversation, by preference key (`GET /users/me`, design §5.3). Nil from an older
     /// server and in login's user payload.
     public var changedBy: [String: SettingChangedBy]? = nil
+    /// How this account signs in (`GET /users/me`'s `signInMethods`, docs/google-sign-in-design.md §6): what the
+    /// web's Profile › Sign-in methods card reads. Nil from a server that predates Google sign-in (read as a
+    /// password and nothing else) and in login's user payload.
+    public var signInMethods: AccountSignInMethods? = nil
+}
+
+/// The ways one account signs in (`GET /users/me` → `signInMethods`): whether it has a password, and the Google
+/// account linked to it by the email Google last gave. Not the server's offer, which is `SignInMethods`.
+public struct AccountSignInMethods: Codable, Equatable, Sendable {
+    public struct Google: Codable, Equatable, Sendable {
+        public let email: String
+        public init(email: String) { self.email = email }
+    }
+    public let password: Bool
+    public let google: Google?
+
+    public init(password: Bool, google: Google?) {
+        self.password = password
+        self.google = google
+    }
 }
 
 public struct LoginRequest: Codable, Sendable {
@@ -212,6 +232,11 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public var landingMode: String? = nil
     /// The landing setting, on the workspace's own read (`GET /agents/:id`) only.
     public var landing: WorkspaceLandingView? = nil
+    /// When a session here last did anything (ISO 8601), on the list and the workspace's own read; nil for one never
+    /// used, and from an older server. Settings orders its workspaces by it and the page's head says it.
+    public var lastActiveAt: String? = nil
+    /// How many sessions this workspace has, on its own read (`GET /agents/:id`) only.
+    public var sessionCount: Int? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, name, position, createdAt, lastProvider, lastEngine, lastModel, provider, model, permissionMode, effort, workDir, repoUrl
@@ -224,6 +249,7 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         case workDirExists, workDirIsGit
         case workDirFreeBytes, workDirTotalBytes, repoHealth, repoCleanup, mainCheckoutActions
         case landingMode, landing
+        case lastActiveAt, sessionCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -276,6 +302,8 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         repoUrl = try c.decodeIfPresent(String.self, forKey: .repoUrl)
         landingMode = try? c.decodeIfPresent(String.self, forKey: .landingMode)
         landing = try? c.decodeIfPresent(WorkspaceLandingView.self, forKey: .landing)
+        lastActiveAt = (try? c.decodeIfPresent(String.self, forKey: .lastActiveAt)) ?? nil
+        sessionCount = (try? c.decodeIfPresent(Int.self, forKey: .sessionCount)) ?? nil
     }
 }
 
@@ -381,10 +409,34 @@ public struct Runner: Codable, Equatable, Sendable, Identifiable {
     /// warnings an agent is fixing now (@orbit/shared `RunnerAgentFix`). Nil from an older server, which
     /// draws no button (`RunnerAgentFixLogic`).
     public var agentFix: RunnerAgentFix? = nil
+    /// The newer beta the account's Beta updates holds this self-managed runner back from
+    /// (docs/runner-beta-updates-design.md, "What the owner sees"). Nil when nothing is held back, and from an older server.
+    public var betaHeld: RunnerBetaHeld? = nil
 
     /// This runner's last probe of one engine, if it reported that engine at all.
     public func engineHealth(_ engine: LoginEngine) -> RunnerEngineHealth? {
         engines?.first { $0.engine == engine.rawValue }
+    }
+}
+
+/// `betaHeld` on a runner's status (@orbit/shared `RunnerBetaHeld`): the beta release the account's Beta updates holds the
+/// runner back from. Read leniently: a value this build cannot read reads as no hold (`held`), never a failed runner list.
+public struct RunnerBetaHeld: Codable, Equatable, Sendable {
+    public let latest: String
+
+    public init(latest: String) { self.latest = latest }
+
+    private enum CodingKeys: String, CodingKey { case latest }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        latest = ((try? c.decodeIfPresent(String.self, forKey: .latest)) ?? nil) ?? ""
+    }
+
+    /// The release a status says is held back, or nil when it holds none.
+    public static func held(_ value: RunnerBetaHeld?) -> String? {
+        guard let latest = value?.latest.trimmingCharacters(in: .whitespacesAndNewlines), !latest.isEmpty else { return nil }
+        return latest
     }
 }
 
@@ -1733,9 +1785,13 @@ public struct RetryResendRequest: Codable, Sendable {
     public let provider: String?
     /// The account of the engine `provider` names, as SendTurnRequest.account.
     public let account: String?
-    public init(provider: String? = nil, account: String? = nil) {
+    /// The model the re-send runs on — the provider-error card's "Retry on <model>"; the session stays
+    /// on it. Nil, the session's own.
+    public let model: String?
+    public init(provider: String? = nil, account: String? = nil, model: String? = nil) {
         self.provider = provider
         self.account = account
+        self.model = model
     }
 }
 
