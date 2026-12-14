@@ -3594,6 +3594,13 @@ export interface AutoRetryHelp {
    * the composer lists nothing after the spent model.
    */
   retryOnModel?: (limited: string) => { label: string; run: () => void } | null;
+  /**
+   * A provider that could not answer on the session's model (an overloaded model, Antigravity's
+   * "Output retries exhausted") may answer on another: the composer's next model and the press that
+   * sends the same words as Retry on it, which the session then stays on (docs/mocks/agy-output-retries).
+   * Null when the composer lists no other model. Not offered for a dropped connection, which no model fixes.
+   */
+  retryOnNextModel?: { label: string; run: () => void } | null;
   /** Open the composer's model menu, for a model other than the one `retryOnModel` names. */
   onOtherModel?: () => void;
   /** Turn the pending auto-retry off. */
@@ -3751,6 +3758,7 @@ function AutoRetryCard({
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
   const runner = help?.runnerName ? `“${help.runnerName}”` : null;
+  const onNextModel = !quota && !dropped ? (help?.retryOnNextModel ?? null) : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3939,6 +3947,24 @@ function AutoRetryCard({
               <span className="chat-quota-note">Sends “{CONTINUE_MESSAGE}”</span>
             ) : null}
           </div>
+          )}
+          {(onNextModel || (!quota && !dropped && help.onOtherModel)) && (
+            // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). The
+            // same words go out on it, and the session stays on that model. A row of its own, so the note
+            // beside Retry ("this could fail again") is not read as said of the other model.
+            <div className="chat-quota-actions">
+              <span className="chat-quota-note">Or another model:</span>
+              {onNextModel && (
+                <button className="chat-quota-retry" onClick={onNextModel.run} disabled={help.retryDisabled} type="button">
+                  {continues ? 'Continue' : 'Retry'} on {onNextModel.label}
+                </button>
+              )}
+              {help.onOtherModel && (
+                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                  Other model…
+                </button>
+              )}
+            </div>
           )}
         </>
       )}

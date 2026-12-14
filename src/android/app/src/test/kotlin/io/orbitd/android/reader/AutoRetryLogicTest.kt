@@ -198,4 +198,27 @@ class AutoRetryLogicTest {
             EngineErrors.parseQuotaResetAt("agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Details: [retryDelay:40s]", now))
         assertNull(EngineErrors.parseQuotaResetAt("Individual quota reached. Resets in 500ms.", now))
     }
+    /** iOS testProviderErrorOffersAnotherModel: the composer's next model, wherever Retry is — never on a quota card or a dropped
+     * connection, and never once the re-send is on its way (docs/mocks/agy-output-retries). */
+    @Test fun aProviderErrorOffersAnotherModel() {
+        assertTrue(state(notice(false), retryAt = now + 30_000).offersOtherModel)
+        assertTrue(state(notice(false), hasRetryText = false, nothingToResend = true).offersOtherModel)
+        assertFalse(state(notice(true), retryAt = now + 660_000).offersOtherModel)
+        assertFalse("firing", state(notice(false), retryAt = now - 1).offersOtherModel)
+        assertFalse("nothing to re-send", state(notice(false), hasRetryText = false).offersOtherModel)
+        assertFalse("stale", state(notice(false), live = false).offersOtherModel)
+        assertFalse(state(notice(false), takenOver = handedOver).offersOtherModel)
+        val dropped = AutoRetryNotice("agent executor error: generating and executing: request failed: write: broken pipe", false, false, false)
+        assertFalse("no model fixes the network", state(dropped, retryAt = now + 30_000).offersOtherModel)
+        assertEquals("Retry on Gemini 3.1 Pro", AutoRetryLogic.retryOnModelTitle("Gemini 3.1 Pro", false))
+        assertEquals("Continue on Gemini 3.1 Pro", AutoRetryLogic.retryOnModelTitle("Gemini 3.1 Pro", true))
+    }
+
+    @Test fun theNextModelWrapsRoundAndSkipsDefault() {
+        val options = listOf("default", "a", "b", "c")
+        assertEquals("b", AutoRetryLogic.modelAfterCurrent("a", options) { it })
+        assertEquals("a", AutoRetryLogic.modelAfterCurrent("c", options) { it })
+        assertNull(AutoRetryLogic.modelAfterCurrent("z", options) { it })
+        assertNull(AutoRetryLogic.modelAfterCurrent("a", listOf("a")) { it })
+    }
 }

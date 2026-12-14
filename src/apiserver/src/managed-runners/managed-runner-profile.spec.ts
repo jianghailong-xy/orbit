@@ -119,6 +119,32 @@ test('the stable image is optional, pinned by digest when given, and its revisio
   }
 });
 
+test('a pinned stable image may carry a prerelease version, and malformed versions are still refused', () => {
+  const stableImage = `registry.invalid/orbit-cloud-runner@sha256:${'d'.repeat(64)}`;
+  const pin = { stableImage, stableImageRevision: '731de09bfb', stableImagePinned: true };
+  for (const version of ['0.2.2-beta.17', '0.2.2']) {
+    const given = withChange((p) => Object.assign(p.runner, pin, { stableImageVersion: version }));
+    assert.equal(given.ok, true, `${version}: ${JSON.stringify(given)}`);
+    const runner = (given.ok ? given.profile.runner : {}) as { stableImagePinned?: boolean; stableImageVersion?: string };
+    assert.deepEqual([runner.stableImagePinned, runner.stableImageVersion], [true, version]);
+  }
+  const unpinned = withChange((p) => Object.assign(p.runner, pin, { stableImagePinned: false, stableImageVersion: '0.2.0' }));
+  assert.equal(unpinned.ok && 'stableImagePinned' in unpinned.profile.runner, false, 'false is the same as absent');
+  const refused: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['a prerelease unpinned', (p) => Object.assign(p.runner, pin, { stableImagePinned: false, stableImageVersion: '0.2.2-beta.17' }), /runner\.stableImageVersion must be a stable release version, such as 0\.2\.0 \(a prerelease only with runner\.stableImagePinned\)/],
+    ['a tag for a version', (p) => Object.assign(p.runner, pin, { stableImageVersion: 'v0.2.2-beta.17' }), /runner\.stableImageVersion must be a release version/],
+    ['an empty prerelease', (p) => Object.assign(p.runner, pin, { stableImageVersion: '0.2.2-' }), /runner\.stableImageVersion must be a release version/],
+    ['two parts', (p) => Object.assign(p.runner, pin, { stableImageVersion: '0.2-beta.17' }), /runner\.stableImageVersion must be a release version/],
+    ['a space', (p) => Object.assign(p.runner, pin, { stableImageVersion: '0.2.2 beta' }), /runner\.stableImageVersion must be a release version/],
+    ['a string for the pin', (p) => Object.assign(p.runner, pin, { stableImagePinned: 'true' }), /runner\.stableImagePinned must be true or false/],
+    ['a pin without the image', (p) => (p.runner.stableImagePinned = true), /runner\.stableImagePinned is given without runner\.stableImage/],
+  ];
+  for (const [what, change, expected] of refused) {
+    const result = withChange(change);
+    assert.ok(!result.ok && result.problems.some((problem) => expected.test(problem)), `${what}: ${JSON.stringify(result)}`);
+  }
+});
+
 test('host aliases are optional, and checked when given', () => {
   const hostAliases = [{ ip: '10.66.0.4', hostnames: ['orbit.invalid', 'c1.link.orbit.invalid'] }];
   const given = withChange((p) => (p.runner.hostAliases = structuredClone(hostAliases)));

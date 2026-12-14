@@ -157,7 +157,7 @@ describe('an Orbit-recorded DONE in the coordinator conversation', () => {
   });
 
   it('keeps the owner’s persistent receipt for an owner-recorded DONE', async () => {
-    await mount(orbitDone('OWNER'), noItems, session());
+    await mount(orbitDone('OWNER'), noItems, <SessionProjectSettlementCard projectId={PROJECT} placement="record" />);
     expect(text()).toContain(PROJECT_DONE_COPY.receiptPrefix);
     expect(window.document.querySelector('.project-why-not-done')).toBeNull();
   });

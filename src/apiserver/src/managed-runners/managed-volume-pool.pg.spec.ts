@@ -22,7 +22,10 @@
  *       init-volume; a claimed volume whose PV cannot be reserved is FAILED and never offered again; a pass that
  *       stopped between the claim and the PVC goes on with the volume it claimed;
  *   (6) a fill that cannot finish is given up and cleaned away: an init Pod that fails, a guard that is missing; after
- *       VOLUME_POOL_FAILURE_BUDGET failures in an hour no new fill starts.
+ *       VOLUME_POOL_FAILURE_BUDGET failures in an hour no new fill starts;
+ *   (7) the refill follows the claiming runner's start: no fill starts, and no fill under way formats, while a runner
+ *       that took a volume less than VOLUME_POOL_REFILL_HOLD_MS ago is still starting; READY, a failure, a deletion or
+ *       the hold's end lets it go, and a new apiserver process reads the same hold from the database.
  *
  * Not destructive: every row belongs to a user, a location or a pool row this run creates.
  */
@@ -52,7 +55,7 @@ import {
   volumePoolIdOfInitPod,
   volumePoolInitPodName,
 } from './managed-runner-resources';
-import { ManagedVolumePool, VOLUME_POOL_FAILURE_BUDGET } from './managed-volume-pool';
+import { ManagedVolumePool, VOLUME_POOL_FAILURE_BUDGET, VOLUME_POOL_REFILL_HOLD_MS } from './managed-volume-pool';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -375,5 +378,218 @@ test('managed volume pool: blank volumes made through the guards, claimed once, 
     w.advance(61 * 60_000);
     await w.pool().replenish();
     assert.equal((await w.rows()).length, VOLUME_POOL_FAILURE_BUDGET + 1, 'an hour on, one starts again');
+  });
+
+  // ── (7) the refill follows the claiming runner's start ──────────────────────────────────────────────────────────────
+
+  /** A new owner's runner reconciled by `m` until its Pod is made and it waits for its first heartbeat (STARTING). */
+  async function startingOn(w: ReturnType<typeof poolWorld>, label: string, m: ManagedRunnerManager): Promise<{ ownerId: string; mapping: ManagedRunner }> {
+    const ownerId = await w.makeUser(label);
+    await w.service.ensure(ownerId, `ensure-${label}`);
+    for (let round = 0; round < 40; round += 1) {
+      const mapping = await w.mappingOf(ownerId);
+      if (mapping.managementState === 'STARTING' && mapping.podUid) return { ownerId, mapping };
+      await m.reconcile(mapping.id);
+    }
+    return assert.fail(`${label} did not reach STARTING: ${(await w.mappingOf(ownerId)).managementState}`);
+  }
+  /** The row `mapping` took, and how long ago, by the test's clock. */
+  async function takenBy(w: ReturnType<typeof poolWorld>, mapping: ManagedRunner) {
+    const row = await db.managedVolumePool.findFirstOrThrow({ where: { mappingId: mapping.id } });
+    assert.ok(row.claimedAt, 'the volume was claimed');
+    return { row, sinceClaim: () => w.now().getTime() - row.claimedAt!.getTime() };
+  }
+  const preparing = async (w: ReturnType<typeof poolWorld>) => (await w.rows()).filter((row) => row.state === 'PREPARING');
+  const initPods = (w: ReturnType<typeof poolWorld>) => w.cluster.all<Pod>('pods').filter((pod) => volumePoolIdOfInitPod(pod.metadata.name));
+
+  await t.test('(7a) the refill waits while the claiming runner starts, and starts once it is READY', async () => {
+    const w = poolWorld(1);
+    await w.fill();
+    const m = w.manager('replica-a');
+    const filler = w.pool('replica-a');
+    const { ownerId, mapping } = await startingOn(w, 'hold-ready', m);
+    const { row, sinceClaim } = await takenBy(w, mapping);
+    assert.equal(row.state, 'BOUND', 'its claim is bound and its Pod made: the volume is being mapped and mounted');
+
+    await filler.replenish();
+    assert.deepEqual(await preparing(w), [], 'no refill while the claiming runner starts');
+    w.advance(VOLUME_POOL_REFILL_HOLD_MS - 5_000 - sinceClaim());
+    await filler.replenish();
+    assert.deepEqual(await preparing(w), [], `still none ${sinceClaim()} ms after the claim`);
+    assert.deepEqual(initPods(w), [], 'and no format on the node');
+
+    assert.equal((await w.drive(ownerId, ['READY'], m)).at(-1), 'READY');
+    assert.ok(sinceClaim() < VOLUME_POOL_REFILL_HOLD_MS, 'READY before the hold is over');
+    await filler.replenish();
+    const [refill] = await preparing(w);
+    assert.ok(refill, 'the refill starts on the first pass after READY');
+    assert.ok(w.cluster.object<Pod>('pods', volumePoolInitPodName(refill.id)), 'its init Pod made in the same pass');
+    await w.fill(filler);
+    assert.deepEqual((await w.rows()).map((r) => r.state), ['BOUND', 'READY'], 'the pool is back at its size');
+  });
+
+  await t.test('(7b) the hold is bounded: a runner still starting VOLUME_POOL_REFILL_HOLD_MS after its claim no longer holds the refill', async () => {
+    const w = poolWorld(1);
+    await w.fill();
+    const filler = w.pool('replica-a');
+    const { mapping } = await startingOn(w, 'hold-timeout', w.manager('replica-a'));
+    const { sinceClaim } = await takenBy(w, mapping);
+    w.advance(VOLUME_POOL_REFILL_HOLD_MS - 1 - sinceClaim());
+    await filler.replenish();
+    assert.deepEqual(await preparing(w), [], 'held up to the last millisecond');
+    w.advance(1);
+    await filler.replenish();
+    assert.equal((await w.mappingOf(mapping.ownerId)).managementState, 'STARTING', 'the runner is still starting');
+    assert.equal((await preparing(w)).length, 1, 'the refill starts once the hold is over');
+    await w.fill(filler);
+  });
+
+  await t.test('(7c) a claiming runner that fails to start no longer holds the refill', async () => {
+    const w = poolWorld(1);
+    const profile: ManagedRunnerProfile = { ...w.profile, lifecycle: { ...w.profile.lifecycle, startupDeadlineSeconds: 30 } };
+    await w.fill();
+    const filler = w.pool('replica-a');
+    const m = new ManagedRunnerManager(w.prisma, w.cluster.client(), profile, {
+      holder: 'replica-a', now: w.now, random: () => 0.5, log: quiet, ownLocationOnly: true, volumePool: w.pool('replica-a', profile),
+    });
+    const { mapping } = await startingOn(w, 'hold-failed', m);
+    const { sinceClaim } = await takenBy(w, mapping);
+    await filler.replenish();
+    assert.deepEqual(await preparing(w), []);
+    // It never reports in: the manager fails it at its startup deadline, well inside the hold.
+    w.advance(31_000);
+    assert.equal(await m.reconcile(mapping.id), 'FAILED');
+    assert.equal((await w.mappingOf(mapping.ownerId)).managementState, 'FAILED');
+    assert.ok(sinceClaim() < VOLUME_POOL_REFILL_HOLD_MS, `failed ${sinceClaim()} ms after the claim, inside the hold`);
+    await filler.replenish();
+    assert.equal((await preparing(w)).length, 1, 'the refill starts as soon as it has failed');
+    await w.fill(filler);
+  });
+
+  await t.test('(7d) a claiming runner deleted while it starts no longer holds the refill', async () => {
+    // What a deletion leaves on the mapping (this version has no delete path of its own: refuseUnsupported).
+    const d = poolWorld(1);
+    await d.fill();
+    const deleted = await startingOn(d, 'hold-deleted', d.manager('replica-a'));
+    await d.pool().replenish();
+    assert.deepEqual(await preparing(d), []);
+    await db.managedRunner.update({
+      where: { id: deleted.mapping.id },
+      data: { desiredState: 'DELETED', managementState: 'DELETING', stateEnteredAt: d.now(), revision: { increment: 1 } },
+    });
+    await d.pool().replenish();
+    assert.equal((await preparing(d)).length, 1, 'a deleted runner holds nothing');
+    assert.ok((await takenBy(d, deleted.mapping)).sinceClaim() < VOLUME_POOL_REFILL_HOLD_MS);
+
+    // Its mapping gone, as the account purge's own statement removes it (account-purge.ts): nothing left to wait for.
+    const p = poolWorld(1);
+    await p.fill();
+    const purged = await startingOn(p, 'hold-purged', p.manager('replica-a'));
+    await p.pool().replenish();
+    assert.deepEqual(await preparing(p), []);
+    const took = await takenBy(p, purged.mapping);
+    await sql.query('DELETE FROM managed_runner WHERE owner_id = $1::uuid', [purged.ownerId]);
+    await p.pool().replenish();
+    assert.equal((await preparing(p)).length, 1, 'a purged runner holds nothing');
+    assert.ok(took.sinceClaim() < VOLUME_POOL_REFILL_HOLD_MS);
+  });
+
+  await t.test('(7e) an apiserver restart in between: the new process holds while the runner starts, then refills', async () => {
+    const w = poolWorld(1);
+    await w.fill();
+    const before = w.manager('process-1');
+    const { ownerId, mapping } = await startingOn(w, 'hold-restart', before);
+    await w.pool('process-1').replenish();
+    assert.deepEqual(await preparing(w), []);
+
+    // The process is gone; a new one, with a new lease identity and nothing in memory, takes over.
+    const filler = w.pool('process-2');
+    const after = w.manager('process-2', filler);
+    await filler.replenish();
+    assert.deepEqual(await preparing(w), [], 'the new process holds the refill too: the hold is read from the database');
+    const { sinceClaim } = await takenBy(w, mapping);
+    // The runner reports in and the new process drives it to READY (once the old process's lease on it has run out).
+    const outcomes = await w.drive(ownerId, ['READY'], after);
+    assert.equal(outcomes.at(-1), 'READY', outcomes.join(' → '));
+    await filler.replenish();
+    assert.equal((await preparing(w)).length, 1, `the new process refills after READY (${sinceClaim()} ms after the claim)`);
+    await w.fill(filler);
+    assert.deepEqual((await w.rows()).map((r) => r.state), ['BOUND', 'READY']);
+
+    // And a restart that comes while the runner never gets anywhere: the next process's refill follows the hold's end.
+    const x = poolWorld(1);
+    await x.fill();
+    const stuck = await startingOn(x, 'hold-restart-stuck', x.manager('process-1'));
+    await x.pool('process-1').replenish();
+    const took = await takenBy(x, stuck.mapping);
+    x.advance(VOLUME_POOL_REFILL_HOLD_MS - took.sinceClaim());
+    await x.pool('process-2').replenish();
+    assert.equal((await preparing(x)).length, 1, 'the new process refills once the hold is over');
+  });
+
+  await t.test('(7f) timeline: the worker\'s pass order, the runner READY first, then the refill and its format', async () => {
+    // Each tick is one worker pass in production's order (reconcile the due mappings, then replenish the pool), 250 ms
+    // apart like the Bound re-kick. The runner reports in MOUNT_AND_START_MS after its Pod is made — the production
+    // sample's attach, map+mount (1.80 s uncontended) and runner start; a model, not a measurement.
+    const MOUNT_AND_START_MS = 5_000;
+    const w = poolWorld(1);
+    await w.fill();
+    const m = w.manager('replica-a');
+    const filler = w.pool('replica-a');
+    const ownerId = await w.makeUser('timeline');
+    const t0 = w.now().getTime();
+    await w.service.ensure(ownerId, 'ensure-timeline');
+    const marks: Record<string, number> = {};
+    const mark = (name: string) => { marks[name] ??= w.now().getTime() - t0; };
+    for (let tick = 0; tick < 1_000 && marks.refillInitPod === undefined; tick += 1) {
+      const mapping = await w.mappingOf(ownerId);
+      await m.reconcile(mapping.id);
+      const after = await w.mappingOf(ownerId);
+      if ((await db.managedVolumePool.count({ where: { mappingId: after.id } })) > 0) mark('claimed');
+      if (after.podUid) mark('podCreated');
+      if (after.managementState === 'STARTING' && marks.podCreated !== undefined && w.now().getTime() - t0 - marks.podCreated >= MOUNT_AND_START_MS) {
+        await w.heartbeat(after.runnerId);
+      }
+      if (after.managementState === 'READY') mark('ready');
+      await filler.replenish();
+      const [refill] = await preparing(w);
+      if (refill) mark('refillStarted');
+      if (refill && w.cluster.object<Pod>('pods', volumePoolInitPodName(refill.id))) mark('refillInitPod');
+      w.advance(250);
+    }
+    t.diagnostic(`timeline ms from signup: ${JSON.stringify(marks)}`);
+    assert.ok(marks.claimed !== undefined && marks.podCreated !== undefined && marks.ready !== undefined && marks.refillInitPod !== undefined, JSON.stringify(marks));
+    assert.ok(marks.podCreated + MOUNT_AND_START_MS <= marks.ready, 'the runner mounted and started before READY');
+    assert.ok(marks.refillStarted >= marks.ready, 'the refill started after READY');
+    assert.ok(marks.refillInitPod >= marks.ready, 'its format (the init Pod\'s first mount) after READY: no overlap with the runner\'s mount');
+    assert.ok(marks.refillStarted - marks.ready <= 250, 'on the first pass after READY');
+  });
+
+  await t.test('(7g) a fill already under way formats nothing while a claiming runner starts', async () => {
+    const w = poolWorld(2);
+    await w.fill();
+    const m = w.manager('replica-a');
+    const filler = w.pool('replica-a');
+    // A first runner takes one volume and is READY; the refill starts, but its init Pod's create is refused once.
+    const first = await w.makeUser('first');
+    await w.service.ensure(first, 'ensure-first');
+    assert.equal((await w.drive(first, ['READY'], m)).at(-1), 'READY');
+    w.cluster.inject({ op: 'create', kind: 'pods', mode: 'status', status: 500 });
+    await filler.replenish();
+    const [under] = await preparing(w);
+    assert.ok(under?.pvUid, 'a fill under way, its volume provisioned');
+    assert.equal(under.initPodUid, null, 'its init Pod not made yet');
+
+    // A second runner takes the other READY volume and starts: the fill under way waits to format.
+    const second = await startingOn(w, 'second', m);
+    await filler.replenish();
+    await filler.replenish();
+    assert.deepEqual(initPods(w), [], 'no init Pod while the second runner starts');
+    assert.equal((await db.managedVolumePool.findUniqueOrThrow({ where: { id: under.id } })).state, 'PREPARING');
+
+    assert.equal((await w.drive(second.ownerId, ['READY'], m)).at(-1), 'READY');
+    await filler.replenish();
+    assert.ok(w.cluster.object<Pod>('pods', volumePoolInitPodName(under.id)), 'its init Pod is made once the runner is READY');
+    await w.fill(filler);
   });
 });

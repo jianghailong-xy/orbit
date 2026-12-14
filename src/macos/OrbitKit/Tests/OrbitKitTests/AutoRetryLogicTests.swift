@@ -325,4 +325,32 @@ final class AutoRetryLogicTests: XCTestCase {
         XCTAssertFalse(expired.canArm)
         XCTAssertNil(expired.rearmAt)
     }
+    /// A provider that could not answer on this model may answer on another (docs/mocks/agy-output-retries):
+    /// the card offers the composer's next model wherever it offers Retry — never on a quota card or a
+    /// dropped connection, and never once the re-send is on its way.
+    func testProviderErrorOffersAnotherModel() {
+        XCTAssertTrue(state(notice(.apiError), retryAt: now.addingTimeInterval(30)).offersOtherModel)
+        XCTAssertTrue(state(notice(.apiError), retryAt: nil, attempts: 3).offersOtherModel, "gave up: still offered")
+        XCTAssertTrue(state(notice(.apiError), hasRetryText: false, nothingToResend: true).offersOtherModel)
+        XCTAssertFalse(state(notice(.quota), retryAt: now.addingTimeInterval(660)).offersOtherModel)
+        XCTAssertFalse(state(notice(.apiError), retryAt: now.addingTimeInterval(-1)).offersOtherModel, "firing")
+        XCTAssertFalse(state(notice(.apiError), hasRetryText: false).offersOtherModel, "nothing to re-send")
+        XCTAssertFalse(state(notice(.apiError), live: false).offersOtherModel, "a stale card is history")
+        XCTAssertFalse(state(notice(.apiError), takenOver: handedOver).offersOtherModel)
+        let dropped = AutoRetryNotice(id: "i2", message: "agent executor error: generating and executing: request failed: write: broken pipe",
+                                      variant: .apiError, seq: 7, stale: false, afterUserMsg: false)
+        XCTAssertFalse(state(dropped, retryAt: now.addingTimeInterval(30)).offersOtherModel, "no model fixes the network")
+        XCTAssertEqual(AutoRetryLogic.retryOnModelTitle("Gemini 3.1 Pro", continues: false), "Retry on Gemini 3.1 Pro")
+        XCTAssertEqual(AutoRetryLogic.retryOnModelTitle("Gemini 3.1 Pro", continues: true), "Continue on Gemini 3.1 Pro")
+    }
+
+    /// The next model after the current one, wrapping round; never `default` or the current one.
+    func testModelAfterCurrent() {
+        let options = [ModelOption(id: "default", name: "Default"), ModelOption(id: "a", name: "A"),
+                       ModelOption(id: "b", name: "B"), ModelOption(id: "c", name: "C")]
+        XCTAssertEqual(AutoRetryLogic.modelAfterCurrent("a", in: options)?.id, "b")
+        XCTAssertEqual(AutoRetryLogic.modelAfterCurrent("c", in: options)?.id, "a", "wraps round past default")
+        XCTAssertNil(AutoRetryLogic.modelAfterCurrent("z", in: options), "not listed")
+        XCTAssertNil(AutoRetryLogic.modelAfterCurrent("a", in: [ModelOption(id: "a", name: "A")]), "nothing else")
+    }
 }

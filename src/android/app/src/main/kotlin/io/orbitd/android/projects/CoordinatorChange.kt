@@ -162,3 +162,18 @@ internal fun CoordinatorChangeList(rows: List<CoordinatorChange.Row>?, failed: B
         Text(CoordinatorChange.foot, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/**
+ * Start a new coordinator as a New Session draft (board coordinator-replace-model ⑦; web `?intent=coordinator`, iOS
+ * `CoordinatorDraftCopy`): the ordinary draft, framed as the project's next coordinator. Nothing ends until its Send, which replaces
+ * the coordinator on what the draft picked, with the draft as its first instruction.
+ */
+object CoordinatorDraft {
+    fun banner(project: String) = "◧ This starts a new coordinator for $project"
+    const val detail = "— the current one is completed when you send. Pick what it runs on above, and say what it should pick up first"
+    /** The banner's ✕: the draft is left, and the coordinator stays as it is. */
+    const val keep = "Keep the current coordinator"
+    /** The first instruction the draft opens with, the project as a `#` reference: ready to send. */
+    fun takeOverPrompt(project: String) =
+        "#$project Take over coordinating this project: read where it stands, report it, and carry on from there."
+}

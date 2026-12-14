@@ -4982,7 +4982,7 @@ export class ProjectsService {
         // of either: `archived_at` is the legacy mirror of `completed_at`, and a row written by an
         // older binary carries only that one.
         coordinatorSession: {
-          select: { id: true, deletedAt: true, completedAt: true, archivedAt: true },
+          select: { id: true, deletedAt: true, completedAt: true, archivedAt: true, workspaceId: true, folderId: true },
         },
       },
     });
@@ -5069,6 +5069,8 @@ export class ProjectsService {
     const openingHandoff = handoff || project.coordinatorSessionId
       ? { note: handoff?.note ?? null, digest: await readStateDigest(this.prisma, ownerId, project.id) }
       : null;
+    const previous = project.coordinatorSession;
+    const keptFolderId = previous?.folderId && previous.workspaceId === runIn ? previous.folderId : null;
     const originSessionId = !openingHandoff ? project.originSessionId : null;
     const origin = originSessionId ? await this.prisma.session.findFirst({
       where: { id: originSessionId, ownerId },
@@ -5090,6 +5092,9 @@ export class ProjectsService {
           ...(named?.provider ? { provider: named.provider } : {}),
           ...(named?.model ? { model: named.model } : {}),
           ...(pickedEffort ? { effort: pickedEffort } : {}),
+          // The folder the previous coordinator was filed in, when the next one runs in the same workspace: starting a new
+          // coordinator does not move the project's conversation out of the folder its owner put it in.
+          ...(keptFolderId ? { folderId: keptFolderId } : {}),
           title: coordinatorSessionTitle(project.title),
           prompt: buildCoordinatorOpening(
             project.title,

@@ -592,6 +592,15 @@ struct ConsoleView: View {
                     },
                     resumingCoordinator: console.sending || console.retryInFlight,
                     onStartNewCoordinator: {
+                        // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦):
+                        // the owner picks what the next one runs on there, and its Send replaces this one.
+                        if let projectID = console.projectID, let workspaceID = console.agentID {
+                            appModel.startNewCoordinatorDraft(
+                                projectID: projectID,
+                                title: appModel.projects?.project(projectID)?.title ?? console.projectTitle,
+                                workspaceID: workspaceID)
+                            return
+                        }
                         guard !startingReplacementCoordinator else { return }
                         startingReplacementCoordinator = true
                         Task {
@@ -602,7 +611,8 @@ struct ConsoleView: View {
                             }
                         }
                     },
-                    startingCoordinator: startingReplacementCoordinator
+                    startingCoordinator: startingReplacementCoordinator,
+                    confirmReplace: console.projectID == nil || console.agentID == nil
                 )
                 .id("coord-wait:\(console.sessionID):\(waitingMode)")
                 .padding(.bottom, .composerBandGap)

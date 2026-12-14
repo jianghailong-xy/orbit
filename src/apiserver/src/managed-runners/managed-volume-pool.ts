@@ -23,6 +23,13 @@ export const VOLUME_POOL_FILL_DEADLINE_MS = 15 * 60_000;
 /** Fills given up within an hour after which no new one starts until the hour has passed: nothing piles up unseen. */
 export const VOLUME_POOL_FAILURE_BUDGET = 3;
 const VOLUME_POOL_FAILURE_WINDOW_MS = 60 * 60_000;
+/**
+ * How long a refill waits at most for the runner that took a volume to reach READY. While that runner starts, its own
+ * volume's map and mount share the node with a fill's format, which slowed one signup's mount from 1.8 s to 5.9 s.
+ */
+export const VOLUME_POOL_REFILL_HOLD_MS = 60_000;
+/** The states of a runner still on its way to READY (and whose volume is not yet mounted). */
+const STARTING_STATES = ['REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING'] as const;
 /** A fill's lease: one a replica that died mid-fill holds goes to another after this. */
 const VOLUME_POOL_LEASE_MS = 60_000;
 /** Steps one fill takes per pass at most; the next pass goes on. */
@@ -49,6 +56,9 @@ export interface ManagedVolumePoolOptions {
  * `init-volume` makes the runner's empty home; the Pod deleted once Succeeded and the volume detached; the claim
  * deleted, which leaves the PV Released and bound to nothing; READY. One fill runs at a time per environment (a partial
  * unique index), and after VOLUME_POOL_FAILURE_BUDGET failures within an hour none starts until the hour is over.
+ * Neither a new fill nor a fill's init Pod (its format) starts while a runner that took a volume within the last
+ * VOLUME_POOL_REFILL_HOLD_MS is still starting (`claimantStarting`): the refill follows that runner's READY, its
+ * failure or deletion, or the hold's end, whichever comes first, and reads only the database, so a restart keeps it.
  *
  * Taking one (the manager's provisioning, `take`/`reserve`/`settle`): in one transaction with the mapping's CREATE_PVC,
  * a READY row of the profile's current shape becomes CLAIMED by that mapping — a conditional UPDATE, so two mappings
@@ -115,6 +125,7 @@ export class ManagedVolumePool {
     const open = await this.prisma.managedVolumePool.count({ where: { ...this.location, ...this.shape, state: { in: ['PREPARING', 'READY'] } } });
     if (open >= this.size) return;
     const now = this.now();
+    if (await this.claimantStarting(now)) return;
     const failed = await this.prisma.managedVolumePool.count({
       where: { ...this.location, state: 'FAILED', stateEnteredAt: { gte: new Date(now.getTime() - VOLUME_POOL_FAILURE_WINDOW_MS) } },
     });
@@ -197,6 +208,8 @@ export class ManagedVolumePool {
       }
       const pod = await this.kube.pods.get(volumePoolInitPodName(row.id));
       if (!pod) {
+        // The format is what competes with a starting runner's mount on the node: it waits as a new fill does.
+        if (await this.claimantStarting(now)) return null;
         if (!row.initPodUid) {
           const unguarded = await this.guardProblem(row);
           if (unguarded) return this.giveUp(row, unguarded);
@@ -231,6 +244,23 @@ export class ManagedVolumePool {
     if (pv.status?.phase !== 'Released' || pv.spec.claimRef?.uid !== row.claimUid) return null;
     await this.record(row, { state: 'READY', readyAt: now, stateEnteredAt: now, leaseHolder: null, leaseExpiresAt: null });
     return null;
+  }
+
+  /**
+   * Whether a runner that took a volume from this location's pool less than VOLUME_POOL_REFILL_HOLD_MS ago is still on
+   * its way to READY, to stay: a refill then waits. A runner READY, FAILED, asked to sleep or deleted, or its mapping
+   * gone, holds nothing; nor does any claim once the hold is over.
+   */
+  private async claimantStarting(now: Date): Promise<boolean> {
+    const recent = await this.prisma.managedVolumePool.findMany({
+      where: { ...this.location, mappingId: { not: null }, claimedAt: { gt: new Date(now.getTime() - VOLUME_POOL_REFILL_HOLD_MS) } },
+      select: { mappingId: true },
+    });
+    if (recent.length === 0) return false;
+    const starting = await this.prisma.managedRunner.count({
+      where: { id: { in: recent.map((row) => row.mappingId!) }, desiredState: 'RUNNING', managementState: { in: [...STARTING_STATES] } },
+    });
+    return starting > 0;
   }
 
   /**

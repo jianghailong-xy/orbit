@@ -362,6 +362,10 @@ final class AppModel {
     /// The Mac's New project opened the draft on screen to create a project, so the draft says so (the web's
     /// `?intent=project`). One-shot: the draft clears it on send, on dismiss and when it is left. Only the Mac sets it.
     var projectDraftIntent = false
+    /// Start a new coordinator opened the draft on screen as this project's next coordinator (the web's
+    /// `?intent=coordinator`, board coordinator-replace-model ⑦): its Send replaces the coordinator on what the
+    /// draft picked, with the draft as the first instruction. Cleared on send, on ✕ and when the draft is left.
+    var coordinatorDraftIntent: CoordinatorDraftIntent?
     /// True while a new-session draft is showing on the Agents stack: the three-column detail pane
     /// renders it inline, the compact shell pushes it (`NewSessionView` either way). A read of the
     /// stack like every other fact here — the draft is a frame, not a flag beside one. Cleared once a
@@ -2672,6 +2676,16 @@ final class AppModel {
         guard let id = currentAgentID else { return newSessionWithNoWorkspace() }
         let folder = activeComposeFolder(for: id)
         show(.compose(agentID: id, folderID: folder?.folderID), agent: id, folder: folder)
+        newSessionFocusRequests &+= 1
+    }
+
+    /// Start a new coordinator: a new-session draft in the workspace the project is coordinated from, framed as the
+    /// project's next coordinator. Nothing ends until its Send.
+    func startNewCoordinatorDraft(projectID: String, title: String, workspaceID: String) {
+        let agent = PublicID.toPublic(workspaceID)
+        show(.compose(agentID: agent, folderID: nil), agent: agent)
+        coordinatorDraftIntent = composingAgentSession
+            ? CoordinatorDraftIntent(projectID: PublicID.toPublic(projectID), title: title) : nil
         newSessionFocusRequests &+= 1
     }
 
@@ -6016,4 +6030,10 @@ final class AppModel {
         UNUserNotificationCenter.current().setBadgeCount(Int(badge ?? "") ?? 0)
         #endif
     }
+}
+
+/// The project a new-session draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).
+struct CoordinatorDraftIntent: Equatable {
+    let projectID: String
+    let title: String
 }
