@@ -82,8 +82,7 @@ struct SettingsMacSidebar: View {
                     // The web's sidebar from the identity row down (1100×720, pt down the window): the row 144–192, then
                     // each group 16 under the last, a 32 pt head and 36 pt rows: Personal 208, General 240.
                     profileRow
-                    // Updates is the Mac's own (no web page), after Secrets as before.
-                    group("Personal", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets, .updates])
+                    group("Personal", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
                     // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's
                     // nav leaves them out; the group goes when neither is there.
                     group("Resources", pages: [.storage, .sandboxes].filter {
@@ -467,7 +466,6 @@ struct SettingsMacContent: View {
         case .sharedLinks: SettingsMacSharedLinksPage()
         case .accessTokens: SettingsMacAccessTokensPage()
         case .secrets: SettingsMacSecretsPage()
-        case .updates: SettingsMacUpdatesPage()
         case .github: SettingsMacGithubPage()
         case .apiKeys: SettingsMacKeysPage()
         case .pools: SettingsMacPoolsPage()

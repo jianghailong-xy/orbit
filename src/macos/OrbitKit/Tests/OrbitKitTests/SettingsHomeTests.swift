@@ -93,7 +93,7 @@ final class SettingsHomeTests: XCTestCase {
     func testTheSessionsPagePutsTranslationAfterDefaultPermission() {
         XCTAssertEqual(SessionSettings.groups,
                        [.row(.defaultPermission), .translation, .row(.orchestration),
-                        .row(.promptSuggestions), .promptOptimizer, .row(.recaps)])
+                        .row(.promptSuggestions), .promptOptimizer, .row(.recaps), .updates])
     }
 
     // MARK: - What a row says

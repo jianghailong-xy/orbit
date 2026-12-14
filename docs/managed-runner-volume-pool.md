@@ -12,6 +12,14 @@ Two changes remove most of that:
   asked every 250 ms, for up to a minute, whether that wait is over (`volumeReady`: one claim read and one PV read).
   The moment it is, the worker drives that mapping before anything else, between two mappings of a pass in flight or
   in a pass started at once (managed-runner-worker.ts, "clearance probes").
+- **Little left between the bind and the Pod** (always on, 2026-12-14). On production a pool-path signup still took
+  4.36 s from its claim bound to its Pod create: the bootstrap credential and the drive's mount Secret were made only
+  after the bind, each step re-read the claim, its PV and both Secrets, and every Kubernetes request opened a new TLS
+  connection. Now the claim and both credentials are read side by side, the credentials are made while the claim binds,
+  the step that records the PV enters STARTING and hands what it read to the next one, the instance's own reads (the
+  Pod, the volume's attachments, the image agreement and channel) go side by side, and the client keeps its
+  connections. What is left after the bind is a claim and PV read, the Pod and attachment reads, the guard's dry run
+  and the create. The guard is still proved before every create, on the fixed name, under the lease, as before.
 - **The pool** (opt-in, this page). Volumes made ahead of any signup — provisioned, formatted and initialized, holding
   no user data — from which a new runner's claim takes one instead of waiting for all three.
 
@@ -38,6 +46,14 @@ CREATE_PVC: the row CLAIMED by its mapping, and the mapping's `volumeInitialized
 `mr-data-<runner uuid>` with no UID — reserved for that one claim — and the claim is created naming the PV in
 `spec.volumeName`. The PV controller binds the two at once; the re-kick sees it within 250 ms. When the mapping records
 the PV, the row is BOUND in the same transaction.
+
+The refill waits for the runner it served. While a runner that took a pool volume less than 60 s ago
+(`VOLUME_POOL_REFILL_HOLD_MS`) is still starting (REQUESTED, WAITING_CAPACITY, PROVISIONING or STARTING, wanted running),
+no fill starts and no fill under way makes its init Pod: a fill's format shares the node with the new runner's own map
+and mount, which one production signup measured at 5.90 s against 1.80 s uncontended (12-14). The refill starts on the
+first pass after that runner is READY, FAILED, deleted or gone, or after the 60 s, whichever is first. The hold is read
+from the database on each pass (the row's `claimed_at` and `mapping_id`, the mapping's state), so a restarted or
+another apiserver process keeps it, and every claim is still followed by a refill.
 
 Nothing waits on the pool. None READY, the pool off, a PV that is gone or cannot be reserved: the claim is provisioned on
 demand, as before, and its first Pod initializes it. A volume that could not be reserved is FAILED and never offered
