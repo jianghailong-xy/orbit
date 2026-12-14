@@ -273,6 +273,12 @@ describe('New Session coordinator intent (board coordinator-replace-model ⑦)',
       expect(one('.composer-project-intent b').textContent).toBe('◧ This starts a new coordinator for Website Revamp'),
     );
     await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
+    // The caret waits in the composer, after the prefill: pick a model, then Enter.
+    await waitForUi(() => {
+      const textarea = one('textarea') as HTMLTextAreaElement;
+      expect(document.activeElement).toBe(textarea);
+      expect(textarea.selectionStart).toBe(READY.length);
+    });
   });
 
   it('sends the draft through the replace door, with the pick, and opens the new coordinator', async () => {
@@ -316,6 +322,7 @@ describe('New Session coordinator intent (board coordinator-replace-model ⑦)',
     await act(async () => navigateTo!(entry));
 
     await waitForUi(() => expect((one('textarea') as HTMLTextAreaElement).value).toBe(READY));
+    await waitForUi(() => expect(document.activeElement).toBe(one('textarea')));
   });
 
   it('leaves for the project page when the reader keeps the current coordinator', async () => {

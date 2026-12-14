@@ -6443,6 +6443,13 @@ export function WorkspaceView({
     prefilledCoordinatorFor.current = coordinatorIntentProjectId;
     setText((draft) => (draft.trim() ? draft : coordinatorTakeOverPrompt(coordinatorIntentTitle)));
     setComposerRefs((refs) => ({ ...refs, [coordinatorIntentTitle]: { kind: 'project', id: coordinatorIntentProjectId } }));
+    // The caret in the composer, after the prefill, so Enter sends it once the model is picked.
+    setTimeout(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }, 0);
   }, [coordinatorIntentProjectId, coordinatorIntentTitle, draftKey]);
 
   // What this view keeps beside the conversation belongs to the session it was kept for: reset it
