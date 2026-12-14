@@ -83,6 +83,7 @@ export function InlineLandingCard({
           candidate={candidate}
           projectId={projectId}
           variant="inline"
+          compact
           onOpenSession={onOpenSession}
         />
       ) : (
