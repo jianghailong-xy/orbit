@@ -5,8 +5,8 @@
  *       (PROMPT_INJECTION or OWNER_JUDGMENT), and null for every other verdict.
  *   (b) `declineCandidate` keeps the owner's reason and its kind on the candidate row (2293), in the
  *       decline's own transaction; the DTO carries them as `declineReason` / `declineReasonKind`.
- *   (c) A DECLINED candidate's `replacedByCandidateId` is null until a later candidate for the same
- *       target overlapping its source tasks is submitted, and then names it.
+ *   (c) A DECLINED or SUPERSEDED candidate's `replacedByCandidateId` is null until a later candidate
+ *       for the same target overlapping its source tasks is submitted, and then names it.
  *   (d) The open-item row of a question bound to a candidate carries `landingCandidateId` and
  *       `landingApproval` as stored; an unbound question carries neither.
  *   (e) The DTO carries `ownerActions` and `verification` (docs/landing-agent-first-design.md §2.3, 2305):
@@ -515,8 +515,20 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     assert.notEqual(resubmitted.candidateId, c.candidateId);
     const dto = await dtoOf(p.projectId, c.candidateId);
     assert.equal(dto.replacedByCandidateId, resubmitted.candidateId, 'names the resubmission');
-    // Only a DECLINED candidate carries it.
+    // A live candidate carries none.
     assert.equal((await dtoOf(p.projectId, resubmitted.candidateId)).replacedByCandidateId, null);
+
+    // A newer submission supersedes the live one, which then names it ("This landing moved on").
+    const newer = await candidates.submitCandidate({
+      ownerId,
+      projectId: p.projectId,
+      caller: { kind: 'COORDINATOR', sessionId: p.coordinatorSessionId },
+      taskIds: [taskB!.id],
+    });
+    const superseded = await dtoOf(p.projectId, resubmitted.candidateId);
+    assert.equal(superseded.state, 'SUPERSEDED');
+    assert.equal(superseded.replacedByCandidateId, newer.candidateId, 'a superseded candidate names its successor');
+    assert.equal((await dtoOf(p.projectId, newer.candidateId)).replacedByCandidateId, null);
     assert.ok(taskA, 'fixture has two tasks');
   });
 

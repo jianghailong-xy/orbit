@@ -6279,9 +6279,9 @@ export interface ProjectLandingCandidateDto {
    */
   declineReasonKind?: LandingDeclineReasonKind | null;
   /**
-   * On a DECLINED candidate: the newest candidate submitted after it for the same project and target
-   * (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the coordinator's resubmission of
-   * that work. Derived at read time. Null when there is none, and in every state but DECLINED.
+   * On a DECLINED or SUPERSEDED candidate: the newest candidate submitted after it for the same project
+   * and target (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the resubmission of that
+   * work. Derived at read time. Null when there is none, and in every other state.
    */
   replacedByCandidateId?: string | null;
   pullRequestId: string | null;

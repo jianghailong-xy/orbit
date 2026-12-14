@@ -114,9 +114,9 @@ function declineReasonKindOf(raw: string | null | undefined): LandingDeclineReas
 }
 
 /**
- * For each DECLINED candidate: the newest candidate created after it in the same project, under the
- * same owner and for the same target (`upstream_ref`), whose `source_task_ids` overlap its own — the
- * work resubmitted in its place. One query, one indexed lookup per declined candidate; no column.
+ * For each DECLINED or SUPERSEDED candidate: the newest candidate created after it in the same project,
+ * under the same owner and for the same target (`upstream_ref`), whose `source_task_ids` overlap its
+ * own — the work resubmitted in its place. One query, one indexed lookup per declined candidate; no column.
  */
 async function replacementsOf(
   prisma: Pick<PrismaService, '$queryRaw'>,
@@ -181,7 +181,7 @@ export async function hydrateLandingCandidateDtos(
     ),
   ];
 
-  const declinedIds = candidates.filter((c) => c.state === 'DECLINED').map((c) => c.id);
+  const declinedIds = candidates.filter((c) => c.state === 'DECLINED' || c.state === 'SUPERSEDED').map((c) => c.id);
   const awaitingOwnerProjectIds = [
     ...new Set(candidates.filter((c) => c.state === 'AWAITING_OWNER').map((c) => c.projectId)),
   ];
@@ -438,7 +438,7 @@ export async function hydrateLandingCandidateDtos(
       needsOwnerReason: needsOwnerReasonOf(c.gateVerdict, c.needsOwnerReason),
       declineReason: c.state === 'DECLINED' ? (c.declineReason ?? null) : null,
       declineReasonKind: c.state === 'DECLINED' ? declineReasonKindOf(c.declineReasonKind) : null,
-      replacedByCandidateId: c.state === 'DECLINED' ? (replacements.get(c.id) ?? null) : null,
+      replacedByCandidateId: c.state === 'DECLINED' || c.state === 'SUPERSEDED' ? (replacements.get(c.id) ?? null) : null,
       pullRequestId: c.pullRequestId,
       pullRequest: c.pullRequestId ? (prById.get(c.pullRequestId) ?? null) : null,
       landedSha: c.landedSha,
