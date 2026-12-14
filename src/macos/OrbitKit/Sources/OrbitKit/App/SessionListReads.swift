@@ -71,3 +71,40 @@ public final class SingleFlightRead<Key: Hashable, Value: Sendable> {
         (error as? URLError)?.code == .timedOut
     }
 }
+
+/// One project's answer in `GET /sessions/project-placement`: what a workspace list places that
+/// project's row with — the web's `ProjectPlacement` (lib/queries.ts, `useSessionProjectData`).
+///
+/// A workspace list read a page at a time no longer holds the account's whole Completed list, so it
+/// cannot find there the coordinator of a project whose members it shows when that coordinator runs
+/// in another workspace — which decides whether the project is a row here or its members are rows of
+/// their own. This read brings exactly those: each named project's coordinator, Open or Completed,
+/// and its members waiting on the owner. It is bounded by the projects the page names.
+public struct ProjectPlacement: Decodable, Equatable, Sendable {
+    public let projectId: String
+    /// Open or Completed, wherever it runs; nil for a project with none (or one in Trash).
+    public let coordinator: Session?
+    /// The project's sessions in the list's view that are waiting on the owner, in any workspace.
+    public let waiting: [Session]
+    /// How many sessions the project has in the list's view, in any workspace, its coordinator counted.
+    public let sessionCount: Int
+
+    public init(projectId: String, coordinator: Session?, waiting: [Session], sessionCount: Int) {
+        self.projectId = projectId
+        self.coordinator = coordinator
+        self.waiting = waiting
+        self.sessionCount = sessionCount
+    }
+
+    /// The projects a list shows, by id: the ones its rows are members of, sorted. A Trash list places
+    /// none (web `sessionProjectIds`).
+    public static func projectIds(in sessions: [Session], view: SessionView) -> [String] {
+        guard view != .trash else { return [] }
+        return Array(Set(sessions.compactMap { $0.projectMembership?.projectId })).sorted()
+    }
+
+    /// The rows the answers bring for the list's project grouping: coordinators, then waiting members.
+    public static func sessions(_ answers: [ProjectPlacement]) -> [Session] {
+        answers.compactMap(\.coordinator) + answers.flatMap(\.waiting)
+    }
+}

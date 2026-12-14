@@ -118,6 +118,11 @@ final class AgentsModel {
         let limit: Int?
     }
     let sessionListReads = SingleFlightRead<SessionListReadKey, [Session]>()
+    /// The project-placement reads that go with them, one on the wire per list of projects.
+    private let placementReads = SingleFlightRead<String, [ProjectPlacement]>()
+    /// The coordinators and waiting members the last placement read brought for the list on screen,
+    /// kept when a later one fails.
+    private var placedSessions: [Session] = []
     /// The last (agent, view) `loadSessions` ran for, so a row action can silently refresh the same
     /// list without the view having to thread the agent id / tab back in.
     private var lastSessionQuery: (agentID: String, view: SessionView)?
@@ -644,6 +649,7 @@ final class AgentsModel {
         if !sameList {
             cancelPendingOpenRowFlush()
             sessionLimit = SessionListPage.size
+            placedSessions = []
             assignIfChanged(\.hasMoreSessions, false)
         }
         lastSessionQuery = (agentID, view)
@@ -682,14 +688,35 @@ final class AgentsModel {
                 try await api.listSessions(view: view, workspaceId: workspaceID, limit: limit)
             }
             guard isCurrent(), view == .open || limit == sessionLimit else { return }
-            if let limit { assignIfChanged(\.hasMoreSessions, read.count >= limit) }
             let all = SessionFilter.removing(trashing, from: read)
-            assignIfChanged(\.allSessions, all)
+            // A page of one workspace no longer holds the coordinator of a project whose members it
+            // shows when that coordinator runs in another workspace, which decides whether the
+            // project is a row here; the projects the page names bring theirs, with their members
+            // waiting on the owner, as the web's list does (`ProjectPlacement`).
+            let placed = view == .open ? [] : await projectPlacementRows(for: all, view: view)
+            guard isCurrent(), view == .open || limit == sessionLimit else { return }
+            if let limit { assignIfChanged(\.hasMoreSessions, read.count >= limit) }
+            let paged = Set(all.map(\.id))
+            let projectRows = SessionFilter.removing(trashing, from: placed.filter { !paged.contains($0.id) })
+            assignIfChanged(\.allSessions, all + projectRows)
             assignIfChanged(\.agentSessions,
                             SessionFilter.forAgent(all, agentID: agentID, view: view))
         } catch is SingleFlightRead<SessionListReadKey, [Session]>.CoolingDown {
             // The identical read timed out moments ago and has said so; the rows on screen stay.
         } catch { if isCurrent() { assignIfChanged(\.errorText, friendly(error)) } }
+    }
+
+    /// The coordinators and waiting members of the projects `page` names, from wherever they run
+    /// (`GET /sessions/project-placement`); the last answer when this read fails or is cooling down.
+    private func projectPlacementRows(for page: [Session], view: SessionView) async -> [Session] {
+        let ids = ProjectPlacement.projectIds(in: page, view: view)
+        guard !ids.isEmpty else { return [] }
+        let api = api
+        let key = "\(view.rawValue)|\(ids.joined(separator: ","))"
+        if let answers = try? await placementReads.read(key, { try await api.projectPlacement(view: view, projectIds: ids) }) {
+            placedSessions = ProjectPlacement.sessions(answers)
+        }
+        return placedSessions
     }
 
     /// Show more: the list on screen read again a page longer (Completed / Trash / All).

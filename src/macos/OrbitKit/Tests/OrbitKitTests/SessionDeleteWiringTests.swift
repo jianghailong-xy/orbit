@@ -150,7 +150,7 @@ final class SessionDeleteWiringTests: XCTestCase {
                              to: "\n    }\n")
         let read = try positions(["let read = try await sessionListReads.read(",
                                   "let all = SessionFilter.removing(trashing, from: read)",
-                                  "assignIfChanged(\\.allSessions, all)",
+                                  "assignIfChanged(\\.allSessions, all + projectRows)",
                                   "SessionFilter.forAgent(all, agentID: agentID, view: view)"], in: load)
         XCTAssertEqual(read, read.sorted())
 

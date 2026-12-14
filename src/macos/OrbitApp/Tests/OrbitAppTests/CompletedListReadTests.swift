@@ -12,6 +12,9 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
     static var mostInFlight = 0
     static var timesOut = false
     static var rows = 1
+    /// Whether the page's rows are members of project P1, whose coordinator C1 runs in workspace W2.
+    static var projectMembers = false
+    static var placementQueries: [[String: String]] = []
     static let delay: TimeInterval = 0.4
 
     static func reset() {
@@ -21,20 +24,36 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
         mostInFlight = 0
         timesOut = false
         rows = 1
+        projectMembers = false
+        placementQueries = []
         lock.unlock()
     }
+
+    static let membership = #","projectMembership":{"projectId":"P1","projectTitle":"Ship it","projectStatus":"OPEN","role":"TASK"}"#
+    static let placement = #"{"projects":[{"projectId":"P1","sessionCount":2,"waiting":[],"coordinator":{"id":"C1","title":"Coordinate","status":"SUCCEEDED","lifecycleState":"COMPLETED","agentId":"W2","projectMembership":{"projectId":"P1","projectTitle":"Ship it","projectStatus":"OPEN","role":"COORDINATOR"}}}]}"#
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let items = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        if request.url?.path == "/api/sessions/project-placement" {
+            Self.lock.lock()
+            Self.placementQueries.append(Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") }))
+            Self.lock.unlock()
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(Self.placement.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         Self.lock.lock()
         Self.queries.append(Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") }))
         Self.inFlight += 1
         Self.mostInFlight = max(Self.mostInFlight, Self.inFlight)
         let timesOut = Self.timesOut
         let rows = Self.rows
+        let membership = Self.projectMembers ? Self.membership : ""
         // Each scope's rows carry its own lifecycle, or the client takes the server for one that
         // predates the scope and asks again under the legacy spelling.
         let state = items.first { $0.name == "view" }?.value == "trash" ? "TRASH" : "COMPLETED"
@@ -48,7 +67,7 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
                 return
             }
             let body = "[" + (0..<rows).map {
-                #"{"id":"S\#($0)","title":"Done","status":"SUCCEEDED","lifecycleState":"\#(state)","agentId":"W1"}"#
+                #"{"id":"S\#($0)","title":"Done","status":"SUCCEEDED","lifecycleState":"\#(state)","agentId":"W1"\#(membership)}"#
             }.joined(separator: ",") + "]"
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -144,5 +163,44 @@ final class CompletedListReadTests: XCTestCase {
         // Another list starts at a page again.
         await agents.loadSessions(agentID: "W1", view: .trash, reset: true)
         XCTAssertEqual(sent.last, ["view": "trash", "workspaceId": "W1", "limit": "40"])
+    }
+
+    /// A project whose members this workspace's Completed page shows, coordinated from another
+    /// workspace: the page no longer holds that coordinator, so the project's placement read brings
+    /// it (bounded by the projects the page names), as the web's list does. The list then places the
+    /// project as the web does: the member stays a row of its own here, marked with its project,
+    /// and no project row stands in this workspace for a coordinator that runs elsewhere.
+    func testACoordinatorInAnotherWorkspaceStillPlacesTheCompletedList() async throws {
+        CompletedListURLProtocol.lock.lock()
+        CompletedListURLProtocol.projectMembers = true
+        CompletedListURLProtocol.lock.unlock()
+        let agents = model()
+        await agents.loadSessions(agentID: "W1", view: .completed, reset: true)
+
+        XCTAssertEqual(sent, [["view": "completed", "workspaceId": "W1", "limit": "40"]])
+        CompletedListURLProtocol.lock.lock()
+        let placementQueries = CompletedListURLProtocol.placementQueries
+        CompletedListURLProtocol.lock.unlock()
+        XCTAssertEqual(placementQueries, [["view": "completed", "projectIds": "P1"]])
+        XCTAssertEqual(agents.agentSessions.map(\.id), ["S0"], "the page's own rows")
+        let coordinator = try XCTUnwrap(agents.allProjectSessions.first { $0.id == "C1" },
+                                        "workspace W2's coordinator is in what W1's Completed list groups by")
+        XCTAssertEqual(coordinator.agentId, "W2")
+
+        // The grouping the Completed list draws (AgentPanes.projectListing), from the model's rows.
+        let isCoordinator = { (session: Session) in session.projectMembership?.role == .coordinator }
+        let listing = SessionProjectGrouping.listing(agents.agentSessions, folders: [], projects: [],
+                                                     view: .completed, byTag: false, workspaceID: "W1",
+                                                     coordinators: agents.allProjectSessions.filter(isCoordinator),
+                                                     contentSessions: agents.allProjectSessions)
+        XCTAssertTrue(listing.projects.isEmpty, "no project row in W1 for a coordinator that runs in W2")
+        XCTAssertEqual(listing.sessions.map(\.id), ["S0"])
+        XCTAssertEqual(listing.marks["S0"]?.projectId, "P1")
+
+        // Without the placement read — what the page alone holds — the member would be drawn under
+        // a project row of W1's own.
+        let pageOnly = SessionProjectGrouping.listing(agents.agentSessions, folders: [], projects: [],
+                                                      view: .completed, byTag: false, workspaceID: "W1")
+        XCTAssertEqual(pageOnly.projects.map(\.id), ["P1"])
     }
 }

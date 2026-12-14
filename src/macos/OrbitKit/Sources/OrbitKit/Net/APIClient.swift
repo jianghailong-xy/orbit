@@ -236,6 +236,19 @@ public final class APIClient: @unchecked Sendable {
                                       includeLanding: includeLanding, limit: limit)
     }
 
+    /// Where a workspace list's project rows go (`GET /sessions/project-placement`), for the projects
+    /// `projectIds` names, in `view` (Trash is read as Open, as the web reads it). See
+    /// ``ProjectPlacement``. An empty list asks nothing.
+    public func projectPlacement(view: SessionView, projectIds: [String]) async throws -> [ProjectPlacement] {
+        guard !projectIds.isEmpty else { return [] }
+        let scope = view == .trash ? SessionView.open : view
+        struct Answer: Decodable { let projects: [ProjectPlacement] }
+        let answer: Answer = try await get("sessions/project-placement",
+                                           query: [URLQueryItem(name: "view", value: scope.queryValue),
+                                                   URLQueryItem(name: "projectIds", value: projectIds.joined(separator: ","))])
+        return answer.projects
+    }
+
     /// How many rows `GET /sessions?view=<view>&limit=1` answers: 0 or 1. The welcome card's read of
     /// whether an account has ever had a session (docs/mocks/new-user-onboarding, board 03 rule 1), the
     /// web's `useNewAccount`. Rows are counted, never decoded: an answer that isn't an array throws.

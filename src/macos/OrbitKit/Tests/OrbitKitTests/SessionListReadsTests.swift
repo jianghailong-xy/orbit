@@ -92,6 +92,40 @@ final class SessionListLimitTests: XCTestCase {
         ])
     }
 
+    /// The project-placement read the paged Completed list makes for the projects its page names
+    /// (web `projectPlacementQuery`): one request for all of them, Trash read as Open, none when the
+    /// page names no project.
+    func testProjectPlacementAsksForThePagesProjectsInOneRead() async throws {
+        let recorder = QueryRecorder()
+        SessionListReadsURLProtocol.handler = { request in
+            recorder.append(request)
+            return Data(#"{"projects":[{"projectId":"P1","sessionCount":3,"waiting":[],"coordinator":{"id":"C1","status":"SUCCEEDED","agentId":"W2","projectMembership":{"projectId":"P1","projectTitle":"Ship it","projectStatus":"OPEN","role":"COORDINATOR"}}}]}"#.utf8)
+        }
+
+        let answers = try await client().projectPlacement(view: .completed, projectIds: ["P1", "P2"])
+        _ = try await client().projectPlacement(view: .trash, projectIds: ["P1"])
+        let none = try await client().projectPlacement(view: .completed, projectIds: [])
+
+        XCTAssertEqual(recorder.sent, [["view": "completed", "projectIds": "P1,P2"],
+                                       ["view": "open", "projectIds": "P1"]])
+        XCTAssertTrue(none.isEmpty)
+        XCTAssertEqual(answers.map(\.projectId), ["P1"])
+        XCTAssertEqual(ProjectPlacement.sessions(answers).map(\.id), ["C1"])
+        XCTAssertEqual(answers.first?.coordinator?.agentId, "W2")
+    }
+
+    /// The projects a page names, sorted and once each; a Trash list names none (web `sessionProjectIds`).
+    func testTheProjectsAPageNames() throws {
+        let rows = try JSONDecoder().decode([Session].self, from: Data(#"""
+        [{"id":"a","status":"SUCCEEDED","projectMembership":{"projectId":"P2","projectTitle":"B","projectStatus":"OPEN","role":"TASK"}},
+         {"id":"b","status":"SUCCEEDED"},
+         {"id":"c","status":"SUCCEEDED","projectMembership":{"projectId":"P1","projectTitle":"A","projectStatus":"OPEN","role":"TASK"}},
+         {"id":"d","status":"SUCCEEDED","projectMembership":{"projectId":"P2","projectTitle":"B","projectStatus":"OPEN","role":"TASK"}}]
+        """#.utf8))
+        XCTAssertEqual(ProjectPlacement.projectIds(in: rows, view: .completed), ["P1", "P2"])
+        XCTAssertEqual(ProjectPlacement.projectIds(in: rows, view: .trash), [])
+    }
+
     /// The Open list's whole read is versioned and stays as it was: no limit unless asked.
     func testTheOpenListSendsNoLimitUnlessAsked() async throws {
         let recorder = QueryRecorder()
