@@ -19,10 +19,6 @@ final class OrbitTextScale: @unchecked Sendable {
         factor = CGFloat(TextScaleSteps.restored(saved))
     }
 
-    var canEnlarge: Bool { TextScaleSteps.larger(than: Double(factor)) != nil }
-    var canShrink: Bool { TextScaleSteps.smaller(than: Double(factor)) != nil }
-    var isActual: Bool { factor == CGFloat(TextScaleSteps.actual) }
-
     func enlarge() { if let next = TextScaleSteps.larger(than: Double(factor)) { set(next) } }
     func shrink() { if let next = TextScaleSteps.smaller(than: Double(factor)) { set(next) } }
     func reset() { set(TextScaleSteps.actual) }

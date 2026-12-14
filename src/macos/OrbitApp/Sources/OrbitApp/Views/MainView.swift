@@ -1860,7 +1860,7 @@ struct MacPagePanel: View {
             ? MacChromeLayout.collapsedAgentsListExtraWidth : 0
         let baseWidth = listWidths[section] ?? range.ideal
         // The list column's widths are kept at actual size and drawn at the text size (⌘+ / ⌘−).
-        let width = OrbitTextScale.column(baseWidth, share: 0.35, of: panelWidth) + extraListWidth
+        let width = OrbitTextScale.column(baseWidth, share: 0.42, of: panelWidth) + extraListWidth
         let showsProjectColumnHost = section == .agents
             && !model.composingAgentSession
             && model.guestSessionID == nil
