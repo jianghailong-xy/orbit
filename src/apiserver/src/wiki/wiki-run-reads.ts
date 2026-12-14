@@ -61,7 +61,7 @@ export class WikiRunReads {
       select: { id: true },
     });
     const plan = reverted ? { adds: 0, amends: 0 } : revertPlan(row.ops, byId);
-    const revertible = plan.adds + plan.amends > 0;
+    const revertible = plan.adds + plan.amends + (plan.retires ?? 0) + (plan.supersedes ?? 0) > 0;
     return {
       ...changesetView(row),
       appliedByMode: runMode(row.ops),
@@ -165,7 +165,7 @@ export function runCounts(
  */
 export function revertPlan(
   ops: readonly RunOp[],
-  entries: ReadonlyMap<string, Pick<EntryRow, 'status' | 'currentRevision'>>,
+  entries: ReadonlyMap<string, Pick<EntryRow, 'status' | 'currentRevision' | 'supersededById'>>,
 ): WikiRevertPlan {
   const undone = ops.filter(
     (op) => op.appliedByMode !== null && (op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck)),
@@ -179,10 +179,30 @@ export function revertPlan(
     if (op.op !== 'amend' || !op.entryId) continue;
     lastAmend.set(op.entryId, Math.max(lastAmend.get(op.entryId) ?? 0, op.resultRevision ?? 0));
   }
+  const retiredIds = new Set<string>();
+  const supersededIds = new Set<string>();
+  for (const op of undone) {
+    if (op.op === 'retire' && op.entryId && entries.get(op.entryId)?.status === 'retired') {
+      retiredIds.add(op.entryId);
+    }
+    if (op.op === 'supersede' && op.entryId) {
+      const entry = entries.get(op.entryId);
+      if (entry?.status === 'superseded' && (!op.resultEntryId || entry.supersededById === op.resultEntryId)) {
+        supersededIds.add(op.entryId);
+      }
+    }
+  }
   let amends = 0;
   for (const [entryId, to] of lastAmend) {
     const entry = entries.get(entryId);
     if (entry?.status === 'active' && entry.currentRevision === to) amends += 1;
   }
-  return { adds, amends };
+  const retires = retiredIds.size;
+  const supersedes = supersededIds.size;
+  return {
+    adds,
+    amends,
+    ...(retires > 0 ? { retires } : {}),
+    ...(supersedes > 0 ? { supersedes } : {}),
+  };
 }
