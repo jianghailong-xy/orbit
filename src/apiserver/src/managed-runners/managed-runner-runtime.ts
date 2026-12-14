@@ -21,6 +21,7 @@ import {
   type ManagedRunnerProfile,
 } from './managed-runner-profile';
 import { ManagedRunnerWorker } from './managed-runner-worker';
+import { ManagedVolumePool } from './managed-volume-pool';
 
 /** The DI token of the enabled runtime: null when the feature is off. */
 export const MANAGED_RUNNER_RUNTIME = Symbol('MANAGED_RUNNER_RUNTIME');
@@ -105,8 +106,12 @@ export function createManagedRunnerRuntime(deps: {
     return { available: true, profile, manager: hosts[0].manager, worker, hosts };
   }
   let backend: ManagedRunnerBackend;
+  let volumePool: ManagedVolumePool | undefined;
   try {
-    backend = new KubernetesBackend(deps.kubeClient(profile), profile);
+    const kube = deps.kubeClient(profile);
+    backend = new KubernetesBackend(kube, profile);
+    // Blank data volumes kept ready for new runners, where the profile keeps any (docs/managed-runner-volume-pool.md).
+    if (profile.volumePool) volumePool = new ManagedVolumePool(deps.prisma, kube, profile, { holder });
   } catch (error) {
     const problem = (error as Error).message;
     log.error(`managed runners are enabled but unavailable: ${problem}`);
@@ -117,8 +122,10 @@ export function createManagedRunnerRuntime(deps: {
   const manager = new ManagedRunnerManager(deps.prisma, backend, profile, {
     holder,
     imageAgreement: () => runnerImageAgreement(deps.prisma, runnerImagePin(profile.runner)),
+    ...(volumePool ? { volumePool } : {}),
   });
   const worker = new ManagedRunnerWorker(manager, profile.lifecycle.pollIntervalSeconds * 1000);
-  log.log(`managed runners are enabled in ${profile.environmentId} (namespace ${profile.kubernetes.namespace})`);
+  const pooled = volumePool ? `, ${volumePool.size} blank volumes kept ready` : '';
+  log.log(`managed runners are enabled in ${profile.environmentId} (namespace ${profile.kubernetes.namespace}${pooled})`);
   return { available: true, profile, manager, worker };
 }

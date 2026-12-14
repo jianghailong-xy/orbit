@@ -294,8 +294,9 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return pvc ? volumeOf(pvc) : null;
   }
 
-  async createVolume(mapping: ManagedRunner): Promise<KubeVolume> {
-    return volumeOf(await this.createOrReadBack(this.kube.persistentVolumeClaims, buildManagedPvc(this.identity(mapping), this.profile)));
+  async createVolume(mapping: ManagedRunner, options: { volumeName?: string } = {}): Promise<KubeVolume> {
+    const pvc = buildManagedPvc(this.identity(mapping), this.profile, options.volumeName);
+    return volumeOf(await this.createOrReadBack(this.kube.persistentVolumeClaims, pvc));
   }
 
   volumeProblem(volume: KubeVolume, mapping: ManagedRunner): string | null {
@@ -305,6 +306,11 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   async readBacking(volume: ManagedVolume): Promise<KubeBacking | null> {
     const pv = await this.kube.getPersistentVolume(volume.boundTo!);
     return pv ? { uid: pv.metadata.uid!, handle: pv.spec.csi?.volumeHandle as string, pv } : null;
+  }
+
+  async volumeReady(mapping: ManagedRunner): Promise<boolean> {
+    const volume = await this.readVolume(mapping);
+    return !!volume?.boundTo && (await this.readBacking(volume)) !== null;
   }
 
   backingProblem(backing: KubeBacking, mapping: ManagedRunner): string | null {

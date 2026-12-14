@@ -24,6 +24,16 @@ import {
   secretGeneration,
   secretIdentityProblem,
   TMP_SUBPATH,
+  VOLUME_POOL_LABEL,
+  buildVolumePoolInitPod,
+  buildVolumePoolPvc,
+  reservedClaimRef,
+  runnerIdOfManagedPvc,
+  volumePoolClaimName,
+  volumePoolIdOfClaim,
+  volumePoolIdOfInitPod,
+  volumePoolInitPodName,
+  volumePoolPvProblem,
 } from './managed-runner-resources';
 
 // The objects the manager creates are the ones deploy/managed-runner describes: the PVC is the
@@ -293,4 +303,86 @@ test('omitVolumeInit omits initContainers while keeping every other Pod field an
   const byPodGc = structuredClone(terminated);
   byPodGc.status!.conditions = [{ type: 'DisruptionTarget', status: 'True', reason: 'DeletionByPodGC' }];
   assert.equal(podStopConfirmed(byPodGc), false);
+});
+
+// ---- the pool of blank volumes (Tier 5A) ------------------------------------------------------------------------
+
+const POOL = '0199a1b2-5555-7555-8555-555555555555';
+
+test('pool names derive from the canonical row id alone, and never parse as a runner\'s', () => {
+  assert.equal(volumePoolClaimName(POOL.toUpperCase()), `mr-pool-${POOL}`);
+  assert.equal(volumePoolInitPodName(POOL), `mr-pool-init-${POOL}`);
+  assert.equal(volumePoolIdOfClaim(`mr-pool-${POOL}`), POOL);
+  assert.equal(volumePoolIdOfInitPod(`mr-pool-init-${POOL}`), POOL);
+  for (const name of [`mr-pool-init-${POOL}`, `mr-data-${POOL}`, `mr-pool-${POOL}-x`, 'mr-pool-', undefined]) {
+    assert.equal(volumePoolIdOfClaim(name), null, String(name));
+  }
+  assert.equal(volumePoolIdOfInitPod(`mr-pool-${POOL}`), null);
+  assert.equal(runnerIdOfManagedPvc(volumePoolClaimName(POOL)), null, 'a pool claim is no runner\'s data claim');
+  assert.notEqual(volumePoolInitPodName(POOL), managedPodName(POOL), 'nor its Pod a runner\'s');
+});
+
+test('a pool claim is a data claim\'s shape under the pool\'s name, owned and annotated by nobody', () => {
+  const pool = buildVolumePoolPvc(POOL, { storageClass: profile.storage.className, capacity: profile.storage.capacity }, profile.kubernetes.namespace);
+  const data = buildManagedPvc({ ownerId: OWNER, runnerId: RUNNER, generation: 1, namespace: profile.kubernetes.namespace }, profile);
+  assert.deepEqual(pool.spec, data.spec, 'the same class, size, access and mode, so a runner\'s claim can bind its PV');
+  assert.equal(pool.metadata.name, volumePoolClaimName(POOL));
+  assert.equal(pool.metadata.annotations, undefined, 'no owner or runner: nobody\'s volume yet');
+  assert.equal(pool.metadata.labels?.[VOLUME_POOL_LABEL], POOL);
+  assert.equal(pool.metadata.ownerReferences, undefined);
+});
+
+test('a data claim given a pool volume names it, and is otherwise the same fixed-name claim', () => {
+  const identity = { ownerId: OWNER, runnerId: RUNNER, generation: 1, namespace: profile.kubernetes.namespace };
+  const onDemand = buildManagedPvc(identity, profile);
+  const pooled = buildManagedPvc(identity, profile, 'pvc-pool-volume');
+  assert.equal(pooled.spec.volumeName, 'pvc-pool-volume');
+  const { volumeName, ...rest } = pooled.spec;
+  assert.deepEqual({ ...pooled, spec: rest }, onDemand);
+  assert.equal(volumeName, 'pvc-pool-volume');
+  assert.equal(pvcIdentityProblem(pooled, identity, profile, null), null, 'the identity check takes it as the mapping\'s');
+  assert.equal(onDemand.spec.volumeName, undefined);
+});
+
+test('the init Pod is the runner Pod\'s init container alone, on the pool claim, with nothing of a runner', () => {
+  const pod = buildVolumePoolInitPod(POOL, profile);
+  const runner = buildManagedPod({ ownerId: OWNER, runnerId: RUNNER, generation: 1, namespace: profile.kubernetes.namespace }, PVC_UID, profile);
+  const [init] = runner.spec.initContainers as Array<Record<string, unknown>>;
+  const containers = pod.spec.containers as Array<Record<string, unknown>>;
+  const [only] = containers;
+  assert.equal(containers.length, 1);
+  assert.deepEqual({ ...only, name: init.name }, init, 'the runner\'s own init-volume step: image, args, root with three capabilities, resources, mounts');
+  assert.deepEqual(pod.spec.volumes, [{ name: 'user-state', persistentVolumeClaim: { claimName: volumePoolClaimName(POOL) } }]);
+  assert.deepEqual(only.volumeMounts, [{ name: 'user-state', mountPath: '/home/orbit' }, { name: 'user-state', mountPath: '/tmp', subPath: TMP_SUBPATH }]);
+  assert.equal(pod.spec.restartPolicy, 'Never');
+  assert.equal(pod.spec.automountServiceAccountToken, false);
+  assert.equal(pod.spec.enableServiceLinks, false);
+  assert.equal(pod.spec.initContainers, undefined);
+  assert.equal(pod.metadata.annotations, undefined, 'no identity annotations');
+  assert.equal(pod.metadata.labels?.['orbit.dev/runner-id'], undefined, 'no runner label: no mount peer policy selects it');
+  assert.equal(pod.metadata.name, volumePoolInitPodName(POOL));
+  const repinned = buildVolumePoolInitPod(POOL, profile, 'registry.invalid/other@sha256:1').spec.containers as Array<{ image: string }>;
+  assert.equal(repinned[0].image, 'registry.invalid/other@sha256:1');
+});
+
+test('a pool PV must be the pool claim\'s, of its class, a CSI volume, and retained; its reservation names the runner\'s claim with no UID', () => {
+  const pv = (spec: Partial<PersistentVolume['spec']> = {}): PersistentVolume => ({
+    apiVersion: 'v1',
+    kind: 'PersistentVolume',
+    metadata: { name: 'pvc-x', uid: 'pv-uid' },
+    spec: {
+      storageClassName: profile.storage.className,
+      persistentVolumeReclaimPolicy: 'Retain',
+      csi: { driver: 'rbd.csi.ceph.com', volumeHandle: 'handle' },
+      claimRef: { namespace: profile.kubernetes.namespace, name: volumePoolClaimName(POOL), uid: 'claim-uid' },
+      ...spec,
+    },
+  });
+  assert.equal(volumePoolPvProblem(pv(), 'claim-uid', profile.storage.className), null);
+  assert.match(volumePoolPvProblem(pv(), 'another-claim', profile.storage.className)!, /bound to another claim/);
+  assert.match(volumePoolPvProblem(pv({ storageClassName: 'other' }), 'claim-uid', profile.storage.className)!, /another storage class/);
+  assert.match(volumePoolPvProblem(pv({ csi: undefined }), 'claim-uid', profile.storage.className)!, /no CSI volume handle/);
+  assert.match(volumePoolPvProblem(pv({ persistentVolumeReclaimPolicy: 'Delete' }), 'claim-uid', profile.storage.className)!, /not Retain/);
+  assert.deepEqual(reservedClaimRef(RUNNER, 'ns'), { kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace: 'ns', name: managedPvcName(RUNNER) });
+  assert.equal('uid' in reservedClaimRef(RUNNER, 'ns'), false);
 });

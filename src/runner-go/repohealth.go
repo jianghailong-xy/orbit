@@ -89,6 +89,9 @@ func (p *repoHealthProbe) snapshotNow() []RepoHealthReport {
 }
 
 func (p *repoHealthProbe) run(ctx context.Context) {
+	if !awaitStartupVolume(ctx, "the checkout health scan") {
+		return
+	}
 	p.refresh()
 	ticker := time.NewTicker(repoHealthRefreshInterval)
 	defer ticker.Stop()
