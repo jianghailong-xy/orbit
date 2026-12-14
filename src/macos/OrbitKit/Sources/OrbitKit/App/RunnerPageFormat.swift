@@ -123,12 +123,10 @@ public enum RunnerPageFormat {
         return unit + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerRunningNow(active: active)
     }
 
-    /// Hint card under the Max Concurrent hero stepper: amber warning when below active sessions, quiet hint otherwise.
-    public static func maxConcurrentNote(limit: Int, active: Int?) -> (text: String, warn: Bool) {
-        if let active, limit < active {
-            return (RunnerPageCopy.runnerMaxBelowRunning(active: active, max: limit), true)
-        }
-        return (RunnerPageCopy.RUNNER_MAX_CONCURRENT_HINT, false)
+    /// Amber card under the Max Concurrent hero stepper when the limit is below the active sessions; none otherwise.
+    public static func maxConcurrentNote(limit: Int, active: Int?) -> String? {
+        guard let active, limit < active else { return nil }
+        return RunnerPageCopy.runnerMaxBelowRunning(active: active, max: limit)
     }
 
     /// The list line's colour: red only for a machine nothing can run on (no coding CLI signed in),
