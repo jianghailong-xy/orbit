@@ -8,7 +8,8 @@
 #   IDLE_GAPS='[35, 95]' WORKERS=4 ROUNDS=5 bash scripts/kube-real-apiserver.sh
 #
 # Needs Docker (a privileged container) and the apiserver's node_modules (npm ci, or scripts/worktree-overlay.sh in a
-# worktree). It compiles only the spec and what it imports into src/apiserver/build/. KEEP=1 leaves the k3s running.
+# worktree). It compiles only the spec and what it imports, into a directory of its own: never src/apiserver/build,
+# which `npm test` and scripts/run-pg-spec.sh remove and rebuild. KEEP=1 leaves the k3s running.
 # To see a transport fail it, put that transport in place first, e.g.
 #   git show 016e8060c0:src/apiserver/src/managed-runners/kube-http-client.ts > src/apiserver/src/managed-runners/kube-http-client.ts
 set -euo pipefail
@@ -24,7 +25,7 @@ cd "$ROOT/src/apiserver"
 
 cleanup() {
   [ "${KEEP:-}" = 1 ] && echo "k3s left running: docker rm -f $NAME" || docker rm -f "$NAME" >/dev/null 2>&1 || true
-  rm -rf "$WORK" build/tsconfig.kube-real-apiserver.json
+  rm -rf "$WORK"
 }
 trap cleanup EXIT
 
@@ -81,17 +82,21 @@ for auth in cert token; do
 EOF
 done
 
-mkdir -p build
-cat > build/tsconfig.kube-real-apiserver.json <<'EOF'
-{ "extends": "../tsconfig.test.json", "compilerOptions": { "rootDir": "../src", "outDir": "." },
-  "include": [], "files": ["../src/managed-runners/kube-http-client.real-apiserver.spec.ts"] }
+API=$PWD
+cat > "$WORK/tsconfig.json" <<EOF
+{ "extends": "$API/tsconfig.test.json",
+  "compilerOptions": { "rootDir": "$API/src", "outDir": "$WORK/build", "typeRoots": ["$API/node_modules/@types"] },
+  "include": [], "files": ["$API/src/managed-runners/kube-http-client.real-apiserver.spec.ts"] }
 EOF
-node_modules/.bin/tsc -p build/tsconfig.kube-real-apiserver.json
+node_modules/.bin/tsc -p "$WORK/tsconfig.json"
+# The compiled spec is outside src/apiserver: its packages (ws) are found through NODE_PATH, in the node_modules a
+# file under src/apiserver would find them in.
+export NODE_PATH="$API/node_modules:$ROOT/src/node_modules:$ROOT/node_modules"
 
 failed=0
 for run in $(seq 1 "$RUNS"); do
   for auth in cert token; do
-    if ORBIT_KUBE_REAL_APISERVER="$WORK/$auth-api.json" node --test --test-reporter=spec build/managed-runners/kube-http-client.real-apiserver.spec.js > "$WORK/out" 2>&1; then
+    if ORBIT_KUBE_REAL_APISERVER="$WORK/$auth-api.json" node --test --test-reporter=spec "$WORK/build/managed-runners/kube-http-client.real-apiserver.spec.js" > "$WORK/out" 2>&1; then
       echo "run $run ($auth): pass — $(grep -o 'real API server mix: .*' "$WORK/out")"
     else
       failed=$((failed + 1))
