@@ -491,8 +491,9 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
   });
 }
 
-/** Web-only copy of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup): the
- *  native cards have no coordinator question yet, so this stays outside the three-client INLINE_LANDING_COPY lock. */
+/** Copy of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup) that only the
+ *  cards with a coordinator question carry (Web and Android, not yet Mac), so it stays outside the three-client
+ *  INLINE_LANDING_COPY lock; the Web–Android owner-review lock checks it. */
 export const COMPACT_LANDING_COPY = {
   ANSWER: 'Answer',
 } as const;

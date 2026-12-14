@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.cards.OwnerReview
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.landing.LandingOwnerReviewCopy as ReviewCopy
@@ -366,8 +367,14 @@ internal fun InlineLandingCandidateCard(
             now = now,
             acting = acting,
             actionError = actionError,
+            reviewMode = reviewMode,
+            question = question,
+            coordinatorSessionId = review.project?.text("coordinatorSessionId"),
+            onOpenSession = onOpenSession,
             onApprove = onApprove?.let { { runAction(it) } },
-            onDecline = onDecline?.let { { runAction(it) } },
+            onDecline = onDecline?.let { decline ->
+                { kind, note -> runAction({ decline(it, kind, kind.reason(note)) }) }
+            },
             onCancel = onCancel?.let { { runAction(it) } },
             modifier = modifier,
         ) { close ->
@@ -381,6 +388,7 @@ internal fun InlineLandingCandidateCard(
                 hasCoordinator = hasCoordinator,
                 loadEvidence = loadEvidence,
                 startExpanded = true,
+                review = review,
             )
         }
         return
@@ -681,8 +689,12 @@ private fun CompactLandingCandidateCard(
     now: Instant,
     acting: Boolean,
     actionError: String?,
+    reviewMode: OwnerReviewMode?,
+    question: LandingReviewQuestion?,
+    coordinatorSessionId: String?,
+    onOpenSession: (String) -> Unit,
     onApprove: (() -> Unit)?,
-    onDecline: (() -> Unit)?,
+    onDecline: ((LandingDeclineKind, String) -> Unit)?,
     onCancel: (() -> Unit)?,
     modifier: Modifier,
     details: @Composable (close: () -> Unit) -> Unit,
@@ -693,9 +705,14 @@ private fun CompactLandingCandidateCard(
     val danger = MaterialTheme.colorScheme.error
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var detailsOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
+    var declineOpen by rememberSaveable(candidate.id) { mutableStateOf(false) }
 
     val isApproval = candidate.isAwaitingOwner
+    val isDeclined = candidate.state == LandingCandidateStates.DECLINED
     val tint = when {
+        isDeclined -> muted
+        reviewMode == OwnerReviewMode.UNTRUSTED -> danger
+        reviewMode != null -> warning
         candidate.isLanded -> success
         isApproval -> AgentTone
         candidate.isFailed -> danger
@@ -703,14 +720,24 @@ private fun CompactLandingCandidateCard(
     }
     val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
     val heading = when {
+        isDeclined -> listOfNotNull("× ${ReviewCopy.youDeclined}", candidate.settledAt?.let { OwnerReview.receiptTime(it, now) })
+            .joinToString(" · ")
+        reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${ReviewCopy.coordinatorSorting}"
+        reviewMode == OwnerReviewMode.QUESTION -> "◆ ${ReviewCopy.oneQuestionBeforeLanding(candidate.targetBranch)}"
+        reviewMode != null -> "◆ ${ReviewCopy.reviewYourself}"
         candidate.isLanded -> "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, candidate.taskCount)}"
         isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
         candidate.isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
         else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
     }
-    val statusText = buildString {
-        append(LandingCandidateCopy.statePill(candidate.state))
-        if ((candidate.isLanded || (!candidate.isTerminal && !isApproval)) && elapsed != null) append(" · $elapsed")
+    val statusText = when {
+        isDeclined -> ReviewCopy.declined
+        reviewMode == OwnerReviewMode.COORDINATOR -> ReviewCopy.coordinatorHandling
+        reviewMode != null -> ReviewCopy.needsYou
+        else -> buildString {
+            append(LandingCandidateCopy.statePill(candidate.state))
+            if ((candidate.isLanded || (!candidate.isTerminal && !isApproval)) && elapsed != null) append(" · $elapsed")
+        }
     }
     val shape = RoundedCornerShape(12.dp)
 
@@ -742,7 +769,14 @@ private fun CompactLandingCandidateCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    heading,
+                    buildAnnotatedString {
+                        if (reviewMode != null) {
+                            withStyle(SpanStyle(color = tint)) { append(heading.take(1)) }
+                            append(heading.drop(1))
+                        } else {
+                            append(heading)
+                        }
+                    },
                     Modifier.weight(1f).testTag("$tag:title"),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 2,
@@ -750,8 +784,8 @@ private fun CompactLandingCandidateCard(
                 )
                 StatusPill(statusText, tint, "$tag:status")
             }
-            if (!candidate.isLanded) {
-                FiveStageProgressStrip(stages = InlineLandingCalls.stages(candidate), tag = "$tag:stages")
+            if (!candidate.isLanded && !isDeclined) {
+                FiveStageProgressStrip(stages = InlineLandingCalls.reviewStages(candidate, reviewMode), tag = "$tag:stages")
             }
             FlowRow(
                 Modifier.fillMaxWidth(),
@@ -767,8 +801,21 @@ private fun CompactLandingCandidateCard(
                         color = warning,
                     )
                 }
-                val line = InlineLandingCalls.chatLine(candidate, now)
+                val why = reviewMode?.let { reviewWhy(candidate, it) }
+                val line = when {
+                    isDeclined -> LandingChatLine.Plain(
+                        candidate.shortTreeSha?.let { ReviewCopy.treeNothingPushed(it, candidate.targetBranch) }
+                            ?: LandingCandidateCopy.nothingPushedTo(candidate.targetBranch),
+                    )
+                    reviewMode == OwnerReviewMode.UNTRUSTED -> LandingChatLine.Failed(ReviewCopy.untrustedLead)
+                    reviewMode == OwnerReviewMode.QUESTION && question != null ->
+                        LandingChatLine.Lead(ReviewCopy.coordinatorAsks, question.text)
+                    reviewMode != null -> why?.let { LandingChatLine.Lead(ReviewCopy.whyItStopped, it) }
+                    else -> InlineLandingCalls.chatLine(candidate, now)
+                }
                 val (text, color, mono) = when (line) {
+                    null -> Triple("", muted, false)
+                    is LandingChatLine.Lead -> Triple("", MaterialTheme.colorScheme.onSurface, false)
                     is LandingChatLine.Running -> Triple(
                         listOfNotNull(line.name, line.duration).joinToString(" · ") +
                             if (line.more > 0) "  ${LandingCandidateCopy.moreRunning(line.more)}" else "",
@@ -780,19 +827,36 @@ private fun CompactLandingCandidateCard(
                     is LandingChatLine.Plain -> Triple(line.text, muted, false)
                 }
                 Text(
-                    text,
+                    if (line is LandingChatLine.Lead) {
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.lead) }
+                            append(" ${line.text}")
+                        }
+                    } else {
+                        buildAnnotatedString { append(text) }
+                    },
                     Modifier.weight(1f).testTag("$tag:line"),
                     style = MaterialTheme.typography.labelSmall.let { if (mono) it.copy(fontFamily = FontFamily.Monospace) else it },
                     color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (isApproval) {
+                if (reviewMode == OwnerReviewMode.COORDINATOR) {
+                    coordinatorSessionId?.let { id ->
+                        TextButton(
+                            onClick = { onOpenSession(id) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("$tag:open-conversation"),
+                        ) { Text("${ReviewCopy.openConversation} ›") }
+                    }
+                } else if (reviewMode == OwnerReviewMode.QUESTION) {
+                    // Answer › below opens the question in Details.
+                } else if (isApproval) {
                     OutlinedButton(
-                        onClick = { onDecline?.invoke() },
+                        onClick = { declineOpen = true },
                         enabled = !acting && onDecline != null,
                         modifier = Modifier.testTag("$tag:decline"),
-                    ) { Text(LandingCandidateCopy.notNow) }
+                    ) { Text(ReviewCopy.declineEllipsis) }
                     Button(
                         onClick = { onApprove?.invoke() },
                         enabled = !acting && onApprove != null && !candidate.candidateTreeSha.isNullOrBlank(),
@@ -806,15 +870,29 @@ private fun CompactLandingCandidateCard(
                         modifier = Modifier.testTag("$tag:cancel"),
                     ) { Text(LandingCandidateCopy.cancel) }
                 }
-                TextButton(
-                    onClick = { detailsOpen = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("$tag:details"),
-                ) { Text("${LandingCandidateCopy.details} ›") }
+                if (reviewMode == OwnerReviewMode.QUESTION) {
+                    Button(
+                        onClick = { detailsOpen = true },
+                        modifier = Modifier.testTag("$tag:answer"),
+                    ) { Text("${ReviewCopy.answer} ›") }
+                } else {
+                    TextButton(
+                        onClick = { detailsOpen = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("$tag:details"),
+                    ) { Text("${LandingCandidateCopy.details} ›") }
+                }
             }
         }
         actionError?.let { err ->
             Text(err, Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelSmall, color = danger)
+        }
+    }
+
+    if (declineOpen && isApproval && onDecline != null) {
+        LandingDeclineDialog(candidate.targetBranch, acting, { declineOpen = false }) { kind, note ->
+            declineOpen = false
+            onDecline(kind, note)
         }
     }
 

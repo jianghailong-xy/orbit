@@ -207,7 +207,7 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
         api.approveLandingCandidate(projectId, candidate.id, candidate.candidateTreeSha.orEmpty(), candidate.policyRevision)
     }
 
-    /** Agent-First Landing owner decline (`Not now`). */
+    /** Agent-First Landing owner decline (`Decline…`), with the kind the owner picked. */
     suspend fun declineCandidate(candidate: ProjectLandingCandidate, kind: LandingDeclineKind, reason: String): String? = pressCandidate {
         api.declineLandingCandidate(projectId, candidate.id, reason, kind)
     }

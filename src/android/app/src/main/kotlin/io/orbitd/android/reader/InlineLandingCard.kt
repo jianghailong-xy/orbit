@@ -102,6 +102,8 @@ sealed interface LandingChatLine {
     data class Verified(val text: String) : LandingChatLine
     data class Failed(val text: String) : LandingChatLine
     data class Plain(val text: String) : LandingChatLine
+    /** A bold lead and its text: "Why it stopped:" or "Coordinator asks" on an owner-review card. */
+    data class Lead(val lead: String, val text: String) : LandingChatLine
 }
 
 object InlineLandingCalls {

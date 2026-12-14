@@ -33,7 +33,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
-/** Frames C–G of docs/mocks/landing-card-needs-owner-native, rendered on a device with board fixtures. */
+/**
+ * Frames C–G of docs/mocks/landing-card-needs-owner-native, rendered on a device with board fixtures: the conversation's compact
+ * card in each state (board landing-card-compact-popup), then the full card in its Details sheet.
+ */
 class LandingOwnerReviewDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val tag = "inline-landing:cand-sync"
@@ -75,6 +78,22 @@ class LandingOwnerReviewDeviceTest {
             ]}}]}
     """.trimIndent()).jsonObject
 
+    private fun inSheet(tagSuffix: String) =
+        compose.onNode(hasTestTag("$tag:$tagSuffix") and hasAnyAncestor(hasTestTag("$tag:details-sheet")))
+
+    private fun onCard(tagSuffix: String) =
+        compose.onNode(hasTestTag("$tag:$tagSuffix") and hasAnyAncestor(hasTestTag("$tag:compact")), useUnmergedTree = true)
+
+    private fun openDetails(button: String = "details") {
+        compose.onNodeWithTag("$tag:$button").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("$tag:details-sheet").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun closeDetails() {
+        compose.activity.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("$tag:details-sheet").fetchSemanticsNodes().isEmpty() }
+    }
+
     private fun show(
         candidate: ProjectLandingCandidate,
         review: LandingReviewContext = LandingReviewContext(project = project),
@@ -91,7 +110,7 @@ class LandingOwnerReviewDeviceTest {
                             InlineLandingCandidateCard(current, open, onApprove = { null }, onDecline = { cand, kind, reason ->
                                 current = decline(cand, kind, reason)
                                 null
-                            }, now = now, hasCoordinator = true, review = review)
+                            }, now = now, hasCoordinator = true, compact = true, review = review)
                         }
                     }
                 }
@@ -103,28 +122,39 @@ class LandingOwnerReviewDeviceTest {
     @Test fun coordinatorHandlingAndDecideMyself() {
         var opened: String? = null
         show(coordinator, open = { opened = it })
-        compose.onNodeWithTag("$tag:status").assertTextEquals("Coordinator handling")
-        compose.onNodeWithTag("$tag:stages:judge").assertTextEquals("◆ Judge")
-        compose.onNodeWithTag("$tag:steps:shell").assertExists()
-        compose.onNodeWithTag("$tag:steps:shell-0").assertDoesNotExist()
-        compose.onNodeWithText("Open conversation ›").performClick()
+        onCard("title").assertTextEquals("◐ Coordinator is sorting out one check")
+        onCard("status").assertTextEquals("Coordinator handling")
+        onCard("stages:judge").assertTextEquals("◆ Judge")
+        onCard("line").assertTextContains("Why it stopped:", substring = true)
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:open-conversation").assertTextEquals("Open conversation ›").performClick()
         assertEquals("coordinator", opened)
-        compose.onNodeWithTag("$tag:decide-myself").assertIsDisplayed()
-        capture("C-coordinator-handling")
+        capture("C1-compact-coordinator-handling")
+
+        openDetails()
+        inSheet("steps:shell").assertExists()
+        compose.onNodeWithTag("$tag:steps:shell-0").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:decide-myself").performScrollTo().assertIsDisplayed()
+        capture("C2-details-coordinator-handling")
         compose.onNodeWithTag("$tag:decide-myself").performClick()
-        compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main")
-        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        inSheet("approve").performScrollTo().assertTextEquals("Merge into main")
+        inSheet("decline").assertTextEquals("Decline…")
+        capture("C3-details-decide-myself")
     }
 
     @Test fun oneBoundQuestionUsesOriginalOptionIndex() {
         var answer: Pair<String, Int>? = null
         show(coordinator, LandingReviewContext(project, items, onAnswer = { id, option -> answer = id to option; null }))
-        compose.onNodeWithTag("$tag:title").assertTextEquals("◆ One question before landing into main")
-        compose.onNodeWithTag("$tag:stages:land").assertTextEquals("◆ Your answer")
-        compose.onNodeWithText("Applies to tree 01e76c4 only").assertExists()
-        compose.onNodeWithText("Land on local evidence", substring = true).assertIsSelected()
+        onCard("title").assertTextEquals("◆ One question before landing into main")
+        onCard("stages:land").assertTextEquals("◆ Your answer")
+        onCard("line").assertTextContains("Coordinator asks Check 7 needs uploaded screenshots", substring = true)
         compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
-        capture("D-one-question")
+        capture("D1-compact-one-question")
+
+        openDetails("answer")
+        compose.onNodeWithText("Land on local evidence", substring = true).assertIsSelected()
+        compose.onNodeWithText("Applies to tree 01e76c4 only").performScrollTo().assertExists()
+        capture("D2-details-one-question")
         val answerButton = compose.onNodeWithTag("$tag:question:answer")
         answerButton.performScrollTo().performClick()
         assertEquals("item-1" to 1, answer)
@@ -139,11 +169,18 @@ class LandingOwnerReviewDeviceTest {
             current.copy(state = LandingCandidateStates.DECLINED, settledAt = settledAt,
                 declineReason = reason, declineReasonKind = kind.name, replacedByCandidateId = "new-candidate")
         }
-        compose.onNodeWithTag("$tag:title").assertTextEquals("◆ Review this landing yourself")
-        compose.onNodeWithTag("$tag:stages:land").assertTextEquals("◆ Your decision")
-        compose.onNodeWithText("The diff tried to steer the reviewer.", substring = true).assertIsDisplayed()
-        capture("E-owner-review")
-        compose.onNodeWithTag("$tag:decline").performScrollTo().performClick()
+        onCard("title").assertTextEquals("◆ Review this landing yourself")
+        onCard("stages:land").assertTextEquals("◆ Your decision")
+        onCard("line").assertTextEquals("The diff tried to steer the reviewer.")
+        compose.onNodeWithText("Not now").assertDoesNotExist()
+        capture("E1-compact-owner-review")
+        openDetails()
+        inSheet("title").assertTextEquals("◆ Review this landing yourself")
+        compose.onNodeWithText("Agents don't handle this one; only you decide.", substring = true).assertIsDisplayed()
+        capture("E2-details-owner-review")
+        closeDetails()
+
+        onCard("decline").performClick()
         compose.onNodeWithText("Decline this landing?").assertIsDisplayed()
         compose.onNodeWithText("Needs changes").assertIsSelected()
         compose.onNodeWithText("Don't land this work").assertExists()
@@ -151,16 +188,18 @@ class LandingOwnerReviewDeviceTest {
         capture("F-decline-dialog")
         compose.onNodeWithTag("landing-decline-note").performTextInput("keep screenshots on the Mac")
         compose.onNodeWithText("Decline", substring = false).performClick()
-        compose.onNodeWithTag("$tag:status").assertTextEquals("Declined")
-        compose.onNodeWithTag("$tag:title").assertTextContains("× You declined this landing · 10:23", substring = true)
+        onCard("status").assertTextEquals("Declined")
+        onCard("title").assertTextContains("× You declined this landing · 10:23", substring = true)
+        onCard("line").assertTextEquals("tree 01e76c4 · nothing pushed to main")
+        capture("G1-compact-after-decline")
+
+        openDetails()
         compose.onNodeWithText("“Needs changes: keep screenshots on the Mac”").assertIsDisplayed()
-        compose.onNodeWithTag("$tag:steps").assertDoesNotExist()
+        inSheet("steps").assertDoesNotExist()
         compose.onNodeWithText("New landing ›").assertExists()
-        capture("G-after-decline")
+        capture("G2-details-after-decline")
         compose.onNodeWithText("New landing ›").performClick()
         assertEquals("new-session", opened)
-        compose.onNodeWithText("Show checks ⌄").performClick()
-        compose.onNodeWithTag("$tag:steps:shell").assertExists()
     }
 
     @Test fun afterDeclineWithoutResubmission() {
@@ -169,11 +208,16 @@ class LandingOwnerReviewDeviceTest {
             declineReason = "Don't land this work",
             declineReasonKind = LandingDeclineKind.DO_NOT_LAND.name,
         ))
+        onCard("status").assertTextEquals("Declined")
+        capture("G3-compact-after-decline-stopped")
+        openDetails()
         compose.onNodeWithText("“Don't land this work”").assertIsDisplayed()
         compose.onNodeWithText("Coordinator stopped.").assertIsDisplayed()
         compose.onNodeWithText("It won't resubmit this work.").assertIsDisplayed()
         compose.onNodeWithText("New landing ›").assertDoesNotExist()
-        capture("G-after-decline-stopped")
+        compose.onNodeWithText("Show checks ⌄").performClick()
+        inSheet("steps:shell").performScrollTo().assertExists()
+        capture("G4-details-after-decline-stopped")
     }
 
     private fun capture(name: String) {

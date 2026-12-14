@@ -50,10 +50,7 @@ internal fun LandingReviewExplanation(candidate: ProjectLandingCandidate, mode: 
     val (lead, detail) = if (mode == OwnerReviewMode.UNTRUSTED) {
         ReviewCopy.untrustedLead to listOfNotNull(summary, ReviewCopy.untrustedTail).joinToString(" ")
     } else {
-        val stepNote = candidate.plan?.steps?.firstOrNull { it.needsDecision }?.summary?.trim()?.takeIf { it.isNotEmpty() }
-        val explanation = summary ?: if (mode == OwnerReviewMode.COORDINATOR) stepNote?.let(::firstReviewSentence) else stepNote
-        if (explanation == null) return
-        ReviewCopy.whyItStopped to explanation
+        ReviewCopy.whyItStopped to (reviewWhy(candidate, mode) ?: return)
     }
     val message = buildAnnotatedString {
         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(lead) }
@@ -61,6 +58,13 @@ internal fun LandingReviewExplanation(candidate: ProjectLandingCandidate, mode: 
     }
     Text(message, Modifier.fillMaxWidth().background(tint.copy(alpha = 0.09f), RoundedCornerShape(8.dp)).padding(8.dp),
         style = MaterialTheme.typography.bodySmall)
+}
+
+/** "Why it stopped": the gate's summary, else the deciding step's note (its first sentence while the coordinator holds it). */
+internal fun reviewWhy(candidate: ProjectLandingCandidate, mode: OwnerReviewMode): String? {
+    candidate.gateSummary?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val stepNote = candidate.plan?.steps?.firstOrNull { it.needsDecision }?.summary?.trim()?.takeIf { it.isNotEmpty() }
+    return if (mode == OwnerReviewMode.COORDINATOR) stepNote?.let(::firstReviewSentence) else stepNote
 }
 
 private fun firstReviewSentence(text: String) = text.trim().split(Regex("(?<=[.!?])\\s+"), limit = 2).first()

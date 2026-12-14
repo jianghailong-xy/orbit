@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  COMPACT_LANDING_COPY,
   INLINE_LANDING_COPY,
   OWNER_REVIEW_LANDING_COPY,
   LANDING_POLICY_CHANGE_COPY,
@@ -80,7 +81,10 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
   });
 
   it('locks the owner-review card literals across Web and Android', () => {
-    for (const [key, value] of collectStringValues(OWNER_REVIEW_LANDING_COPY, 'OWNER_REVIEW_LANDING_COPY')) {
+    for (const [key, value] of [
+      ...collectStringValues(OWNER_REVIEW_LANDING_COPY, 'OWNER_REVIEW_LANDING_COPY'),
+      ...collectStringValues(COMPACT_LANDING_COPY, 'COMPACT_LANDING_COPY'),
+    ]) {
       expect(kotlinSource, `Android missing ${key} = "${value}"`).toContain(`"${value}"`);
     }
   });
