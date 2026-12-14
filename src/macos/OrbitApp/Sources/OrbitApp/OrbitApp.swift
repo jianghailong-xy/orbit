@@ -122,17 +122,16 @@ struct OrbitApp: App {
                 .keyboardShortcut("f", modifiers: [.command, .shift])
             }
             // ⌘+ / ⌘− / ⌘0 → the app's text size (OrbitTextScale), every font at once, as a browser's
-            // zoom does on the web. In the View menu, where Mail and Safari keep theirs.
+            // zoom does on the web. In the View menu, where Mail and Safari keep theirs. Always enabled: a menu's
+            // `.disabled` is read once at launch and not again when the size changes (⌘0 stayed greyed out on the Mac
+            // run), and at either end of the ladder the step does nothing anyway.
             CommandGroup(before: .toolbar) {
                 Button("Bigger") { OrbitTextScale.shared.enlarge() }
                     .keyboardShortcut("+", modifiers: .command)
-                    .disabled(!OrbitTextScale.shared.canEnlarge)
                 Button("Smaller") { OrbitTextScale.shared.shrink() }
                     .keyboardShortcut("-", modifiers: .command)
-                    .disabled(!OrbitTextScale.shared.canShrink)
                 Button("Actual Size") { OrbitTextScale.shared.reset() }
                     .keyboardShortcut("0", modifiers: .command)
-                    .disabled(OrbitTextScale.shared.isActual)
                 Divider()
             }
             // ⌘1…⌘9 → jump to the Nth agent in sidebar order. Registered as menu commands so the
