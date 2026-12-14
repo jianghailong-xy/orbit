@@ -1622,7 +1622,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             resumingCoordinator = console.retryInFlight,
                             onStartNewCoordinator = if (waitingProjectId != null) {
                                 {
-                                    if (!startingCoordinator) {
+                                    val draftIn = workspaceOfSession ?: route.workspaceId
+                                    // The New Session draft in this coordinator's workspace (board coordinator-replace-model ⑦): the owner
+                                    // picks what the next one runs on there, and its Send replaces this one.
+                                    if (draftIn != null) open(OrbitRoute(Destination.DRAFT, workspaceId = draftIn, coordinatorFor = waitingProjectId))
+                                    else if (!startingCoordinator) {
                                         startingCoordinator = true
                                         scope.launch {
                                             try {
@@ -1638,6 +1642,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 }
                             } else null,
                             startingCoordinator = startingCoordinator,
+                            // The draft ends nothing until its own Send, so the press does not ask first.
+                            confirmReplace = (workspaceOfSession ?: route.workspaceId) == null,
                         )
                     }
                 }

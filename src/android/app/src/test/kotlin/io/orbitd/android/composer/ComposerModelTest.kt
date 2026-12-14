@@ -81,6 +81,8 @@ class ComposerModelTest {
                     if (interruptAnswers.isNotEmpty()) return@HttpTransport interruptAnswers.removeAt(0)
                     "{}"
                 }
+                call.path.size == 4 && call.path.first() == "projects" && call.path.takeLast(2) == listOf("coordinator", "replace") ->
+                    """{"sessionId":"next-coordinator","created":true,"workspaceId":"w","movedWatches":0}"""
                 call.path == listOf("runners") -> if (failRunners-- > 0) throw NetworkException() else runners
                 call.path == listOf("providers") -> providers
                 call.path.first() == "providers" -> "[]"
@@ -144,6 +146,35 @@ class ComposerModelTest {
         stale.pickMachine("detached-runner"); runCurrent()
         stale.edit("stale", 5, 5); stale.send(); runCurrent()
         assertFalse("a machine no longer attached is not sent", createBody(createPosts(rig).last()).containsKey("assignedRunnerId"))
+    }
+
+    /** Board coordinator-replace-model ⑦: a coordinator draft is a draft of its own, and its Send replaces the project's coordinator
+     *  in the draft's workspace — on the credential, model and effort picked here, with the draft's words, chips as links — creating
+     *  no session of its own. The new coordinator is where the page goes next. */
+    @Test fun aCoordinatorDraftsSendReplacesTheCoordinatorWithThePickAndTheWords() = runTest {
+        val rig = Rig(this); rig.start()
+        val target = DraftTarget("w", coordinatorFor = "p1")
+        assertNotEquals("its draft is not the workspace's plain draft", DraftTarget("w").key, target.key)
+        val model = ComposerModel(rig.session, rig.handle, target.key, backgroundScope, target); runCurrent()
+        model.config(buildJsonObject { put("provider", "codex"); put("model", "live-model"); put("effort", "high") }); runCurrent()
+        val words = "#Website Revamp pick up the landing"
+        model.edit(words, words.length, words.length, mapOf("Website Revamp" to PickedReference(ReferenceKind.PROJECT, "p1"))); model.send(); runCurrent()
+
+        val replace = rig.calls.single { it.path == listOf("projects", "p1", "coordinator", "replace") }
+        val body = createBody(replace)
+        assertEquals("w", body.text("workspaceId"))
+        val successor = body["successor"]!!.jsonObject
+        assertEquals("codex", successor.text("engine")); assertEquals("codex", successor.text("provider"))
+        assertEquals("live-model", successor.text("model")); assertEquals("high", successor.text("effort"))
+        assertEquals("[Website Revamp](orbit-project:p1) pick up the landing", body.text("message"))
+        assertTrue("no session is created beside it", createPosts(rig).isEmpty())
+        assertEquals("next-coordinator", model.state.value.draft.createdSessionId)
+        assertNull("the owner's words are queued after the opening, not drawn as it", model.state.value.createdSeed?.opening)
+    }
+
+    @Test fun theCoordinatorDraftOpensReadyToSend() {
+        assertEquals("#Website Revamp Take over coordinating this project: read where it stands, report it, and carry on from there.",
+            io.orbitd.android.projects.CoordinatorDraft.takeOverPrompt("Website Revamp"))
     }
 
     /** The null-runner path (ComposerApi.catalog): a GitHub workspace whose machines are gone says so instead of "Runner is not assigned." */
