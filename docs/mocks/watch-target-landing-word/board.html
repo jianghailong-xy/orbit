@@ -1,0 +1,50 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;padding:32px 40px;background:#fff;font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;color:#1d1d1f;width:1100px}
+h1{font-size:22px;margin:0 0 4px}p.lead{margin:0 0 24px;color:#555;font-size:14px;line-height:1.5}
+h2{font-size:16px;margin:28px 0 10px}h2 .rec{font-size:12px;background:#e8f1ff;color:#1a5fd0;border-radius:6px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+.frame{display:flex;align-items:center;gap:18px;margin:10px 0}
+.tag{width:200px;font-size:13px;color:#555;flex:none;line-height:1.35}
+.row{flex:1;display:flex;align-items:center;gap:10px;border:1px solid #e5e5ea;border-radius:10px;background:#fafafc;padding:10px 16px;font-size:15px}
+.row .eye{width:18px;height:18px}.row b{font-weight:500}.row a{color:#2f6fea;text-decoration:none}
+.chip{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:5px 12px;font-weight:600;font-size:14px;background:#ececf0;color:#6e6e73}
+.chip svg{width:13px;height:13px}
+.chip.green{background:#e3f6e8;color:#1f7a37}.chip.amber{background:#fdf0d9;color:#9a5b00}.chip.brand{background:#e8f0ff;color:#2f6fea}
+.bad{outline:2px solid #e5281d;outline-offset:3px}
+ul{margin:6px 0 0 18px;padding:0;font-size:13.5px;line-height:1.6;color:#333}
+.box{border:1px solid #e5e5ea;border-radius:10px;padding:12px 16px;margin-top:22px;background:#fcfcfd}
+code{font-size:12.5px;background:#f2f2f5;padding:1px 4px;border-radius:4px}
+</style></head><body>
+<h1>Watch row: the word for a landing target</h1>
+<p class="lead">macOS console, the "Watching" row above the composer (drawn after the 12-14 screenshot; the same row on iPhone, web and Android).
+A landing session's own status is always AWAITING_INPUT, so today the chip reads "Waiting for your reply" while the landing is checking or merging by itself.
+The landing-session board (<code>docs/mocks/landing-session/03-entrances</code>, note 4) already says a landing must never read like that.</p>
+<template id="eye"><svg class="eye" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></template>
+<h2>Today</h2>
+<div class="frame"><div class="tag">Landing in flight (checks running on main)</div>
+<div class="row" data-r><b>Watching</b><a>Land into main · #25</a><span class="chip bad"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Waiting for your reply</span></div></div>
+
+<h2>Option A · one word while it runs, the outcome once settled<span class="rec">Recommended</span></h2>
+<div class="frame"><div class="tag">In flight</div>
+<div class="row" data-r><b>Watching</b><a>Land into main · #25</a><span class="chip"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>Landing</span></div></div>
+<div class="frame"><div class="tag">Settled: MERGED / LANDED</div>
+<div class="row" data-r><b>Watching</b><a>Land into main · #25</a><span class="chip green"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.4" stroke="#fff" stroke-width="1.8" fill="none"/></svg>Merged</span></div></div>
+<div class="frame"><div class="tag">Settled: NOTHING_TO_LAND / DECLINED / CANCELLED</div>
+<div class="row" data-r><b>Watching</b><a>Land into main · #25</a><span class="chip"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.4" stroke="#fff" stroke-width="1.8" fill="none"/></svg>Declined</span></div></div>
+<ul><li>Words are the ones the task page's Landing section already ships (<code>TaskLanding</code> / web <code>LandTaskStatus</code>): <i>Landing</i>, <i>Landed</i>, <i>Nothing to land</i>, <i>Landing cancelled</i>, plus <i>Merged</i> and <i>Declined</i> for a round into main.</li>
+<li>Server: each session target also carries its kind and, for a landing, <code>settledAs</code> (already read today by <code>readLandingSettlements</code>). No new query.</li>
+<li>When a landing truly needs you, the Needs you item and the coordinator's landing card already say so; the chip does not repeat it.</li></ul>
+
+<h2>Option B · the landing's current stage</h2>
+<div class="frame"><div class="tag">Checks running</div>
+<div class="row" data-r><b>Watching</b><a>Land into main · #25</a><span class="chip"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>Checking</span></div></div>
+<div class="frame"><div class="tag">Waiting on your decision (the only amber)</div>
+<div class="row" data-r><b>Watching</b><a>Land into main · #25</a><span class="chip amber"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="M6.5 5.5v5M9.5 5.5v5"/></svg>Needs a decision</span></div></div>
+<div class="frame"><div class="tag">Pushing to main</div>
+<div class="row" data-r><b>Watching</b><a>Land into main · #25</a><span class="chip brand"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2a6 6 0 1 0 6 6"/></svg>Merging</span></div></div>
+<ul><li>Says more, and amber appears exactly when the landing waits on you.</li>
+<li>Costs more: the server must read each target's promotion or landing job state and keep a third stage vocabulary in step with the coordinator's five-stage strip on four clients.</li></ul>
+
+<div class="box"><b>Also open</b>
+<ul><li>On web the landing page itself was retired on 12-10 (<code>3a432a788b</code>: "This landing view has been retired."), so the target link leads to that notice. Should a landing target link to the coordinator conversation instead? Not drawn here.</li></ul></div>
+<script>document.querySelectorAll('[data-r]').forEach(r=>r.prepend(document.getElementById('eye').content.cloneNode(true)))</script>
+</body></html>
