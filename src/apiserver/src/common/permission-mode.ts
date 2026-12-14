@@ -109,13 +109,15 @@ export function modeLimitsWhatItStarts(mode: string): boolean {
 /**
  * Whether a mode, on this engine, does what Bypass does: everything is run, nothing is reviewed, and
  * no sandbox is around it (`derivePermissionSemantics`). Codex takes no allowlist, so its Don't Ask is
- * `danger-full-access` with approvals off; Kimi, OpenCode and Antigravity run Auto as their own
- * allow-everything mode. A mode on an engine nobody has named yet is judged by its name.
+ * `danger-full-access` with approvals off; Kimi and OpenCode run Auto as their own allow-everything
+ * mode. Antigravity's Auto is not that: agy runs accept-edits and Orbit's runner reviews every command
+ * itself (handlePermissionRequest), so it is judged as Auto. A mode on an engine nobody has named yet is
+ * judged by its name.
  */
 function runsAsBypass(mode: string, engine: string | null): boolean {
   if (mode === PermissionMode.DONT_ASK) return engine === AgentProvider.CODEX;
   if (mode === PermissionMode.AUTO) {
-    return engine === AgentProvider.KIMI || engine === AgentProvider.OPENCODE || engine === AgentProvider.ANTIGRAVITY;
+    return engine === AgentProvider.KIMI || engine === AgentProvider.OPENCODE;
   }
   return false;
 }
