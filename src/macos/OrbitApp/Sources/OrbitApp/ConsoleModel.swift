@@ -756,6 +756,8 @@ final class ConsoleModel {
     private struct UnsentRecord {
         var saved: UnsentSend
         var queueForNextTurn = false
+        /// No turn ran when it was sent (`ComposerLogic.steersWhenTurnStarts`).
+        var runningAtSend = true
         var wikiContext: WikiChatContext? = nil
         var driveContext: DriveChatContext? = nil
         /// A Scheduled page chat's view, sent again with a Retry as it went the first time.
@@ -4094,6 +4096,7 @@ final class ConsoleModel {
         // Asked for by the Send button's menu, it waits whatever is running (`queueForNextTurn`).
         let willQueue = queueForNextTurn
             || ComposerLogic.willQueue(authoritative: authoritative, reconciled: sessionStatus)
+        let runningAtSend = (authoritative ?? sessionStatus) == .running
         // Optimistic bubble; reconciled by the server's `user` event (matched by the turnId
         // tagged below once POST returns — the runner echoes turnId, not clientTurnId).
         reducer.addOptimisticUser(clientTurnId: clientTurnId, text: text, attachments: turnAttachments,
@@ -4103,7 +4106,8 @@ final class ConsoleModel {
         unsent.append(UnsentRecord(
             saved: UnsentSend(clientTurnId: clientTurnId, sessionID: sessionID, text: text, draft: savedDraft,
                               shell: shell, attachments: turnAttachments, afterSeq: reducer.state.maxSeq),
-            queueForNextTurn: queueForNextTurn, wikiContext: wikiContext, driveContext: driveContext,
+            queueForNextTurn: queueForNextTurn, runningAtSend: runningAtSend,
+            wikiContext: wikiContext, driveContext: driveContext,
             scheduleContext: scheduleContext, skipTranslation: skipTranslation, optimizedTranslation: optimizedTranslation,
             fromComposer: fromComposer, takesChips: takesChips, staged: staged, onAccepted: onAccepted))
         keepUnsent()
@@ -4203,6 +4207,12 @@ final class ConsoleModel {
                                             translation: accepted.turnTranslation,
                                             placement: accepted.placement,
                                             acceptedAt: RelativeTime.isoString(from: Date()))
+                // Sent while the turn ahead of it was still starting: it goes into that turn once it runs.
+                if ComposerLogic.steersWhenTurnStarts(queueForNextTurn: record.queueForNextTurn, shell: shell,
+                                                      runningAtSend: record.runningAtSend,
+                                                      placement: accepted.placement, kind: accepted.kind) {
+                    steerWhenStartedTurns.insert(tid)
+                }
                 publishStateNow()
             }
         } catch {
@@ -5428,6 +5438,21 @@ final class ConsoleModel {
     /// offers nothing more until the server answers (`steerQueued`).
     private(set) var steeringTurns: Set<String> = []
 
+    /// Messages sent while the turn ahead of them was starting, which the server queued behind it
+    /// (`ComposerLogic.steersWhenTurnStarts`), by turn id: each goes into that turn once it runs.
+    private(set) var steerWhenStartedTurns: Set<String> = []
+
+    /// The turn runs now (`turnRunning`, as the tray reads it): send in the messages meant for it, as
+    /// the tray's Steer sends them. One try each; a refusal — the turn already over, the message
+    /// already started — leaves it where it is and says nothing.
+    func steerWhenStarted(turnRunning: Bool) {
+        guard turnRunning, !steerWhenStartedTurns.isEmpty else { return }
+        let due = steerWhenStartedTurns
+        steerWhenStartedTurns = []
+        guard SteerDelivery.runtimeTakesMidTurnSteer(engine) else { return }
+        for turnId in due { Task { await steerQueued(turnId: turnId, quiet: true) } }
+    }
+
     /// Where each of this session's requests' ending turns stands, by request id, for the request's card
     /// to say — the turn waits there rather than in the tray (`OwnerRequests.resolutionTurns`;
     /// docs/mocks/owner-request-ended-turn, A) — and its Send now, the tray's Steer for that turn.
@@ -5471,7 +5496,13 @@ final class ConsoleModel {
     /// (POST …/steer), and the row moves on from there as a steer does; with no turn left to join it
     /// stays queued, and is told so in the reader's terms.
     func steerQueued(_ bubble: UserBubble) async {
-        guard let turnId = bubble.turnId, !steeringTurns.contains(turnId) else { return }
+        guard let turnId = bubble.turnId else { return }
+        await steerQueued(turnId: turnId)
+    }
+
+    /// `quiet`: a refusal says nothing — the message stays queued, where it already is.
+    private func steerQueued(turnId: String, quiet: Bool = false) async {
+        guard !steeringTurns.contains(turnId) else { return }
         steeringTurns.insert(turnId)
         defer { steeringTurns.remove(turnId) }
         do {
@@ -5479,6 +5510,7 @@ final class ConsoleModel {
             reducer.markQueuedSteered(turnId: turnId)
             publishStateNow()
         } catch {
+            if quiet { return }
             if APIClient.refusalCode(error) == "CURRENT_WORK_UNAVAILABLE" {
                 let detail = APIClient.refusalString(error, "reason") == "STEER_UNSUPPORTED"
                     ? "This agent can't take a message mid-turn. It stays queued for the next turn."
