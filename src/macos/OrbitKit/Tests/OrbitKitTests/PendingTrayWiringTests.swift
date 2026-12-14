@@ -69,7 +69,7 @@ final class PendingTrayWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("let runningAtSend = (authoritative ?? sessionStatus) == .running"))
         XCTAssertTrue(model.contains("runningAtSend: record.runningAtSend,"))
         XCTAssertTrue(model.contains("steerWhenStartedTurns.insert(tid)"))
-        XCTAssertTrue(model.contains("for turnId in due { Task { await steerQueued(turnId: turnId, quiet: true) } }"))
+        XCTAssertTrue(model.contains("for turnId in due { Task { [weak self] in await self?.steerQueued(turnId: turnId, quiet: true) } }"))
         XCTAssertTrue(model.contains("if quiet { return }"), "a refusal says nothing: the message stays queued")
         let console = try source(app + "Views/Console/ConsoleView.swift")
         let tray = try XCTUnwrap(console.range(of: "PendingTrayView(console: console, rows: console.pendingTrayRows("))

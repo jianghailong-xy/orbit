@@ -5450,7 +5450,7 @@ final class ConsoleModel {
         let due = steerWhenStartedTurns
         steerWhenStartedTurns = []
         guard SteerDelivery.runtimeTakesMidTurnSteer(engine) else { return }
-        for turnId in due { Task { await steerQueued(turnId: turnId, quiet: true) } }
+        for turnId in due { Task { [weak self] in await self?.steerQueued(turnId: turnId, quiet: true) } }
     }
 
     /// Where each of this session's requests' ending turns stands, by request id, for the request's card
