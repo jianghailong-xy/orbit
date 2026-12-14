@@ -73,7 +73,7 @@ The sender runs in default, which is narrower than this session's auto. Its mess
 发送方没有任务时省略 `task`。请求在块里多几行，见 §3.3。
 
 `from-mode` 是发送方存的模式，空值按账户默认解析，读的是投递时的值。第二句只在发送方比接收方窄时出现，比较和 §2.5 是同一个
-函数（`isWiderThanStarter`）。接收方的模式在它的引擎上按 Bypass 跑时（Kimi、OpenCode、Antigravity 的 Auto，Codex 的
+函数（`isWiderThanStarter`）。接收方的模式在它的引擎上按 Bypass 跑时（Kimi、OpenCode 的 Auto，Codex 的
 Don't Ask），这句后面多说一句它实际按什么跑。这两样只是告诉接收方，挡不住模型照做。
 
 `task_start` 接续暂停的 run 时（`POST /runner/tasks/:id/execute`，`TasksService.execute` 的 RESUME 计划），调用方比这个 run

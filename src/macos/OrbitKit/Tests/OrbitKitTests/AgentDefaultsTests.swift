@@ -936,7 +936,7 @@ final class AgentDefaultsTests: XCTestCase {
         XCTAssertEqual(AgentDefaults.providerName("antigravity", configured: nil), "Antigravity")
         // Its catalog and Runtime default are keyed on its own name, never Claude's.
         XCTAssertEqual(AgentDefaults.runtime(for: "antigravity"), "antigravity")
-        // agy runs Auto as --dangerously-skip-permissions on any model, so it is not a per-model question.
+        // agy runs Auto as accept-edits plus Orbit's own review on any model, so it is not a per-model question.
         XCTAssertTrue(AgentDefaults.supportsAuto("gemini-3.1-pro", engine: "antigravity", provider: "antigravity"))
         XCTAssertEqual(AgentDefaults.clampPermissionMode(.auto, for: "gemini-3.1-pro",
                                                          engine: "antigravity", provider: "antigravity"), .auto)
