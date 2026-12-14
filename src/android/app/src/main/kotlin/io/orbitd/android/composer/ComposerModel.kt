@@ -297,6 +297,9 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     }
                 }
                 val pending = PendingSend(id, endpoint, body, draft.text, draft.attachments, afterSeq = seenSeq)
+                // No turn runs yet: if the server queues this behind the one starting, it goes into that turn once it runs.
+                val runningAtSend = detail.text("runState") == "RUNNING" || detail.text("status") == "RUNNING"
+                val joinsStartingTurn = endpoint == "turns" && !queueForNextTurn && !shell && !runningAtSend
                 // The words leave the box for their bubble; whatever was typed or attached since the press stays.
                 mutable.update { it.copy(draft = it.draft.afterSend(draft).copy(pending = pending), sending = bubbled(endpoint), notSentReason = null) }
                 try { persist() } catch (e: Exception) {
@@ -304,7 +307,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     restoreUnsent(pending)
                     throw e
                 }
-                transmit(pending, firstAttempt = true)
+                transmit(pending, firstAttempt = true, joinsStartingTurn = joinsStartingTurn)
                 // The optimized text is spent.
                 optimizer { it.sent() }
             } finally { mutable.update { it.copy(busy = false, waiting = false, sending = false) } }
@@ -401,7 +404,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
      * POST — which proves the message was not taken — puts the words back in the box, and the refusal goes on to its card. A chat door's create
      * keeps today's handling throughout; POST /sessions is drawn and retried as a message is, its clientRequestId making a repeat safe.
      */
-    private suspend fun transmit(pending: PendingSend, firstAttempt: Boolean = false) {
+    private suspend fun transmit(pending: PendingSend, firstAttempt: Boolean = false, joinsStartingTurn: Boolean = false) {
         val bubble = bubbled(pending.endpoint)
         if (bubble) mutable.update { it.copy(sending = true, notSentReason = null) }
         val accepted = try {
@@ -462,6 +465,10 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
         // The provider pick has done what its line said it would.
         mutable.update { it.copy(notice = note, error = null, acknowledgementPending = false, switchNote = null) }
+        accepted.text("turnId")?.takeIf { steersWhenTurnStarts(joinsStartingTurn, accepted.text("placement"), accepted.text("kind")) }?.let { tid ->
+            val canonical = ObjectId.canonical(tid) ?: tid
+            mutable.update { it.copy(steerWhenStarted = it.steerWhenStarted + canonical) }
+        }
         pending.attachments.forEach { auth.writeData(handle, DataKind.DRAFT, "$key:attachment:${it.id}", ByteArray(0)) }
         refresh()
     }
@@ -581,7 +588,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     /** The tray's Steer (POST …/turns/:turnId/steer; web and iOS `steerQueued`): a message queued for the next turn sent into the one
      * running now, as the steer it would have been. With no turn left to join, or an engine or runner that cannot take one, it stays
      * queued, and the reader is told so in their terms. */
-    fun steer(turnId: String) {
+    fun steer(turnId: String, quiet: Boolean = false) {
         val id = ObjectId.canonical(turnId) ?: turnId
         if (id in state.value.steering) return
         mutable.update { it.copy(steering = it.steering + id) }
@@ -590,6 +597,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 try { api.mutation("turns/$turnId/steer") }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (e: Exception) {
+                    // Quiet: the message stays queued, where it already is, and nothing is said.
+                    if (quiet) return@launch
                     if (e is ApiError && e.code == "CURRENT_WORK_UNAVAILABLE") OrbitToasts.show(PendingTray.STEER_REFUSED,
                         detail = PendingTray.steerRefusal((e.body as? JsonObject)?.text("reason")), tone = ToastTone.INFO)
                     else OrbitToasts.show(PendingTray.STEER_REFUSED, detail = failure(e), tone = ToastTone.ERROR)
@@ -599,6 +608,15 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 refresh()
             } finally { mutable.update { it.copy(steering = it.steering - id) } }
         }
+    }
+    /** The turn runs now ([running], as the tray reads it, on an engine that [takesSteer]): the messages sent while it started go into
+     * it, as the tray's Steer sends them (web `steerWhenStarted`, iOS `ConsoleModel.steerWhenStarted`). One try each; a refusal — the
+     * turn already over, the message already started — leaves it where it is and says nothing. */
+    fun steerWhenStarted(running: Boolean, takesSteer: Boolean) {
+        val due = state.value.steerWhenStarted
+        if (!running || due.isEmpty()) return
+        mutable.update { it.copy(steerWhenStarted = it.steerWhenStarted - due) }
+        if (takesSteer) due.forEach { steer(it, quiet = true) }
     }
     /**
      * Put back in the composer (web `restoreUndelivered`, and `takeBackUndelivered` for a receipt): the words of a steer that was not
@@ -822,6 +840,11 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
 
     private companion object {
         const val NEXT_TURN_STARTING_CODE = "SESSION_NEXT_TURN_STARTING"
+        /** Whether a message the server queued goes into the turn ahead of it once that turn runs: one sent as an ordinary message while
+         * no turn ran yet ([joinsStartingTurn]) — the one before it accepted, its turn still starting — is meant for that turn, which the
+         * server had none of to write it into. One sent while a turn ran was placed already; one queued from Send's other way waits. */
+        fun steersWhenTurnStarts(joinsStartingTurn: Boolean, placement: String?, kind: String?): Boolean =
+            joinsStartingTurn && placement == "queued" && kind == "message"
         const val DEFAULT_STOP_RETRY_SECONDS = 2L
         /** Matches web `STOP_ANSWER_CEILING_MS` (`lib/stopAnswer.ts`). */
         const val STOP_RETRY_CEILING_MS = 35_000L
