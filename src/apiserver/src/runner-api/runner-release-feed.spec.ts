@@ -199,7 +199,9 @@ test('a /dl that never answers is given up on after its two seconds, and stated 
     assert.ok(Date.now() - started < 100, 'asking never waits for the read');
     await feed.settled();
     const took = Date.now() - started;
-    assert.ok(took >= RUNNER_RELEASE_DL_READ_TIMEOUT_MS - 50 && took < RUNNER_RELEASE_DL_READ_TIMEOUT_MS + 1_000, `gave up after ${took} ms`);
+    // Not before its timeout, and not long after: a loaded host can fire the timer seconds late (3.3 s at load ~50),
+    // so the upper bound is generous. A feed that never gave up would hold settled() past it to the 20 s test timeout.
+    assert.ok(took >= RUNNER_RELEASE_DL_READ_TIMEOUT_MS - 50 && took < RUNNER_RELEASE_DL_READ_TIMEOUT_MS + 8_000, `gave up after ${took} ms`);
     assert.equal(feed.published(), null);
     assert.equal(warned.length, 1);
     assert.equal(held.length, 2, 'both manifests were asked for, at /dl/ with its slash added');

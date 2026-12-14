@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AgentProvider, RunEventType, type PlanUsageSnapshot } from '@orbit/shared';
 import { GENERATING_SESSION_FILTER } from '../common/session-generating';
@@ -268,7 +268,9 @@ export class SharedPoolsService {
     private readonly prisma: PrismaService,
     // @Global RealtimeModule: a change reaches every person of the pool, whose pickers list it.
     private readonly realtime: RealtimeService,
-    private readonly providers: ProvidersService,
+    // forwardRef: providers.service.ts reaches this file again through codex-pool-models → codex-login-gateway →
+    // pool-gateway.service, so whichever loads first can see the other's class still undefined.
+    @Inject(forwardRef(() => ProvidersService)) private readonly providers: ProvidersService,
   ) {}
 
   /** The Codex pools the caller runs on as one of their people: the shared pools they are in, and the pools

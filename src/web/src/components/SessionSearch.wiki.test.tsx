@@ -4,26 +4,25 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WIKI_SEARCH_PLACEHOLDER } from '../lib/wiki';
 import {
-  SEARCH_FOOT_IDLE,
   SEARCH_FOOT_SEARCHING,
-  SEARCH_FOOT_SEARCHING_SESSIONS,
-  SEARCH_GROUP_SESSIONS,
   SEARCH_PLACEHOLDER,
-  SEARCH_PLACEHOLDER_SESSIONS,
-  SEARCH_WIKI_GROUP,
+  WIKI_FOOT_IDLE,
+  WIKI_FOOT_SEARCHING,
   SessionSearch,
   openSessionSearch,
+  openWikiSearch,
+  setSessionSearchScope,
+  wikiEmpty,
 } from './SessionSearch';
 
 /**
- * ⌘K's Wiki group — mock 05d.
+ * ⌘K lists sessions only; the Wiki page's search line opens the same palette over the wiki alone.
  *
- * Two things are being held down here. First that the wiki is searched AT ALL: a second endpoint
- * (`/api/wiki/search`), asked with the same keystrokes, drawn above the sessions. Second that the
- * two never become one — a wiki hit is not a `SessionSearchHit` and is not drawn as one, because a
- * session row's click goes to `/sessions/<id>` and a session-shaped decoder would fail on a wiki
- * answer whole (design §6: the endpoint exists for exactly that).
+ * Held down here: ⌘K never asks `/api/wiki/search` nor draws an entry, and the wiki palette never
+ * asks `/api/sessions/search` nor draws a session. A wiki hit is not a `SessionSearchHit` and is not
+ * drawn as one (design §6: the endpoint exists for exactly that).
  */
 
 const ENTRY = '34UDFnrgM4q5oGQloG3uq';
@@ -84,6 +83,7 @@ beforeEach(() => {
     url.startsWith('/api/wiki/search') ? okJson(wikiAnswer) : url.startsWith('/api/sessions/search') ? okJson(sessionAnswer) : okJson({}),
   );
   vi.stubGlobal('fetch', fetchMock);
+  setSessionSearchScope(null);
   at = '';
   container = document.createElement('div');
   document.body.append(container);
@@ -101,7 +101,7 @@ function LocationProbe() {
   return null;
 }
 
-async function mount() {
+async function mount(open: () => void = openSessionSearch) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
@@ -114,7 +114,7 @@ async function mount() {
       </QueryClientProvider>,
     );
   });
-  await act(async () => openSessionSearch());
+  await act(async () => open());
 }
 
 /** Type into the field and let the palette's own debounce (200ms) elapse. */
@@ -135,27 +135,50 @@ async function type(value: string) {
 const inDoc = (selector: string) => [...document.querySelectorAll(selector)];
 const texts = (selector: string) => inDoc(selector).map((node) => node.textContent ?? '');
 
-describe('⌘K with the wiki above the sessions', () => {
-  it('asks both endpoints for one query, and draws one group above the other', async () => {
-    await mount();
-    await type('exit');
-    const asked = fetchMock.mock.calls.map(([url]) => String(url));
-    expect(asked.some((url) => url.startsWith('/api/wiki/search'))).toBe(true);
-    expect(asked.some((url) => url.startsWith('/api/sessions/search'))).toBe(true);
-    // The wiki's read asks for where an entry lives, because this caller opens what it finds. The anchor
-    // check its row marks comes on every hit, so it is not asked for.
-    expect(asked.find((url) => url.startsWith('/api/wiki/search'))).toMatch(/[?&]include=space,topics$/u);
+const asked = (prefix: string) => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith(prefix));
 
-    expect(texts('.wk-pal-group')).toEqual([`${SEARCH_WIKI_GROUP} 1`, SEARCH_GROUP_SESSIONS]);
-    // The wiki rows come first in the DOM, which is also the order the cursor walks.
+describe('⌘K lists sessions only', () => {
+  it('asks the sessions and never the wiki, and draws no entry', async () => {
+    await mount();
+    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(SEARCH_PLACEHOLDER);
+    await type('exit');
+    expect(asked('/api/sessions/search').length).toBeGreaterThan(0);
+    expect(asked('/api/wiki/search')).toEqual([]);
     const rows = inDoc('.ssearch-row');
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('Orbit：给任务加优先级，让派发器尊重它');
+    expect(rows[0].querySelector('.wk-kind')).toBeNull();
+    expect(texts('.ssearch-foot')[0]).toContain(SEARCH_FOOT_SEARCHING);
+  });
+});
+
+describe('the Wiki page’s search line', () => {
+  it('opens the palette over the wiki alone, unscoped, and asks nothing until something is typed', async () => {
+    setSessionSearchScope({ folderId: 'f', name: 'Release' });
+    await mount(openWikiSearch);
+    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(WIKI_SEARCH_PLACEHOLDER);
+    expect(document.querySelector('.ssearch-scope')).toBeNull();
+    expect(texts('.ssearch-foot')[0]).toContain(WIKI_FOOT_IDLE);
+    expect(asked('/api/wiki/search')).toEqual([]);
+    expect(asked('/api/sessions/search')).toEqual([]);
+    expect(inDoc('.ssearch-row')).toHaveLength(0);
+    expect(inDoc('.ssearch-empty')).toHaveLength(0);
+  });
+
+  it('asks the wiki and never the sessions, and draws entries only', async () => {
+    await mount(openWikiSearch);
+    await type('exit');
+    expect(asked('/api/sessions/search')).toEqual([]);
+    // The wiki's read asks for where an entry lives, because this caller opens what it finds.
+    expect(asked('/api/wiki/search').at(-1)).toMatch(/[?&]include=space,topics$/u);
+    const rows = inDoc('.ssearch-row');
+    expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toContain('EXECUTABLE judges by exit code and records nothing');
-    expect(rows[1].textContent).toContain('Orbit：给任务加优先级，让派发器尊重它');
+    expect(texts('.ssearch-foot')[0]).toContain(WIKI_FOOT_SEARCHING);
   });
 
   it('says what a wiki row is: its kind, its trust, its topic and its anchor check', async () => {
-    await mount();
+    await mount(openWikiSearch);
     await type('exit');
     const row = inDoc('.ssearch-row')[0];
     expect(row.querySelector('.wk-kind')).not.toBeNull();
@@ -163,14 +186,10 @@ describe('⌘K with the wiki above the sessions', () => {
     expect(row.querySelector('.ssearch-workspace')?.textContent).toBe('Decision');
     expect(row.querySelector('.ssearch-meta')?.textContent).toContain('tasks-and-dispatch');
     expect(row.querySelector('.wk-anchor')?.textContent).toBe('4db4f9f');
-    // The session row is drawn exactly as it always was: no kind tile, its own status word.
-    const session = inDoc('.ssearch-row')[1];
-    expect(session.querySelector('.wk-kind')).toBeNull();
-    expect(session.textContent).toContain('in message');
   });
 
-  it('opens an entry at its own page, and a session at its own', async () => {
-    await mount();
+  it('opens an entry at its own page', async () => {
+    await mount(openWikiSearch);
     await type('exit');
     await act(async () => {
       inDoc('.ssearch-row')[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -179,50 +198,12 @@ describe('⌘K with the wiki above the sessions', () => {
     expect(at).toBe(`/wiki/orbit/e/${ENTRY}`);
   });
 
-  it('is the session switcher it always was when nothing is typed', async () => {
-    await mount();
-    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(SEARCH_PLACEHOLDER);
-    expect(texts('.ssearch-foot')[0]).toContain(SEARCH_FOOT_IDLE);
-    // The session list is read for its recents — that is what this palette has always opened on —
-    // and the wiki is not searched at all: an empty query is not a query.
-    const asked = fetchMock.mock.calls.map(([url]) => String(url));
-    expect(asked.filter((url) => url.startsWith('/api/wiki/search'))).toEqual([]);
-    expect(texts('.wk-pal-group')).toEqual([]);
-  });
-
-  it('says which side it is searching once something is', async () => {
-    await mount();
-    await type('exit');
-    expect(texts('.ssearch-foot')[0]).toContain(SEARCH_FOOT_SEARCHING);
-  });
-});
-
-describe('⌘K for an account the server has not switched the wiki on for', () => {
-  /** Every wiki route answers this account 404 WIKI_DISABLED, the spaces read among them. */
-  const refusing = (url: string) =>
-    url.startsWith('/api/wiki/')
-      ? ({
-          ok: false,
-          status: 404,
-          statusText: 'Not Found',
-          json: async () => ({ code: 'WIKI_DISABLED', message: 'The Orbit wiki is not on for this account' }),
-          text: async () => '{"code":"WIKI_DISABLED"}',
-        } as unknown as Response)
-      : url.startsWith('/api/sessions/search')
-        ? okJson(sessionAnswer)
-        : okJson({});
-
-  it('is the session palette it was before the wiki, and never asks the wiki anything', async () => {
-    fetchMock.mockImplementation(async (url: string) => refusing(url));
-    await mount();
-    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(SEARCH_PLACEHOLDER_SESSIONS);
-    await type('exit');
-    const asked = fetchMock.mock.calls.map(([url]) => String(url));
-    expect(asked.filter((url) => url.startsWith('/api/wiki/search'))).toEqual([]);
-    expect(asked.some((url) => url.startsWith('/api/sessions/search'))).toBe(true);
-    expect(texts('.wk-pal-group')).toEqual([]);
-    expect(inDoc('.ssearch-row')).toHaveLength(1);
-    expect(texts('.ssearch-foot')[0]).toContain(SEARCH_FOOT_SEARCHING_SESSIONS);
-    expect(document.querySelector('.ssearch-input')?.getAttribute('placeholder')).toBe(SEARCH_PLACEHOLDER_SESSIONS);
+  it('says so when nothing matches', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/api/wiki/search') ? okJson({ q: 'zzz', semantic: false, hits: [] }) : okJson({}),
+    );
+    await mount(openWikiSearch);
+    await type('zzz');
+    expect(texts('.ssearch-empty')).toEqual([wikiEmpty('zzz')]);
   });
 });

@@ -51,6 +51,15 @@ data class LandingStageChip(
     val state: LandingStageState,
 )
 
+/** What the compact chat card says on its one line ([InlineLandingCalls.chatLine]). */
+sealed interface LandingChatLine {
+    data class Running(val name: String, val duration: String?, val more: Int) : LandingChatLine
+    data class Quiet(val text: String) : LandingChatLine
+    data class Verified(val text: String) : LandingChatLine
+    data class Failed(val text: String) : LandingChatLine
+    data class Plain(val text: String) : LandingChatLine
+}
+
 object InlineLandingCalls {
     val TOOL_NAMES = setOf(
         "mcp__orbit__landing_submit_candidate",
@@ -322,6 +331,43 @@ object InlineLandingCalls {
             LandingStageChip("judge", judgeLabel, stage(3, activeIndex, failedAt)),
             LandingStageChip("land", finalLabel, stage(4, activeIndex, failedAt)),
         )
+    }
+
+    /**
+     * The one line the conversation's compact card keeps under its stage chips (board
+     * docs/mocks/landing-card-compact-popup); everything else is in the Details sheet.
+     */
+    fun chatLine(candidate: ProjectLandingCandidate, now: Instant = Instant.now()): LandingChatLine {
+        val steps = candidate.plan?.steps.orEmpty()
+        val tree = candidate.shortTreeSha
+        return when {
+            candidate.isLanded -> compactReceiptSummary(candidate).ifEmpty { null }?.let { LandingChatLine.Plain(it) }
+                ?: tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedEqualsLanded(it)) }
+                ?: LandingChatLine.Plain(LandingCandidateCopy.gatePassed)
+            candidate.isAwaitingOwner -> tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedTree(it)) }
+                ?: LandingChatLine.Plain(LandingCandidateCopy.awaitingYourApproval)
+            candidate.isFailed -> steps.firstOrNull { it.isFailed }?.let { step ->
+                val first = step.summary?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+                LandingChatLine.Failed("✕ ${step.name}${first?.let { " — $it" } ?: ""}")
+            } ?: LandingChatLine.Plain(
+                listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+                    .joinToString(" · "),
+            )
+            candidate.isTerminal -> LandingChatLine.Plain(
+                listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+                    .joinToString(" · "),
+            )
+            candidate.isQuiet -> LandingChatLine.Quiet(LandingCandidateCopy.quietFor(((candidate.quietSeconds ?: 900) / 60)))
+            else -> {
+                val running = steps.filter { it.isRunning }
+                running.firstOrNull()?.let { step ->
+                    LandingChatLine.Running(step.name, durationLabel(step.startedAt, null, now), running.size - 1)
+                } ?: LandingChatLine.Plain(
+                    listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.livenessHealthyCompact)
+                        .joinToString(" · "),
+                )
+            }
+        }
     }
 
     /** Compact step & evidence tally line shown on the Approval and Settled cards. */

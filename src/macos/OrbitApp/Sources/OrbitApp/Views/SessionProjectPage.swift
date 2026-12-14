@@ -640,7 +640,7 @@ struct SessionProjectPage: View {
         return Binding(get: { app.selectedAgentSessionID }, set: { id in
             if let id,
                let session = sessions.first(where: { $0.id == id || PublicID.storageKey($0.id) == PublicID.storageKey(id) }) {
-                app.openProjectMember(session, push: false)
+                selectMember(session)
             }
         })
     }
@@ -1069,7 +1069,24 @@ struct SessionProjectPage: View {
             return
         }
         #endif
+        #if os(macOS)
+        if rowNavigation == .selection {
+            selectMember(session)
+            return
+        }
+        #endif
         app.openProjectMember(session, push: rowNavigation == .push)
+    }
+
+    /// A member chosen in a column shell's page. The Mac's right-hand column switches only the
+    /// conversation, never the sidebar's workspace (owner 2026-12-14); the iPad's column, which
+    /// stands in the list's place, follows the member into its workspace.
+    private func selectMember(_ session: Session) {
+        #if os(macOS)
+        app.selectProjectColumnMember(session)
+        #else
+        app.openProjectMember(session, push: false)
+        #endif
     }
 
     private var openProjectButton: some View {
