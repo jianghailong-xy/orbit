@@ -1,5 +1,5 @@
-#if os(macOS)
 import SwiftUI
+#if os(macOS)
 import AppKit
 import Observation
 import OrbitKit
@@ -19,10 +19,6 @@ final class OrbitTextScale: @unchecked Sendable {
         factor = CGFloat(TextScaleSteps.restored(saved))
     }
 
-    var canEnlarge: Bool { TextScaleSteps.larger(than: Double(factor)) != nil }
-    var canShrink: Bool { TextScaleSteps.smaller(than: Double(factor)) != nil }
-    var isActual: Bool { factor == CGFloat(TextScaleSteps.actual) }
-
     func enlarge() { if let next = TextScaleSteps.larger(than: Double(factor)) { set(next) } }
     func shrink() { if let next = TextScaleSteps.smaller(than: Double(factor)) { set(next) } }
     func reset() { set(TextScaleSteps.actual) }
@@ -34,6 +30,20 @@ final class OrbitTextScale: @unchecked Sendable {
 
     /// A token's point size at the current text size.
     static func points(_ size: CGFloat) -> CGFloat { size * shared.factor }
+
+    /// A column's width at the current text size, kept to `share` of the `total` it sits in once it has grown
+    /// past its actual size, so a large text size never squeezes the conversation beside it to a sliver.
+    static func column(_ base: CGFloat, share: CGFloat, of total: CGFloat) -> CGFloat {
+        let grown = points(base)
+        guard total > 0 else { return grown }
+        return min(grown, max(base, total * share))
+    }
+
+    /// A width kept at actual size, read and written at the current text size: what a resize handle
+    /// drags, so the stored value means the same at any text size.
+    static func scaled(_ width: Binding<CGFloat>) -> Binding<CGFloat> {
+        Binding(get: { points(width.wrappedValue) }, set: { width.wrappedValue = $0 / shared.factor })
+    }
 
     /// ⌘= is ⌘+ without Shift, as in a browser: the key is passed on as ⌘+, so Bigger in the menu
     /// (or an open picture's own zoom) answers both.
@@ -62,5 +72,12 @@ extension EnvironmentValues {
         get { self[OrbitTextScaleKey.self] }
         set { self[OrbitTextScaleKey.self] = newValue }
     }
+}
+#endif
+
+#if os(iOS)
+/// The iPhone has Dynamic Type and no ⌘+ / ⌘−: a size shared with the Mac's layout stays as written.
+enum OrbitTextScale {
+    static func points(_ size: CGFloat) -> CGFloat { size }
 }
 #endif

@@ -59,6 +59,7 @@ func tmpNames(t *testing.T, dir string) []string {
 func TestSweepTmpAtStartEmptiesTheDirectory(t *testing.T) {
 	dir, outside := tmpFixture(t)
 	sweepTmpAtStart(newSessionPool(2), dir)
+	startupVolume.wait(nil) // the entries were moved aside at once; their removal runs on the startup volume gate
 	if names := tmpNames(t, dir); len(names) != 0 {
 		t.Fatalf("left in the temporary directory after the start sweep: %v", names)
 	}
@@ -161,7 +162,7 @@ func TestIsVolumeTmpDir(t *testing.T) {
 func TestRunLoopSweepsTmpAtStartAndAtSessionEnd(t *testing.T) {
 	body := runLoopSource(t)
 	adopt := strings.Index(body, "pool.adoptRecordedJobs()")
-	start := strings.Index(body, "sweepManagedTmpAtStart(pool)")
+	start := strings.Index(body, "startManagedVolumeWork(pool)")
 	reclaim := strings.Index(body, "reclaimWaitedOnSessions(")
 	if adopt < 0 || start < adopt || reclaim < start {
 		t.Fatal("the start sweep does not run between adopting handed-on jobs and the reclaim")

@@ -107,6 +107,131 @@ export function runnerIdOfManagedPvc(claimName: string): string | null {
   return match ? match[1] : null;
 }
 
+// ── the pool of blank volumes (Tier 5A, docs/managed-runner-volume-pool.md) ─────────────────────────────────────────
+
+/** The label every object of a pool volume carries, naming its `managed_volume_pool` row. */
+export const VOLUME_POOL_LABEL = 'orbit.dev/volume-pool';
+/** A pool volume's own claim, which exists only while the volume is made. */
+export const volumePoolClaimName = (poolId: string): string => `mr-pool-${canonical(poolId)}`;
+/** The one Pod that formats and initializes a pool volume. */
+export const volumePoolInitPodName = (poolId: string): string => `mr-pool-init-${canonical(poolId)}`;
+
+/** The pool row a claim name was derived from, or null for any other name. */
+export function volumePoolIdOfClaim(claimName: string | undefined): string | null {
+  const match = /^mr-pool-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(claimName ?? '');
+  return match ? match[1] : null;
+}
+
+/** The pool row an init Pod name was derived from, or null for any other name. */
+export function volumePoolIdOfInitPod(podName: string | undefined): string | null {
+  const match = /^mr-pool-init-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(podName ?? '');
+  return match ? match[1] : null;
+}
+
+/** The capabilities the init-volume step adds, and nothing else: the runner Pod's init container's. */
+export const INIT_VOLUME_CAPABILITIES: readonly string[] = ['CHOWN', 'FOWNER', 'DAC_OVERRIDE'];
+
+/**
+ * A pool volume's claim: the data volume's shape (`buildManagedPvc`) under the pool's name, owned by nobody. Its PV is
+ * made by the same StorageClass as a runner's, which must retain it (`Retain`): deleting this claim once the volume is
+ * ready leaves the PV, formatted and initialized, Released for one mapping's claim to take.
+ */
+export function buildVolumePoolPvc(poolId: string, shape: { storageClass: string; capacity: string }, namespace: string): PersistentVolumeClaim {
+  return {
+    apiVersion: 'v1',
+    kind: 'PersistentVolumeClaim',
+    metadata: {
+      name: volumePoolClaimName(poolId),
+      namespace,
+      labels: { 'app.kubernetes.io/name': 'orbit-cloud-volume-pool', [VOLUME_POOL_LABEL]: canonical(poolId) },
+    },
+    spec: {
+      storageClassName: shape.storageClass,
+      accessModes: ['ReadWriteOnce'],
+      volumeMode: 'Filesystem',
+      resources: { requests: { storage: shape.capacity } },
+    },
+  };
+}
+
+/**
+ * The Pod that makes a pool volume ready: the runner image's `init-volume` alone, as root with the runner Pod's init
+ * container's three capabilities, on the pool claim mounted where a runner's is (/home/orbit, and its `.orbit-tmp` at
+ * /tmp). The kubelet's first mount formats the volume (mkfs.xfs), so the runner that later claims it is spared both.
+ * No token, Secret, drive, environment, network name or runner label: it can reach nothing a runner can, and there is
+ * nothing of a user on the volume to reach. The admission guard admits exactly this (`decidePodAdmission`, for a pool claim).
+ */
+export function buildVolumePoolInitPod(poolId: string, profile: ManagedRunnerProfile, image = profile.runner.image): Pod {
+  return {
+    apiVersion: 'v1',
+    kind: 'Pod',
+    metadata: {
+      name: volumePoolInitPodName(poolId),
+      namespace: profile.kubernetes.namespace,
+      labels: {
+        'app.kubernetes.io/name': 'orbit-cloud-volume-pool',
+        'orbit-test-environment': profile.environmentId,
+        [VOLUME_POOL_LABEL]: canonical(poolId),
+      },
+    },
+    spec: {
+      restartPolicy: 'Never',
+      automountServiceAccountToken: false,
+      enableServiceLinks: false,
+      hostNetwork: false,
+      hostPID: false,
+      hostIPC: false,
+      // Formatting a 100 GiB XFS volume and making a few directories: minutes would mean a stuck attach.
+      activeDeadlineSeconds: 600,
+      securityContext: { seccompProfile: { type: 'RuntimeDefault' } },
+      containers: [
+        {
+          name: 'init-volume',
+          image,
+          args: ['init-volume'],
+          securityContext: {
+            runAsUser: 0,
+            runAsGroup: 0,
+            runAsNonRoot: false,
+            allowPrivilegeEscalation: false,
+            readOnlyRootFilesystem: true,
+            capabilities: { drop: ['ALL'], add: [...INIT_VOLUME_CAPABILITIES] },
+          },
+          resources: profile.runner.resources.init,
+          volumeMounts: [
+            { name: 'user-state', mountPath: '/home/orbit' },
+            { name: 'user-state', mountPath: '/tmp', subPath: TMP_SUBPATH },
+          ],
+        },
+      ],
+      volumes: [{ name: 'user-state', persistentVolumeClaim: { claimName: volumePoolClaimName(poolId) } }],
+    },
+  };
+}
+
+/**
+ * Why the PV a pool claim was bound to cannot be a pool volume, or null when it can: bound to that claim, of the
+ * pool's storage class, a CSI volume, and retained — a PV the StorageClass would delete with its claim would be
+ * destroyed when the pool lets go of the claim.
+ */
+export function volumePoolPvProblem(pv: PersistentVolume, claimUid: string, storageClass: string): string | null {
+  if (pv.spec.claimRef?.uid !== claimUid) return 'the PV is bound to another claim';
+  if (pv.spec.storageClassName !== storageClass) return 'the PV belongs to another storage class';
+  if (!pv.spec.csi?.volumeHandle) return 'the PV has no CSI volume handle';
+  if (pv.spec.persistentVolumeReclaimPolicy !== 'Retain') {
+    return `the PV's reclaim policy is ${pv.spec.persistentVolumeReclaimPolicy ?? 'unset'}, not Retain: its storage class would delete it with the pool's claim`;
+  }
+  return null;
+}
+
+/**
+ * The claimRef that reserves a pool PV for one mapping's fixed-name claim, and nothing else: no UID, which the PV
+ * controller writes when that claim binds, so no claim of another name or namespace can bind it meanwhile.
+ */
+export function reservedClaimRef(runnerId: string, namespace: string) {
+  return { kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace, name: managedPvcName(runnerId) };
+}
+
 /** What every builder and check needs to know about the mapping. */
 export interface ManagedRunnerIdentity {
   ownerId: string;
@@ -115,7 +240,11 @@ export interface ManagedRunnerIdentity {
   namespace: string;
 }
 
-export function buildManagedPvc(identity: ManagedRunnerIdentity, profile: ManagedRunnerProfile): PersistentVolumeClaim {
+/**
+ * The data volume's claim. `volumeName`, a pool volume's PV reserved for this claim (`reservedClaimRef`), makes it bind
+ * to that PV instead of a new one: the claim is the same fixed-name claim either way, with the same marks.
+ */
+export function buildManagedPvc(identity: ManagedRunnerIdentity, profile: ManagedRunnerProfile, volumeName?: string): PersistentVolumeClaim {
   return {
     apiVersion: 'v1',
     kind: 'PersistentVolumeClaim',
@@ -132,6 +261,7 @@ export function buildManagedPvc(identity: ManagedRunnerIdentity, profile: Manage
       accessModes: ['ReadWriteOnce'],
       volumeMode: 'Filesystem',
       resources: { requests: { storage: profile.storage.capacity } },
+      ...(volumeName ? { volumeName } : {}),
     },
   };
 }
