@@ -127,6 +127,9 @@ test("a DELETE's options reach the API server, and the next request on its kept 
     const kept = await runners.pods.get(name);
     assert.equal(kept?.metadata.uid, made.metadata.uid);
     assert.equal(kept?.metadata.deletionTimestamp, undefined, 'a refused delete deleted nothing');
+    // A dry run deletes nothing: the API server reads it from the body, not the query, once the body arrives.
+    await runners.pods.delete(name, { uid: made.metadata.uid, dryRun: true });
+    assert.equal((await runners.pods.get(name))?.metadata.deletionTimestamp, undefined, 'a dry-run delete deleted nothing');
     // The grace is the request's, not the Pod's own 30 s.
     await runners.pods.delete(name, { uid: made.metadata.uid, gracePeriodSeconds: 7 });
     const deleting = await runners.pods.get(name);

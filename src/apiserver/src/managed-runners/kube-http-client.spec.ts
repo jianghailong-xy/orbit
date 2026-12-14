@@ -292,6 +292,13 @@ test('the single-writer reads and the admission probe: receipts read-only, attac
   ]);
 });
 
+test("a dry-run DELETE says so in its body: the API server takes a DELETE's options from its body when it has one", async () => {
+  const { sent, kube } = client(json(200, { kind: 'Status', status: 'Success' }));
+  await kube.persistentVolumeClaims.delete('mr-pool-x', { uid: 'claim-uid-1', dryRun: true });
+  assert.equal(`${sent[0].method} ${sent[0].url.pathname}${sent[0].url.search}`, 'DELETE /api/v1/namespaces/orbit-cloud-test/persistentvolumeclaims/mr-pool-x?dryRun=All');
+  assert.deepEqual(JSON.parse(sent[0].body!), { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid: 'claim-uid-1' }, dryRun: ['All'] });
+});
+
 test("a refusal that is not a Status object keeps what the server said: the HTTP server's own 400, an HTML page cut short", async () => {
   const page = `<html>\n<head><title>502 Bad Gateway</title></head>\n<body>${'x'.repeat(400)}</body>\n</html>`;
   const { kube } = client({ status: 400, body: '400 Bad Request' }, { status: 502, body: page }, json(400, { kind: 'Status', code: 400 }));

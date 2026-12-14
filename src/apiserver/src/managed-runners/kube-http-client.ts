@@ -127,7 +127,6 @@ function query(params: Record<string, string | undefined>): string {
 
 /** The most of an answer's body an error carries. */
 const ANSWER_EXCERPT_MAX = 300;
-
 /**
  * The API's answer, refused: its Status object's reason and message when it sent one. Any other body — such as the
  * HTTP server's own plain-text "400 Bad Request" to a request it could not parse — goes into the message as it came,
@@ -241,13 +240,17 @@ export class KubeHttpClient implements ManagedKubeClient {
         return this.parse<T>(response, `POST ${plural} ${object.metadata.name}`);
       },
       delete: async (name, options) => {
-        const body = {
+        const path = `${base}/${objectName(name)}`;
+        // The API server takes a DELETE's options from its body alone when it has one, the query's dryRun included:
+        // the dry run is said in both.
+        const body = JSON.stringify({
           apiVersion: 'v1',
           kind: 'DeleteOptions',
           ...(options?.uid ? { preconditions: { uid: options.uid } } : {}),
           ...(options?.gracePeriodSeconds !== undefined ? { gracePeriodSeconds: options.gracePeriodSeconds } : {}),
-        };
-        const response = await this.send('DELETE', `${base}/${objectName(name)}${query({ dryRun: options?.dryRun ? 'All' : undefined })}`, JSON.stringify(body));
+          ...(options?.dryRun ? { dryRun: ['All'] } : {}),
+        });
+        const response = await this.send('DELETE', `${path}${query({ dryRun: options?.dryRun ? 'All' : undefined })}`, body);
         if (response.status === 404) return;
         if (response.status < 200 || response.status >= 300) throw apiError(response, `DELETE ${plural} ${name}`);
       },
