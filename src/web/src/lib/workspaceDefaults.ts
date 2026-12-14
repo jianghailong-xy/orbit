@@ -71,6 +71,9 @@ export interface ConfiguredProvider {
    *  key, can tell a Claude subscription token, which runs on Claude Code alone. Absent on a pool
    *  read as a provider, which runs on its own engine (`runtime`) and nowhere else. */
   engines?: string[];
+  /** A Codex pool read as a provider (poolsAsProviders): the only models of the runner's catalogue its
+   *  accounts' plans allow. Absent: the whole catalogue. */
+  offeredModels?: string[];
 }
 
 /** The engines whose own sign-in on the runner is a credential: the provider slug is the engine's
@@ -360,10 +363,20 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
  *  DeepSeek Harness. */
 const rowModelOptions = (row: ConfiguredProvider, modelCatalog?: RunnerModelCatalog | null): ModelOption[] => {
   if (row.modelsFromRuntime && row.runtime !== AgentProvider.DSH) {
-    const live = catalogOptions(nativeEngine(row.runtime), modelCatalog);
+    const live = offeredOf(row, catalogOptions(nativeEngine(row.runtime), modelCatalog));
     if (live) return live;
   }
   return row.models.filter((m) => m.value && m.label).map((m) => ({ value: m.value, label: m.label }));
+};
+
+/** The runner catalogue `live` kept to what a Codex pool's accounts can run (`offeredModels`); as it is
+ *  otherwise. A catalogue none of whose models the pool offers is no catalogue: the row's own list
+ *  follows, as it does with no catalogue at all. */
+const offeredOf = (row: ConfiguredProvider, live: ModelOption[] | null | undefined): ModelOption[] | null | undefined => {
+  const offered = row.offeredModels;
+  if (!offered || !live) return live;
+  const kept = live.filter((option) => offered.includes(option.value));
+  return kept.length > 0 ? kept : null;
 };
 
 /**
@@ -410,7 +423,10 @@ const rowDefaultModel = (
   if (row.runtime === AgentProvider.DSH) return '';
   const native = nativeEngine(row.runtime);
   if (row.modelsFromRuntime) {
-    const live = runtimeDefaultModels?.[native] || catalogOptions(native, modelCatalog)?.[0]?.value;
+    const runtimeDefault = runtimeDefaultModels?.[native];
+    const offered = row.offeredModels;
+    const live = (runtimeDefault && (!offered || offered.includes(runtimeDefault)) ? runtimeDefault : '') ||
+      offeredOf(row, catalogOptions(native, modelCatalog))?.[0]?.value;
     if (live) return live;
   }
   return (
@@ -514,8 +530,13 @@ export const newSessionModelFor = (
   runtimeDefaultModels?: RuntimeDefaultModels,
 ): string => {
   const remembered = last && last.engine === engine && last.provider === provider ? (last.model ?? undefined) : undefined;
-  // A free model no picker offers is not one a new session starts on either.
-  const offered = engine === AgentProvider.OPENCODE && remembered && unofferedFreeModel(remembered) ? undefined : remembered;
+  // A free model no picker offers is not one a new session starts on either; nor is one a Codex pool's
+  // accounts' plans no longer allow (offeredModels), which the server would refuse.
+  const poolOffers = configuredRow(provider, configured)?.offeredModels;
+  const offered = (engine === AgentProvider.OPENCODE && remembered && unofferedFreeModel(remembered)) ||
+    (remembered && poolOffers && !poolOffers.includes(remembered))
+    ? undefined
+    : remembered;
   return (
     livePinnedModel(offered, engine, provider, modelCatalog, configured, runtimeDefaultModels) ??
     defaultModelFor(engine, provider, modelCatalog, configured, runtimeDefaultModels)
