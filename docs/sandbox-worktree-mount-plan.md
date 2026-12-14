@@ -1134,7 +1134,11 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   message from the runner arrived since its last PING: then it goes on, up to the 16 the runner accepts (§4). Its
   PINGs are the runner's only sign of life (§6.5), and behind a long TREE on a slow relay the PONGs queue on the
   ordered stream: a daemon that stopped at 4 fell silent, and the runner dropped the mount in setup at 10 s (task
-  REMOUNT-AFTER-UNMOUNT, live on .3: a 4.4 MB TREE at about 0.4 MB/s). For each, the
+  REMOUNT-AFTER-UNMOUNT, live on .3: a 4.4 MB TREE at about 0.4 MB/s). At 16, while the runner's messages still
+  arrive, it sends a BARRIER with id 0 at each tick instead, which no runner asks for and every runner drops: a
+  sandbox slow to take a 7.7 MB TREE held the PONGs for over 20 s, and 16 PINGs alone fell silent too (drill of
+  2026-12-14). With the runner silent it sends nothing more, so a daemon that stopped hearing it is still dropped
+  at 10 s. A single message slower than 10 s to cross (1 MiB below about 0.1 MB/s) still reads as silence. For each PING, the
   runner **drains** its watcher, sends the CHANGE that yields, then PONG with the same clock, all on the ordered
   stream. A drain takes the events that were queued when it began, by a size read at that moment, and no more
   (Linux: `FIONREAD` on the inotify descriptor, then that many bytes; macOS: a fence, §6.7.9; Windows: the

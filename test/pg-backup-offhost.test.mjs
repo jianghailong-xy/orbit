@@ -991,7 +991,15 @@ test('and what it counts is what changed, on whichever passes ran, the same with
     writeFileSync(path.join(dirs.files, 'ab', `${'ab'.repeat(31)}cd`), 'more bytes');
     for (const dir of [path.join(dirs.archive, 'wal'), path.join(dirs.files, 'ab')]) utimesSync(dir, BEGINNING, BEGINNING);
   };
-  for (const [prepare, expected] of [[someNew, ['mirrored 3 change(s) to orbit-pg-archive', 'mirrored 2 change(s) to orbit-pg-archive-files']], [fallenBehind, null]]) {
+  /** Fallen behind, with the directories' times pinned on both sides, and the textfile's directory there so the script's own write leaves the archive's time alone: else whichever round crosses a whole second counts a directory more. */
+  const fallenBehindPinned = (dirs) => {
+    fallenBehind(dirs);
+    mkdirSync(path.join(dirs.archive, 'metrics'));
+    for (const root of [dirs.archive, dirs.target]) {
+      for (const dir of [root, path.join(root, 'base'), path.join(root, 'wal')]) utimesSync(dir, BEGINNING, BEGINNING);
+    }
+  };
+  for (const [prepare, expected] of [[someNew, ['mirrored 3 change(s) to orbit-pg-archive', 'mirrored 2 change(s) to orbit-pg-archive-files']], [fallenBehindPinned, null]]) {
     const [quiet, warned] = [false, true].map((warns) => {
       const result = round({ server: { warns }, prepare });
       mirrored(result);

@@ -291,10 +291,43 @@ func (m *transportStepMount) drain(ctx context.Context) error {
 		return nil
 	}
 	dr.Refused = nil // each refusal was the command's own write failing, which its output shows
-	if notes := mountfs.FormatDrainNotes(dr); len(notes) > 0 {
+	notes := mountfs.FormatDrainNotes(dr)
+	select {
+	case <-m.server.Done():
+		notes = append([]string{m.lost()}, notes...)
+	default:
+		if ctx.Err() != nil {
+			why := fmt.Sprintf("the sandbox did not confirm the command's changes within %s", landingStepMountDrainWait)
+			if r := m.server.LossReason(); r != "" {
+				why += " while the mount was reattaching (its stream was lost: " + r + ")"
+			}
+			notes = append([]string{why + "."}, notes...)
+		}
+	}
+	if len(notes) > 0 {
 		return errors.New(strings.Join(notes, " "))
 	}
 	return errors.New("not every change the command made reached the runner")
+}
+
+// lost says that the mount was lost and why: what ended the mount client, and what took its last stream.
+func (m *transportStepMount) lost() string {
+	select {
+	case <-m.done: // the client ends at once with the server
+	case <-time.After(5 * time.Second):
+	}
+	why := "the mount to the sandbox was lost"
+	select {
+	case <-m.done:
+		if m.err != nil {
+			why += ": " + strings.TrimSuffix(m.err.Error(), ".")
+		}
+	default:
+	}
+	if r := m.server.LossReason(); r != "" {
+		why += " (its stream was lost: " + r + ")"
+	}
+	return why + ", so the command's changes may not all have reached the runner."
 }
 
 func (m *transportStepMount) end() {
