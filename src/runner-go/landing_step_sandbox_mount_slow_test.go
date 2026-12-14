@@ -44,7 +44,7 @@ func TestLandingStepMountSlowTree(t *testing.T) {
 	sb := transportLandingStepSandbox{t: h.svc.t}
 	for i := 1; i <= runs; i++ {
 		start, before := time.Now(), h.reattaches.Load()
-		out, code, drainErr := runSlowTreeStep(t, h, sb, i)
+		out, code, drainErr := runSlowTreeStep(t, h, sb, i, nil)
 		lost := h.reattaches.Load() - before
 		t.Logf("run %d/%d: %s, exit %d, %d reattaches, drain %v", i, runs, time.Since(start).Round(100*time.Millisecond), code, lost, drainErr)
 		if code != 0 || drainErr != nil || lost != 0 {
@@ -90,9 +90,12 @@ func writeSlowTree(t *testing.T, root string) {
 }
 
 // runSlowTreeStep mounts the worktree as a landing step does, runs the command, drains and unmounts. It answers what
-// the command printed, its exit code, and the drain's error.
-func runSlowTreeStep(t *testing.T, h *w3Harness, sb transportLandingStepSandbox, run int) (string, int, error) {
+// the command printed, its exit code, and the drain's error. during, if any, runs beside it from the mount's start.
+func runSlowTreeStep(t *testing.T, h *w3Harness, sb transportLandingStepSandbox, run int, during func()) (string, int, error) {
 	t.Helper()
+	if during != nil {
+		go during()
+	}
 	h.setWorkload(func(root string) (string, int) {
 		var log strings.Builder
 		for i := 0; i < 6; i++ {
@@ -137,6 +140,34 @@ func runSlowTreeStep(t *testing.T, h *w3Harness, sb transportLandingStepSandbox,
 		t.Fatalf("run %d: the command: %v", run, err)
 	}
 	return out.String(), code, mounted.drain(ctx)
+}
+
+// TestLandingStepMountSlowTreeReattach: the link is cut once while the slow tree crosses. The daemon asks the TREE
+// again on the new stream, and the runner walks it again from the start. That walk must come in like the first, so
+// the mount is back after one reattach and the step runs, where the drill's mount was dropped, reattached and
+// dropped again, every TREE resent and every stream superseded, until it was lost.
+func TestLandingStepMountSlowTreeReattach(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("a real /dev/fuse mount needs root")
+	}
+	if _, err := os.Stat("/dev/fuse"); err != nil {
+		t.Skip("/dev/fuse is not available:", err)
+	}
+	daemonBin := buildW3DaemonBinary(t)
+	h := startW3Harness(t, daemonBin, false)
+	h.rateMBps = "0.15"
+	writeSlowTree(t, h.wt.Path)
+	sb := transportLandingStepSandbox{t: h.svc.t}
+	start := time.Now()
+	out, code, drainErr := runSlowTreeStep(t, h, sb, 1, func() {
+		time.Sleep(8 * time.Second) // a third of the way through the tree
+		h.cutFor(250 * time.Millisecond)
+	})
+	n := h.reattaches.Load()
+	t.Logf("%s, exit %d, %d reattaches, drain %v", time.Since(start).Round(100*time.Millisecond), code, n, drainErr)
+	if code != 0 || drainErr != nil || n != 1 {
+		t.Fatalf("exit %d, drain %v, %d reattaches (want 1); the command said:\n%s", code, drainErr, n, out)
+	}
 }
 
 // TestLandingStepMountStoppedDaemonIsLost: a daemon that stops (SIGSTOP) while the slow tree crosses says nothing
