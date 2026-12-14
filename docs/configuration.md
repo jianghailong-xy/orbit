@@ -274,6 +274,7 @@ The drive every account keeps files in and its agents read and write: see
 | Variable | Type | Required / default | Purpose | Secret? | Apply change |
 | --- | --- | --- | --- | --- | --- |
 | `ORBIT_MULTI_MACHINE_READS` | `boolean` (`true` or `1`) | Optional. Defaults to `false`. | Use workspace machine rows for routing reads. Enable after the [Release N+1 FK cutover](workspace-machines-plan.md#release-n1-rollout). | No | Recreate API |
+| `ORBIT_MULTI_MACHINE_ATTACH` | `boolean` (`true` or `1`) | Optional. Defaults to `false`. | Let a workspace attach a second machine and reorder machines. Enable only after `ORBIT_MULTI_MACHINE_READS` is on ([Gate G3](workspace-machines-plan.md#release-gates)). | No | Recreate API |
 
 ### Managed runners
 
