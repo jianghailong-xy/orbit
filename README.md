@@ -20,7 +20,8 @@
   <a href="docs/README.md">Docs</a> ·
   <a href="docs/self-hosting.md">Self-hosting</a> ·
   <a href="SECURITY.md">Security</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
