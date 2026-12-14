@@ -32,6 +32,15 @@ private final class ObservedSessionCell {
     init(_ session: Session? = nil) { self.session = session }
 }
 
+/// Whether one session row is the highlighted one (`AppModel.isHighlightedRow`). A row reading this
+/// redraws when its own highlight flips; reading `selectedAgentSessionID` redrew every row in the list
+/// on each switch, and on every other change to the navigation stack.
+@MainActor
+@Observable
+private final class RowHighlightCell {
+    var on = false
+}
+
 /// Top-level app state: instance + auth + the Open session list. All UI-driving state lives
 /// here; the heavy protocol logic stays in OrbitKit (APIClient, SessionGrouping, ServerURL).
 @MainActor
@@ -109,6 +118,9 @@ final class AppModel {
     /// the whole `sessions` array keeps an open console, transcript, composer and worktree bar from
     /// invalidating whenever an unrelated session updates.
     @ObservationIgnored private var observedSessionCells: [String: ObservedSessionCell] = [:]
+    /// Per-row highlight cells by session storage key, and the key now on (see `RowHighlightCell`).
+    @ObservationIgnored private var rowHighlightCells: [String: RowHighlightCell] = [:]
+    @ObservationIgnored private var highlightedRowKey: String?
     /// Project-affiliated rows from `sessions` only, so workspace lists that need cross-workspace
     /// project coordinators / member summaries do not invalidate when an unrelated non-project
     /// session updates in another workspace.
@@ -141,7 +153,17 @@ final class AppModel {
     // highlighted row, what fills the detail pane, which session streams, whether the section is at
     // its root, where the left screen edge goes — is a read of that stack (see OrbitKit
     // `NavState`). Nothing below keeps a second copy of any of them.
-    var nav = NavState()
+    var nav = NavState() {
+        // Flips the two row cells in the same transaction as the stack change, so a row's highlight
+        // never trails the selection by a frame.
+        didSet {
+            let key = nav.highlightedSessionID.map(PublicID.storageKey)
+            guard key != highlightedRowKey else { return }
+            if let old = highlightedRowKey { rowHighlightCells[old]?.on = false }
+            highlightedRowKey = key
+            if let key { rowHighlightCells[key]?.on = true }
+        }
+    }
     var selectedSection: AppSection {
         get { nav.section }
         set {
@@ -404,6 +426,17 @@ final class AppModel {
         // open console, transcript, composer, or worktree bar.
         if let hit = observedSessionCell(for: id).session { return hit }
         return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
+    }
+
+    /// Whether the row of the session with this storage key is the highlighted one, observing that
+    /// row's cell alone: switching sessions redraws the row losing the highlight and the row gaining
+    /// it, not every row in the list.
+    func isHighlightedRow(storageKey: String) -> Bool {
+        if let cell = rowHighlightCells[storageKey] { return cell.on }
+        let cell = RowHighlightCell()
+        cell.on = storageKey == highlightedRowKey
+        rowHighlightCells[storageKey] = cell
+        return cell.on
     }
 
     private func observedSessionCell(for id: String) -> ObservedSessionCell {
