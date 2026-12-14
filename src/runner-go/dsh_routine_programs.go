@@ -698,6 +698,11 @@ func (st *dshScanState) gitSubcommandRoutine(sub string, args, cwds []string) bo
 	case "apply", "am":
 		// A patch can make links, which the links on disk now cannot show: one written in the same line asks.
 		operands(func(path string) bool { st.ran(path); return true })
+		// --unsafe-paths lets a patch write outside the work tree; git takes any unambiguous prefix down to --uns.
+		// --directory alone stays routine: git refuses a root that leaves the work tree unless --unsafe-paths is given.
+		return !slices.ContainsFunc(args, func(v string) bool {
+			return len(v) >= len("--uns") && strings.HasPrefix("--unsafe-paths", v)
+		})
 	case "mv":
 		return operands(func(path string) bool { return !dshEscapableLink(path) })
 	case "config":

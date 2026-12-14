@@ -556,6 +556,31 @@ var workspaceConfinementCases = map[string]bool{
 	"pgrep node | xargs ps -o pid,args -p":      true,
 	"gh secret list -R o/r":                     true,
 
+	// git apply --unsafe-paths writes a patch's ../ and absolute paths outside the work tree, in any spelling git takes.
+	"git apply --unsafe-paths x.diff":                   false,
+	"git apply --unsafe-paths --reject x.diff":          false,
+	"git apply -p0 --unsafe-paths x.diff":               false,
+	"git apply --check --unsafe-paths x.diff":           false,
+	"git apply x.diff --unsafe-paths":                   false,
+	"git apply --unsafe-paths < x.diff":                 false,
+	"cat x.diff | git apply --unsafe-paths":             false,
+	"git apply --unsafe-p x.diff":                       false,
+	"git apply --uns x.diff":                            false,
+	"git apply '--unsafe-paths' x.diff":                 false,
+	"git apply --directory=../outside --unsafe-paths x": false,
+	// Without it git refuses a --directory outside the work tree itself (invalid path, exit 128); one naming a path
+	// outside the roots asks anyway, as any such operand does, and one inside them stays routine.
+	"git apply --directory=../outside x.diff": false,
+	"git apply --directory /outside x.diff":   false,
+	"git apply --directory=sub x.diff":        true,
+	"git apply x.diff":                        true,
+	"git apply --check x.diff":                true,
+	"git apply -p1 x.diff":                    true,
+	"git apply --index x.diff":                true,
+	"git apply --no-unsafe-paths x.diff":      true,
+	"git apply --unidiff-zero --union x.diff": true,
+	"git am x.mbox":                           true,
+
 	// The routine work these must leave alone.
 	"git status":           true,
 	"git diff --stat":      true,

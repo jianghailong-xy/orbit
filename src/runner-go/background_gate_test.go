@@ -657,6 +657,12 @@ func TestBgGateAutoRoutineAcrossAllEngines(t *testing.T) {
 			nonRout: true,
 		},
 		{
+			// A patch applied with --unsafe-paths writes outside the work tree.
+			name:    "non-routine-git-apply-unsafe-paths",
+			args:    map[string]interface{}{"command": "git apply --unsafe-paths x.diff", "kind": bgKindJob},
+			nonRout: true,
+		},
+		{
 			name:    "routine-with-LD_PRELOAD",
 			args:    map[string]interface{}{"command": "echo ok", "kind": bgKindJob, "env": map[string]interface{}{"LD_PRELOAD": "/tmp/orbit-probe.so"}},
 			nonRout: true,

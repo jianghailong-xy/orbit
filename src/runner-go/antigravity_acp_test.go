@@ -459,6 +459,15 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 			wantTool: "Bash",
 		},
 		{
+			name: "git apply --unsafe-paths files card",
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-git-apply-unsafe",
+				"name":       "run_command",
+				"rawInput":   map[string]interface{}{"CommandLine": "git apply --unsafe-paths x.diff"},
+			},
+			wantTool: "Bash",
+		},
+		{
 			name: "docker files card",
 			toolCall: map[string]interface{}{
 				"toolCallId": "tc-docker",
