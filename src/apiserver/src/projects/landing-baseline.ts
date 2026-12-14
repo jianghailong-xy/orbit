@@ -29,7 +29,7 @@ const RUNNER_FAILURE_OMITTED = /^More failure lines omitted: \d+$/;
 /** A tail this close to the cap was cut by the runner: its front, and any problem line there, is gone. */
 const CUT_TAIL_BYTES = MAX_CHECK_OUTPUT_TAIL - 512;
 
-/** `baseline_summary` holds at most this many bytes (migration 2304's CHECK). */
+/** `baseline_summary` holds at most this many bytes (migration 2305's CHECK). */
 export const BASELINE_SUMMARY_MAX_BYTES = 2_048;
 /** `failure_fingerprint.problemLines` keeps at most this many lines. */
 export const FAILURE_FINGERPRINT_MAX_LINES = 64;

@@ -4,7 +4,7 @@ import { IN_FLIGHT_JOB_STATES_SQL } from './in-flight-job-states';
 import { candidateHoldingRef } from './landing-candidate';
 
 /**
- * Holding refs of landing candidates that settled without landing (migration 2305).
+ * Holding refs of landing candidates that settled without landing (migration 2306).
  *
  * A PREPARE_CANDIDATE pushes `refs/heads/orbit/candidate/<candidateId>`; a LANDED candidate's
  * LAND_CANDIDATE deletes it. Every other terminal state runs no further job, so the ref would stay on

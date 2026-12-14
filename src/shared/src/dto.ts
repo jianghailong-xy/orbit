@@ -6170,7 +6170,7 @@ export interface ProjectLandingPlanStepDto {
   startedAt: string | null;
   finishedAt: string | null;
   /**
-   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2304:
+   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2305:
    * `SAME` made it PREEXISTING. Null until a failing run reports a comparison, and from an older server.
    */
   baseline?: {
@@ -6181,13 +6181,13 @@ export interface ProjectLandingPlanStepDto {
     /** The problem lines both runs share. */
     summary: string | null;
   } | null;
-  /** The plan revision this step was created under (2304); 1 for every step of an unamended plan. */
+  /** The plan revision this step was created under (2305); 1 for every step of an unamended plan. */
   planRevision?: number;
   /** On an AMENDED step: the step that replaced it, or null when the amendment dropped it. */
   amendedByStepId?: string | null;
 }
 
-/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2304). */
+/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2305). */
 export interface ProjectLandingPlanAmendmentDto {
   round: number;
   reason: string;
@@ -6207,7 +6207,7 @@ export interface ProjectLandingPlanDto {
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
   requiresOwnerNote: string | null;
-  /** Raised by one with each reviewer amendment (2304); 1 for an unamended plan. */
+  /** Raised by one with each reviewer amendment (2305); 1 for an unamended plan. */
   revision?: number;
   amendments?: ProjectLandingPlanAmendmentDto[];
   createdAt: string;
@@ -6303,11 +6303,11 @@ export interface ProjectLandingCandidateDto {
    * `{ merge: true, decline: true, clearInjection: false }`.
    */
   ownerActions?: LandingCandidateOwnerActions | null;
-  /** What changes for the owner once this lands, written by the reviewer for them (2304); null when none. */
+  /** What changes for the owner once this lands, written by the reviewer for them (2305); null when none. */
   ownerBrief?: string | null;
-  /** Reviewer plan amendments used on this candidate (2304). */
+  /** Reviewer plan amendments used on this candidate (2305). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2304). */
+  /** True while an owner approval waits for the serial line to free (2305). */
   approvalQueued?: boolean;
 }
 
