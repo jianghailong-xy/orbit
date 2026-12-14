@@ -47,7 +47,7 @@ struct InlineLandingCandidateCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             toolHeaderBar
             if let candidate {
-                if candidate.state == .landed && !expandedWhenSettled {
+                if isCompactPhone && candidate.state == .landed && !expandedWhenSettled {
                     compactSettledReceipt(candidate)
                 } else {
                     LandingCandidateReceiptView(
@@ -57,10 +57,11 @@ struct InlineLandingCandidateCardView: View {
                         actionError: actionError,
                         hasCoordinator: hasCoordinator,
                         showStageStrip: true,
+                        chatCard: true,
                         onApprove: candidate.state == .awaitingOwner ? { approve(candidate) } : nil,
                         onDecline: candidate.state == .awaitingOwner ? { decline(candidate) } : nil,
                         onCancel: candidate.state.isCancellable ? { cancel(candidate) } : nil)
-                    if candidate.state == .landed {
+                    if isCompactPhone && candidate.state == .landed {
                         Button("\(InlineLandingCopy.collapse) ⌃") {
                             withAnimation(.easeInOut(duration: 0.15)) { expandedWhenSettled = false }
                         }

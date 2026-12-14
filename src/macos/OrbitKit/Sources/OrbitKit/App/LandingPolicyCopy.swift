@@ -163,6 +163,9 @@ public enum InlineLandingCopy {
     public static let openTaskSession = "Open task session"
     public static let expand = "Expand"
     public static let collapse = "Collapse"
+    public static let details = "Details"
+    public static let landingDetails = "Landing details"
+    public static func moreRunning(_ count: Int) -> String { "+ \(count) more running" }
 
     // Actions
     public static let cancel = "Cancel"
@@ -488,6 +491,44 @@ public enum InlineLandingCopy {
                 pill("judge", judgeLabel, .pending),
                 pill("land", stageLand, .pending),
             ]
+        }
+    }
+
+    /// The one line the conversation's compact card keeps under its stage chips
+    /// (board docs/mocks/landing-card-compact-popup); everything else is in the Details sheet.
+    public enum ChatLine: Equatable, Sendable {
+        case running(name: String, duration: String?, more: Int)
+        case quiet(String)
+        case verified(String)
+        case failed(String)
+        case plain(String)
+    }
+
+    public static func chatLine(for candidate: ProjectLandingCandidate, now: Date = Date()) -> ChatLine {
+        let steps = candidate.plan?.steps ?? []
+        let branch = shortBranch(candidate.upstreamRef)
+        let tree = candidate.candidateTreeSha.map(shortSha)
+        switch candidate.state {
+        case .landed:
+            let summary = settledSummaryLine(for: candidate)
+            if !summary.isEmpty { return .plain(summary) }
+            return candidate.candidateTreeSha.map { .verified(verifiedEqualsLanded($0)) } ?? .plain(gatePassed)
+        case .awaitingOwner:
+            return candidate.candidateTreeSha.map { .verified(verifiedTree($0)) } ?? .plain(awaitingYourApproval)
+        case .failed, .conflict:
+            if let step = steps.first(where: { $0.status.isRed }) {
+                let summary = step.summary?.split(separator: "\n").first.map(String.init)
+                return .failed("✕ \(step.name)\(summary.map { " — \($0)" } ?? "")")
+            }
+            return .plain([tree.map { "candidate tree \($0)" }, "\(nothingPushedPrefix) \(branch)"]
+                .compactMap { $0 }.joined(separator: " · "))
+        default:
+            if candidate.quiet { return .quiet(quietLabel(seconds: candidate.quietSeconds)) }
+            let running = steps.filter { $0.status == .running }
+            if let first = running.first {
+                return .running(name: first.name, duration: stepDuration(first, now: now), more: running.count - 1)
+            }
+            return .plain([tree.map { "candidate tree \($0)" }, livenessHealthy].compactMap { $0 }.joined(separator: " · "))
         }
     }
 

@@ -390,6 +390,40 @@ final class LandingPolicyTests: XCTestCase {
                        "1 Shell ✓ · 1 Agent ✓ (2 screenshots) · Policy Agent signed PASS")
     }
 
+    /// The conversation's compact card keeps one line under its stage chips (board landing-card-compact-popup).
+    func testInlineLandingChatLineNamesWhatMatters() {
+        XCTAssertEqual(InlineLandingCopy.details, "Details")
+        XCTAssertEqual(InlineLandingCopy.landingDetails, "Landing details")
+        XCTAssertEqual(InlineLandingCopy.moreRunning(2), "+ 2 more running")
+
+        let passed = ProjectLandingPlanStep(id: "s1", kind: .shell, name: "Typecheck", status: .passed)
+        let iPhone = ProjectLandingPlanStep(id: "s2", kind: .shell, name: "iPhone tests", status: .running)
+        let iPad = ProjectLandingPlanStep(id: "s3", kind: .shell, name: "iPad tests", status: .running)
+        let running = ProjectLandingCandidate(id: "c1", candidateTreeSha: "0c46986aaaa", state: .verifying,
+                                              plan: ProjectLandingPlan(id: "p1", steps: [passed, iPhone, iPad]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: running), .running(name: "iPhone tests", duration: nil, more: 1))
+
+        let planning = ProjectLandingCandidate(id: "c1", candidateTreeSha: "0c46986aaaa", state: .planning)
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: planning), .plain("candidate tree 0c46986 · liveness healthy"))
+
+        let quiet = ProjectLandingCandidate(id: "c1", state: .verifying, quiet: true, quietSeconds: 360,
+                                            plan: ProjectLandingPlan(id: "p1", steps: [iPhone]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: quiet), .quiet("Quiet for 6m"))
+
+        let failedStep = ProjectLandingPlanStep(id: "s2", kind: .shell, name: "iPhone tests", status: .failed,
+                                                summary: "3 failed in UI tests\nmore log")
+        let failed = ProjectLandingCandidate(id: "c1", state: .failed,
+                                             plan: ProjectLandingPlan(id: "p1", steps: [passed, failedStep]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: failed), .failed("✕ iPhone tests — 3 failed in UI tests"))
+
+        let awaiting = ProjectLandingCandidate(id: "c1", candidateTreeSha: "0c46986aaaa", state: .awaitingOwner)
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: awaiting), .verified("verified tree 0c46986"))
+
+        let landed = ProjectLandingCandidate(id: "c1", state: .landed, gateVerdict: .pass,
+                                             plan: ProjectLandingPlan(id: "p1", steps: [passed]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: landed), .plain("1 Shell ✓ · Policy Agent signed PASS"))
+    }
+
     // MARK: 3. Inline Coordinator Tool Call Parsing
 
     func testLandingSubmitCandidateToolCallParsesAndIsNeverGrouped() throws {

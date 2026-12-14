@@ -88,6 +88,9 @@ struct LandingCandidateReceiptView: View {
     var routedTaskTitle: String? = nil
     var routedTaskSessionId: String? = nil
     var showStageStrip: Bool = false
+    /// The conversation's card on Mac and iPad: compact in every state, the full receipt in a Details sheet
+    /// (board docs/mocks/landing-card-compact-popup). iPhone keeps its hybrid card and audit sheet.
+    var chatCard: Bool = false
     var onApprove: (() -> Void)? = nil
     var onDecline: (() -> Void)? = nil
     var onCancel: (() -> Void)? = nil
@@ -99,6 +102,7 @@ struct LandingCandidateReceiptView: View {
     @State private var passedStepsExpanded = false
     @State private var queuedStepsExpanded = false
     @State private var auditSheetTab: InlineLandingCompact.AuditTab?
+    @State private var detailsOpen = false
 
     private var isCompactPhone: Bool {
         #if os(iOS)
@@ -128,6 +132,8 @@ struct LandingCandidateReceiptView: View {
         Group {
             if isCompactPhone {
                 compactCardBody
+            } else if chatCard {
+                chatCardBody
             } else {
                 fullCardBody
             }
@@ -190,6 +196,136 @@ struct LandingCandidateReceiptView: View {
             footer
         }
         .padding(14)
+    }
+
+    // MARK: - Compact chat card (Mac, iPad) and its Details sheet
+
+    private var chatCardBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            if candidate.state != .landed {
+                LandingStageStripView(stages: InlineLandingCopy.stages(for: candidate))
+            }
+            if let actionError, !actionError.isEmpty {
+                Text(actionError)
+                    .font(.orbitMeta)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                if candidate.catchUpAttempt > 0 || candidate.catchUpFromId != nil {
+                    Text("⚡ \(InlineLandingCopy.smartCatchUpTitle) · \(max(1, candidate.catchUpAttempt)) of 3")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                chatLine
+                Spacer(minLength: 8)
+                chatActions
+                Button("\(InlineLandingCopy.details) ›") { detailsOpen = true }
+                    .buttonStyle(.borderless)
+                    .font(.orbitLabel.weight(.semibold))
+                    .accessibilityIdentifier("landing-candidate-details")
+            }
+        }
+        .padding(14)
+        .contentShape(Rectangle())
+        .onTapGesture { detailsOpen = true }
+        .sheet(isPresented: $detailsOpen) { detailsSheet }
+    }
+
+    @ViewBuilder private var chatLine: some View {
+        switch InlineLandingCopy.chatLine(for: candidate, now: now) {
+        case let .running(name, duration, more):
+            (Text([name, duration].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(Color.accentColor)
+             + Text(more > 0 ? "  \(InlineLandingCopy.moreRunning(more))" : "").foregroundStyle(.secondary))
+                .font(.orbitMeta)
+                .lineLimit(1)
+                .accessibilityIdentifier("landing-candidate-running-step")
+        case let .quiet(text):
+            Text("\(InlineLandingCopy.badgeQuiet) · \(text)")
+                .font(.orbitMeta.weight(.semibold))
+                .foregroundStyle(.orange)
+                .lineLimit(1)
+        case let .verified(text):
+            Label(text, systemImage: "checkmark")
+                .font(.orbitMono)
+                .foregroundStyle(.green)
+                .lineLimit(1)
+        case let .failed(text):
+            Text(text)
+                .font(.orbitMeta)
+                .foregroundStyle(.red)
+                .lineLimit(1)
+        case let .plain(text):
+            Text(text)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var chatActions: some View {
+        if candidate.state == .awaitingOwner {
+            if let onDecline {
+                Button(InlineLandingCopy.notNow, action: onDecline)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(acting)
+                    .accessibilityIdentifier("landing-candidate-decline")
+            }
+            if let onApprove {
+                Button(InlineLandingCopy.mergeInto(branch), action: onApprove)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(acting)
+                    .accessibilityIdentifier("landing-candidate-approve")
+            }
+        } else if candidate.state.isCancellable, let onCancel {
+            Button(InlineLandingCopy.cancel, role: .destructive, action: onCancel)
+                .buttonStyle(.borderless)
+                .font(.orbitLabel.weight(.semibold))
+                .disabled(acting)
+                .accessibilityIdentifier("landing-candidate-cancel")
+        }
+    }
+
+    /// The full receipt, live: the sheet reads the same candidate the chat card polls.
+    private var detailsSheet: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(InlineLandingCopy.landingDetails)
+                    .font(.orbitSubtext.weight(.bold))
+                Spacer(minLength: 8)
+                Button(InlineLandingCompact.doneButton) { detailsOpen = false }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("landing-details-done")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            Divider()
+            ScrollView {
+                LandingCandidateReceiptView(
+                    candidate: candidate,
+                    now: now,
+                    acting: acting,
+                    actionError: actionError,
+                    routedTaskTitle: routedTaskTitle,
+                    routedTaskSessionId: routedTaskSessionId,
+                    showStageStrip: true,
+                    onApprove: onApprove,
+                    onDecline: onDecline,
+                    onCancel: onCancel)
+                    .padding(16)
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 720)
+        #endif
+        .accessibilityIdentifier("landing-details-sheet")
     }
 
     // MARK: - Compact iOS Hybrid Inline Layout
