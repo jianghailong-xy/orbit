@@ -12,6 +12,10 @@ describe('composer default send intent', () => {
     [{ live: true, status: 'RUNNING', numTurns: 4, nextTurnQueued: true }, 'NEXT_TURN'],
     [{ live: true, status: 'PENDING', numTurns: 0, nextTurnQueued: true }, 'NEXT_TURN'],
     [{ live: true, status: 'RUNNING', numTurns: 4, nextTurnQueued: false }, 'CURRENT_WORK'],
+    [{ live: true, status: 'AWAITING_INPUT', numTurns: 4, turnStarting: true }, 'CURRENT_WORK'],
+    [{ live: true, status: 'PENDING', numTurns: 4, turnStarting: true }, 'CURRENT_WORK'],
+    [{ live: true, status: 'PENDING', numTurns: 4, turnStarting: true, nextTurnQueued: true }, 'NEXT_TURN'],
+    [{ live: false, status: 'PENDING', numTurns: 4, turnStarting: true }, 'NEXT_TURN'],
   ] as const)('maps %o to %s', (input, expected) => {
     expect(defaultSessionTurnIntent(input)).toBe(expected);
   });

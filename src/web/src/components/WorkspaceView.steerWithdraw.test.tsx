@@ -97,12 +97,20 @@ const RUNNING: RunEvent[] = [
 ];
 
 class FakeEventSource {
+  static open: FakeEventSource[] = [];
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  close() {}
+  closed = false;
+  constructor(readonly url: string) {
+    FakeEventSource.open.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
 }
 
 let events: RunEvent[] = RUNNING;
+let session: typeof SESSION = SESSION;
 let queue: ActiveSessionTurn[] = [];
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
@@ -142,6 +150,8 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
   events = RUNNING;
+  session = SESSION;
+  FakeEventSource.open = [];
   queue = [];
   apiMock.mockReset();
   cancelMock.mockReset();
@@ -164,9 +174,9 @@ beforeEach(() => {
       if (path.includes('/diff')) return reply({ files: [] });
       if (path.includes('/turns') || path.includes('/approvals') || path.includes('/background')) return reply([]);
       if (path.includes('/created-tasks')) return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
-      return reply(SESSION);
+      return reply(session);
     }
-    if (path.startsWith('/sessions')) return reply([SESSION]);
+    if (path.startsWith('/sessions')) return reply([session]);
     if (path.startsWith('/tasks/evidence-decisions/pending')) {
       return reply({ decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] });
     }
@@ -520,5 +530,89 @@ describe('where the tray stands', { timeout: 60_000 }, () => {
     expect(band.firstElementChild).toBe(tray);
     expect(tray.compareDocumentPosition(band.querySelector('.bg-tray')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tray.nextElementSibling?.classList.contains('composer-box')).toBe(false);
+  });
+});
+
+describe('a message sent while a turn is starting', { timeout: 60_000 }, () => {
+  // The turn before is over, and the reader's next message opens a new one. A second message sent a moment
+  // later, before the runner has started that turn, is meant for it: the server has no running turn to take it
+  // into yet, so it waits as queued, and goes into the turn once the turn runs.
+  const IDLE: RunEvent[] = [
+    ...RUNNING.slice(0, 2),
+    { seq: 3, type: 'turn_end', turnId: 'turn-run', ts: '2026-10-15T09:45:00Z', payload: {} },
+  ];
+  const notYet = () =>
+    new ApiError('there is no live message turn to receive CURRENT_WORK', 409, 'CURRENT_WORK_UNAVAILABLE', {
+      code: 'CURRENT_WORK_UNAVAILABLE', reason: 'NO_CURRENT_WORK',
+    });
+
+  beforeEach(() => {
+    events = IDLE;
+    session = { ...SESSION, status: 'AWAITING_INPUT' };
+    sendMock.mockImplementation(async (_session: string, content: string, _ids?: string[], _kind?: string, intent?: string) => {
+      if (content === 'run the migration') return { turnId: 'turn-a', seq: 10, kind: 'message', placement: 'accepted' } as never;
+      if (intent === 'CURRENT_WORK') throw notYet();
+      queue = [{ turnId: 'turn-b', kind: 'message', placement: 'queued', content, createdAt: '2026-10-15T09:46:00Z' }];
+      return { turnId: 'turn-b', seq: 11, kind: 'message', placement: 'queued' } as never;
+    });
+    steerMock.mockImplementation(async () => {
+      queue = [{ ...queue[0], kind: 'steer', placement: 'steer', targetTurnId: 'turn-a' }];
+      return { turnId: 'turn-b', seq: 11, kind: 'steer', placement: 'steer', targetTurnId: 'turn-a' };
+    });
+  });
+
+  const enter = async (words: string, altKey = false): Promise<void> => {
+    const box = await type(words);
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey, bubbles: true, cancelable: true }));
+    });
+  };
+  // The runner starts the turn: the session runs, and the opening message is echoed.
+  const turnStarts = async (): Promise<void> => {
+    session = { ...SESSION, status: 'RUNNING' };
+    let stream: FakeEventSource | undefined;
+    await waitForUi(() => {
+      stream = FakeEventSource.open.find((es) => !es.closed && es.url.includes(`/sessions/${SESSION_PUBLIC}/events`));
+      expect(stream).toBeTruthy();
+    });
+    const echo = { seq: 4, type: 'user', turnId: 'turn-a', ts: '2026-10-15T09:46:05Z', payload: { text: 'run the migration' } };
+    await act(async () => stream!.onmessage?.({ data: JSON.stringify(echo) }));
+    await act(async () => client!.invalidateQueries());
+  };
+
+  it('defaults to the turn, waits queued while it starts, and goes into it once it runs', async () => {
+    await mountSession(() => expect(composer()).not.toBeNull());
+
+    await enter('run the migration');
+    await waitForUi(() => expect(sendMock).toHaveBeenCalledTimes(1));
+    expect(sendMock.mock.calls[0][4]).toBe('NEXT_TURN');
+
+    await enter('and back up the table first');
+    await waitForUi(() => expect(sendMock).toHaveBeenCalledTimes(3));
+    expect(sendMock.mock.calls[1][4]).toBe('CURRENT_WORK');
+    expect(sendMock.mock.calls[2][4]).toBe('NEXT_TURN');
+    await waitForUi(() => expect(rowState(trayRow('and back up the table first'))).toBe('Queued for next turn'));
+    expect(steerMock).not.toHaveBeenCalled();
+
+    await turnStarts();
+
+    await waitForUi(() => expect(steerMock).toHaveBeenCalledTimes(1));
+    expect(steerMock.mock.calls[0][1]).toBe('turn-b');
+    expect(document.body.textContent).not.toContain("Couldn't send it into this turn");
+  });
+
+  it('stays queued for the next turn when sent that way on purpose', async () => {
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await enter('run the migration');
+    await waitForUi(() => expect(sendMock).toHaveBeenCalledTimes(1));
+
+    await enter('then write the release notes', true);
+    await waitForUi(() => expect(sendMock).toHaveBeenCalledTimes(2));
+    expect(sendMock.mock.calls[1][4]).toBe('NEXT_TURN');
+    await waitForUi(() => expect(rowState(trayRow('then write the release notes'))).toBe('Queued for next turn'));
+
+    await turnStarts();
+    await waitForUi(() => expect(steerButton(trayRow('then write the release notes'))).toBeDefined());
+    expect(steerMock).not.toHaveBeenCalled();
   });
 });
