@@ -2029,7 +2029,7 @@ private struct SettingsMacWorkspaceMachines: View {
     /// The web's `<small>`: 0.8 of the section's 14 px, in the body colour, at 1.6.
     private static func small(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11.2))
+            .font(.orbitMachinesSmall)
             .foregroundStyle(OrbitTokens.Palette.text1)
             .frame(minHeight: 18)
             .fixedSize(horizontal: false, vertical: true)
@@ -2041,7 +2041,7 @@ private struct SettingsMacWorkspaceMachines: View {
             Text(machines.isEmpty
                  ? "No machines attached. Add a machine to start new sessions in this workspace."
                  : "\(machines.count) attached machine\(machines.count == 1 ? "" : "s")")
-                .font(.system(size: 14, weight: .bold))
+                .font(.orbitMachinesStrong)
                 .foregroundStyle(OrbitTokens.Palette.text1)
             Spacer(minLength: 0)
             Button("+ Add machine") { failure = nil; adding = true }
@@ -2061,12 +2061,12 @@ private struct SettingsMacWorkspaceMachines: View {
         let last = machines.count == 1
         return HStack(alignment: .center, spacing: 8) {
             if editable && !last {
-                Text("⠿").font(.system(size: 14)).foregroundStyle(OrbitTokens.Palette.text1)
+                Text("⠿").font(.orbitMachinesHandle).foregroundStyle(OrbitTokens.Palette.text1)
                     .accessibilityLabel("Reorder \(name)")
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(name).font(.system(size: 14, weight: .bold)).foregroundStyle(OrbitTokens.Palette.text1)
+                    Text(name).font(.orbitMachinesStrong).foregroundStyle(OrbitTokens.Palette.text1)
                         .frame(minHeight: 22)
                     ForEach(chips, id: \.self) { chip in
                         SettingsMacMachineBadge(text: Self.chipLabel(chip), tone: .neutral)
@@ -2074,7 +2074,7 @@ private struct SettingsMacWorkspaceMachines: View {
                     if editable && first { SettingsMacMachineBadge(text: "1st priority", tone: .info) }
                 }
                 Text(Self.homeShortPath(machine.workDir ?? ""))
-                    .font(.system(size: 14, design: .monospaced))
+                    .font(.orbitMachinesPath)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(minHeight: 22)
                     .textSelection(.enabled)
@@ -2172,7 +2172,7 @@ struct SettingsMacMachineBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12))
+            .font(.orbitMachineBadge)
             .lineLimit(1)
             .foregroundStyle(foreground)
             .frame(height: 22)
