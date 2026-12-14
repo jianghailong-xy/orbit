@@ -455,8 +455,8 @@ export class ReplaceProjectCoordinatorDto {
    *  Left out (or null), it starts on what the last coordinator ran on. Checked before the outgoing
    *  conversation is completed, so a pick that cannot start refuses without ending anything. */
   @IsOptional() @IsObject() successor?: CoordinatorHandoffSuccessor | null;
-  /** The owner's first instruction, from the New Session page's draft. Prototype (board coordinator-replace-model ⑦):
-   *  accepted and not delivered yet; delivering it as the owner's own turn after the opening is the server work left. */
+  /** The owner's first instruction, from the New Session page's draft (board coordinator-replace-model ⑦): queued in
+   *  the new coordinator as the owner's own next turn, after the opening. */
   @IsOptional() @IsString() @MaxLength(100_000) message?: string;
 }
 
