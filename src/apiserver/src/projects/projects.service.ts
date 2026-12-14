@@ -5069,8 +5069,6 @@ export class ProjectsService {
     const openingHandoff = handoff || project.coordinatorSessionId
       ? { note: handoff?.note ?? null, digest: await readStateDigest(this.prisma, ownerId, project.id) }
       : null;
-    const previous = project.coordinatorSession;
-    const keptFolderId = previous?.folderId && previous.workspaceId === runIn ? previous.folderId : null;
     const originSessionId = !openingHandoff ? project.originSessionId : null;
     const origin = originSessionId ? await this.prisma.session.findFirst({
       where: { id: originSessionId, ownerId },
@@ -5080,6 +5078,8 @@ export class ProjectsService {
         contextTask: { select: { projectId: true } },
       },
     }) : null;
+    const previous = project.coordinatorSession;
+    const keptFolderId = previous?.folderId && previous.workspaceId === runIn ? previous.folderId : null;
     let session: { id: string };
     try {
       session = await this.sessions.create(
