@@ -1,0 +1,8 @@
+{"id":"r_state_0","type":"get_state"}
+{"id":"r_bad_model","type":"set_model","provider":"p0-anthropic","modelId":"no-such-model"}
+{"id":"r_set_model_fast","type":"set_model","provider":"p0-anthropic","modelId":"claude-p0-fast"}
+{"id":"r_set_model_mock","type":"set_model","provider":"p0-anthropic","modelId":"claude-p0-mock"}
+{"id":"r_think_levels","type":"get_available_thinking_levels"}
+{"id":"r_set_think","type":"set_thinking_level","level":"high"}
+{not valid json
+{"id":"r_p1","type":"prompt","message":"say hello"}

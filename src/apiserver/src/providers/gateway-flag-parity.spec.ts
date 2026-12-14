@@ -79,7 +79,7 @@ test('parity: the fixture covers every kind of credential, and nothing it holds 
   const kinds = new Set(PARITY_CASES.map((c) => c.name.split('/')[0].replace(/-account$/, '')));
   assert.deepEqual([...kinds].sort(), [
     'account-pool', 'anthropic-key', 'cursor-key', 'deepseek-key', 'gemini-key', 'moonshot-key', 'openai-key',
-    'opencode-config', 'runner-login', 'subscription-token',
+    'opencode-config', 'pi-config', 'runner-login', 'subscription-token',
   ]);
   assert.deepEqual(Object.keys(before).sort(), PARITY_CASES.map((c) => c.name).sort());
 });
@@ -100,11 +100,11 @@ test('parity: flag on — only the OpenAI key\'s engines and its Claude Code ses
   const claude = 'openai-key/claude';
   // Off the OpenAI key's Claude Code case, only the OpenAI key's engines list moves.
   assert.deepEqual(changed.filter((p) => !p.startsWith(`${claude}.`)), [
-    'openai-key/codex.engines', 'openai-key/opencode.engines',
+    'openai-key/codex.engines', 'openai-key/opencode.engines', 'openai-key/pi.engines',
   ]);
-  for (const name of ['openai-key/codex', 'openai-key/opencode', claude]) {
-    assert.deepEqual(before[name].engines, ['codex', 'opencode'], `${name} before`);
-    assert.deepEqual(now[name].engines, ['codex', 'claude', 'opencode'], `${name} now: codex stays the default (D7)`);
+  for (const name of ['openai-key/codex', 'openai-key/opencode', 'openai-key/pi', claude]) {
+    assert.deepEqual(before[name].engines, ['codex', 'opencode', 'pi'], `${name} before`);
+    assert.deepEqual(now[name].engines, ['codex', 'claude', 'opencode', 'pi'], `${name} now: codex stays the default (D7)`);
   }
   for (const c of PARITY_CASES) {
     if (c.name === claude || c.name.startsWith('openai-key/')) continue;
@@ -113,7 +113,7 @@ test('parity: flag on — only the OpenAI key\'s engines and its Claude Code ses
 
   // Claude Code on the OpenAI key: refused before; now dispatched through the gateway, on a minted token.
   assert.equal(before[claude].env, null);
-  assert.equal(before[claude].refusal, 'provider "openai" cannot run on Claude Code; it runs on Codex, OpenCode');
+  assert.equal(before[claude].refusal, 'provider "openai" cannot run on Claude Code; it runs on Codex, OpenCode, PI');
   assert.equal(before[claude].resolution.dispatchable, false);
   assert.equal(now[claude].refusal, null);
   const env = now[claude].env!;
@@ -161,7 +161,7 @@ test('parity: ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY on — only the own Codex login p
   // Claude Code on the owner's own pool: refused before; now dispatched through /api/gw/anthropic on the pool's
   // session token — never an account's token, and no Codex endpoint or key variable.
   assert.equal(before[OWN].env, null);
-  assert.equal(before[OWN].refusal, 'provider "codex-pool" cannot run on Claude Code; it runs on Codex, OpenCode');
+  assert.equal(before[OWN].refusal, 'provider "codex-pool" cannot run on Claude Code; it runs on Codex, OpenCode, PI');
   assert.equal(now[OWN].refusal, null);
   const env = now[OWN].env!;
   assert.ok(env.ANTHROPIC_AUTH_TOKEN.startsWith(POOL_LOGIN_TOKEN_PREFIX));
@@ -179,7 +179,7 @@ test('parity: ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY on — only the own Codex login p
 test('parity: both flags on — the two sets of differences, and nothing else', async () => {
   const now = await buildAll('true', 'true');
   const changed = diffAll(now).filter((p) => !p.startsWith(`${OWN}.`) && !p.startsWith('openai-key/claude.'));
-  assert.deepEqual(changed, ['account-pool/codex.engines', 'openai-key/codex.engines', 'openai-key/opencode.engines']);
+  assert.deepEqual(changed, ['account-pool/codex.engines', 'openai-key/codex.engines', 'openai-key/opencode.engines', 'openai-key/pi.engines']);
   assert.deepEqual(now[SHARED], before[SHARED]);
   assert.equal(now[OWN].env?.ANTHROPIC_AUTH_TOKEN, 'orbit-gwl-parity-session-token');
   assert.ok(now['openai-key/claude'].env?.ANTHROPIC_AUTH_TOKEN.startsWith(KEY_GATEWAY_TOKEN_PREFIX));
