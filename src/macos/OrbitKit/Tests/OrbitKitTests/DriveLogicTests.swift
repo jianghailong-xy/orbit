@@ -590,6 +590,7 @@ final class DriveLogicTests: XCTestCase {
                     entry("3", "b.MP4"), entry("4", "c.png", size: 90 * 1024 * 1024), entry("5", "d.pdf"),
                     entry("6", "README.md"), entry("7", "e.zip"), entry("8", "f.mp3")]
         XCTAssertEqual(DriveLogic.viewerFiles(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(rows.filter(DriveLogic.isViewable).map(\.id), ["1", "2", "3", "4", "5", "6"])
         XCTAssertTrue(DriveLogic.isVideo("x.webm"))
         XCTAssertFalse(DriveLogic.isVideo("x.mp3"))
         XCTAssertEqual(DriveLogic.viewerCounter(index: 2, total: 6), "3 / 6")
