@@ -9029,6 +9029,12 @@ model PoolCodexLogin {
   throttledUntil  DateTime?    @map("throttled_until")
   usage           Json?
   usageReadAt     DateTime?    @map("usage_read_at")
+  // Migration 2297, written by the pool gateway: the model slugs the Codex backend's `GET /codex/models`
+  // listed for this account, and the `plan` it was read under — a list read under another plan than the
+  // account's current one counts as unread (codex-pool-models.ts).
+  models          Json?
+  modelsPlan      String?      @map("models_plan")
+  modelsReadAt    DateTime?    @map("models_read_at")
   createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt       DateTime     @updatedAt @map("updated_at")
 
