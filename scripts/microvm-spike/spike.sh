@@ -100,12 +100,26 @@ runc-init)
       && kubectl -n $NS logs spike-runc-init && kubectl -n $NS delete pod spike-runc-init --wait" ;;
 runc-up)
   render runc-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" | s3 "$CREATE" ;;
+runc-load)
+  tar=${1:?PAYLOAD_TAR}
+  sum=$(sha256sum < "$tar" | cut -d' ' -f1)
+  "$0" down spike-runc
+  s3 'mkdir -p /var/lib/orbit-microvm-spike && chmod 0755 /var/lib/orbit-microvm-spike'
+  start=$(date +%s.%N)
+  s3 'cat > /var/lib/orbit-microvm-spike/payload.tar && chmod 0644 /var/lib/orbit-microvm-spike/payload.tar' < "$tar"
+  echo "payload copied to .3 in $(awk -v a="$start" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }') s"
+  render runc-load-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" SUM="$sum" | s3 kubectl create -f -
+  s3 "kubectl -n $NS wait --for=jsonpath='{.status.phase}'=Succeeded pod/spike-runc-load --timeout=900s; \
+      kubectl -n $NS logs spike-runc-load; kubectl -n $NS delete pod spike-runc-load --wait; \
+      rm -f /var/lib/orbit-microvm-spike/payload.tar" ;;
 push)
   target=${1:?NAME or runc} tar=${2:?PAYLOAD_TAR}
   sum=$(sha256sum < "$tar" | cut -d' ' -f1)
   start=$(date +%s.%N)
   if [ "$target" = runc ]; then
-    k exec -i spike-runc -c runner -- sh -c 'mkdir -p /home/orbit/spike && cat > /home/orbit/spike/payload.tar' < "$tar"
+    # Every argument must survive ssh joining them with spaces: no quoting, no shell syntax.
+    echo 'mkdir -p /home/orbit/spike' | "$0" runc
+    k exec -i spike-runc -c runner -- dd of=/home/orbit/spike/payload.tar bs=1M status=none < "$tar"
   else
     echo 'mkdir -p /home/orbit/spike && chown 10001:10001 /home/orbit/spike && rm -f /home/orbit/spike/payload.tar
       (setsid socat -u VSOCK-LISTEN:1025 CREATE:/home/orbit/spike/payload.tar >/run/put.log 2>&1 &); sleep 1' | "$0" guest "$target"
@@ -115,13 +129,25 @@ push)
   unpack="cd /home/orbit/spike && echo '$sum  payload.tar' | sha256sum -c && tar -xf payload.tar && rm payload.tar && ls"
   if [ "$target" = runc ]; then echo "$unpack" | "$0" runc; else echo "$unpack && chown -R 10001:10001 ." | "$0" guest "$target"; fi ;;
 bench)
+  # The step runs detached inside the runner, and this side polls every 10 s for its exit status, then prints its
+  # output: a kubectl exec (or the guest's vsock connection) dropped during a long, quiet step cannot end it.
+  # bench.sh times the step itself, so the polling does not change the measured time.
   target=${1:?NAME or runc} step=${2:?STEP} rep=${3:-0}
+  run=/home/orbit/spike/run/$step-$rep
   if [ "$target" = runc ]; then
-    echo "bash /home/orbit/spike/bench.sh runc $step $rep" | "$0" runc
+    via=("$0" runc) cmd="bash /home/orbit/spike/bench.sh runc $step $rep"
   else
-    echo "setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all env -i HOME=/home/orbit \
-      PATH=/usr/local/bin:/usr/bin:/bin bash /home/orbit/spike/bench.sh clh $step $rep" | "$0" guest "$target"
-  fi ;;
+    via=("$0" guest "$target")
+    cmd="setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all env -i HOME=/home/orbit"
+    cmd+=" PATH=/usr/local/bin:/usr/bin:/bin bash /home/orbit/spike/bench.sh clh $step $rep"
+  fi
+  echo "mkdir -p /home/orbit/spike/run && rm -f $run.out $run.rc
+    setsid -f sh -c '$cmd >$run.out 2>&1; echo \$? >$run.rc' </dev/null >/dev/null 2>&1" | "${via[@]}"
+  for _ in $(seq 1 720); do   # at most two hours
+    echo "test -e $run.rc" | "${via[@]}" 2>/dev/null && break
+    sleep 10
+  done
+  echo "cat $run.out; exit \$(cat $run.rc)" | "${via[@]}" ;;
 ab)
   name=${1:?NAME} step=${2:?STEP} reps=${3:?REPS}
   for rep in $(seq 1 "$reps"); do

@@ -4,7 +4,9 @@
 # one, and hold no Cloud Hypervisor Pod at all while a W9 sandbox exists or is queued.
 #
 # Every 10 s it looks for what the slot is owed to:
-# - a Pod outside the spike's namespace that asks for a KVM slot and is Pending;
+# - a Pod outside the spike's namespace that asks for a KVM slot and that the scheduler could not place
+#   (PodScheduled False). A Pod already placed has its slot, even while it is still starting: on 2026-12-15 an
+#   Android canary still pulling its image made an earlier version of this rule yield for nothing;
 # - the scheduler refusing one for want of a slot in the last 90 s (the manager deletes such a Pod and queues the
 #   sandbox again, §16.11);
 # - a W9 sandbox: a Pod in orbit-cloud-sandboxes labelled orbit.dev/sandbox-kind=windows and not named
@@ -28,7 +30,8 @@ owed() { # what a KVM slot is owed to, one line each; fails if the cluster canno
   pending=$(kubectl get pods -A -o json | jq -r --arg ns "$NS" --arg kvm "$KVM" '
       .items[] | select(.metadata.namespace != $ns and .status.phase == "Pending")
       | select([.spec.containers[].resources.requests[$kvm] // empty] | length > 0)
-      | "pending \(.metadata.namespace)/\(.metadata.name)"') || return 1
+      | select(any(.status.conditions[]?; .type == "PodScheduled" and .status == "False"))
+      | "unschedulable \(.metadata.namespace)/\(.metadata.name)"') || return 1
   refused=$(kubectl get events -A --field-selector reason=FailedScheduling -o json | jq -r --arg ns "$NS" '
       .items[] | select(.metadata.namespace != $ns and (.message | test("kubevirt.io/kvm")))
       | select((now - ((.lastTimestamp // .eventTime // .metadata.creationTimestamp) | sub("\\.[0-9]+"; "") | fromdateiso8601)) < 90)
