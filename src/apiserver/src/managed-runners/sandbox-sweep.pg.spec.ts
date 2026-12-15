@@ -498,8 +498,8 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.equal(on.cluster.calls.slice(callsBefore).filter((c) => c.op === 'getClusterClass').length, 0, 'no readiness read while off');
     assert.equal(on.canary.pods.length, canariesBefore, 'no canary while off');
     await stoppedKeepingStorage(off, running.id, 'SWITCHED_OFF');
-    const failed = await off.drive(starting.id, 'FAILED');
-    assert.match(failed.failure ?? '', /stopped \(SWITCHED_OFF\) before it first ran/);
+    const cancelled = await off.drive(starting.id, 'CANCELLED');
+    assert.deepEqual([cancelled.stopReason, cancelled.failure], ['SWITCHED_OFF', null]);
     for (let i = 0; i < 3; i += 1) await off.lifecycle.advance(starting.id);
     assert.equal(off.cluster.object('persistentvolumeclaims', `sandbox-${starting.id}`), undefined, 'one that never ran keeps no volume');
     off.later(SANDBOX_KEEP_DAYS * DAY + MINUTE);

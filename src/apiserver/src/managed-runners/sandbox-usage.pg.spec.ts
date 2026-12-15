@@ -79,7 +79,7 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     await w.lifecycle.stop(accountId, cycled.id, 'OWNER');
     await w.lifecycle.stop(accountId, neverRan.id, 'OWNER');
     await w.drive(cycled.id, 'STOPPED');
-    await w.drive(neverRan.id, 'FAILED');
+    await w.drive(neverRan.id, 'CANCELLED');
     assert.deepEqual(await control.usage(me, w.clock.now), {
       asOf: '2026-12-02T11:30:00.000Z',
       months: [{

@@ -300,7 +300,7 @@ export class SandboxSweep {
     const after = await this.lifecycle.stop(row.accountId, row.id, reason);
     if (after.stopReason === reason || after.state === 'FAILED') {
       report.stopped.push({ id: row.id, reason });
-      this.log.log(`sandbox ${row.id} is stopping (${reason})`);
+      this.log.log(after.state === 'CANCELLED' ? `sandbox ${row.id} was cancelled (${reason})` : `sandbox ${row.id} is stopping (${reason})`);
     }
   }
 
@@ -424,7 +424,7 @@ export class SandboxSweep {
     if (!named) return false;
     if (named.kind === 'canary') return false;
     const row = rows.get(named.id);
-    // A stopped sandbox has no Pod; a failed or purged one's Pods are the worker's to delete (settle).
+    // A stopped sandbox has no Pod; a cancelled, failed or purged one's Pods are the worker's to delete (settle).
     return row !== undefined && row.state !== 'STOPPED';
   }
 }

@@ -320,6 +320,26 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     });
     assert.equal((await w.admit(failed, {}, 1)).recycled?.id, broken.id);
 
+    // One that was cancelled before it first ran is never kept (§6), even while its volume still waits to be deleted:
+    // its compute releases on cancel, its disk releases via releaseSandboxDisk, it is not counted toward kept, it is
+    // not recycled, and it cannot be woken.
+    const cancelledAccount = await w.account();
+    for (let i = 0; i < 4; i += 1) await w.stop(cancelledAccount, (await w.create(cancelledAccount)).id);
+    const cancelling = await w.create(cancelledAccount);
+    await inSandboxAccount(db, cancelledAccount, async (tx) => {
+      await tx.managedSandbox.update({ where: { id: cancelling.id }, data: { state: 'CANCELLED', stopReason: 'AGENT', stoppedAt: day(2) } });
+      await releaseSandboxCompute(tx, cancelling.id);
+    });
+    const afterCancel = await w.row(cancelling.id);
+    assert.deepEqual([afterCancel.reservedPods, afterCancel.reservedCpu, afterCancel.reservedDiskGiB], [0, 0, cancelling.diskGiB]);
+    assert.equal((await w.admit(cancelledAccount, {}, 5)).recycled, null, 'cancelled sandbox does not count toward kept cap');
+    assert.equal(await inSandboxAccount(db, cancelledAccount, (tx) => releaseSandboxDisk(tx, cancelling.id)), true, 'disk reservation is released');
+    assert.equal((await w.row(cancelling.id)).reservedDiskGiB, 0);
+    await assert.rejects(w.wake(cancelledAccount, cancelling.id), (error: unknown) => {
+      const body = (error as { getResponse?(): { code?: string } }).getResponse?.();
+      return body?.code === 'SANDBOX_NOT_WAKEABLE';
+    });
+
     // One that failed before it first ran is never kept (§6), even while its volume still waits to be deleted: it
     // does not count toward the limit, and it is not what a create recycles.
     const other = await w.account();

@@ -136,7 +136,7 @@ test('a create at the kept limit recycles the oldest stopped sandbox', { skip: !
         select: { id: true, state: true, purgeReason: true, hasRun: true, reservedDiskGiB: true, reservedPods: true, events: { where: { kind: 'PURGED' }, select: { purgeReason: true } } },
       });
       return {
-        kept: rows.filter((r) => r.reservedDiskGiB > 0 && r.state !== 'PURGED' && !(r.state === 'FAILED' && !r.hasRun)).length,
+        kept: rows.filter((r) => r.reservedDiskGiB > 0 && r.state !== 'PURGED' && r.state !== 'CANCELLED' && !(r.state === 'FAILED' && !r.hasRun)).length,
         running: rows.filter((r) => r.reservedPods > 0).length,
         volumes: rows.filter((r) => pvcOf(r.id)).length,
         recycled: rows.filter((r) => r.purgeReason === 'RECYCLED').map((r) => r.id).sort(),
