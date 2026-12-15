@@ -385,6 +385,7 @@ final class PendingTrayTests: XCTestCase {
         XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("antigravity"))
         XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("kimi"))
         XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("dsh"))
+        XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("pi"))
         for runtime in ["opencode", "cursor", "grok"] {
             XCTAssertFalse(SteerDelivery.runtimeTakesMidTurnSteer(runtime), runtime)
         }
