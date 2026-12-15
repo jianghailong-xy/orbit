@@ -365,4 +365,31 @@ final class ComposerHandoffWiringTests: XCTestCase {
                                + "starts an ordinary turn and nothing else")
         }
     }
+
+    /// The main checkout card's "Ask the agent", and its result lines' asks, arm the same bar as
+    /// every Chat about this rather than writing their prompt into the composer's box; and that
+    /// prompt, a whole request, goes with nothing typed (web: `startMainCheckoutAsk`).
+    func testTheMainCheckoutAskArmsTheComposer() throws {
+        let views = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MainCheckoutViews.swift")
+        XCTAssertFalse(views.contains("console.composerText = MainCheckoutCopy"),
+                       "an ask must not paste its prompt into the box: it arms the reply bar")
+        XCTAssertEqual(views.components(separatedBy: "console.startMainCheckoutAsk(").count - 1, 4,
+                       "the card's menu, the review sheet's menu, and the combine and rebase links all arm it")
+
+        let console = try source(Self.consolePath)
+        let arming = try section(console, from: "func startMainCheckoutAsk(", to: "func cancelChatReply")
+        for piece in ["target: .mainCheckoutAsk(context: prompt)", "banner: banner",
+                      "placeholder: MainCheckoutCopy.askPlaceholder"] {
+            XCTAssertTrue(arming.contains(piece), "an armed ask carries \(piece)")
+        }
+        let reroute = try section(console, from: "// An armed reply answers a question",
+                                  to: "// Resume eligibility depends on")
+        let branch = try section(reroute, from: "case .mainCheckoutAsk(let context):", to: "case .planChange(let context):")
+        XCTAssertTrue(branch.contains(#"overrideText: text.isEmpty ? context : "\(context)\n\n\(text)""#),
+                      "the prompt goes in front of what was typed, and alone when nothing was")
+        XCTAssertTrue(console.contains("|| canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }"),
+                      "Send lights with nothing typed while an ask is armed")
+        XCTAssertTrue(console.contains("guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || replyContext?.target.sendsAlone == true)) else {"),
+                      "and the send itself lets it through")
+    }
 }

@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workspace row menu — redesign</title>
+<style>
+  :root { --border: #dee0e3; --border-subtle: #eceef1; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --brand: #3370ff; --brand-tint: #eaf1ff; --success: #2ea121; --warn: #d97706; --warn-tint: #fff4e0;
+    --danger: #f54a45; --danger-tint: #fdecec; --fill: #f2f3f5; --hover: #f5f6f7; --nav: #f7f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 15px/1.55 Inter, "Helvetica Neue", Arial, sans-serif; color: var(--text-1); }
+  code { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 13px; background: var(--fill); padding: 1px 5px; border-radius: 4px; }
+
+  /* ---------- board chrome ---------- */
+  .b-part { width: 1500px; padding: 36px 40px 40px; background: #fff; margin: 0 0 24px; }
+  .b-part h2 { font-size: 26px; margin: 0 0 4px; }
+  .b-sub { color: var(--text-2); margin: 0 0 22px; max-width: 1240px; }
+  .b-row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  .b-cell { display: flex; flex-direction: column; gap: 10px; }
+  .b-tag { align-self: flex-start; font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+  .b-tag.today { background: var(--fill); color: var(--text-2); }
+  .b-tag.new { background: var(--brand-tint); color: var(--brand); }
+  .b-tag.q { background: var(--warn-tint); color: var(--warn); }
+  .b-cap { font-size: 13.5px; color: var(--text-2); max-width: 332px; margin: 0; }
+  .b-cap b { color: var(--text-1); }
+  .b-frame { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.06); background: #fff; }
+  .b-frame img { display: block; }
+  .b-pin { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; z-index: 5;
+    background: var(--danger); color: #fff; font: 700 14px/26px Inter, sans-serif; text-align: center; box-shadow: 0 0 0 3px #fff; }
+  .b-notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; }
+  .b-notes li { display: flex; gap: 10px; }
+  .b-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--danger); color: #fff; font: 700 12px/22px Inter, sans-serif; text-align: center; margin-top: 2px; }
+  .b-n.g { background: var(--brand); }
+  .b-n.q { background: var(--warn); }
+
+  /* ---------- the mocked sidebar ---------- */
+  .nav { width: 330px; background: var(--nav); padding: 14px 10px 18px; position: relative; font-size: 14px; }
+  .nav-h { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px 8px; font-weight: 600; color: var(--text-2); }
+  .nav-h .c { color: var(--text-3); font-weight: 500; }
+  .it { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 6px; color: var(--text-1); position: relative; }
+  .it.hover, .it.menu-open { background: var(--hover); }
+  .it.active { background: var(--brand-tint); color: var(--brand); }
+  .it.active.menu-open { box-shadow: inset 0 0 0 1.5px var(--brand); }
+  .it .ico { width: 18px; height: 18px; flex: none; color: var(--text-2); position: relative; }
+  .it.active .ico { color: var(--brand); }
+  .it .ico svg { width: 18px; height: 18px; display: block; }
+  .it .dot { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px var(--nav); }
+  .it .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .it .mach { color: var(--text-3); font-size: 12.5px; }
+  .it .kb { color: var(--text-3); font-size: 12px; }
+  .it .cnt { min-width: 18px; height: 18px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 600; text-align: center; line-height: 18px; padding: 0 5px; }
+  .it .keb { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: var(--text-2); background: #e8eaed; font-weight: 700; letter-spacing: 1px; }
+  .it .keb.focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .it.dis .nm, .it.dis .ico { color: var(--text-3); }
+  .pill { font-size: 11px; font-weight: 600; padding: 0 7px; height: 18px; line-height: 18px; border-radius: 9px; background: var(--fill); color: var(--text-2); }
+  .pill.warn { background: var(--warn-tint); color: var(--warn); }
+
+  /* ---------- the menu ---------- */
+  .menu { position: absolute; z-index: 4; width: 232px; background: #fff; border-radius: 12px; padding: 6px;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.06), 0 10px 30px rgba(0,0,0,.14); font-size: 14px; }
+  .mi { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: 7px; color: var(--text-1); }
+  .mi svg { width: 16px; height: 16px; color: var(--text-2); flex: none; }
+  .mi.hl { background: var(--hover); }
+  .mi.danger, .mi.danger svg { color: var(--danger); }
+  .mi.brand, .mi.brand svg { color: var(--brand); }
+  .mi .r { margin-left: auto; color: var(--text-3); font-size: 12px; }
+  .sep { height: 1px; background: var(--border-subtle); margin: 5px 4px; }
+  .cursor { position: absolute; z-index: 6; width: 14px; height: 20px; }
+
+  /* ---------- macOS / Android ---------- */
+  .mac { width: 250px; background: rgba(246,246,246,.98); border-radius: 8px; padding: 5px; font: 13px/1 -apple-system, "Helvetica Neue", Arial, sans-serif;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 8px 24px rgba(0,0,0,.18); }
+  .mac .m { height: 22px; line-height: 22px; padding: 0 10px; border-radius: 4px; }
+  .mac .m.hl { background: #0a64d8; color: #fff; }
+  .mac .m.add { color: var(--brand); }
+  .mac .m.add.danger { color: var(--danger); }
+  .mac .s { height: 1px; background: rgba(0,0,0,.1); margin: 5px 10px; }
+  .mac .m.gone { color: var(--text-3); text-decoration: line-through; }
+  .sheet { width: 340px; background: #fff; border-radius: 22px 22px 0 0; padding: 10px 0 18px; box-shadow: 0 -4px 20px rgba(0,0,0,.1); }
+  .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: #c9cdd4; margin: 0 auto 12px; }
+  .sheet .t { padding: 0 22px 10px; font-weight: 600; font-size: 15px; }
+  .sheet .t span { display: block; font-weight: 400; color: var(--text-2); font-size: 13px; }
+  .sheet .r { display: flex; align-items: center; gap: 16px; height: 48px; padding: 0 22px; font-size: 15px; }
+  .sheet .r svg { width: 20px; height: 20px; color: var(--text-2); }
+  .sheet .r.danger, .sheet .r.danger svg { color: var(--danger); }
+  .sheet .sp { height: 1px; background: var(--border-subtle); margin: 4px 0; }
+
+  /* ---------- confirm ---------- */
+  .dlg { width: 440px; background: #fff; border-radius: 14px; padding: 22px 24px 20px; box-shadow: 0 0 0 1px rgba(0,0,0,.05), 0 16px 40px rgba(0,0,0,.16); }
+  .dlg h3 { margin: 0 0 8px; font-size: 17px; }
+  .dlg p { margin: 0 0 10px; color: var(--text-2); font-size: 14px; }
+  .dlg .warnbox { background: var(--warn-tint); color: #8a4b00; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; margin-bottom: 14px; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font: 500 14px Inter, sans-serif; }
+  .btn.ghost { border-color: transparent; color: var(--brand); }
+  .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn.link { border: 0; padding: 0; height: auto; color: var(--brand); background: none; }
+  .toast { display: flex; align-items: center; gap: 14px; background: #1f2329; color: #fff; border-radius: 10px; padding: 10px 16px; font-size: 14px; width: 380px; }
+  .toast .u { margin-left: auto; color: #8fb2ff; font-weight: 600; }
+
+  table.spec { border-collapse: collapse; font-size: 14px; width: 100%; }
+  table.spec th, table.spec td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  table.spec th { color: var(--text-2); font-weight: 600; font-size: 13px; background: var(--nav); }
+  td.y { color: var(--success); font-weight: 600; } td.n { color: var(--text-3); } td.new { color: var(--brand); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="cloud" viewBox="0 0 24 24"><path d="M7 18h10.5a4 4 0 0 0 .4-7.98A6 6 0 0 0 6.2 9.6 4.2 4.2 0 0 0 7 18z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="machine" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 20h7M12 16.5V20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v6M14 9v6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.2 8.8l5 3.2-5 3.2z" fill="currentColor"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2a1.5 1.5 0 0 0 1.5 1.3h6.2a1.5 1.5 0 0 0 1.5-1.3L17.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10.5 21 19 10h-6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="addm" viewBox="0 0 24 24"><rect x="3" y="4.5" width="13" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.5 18.5h6M9.5 14.5v4M19 13v7M15.5 16.5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="arrow" viewBox="0 0 14 20"><path d="M1 1v15.5l4-3.6 2.6 5.8 2.4-1.1-2.6-5.6H13z" fill="#111" stroke="#fff" stroke-width="1.2"/></symbol>
+</svg>
+
+<!-- ===================================================== 1. today -->
+<section class="b-part">
+  <h2>Workspace row menu — today</h2>
+  <p class="b-sub">The sidebar's ⋯ on a workspace row (web, light), and what the same row offers on macOS. The web menu holds one vague item and one destructive one; it covers the row it belongs to; it has nothing for using the workspace; and half of it is a destructive item that the Settings page already offers.</p>
+  <div class="b-row">
+    <div class="b-cell">
+      <span class="b-tag today">Web today</span>
+      <div class="b-frame">
+        <img src="today.png" style="width:420px">
+        <span class="b-pin" style="left:40px;top:142px">1</span>
+        <span class="b-pin" style="left:330px;top:155px">2</span>
+        <span class="b-pin" style="left:330px;top:244px">3</span>
+      </div>
+    </div>
+    <div class="b-cell">
+      <span class="b-tag today">macOS today — right-click</span>
+      <div class="mac" style="position:relative">
+        <div class="m">New Session</div>
+        <div class="m">Open Sessions</div>
+        <div class="s"></div>
+        <div class="m">Workspace Settings…</div>
+        <div class="m">Copy Path</div>
+        <div class="m">Show Machine</div>
+        <span class="b-pin" style="left:236px;top:14px">4</span>
+      </div>
+      <p class="b-cap"><code>MainView.swift</code> <code>workspaceMenu</code>. No Delete, no Disable.</p>
+    </div>
+    <div class="b-cell" style="flex:1;min-width:440px">
+      <ul class="b-notes">
+        <li><span class="b-n">1</span><span><b>The menu hides its own row.</b> The highlighted row sits under the popover, so you can't see which workspace you're about to delete. The menu is meant to open below the ⋯ (<code>side="bottom" align="end"</code>), so this is a positioning bug to fix, not a layout choice.</span></li>
+        <li><span class="b-n">2</span><span><b>“Configure” is vague, and it's the only safe item.</b> Clicking the row opens the console, but the menu has nothing for using the workspace: no New session, nothing about its machine.</span></li>
+        <li><span class="b-n">3</span><span><b>Half the menu is a destructive item.</b> Delete sits one click from a hover, in a place people open to do everyday things. The workspace's Settings page already has Delete, next to Disable, in its Danger zone.</span></li>
+        <li><span class="b-n">4</span><span><b>Two clients, two lists.</b> macOS already has a fuller row menu with different names (“Workspace Settings…”, not “Configure”). The settings page's own ⋯ (Open console, Duplicate) is a third list.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== 2. proposal -->
+<section class="b-part">
+  <h2>Proposal — a short menu of quick actions, Settings last</h2>
+  <p class="b-sub">The top group is for using the workspace. The bottom group is for changing it: Add machine… (GitHub workspaces), then Settings, where everything else lives — Duplicate, Disable, Delete. No red item in the sidebar. A row shows two or three items. The menu opens below the ⋯ and the row stays outlined, so you can always see which workspace it belongs to.</p>
+  <div class="b-row">
+    <div class="b-cell">
+      <span class="b-tag new">Web — ⋯ on hover</span>
+      <div class="b-frame" style="overflow:visible">
+        <div class="nav" style="height:330px">
+          <div class="nav-h">Workspaces <span class="c">23</span></div>
+          <div class="it"><span class="ico"><svg><use href="#cloud"/></svg><span class="dot"></span></span><span class="nm">orbit-ws01</span><span class="kb">⌘1</span></div>
+          <div class="it active menu-open"><span class="ico"><svg><use href="#folder"/></svg><span class="dot"></span></span><span class="nm">orbit <span class="mach">· GitHub · wikova</span></span><span class="keb">···</span></div>
+          <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit-site</span><span class="kb">⌘3</span></div>
+          <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">scratch</span><span class="kb">⌘4</span></div>
+          <div class="menu" style="left:88px;top:126px">
+            <div class="mi hl"><svg><use href="#plus"/></svg>New session</div>
+            <div class="sep"></div>
+            <div class="mi"><svg><use href="#addm"/></svg>Add machine…</div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="b-cell">
+      <span class="b-tag new">macOS — right-click, aligned</span>
+      <div class="mac">
+        <div class="m">New Session</div>
+        <div class="m gone">Open Sessions</div>
+        <div class="m gone">Copy Path</div>
+        <div class="m gone">Show Machine</div>
+        <div class="s"></div>
+        <div class="m add">Add Machine…</div>
+        <div class="m">Settings…</div>
+      </div>
+      <p class="b-cap">“Open Sessions” is what a click on the row already does; “Copy Path” isn't needed; “Show Machine” is on the Settings page and is ambiguous when a workspace has several machines. <b>Blue</b> = added. “Workspace Settings…” becomes “Settings…” and moves last. (macOS keeps its ellipsis: the item opens a sheet.)</p>
+    </div>
+    <div class="b-cell">
+      <span class="b-tag new">Android — long-press in the drawer</span>
+      <div class="b-frame" style="background:#f2f3f5;padding:40px 0 0">
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="t">orbit<span>GitHub · wikova</span></div>
+          <div class="r"><svg><use href="#plus"/></svg>New session</div>
+          <div class="sp"></div>
+          <div class="r"><svg><use href="#addm"/></svg>Add machine…</div>
+          <div class="r"><svg><use href="#gear"/></svg>Settings</div>
+        </div>
+      </div>
+      <p class="b-cap">Today a long-press on a several-machine row lists its machines (<code>DrawerChrome.kt</code>). That moves to Settings, and long-press opens this sheet on every row.</p>
+    </div>
+    <div class="b-cell" style="width:340px">
+      <ul class="b-notes">
+        <li><span class="b-n g">A</span><span><b>New session</b>: the row click opens the session list; this is the one step the menu saves. It uses the existing <code>/workspaces/&lt;id&gt;/new</code> route.</span></li>
+        <li><span class="b-n g">B</span><span><b>Add machine…</b> on GitHub workspaces: opens Settings with its Add machine dialog already up (the existing <code>?addMachine=1</code>, the same link the no-machine screen uses). A folder workspace lives on one machine, so it doesn't get the item.</span></li>
+        <li><span class="b-n g">C</span><span><b>Settings</b>, last: everything else about the workspace, including Delete, is one click further.</span></li>
+        <li><span class="b-n g">D</span><span><b>Gone from the menu:</b> Copy path (not needed), Delete workspace… (Settings › Danger zone), Disable (same place), Show machine (Settings › Machines), Duplicate (Settings header ⋯).</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== 3. states -->
+<section class="b-part">
+  <h2>States — items appear when they apply, nothing is greyed out</h2>
+  <p class="b-sub">Only two things change the list: an Orbit Cloud machine that's asleep, and whether the workspace can take more machines. Everything else — offline machines, low disk, queued work, sessions that need you — is already shown on the row and explained on the Settings page or in the session list.</p>
+  <div class="b-row">
+    <div class="b-cell">
+      <span class="b-tag new">① Orbit Cloud asleep</span>
+      <div class="b-frame" style="overflow:visible">
+        <div class="nav" style="height:230px">
+          <div class="it menu-open"><span class="ico"><svg><use href="#cloud"/></svg></span><span class="nm">orbit-ws01</span><span class="pill warn">Asleep</span><span class="keb">···</span></div>
+          <div class="menu" style="left:88px;top:56px">
+            <div class="mi hl"><svg><use href="#bolt"/></svg>Wake machine</div>
+            <div class="mi"><svg><use href="#plus"/></svg>New session</div>
+            <div class="sep"></div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
+          </div>
+        </div>
+      </div>
+      <p class="b-cap"><b>Wake machine</b> first, using the existing <code>POST /managed-runner/wake</code>. Hidden while it wakes. An offline machine of your own gets nothing: Orbit can't wake it.</p>
+    </div>
+    <div class="b-cell">
+      <span class="b-tag new">② GitHub workspace, several machines</span>
+      <div class="b-frame" style="overflow:visible">
+        <div class="nav" style="height:230px">
+          <div class="it menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit <span class="mach">· 3 machines</span></span><span class="keb">···</span></div>
+          <div class="menu" style="left:88px;top:56px">
+            <div class="mi"><svg><use href="#plus"/></svg>New session</div>
+            <div class="sep"></div>
+            <div class="mi hl"><svg><use href="#addm"/></svg>Add machine…</div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
+          </div>
+        </div>
+      </div>
+      <p class="b-cap">Machines can be added, so <b>Add machine…</b> is in. With <b>no machines yet</b>, New session goes and Add machine… moves to the top.</p>
+    </div>
+    <div class="b-cell">
+      <span class="b-tag new">③ No machine (config-only)</span>
+      <div class="b-frame" style="overflow:visible">
+        <div class="nav" style="height:230px">
+          <div class="it menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">shared-config <span class="mach">· Shared</span></span><span class="keb">···</span></div>
+          <div class="menu" style="left:88px;top:56px">
+            <div class="mi hl"><svg><use href="#gear"/></svg>Settings</div>
+          </div>
+        </div>
+      </div>
+      <p class="b-cap">Today this row's menu is Delete only. With Delete gone it would be empty, so Settings has to open for it (that's where Delete now is). <b>Open question</b> — see page ④.</p>
+    </div>
+    <div class="b-cell">
+      <span class="b-tag new">④ Right-click — same list at the pointer</span>
+      <div class="b-frame" style="overflow:visible">
+        <div class="nav" style="height:230px">
+          <div class="it"><span class="ico"><svg><use href="#cloud"/></svg></span><span class="nm">orbit-ws01</span><span class="kb">⌘1</span></div>
+          <div class="it menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit-site</span><span class="kb">⌘2</span></div>
+          <svg class="cursor" style="left:86px;top:64px"><use href="#arrow"/></svg>
+          <div class="menu" style="left:92px;top:80px">
+            <div class="mi"><svg><use href="#plus"/></svg>New session</div>
+            <div class="sep"></div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
+          </div>
+        </div>
+      </div>
+      <p class="b-cap">Tab also reaches the ⋯: it shows on keyboard focus, and Shift+F10 or the Menu key opens it.</p>
+    </div>
+  </div>
+
+  <div class="b-row" style="margin-top:30px">
+    <div class="b-cell" style="flex:1">
+      <span class="b-tag today">⑤ Settings › Danger zone — unchanged</span>
+      <div class="b-frame" style="width:880px;padding:22px 28px 26px">
+        <div style="font-weight:600;font-size:17px;margin-bottom:10px">Danger zone</div>
+        <div style="border:1px solid var(--border);border-radius:12px">
+          <div style="display:flex;align-items:center;gap:24px;padding:14px 20px">
+            <div style="flex:1"><div style="font-weight:500">Disable workspace</div><div style="color:var(--text-2);font-size:13px">Park it: no new sessions start here until you turn it back on.</div></div>
+            <span style="width:40px;height:22px;border-radius:11px;background:#c9cdd4;position:relative;display:inline-block"><span style="position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff"></span></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:24px;padding:14px 20px;border-top:1px solid var(--border-subtle)">
+            <div style="flex:1"><div style="font-weight:500">Delete workspace</div><div style="color:var(--text-2);font-size:13px">Leaves your list; its sessions and tasks are kept and stay linked to it.</div></div>
+            <span class="btn" style="color:var(--danger);border-color:#f6b8b6">Delete</span>
+          </div>
+        </div>
+      </div>
+      <p class="b-cap" style="max-width:880px">Delete and Disable already sit together at the bottom of the workspace's Settings page, and Delete there already leaves the page once it's done. Nothing on this page changes; the sidebar just stops offering a second Delete.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== 4. spec + open questions -->
+<section class="b-part">
+  <h2>Summary — what each item needs, and what's still open</h2>
+  <p class="b-sub">Every item calls something that already exists; “new” means wiring it into that client's menu.</p>
+  <div class="b-row">
+    <div class="b-cell" style="flex:1.4">
+      <table class="spec">
+        <tr><th>Item</th><th>When shown</th><th>Calls</th><th>Web</th><th>macOS</th><th>Android</th></tr>
+        <tr><td>Wake machine</td><td>Orbit Cloud asleep</td><td><code>POST /managed-runner/wake</code></td><td class="new">new</td><td class="new">new</td><td class="new">new</td></tr>
+        <tr><td>New session</td><td>has a machine</td><td><code>/workspaces/&lt;id&gt;/new</code></td><td class="new">new</td><td class="y">has</td><td class="new">new</td></tr>
+        <tr><td class="n">Copy path</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">remove</td><td class="n">—</td></tr>
+        <tr><td>Add machine…</td><td>GitHub workspace</td><td><code>/settings/workspaces/&lt;id&gt;?addMachine=1</code></td><td class="new">new</td><td class="new">new</td><td class="new">new</td></tr>
+        <tr><td>Settings</td><td>always</td><td><code>/settings/workspaces/&lt;id&gt;</code></td><td class="y">rename</td><td class="y">rename, move</td><td class="new">new</td></tr>
+        <tr><td class="n">Open Sessions</td><td class="n">—</td><td class="n">same as row click</td><td class="n">—</td><td class="n">remove</td><td class="n">—</td></tr>
+        <tr><td class="n">Show machine</td><td class="n">—</td><td class="n">Settings › Machines</td><td class="n">—</td><td class="n">remove</td><td class="n">long-press → Settings</td></tr>
+        <tr><td class="n">Delete workspace…</td><td class="n">—</td><td class="n">Settings › Danger zone</td><td class="n">remove</td><td class="n">—</td><td class="n">—</td></tr>
+      </table>
+      <p class="b-cap" style="max-width:none;margin-top:12px">Also needed outside the menu: the popover stops covering its own row; the web menu's delete dialog code goes away with the item.</p>
+    </div>
+    <div class="b-cell" style="flex:1">
+      <ul class="b-notes">
+        <li><span class="b-n q">?</span><span><b>macOS trims to match.</b> Drawn dropping Open Sessions, Copy Path and Show Machine. The alternative is keeping macOS's longer menu as a platform habit.</span></li>
+        <li><span class="b-n q">?</span><span><b>Android long-press.</b> Drawn replacing today's machine list with this sheet on every row. The alternative is leaving Android without a row menu.</span></li>
+        <li><span class="b-n q">?</span><span><b>Config-only workspaces.</b> Drawn with Settings opening for them, since that's now the only way to delete one. The alternative is hiding their ⋯ and deleting them from the machine's page.</span></li>
+        <li><span class="b-n q">?</span><span><b>Considered and left out:</b> Stop all sessions (no workspace-level API, and it's destructive), Jump to the session that needs you (the row click already lands there), Mark all read and Pin (no API; drag already orders rows).</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

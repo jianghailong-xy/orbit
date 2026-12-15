@@ -205,6 +205,11 @@ final class SandboxesSettingsTests: XCTestCase {
         let activeVal = AccountSandboxes.homeRowValue(enabled: true, rows: cap.sandboxes)
         XCTAssertEqual(activeVal?.text, "2 running")
         XCTAssertEqual(activeVal?.active, true)
+        // Cancelled and stopped rows are settled: only the running one and the queued one count.
+        let mixed = ["RUNNING", "QUEUED", "CANCELLED", "CANCELLED", "STOPPED"].enumerated().map { i, state in
+            AccountSandbox(id: "s\(i)", state: state, imageRef: "orbit", createdAt: "2026-12-15T00:00:00Z")
+        }
+        XCTAssertEqual(AccountSandboxes.homeRowValue(enabled: true, rows: mixed)?.text, "1 running · 1 queued")
     }
 
     // MARK: - APIClient routes
