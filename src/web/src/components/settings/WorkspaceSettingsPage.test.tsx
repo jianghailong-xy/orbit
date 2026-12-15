@@ -283,10 +283,22 @@ describe('workspace machine attachments', () => {
     const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
     await click(button('+ Add machine'));
     const dialog = drawer()!;
-    expect($$('option', dialog).map(text)).toEqual(['studio-mac · Online']);
+    // The machine list is a Select, disabled until the runners have loaded; its options exist only while it is open.
+    const trigger = () => dialog.querySelector<HTMLButtonElement>('.orbit-select-trigger')!;
+    await vi.waitFor(async () => {
+      await settle();
+      expect(trigger().disabled).toBe(false);
+    });
+    await click(trigger());
+    await vi.waitFor(async () => {
+      await settle();
+      expect($$('[role="option"]').map((option) => `${text(option.querySelector('.wm-choice-name'))} ${text(option.querySelector('.wm-status'))}`))
+        .toEqual(['studio-mac Online']);
+    });
+    await click($$('[role="option"]')[0]);
     await click(dialog.querySelectorAll('input[type=radio]')[1]);
     expect(button('Add', dialog).disabled).toBe(true);
-    await type(dialog.querySelector('input:not([type=radio])')!, '/Users/me/src/app');
+    await type($$('label', dialog).find((label) => text(label).startsWith('Folder'))!.querySelector('input')!, '/Users/me/src/app');
     await click(button('Add', dialog));
     expect(sent).toEqual([{ method: 'POST', path: `/workspaces/${ORBIT}/machines`,
       body: { runnerId: OTHER_RUNNER_ID, workDir: '/Users/me/src/app' } }]);
