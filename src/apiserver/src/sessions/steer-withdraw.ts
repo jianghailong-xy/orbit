@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { STEER_WITHDRAW_ERRORS, type SteerWithdrawOutcome } from '@orbit/shared';
-import { TransactionSurface } from '../common/prisma-transaction-surface';
+import type { Prisma } from '@prisma/client';
 import { deleteTurnsKeepingAttachments } from './withdrawn-turn-attachments';
 
 /**
@@ -70,11 +70,6 @@ export function steerWithdrawOutcome(result: string | undefined): SteerWithdrawO
   return result && OUTCOMES.has(result) ? (result as SteerWithdrawOutcome) : 'failed';
 }
 
-export type SteerWithdrawalTransaction = TransactionSurface<{
-  conversationTurn: ['findMany', 'deleteMany', 'updateMany'];
-  attachment: ['findMany', 'updateMany'];
-}>;
-
 /**
  * Settle one `withdraw` turn's completion, inside turnComplete's Session transaction.
  *
@@ -85,7 +80,7 @@ export type SteerWithdrawalTransaction = TransactionSurface<{
  * completion retried after its answer was lost finds it settled and changes nothing.
  */
 export async function settleSteerWithdrawal(
-  tx: SteerWithdrawalTransaction,
+  tx: Prisma.TransactionClient,
   sessionId: string,
   withdrawTurn: { id: string; content: string | null },
   report: { result?: string; error?: string },
