@@ -260,7 +260,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         openDraft = { latestOpen(OrbitRoute(Destination.DRAFT, workspaceId = it)) }) }
     // The main checkout of the session's workspace (docs/main-checkout-git-contract.md): its card, bar, review sheet and lines.
     val mainCheckout = remember(handle, route.id) { MainCheckoutModel(api.mainCheckoutTransport(), route.id!!, app.processScope).also { mc ->
-        mc.prefill = { composer.putBack(it) }
         mc.openDraft = { workspace, prompt ->
             val target = DraftTarget(workspace)
             app.composer(handle, target.key, target).putBackWhenLoaded(prompt)
@@ -985,6 +984,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         composerFocused = true
         composeFocus++
     }
+    // The main checkout's "Ask the agent" hands its prompt over as every card's Chat about this does: into the box, focused.
+    SideEffect { mainCheckout.prefill = { discussCard?.invoke(it) } }
     // A08-3: while a review is open the transcript does not follow its tail, so closing it returns to the card's place.
     LaunchedEffect(cards.review) { if (cards.review != null) follow = false }
     // How far each steer got, by its turn: the latest `user_delivery` the window holds (A08-11's wake receipt reads it).
