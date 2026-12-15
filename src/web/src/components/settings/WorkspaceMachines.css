@@ -1,11 +1,28 @@
-.wm-stack, .wm-info { display: grid; gap: 8px; min-width: 0; }
-.wm-line, .wm-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.wm-summary { justify-content: space-between; }
-.wm-card { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-base); }
-.wm-info { flex: 1 1 200px; }
-.wm-info code { overflow-wrap: anywhere; }
-.wm-handle { touch-action: none; cursor: grab; background: transparent; border: 0; color: inherit; }
-.wm-stack select { padding: 4px 8px; max-width: 100%; background: var(--bg-base); color: inherit; border: 1px solid var(--border); border-radius: 6px; }
+.wm-stack { display: grid; gap: 8px; min-width: 0; }
+.wm-stack select, .wm-row select { padding: 4px 8px; max-width: 100%; background: var(--bg-base); color: inherit; border: 1px solid var(--border); border-radius: 6px; }
+
+/* Workspace settings → Machines: one card, a row a machine (docs/mocks/workspace-settings-redesign). */
+.wm-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; background: var(--bg-raised); }
+.wm-row + .wm-row { border-top: 1px solid var(--border-subtle); }
+.wm-handle { flex: none; width: 14px; padding: 0; touch-action: none; cursor: grab; background: transparent; border: 0; color: var(--text-3); }
+.wm-row > span:first-child:empty { flex: none; width: 14px; }
+.wm-rank { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--brand-tint); color: var(--brand);
+  font-size: 12px; font-weight: 600; line-height: 22px; text-align: center; }
+.wm-rank-off { background: var(--fill-muted); color: var(--text-3); }
+.wm-info { flex: 1; min-width: 0; }
+.wm-name { display: flex; align-items: baseline; gap: 6px; font-size: 14px; color: var(--text-1); }
+.wm-os { font-size: 12.5px; color: var(--text-2); }
+.wm-detail { margin-top: 2px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-detail code { font-size: 12px; color: var(--text-1); }
+.wm-detail-error { color: var(--error); white-space: normal; }
+.wm-status { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 96px; font-size: 13px; color: var(--text-1); }
+.wm-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--success-solid); }
+.wm-status-off { color: var(--text-2); }
+.wm-status-off::before { background: var(--text-3); }
+.wm-status-busy::before { background: var(--warning-solid); }
+.wm-status-error { color: var(--error); }
+.wm-status-error::before { background: var(--error-solid); }
+.wm-note { color: var(--text-2); }
 
 .wm-empty-console { height: 100%; max-width: 960px; margin: auto; padding: clamp(12px, 3vw, 32px); display: flex; flex-direction: column; gap: 16px; }
 .wm-empty-history { flex: 1; min-height: 0; overflow-y: auto; }
