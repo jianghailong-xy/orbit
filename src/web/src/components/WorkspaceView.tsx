@@ -693,6 +693,7 @@ import { useSessionTagLevel } from './SessionTagPicker';
 import {
   isSessionBusy,
   isSessionLive,
+  isSessionQueued,
   isSessionTerminal,
   SESSION_ACTIVITY_WORD,
   sessionActivityOf,
@@ -709,7 +710,6 @@ import {
   sessionRunStatusOf,
 } from '../lib/sessionState';
 import {
-  isSessionQueued,
   sessionDisplayState,
   sessionDisplayText,
   sessionMarks,
