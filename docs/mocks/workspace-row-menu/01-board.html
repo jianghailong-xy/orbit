@@ -116,13 +116,14 @@
   <symbol id="play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.2 8.8l5 3.2-5 3.2z" fill="currentColor"/></symbol>
   <symbol id="trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2a1.5 1.5 0 0 0 1.5 1.3h6.2a1.5 1.5 0 0 0 1.5-1.3L17.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10.5 21 19 10h-6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
   <symbol id="arrow" viewBox="0 0 14 20"><path d="M1 1v15.5l4-3.6 2.6 5.8 2.4-1.1-2.6-5.6H13z" fill="#111" stroke="#fff" stroke-width="1.2"/></symbol>
 </svg>
 
 <!-- ===================================================== 1. today -->
 <section class="b-part">
   <h2>Workspace row menu — today</h2>
-  <p class="b-sub">The sidebar's ⋯ on a workspace row (web, light), and what the same row offers on macOS. The web menu holds one vague item and one destructive one; it covers the row it belongs to; it has nothing for using the workspace; and the Delete dialog points to a Disable that no menu offers.</p>
+  <p class="b-sub">The sidebar's ⋯ on a workspace row (web, light), and what the same row offers on macOS. The web menu holds one vague item and one destructive one; it covers the row it belongs to; it has nothing for using the workspace; and half of it is a destructive item that the Settings page already offers.</p>
   <div class="b-row">
     <div class="b-cell">
       <span class="b-tag today">Web today</span>
@@ -150,7 +151,7 @@
       <ul class="b-notes">
         <li><span class="b-n">1</span><span><b>The menu hides its own row.</b> The highlighted row sits under the popover, so you can't see which workspace you're about to delete. The menu is meant to open below the ⋯ (<code>side="bottom" align="end"</code>), so this is a positioning bug to fix, not a layout choice.</span></li>
         <li><span class="b-n">2</span><span><b>“Configure” is vague, and it's the only safe item.</b> Clicking the row opens the console, but the menu has nothing for using the workspace: no New session, nothing about its machine.</span></li>
-        <li><span class="b-n">3</span><span><b>Delete is the only way out.</b> The confirmation says “To park one you still use, disable it instead”, but Disable is two pages away, at the bottom of Workspace settings.</span></li>
+        <li><span class="b-n">3</span><span><b>Half the menu is a destructive item.</b> Delete sits one click from a hover, in a place people open to do everyday things. The workspace's Settings page already has Delete, next to Disable, in its Danger zone.</span></li>
         <li><span class="b-n">4</span><span><b>Two clients, two lists.</b> macOS already has a fuller row menu with different names (“Workspace Settings…”, not “Configure”). The settings page's own ⋯ (Open console, Duplicate) is a third list.</span></li>
       </ul>
     </div>
@@ -159,26 +160,23 @@
 
 <!-- ===================================================== 2. proposal -->
 <section class="b-part">
-  <h2>Proposal — one list, ordered by use then by risk</h2>
-  <p class="b-sub">Five items in three groups: use it, look at it, park or remove it. The menu opens below the ⋯ and the row stays highlighted with an outline, so you can always see which workspace you're acting on. Right-click opens the same list at the pointer. The same items, by the same names, on macOS and on Android's long-press.</p>
+  <h2>Proposal — a short menu of quick actions, Settings last</h2>
+  <p class="b-sub">The menu only holds things you do <i>with</i> the workspace. Anything about <i>managing</i> it — machines, Duplicate, Disable, Delete — lives on its Settings page, which is the last item. No red item in the sidebar. A typical row shows three items. The menu opens below the ⋯ and the row stays outlined, so you can always see which workspace it belongs to.</p>
   <div class="b-row">
     <div class="b-cell">
       <span class="b-tag new">Web — ⋯ on hover</span>
       <div class="b-frame" style="overflow:visible">
-        <div class="nav" style="height:420px">
+        <div class="nav" style="height:330px">
           <div class="nav-h">Workspaces <span class="c">23</span></div>
           <div class="it"><span class="ico"><svg><use href="#cloud"/></svg><span class="dot"></span></span><span class="nm">orbit-ws01</span><span class="kb">⌘1</span></div>
           <div class="it active menu-open"><span class="ico"><svg><use href="#folder"/></svg><span class="dot"></span></span><span class="nm">orbit <span class="mach">· wikova</span></span><span class="keb">···</span></div>
           <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit-site</span><span class="kb">⌘3</span></div>
           <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">scratch</span><span class="kb">⌘4</span></div>
-          <div class="menu" style="left:58px;top:126px">
+          <div class="menu" style="left:88px;top:126px">
             <div class="mi hl"><svg><use href="#plus"/></svg>New session</div>
+            <div class="mi"><svg><use href="#copy"/></svg>Copy path</div>
             <div class="sep"></div>
-            <div class="mi"><svg><use href="#gear"/></svg>Workspace settings…</div>
-            <div class="mi"><svg><use href="#machine"/></svg>Show machine<span class="r">wikova</span></div>
-            <div class="sep"></div>
-            <div class="mi"><svg><use href="#pause"/></svg>Disable</div>
-            <div class="mi danger"><svg><use href="#trash"/></svg>Delete workspace…</div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
         </div>
       </div>
@@ -188,15 +186,12 @@
       <div class="mac">
         <div class="m">New Session</div>
         <div class="m gone">Open Sessions</div>
-        <div class="s"></div>
-        <div class="m">Workspace Settings…</div>
         <div class="m">Copy Path</div>
-        <div class="m">Show Machine</div>
+        <div class="m gone">Show Machine</div>
         <div class="s"></div>
-        <div class="m add">Disable</div>
-        <div class="m add danger">Delete Workspace…</div>
+        <div class="m">Settings…</div>
       </div>
-      <p class="b-cap"><b>Blue</b> = added. “Open Sessions” goes: it's what a click on the row already does. Copy Path stays on macOS only (a Finder-adjacent client); the web has no local path to paste into.</p>
+      <p class="b-cap">“Open Sessions” is what a click on the row already does; “Show Machine” is on the Settings page and is ambiguous when a workspace has several machines. “Workspace Settings…” becomes “Settings…” and moves last. (macOS keeps its ellipsis: the item opens a sheet.)</p>
     </div>
     <div class="b-cell">
       <span class="b-tag new">Android — long-press in the drawer</span>
@@ -205,23 +200,19 @@
           <div class="grab"></div>
           <div class="t">orbit<span>wikova</span></div>
           <div class="r"><svg><use href="#plus"/></svg>New session</div>
+          <div class="r"><svg><use href="#copy"/></svg>Copy path</div>
           <div class="sp"></div>
-          <div class="r"><svg><use href="#gear"/></svg>Workspace settings</div>
-          <div class="r"><svg><use href="#machine"/></svg>Show machine</div>
-          <div class="sp"></div>
-          <div class="r"><svg><use href="#pause"/></svg>Disable</div>
-          <div class="r danger"><svg><use href="#trash"/></svg>Delete workspace…</div>
+          <div class="r"><svg><use href="#gear"/></svg>Settings</div>
         </div>
       </div>
-      <p class="b-cap">The drawer already long-presses Shared-with-me rows (<code>DrawerChrome.kt</code>); workspace rows get the same gesture.</p>
+      <p class="b-cap">Today a long-press on a several-machine row lists its machines (<code>DrawerChrome.kt</code>). That moves to Settings, and long-press opens this sheet on every row.</p>
     </div>
-    <div class="b-cell" style="width:330px">
+    <div class="b-cell" style="width:340px">
       <ul class="b-notes">
-        <li><span class="b-n g">A</span><span><b>New session</b> first: the main thing you do with a workspace. It opens the workspace with a fresh draft. No shortcut shown; ⌘N inside the workspace already does it.</span></li>
-        <li><span class="b-n g">B</span><span><b>Workspace settings…</b>, not “Configure” or “Settings”. A bare “Settings” reads as the app's.</span></li>
-        <li><span class="b-n g">C</span><span><b>Show machine</b> names the machine on the right, and with several machines it becomes <b>Machines…</b> (opens the settings Machines section).</span></li>
-        <li><span class="b-n g">D</span><span><b>Disable</b> sits right above Delete, so the gentle option is in view at the moment someone reaches for the harsh one.</span></li>
-        <li><span class="b-n g">E</span><span><b>Not in the menu:</b> Open in new tab (the row becomes a real link: ⌘-click and middle-click work), Duplicate (rare; stays on the settings page).</span></li>
+        <li><span class="b-n g">A</span><span><b>New session</b>: the row click opens the session list; this is the one step the menu saves. It uses the existing <code>/workspaces/&lt;id&gt;/new</code> route.</span></li>
+        <li><span class="b-n g">B</span><span><b>Copy path</b>: cheap, doesn't navigate, and macOS already has it. Shown only when the workspace has a folder path.</span></li>
+        <li><span class="b-n g">C</span><span><b>Settings</b>, last, after a separator: everything else about the workspace, including Delete, is one click further.</span></li>
+        <li><span class="b-n g">D</span><span><b>Gone from the menu:</b> Delete workspace… (Settings › Danger zone), Disable (same place), Show machine (Settings › Machines), Duplicate (Settings header ⋯).</span></li>
       </ul>
     </div>
   </div>
@@ -229,120 +220,91 @@
 
 <!-- ===================================================== 3. states -->
 <section class="b-part">
-  <h2>States — items change with the workspace, nothing is greyed out</h2>
-  <p class="b-sub">An item that can't apply is left out rather than shown disabled. Disabling needs one new piece outside the menu: the sidebar has to draw a disabled row, or toggling it changes nothing you can see.</p>
+  <h2>States — items appear when they apply, nothing is greyed out</h2>
+  <p class="b-sub">Only one state adds an item: an Orbit Cloud machine that's asleep. Everything else — offline machines, low disk, queued work, sessions that need you — is already shown on the row and explained on the Settings page or in the session list.</p>
   <div class="b-row">
     <div class="b-cell">
-      <span class="b-tag new">① Disabled workspace</span>
+      <span class="b-tag new">① Orbit Cloud asleep</span>
       <div class="b-frame" style="overflow:visible">
-        <div class="nav" style="height:300px">
-          <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit-site</span><span class="kb">⌘3</span></div>
-          <div class="it dis menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">old-api</span><span class="pill">Disabled</span><span class="keb">···</span></div>
-          <div class="menu" style="left:58px;top:92px">
-            <div class="mi brand hl"><svg><use href="#play"/></svg>Enable</div>
-            <div class="sep"></div>
-            <div class="mi"><svg><use href="#gear"/></svg>Workspace settings…</div>
-            <div class="mi"><svg><use href="#machine"/></svg>Show machine<span class="r">wikova</span></div>
-            <div class="sep"></div>
-            <div class="mi danger"><svg><use href="#trash"/></svg>Delete workspace…</div>
-          </div>
-        </div>
-      </div>
-      <p class="b-cap">Row dimmed with a <b>Disabled</b> pill; it keeps its place and its ⌘N. <b>Enable</b> moves to the top; New session is gone (the server would refuse it).</p>
-    </div>
-    <div class="b-cell">
-      <span class="b-tag new">② Orbit Cloud asleep</span>
-      <div class="b-frame" style="overflow:visible">
-        <div class="nav" style="height:300px">
+        <div class="nav" style="height:230px">
           <div class="it menu-open"><span class="ico"><svg><use href="#cloud"/></svg></span><span class="nm">orbit-ws01</span><span class="pill warn">Asleep</span><span class="keb">···</span></div>
-          <div class="menu" style="left:58px;top:56px">
+          <div class="menu" style="left:88px;top:56px">
             <div class="mi hl"><svg><use href="#bolt"/></svg>Wake machine</div>
             <div class="mi"><svg><use href="#plus"/></svg>New session</div>
+            <div class="mi"><svg><use href="#copy"/></svg>Copy path</div>
             <div class="sep"></div>
-            <div class="mi"><svg><use href="#gear"/></svg>Workspace settings…</div>
-            <div class="mi"><svg><use href="#machine"/></svg>Show machine<span class="r">Orbit Cloud</span></div>
-            <div class="sep"></div>
-            <div class="mi"><svg><use href="#pause"/></svg>Disable</div>
-            <div class="mi danger"><svg><use href="#trash"/></svg>Delete workspace…</div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
         </div>
       </div>
-      <p class="b-cap"><b>Wake machine</b> first, calling the existing <code>POST /managed-runner/wake</code>. An offline machine of your own gets nothing extra: Orbit can't wake it.</p>
+      <p class="b-cap"><b>Wake machine</b> first, using the existing <code>POST /managed-runner/wake</code>. Hidden while it wakes. An offline machine of your own gets nothing: Orbit can't wake it.</p>
     </div>
     <div class="b-cell">
-      <span class="b-tag new">③ Several machines (GitHub)</span>
+      <span class="b-tag new">② GitHub workspace, several machines</span>
       <div class="b-frame" style="overflow:visible">
-        <div class="nav" style="height:300px">
+        <div class="nav" style="height:230px">
           <div class="it menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit <span class="mach">· 3 machines</span></span><span class="keb">···</span></div>
-          <div class="menu" style="left:58px;top:56px">
-            <div class="mi"><svg><use href="#plus"/></svg>New session</div>
+          <div class="menu" style="left:88px;top:56px">
+            <div class="mi hl"><svg><use href="#plus"/></svg>New session</div>
             <div class="sep"></div>
-            <div class="mi"><svg><use href="#gear"/></svg>Workspace settings…</div>
-            <div class="mi hl"><svg><use href="#machine"/></svg>Machines…<span class="r">3</span></div>
-            <div class="sep"></div>
-            <div class="mi"><svg><use href="#pause"/></svg>Disable</div>
-            <div class="mi danger"><svg><use href="#trash"/></svg>Delete workspace…</div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
         </div>
       </div>
-      <p class="b-cap"><b>Machines…</b> opens Workspace settings scrolled to its Machines section rather than picking one machine.</p>
+      <p class="b-cap">No single folder path, so no Copy path. Its machines are in Settings › Machines.</p>
     </div>
     <div class="b-cell">
-      <span class="b-tag new">④ No machine (config-only)</span>
+      <span class="b-tag new">③ No machine (config-only)</span>
       <div class="b-frame" style="overflow:visible">
-        <div class="nav" style="height:300px">
+        <div class="nav" style="height:230px">
           <div class="it menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">shared-config <span class="mach">· Shared</span></span><span class="keb">···</span></div>
-          <div class="menu" style="left:58px;top:56px">
-            <div class="mi danger hl"><svg><use href="#trash"/></svg>Delete workspace…</div>
+          <div class="menu" style="left:88px;top:56px">
+            <div class="mi hl"><svg><use href="#gear"/></svg>Settings</div>
           </div>
         </div>
       </div>
-      <p class="b-cap">Same as today: nothing to open, so only Delete.</p>
+      <p class="b-cap">Today this row's menu is Delete only. With Delete gone it would be empty, so Settings has to open for it (that's where Delete now is). <b>Open question</b> — see page ④.</p>
     </div>
-  </div>
-
-  <div class="b-row" style="margin-top:30px">
     <div class="b-cell">
-      <span class="b-tag new">⑤ Right-click — same list at the pointer</span>
+      <span class="b-tag new">④ Right-click — same list at the pointer</span>
       <div class="b-frame" style="overflow:visible">
-        <div class="nav" style="height:330px">
+        <div class="nav" style="height:230px">
           <div class="it"><span class="ico"><svg><use href="#cloud"/></svg></span><span class="nm">orbit-ws01</span><span class="kb">⌘1</span></div>
           <div class="it menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit-site</span><span class="kb">⌘2</span></div>
           <svg class="cursor" style="left:86px;top:64px"><use href="#arrow"/></svg>
           <div class="menu" style="left:92px;top:80px">
             <div class="mi"><svg><use href="#plus"/></svg>New session</div>
+            <div class="mi"><svg><use href="#copy"/></svg>Copy path</div>
             <div class="sep"></div>
-            <div class="mi"><svg><use href="#gear"/></svg>Workspace settings…</div>
-            <div class="mi"><svg><use href="#machine"/></svg>Show machine<span class="r">wikova</span></div>
-            <div class="sep"></div>
-            <div class="mi"><svg><use href="#pause"/></svg>Disable</div>
-            <div class="mi danger"><svg><use href="#trash"/></svg>Delete workspace…</div>
+            <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
         </div>
       </div>
+      <p class="b-cap">Tab also reaches the ⋯: it shows on keyboard focus, and Shift+F10 or the Menu key opens it.</p>
     </div>
+  </div>
+
+  <div class="b-row" style="margin-top:30px">
     <div class="b-cell">
-      <span class="b-tag new">⑥ Keyboard — Tab reaches the ⋯</span>
-      <div class="b-frame">
-        <div class="nav" style="height:130px">
-          <div class="it" style="outline:2px solid var(--brand);outline-offset:-2px"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit-site</span><span class="keb focus">···</span></div>
-          <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">scratch</span><span class="kb">⌘3</span></div>
+      <span class="b-tag new">⑤ Copy path → toast</span>
+      <div class="toast">Path copied <span style="color:#a9b0bb;font-family:'DejaVu Sans Mono',monospace;font-size:12.5px">~/code/orbit</span></div>
+    </div>
+    <div class="b-cell" style="flex:1">
+      <span class="b-tag today">⑥ Settings › Danger zone — unchanged</span>
+      <div class="b-frame" style="width:880px;padding:22px 28px 26px">
+        <div style="font-weight:600;font-size:17px;margin-bottom:10px">Danger zone</div>
+        <div style="border:1px solid var(--border);border-radius:12px">
+          <div style="display:flex;align-items:center;gap:24px;padding:14px 20px">
+            <div style="flex:1"><div style="font-weight:500">Disable workspace</div><div style="color:var(--text-2);font-size:13px">Park it: no new sessions start here until you turn it back on.</div></div>
+            <span style="width:40px;height:22px;border-radius:11px;background:#c9cdd4;position:relative;display:inline-block"><span style="position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff"></span></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:24px;padding:14px 20px;border-top:1px solid var(--border-subtle)">
+            <div style="flex:1"><div style="font-weight:500">Delete workspace</div><div style="color:var(--text-2);font-size:13px">Leaves your list; its sessions and tasks are kept and stay linked to it.</div></div>
+            <span class="btn" style="color:var(--danger);border-color:#f6b8b6">Delete</span>
+          </div>
         </div>
       </div>
-      <p class="b-cap">The ⋯ shows when the row has keyboard focus, not only on hover. Shift+F10 or the Menu key opens the menu; arrows move, Esc closes and returns focus to the row.</p>
-    </div>
-    <div class="b-cell">
-      <span class="b-tag new">⑦ Disable — no dialog, Undo instead</span>
-      <div class="toast">“old-api” disabled — new sessions are refused <span class="u">Undo</span></div>
-      <p class="b-cap">Reversible, so it just applies. Running sessions continue (as the settings page already says).</p>
-      <span class="b-tag new" style="margin-top:18px">⑧ Delete — say what's still running</span>
-      <div class="dlg">
-        <h3>Delete workspace “orbit-site”?</h3>
-        <p>The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it.</p>
-        <div class="warnbox">2 sessions are still running here. They'll keep running until they finish.</div>
-        <div class="btns"><span class="btn link" style="margin-right:auto">Disable instead</span><span class="btn">Cancel</span><span class="btn danger">Delete</span></div>
-      </div>
-      <p class="b-cap">The “disable it instead” sentence becomes a button that does it. The running line shows only when the count is above zero.</p>
+      <p class="b-cap" style="max-width:880px">Delete and Disable already sit together at the bottom of the workspace's Settings page, and Delete there already leaves the page once it's done. Nothing on this page changes; the sidebar just stops offering a second Delete.</p>
     </div>
   </div>
 </section>
@@ -350,28 +312,27 @@
 <!-- ===================================================== 4. spec + open questions -->
 <section class="b-part">
   <h2>Summary — what each item needs, and what's still open</h2>
-  <p class="b-sub">Every item calls an API that already exists; “new” below means the client wiring. The only new behaviour is the disabled row in the sidebar.</p>
+  <p class="b-sub">Every item calls something that already exists; “new” means wiring it into that client's menu.</p>
   <div class="b-row">
     <div class="b-cell" style="flex:1.4">
       <table class="spec">
         <tr><th>Item</th><th>When shown</th><th>Calls</th><th>Web</th><th>macOS</th><th>Android</th></tr>
         <tr><td>Wake machine</td><td>Orbit Cloud asleep</td><td><code>POST /managed-runner/wake</code></td><td class="new">new</td><td class="new">new</td><td class="new">new</td></tr>
-        <tr><td>Enable</td><td>disabled (moves to top)</td><td><code>PATCH /workspaces/:id</code></td><td class="new">new</td><td class="new">new</td><td class="new">new</td></tr>
-        <tr><td>New session</td><td>has a machine, enabled</td><td>open + draft</td><td class="new">new</td><td class="y">has</td><td class="new">new</td></tr>
-        <tr><td>Workspace settings…</td><td>has a machine</td><td>route</td><td class="y">rename</td><td class="y">has</td><td class="new">new</td></tr>
-        <tr><td>Show machine / Machines…</td><td>has a machine</td><td>route</td><td class="new">new</td><td class="y">has</td><td class="new">new</td></tr>
-        <tr><td>Copy Path</td><td>local path known</td><td>pasteboard</td><td class="n">—</td><td class="y">has</td><td class="n">—</td></tr>
-        <tr><td>Disable</td><td>has a machine, enabled</td><td><code>PATCH /workspaces/:id</code></td><td class="new">new</td><td class="new">new</td><td class="new">new</td></tr>
-        <tr><td>Delete workspace…</td><td>always</td><td><code>DELETE /workspaces/:id</code></td><td class="y">has</td><td class="new">new</td><td class="new">new</td></tr>
+        <tr><td>New session</td><td>has a machine</td><td><code>/workspaces/&lt;id&gt;/new</code></td><td class="new">new</td><td class="y">has</td><td class="new">new</td></tr>
+        <tr><td>Copy path</td><td>has a folder path</td><td>clipboard</td><td class="new">new</td><td class="y">has</td><td class="new">new</td></tr>
+        <tr><td>Settings</td><td>always</td><td><code>/settings/workspaces/&lt;id&gt;</code></td><td class="y">rename</td><td class="y">rename, move</td><td class="new">new</td></tr>
+        <tr><td class="n">Open Sessions</td><td class="n">—</td><td class="n">same as row click</td><td class="n">—</td><td class="n">remove</td><td class="n">—</td></tr>
+        <tr><td class="n">Show machine</td><td class="n">—</td><td class="n">Settings › Machines</td><td class="n">—</td><td class="n">remove</td><td class="n">long-press → Settings</td></tr>
+        <tr><td class="n">Delete workspace…</td><td class="n">—</td><td class="n">Settings › Danger zone</td><td class="n">remove</td><td class="n">—</td><td class="n">—</td></tr>
       </table>
-      <p class="b-cap" style="max-width:none;margin-top:12px">Also needed outside the menu: the sidebar's workspace list carries <code>enabled</code> and draws the dimmed row with its pill; the web row becomes an <code>&lt;a href&gt;</code>; the popover stops covering its own row.</p>
+      <p class="b-cap" style="max-width:none;margin-top:12px">Also needed outside the menu: the popover stops covering its own row; the sidebar's workspace list carries the folder path for Copy path; the web menu's delete dialog code goes away with the item.</p>
     </div>
     <div class="b-cell" style="flex:1">
       <ul class="b-notes">
-        <li><span class="b-n q">?</span><span><b>Destructive items on macOS.</b> Drawn here with Disable and Delete added, for one list everywhere. The alternative is keeping macOS's row menu non-destructive and Delete on the settings page only.</span></li>
-        <li><span class="b-n q">?</span><span><b>Where a disabled workspace sits.</b> Drawn keeping its place and ⌘N, so shortcuts don't shift. The alternative is sinking disabled rows to the bottom of the list.</span></li>
-        <li><span class="b-n q">?</span><span><b>Wake machine at all.</b> Drawn as an item. If opening the row already wakes Orbit Cloud, the item can go and the Asleep pill is enough.</span></li>
-        <li><span class="b-n q">?</span><span><b>Disable with queued work.</b> Drawn with no dialog. If tasks are waiting for capacity here, should it confirm first, since they'll be refused?</span></li>
+        <li><span class="b-n q">?</span><span><b>macOS trims to match.</b> Drawn dropping Open Sessions and Show Machine. The alternative is keeping macOS's longer menu as a platform habit.</span></li>
+        <li><span class="b-n q">?</span><span><b>Android long-press.</b> Drawn replacing today's machine list with this sheet on every row. The alternative is leaving Android without a row menu.</span></li>
+        <li><span class="b-n q">?</span><span><b>Config-only workspaces.</b> Drawn with Settings opening for them, since that's now the only way to delete one. The alternative is hiding their ⋯ and deleting them from the machine's page.</span></li>
+        <li><span class="b-n q">?</span><span><b>Considered and left out:</b> Stop all sessions (no workspace-level API, and it's destructive), Jump to the session that needs you (the row click already lands there), Mark all read and Pin (no API; drag already orders rows).</span></li>
       </ul>
     </div>
   </div>
