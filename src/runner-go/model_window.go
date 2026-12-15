@@ -71,6 +71,9 @@ func modelContextWindow(runtime, model string) int {
 		return 0
 	case providerGrok:
 		models = catalog.Grok
+	case providerPi:
+		// A BYOK model's window is the control plane's; PI's turn_end carries the one PI itself measured.
+		models = catalog.Pi
 	default:
 		models = catalog.Claude
 	}
