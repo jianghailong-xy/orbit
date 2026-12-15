@@ -19,7 +19,7 @@ interface Built {
     running?: boolean;
     jobs?: boolean;
   }>;
-  folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean }>;
+  folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean }>;
 }
 /** What a test hands in of session-listing.ts. */
 export interface ListingRules {

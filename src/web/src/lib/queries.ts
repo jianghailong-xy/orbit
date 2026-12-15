@@ -619,6 +619,9 @@ export interface WorkspaceSessionCounts {
   /** Queued sessions a full runner holds (queuedReason runner_at_capacity): the row's waiting clock and the list
    *  header's chip. Optional for a control plane from before this field. */
   capacityHeld?: number;
+  /** Every queued turn in the workspace (any reason, plain Queued included): the row's clock when no capacity
+   *  gate names the wait. Optional for a control plane from before this field. */
+  queued?: number;
 }
 
 /**

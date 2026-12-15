@@ -5,6 +5,7 @@ package main
 import (
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -36,6 +37,15 @@ func tmpFixture(t *testing.T) (dir, outside string) {
 	return dir, outside
 }
 
+// noChildProcesses has the start sweep read this process as one with no child, as a managed runner's start is, whatever
+// other tests of this binary left running.
+func noChildProcesses(t *testing.T) {
+	t.Helper()
+	previous := hasChildProcess
+	hasChildProcess = func() bool { return false }
+	t.Cleanup(func() { hasChildProcess = previous })
+}
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -58,6 +68,7 @@ func tmpNames(t *testing.T, dir string) []string {
 // container before — and a link is removed as a link, never followed.
 func TestSweepTmpAtStartEmptiesTheDirectory(t *testing.T) {
 	dir, outside := tmpFixture(t)
+	noChildProcesses(t)
 	sweepTmpAtStart(newSessionPool(2), dir)
 	startupVolume.wait(nil) // the entries were moved aside at once; their removal runs on the startup volume gate
 	if names := tmpNames(t, dir); len(names) != 0 {
@@ -78,6 +89,33 @@ func TestSweepTmpAtStartKeepsWhatAnAdoptedJobMayUse(t *testing.T) {
 	sweepTmpAtStart(pool, dir)
 	if after := tmpNames(t, dir); strings.Join(after, ",") != strings.Join(before, ",") {
 		t.Fatalf("the start sweep ran beside a running job: %v -> %v", before, after)
+	}
+}
+
+// A managed runner's sweep runs while the adoption of what the process before handed on may still be reading its
+// records (startStartupReads), so an empty pool says nothing yet. A child of this process is what a job handed on
+// across a re-exec is: while there is one, the start sweep waits for another day too.
+func TestSweepTmpAtStartKeepsWhatAChildBeforeAdoptionMayUse(t *testing.T) {
+	dir, _ := tmpFixture(t)
+	child := exec.Command("sleep", "300")
+	must(t, child.Start())
+	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+	if !hasChildProcess() {
+		t.Fatal("a process with a running child reads as one with none")
+	}
+	before := tmpNames(t, dir)
+	sweepTmpAtStart(newSessionPool(2), dir)
+	if after := tmpNames(t, dir); strings.Join(after, ",") != strings.Join(before, ",") {
+		t.Fatalf("the start sweep ran beside a child that may be a job handed on: %v -> %v", before, after)
+	}
+	// Asked without reaping: an ended child is still there for its adoption to reap and report.
+	must(t, child.Process.Signal(os.Kill))
+	time.Sleep(200 * time.Millisecond)
+	if !hasChildProcess() {
+		t.Fatal("an ended child nobody reaped yet reads as none")
+	}
+	if _, err := child.Process.Wait(); err != nil {
+		t.Fatalf("the ended child was reaped by the question: %v", err)
 	}
 }
 
@@ -161,7 +199,7 @@ func TestIsVolumeTmpDir(t *testing.T) {
 // the pool.
 func TestRunLoopSweepsTmpAtStartAndAtSessionEnd(t *testing.T) {
 	body := runLoopSource(t)
-	adopt := strings.Index(body, "pool.adoptRecordedJobs()")
+	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	start := strings.Index(body, "startManagedVolumeWork(pool)")
 	reclaim := strings.Index(body, "reclaimWaitedOnSessions(")
 	if adopt < 0 || start < adopt || reclaim < start {

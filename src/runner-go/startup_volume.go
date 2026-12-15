@@ -108,7 +108,7 @@ func awaitStartupVolume(ctx context.Context, what string) bool {
 		return true
 	}
 	began := time.Now()
-	logln(what + " waits for the startup volume check and /tmp emptying")
+	logln(what + " waits for the startup volume work (job adoption, volume check, /tmp emptying)")
 	ok := startupVolume.wait(ctx)
 	if ok {
 		logln(fmt.Sprintf("%s waited %s for the startup volume work", what, roundedDuration(time.Since(began))))
@@ -116,9 +116,71 @@ func awaitStartupVolume(ctx context.Context, what string) bool {
 	return ok
 }
 
+// logStartupStep says how long one of the start's steps on the data volume took since began, so that a wake's log shows
+// where its time went before the link and the first heartbeat.
+func logStartupStep(what string, began time.Time) {
+	logln(fmt.Sprintf("startup: %s took %s", what, roundedDuration(time.Since(began))))
+}
+
+// startStartupReads does what a start reads and writes on the data volume before any session may run: it adopts the
+// jobs the image before handed on (adoptRecordedJobs), removes the Antigravity sign-in copies a killed agy left in
+// session directories (pruneAntigravityTokenCopies), and removes the owner secrets that expired while the runner was
+// stopped (secretStore.startup). The first two walk every run directory, and on a well-used Cloud volume just attached
+// those cold reads come before the link: a wake spent 45.6 s of its 60.5 s with nothing in its log there
+// (production, 2026-12-14).
+//
+// A self-managed runner does them here, before the link, as it always has. A managed runner does them on the startup
+// volume gate (startupVolume), beside the link and the first heartbeat, and what they protect waits for them: what uses
+// a checkout for the gate, as it does for the volume check; and the startup reclaim, with every session start and claim
+// after it, and the secret reconciler for the returned channel, which closes once these reads alone have ended.
+func startStartupReads(pool *sessionPool, secrets *secretStore) <-chan struct{} {
+	done := make(chan struct{})
+	reads := func() {
+		defer close(done)
+		for _, step := range []struct {
+			what string
+			run  func()
+		}{
+			{"adopting the background jobs the image before handed on", pool.adoptRecordedJobs},
+			{"removing leftover Antigravity sign-in copies", pruneAntigravityTokenCopies},
+			{"removing expired owner secrets", secrets.startup},
+		} {
+			began := time.Now()
+			step.run()
+			logStartupStep(step.what, began)
+		}
+	}
+	if currentManagedInstance() == nil {
+		reads()
+		return done
+	}
+	startupVolume.start(reads)
+	return done
+}
+
+// awaitStartupReads holds what until the start's reads (startStartupReads) have ended, or ctx has, false, and says so in
+// the log when it has to wait.
+func awaitStartupReads(ctx context.Context, done <-chan struct{}, what string) bool {
+	select {
+	case <-done:
+		return true
+	default:
+	}
+	began := time.Now()
+	logln(what + " waits for the start's reads of the volume (job adoption, leftover sign-in copies, expired secrets)")
+	select {
+	case <-done:
+		logln(fmt.Sprintf("%s waited %s for the start's reads of the volume", what, roundedDuration(time.Since(began))))
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 // startManagedVolumeWork starts a managed runner's volume check and /tmp emptying, and returns at once: the link and
-// the first heartbeat do not wait for them (startupVolume). Called as the daemon starts, once the jobs the image before
-// handed on are adopted (the /tmp emptying keeps their files) and before anything here runs Git on the volume.
+// the first heartbeat do not wait for them (startupVolume). Called as the daemon starts, before anything here runs Git on
+// the volume or writes in /tmp. A managed runner's adoption of handed-on jobs may still be running then: the /tmp
+// emptying keeps their files by asking whether this process has a child at all (sweepTmpAtStart).
 func startManagedVolumeWork(pool *sessionPool) {
 	if managedVolumeDurable() {
 		startupVolume.start(recoverManagedRepositories)

@@ -801,6 +801,11 @@ func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, dra
 					cancel()
 					close(task.done)
 				}()
+				// As a session does: not before the start's work on the volume — its checkouts, the jobs handed on,
+				// the leftover sign-in copies and expired secrets — has ended (startupVolume).
+				if !awaitStartupVolume(ctx, "remote SubAgent run "+id) {
+					return
+				}
 				runRemoteSubagent(ctx, t, pool, task)
 			}()
 		}
