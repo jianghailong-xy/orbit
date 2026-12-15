@@ -8,7 +8,7 @@ import type { Runner } from '../TasksSidePanel';
 import { SettingsWorkspacePage } from './WorkspaceSettingsPage';
 
 /**
- * A workspace's Settings page (board-5): Location, Sessions, Agent environment and Danger zone, each
+ * A workspace's Settings page (board-5, docs/mocks/workspace-settings-redesign): General, Sessions, SubAgents, Agent environment and Danger zone, each
  * row saved on its own (owner's choice D1) with one PATCH carrying only the field it edits; the long
  * ones edited in a drawer. And New workspace: the machine first, then the folder, then its page.
  */
@@ -264,8 +264,17 @@ describe('workspace machine attachments', () => {
   const path = `/settings/workspaces/${ORBIT}`;
   it('protects the last attachment and retries its own clone', async () => {
     const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
-    expect(button('Remove').disabled).toBe(true);
-    expect(text(section('Machines'))).toContain('1st priority');
+    // One row a machine: its priority, one status, and Remove behind ⋯ — refused for the last one.
+    expect(text(section('Machines').querySelector('.wm-rank'))).toBe('1');
+    expect(text(section('Machines').querySelector('.wm-status'))).toBe('Clone failed');
+    await click(section('Machines').querySelector<HTMLElement>('[aria-label^="More for"]')!);
+    const remove = $$('[role="menuitem"]').find((item) => text(item) === 'Remove from workspace')!;
+    expect(remove.getAttribute('aria-disabled') === 'true' || remove.hasAttribute('data-disabled')).toBe(true);
+    await click(remove);
+    expect(sent).toEqual([]);
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
     await click(button('Retry'));
     expect(sent).toEqual([{ method: 'POST', path: `/workspaces/${ORBIT}/machines/attachment/clone/retry` }]);
   });
@@ -291,12 +300,12 @@ describe('workspace machine attachments', () => {
 });
 
 describe('a workspace’s Settings page', () => {
-  it('heads with its name and where it runs, then Location, Sessions, Agent environment and Danger zone', async () => {
+  it('heads with its name and where it runs, then General, Sessions, SubAgents, Agent environment and Danger zone', async () => {
     await mount(`/settings/workspaces/${ORBIT}`);
     expect(text(document.querySelector('.settings-header-title'))).toBe('orbit');
     expect(text(document.querySelector('.settings-header-description'))).toBe('On gpu-box · 37 sessions · last used 2h ago');
-    expect($$('.settings-section-title').map(text)).toEqual(['Location', 'Sessions', 'Agent environment', 'Danger zone']);
-    expect($$('.settings-row-title', section('Location')).map(text)).toEqual([
+    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger zone']);
+    expect($$('.settings-row-title', section('General')).map(text)).toEqual([
       'Name',
       'Machine',
       'Working directory',
@@ -312,8 +321,8 @@ describe('a workspace’s Settings page', () => {
     expect($$('.settings-row-title', section('Agent environment')).map(text)).toEqual([
       'Environment variables',
       'Instructions',
-      'Agent tools',
       'Always allowed',
+      'Agent tools',
     ]);
     expect(text(row('Environment variables').querySelector('.settings-row-description'))).toBe('GOFLAGS, NODE_OPTIONS');
     expect(text(row('Instructions').querySelector('.settings-row-description'))).toBe(
@@ -324,7 +333,7 @@ describe('a workspace’s Settings page', () => {
     );
     // What agents here are given, read-only, in a drawer: the row holds a View button, never a switch.
     expect(text(row('Agent tools').querySelector('.settings-row-description'))).toBe(
-      "What agents here are given: Orbit's tools, the instructions they read and in what order, and the playbooks.",
+      "Orbit's tools, instructions and playbooks agents here are given.",
     );
     expect(row('Agent tools').querySelector('[role="switch"]')).toBeNull();
     const view = Array.from(row('Agent tools').querySelectorAll('button')).find((b) => text(b) === 'View');
@@ -342,11 +351,11 @@ describe('a workspace’s Settings page', () => {
 
   it('has no smart selection row or engine list of its own, with the account switch on or off; Optimize For is not here', async () => {
     await mount(`/settings/workspaces/${ORBIT}`, undefined, { preferences: { modelRouting: false } });
-    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model']);
+    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model', 'Compact Claude Code sessions at']);
     act(() => root?.unmount());
     host?.remove();
     await mount(`/settings/workspaces/${ORBIT}`, undefined, { preferences: {} });
-    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model']);
+    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model', 'Compact Claude Code sessions at']);
     expect(section('Sessions').textContent).not.toContain('Engines it may use');
   });
 
@@ -449,7 +458,7 @@ describe('every edit is one PATCH carrying only that field', () => {
 
   it('Always allowed: managed in a drawer, where a revoke acts at once', async () => {
     const { sent } = await mount(`/settings/workspaces/${ORBIT}`);
-    await click(button('Manage', row('Always allowed')));
+    await click(button('Edit', row('Always allowed')));
     expect($$('.rd-rule-token', drawer()!).map(text)).toEqual(['Bash(npm test:0)', 'Bash(npm test:1)']);
     await click($$('[aria-label="Ask about this again"]', drawer()!)[0]);
     expect(vi.mocked(revokeWorkspacePermissionRule)).toHaveBeenCalledWith(ORBIT, 'r0');

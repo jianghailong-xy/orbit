@@ -178,7 +178,7 @@ final class TailPinningWiringTests: XCTestCase {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let title = try section(source, from: "@ViewBuilder private func macHeaderTitle(_ session: Session?)",
                                 to: "/// The `Task ›` pill beside")
-        XCTAssertTrue(title.contains("Button { settingsSession = session }"), "the title opens the session's settings")
+        XCTAssertTrue(title.contains("Button { openSettings(session) }"), "the title opens the session's settings")
         XCTAssertTrue(title.contains(".buttonStyle(.plain)"), "and looks the same hovered as at rest")
         let band = try section(source, from: "private func transcriptAndBand(", to: "private func composerBand(")
         XCTAssertTrue(band.contains("macHeader.padding(.bottom, Self.headerFade)"),

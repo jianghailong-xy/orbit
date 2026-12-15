@@ -34,13 +34,13 @@ struct WorkspaceMachinePicker: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
-                            .foregroundStyle(noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text3)
+                            .foregroundStyle(noMachineReady ? pillWarning : pillQuiet)
                         Text(pillLabel)
-                            .foregroundStyle(noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1)
+                            .foregroundStyle(noMachineReady ? pillWarning : pillText)
                         if console.explicitMachine != nil {
                             Image(systemName: "pin.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(OrbitTokens.Palette.text3)
+                                .font(.orbitMicroLabel)
+                                .foregroundStyle(pillQuiet)
                         }
                     }
                 }
@@ -67,6 +67,17 @@ struct WorkspaceMachinePicker: View {
             }
         }
     }
+
+    // OrbitTokens is the Mac's alone; the iPhone compiles this file too and keeps the system's colours.
+    #if os(macOS)
+    private var pillWarning: Color { OrbitTokens.Palette.warning }
+    private var pillText: Color { OrbitTokens.Palette.text1 }
+    private var pillQuiet: Color { OrbitTokens.Palette.text3 }
+    #else
+    private var pillWarning: Color { .orange }
+    private var pillText: Color { .primary }
+    private var pillQuiet: Color { .secondary }
+    #endif
 
     private func choose(_ id: String?) {
         console.selectMachine(id, runners: agents.runnerRows)

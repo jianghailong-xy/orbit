@@ -107,9 +107,9 @@ struct LandingPullRequestBlock: View {
     }
 }
 
-/// The workspace's Landing section (docs/mocks/protected-branch-landing, option A, owner 2026-11-23): two full-width
-/// rows, Push as me (Default) and Pull request, with the permissions notice and the refusal notice under
-/// them. The port of web's `WorkspaceLandingSetting`; it reads the `landing` block of the workspace's own read.
+/// The workspace's Landing section (docs/mocks/protected-branch-landing, option A, owner 2026-11-23; one row since
+/// docs/mocks/workspace-settings-redesign): Push as me (Default) and Pull request side by side, the chosen one's words
+/// under them, then the permissions notice and the refusal notice. The port of web's `WorkspaceLandingSetting`; it reads the `landing` block of the workspace's own read.
 struct WorkspaceLandingSection: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
@@ -141,15 +141,32 @@ struct WorkspaceLandingSection: View {
             if landing.mode == nil {
                 Text(WorkspaceLandingCopy.notGithub).font(.orbitLabel).foregroundStyle(.secondary)
             } else {
-                Text(WorkspaceLandingCopy.lead).font(.orbitLabel).foregroundStyle(.secondary)
-                choice(WorkspaceLandingCopy.pushAsMe, badge: WorkspaceLandingCopy.defaultBadge,
-                       body: WorkspaceLandingCopy.pushAsMeBody, mode: "PUSH_AS_ME", landing: landing)
+                // One row (board docs/mocks/workspace-settings-redesign): the two modes side by side, the chosen one's
+                // words under them.
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(WorkspaceLandingCopy.lead)
+                    Picker(WorkspaceLandingCopy.section, selection: Binding(
+                        get: { landing.mode ?? "PULL_REQUEST" },
+                        set: { mode in
+                            // A segment cannot be greyed on its own: Push as me without the right to push stays put.
+                            guard mode != "PUSH_AS_ME" || landing.pushAsMe.available else { return }
+                            choose(mode)
+                        })) {
+                        Text("\(WorkspaceLandingCopy.pushAsMe) · \(WorkspaceLandingCopy.defaultBadge)").tag("PUSH_AS_ME")
+                        Text(WorkspaceLandingCopy.pullRequest).tag("PULL_REQUEST")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(saving)
+                    .accessibilityIdentifier("landing-modes")
+                    Text(landing.mode == "PUSH_AS_ME" ? WorkspaceLandingCopy.pushAsMeBody : WorkspaceLandingCopy.pullRequestBody)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" {
                     Text(WorkspaceLandingCopy.notConnected).font(.orbitLabel).foregroundStyle(.secondary)
                     Button(WorkspaceLandingCopy.connect) { connect() }
                 }
-                choice(WorkspaceLandingCopy.pullRequest, badge: nil,
-                       body: WorkspaceLandingCopy.pullRequestBody, mode: "PULL_REQUEST", landing: landing)
                 if let pending = landing.permissionsPending {
                     notice(WorkspaceLandingCopy.permissionsText(account: pending.account), linkTitle: WorkspaceLandingCopy.review,
                            url: pending.reviewUrl, identifier: "landing-permissions-pending")
@@ -165,36 +182,6 @@ struct WorkspaceLandingSection: View {
         } header: {
             Text(WorkspaceLandingCopy.section)
         }
-    }
-
-    private func choice(_ name: String, badge: String?, body: String, mode: String, landing: WorkspaceLandingView) -> some View {
-        let selected = landing.mode == mode
-        let disabled = saving || (mode == "PUSH_AS_ME" && !landing.pushAsMe.available)
-        return Button { choose(mode) } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(selected ? Color.accentColor : .secondary)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(name).font(.body.weight(.semibold))
-                        if let badge {
-                            Text(badge).font(.orbitMeta.weight(.semibold))
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Color.accentColor.opacity(0.15), in: Capsule())
-                        }
-                    }
-                    Text(body).font(.orbitLabel).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(mode == "PUSH_AS_ME" && !landing.pushAsMe.available ? 0.55 : 1)
-        .accessibilityIdentifier("landing-choice-\(mode)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// The board's amber notice box, as web (`.landing-setting-notice`) and Android draw it: a warning tint, a border
