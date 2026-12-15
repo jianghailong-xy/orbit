@@ -1816,9 +1816,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// using), the Antigravity sign-in copies a crash or a kill left in session directories go before any session starts
 	// again, and every owner-request secret past its expiry goes before any session is reclaimed, whether or not the
 	// control plane can be reached (secret_store.go). A managed runner does them beside the link and the first heartbeat,
-	// on the startup volume gate, and the startup reclaim waits for them there (startStartupReads).
+	// on the startup volume gate, and the startup reclaim waits for them (startStartupReads).
 	secrets := newSecretStore(t, secretLedgerPath())
-	startStartupReads(pool, secrets)
+	// Asked before anything here starts a process: only a child can be a job handed on (adoptRecordedJobs).
+	mayAdoptJobs := hasChildProcess()
+	startupReads := startStartupReads(pool, secrets)
 	runnerSecretStore.Store(secrets)
 	defer runnerSecretStore.Store(nil)
 	// A managed runner's volume check (managed_repo_recovery.go) and the emptying of its /tmp, a directory of its data
@@ -1843,7 +1845,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Not before the ledger has been read again (startStartupReads): an answer applied first would deliver again what
 	// the ledger still holds.
 	go func() {
-		if awaitStartupVolume(secretCtx, "the secret reconciler") {
+		if awaitStartupReads(secretCtx, startupReads, "the secret reconciler") {
 			secretSync.run(secretCtx, secretExpiryInterval)
 		}
 	}()
@@ -1865,9 +1867,24 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Whether session checkouts here are cloned from their workspace's checkout or written out by git: the worktrees
 	// root's filesystem is probed at start, so that the log says which before the first checkout is made. A checkout
 	// made later probes again only on a filesystem not probed yet (clone_checkout.go).
-	stepBegan = time.Now()
-	_, _ = clonableFilesystem(worktreesDir())
-	logStartupStep("probing whether checkouts can be cloned", stepBegan)
+	// A managed runner's probe writes on its data volume, so it runs beside the link and the first heartbeat, and with it
+	// the one for the sharing of duplicate files on that volume while it is idle (managed_dedupe.go).
+	var dedupe atomic.Pointer[homeDedupe]
+	probeCloning := func() {
+		began := time.Now()
+		_, _ = clonableFilesystem(worktreesDir())
+		logStartupStep("probing whether checkouts can be cloned", began)
+	}
+	if currentManagedInstance() == nil {
+		probeCloning()
+	} else {
+		go func() {
+			probeCloning()
+			if home, err := os.UserHomeDir(); err == nil {
+				dedupe.Store(newHomeDedupe(home))
+			}
+		}()
+	}
 
 	loopCtx, stopLoop := context.WithCancelCause(context.Background())
 	loopCancel := func() { stopLoop(nil) }
@@ -2282,20 +2299,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	resets := newCodexResetRelay(resetCtx, t, resetConsumer.execute, &heartbeatOps)
 	// A managed instance's side of idle sleep (managed_sleep.go); unused by a self-managed runner.
 	sleeper := newManagedSleep()
-	// A managed instance shares the duplicate files on its own volume while it is idle (managed_dedupe.go).
-	var dedupe *homeDedupe
-	if currentManagedInstance() != nil {
-		if home, err := os.UserHomeDir(); err == nil {
-			stepBegan = time.Now()
-			dedupe = newHomeDedupe(home)
-			logStartupStep("probing whether the volume can share duplicate blocks", stepBegan)
-		}
-	}
-	defer dedupe.stop()
+	defer func() { dedupe.Load().stop() }()
 	// What the workload report says: a dedupe pass is one of its operations, so the runner is not put to sleep under it.
 	managedWorkload := func() ManagedWorkload {
 		counts := managedWorkloadCounts(pool, &heartbeatOps, login, install)
-		counts.Operations += dedupe.inFlight()
+		counts.Operations += dedupe.Load().inFlight()
 		return counts
 	}
 	// Closed once a managed instance's first heartbeat has been taken, or given up on
@@ -2345,7 +2353,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			if currentManagedInstance() != nil {
 				// The pass itself left out: whether anything else is at work. One is not started for a stop already
 				// under way, nor once a sleep request has been accepted.
-				dedupe.tick(managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() && !draining && !sleeper.hasAccepted())
+				dedupe.Load().tick(managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() && !draining && !sleeper.hasAccepted())
 				report := sleeper.report(managedWorkload())
 				workload = &report
 			}
@@ -3253,7 +3261,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	var startupStarts *reclaimStarter
 	// Not before the jobs the image before handed on are adopted, the leftover Antigravity sign-in copies removed and
 	// the expired owner secrets gone (startStartupReads): every session start, claim and sweep comes after this reclaim.
-	awaitStartupVolume(loopCtx, "the startup reclaim")
+	awaitStartupReads(loopCtx, startupReads, "the startup reclaim")
 	reclaimBegan := time.Now()
 	hostNeeded := sessionsNeedingAHost(pool, t)
 	byNeed := true
@@ -3802,10 +3810,13 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// miss a delivery racing with the return value.
 	signal.Stop(sig)
 	// A managed runner may stop before its adoption of the jobs the image before handed on has ended
-	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline.
-	adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
-	awaitStartupVolume(adoptWait, "the stop")
-	adoptWaitDone()
+	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline. With no
+	// job to adopt, as after every start of a container, it does not wait.
+	if mayAdoptJobs {
+		adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
+		awaitStartupReads(adoptWait, startupReads, "the stop")
+		adoptWaitDone()
+	}
 	// Never enter another run loop in this process while an old session goroutine
 	// may still own its credential or worktree. The service manager can restart a
 	// timed-out daemon; foreground mode exits cleanly for operator intervention.

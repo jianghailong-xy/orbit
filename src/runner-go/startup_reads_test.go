@@ -44,7 +44,7 @@ func TestAManagedStartAdoptsALiveJobBesideTheLinkAndNothingActsOnItsCheckoutFirs
 	api := newFakeSecretAPI()
 	logs := captureLogs(t, func() {
 		began := time.Now()
-		startStartupReads(pool, newSecretStore(api, secretLedgerPath()))
+		reads := startStartupReads(pool, newSecretStore(api, secretLedgerPath()))
 		if took := time.Since(began); took > time.Second {
 			t.Errorf("the start waited %s for its reads of the volume", took)
 		}
@@ -53,7 +53,7 @@ func TestAManagedStartAdoptsALiveJobBesideTheLinkAndNothingActsOnItsCheckoutFirs
 		type seen struct{ token, secret bool }
 		reclaimSaw := make(chan seen, 1)
 		go func() {
-			awaitStartupVolume(context.Background(), "the startup reclaim")
+			awaitStartupReads(context.Background(), reads, "the startup reclaim")
 			reclaimSaw <- seen{onDisk(token), onDisk(secret)}
 		}()
 		job := &ClaimedSession{SessionID: "sess-new", Branch: "orbit/sess-new", AutoInitGit: true}

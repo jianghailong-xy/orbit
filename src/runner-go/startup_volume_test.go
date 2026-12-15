@@ -258,7 +258,7 @@ func TestCheckoutConsumersWaitForTheStartupVolumeWork(t *testing.T) {
 // nothing between the two waits for either; cmdRun no longer runs the volume check before runLoop.
 func TestRunLoopStartsTheVolumeWorkWithoutWaitingForIt(t *testing.T) {
 	body := runLoopSource(t)
-	adopt := strings.Index(body, "startStartupReads(pool, secrets)")
+	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	start := strings.Index(body, "startManagedVolumeWork(pool)")
 	link := strings.Index(body, "stopLink := startLink(t)")
 	beat := strings.Index(body, "close(startupBeatDone)")

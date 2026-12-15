@@ -130,11 +130,13 @@ func logStartupStep(what string, began time.Time) {
 // (production, 2026-12-14).
 //
 // A self-managed runner does them here, before the link, as it always has. A managed runner does them on the startup
-// volume gate (startupVolume), beside the link and the first heartbeat, and what they protect waits for the gate: the
-// startup reclaim, and with it every session start, claim and worktree sweep; the secret reconciler; the abandoned
-// checkout scan; and the stop's end of the jobs handed on.
-func startStartupReads(pool *sessionPool, secrets *secretStore) {
+// volume gate (startupVolume), beside the link and the first heartbeat, and what they protect waits for them: what uses
+// a checkout for the gate, as it does for the volume check; and the startup reclaim, with every session start and claim
+// after it, and the secret reconciler for the returned channel, which closes once these reads alone have ended.
+func startStartupReads(pool *sessionPool, secrets *secretStore) <-chan struct{} {
+	done := make(chan struct{})
 	reads := func() {
+		defer close(done)
 		for _, step := range []struct {
 			what string
 			run  func()
@@ -150,9 +152,29 @@ func startStartupReads(pool *sessionPool, secrets *secretStore) {
 	}
 	if currentManagedInstance() == nil {
 		reads()
-		return
+		return done
 	}
 	startupVolume.start(reads)
+	return done
+}
+
+// awaitStartupReads holds what until the start's reads (startStartupReads) have ended, or ctx has, false, and says so in
+// the log when it has to wait.
+func awaitStartupReads(ctx context.Context, done <-chan struct{}, what string) bool {
+	select {
+	case <-done:
+		return true
+	default:
+	}
+	began := time.Now()
+	logln(what + " waits for the start's reads of the volume (job adoption, leftover sign-in copies, expired secrets)")
+	select {
+	case <-done:
+		logln(fmt.Sprintf("%s waited %s for the start's reads of the volume", what, roundedDuration(time.Since(began))))
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // startManagedVolumeWork starts a managed runner's volume check and /tmp emptying, and returns at once: the link and

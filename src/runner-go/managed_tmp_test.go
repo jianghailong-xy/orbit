@@ -199,7 +199,7 @@ func TestIsVolumeTmpDir(t *testing.T) {
 // the pool.
 func TestRunLoopSweepsTmpAtStartAndAtSessionEnd(t *testing.T) {
 	body := runLoopSource(t)
-	adopt := strings.Index(body, "startStartupReads(pool, secrets)")
+	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	start := strings.Index(body, "startManagedVolumeWork(pool)")
 	reclaim := strings.Index(body, "reclaimWaitedOnSessions(")
 	if adopt < 0 || start < adopt || reclaim < start {

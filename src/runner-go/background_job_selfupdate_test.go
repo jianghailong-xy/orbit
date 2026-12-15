@@ -356,7 +356,7 @@ func TestTheRunLoopAdoptsRecordedJobsBeforeAnythingElse(t *testing.T) {
 	}
 	body := string(src)
 	body = body[strings.Index(body, "func runLoop("):]
-	adopt := strings.Index(body, "startStartupReads(pool, secrets)")
+	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	if adopt < 0 {
 		t.Fatal("runLoop does not adopt the jobs an image before it handed on")
 	}
@@ -367,7 +367,7 @@ func TestTheRunLoopAdoptsRecordedJobsBeforeAnythingElse(t *testing.T) {
 	}
 	// A managed runner adopts them beside the link (startStartupReads): the startup reclaim, which every session
 	// start, claim and sweep comes after, waits for the adoption to end.
-	wait := strings.Index(body, `awaitStartupVolume(loopCtx, "the startup reclaim")`)
+	wait := strings.Index(body, `awaitStartupReads(loopCtx, startupReads, "the startup reclaim")`)
 	reclaim := strings.Index(body, "sessionsNeedingAHost(pool, t)")
 	if wait < 0 || reclaim < wait || strings.Contains(body[:wait], "reclaimNeededSessions(") {
 		t.Error("the startup reclaim does not wait for the adoption of recorded jobs")

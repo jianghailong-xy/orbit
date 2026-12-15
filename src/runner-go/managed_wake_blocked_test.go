@@ -134,3 +134,29 @@ func TestManagedRunnerLinksAndBeatsWhileItsStartupReadsAreBlocked(t *testing.T) 
 		}
 	}
 }
+
+// A stop that comes while the start's reads are still blocked ends the runner at once: after a container's start there
+// is no job to adopt, so nothing the reads would find has to be ended first.
+func TestManagedRunnerStopsWhileItsStartupReadsAreBlocked(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a runner process")
+	}
+	v := newWakeVolume(t, t.TempDir())
+	record := filepath.Join(v.orbitHome(), "runs", "00000001-0000-4000-8000-000000000000", "bg-jobs", "bgj_00000000b10c.json")
+	must(t, os.MkdirAll(filepath.Dir(record), 0o700))
+	must(t, syscall.Mkfifo(record, 0o600))
+	p := startManagedRunner(t, v, "")
+	p.waitFor(t, 30*time.Second, "the first heartbeat", func() bool { return !p.firstBeat().IsZero() })
+	must(t, syscall.Kill(p.cmd.Process.Pid, syscall.SIGTERM))
+	select {
+	case <-p.exited:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("the runner was still there 20s after its stop:\n%s", p.logText())
+	}
+	if !strings.Contains(p.logText(), "stop finished after ") {
+		t.Fatalf("the runner did not end by its own stop:\n%s", p.logText())
+	}
+	if calls := p.sessionCalls(); len(calls) > 0 {
+		t.Fatalf("the stopping runner reclaimed or claimed before the jobs handed on were adopted: %v", calls)
+	}
+}
