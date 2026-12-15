@@ -140,6 +140,10 @@ export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk):
 /**
  * The gate (§16.2): whether a request queued earlier for `room` is no larger than `ask`. `before` is the asking
  * sandbox's own place in the order; absent, at a create or wake call, every queued request was asked for earlier.
+ *
+ * An Android or Windows request that waits for its canary (BEHIND) or for a KVM slot (SCHEDULER) could not use the
+ * room yet, so it holds back no Linux request, nor one of the other KVM kind, except that an Android request still
+ * waits behind a Windows one that waits for a slot: they share the slots.
  */
 export async function queuedAheadNoLarger(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
@@ -152,7 +156,10 @@ export async function queuedAheadNoLarger(
     where: {
       deploymentId,
       state: 'QUEUED',
-      ...(ask.kind !== 'ANDROID' && { NOT: { kind: 'ANDROID', queueCause: { in: ['BEHIND', 'SCHEDULER'] } } }),
+      NOT: {
+        kind: { in: (['ANDROID', 'WINDOWS'] as const).filter((kind) => kind !== ask.kind) },
+        queueCause: { in: ask.kind === 'ANDROID' ? ['BEHIND'] : ['BEHIND', 'SCHEDULER'] },
+      },
       ...(room === 'volume'
         ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
         : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),
@@ -227,9 +234,9 @@ const ON_THE_WAY: ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKI
  * and no others, and its Pod takes a sandbox's room, so it gives way to any other sandbox
  *
  *   on its way     it was given room, or asks for it next, and may have no Pod at this moment;
- *   queued         while a pass is being made or is due within a release's 3 seconds: room has just been freed, or is
- *                  being given out, and the queue has not been tried against it. Once a pass has tried the queue,
- *                  what is left fits nothing it was allowed to try, and the canary may have it.
+ *   queued         while a sandbox is stopping, or a pass is being made or is due within a release's 3 seconds: room
+ *                  is being freed or given out, and the queue has not been tried against it. Once a pass has tried the
+ *                  queue, what is left fits nothing it was allowed to try, and the canary may have it.
  *
  * `linuxHeld`: this apiserver's Linux readiness refuses, so its passes try no Linux sandbox, and none is waited for.
  */
@@ -240,7 +247,13 @@ export async function kvmCanaryGivesWay(
   at: Date,
   linuxHeld: () => Promise<boolean>,
 ): Promise<boolean> {
-  const rows = await db.managedSandbox.groupBy({
+  // Read in this order, each covers what changes after the one before it. A stopping sandbox's Pod is gone a moment
+  // before its release is written: a release too early for the first read has made a pass due by the second. A pass
+  // that ended before the second has moved what it gave room by the third. (A stop with no reason is a reset, which
+  // keeps its Pod.)
+  const stopping = await db.managedSandbox.count({ where: { deploymentId, state: 'STOPPING', stopReason: { not: null } } });
+  const queue = await db.managedSandboxQueue.findUnique({ where: { deploymentId } });
+  const others = await db.managedSandbox.groupBy({
     by: ['state', 'kind'],
     where: {
       deploymentId,
@@ -248,11 +261,10 @@ export async function kvmCanaryGivesWay(
       NOT: own.kind === 'ANDROID' ? { kind: 'ANDROID', androidProfile: own.profile } : { kind: 'WINDOWS', windowsProfile: own.profile },
     },
   });
-  if (rows.some((row) => row.state !== 'QUEUED')) return true;
-  if (rows.length === 0 || (rows.every((row) => row.kind === 'LINUX') && (await linuxHeld()))) return false;
-  const queue = await db.managedSandboxQueue.findUnique({ where: { deploymentId } });
-  if (!queue) return false;
-  return (queue.passLeaseUntil !== null && queue.passLeaseUntil > at) || queue.retryAt.getTime() <= at.getTime() + SANDBOX_QUEUE_RELEASE_RETRY_MS;
+  if (others.some((row) => row.state !== 'QUEUED')) return true;
+  const untried = stopping > 0 || (queue !== null
+    && ((queue.passLeaseUntil !== null && queue.passLeaseUntil > at) || queue.retryAt.getTime() <= at.getTime() + SANDBOX_QUEUE_RELEASE_RETRY_MS));
+  return untried && others.length > 0 && !(others.every((row) => row.kind === 'LINUX') && (await linuxHeld()));
 }
 
 // ---- words (§16.5): English, with no figure of the quota and no time the waiting stops ------------------------------------------

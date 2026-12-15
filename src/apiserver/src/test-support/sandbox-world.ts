@@ -223,7 +223,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const told: Array<{ accountId: string; sessionId: string; key: string; text: string }> = [];
   const notifier: SandboxNotifier = { tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }) };
   const now = () => clock.now;
-  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setImmediate(resolve)), windowsCanaryPod: buildWindowsCanaryPod }) : null;
+  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setTimeout(resolve, 5)), windowsCanaryPod: buildWindowsCanaryPod }) : null;
   const images: SandboxImageResolver = { resolve: async () => POSTGRES };
   const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, ...(readiness ? { readiness } : {}) });
   const sweep = new SandboxSweep(db, kube, lifecycle, readiness, { now, log, notifier });

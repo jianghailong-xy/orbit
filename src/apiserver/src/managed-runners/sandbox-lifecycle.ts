@@ -1533,6 +1533,7 @@ export class SandboxLifecycle {
           if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal) continue;
           if (this.readiness.androidCanaryPending?.(profile)) {
             gating.push({ kind: 'ANDROID', profile });
+            await this.behindItsCanary(row);
             continue;
           }
           if (await this.readiness.androidRefusal(profile) || this.readiness.androidWaitingForRoom?.(profile)) continue;
@@ -1542,6 +1543,7 @@ export class SandboxLifecycle {
           if (!profile || !this.readiness?.windowsRefusal) continue;
           if (this.readiness.windowsCanaryPending?.(profile)) {
             gating.push({ kind: 'WINDOWS', profile });
+            await this.behindItsCanary(row);
             continue;
           }
           if (await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
@@ -1570,6 +1572,14 @@ export class SandboxLifecycle {
       await this.clearPassLease(retryNow);
       void this.readiness?.afterQueuePass?.(gating);
     }
+  }
+
+  /**
+   * A queued Android or Windows sandbox the pass went by waits for its canary and no longer for the room it was
+   * refused, so it holds back no request of another kind until it is tried again (`queuedAheadNoLarger`).
+   */
+  private async behindItsCanary(row: ManagedSandbox): Promise<void> {
+    if (row.queueCause === 'QUOTA') await this.transition(row, { queueCause: 'BEHIND' });
   }
 
   /**

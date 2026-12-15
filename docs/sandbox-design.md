@@ -1472,7 +1472,9 @@ amendment says so.
   Kubernetes for a volume or a Pod:
   - **The gate.** If an earlier request is queued for the same kind of room (a volume, or compute) and is no larger
     than this one, this one joins the queue without asking. A create or a wake applies the compute gate in its own
-    transaction at the call, which is how a receipt can say `QUEUED` at once.
+    transaction at the call, which is how a receipt can say `QUEUED` at once. An Android or Windows request waiting
+    for its canary (`BEHIND`) or for a KVM slot (`SCHEDULER`) could not use the room yet, so it holds back no Linux
+    request; nor, waiting for its canary, one of the other KVM kind.
   - **The skip.** A queue pass (§16.3) tries the queued requests in order. Once one is refused, later ones that are
     no smaller in that kind are not tried in that pass. A request queued at the call has nothing to ask for yet: when
     the pass reaches it and does not skip it, it goes back to `RESOLVING`.
@@ -1716,9 +1718,13 @@ freed room so the canary never ran. Four rules:
   gives way to every sandbox of another kind or profile that is
   - on its way (`RESOLVING`, `PROVISIONING`, `UNPACKING`, `STARTING`, `WAKING`): between its volume, its unpack Pod
     and its run Pod a sandbox may have no Pod, and the room it was given is still its own; or
-  - queued, while a pass is being made or is due within the 3 seconds of a release (§16.3): room has been freed and
-    the queue has not been tried against it. Linux sandboxes held by a real Linux refusal (below) are not counted,
-    since no pass of this apiserver would try them.
+  - queued, while a sandbox is stopping, or a pass is being made or is due within the 3 seconds of a release (§16.3):
+    room is being freed and the queue has not been tried against it. (A stopping sandbox's Pod is gone a moment
+    before its release is written; one being reset keeps its Pod and is not counted.) Linux sandboxes held by a real
+    Linux refusal (below) are not counted, since no pass of this apiserver would try them.
+
+  Its own queued sandboxes wait for it and not for room, so a pass that goes by one records `BEHIND` as why it waits,
+  and the gate (§16.2) lets it hold back no request of another kind.
 
   When a pass has tried the queue and cleared its lease, the KVM canaries that are due are asked for, those that gate
   queued sandboxes first. What room is left then fits nothing the pass was allowed to try, so a large sandbox that

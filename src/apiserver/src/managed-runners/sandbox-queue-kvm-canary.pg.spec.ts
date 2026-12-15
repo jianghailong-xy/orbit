@@ -13,7 +13,9 @@
  *   (3) a new apiserver with a queued Linux sandbox: its first KVM canaries give way, which queues their profiles' own
  *       creates and refuses none, and its Linux canary still goes before the queued Linux sandbox;
  *   (4) a queued sandbox that does not fit is tried first, and then the KVM canaries have the room it cannot use;
- *   (5) Linux sandboxes held by a real Linux refusal hold back no KVM canary.
+ *   (5) Linux sandboxes held by a real Linux refusal hold back no KVM canary;
+ *   (6) a Windows sandbox queued before a Linux one, and refused by the quota, waits for its canary and holds the Linux
+ *       one back at no step: the Linux one runs, then the canary, then the Windows one.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -36,7 +38,7 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
   const isKvmCanary = (name: string) => /^sandbox-(android|windows)-canary-/.test(name);
   /** The Pods asked of Kubernetes since `from` calls, in order, refused or not: which canary, or the sandbox Pod's name. */
   const askedSince = (w: QueueWorld, from: number) => w.asked('pods', from)
-    .map((name) => (name.startsWith('sandbox-canary-') ? 'linux canary' : isKvmCanary(name) ? `${name.split('-')[1]} canary` : name));
+    .map((name = '') => (name.startsWith('sandbox-canary-') ? 'linux canary' : isKvmCanary(name) ? `${name.split('-')[1]} canary` : name));
   /** The canary Pods that were made, which is not every one asked for. */
   const kvmCanariesMade = (w: QueueWorld) => w.canary.pods.filter(isKvmCanary).map((name) => name.split('-')[1]);
   const failureLogs = (w: SandboxWorld) => w.logs.filter((line) => line.level !== 'log' && /UNPROVEN|canary/i.test(line.message)).map((line) => line.message);
@@ -47,12 +49,23 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
   const windows = (w: SandboxWorld, accountId: string) =>
     w.lifecycle.create({ kind: 'WINDOWS', accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null });
 
+  const worlds: QueueWorld[] = [];
+  // A canary still holding its Pod when its case ends is polled until it ends: end it, or the process waits for it.
+  t.after(async () => {
+    for (const w of worlds) {
+      w.canary.kvmHolds = false;
+      for (const name of w.canary.pods) if (w.cluster.object('pods', name)) w.endCanary(name);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+
   /** A world whose Linux, Android and Windows canaries have all passed, and whose later KVM canaries hold their Pods. */
   const provenWorld = async () => {
     const w = await queueWorld(db, { kvm: true });
     await Promise.all([w.readiness!.refreshAndroid(), w.readiness!.refreshWindows()]);
     assert.deepEqual(await refusals(w), [null, null, null, null], 'every profile is proven');
     w.canary.kvmHolds = true;
+    worlds.push(w);
     return w;
   };
 
@@ -81,7 +94,10 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
         if (unpack && unpack.status?.phase !== 'Succeeded') w.cluster.stopPod(sandboxUnpackPodName(row.id), 0);
       }
       if (await done()) return now - began;
-      assert.ok(now - began < limitMs, `not done after ${limitMs / 1000} s: asked for ${JSON.stringify(askedSince(w, 0).slice(-12))}`);
+      if (now - began >= limitMs) {
+        const rows = await db.managedSandbox.findMany({ where: { deploymentId: w.deploymentId }, select: { id: true, kind: true, state: true, queuedFrom: true, queueCause: true, failure: true } });
+        assert.fail(`not done after ${limitMs / 1000} s: ${JSON.stringify({ asked: askedSince(w, 0).slice(-12), rows, logs: of.logs.slice(-12) }, null, 1)}`);
+      }
       w.later(5 * SECOND);
     }
   };
@@ -103,10 +119,10 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
     const from = w.cluster.calls.length;
     await w.lifecycle.stop(x, machine.id, 'AGENT');
     const took = await runUntil(w, w, async () => (await stateOf(queued.id)) === 'RUNNING', 10 * MINUTE);
-    const asked = askedSince(w, from);
-    const first = (name: string) => asked.indexOf(name);
+    // Each once, in order: a Pod refused while the stopped one is still going is asked for again.
+    const asked = [...new Set(askedSince(w, from))];
     assert.deepEqual(
-      asked.slice(0, first(sandboxRunPodName(queued.id)) + 1),
+      asked.slice(0, asked.indexOf(sandboxRunPodName(queued.id)) + 1),
       ['linux canary', sandboxUnpackPodName(queued.id), sandboxRunPodName(queued.id)],
       'the Linux canary proves the network, then the queued Linux sandbox is given the room: no Windows or Android canary is asked for before it runs',
     );
@@ -153,6 +169,7 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
     const holder = await w.made(x, { cpuMillis: 2000 });
     const queued = await w.made(a, { cpuMillis: 2000 });
     assert.equal(queued.state, 'QUEUED');
+    w.later(SECOND);
     const fresh = await sandboxWorld(db, { sameDeploymentAs: w, kvm: true });
     const made = kvmCanariesMade(w).length;
 
@@ -210,5 +227,29 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
     await runUntil(w, w, () => kvmCanariesMade(w).length >= made + 3, 10 * MINUTE);
     assert.equal(await stateOf(queued.id), 'QUEUED');
     assert.equal((await w.readiness!.refusal())?.code, 'SANDBOX_RUNTIME_MISSING');
+  });
+
+  await t.test('(6) a Windows sandbox queued first, whose canary is due, holds back no Linux one that fits', async () => {
+    const w = await provenWorld();
+    const [x, a, b] = [await w.account(), await w.account(), await w.account()];
+    w.quota({ 'requests.cpu': '2200m' });
+    const holder = await w.made(x, { cpuMillis: 2000 });
+    const machine = await windows(w, a);
+    await runUntil(w, w, async () => (await stateOf(machine.id)) === 'QUEUED', MINUTE);
+    assert.equal((await db.managedSandbox.findUniqueOrThrow({ where: { id: machine.id } })).queueCause, 'QUOTA');
+    w.later(SECOND);
+    const queued = await w.ask(b, { cpuMillis: 2000 });
+    assert.deepEqual([queued.state, queued.queueCause], ['QUEUED', 'BEHIND'], 'refused for room, the Windows one is ahead of it');
+
+    w.later(10 * MINUTE);
+    const made = kvmCanariesMade(w).length;
+    await w.lifecycle.stop(x, holder.id, 'AGENT');
+    await runUntil(w, w, async () => (await stateOf(queued.id)) === 'RUNNING', 2 * MINUTE);
+    assert.equal(kvmCanariesMade(w).length, made, 'no KVM canary had the room at any step of the Linux one');
+    assert.equal(await stateOf(machine.id), 'QUEUED');
+
+    await w.lifecycle.stop(b, queued.id, 'AGENT');
+    await runUntil(w, w, async () => (await stateOf(machine.id)) === 'RUNNING', 10 * MINUTE);
+    assert.deepEqual(kvmCanariesMade(w).slice(made), ['windows']);
   });
 });
