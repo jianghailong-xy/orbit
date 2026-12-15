@@ -71,7 +71,7 @@ describe('sandbox-account-page', () => {
       { id: idB, state: 'RUNNING', createdAt: t1 },
       { id: idC, state: 'QUEUED', createdAt: t1 }, // same timestamp as idB -> idC > idB comes first
       { id: idD, state: 'STOPPED', createdAt: t2 },
-      { id: idE, state: 'STOPPED', createdAt: t1 },
+      { id: idE, state: 'CANCELLED', createdAt: t1 },
       { id: idF, state: 'FAILED', createdAt: t2 },
     ];
 
@@ -114,6 +114,7 @@ describe('sandbox-account-page', () => {
     assert.deepEqual(visited, [idC, idB, idD, idE, idF, idA]);
     assert.equal(sandboxHistoryGroup('QUEUED'), 0);
     assert.equal(sandboxHistoryGroup('STOPPED'), 1);
+    assert.equal(sandboxHistoryGroup('CANCELLED'), 1);
     assert.equal(sandboxHistoryGroup('FAILED'), 2);
     assert.equal(sandboxHistoryGroup('PURGED'), 3);
   });

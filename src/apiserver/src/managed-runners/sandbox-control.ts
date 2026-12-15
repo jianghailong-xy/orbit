@@ -181,7 +181,7 @@ export interface SandboxView {
   /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
   queuePosition: number | null;
   queuedAt: string | null;
-  /** On the receipt of a create or a wake that was queued at the call: the sentence that says so. */
+  /** On a create or a wake queued at the call, or a stop that cancelled a pre-run sandbox: the sentence that says so. */
   message?: string;
   /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
   landingStepId?: string;
@@ -827,7 +827,15 @@ export class SandboxControl {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
     await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
-    return this.view(await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
+    const row = await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER');
+    const view = await this.view(row);
+    if (row.state === 'CANCELLED') {
+      return {
+        ...view,
+        message: 'This sandbox was cancelled before its first run: nothing is kept and it cannot be woken.',
+      };
+    }
+    return view;
   }
 
   async delete(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {

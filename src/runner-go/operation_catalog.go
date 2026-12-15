@@ -5809,9 +5809,9 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_stop": {
 		Object:          objectSandbox,
-		Intent:          "Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded.",
-		SuccessEvidence: "A receipt naming the purge date (purgeAt).",
-		Returns:         "The sandbox (JSON): id, state, purgeAt.",
+		Intent:          "Stop a sandbox (cancelling one that has not run yet with nothing kept). Otherwise Linux storage is kept until the purge date, and Android apps and data are discarded.",
+		SuccessEvidence: "A receipt naming the purge date (purgeAt) or CANCELLED with a cancellation message.",
+		Returns:         "The sandbox (JSON): id, state, stopReason, purgeAt, message.",
 	},
 	"sandbox_delete": {
 		Object:          objectSandbox,
