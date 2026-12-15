@@ -46,7 +46,6 @@ import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.cards.ProjectReopenCard
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.core.cards.*
-import io.orbitd.android.core.landing.LandingCandidateCopy
 import io.orbitd.android.core.landing.LandingPolicyCopy
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectLandingPolicy
@@ -543,71 +542,69 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         }) }
         openItemsAttention(state, doc, enabled, openSheet = { dialog = ProjectDialog.OpenItems }, startOwn = { dialog = ProjectDialog.Start })
         overviewSection(state, doc, openTask)
-        coordinatorSection(state, doc, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
-            // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦): what the next one runs on and its
-            // first instruction are picked there, and its Send replaces it. A project bound to no workspace keeps the replace here.
-            val workspace = state.coordinator?.obj("coordination")?.text("workspaceId")
-            if (workspace != null) open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, coordinatorFor = id))
-            else if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
         val activeMergeSlot = ProjectMergeTakeover.resolve(
             candidates = listOfNotNull(state.activeCandidate),
             landingPolicy = state.landingPolicy,
             promotion = null,
             integration = state.integration,
         )
-        if (activeMergeSlot is ProjectMergeSlot.ActiveCandidate) {
-            item(key = "merge") {
-                SectionHead(LandingCandidateCopy.withTaskCount(LandingCandidateCopy.section, activeMergeSlot.candidate.taskCount))
-                Box(Modifier.testTag("project-merge-candidate")) {
-                    InlineLandingCandidateCard(
-                        candidate = activeMergeSlot.candidate,
-                        onOpenSession = { sessionId -> open(OrbitRoute(Destination.SESSION, sessionId)) },
-                        onApprove = { cand ->
-                            try {
-                                val updated = api.approveLandingCandidate(id, cand.id, cand.candidateTreeSha.orEmpty(), cand.policyRevision)
-                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                                scope.launch { load(refreshGraph = false) }
-                                null
-                            } catch (cancel: CancellationException) { throw cancel }
-                            catch (err: Exception) { failureReason(err) }
-                        },
-                        onDecline = { cand, kind, reason ->
-                            try {
-                                val updated = api.declineLandingCandidate(id, cand.id, reason, kind)
-                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                                scope.launch { load(refreshGraph = false) }
-                                null
-                            } catch (cancel: CancellationException) { throw cancel }
-                            catch (err: Exception) { failureReason(err) }
-                        },
-                        onClearInjection = { cand ->
-                            try {
-                                val updated = api.clearInjectionLandingCandidate(id, cand.id)
-                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                                scope.launch { load(refreshGraph = false) }
-                                null
-                            } catch (cancel: CancellationException) { throw cancel }
-                            catch (err: Exception) { failureReason(err) }
-                        },
-                        onCancel = { cand ->
-                            try {
-                                val updated = api.cancelLandingCandidate(id, cand.id)
-                                state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                                scope.launch { load(refreshGraph = false) }
-                                null
-                            } catch (cancel: CancellationException) { throw cancel }
-                            catch (err: Exception) { failureReason(err) }
-                        },
-                        now = now,
-                        hasCoordinator = doc.text("coordinatorSessionId") != null,
-                        loadEvidence = api::evidencePicture,
-                        compact = true,
-                        callLabel = false,
-                        review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
-                    )
-                }
+        // The landing is the coordinator's work, so its section holds the card.
+        val landing: (@Composable () -> Unit)? = (activeMergeSlot as? ProjectMergeSlot.ActiveCandidate)?.let { slot -> {
+            Box(Modifier.testTag("project-merge-candidate")) {
+                InlineLandingCandidateCard(
+                    candidate = slot.candidate,
+                    onOpenSession = { sessionId -> open(OrbitRoute(Destination.SESSION, sessionId)) },
+                    onApprove = { cand ->
+                        try {
+                            val updated = api.approveLandingCandidate(id, cand.id, cand.candidateTreeSha.orEmpty(), cand.policyRevision)
+                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                            scope.launch { load(refreshGraph = false) }
+                            null
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (err: Exception) { failureReason(err) }
+                    },
+                    onDecline = { cand, kind, reason ->
+                        try {
+                            val updated = api.declineLandingCandidate(id, cand.id, reason, kind)
+                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                            scope.launch { load(refreshGraph = false) }
+                            null
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (err: Exception) { failureReason(err) }
+                    },
+                    onClearInjection = { cand ->
+                        try {
+                            val updated = api.clearInjectionLandingCandidate(id, cand.id)
+                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                            scope.launch { load(refreshGraph = false) }
+                            null
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (err: Exception) { failureReason(err) }
+                    },
+                    onCancel = { cand ->
+                        try {
+                            val updated = api.cancelLandingCandidate(id, cand.id)
+                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                            scope.launch { load(refreshGraph = false) }
+                            null
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (err: Exception) { failureReason(err) }
+                    },
+                    now = now,
+                    hasCoordinator = doc.text("coordinatorSessionId") != null,
+                    loadEvidence = api::evidencePicture,
+                    compact = true,
+                    callLabel = false,
+                    review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
+                )
             }
-        }
+        } }
+        coordinatorSection(state, doc, now, enabled, landing, openCoordinator = { openCoordinator() }, replace = { finished ->
+            // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦): what the next one runs on and its
+            // first instruction are picked there, and its Send replaces it. A project bound to no workspace keeps the replace here.
+            val workspace = state.coordinator?.obj("coordination")?.text("workspaceId")
+            if (workspace != null) open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, coordinatorFor = id))
+            else if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
         if (started != false) item(key = "runs") {
             RunSettingsSection(state, doc, now, enabled,
                 integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
@@ -1059,9 +1056,14 @@ private fun LazyListScope.overviewSection(state: ProjectPageState, doc: JsonObje
     }
 }
 
-private fun LazyListScope.coordinatorSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, openCoordinator: () -> Unit, replace: (Boolean) -> Unit,
+private fun LazyListScope.coordinatorSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, landing: (@Composable () -> Unit)?, openCoordinator: () -> Unit, replace: (Boolean) -> Unit,
     change: () -> Unit) {
-    val status = state.coordinator ?: return
+    val status = state.coordinator
+    if (status == null) {
+        // The coordinator could not be read: a landing is still shown, and can still be approved.
+        if (landing != null) item(key = "merge") { Box(Modifier.padding(top = 18.dp)) { landing() } }
+        return
+    }
     val pill = ProjectPage.coordinatorPill(status)
     val coordination = status.obj("coordination") ?: JsonObject(emptyMap())
     val finished = ProjectPage.coordinatorFinished(status)
@@ -1074,6 +1076,7 @@ private fun LazyListScope.coordinatorSection(state: ProjectPageState, doc: JsonO
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (status.text("state") == "LIVE" && finished) Text(ProjectPage.finishedCoordinatorNote, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
             } }
+            landing?.invoke()
             coordination.text("workspaceName")?.let { Labeled("Workspace", it) }
             coordination.obj("wakeups")?.let { Labeled("Wake-ups", ProjectPage.wakeupsLine(it, now)) }
             coordination.obj("fuse")?.let { fuse -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

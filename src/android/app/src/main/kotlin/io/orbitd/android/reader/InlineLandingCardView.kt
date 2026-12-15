@@ -344,7 +344,7 @@ internal fun InlineLandingCandidateCard(
     loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
     /** The conversation's card: compact in every state, the full card in a Details sheet (board landing-card-compact-popup). */
     compact: Boolean = false,
-    /** The conversation names the tool call above the compact card; a project page has its own "Landing · N tasks" heading instead. */
+    /** The conversation names the tool call above the compact card; a project page draws the card in its Coordinator section. */
     callLabel: Boolean = true,
     /** The Details sheet's card: a settled receipt drawn open, not folded behind Expand. */
     startExpanded: Boolean = false,
@@ -796,7 +796,10 @@ private fun CompactLandingCandidateCard(
 
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (callLabel) Text(
-            LandingCandidateCopy.withTaskCount(LandingCandidateCopy.toolLabel, candidate.taskCount),
+            buildString {
+                append(LandingCandidateCopy.toolLabel)
+                if (candidate.taskCount > 0) append(" · ${candidate.taskCount} ${if (candidate.taskCount == 1) "task" else "tasks"}")
+            },
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
             color = muted,
             maxLines = 1,

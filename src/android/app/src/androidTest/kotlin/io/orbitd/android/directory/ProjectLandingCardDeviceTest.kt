@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 
 /**
  * The landing card on both project pages, over a controlled HTTP fixture (board docs/mocks/landing-card-project-page): the compact
- * card under a "Landing · N tasks" heading below the coordinator, its Details sheet, the merge's buttons, and the card leaving once nothing is landing.
+ * card in the Coordinator section, its Details sheet, the merge's buttons, and the card leaving once nothing is landing.
  * Screenshots go to files/project-landing-shots, taken out with `run-as`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -57,7 +57,7 @@ class ProjectLandingCardDeviceTest {
 
                 // The project's sessions page.
                 await { exists(hasTestTag("project-sessions")) && exists(hasTestTag("$card:compact")) }
-                assertCompactUnderItsHeading()
+                assertCompactInTheCoordinatorSection()
                 capture("1-sessions-page-verifying")
                 compose.onNodeWithTag("$card:details").performClick()
                 await { exists(hasTestTag("$card:details-sheet")) }
@@ -72,16 +72,15 @@ class ProjectLandingCardDeviceTest {
                 compose.onNodeWithContentDescription("Open Project").performClick(); settle()
                 await { exists(hasTestTag("project-detail")) && exists(hasText("Sync badge")) }
                 await { runCatching { compose.onNodeWithTag("project-detail").performScrollToNode(hasTestTag("$card:approve")) }.isSuccess }
-                assertCompactUnderItsHeading()
+                assertCompactInTheCoordinatorSection()
                 capture("4-project-page-ready")
                 landing = "VERIFYING"
                 await { !exists(hasTestTag("$card:approve")) && exists(hasTestTag("$card:cancel")) }
                 capture("5-project-page-verifying")
 
-                // Nothing is landing any more: the card and its heading leave together.
+                // Nothing is landing any more: the card leaves.
                 landing = null
                 await { !exists(hasTestTag("$card:compact")) }
-                assertFalse(exists(hasText("Landing · 3 tasks")))
             } catch (failure: Throwable) {
                 runCatching { capture("failure") }
                 throw failure
@@ -93,10 +92,12 @@ class ProjectLandingCardDeviceTest {
         }
     }
 
-    private fun assertCompactUnderItsHeading() {
+    private fun assertCompactInTheCoordinatorSection() {
         assertTrue(exists(hasTestTag("$card:compact")))
-        assertTrue(exists(hasText("Landing · 3 tasks")))
-        assertTrue("the landing is below the coordinator (owner 2026-12-15)", top("Coordinator") < top("Landing · 3 tasks"))
+        assertFalse("no section of its own (owner 2026-12-15)", exists(hasText("Landing · ", substring = true)))
+        val landingTop = top(hasTestTag("$card:compact"))
+        assertTrue("under the Coordinator heading", top(hasText("Coordinator")) < landingTop)
+        assertTrue("and before what follows it", landingTop < top(hasTestTag("project-coordinator") or hasText("Today")))
         assertFalse("the tool's name is the conversation's", exists(hasText("landing_submit_candidate", substring = true)))
         assertFalse("the full card is in the Details sheet", exists(hasTestTag("$card:steps:unit:kind")))
     }
@@ -164,8 +165,8 @@ class ProjectLandingCardDeviceTest {
         }
     }
 
-    /** The top of the first text reading [text], which on both pages is the section's heading. */
-    private fun top(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().minOf { it.positionInRoot.y }
+    /** The top of the first node [matcher] finds; for a section's name that is its heading. */
+    private fun top(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().minOf { it.positionInRoot.y }
     private fun exists(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
     private fun await(condition: () -> Boolean) = compose.waitUntil(30_000, condition)
     private fun settle() {
