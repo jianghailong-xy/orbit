@@ -29,8 +29,6 @@ class WatchHttpTest {
                     path == "/api/auth/login" -> json(200, """{"accessToken":"watch-access","refreshToken":"watch-refresh","user":{"id":"u","email":"u@example.test","name":"U"}}""")
                     path == "/api/watches" && request.requestUrl!!.query == "needsAttention=true" -> json(200, "[]")
                     path == "/api/watches" -> json(200, "[${WatchFixture.WITHDRAWN_WAKE_JSON}]")
-                    path == "/api/watches/34Oaok4mTYwXssYuZtrVT/pause" -> json(409, """{"message":"a MATCHED watch cannot be paused","state":"MATCHED"}""")
-                    path.startsWith("/api/watches/") -> json(404, """{"message":"Watch not found"}""")
                     else -> json(404, "{}")
                 }
             }
@@ -67,31 +65,6 @@ class WatchHttpTest {
         val watch = store.state.value.watches.single()
         assertEquals("34Oaok4mTYwXssYuZtrVT", watch.id)
         assertEquals(WatchState.MATCHED, watch.state)
-        assertEquals("Wake withdrawn", WatchProjection.deliveryStatus(watch))
-        assertEquals(WatchGroup.HISTORY, WatchProjection.group(watch, WatchFixture.now))
     }
 
-    @Test fun aControlPostsToItsRouteWithNoBodyAndARefusalIsReadBack() = runBlocking {
-        val store = WatchStore(auth, signIn(), scope)
-        store.load()
-        requests.clear()
-        val message = store.perform(WatchControl.PAUSE, store.state.value.watches.single())
-        assertEquals("Couldn't pause the watch — a MATCHED watch cannot be paused.", message)
-        val post = requests.first()
-        assertEquals("POST", post.method)
-        assertEquals("/api/watches/34Oaok4mTYwXssYuZtrVT/pause", post.requestUrl!!.encodedPath)
-        assertEquals(0L, post.bodySize)
-        // Then the list, read again — never the control again.
-        assertEquals(1, requests.count { it.method == "POST" })
-        assertEquals(4, requests.count { it.method == "GET" && it.requestUrl!!.encodedPath == "/api/watches" })
-    }
-
-    @Test fun aDeepLinkedIdIsFetchedOnItsOwnAndA404LeavesItUnfound() = runBlocking {
-        val store = WatchStore(auth, signIn(), scope)
-        val uuid = "0195c0de-0000-7000-8000-0000000000c3"
-        store.fetch(uuid)
-        assertEquals("/api/watches/$uuid", requests.last().requestUrl!!.encodedPath)
-        assertNull(store.watch(uuid))
-        assertFalse(store.state.value.unsupported)
-    }
 }

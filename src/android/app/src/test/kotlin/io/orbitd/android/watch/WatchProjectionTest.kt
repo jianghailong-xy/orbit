@@ -1,8 +1,5 @@
 package io.orbitd.android.watch
 
-import io.orbitd.android.core.net.ApiError
-import io.orbitd.android.core.net.NetworkException
-import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -61,20 +58,11 @@ class WatchProjectionTest {
         assertEquals("1 of 4 met", WatchProjection.progress(watch))
     }
 
-    // MARK: headline
-
-    @Test fun headlineSaysWatchingWhileActiveAndNamesEveryEnd() {
-        listOf("ACTIVE" to "Watching 7 targets", "PAUSED" to "Paused · 7 targets", "MATCHED" to "Matched", "EXPIRED" to "Expired",
-            "CANCELLED" to "Stopped", "REVOKED" to "Access revoked", "UNRESOLVABLE" to "Every target is gone", "SNOOZED" to "Unknown state",
-        ).forEach { (state, expected) -> assertEquals(state, expected, WatchProjection.headline(f.watch(state = state, targets = f.tasks(7)))) }
-        assertEquals("Watching 1 target", WatchProjection.headline(f.watch(targets = f.tasks(1))))
-    }
-
     /** A watch is not a process, and nothing it says may borrow that tray's vocabulary (contract §9.2). */
     @Test fun noWatchCopyReadsAsABackgroundProcess() {
         listOf("ACTIVE", "PAUSED", "MATCHED", "EXPIRED", "CANCELLED", "REVOKED", "UNRESOLVABLE").forEach { state ->
             val watch = f.watch(state = state, targets = f.tasks(3, met = 1))
-            val copy = listOf(WatchProjection.headline(watch), WatchProjection.progress(watch), WatchProjection.lastEvaluated(watch, now)).joinToString(" ")
+            val copy = WatchProjection.progress(watch)
             assertFalse(copy, copy.lowercase().contains("background"))
             assertFalse(copy, copy.lowercase().contains("process"))
         }
@@ -118,13 +106,6 @@ class WatchProjectionTest {
         assertEquals("Resume the waiting session", WatchProjection.action(f.watch(), ""))
     }
 
-    /** The watch's own last look, never a turn's timestamp. */
-    @Test fun lastEvaluatedReadsTheEvaluatorsLook() {
-        assertEquals("Last evaluated just now", WatchProjection.lastEvaluated(f.watch(lastEvaluatedAt = f.ago(20)), now))
-        assertEquals("Last evaluated 4m ago", WatchProjection.lastEvaluated(f.watch(lastEvaluatedAt = f.ago(240)), now))
-        assertEquals("Not evaluated yet", WatchProjection.lastEvaluated(f.watch(lastEvaluatedAt = null), now))
-    }
-
     @Test fun relativeTimeIsTheTranscriptsWords() {
         assertEquals("just now", WatchTime.format(f.ago(59), now))
         assertEquals("1m ago", WatchTime.format(f.ago(60), now))
@@ -163,80 +144,6 @@ class WatchProjectionTest {
         assertEquals("1s", WatchProjection.duration(-5.0))
     }
 
-    @Test fun deadlineCountsDownWhileLiveAndDatesAnExpiry() {
-        assertEquals("Expires in 23h", WatchProjection.deadline(f.watch(expiresAt = f.ago(-(23 * 3_600 + 60))), now))
-        assertEquals("Expires in 3h 20m", WatchProjection.deadline(f.watch(expiresAt = f.ago(-(3 * 3_600 + 20 * 60))), now))
-        assertEquals("Expires in 5m", WatchProjection.deadline(f.watch(state = "PAUSED", expiresAt = f.ago(-300)), now))
-        assertEquals("Expiring now", WatchProjection.deadline(f.watch(expiresAt = f.ago(5)), now))
-        assertEquals("Expired 2h ago", WatchProjection.deadline(f.watch(state = "EXPIRED", expiresAt = f.ago(7_200)), now))
-        assertNull(WatchProjection.deadline(f.watch(state = "MATCHED"), now))
-    }
-
-    // MARK: deliveries, attention, sections
-
-    @Test fun deliveryStatusReadsTheLatestDelivery() {
-        fun status(delivery: JsonObject) = WatchProjection.deliveryStatus(f.watch(state = "MATCHED", matches = listOf(f.match(deliveries = listOf(delivery)))))
-        assertNull(WatchProjection.deliveryStatus(f.watch()))
-        assertEquals("Delivering", status(f.delivery("PENDING")))
-        assertEquals("Delivering", status(f.delivery("IN_FLIGHT")))
-        assertEquals("Delivery retrying · 3 of 8 attempts failed", status(f.delivery("PENDING", attempts = 3)))
-        assertEquals("Resume queued", status(f.delivery("DELIVERED")))
-        assertEquals("Notification sent", status(f.delivery("DELIVERED", action = "NOTIFY_USER")))
-        assertEquals("Delivery failed: OBSERVER_SESSION_ENDED: ended", status(f.delivery("DEAD_LETTER", lastError = "OBSERVER_SESSION_ENDED: ended")))
-        // An unmatched end's delivery reads the same way.
-        val expired = f.watch(state = "EXPIRED", endDeliveries = listOf(f.end("EXPIRY", f.delivery("DELIVERED"))))
-        assertEquals("Resume queued", WatchProjection.deliveryStatus(expired))
-    }
-
-    @Test fun attentionCollectsEveryReasonAWatchCantGoOnQuietly() {
-        assertEquals(emptyList<WatchAttention>(), WatchProjection.attention(f.watch(), now))
-        val deadLetter = f.watch(state = "MATCHED", matches = listOf(f.match(deliveries = listOf(f.delivery("DEAD_LETTER", lastError = "boom")))))
-        assertEquals(listOf(WatchAttention.DeliveryFailed("boom")), WatchProjection.attention(deadLetter, now))
-        val retrying = f.watch(state = "MATCHED", matches = listOf(f.match(deliveries = listOf(f.delivery("PENDING", attempts = 2)))))
-        assertEquals(listOf(WatchAttention.DeliveryRetrying(2)), WatchProjection.attention(retrying, now))
-        assertEquals(listOf(WatchAttention.Revoked), WatchProjection.attention(f.watch(state = "REVOKED"), now))
-        assertEquals(listOf(WatchAttention.Unresolvable), WatchProjection.attention(f.watch(state = "UNRESOLVABLE"), now))
-        assertEquals(listOf(WatchAttention.Stale), WatchProjection.attention(f.watch(lastEvaluatedAt = f.ago(600)), now))
-        // An end's dead letter counts as much as a Match's.
-        val endFailed = f.watch(state = "REVOKED", endDeliveries = listOf(f.end("REVOKED", f.delivery("DEAD_LETTER"))))
-        assertEquals(listOf(WatchAttention.DeliveryFailed(null), WatchAttention.Revoked), WatchProjection.attention(endFailed, now))
-        assertEquals("Delivery failed", WatchAttention.DeliveryFailed(null).text)
-        // Nobody waits on a notify watch, so its expiry is delivered to no one: this line is all that says it ran out.
-        val ranOut = f.watch(state = "EXPIRED", action = "NOTIFY_USER")
-        assertEquals(listOf(WatchAttention.ExpiredUnheard), WatchProjection.attention(ranOut, now))
-        assertEquals("Expired before its condition held: no notification was sent", WatchAttention.ExpiredUnheard.text)
-        // A resume watch's expiry reaches the session that was waiting, so it is history.
-        assertEquals(emptyList<WatchAttention>(), WatchProjection.attention(f.watch(state = "EXPIRED", action = "RESUME_SESSION"), now))
-        assertEquals(listOf("Stopped: access to its targets was revoked", "Stopped: every target was deleted", "Not evaluated recently"),
-            listOf(WatchAttention.Revoked, WatchAttention.Unresolvable, WatchAttention.Stale).map { it.text })
-    }
-
-    /** Every ended watch is filed by the contract's `attention` rule, which `GET /watches?needsAttention=true` picks by. */
-    @Test fun everyEndedWatchIsFiledWhereTheContractSaysItBelongs() {
-        WatchStateMachine.terminal.forEach { state ->
-            WatchAction.values().filter { it != WatchAction.UNKNOWN }.forEach { action ->
-                val needed = state in WatchAttentionRule.states || (state == WatchState.EXPIRED && action in WatchAttentionRule.expiredActions)
-                assertEquals("$state $action", if (needed) WatchGroup.NEEDS_ATTENTION else WatchGroup.HISTORY,
-                    WatchProjection.group(f.watch(state = state.name, action = action.name), now))
-            }
-        }
-    }
-
-    @Test fun sectionsPutAttentionFirstThenLiveThenHistoryInArrivalOrder() {
-        val active = f.watch(id = "A1")
-        val paused = f.watch(id = "P1", state = "PAUSED")
-        val matched = f.watch(id = "H1", state = "MATCHED", matches = listOf(f.match(deliveries = listOf(f.delivery("DELIVERED")))))
-        val cancelled = f.watch(id = "H2", state = "CANCELLED")
-        val expired = f.watch(id = "H3", state = "EXPIRED")
-        val revoked = f.watch(id = "N1", state = "REVOKED")
-        val stale = f.watch(id = "N2", lastEvaluatedAt = f.ago(900))
-        val sections = WatchProjection.sections(listOf(matched, active, revoked, paused, cancelled, stale, expired), now)
-        assertEquals(listOf(WatchGroup.NEEDS_ATTENTION, WatchGroup.ACTIVE, WatchGroup.HISTORY), sections.map { it.group })
-        assertEquals(listOf(listOf("N1", "N2"), listOf("A1", "P1"), listOf("H1", "H2", "H3")), sections.map { s -> s.watches.map { it.id } })
-        assertEquals(listOf("Needs attention", "Active", "History"), WatchGroup.entries.map { it.title })
-        assertTrue(WatchProjection.sections(emptyList(), now).isEmpty())
-    }
-
     // MARK: index
 
     @Test fun findsAWatchByEitherSpellingOfItsId() {
@@ -255,66 +162,6 @@ class WatchProjectionTest {
         assertEquals(listOf("NEW", "MID", "OLD"), WatchIndex.merge(listOf(listOf(new, old), listOf(mid), listOf(new, mid, old))).map { it.id })
     }
 
-    @Test fun replacingSwapsTheOlderCopyInPlaceOrAddsItFirst() {
-        val a = f.watch(id = "A")
-        val b = f.watch(id = "B")
-        assertEquals(listOf(WatchState.ACTIVE, WatchState.PAUSED), WatchIndex.replacing(f.watch(id = "B", state = "PAUSED"), listOf(a, b)).map { it.state })
-        assertEquals(listOf("C", "A", "B"), WatchIndex.replacing(f.watch(id = "C"), listOf(a, b)).map { it.id })
-    }
-
-    // MARK: failures
-
-    @Test fun failureMessagesSayWhatTheServerSaid() {
-        val refusal = ApiError.parse(400, """{"code":"TTL_OUT_OF_RANGE","kind":"REFUSAL","message":"ttlSeconds is between 60 and 2592000"}""".encodeToByteArray())
-        assertEquals("Couldn't save the watch — ttlSeconds is between 60 and 2592000.", WatchProjection.failureMessage(refusal, "save"))
-        val ended = ApiError.parse(409, """{"message":"a MATCHED watch cannot be paused","state":"MATCHED"}""".encodeToByteArray())
-        assertEquals("Couldn't pause the watch — a MATCHED watch cannot be paused.", WatchProjection.failureMessage(ended, "pause"))
-        assertEquals("Couldn't stop the watch — it no longer exists.", WatchProjection.failureMessage(ApiError.parse(404, ByteArray(0)), "stop"))
-        assertEquals("Couldn't resume the watch — the connection dropped.", WatchProjection.failureMessage(NetworkException(), "resume"))
-        assertEquals("Couldn't pause the watch — the server's reply couldn't be read.", WatchProjection.failureMessage(ProtocolException(), "pause"))
-        // A body with no sentence of its own: its `error`, else the server's status.
-        assertEquals("Couldn't stop the watch — Conflict.",
-            WatchProjection.failureMessage(ApiError.parse(409, """{"error":"Conflict"}""".encodeToByteArray()), "stop"))
-        assertEquals("Couldn't stop the watch — the server returned 502.", WatchProjection.failureMessage(ApiError.parse(502, "<html>".encodeToByteArray()), "stop"))
-        val lines = ApiError.parse(400, """{"message":["first","second"]}""".encodeToByteArray())
-        assertEquals("Couldn't pause the watch — first\nsecond.", WatchProjection.failureMessage(lines, "pause"))
-    }
-
-    // MARK: history and stopping
-
-    @Test fun historyNamesEachDeliveryAndHowAnUnmatchedWatchEnded() {
-        fun deadLetter(lastError: String) = f.watch(state = "MATCHED",
-            matches = listOf(f.match(deliveries = listOf(f.delivery("DEAD_LETTER", lastError = lastError))))).matches[0].deliveries[0]
-        // A wake taken back before it ran says so; one an interrupt swept off the queue never reached anybody.
-        assertEquals("Wake withdrawn", WatchProjection.deliveryStatus(deadLetter("WAKE_WITHDRAWN: x")))
-        assertEquals("Delivery failed: OBSERVER_TURN_INTERRUPTED: x", WatchProjection.deliveryStatus(deadLetter("OBSERVER_TURN_INTERRUPTED: x")))
-        // A code that merely starts with a quiet one is not quiet.
-        assertEquals("Delivery failed: WAKE_WITHDRAWN_FUTURE: x", WatchProjection.deliveryStatus(deadLetter("WAKE_WITHDRAWN_FUTURE: x")))
-        assertEquals("Expired before it matched", WatchProjection.endTitle(WatchEndDelivery.Kind.EXPIRY))
-        assertEquals("Stopped: access to its targets was revoked", WatchProjection.endTitle(WatchEndDelivery.Kind.REVOKED))
-        assertEquals("Stopped: every target was deleted", WatchProjection.endTitle(WatchEndDelivery.Kind.UNRESOLVABLE))
-        assertEquals("Ended", WatchProjection.endTitle(WatchEndDelivery.Kind.UNKNOWN))
-    }
-
-    /** Two rows a real apiserver sent: only the second is somebody's to look at. */
-    @Test fun aWithdrawnWakeIsHistoryWhileADeadLetterThatFailedStillNeedsAttention() {
-        val withdrawn = f.server(WatchFixture.WITHDRAWN_WAKE_JSON)
-        assertEquals(emptyList<WatchAttention>(), WatchProjection.attention(withdrawn, now))
-        assertEquals(WatchGroup.HISTORY, WatchProjection.group(withdrawn, now))
-        assertEquals("Wake withdrawn", WatchProjection.deliveryStatus(withdrawn))
-        val revoked = f.server(WatchFixture.PERMISSION_REVOKED_JSON)
-        assertEquals(listOf(WatchAttention.DeliveryFailed(
-            "PERMISSION_REVOKED: the observer session no longer belongs to the watch's owner, so it was not woken")),
-            WatchProjection.attention(revoked, now))
-        assertEquals(listOf(listOf(revoked.id), listOf(withdrawn.id)), WatchProjection.sections(listOf(withdrawn, revoked), now).map { s -> s.watches.map { it.id } })
-    }
-
-    /** Stop is the one end nobody is told about (contract §3), so the confirmation says so first. */
-    @Test fun stopWarningSaysWhoWontBeTold() {
-        assertEquals("The waiting session won't be resumed, and it isn't told the watch stopped.", WatchProjection.stopWarning(f.watch()))
-        assertEquals("You won't be notified when the condition holds.", WatchProjection.stopWarning(f.watch(action = "NOTIFY_USER", observer = null)))
-    }
-
     // MARK: a session as an observer (`SessionWatchingTests`)
 
     @Test fun onlyLiveResumeWatchesOfThisSessionMakeItsSummaryByEitherSpelling() {
@@ -329,15 +176,13 @@ class WatchProjectionTest {
         assertEquals(listOf("W1", "W2"), byObserver.getValue(watchKey(session)).watches.map { it.id })
     }
 
-    @Test fun severalWatchesCountEachTargetOnceAndReportTheStalestLook() {
+    @Test fun severalWatchesCountEachTargetOnce() {
         val first = f.watch(id = "W1", targets = listOf(f.target("T1"), f.target("T2"), f.target("G", state = "GONE")), lastEvaluatedAt = f.ago(20))
         val second = f.watch(id = "W2", targets = listOf(f.target("T2"), f.target("T3")), lastEvaluatedAt = f.ago(600))
         val watching = WatchSessionSummary.of("S1", listOf(first, second))!!
         assertEquals("Watching 3 targets", watching.word)
         assertEquals("2 watches", watching.progress)
-        assertEquals("Last evaluated 10m ago", watching.lastEvaluated(now))
         assertEquals("2 watches paused", WatchSessionSummary.of("S1", listOf(f.watch(id = "W4", state = "PAUSED"), f.watch(id = "W5", state = "PAUSED")))?.word)
-        assertNull(WatchSessionSummary.of("S1", listOf(f.watch(id = "W4", state = "PAUSED")))!!.lastEvaluated(now))
     }
 
     @Test fun theStripsOneLineProjectsTheLoneTargetOrTheCount() {
@@ -368,7 +213,6 @@ class WatchProjectionTest {
         assertEquals("Task 34TcwNgA", WatchProjection.targetTitle(WatchTargetKind.TASK, "34TcwNgAIo6tGUiIKjqnQ", null))
         assertEquals("Session 34TcwNgA", WatchProjection.targetTitle(WatchTargetKind.SESSION, "34TcwNgAIo6tGUiIKjqnQ", ""))
         assertEquals("X1", WatchProjection.targetTitle(WatchTargetKind.UNKNOWN, "X1", null))
-        assertEquals(listOf("Waiting", "Met", "Deleted", "Unknown"), WatchTargetState.entries.map(WatchProjection::targetStateWord))
     }
 
     @Test fun aTargetsStandingIsItsOwnListsPill() {

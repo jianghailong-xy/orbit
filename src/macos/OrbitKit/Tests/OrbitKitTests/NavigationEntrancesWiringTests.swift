@@ -183,7 +183,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         let route = code(try slice(app, from: "func route(to route: Route) {",
                                    to: "private func openSession("))
         for label in ["case .active:", "case .session(let id):", "case .task(let id):",
-                      "case .list(let id):", "case .runner(let id):", "case .watch(let id):"] {
+                      "case .list(let id):", "case .runner(let id):"] {
             XCTAssertTrue(route.contains(label), "`route(to:)` still lands \(label)")
         }
     }

@@ -72,12 +72,12 @@ import io.orbitd.android.wiki.WikiDrawerCount
 import io.orbitd.android.wiki.WikiDrawerRow
 import io.orbitd.android.wiki.WikiDestination
 import io.orbitd.android.wiki.wikiEntered
-import io.orbitd.android.watch.WatchDestination
 import io.orbitd.android.cards.OwnerRequestLinks
 import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.core.cards.OwnerRequestsApi
 import io.orbitd.android.core.schedule.ScheduleCopy
 import io.orbitd.android.schedule.ScheduledDrawerCount
+import io.orbitd.android.schedule.ScheduledRunningDot
 import io.orbitd.android.schedule.ScheduleChangePage
 import io.orbitd.android.schedule.ScheduledChatHost
 import io.orbitd.android.schedule.ScheduledPage
@@ -272,7 +272,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             held.retainAll(kept)
             held += kept.filter { it.destination == Destination.SETTINGS || it.destination == Destination.RUNNER }
         }
-        // A12's Wiki and Watch pages start afresh each time they are pushed, as on iOS: once such a route has left every
+        // A12's Wiki pages start afresh each time they are pushed, as on iOS: once such a route has left every
         // stack its saved state goes too, so a document opened again at a section scrolls there and an old refusal is
         // not shown on the next visit. (A link's arrival is a route of its own: OrbitRoute.entry.)
         val wikiHeld = remember { mutableSetOf<OrbitRoute>() }
@@ -280,7 +280,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             val kept = navigation.stacks.values.flatten().toSet()
             wikiHeld.filterNot(kept::contains).forEach { holder.removeState(Wire.json.encodeToString(it)) }
             wikiHeld.retainAll(kept)
-            wikiHeld += kept.filter { it.isWikiOrWatch }
+            wikiHeld += kept.filter { it.isWiki }
         }
         val route = navigation.current
         fun open(next: OrbitRoute) {
@@ -468,7 +468,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                         Destination.PROJECTS -> ({ ProjectsDrawerCount(projects) })
                                         Destination.SCHEDULED -> ({ ScheduledDrawerCount(scheduledState.needsYouCount) })
                                         else -> null
-                                    }, modifier = if (dest == Destination.SCHEDULED) Modifier.testTag("drawer:scheduled") else Modifier) { DrawerLabel(name) }
+                                    },
+                                    iconBadge = if (dest == Destination.SCHEDULED && scheduledState.running) ({ ScheduledRunningDot() }) else null,
+                                    modifier = if (dest == Destination.SCHEDULED) Modifier.testTag("drawer:scheduled") else Modifier) { DrawerLabel(name) }
                             }
                             if (dest == Destination.WIKI) WikiDrawerRow(app, signedIn.handle, drawer.isOpen, row) else row()
                         }
@@ -620,8 +622,6 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 Destination.WIKI_RUN, Destination.WIKI_JOB, Destination.WIKI_PLAN, Destination.WIKI_PLAN_DOC, Destination.WIKI_PLAN_SECTION,
                                 Destination.WIKI_ACTIVITY, Destination.WIKI_TRASH ->
                                     WikiDestination(app, signedIn.handle, route, data, ::open) { change -> navigation = change(navigation) }
-                                Destination.WATCH -> WatchDestination(app, signedIn.handle, route,
-                                    navigate = { change -> navigation = change(navigation) }, open = ::open)
                                 Destination.SETTINGS -> SettingsScreen(management, route, revision, ::open, { navigation = navigation.back() }, auth::logout,
                                     changed = { app.realtime.refreshDirectory() },
                                     workspaceDeleted = { deletedWorkspace = route.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
@@ -734,7 +734,6 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (r
     Destination.WIKI_RUN -> "Maintenance"
     Destination.WIKI_JOB -> "Run"
     Destination.WIKI_PLAN, Destination.WIKI_PLAN_DOC, Destination.WIKI_PLAN_SECTION -> "Wiki plan"
-    Destination.WATCH -> if (route.id == null) "Following" else "Watch"
     // The page draws its own large "Scheduled" (board 01 ②).
     Destination.SCHEDULED -> ""
     // The page draws its own "Change {title}" once the opening has been read (board 03-change ③).

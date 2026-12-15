@@ -150,3 +150,13 @@ private fun StripTargetRow(watch: Watch, target: WatchTarget, sessionTitle: (Str
 private fun stripName(target: WatchTarget, sessionTitle: (String?) -> String?): String =
     WatchProjection.targetTitle(target.targetKind, target.targetResourceId,
         target.targetTitle ?: if (target.targetKind == WatchTargetKind.SESSION) sessionTitle(target.targetResourceId) else null)
+
+/** Where a target opens: its session or its task — nothing once it was deleted, or for a kind this build can't name. */
+internal fun watchTargetRoute(target: WatchTarget): OrbitRoute? {
+    if (target.state == WatchTargetState.GONE || target.targetResourceId.isEmpty()) return null
+    return when (target.targetKind) {
+        WatchTargetKind.SESSION -> OrbitRoute(Destination.SESSION, target.targetResourceId, origin = Origin.LINK)
+        WatchTargetKind.TASK -> OrbitRoute(Destination.TASK, target.targetResourceId, origin = Origin.LINK)
+        WatchTargetKind.UNKNOWN -> null
+    }
+}

@@ -14,7 +14,7 @@ export type PublicLinkResolver = (target: { kind: PublicLinkKind; id: string }) 
 /**
  * The resolver of the public page a transcript is drawn on (SharedSessionPage). Null everywhere in
  * the app, whose links go to its own routes. A public page is read signed out, where every one of
- * those routes (`/tasks/…`, `/projects/…`, `/sessions/…`, `/following`, …) ends at the sign-in
+ * those routes (`/tasks/…`, `/projects/…`, `/sessions/…`, …) ends at the sign-in
  * page — so under a resolver the two link primitives, AppLink and SameOriginLink, ask it instead
  * of linking there (see publicDestination).
  */

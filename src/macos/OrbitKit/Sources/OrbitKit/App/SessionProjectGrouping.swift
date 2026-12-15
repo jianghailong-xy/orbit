@@ -102,7 +102,9 @@ public enum SessionProjectPause: Equatable, Sendable {
     case owner(since: String)
 
     public init?(_ summary: ProjectSummary?) {
-        guard let summary else { return nil }
+        // `GET /projects/sidebar` also lists a closed project while its landing is in flight; a closed
+        // project is not paused, whatever pause it closed with.
+        guard let summary, summary.status == .open else { return nil }
         if summary.fuse.paused {
             self = .fuse(episodeId: summary.fuse.episodeId, observed: summary.fuse.observed,
                          limit: summary.fuse.limit, alsoOwner: summary.pausedAt != nil)
@@ -340,7 +342,8 @@ public enum SessionProjectGrouping {
             }
             let landing = SessionProjectCopy.landingLine(summary?.integration, now: now,
                                                          main: RunSettings.mainBranchName(summary?.mainBranch))
-            let coordinatorEnded = summary?.pausedAt != nil && summary?.pausedReason == "COORDINATOR_ENDED"
+            let coordinatorEnded = summary?.status == .open && summary?.pausedAt != nil
+                && summary?.pausedReason == "COORDINATOR_ENDED"
             // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up
             // is failed. A server that sends no session facts marks nothing.
             let coordinatorDown: SessionRowIcon? = coordinator.flatMap {

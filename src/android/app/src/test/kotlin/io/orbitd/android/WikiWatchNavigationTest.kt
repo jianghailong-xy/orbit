@@ -2,7 +2,6 @@ package io.orbitd.android
 
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.navigation.*
-import io.orbitd.android.watch.withFollowingUnder
 import io.orbitd.android.wiki.WikiNav
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
@@ -65,31 +64,10 @@ class WikiWatchNavigationTest {
         assertEquals(Destination.WIKI_ENTRY, nav.current.destination)
     }
 
-    @Test fun aLinkedWatchHasFollowingUnderItAndBackStillReachesTheSource() {
-        val session = OrbitRoute(Destination.SESSION, uuid)
-        val watch = OrbitLinks.parse("orbit://watch/$publicId", origin = Origin.EXTERNAL)!!
-        val received = OrbitNavigation().bindAccount("server|reader").push(session).receive(watch)
-        val arrived = received.current
-        assertEquals(watch, arrived.copy(entry = 0))
-        val linked = received.withFollowingUnder(arrived)
-        assertEquals(listOf(Destination.WORKSPACES, Destination.SESSION, Destination.WATCH, Destination.WATCH), linked.frames.map { it.destination })
-        assertEquals(arrived, linked.current)
-        assertEquals(OrbitRoute(Destination.WATCH, origin = Origin.LINK), linked.back().current)
-        assertEquals(session, linked.back().back().current)
-        // Opened from Following, or applied twice, the stack is left as it is.
-        assertEquals(linked, linked.withFollowingUnder(arrived))
-        val fromList = OrbitNavigation().bindAccount("server|reader").push(OrbitRoute(Destination.WATCH)).push(OrbitRoute(Destination.WATCH, uuid))
-        assertEquals(fromList, fromList.withFollowingUnder(OrbitRoute(Destination.WATCH, uuid)))
-    }
-
-    @Test fun watchPushRetainsOriginalConversationAndLogoutClearsBoth() {
-        val session = OrbitRoute(Destination.SESSION, uuid)
-        val watch = OrbitLinks.parse("orbit://watch/$publicId", origin = Origin.EXTERNAL)!!
-        val nav = OrbitNavigation().bindAccount("server|reader").push(session).receive(watch)
-        assertEquals(Destination.WATCH, nav.current.destination)
-        assertEquals(session, nav.back().current)
-        assertFalse(nav.bindAccount(null).canGoBack)
-        assertNull(nav.bindAccount("other|reader").pending)
+    @Test fun aWatchLinkNamesNoPage() {
+        // Watches have no page of their own any more: neither a watch link nor the old Following address opens one.
+        assertNull(OrbitLinks.parse("orbit://watch/$publicId", origin = Origin.EXTERNAL))
+        assertNull(OrbitLinks.parse("https://example.test/following?watch=$publicId", "https://example.test"))
     }
 
     @Test fun invalidWikiSpaceLinksNeverBecomeEntryLookups() {
