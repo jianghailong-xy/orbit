@@ -10,6 +10,12 @@ import {
   namePaths,
 } from '@orbit/shared';
 
+/** What "Ask the agent" arms the composer with: the bar's words, and the prompt the next send carries. */
+export interface MainCheckoutAsk {
+  banner: string;
+  prompt: string;
+}
+
 /** A worktree session a Move can put the main checkout's files into (board 02②). */
 export interface MainCheckoutTarget {
   id: string;
@@ -50,8 +56,9 @@ export interface MainCheckoutHost {
     email: string;
     retry: Omit<MainCheckoutActionRequest, 'requestId'>;
   }) => Promise<MainCheckoutActionResult | null>;
-  /** Puts a prompt in the composer; nothing is sent. Absent where there is no composer. */
-  askAgent?: (text: string) => void;
+  /** Arms the composer to talk about this, as other cards' Chat about this does: a bar names what it is about and
+   *  the prompt rides in front of whatever is typed; nothing is sent. Absent where there is no composer. */
+  askAgent?: (ask: MainCheckoutAsk) => void;
   /** Opens this workspace's new-session draft with a prompt in it; nothing is sent (the rescue line's link). */
   openNewSession?: (text: string) => void;
   /** Today's Clean up checkout (the CHECKOUT_BLOCKED line's link). */
@@ -90,25 +97,36 @@ export function isMainCheckoutResult(p: unknown): p is MainCheckoutResultNotice 
   return !!n && n.noticeKind === MAIN_CHECKOUT_NOTICE_KINDS.result && !!n.result && typeof n.notice === 'string';
 }
 
-// The prompts behind "Ask the agent …" (contract §9 leaves them to the client). They only fill the composer.
+// The asks behind "Ask the agent …" (contract §9 leaves them to the client). They only arm the composer.
 
-export function askAboutChangesPrompt(n: Pick<MainCheckoutChangedNotice, 'root' | 'branch' | 'files' | 'fileCount' | 'truncated'>): string {
+/** What the armed composer's bar says, ahead of what it is about. */
+export const MAIN_CHECKOUT_ASK_PREFIX = 'About: ';
+/** What the empty composer asks for while armed: the prompt alone is a whole request. */
+export const MAIN_CHECKOUT_ASK_PLACEHOLDER = 'Add anything, or send to ask as it is…';
+
+export function askAboutChanges(
+  n: Pick<MainCheckoutChangedNotice, 'root' | 'branch' | 'files' | 'fileCount' | 'truncated'>,
+): MainCheckoutAsk {
   const where = n.branch ? `${n.root} (on ${n.branch})` : n.root;
   const count = `${n.truncated ? 'at least ' : ''}${n.fileCount} ${n.fileCount === 1 ? 'file' : 'files'}`;
-  return (
-    `During your last turn, ${count} changed in the main checkout ${where}, outside this session's worktree: ` +
-    `${namePaths(n.files.map((f) => f.path))}. Find out where they came from and tell me whether they belong ` +
-    `to this session's work. Don't move, commit or delete anything yet.`
-  );
+  return {
+    banner: `${MAIN_CHECKOUT_ASK_PREFIX}${count} changed in the main checkout ${where}`,
+    prompt:
+      `During your last turn, ${count} changed in the main checkout ${where}, outside this session's worktree: ` +
+      `${namePaths(n.files.map((f) => f.path))}. Find out where they came from and tell me whether they belong ` +
+      `to this session's work. Don't move, commit or delete anything yet.`,
+  };
 }
 
-export function askCombinePrompt(r: MainCheckoutActionResult): string {
+export function askCombine(r: MainCheckoutActionResult): MainCheckoutAsk {
   const paths = namePaths(r.paths ?? []) || 'some files';
-  return (
-    `Moving ${paths} from the main checkout ${r.root} into this worktree was refused: this worktree changes the same lines. ` +
-    `Combine the main checkout's version of ${(r.paths?.length ?? 0) === 1 ? 'that file' : 'those files'} with yours here, ` +
-    `then tell me, so I can clean up the main checkout.`
-  );
+  return {
+    banner: `${MAIN_CHECKOUT_ASK_PREFIX}the refused move of ${paths} from the main checkout`,
+    prompt:
+      `Moving ${paths} from the main checkout ${r.root} into this worktree was refused: this worktree changes the same lines. ` +
+      `Combine the main checkout's version of ${(r.paths?.length ?? 0) === 1 ? 'that file' : 'those files'} with yours here, ` +
+      `then tell me, so I can clean up the main checkout.`,
+  };
 }
 
 /** The first message of the session Save & clean's "Open in a new session" opens (the macOS client's words). */
@@ -119,11 +137,13 @@ export function rescueSessionPrompt(r: MainCheckoutActionResult): string {
   );
 }
 
-export function askRebasePushPrompt(r: MainCheckoutActionResult): string {
+export function askRebasePush(r: MainCheckoutActionResult): MainCheckoutAsk {
   const branch = r.branch ?? 'the branch';
   const upstream = r.upstream ?? `origin/${r.branch ?? 'main'}`;
-  return (
-    `Pushing ${branch} from the main checkout ${r.root} to ${upstream} was rejected: ${upstream} has commits it doesn't. ` +
-    `Rebase ${branch} in the main checkout onto ${upstream} and push it. Never force-push.`
-  );
+  return {
+    banner: `${MAIN_CHECKOUT_ASK_PREFIX}the rejected push of ${branch} to ${upstream}`,
+    prompt:
+      `Pushing ${branch} from the main checkout ${r.root} to ${upstream} was rejected: ${upstream} has commits it doesn't. ` +
+      `Rebase ${branch} in the main checkout onto ${upstream} and push it. Never force-push.`,
+  };
 }

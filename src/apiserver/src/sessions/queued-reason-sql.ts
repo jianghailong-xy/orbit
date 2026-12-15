@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 
 import { RUNNER_DISK_BELOW_FLOOR, sessionDiskHoldSql } from '../common/runner-disk-gate';
+import { RUNNER_MEMORY_LOW, runnerMemoryLowSql } from '../common/runner-memory-gate';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
 import {
   batchActiveTurns,
@@ -43,6 +44,10 @@ export function queuedReasonSql(): Prisma.Sql {
               -- here would send the reader to the wrong cause. Ends only when the update does.
               WHEN r.heartbeat_draining IS TRUE
                 THEN 'runner_updating'
+              -- A Cloud Runner short of memory for one more turn claims nothing (runner-memory-gate.ts). Before
+              -- capacity: a free slot would not start this session, and Run now does not lift it on a Cloud Runner.
+              WHEN ${runnerMemoryLowSql('r')}
+                THEN ${RUNNER_MEMORY_LOW}::text
               -- Turns plus the slots other sessions' background jobs hold: what the runner itself
               -- admits against, and the claim's own gate (runnerBackgroundHeldSessions). Turns alone read
               -- 10 of 16 on a machine whose other 6 slots were held by bg_run jobs, and this row said

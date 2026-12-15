@@ -265,6 +265,10 @@ export function cloneRowLabel(progress: number): string {
 /** A new session held by Keep Free (queuedReason disk_below_floor): its workspace's disk is below its runner's floor. */
 export const DISK_LOW_TITLE = 'Low disk space';
 export const DISK_LOW_WAIT = 'This runner has less free disk space than its Keep Free setting. This session starts once space is freed.';
+/** A session held by its Cloud Runner's memory (queuedReason runner_memory_low): the runner claims nothing while
+ *  less than one more turn's memory is free (apiserver common/runner-memory-gate.ts). */
+export const MEMORY_LOW_TITLE = 'Runner low on memory';
+export const MEMORY_LOW_WAIT = 'This Cloud Runner has less than 1 GB of memory free for another session. This session starts once memory frees up.';
 /** The press on that hold that starts the session on the full disk regardless (POST /sessions/:id/start-anyway). */
 export const DISK_LOW_START_ANYWAY = 'Start anyway';
 export const DISK_LOW_START_ANYWAY_FAILED = "Couldn't start it";
@@ -457,6 +461,8 @@ export function pendingSlotDescription(
     // Keep Free (the claim's gate on a session that has never run): lifts when the runner reports space above its floor.
     case 'disk_below_floor':
       return DISK_LOW_WAIT;
+    case 'runner_memory_low':
+      return MEMORY_LOW_WAIT;
     // The server checked every gate and found none: nothing is contended, it simply has not been
     // picked up yet — normally one long-poll round trip. See queuedTitle for why this may not
     // collapse into the `undefined` case below.
@@ -493,6 +499,8 @@ export function queuedTitle(gate?: QueuedGate | null): string {
       return CLONE_FAILED_TITLE;
     case 'disk_below_floor':
       return DISK_LOW_TITLE;
+    case 'runner_memory_low':
+      return MEMORY_LOW_TITLE;
     case null:
       return QUEUED_LABEL;
     default:
@@ -515,6 +523,8 @@ export function queuedLabel(gate?: QueuedGate | null): string {
       return CLONE_FAILED_TITLE;
     case 'disk_below_floor':
       return DISK_LOW_TITLE;
+    case 'runner_memory_low':
+      return MEMORY_LOW_TITLE;
     case null:
       return QUEUED_LABEL;
     default:
