@@ -5621,7 +5621,30 @@ button.toast--pill:focus-visible {
   gap: 12px;
   flex: 1;
   min-width: 0;
+  align-self: stretch; /* as tall as the row, so the card below is too */
+  position: relative;
+  z-index: 0; /* the card below sits behind the row's content, not behind the row */
   transition: transform 0.18s ease;
+}
+/* Slid aside, the row becomes a rounded card across its whole width, as the iOS row and the
+   mockup draw it (docs/mocks/session-move/01-swipe-and-move): 4px in from the row's top and
+   bottom, its edge meeting the revealed buttons' outer gap. */
+.session-swipe::before {
+  content: '';
+  position: absolute;
+  inset: -2px -8px;
+  z-index: -1;
+  border-radius: 24px;
+  background: #e5e5ea; /* iOS systemGray5 */
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .session-swipe::before {
+  background: #2c2c2e;
+}
+.session-swipe.slid::before {
+  opacity: 1;
 }
 .session-swipe.dragging,
 .session-swipe-actions.dragging {
@@ -5635,6 +5658,7 @@ button.toast--pill:focus-visible {
   top: 0;
   bottom: 0;
   display: flex;
+  gap: 10px;
   overflow: hidden;
   transition: width 0.18s ease;
 }
@@ -5649,10 +5673,11 @@ button.toast--pill:focus-visible {
    full-height coloured rectangle. The circle carries the action colour; the title sits under it in
    the secondary colour. The iOS row draws a 47pt circle over a 13pt title in a 75pt row; the web
    row is 64px, so the circle is 44px and the title's line box (16px) leaves its descenders room.
-   Each button keeps its whole 72px slot; mid-swipe it grows in about its middle (--swipe-reveal,
+   Each button keeps its whole 60px slot, 10px from its neighbours and the edges (the mockup's
+   docs/mocks/session-move/01-swipe-and-move); mid-swipe it grows in about its middle (--swipe-reveal,
    0 to 1, from `swipeReveal`) instead of being squeezed into a share of the gap and clipped. */
 .session-swipe-action {
-  flex: 0 0 72px;
+  flex: 0 0 60px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -5669,6 +5694,14 @@ button.toast--pill:focus-visible {
 }
 .session-swipe-actions.dragging .session-swipe-action {
   transition: flex-grow 0.15s ease; /* follow the finger 1:1 */
+}
+/* The gap at the screen edge and before the slid row, on the buttons: padding on the strip would
+   leave it 20px wide, over the row's edge, while it is shut. */
+.session-swipe-action:first-child {
+  margin-left: 10px;
+}
+.session-swipe-action:last-child {
+  margin-right: 10px;
 }
 .session-swipe-action .session-swipe-glyph {
   width: 44px;

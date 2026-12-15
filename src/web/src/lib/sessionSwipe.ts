@@ -8,8 +8,14 @@ import type { SessionListView } from './queries';
 export type SwipeSide = 'leading' | 'trailing';
 export type SwipeAction = 'complete' | 'restore' | 'pin' | 'share' | 'move' | 'delete' | 'purge';
 
-/** Width of one revealed action button (px). */
-export const SWIPE_ACTION_WIDTH = 72;
+/** Width of one revealed action button's slot (px), and the gap at the screen edge, between slots
+ *  and before the slid row — the iOS row's (`RowSwipeGeometry.slot` / `gap`) and the mockup's
+ *  (docs/mocks/session-move/01-swipe-and-move). */
+export const SWIPE_ACTION_WIDTH = 60;
+export const SWIPE_ACTION_GAP = 10;
+
+/** How far a row slides to show this many buttons: two make 150, three make 220. */
+const openWidth = (count: number): number => (count ? count * SWIPE_ACTION_WIDTH + (count + 1) * SWIPE_ACTION_GAP : 0);
 /** How far past a fully revealed edge the row still follows the finger (px). */
 const OVERDRAG = 20;
 /** Dragging an open edge back toward closed by more than this (px) shuts it. */
@@ -51,7 +57,7 @@ const SWIPE_GROWTH = 30;
  *  slot is clear of the row, so a partial swipe shows whole small buttons, never clipped slivers
  *  (OrbitKit `RowSwipeGeometry.reveal`). */
 export function swipeReveal(index: number, revealed: number): number {
-  const clear = (index + 1) * SWIPE_ACTION_WIDTH;
+  const clear = openWidth(index + 1);
   return Math.min(1, Math.max(0, (Math.abs(revealed) - (clear - SWIPE_GROWTH)) / SWIPE_GROWTH));
 }
 
@@ -67,12 +73,12 @@ export interface SwipeGeometry extends SwipeWidths {
   maxOffset: number;
 }
 
-/** How wide each edge's revealed actions are: one button's width per action. Any row's action set —
+/** How wide each edge's revealed actions are: a slot per action, with the gaps around them. Any row's action set —
  *  a session's (`sessionSwipeActions`) or a project's Pin and Move. */
 export function actionWidths(actions: Record<SwipeSide, readonly unknown[]>): SwipeWidths {
   return {
-    leadingWidth: actions.leading.length * SWIPE_ACTION_WIDTH,
-    trailingWidth: actions.trailing.length * SWIPE_ACTION_WIDTH,
+    leadingWidth: openWidth(actions.leading.length),
+    trailingWidth: openWidth(actions.trailing.length),
   };
 }
 

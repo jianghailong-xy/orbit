@@ -274,7 +274,7 @@ export const SessionListRow = memo(function SessionListRow({
           </div>
         ))}
       <div
-        className={`session-swipe${swiping ? ' dragging' : ''}`}
+        className={`session-swipe${swiping ? ' dragging' : ''}${offset ? ' slid' : ''}`}
         style={offset ? { transform: `translateX(${offset}px)` } : undefined}
       >
         {children}
