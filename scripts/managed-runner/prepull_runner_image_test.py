@@ -3,8 +3,8 @@
 
 What the script decides and what it asks the node's crictl: it refuses anything but a runner image by digest, leaves
 an image the node has already as it is, pulls one it lacks and checks that the node then finds it by that reference,
-and fails when the pull does. The pull from the real registry is exercised on the node by the release (.claude/skills/
-release/SKILL.md, "Orbit Cloud runner image"), not here.
+and fails when the pull does. The pull from the real registry is exercised on the node by the two-stage deploy
+(deploy/two-stage/release.sh), not here.
 """
 
 import os
@@ -78,6 +78,20 @@ class PrepullRunnerImage(unittest.TestCase):
         result = self.run_script(REF, FAKE_PULL_FAILS="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("registries.yaml", result.stderr)
+
+    def test_check_says_what_is_there_and_pulls_nothing(self):
+        result = self.run_script("--check", REF)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log(), [f"crictl inspecti {REF}"])
+        self.assertIn("a deploy would pull it", result.stdout)
+        self.assertFalse((self.state / f"image-{REF.replace('/', '_').replace(':', '_').replace('@', '_')}").exists(),
+                         "a check pulls nothing")
+        self.assertEqual(self.run_script(REF).returncode, 0)
+        (self.state / "log").unlink()
+        result = self.run_script("--check", REF)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log(), [f"crictl inspecti {REF}"])
+        self.assertIn("already; nothing was pulled", result.stdout)
 
     def test_refuses_anything_but_a_runner_image_by_digest(self):
         for bad in ["", "10.66.0.1:5000/orbit-cloud-runner:0.1.261-beta.97", "10.66.0.1:5000/orbit-apiserver@sha256:" + "ab" * 32,

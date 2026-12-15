@@ -48,6 +48,11 @@ func runAbandonedCheckoutScans(ctx context.Context, t *Transport, pool *sessionP
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+			// A checkout a job handed on from the image before still works in reads as abandoned until it is adopted
+			// (startStartupReads).
+			if !awaitStartupVolume(ctx, "the abandoned checkout scan") {
+				return
+			}
 			reportAbandonedCheckouts(t, pool)
 			timer.Reset(abandonedCheckoutScanInterval)
 		}

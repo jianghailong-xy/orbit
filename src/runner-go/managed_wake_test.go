@@ -117,6 +117,7 @@ type runnerProcess struct {
 	cmd     *exec.Cmd
 	started time.Time
 	g       *fakeWorkGateway
+	cp      *fakeLinkControlPlane
 	mu      sync.Mutex
 	log     strings.Builder
 	exited  chan struct{}
@@ -191,7 +192,7 @@ func startManagedRunner(t *testing.T, v wakeVolume, hold string) *runnerProcess 
 	must(t, err)
 	cmd.Stderr = cmd.Stdout
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	p := &runnerProcess{cmd: cmd, g: g, exited: make(chan struct{})}
+	p := &runnerProcess{cmd: cmd, g: g, cp: cp, exited: make(chan struct{})}
 	p.started = time.Now()
 	must(t, cmd.Start())
 	go func() {
