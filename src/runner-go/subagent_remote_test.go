@@ -166,30 +166,6 @@ func newRemoteRig(t *testing.T) *remoteRig {
 	return &remoteRig{workDir: workDir, marks: marks, stub: stub, t: NewTransport(stub.URL, "runner-token")}
 }
 
-// waitRemoteSubagentsOnCleanup cancels any remote SubAgent this process is hosting when the test ends and waits for
-// its goroutine to finish, before the test's server and directories close.
-func waitRemoteSubagentsOnCleanup(t *testing.T) {
-	t.Helper()
-	t.Cleanup(func() {
-		remoteSubagents.mu.Lock()
-		var tasks []*remoteSubagentTask
-		for _, task := range remoteSubagents.runs {
-			task.cancel()
-			tasks = append(tasks, task)
-		}
-		remoteSubagents.mu.Unlock()
-		deadline := time.After(30 * time.Second)
-		for _, task := range tasks {
-			select {
-			case <-task.done:
-			case <-deadline:
-				t.Errorf("remote SubAgent %s kept running after its context was cancelled", task.runID)
-				return
-			}
-		}
-	})
-}
-
 func gitLines(t *testing.T, dir string, args ...string) []string {
 	t.Helper()
 	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
