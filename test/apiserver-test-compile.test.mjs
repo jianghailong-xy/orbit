@@ -85,15 +85,19 @@ test('a killed holder frees the lock, and its compiler dies with it',
   });
 
 test('a waiting run says so at once, then once per interval, and compiles when the lock is free', needsFlock, async () => {
-  const holder = compile('progress', ['holder', 4, 0]);
+  // The holder keeps the lock until three lines are out, so a slow start of the waiting run does not matter.
+  const holder = compile('progress', ['holder', 300, 0]);
   await until('the holder compiles', () => read(record('progress')).includes('start holder'));
   const next = compile('progress', ['next', 0, 0], { TEST_COMPILE_PROGRESS_SECONDS: '1' });
+  await until('the waiting run printed three lines', () => waiting(next.output()).length >= 3);
+  process.kill(Number(read(`${record('progress')}.pids`).match(/^pid holder (\d+)$/m)[1]), 'SIGKILL');
   const r = await next.done;
   assert.equal(r.status, 0, r.out);
-  assert.equal((await holder.done).status, 0);
+  await holder.done;
   const lines = waiting(r.out);
   assert.match(lines[0], /\(0s of at most 3600s\)$/, 'the first line comes when the wait starts, with the default bound');
-  assert.ok(lines.length >= 3 && lines.length <= 6, `about one line per 1 s interval over 4 s:\n${r.out}`);
+  const at = lines.map((l) => Number(l.match(/\((\d+)s of at most/)[1]));
+  assert.ok(at.every((s, i) => i === 0 || s > at[i - 1]), `at most one line per 1 s interval:\n${r.out}`);
   assert.match(readFileSync(script, 'utf8'), /\$\{TEST_COMPILE_PROGRESS_SECONDS:-60\}/, 'the interval is a minute by default');
 });
 
