@@ -9588,6 +9588,12 @@ button.chat-jump-start:hover {
 .chat-older-split .decision-strip-line:hover {
   background: var(--bg-sunken);
 }
+/* Keyboard focus is the hover tint, never a ring: the browser's square ring was cut by the capsule's
+   round clip and read as a stray blue box round the segment after a press. */
+.chat-older-split .decision-strip-line:focus-visible {
+  outline: none;
+  background: var(--bg-sunken);
+}
 .chat-older-split .decision-strip-quiet,
 .chat-older-split .decision-strip-caret {
   font-weight: 400;
@@ -9607,7 +9613,8 @@ button.chat-jump-start:hover {
   gap: 8px;
   padding: 3px 4px 3px 12px;
 }
-.chat-older-split .decision-strip-line:has(.decision-strip-needs):hover {
+.chat-older-split .decision-strip-line:has(.decision-strip-needs):hover,
+.chat-older-split .decision-strip-line:has(.decision-strip-needs):focus-visible {
   background: var(--warning-border);
 }
 .chat-older-split .decision-strip-line:has(.decision-strip-needs) .decision-strip-quiet {
