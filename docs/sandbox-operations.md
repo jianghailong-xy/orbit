@@ -16,7 +16,11 @@ S="$K --namespace orbit-cloud-sandboxes"
 
 The apiserver's profile is `data/managed-runners/profile.json` in the deployment's directory, unless
 `ORBIT_MANAGED_RUNNERS_PROFILE` names another file. Every change to it, and to `.env`, applies when the apiserver is
-recreated (`docker compose up -d apiserver`; on a two-stage deployment, on its target host).
+recreated (on a two-stage deployment, on its target host). A change to `.env` changes the Compose configuration, so
+`docker compose up -d apiserver` recreates it. The profile is a mounted file, so a profile change leaves the
+configuration as it was, and `up -d` keeps the running container: recreate it with
+`docker compose up -d --no-deps --force-recreate apiserver`. This means about 15 seconds of 502 (production,
+2026-12-15).
 
 ## Before switching on
 
@@ -500,8 +504,8 @@ Add `sandbox.android` inside `data/managed-runners/profile.json` (while `ORBIT_M
 ```
 
 Validate with the `parseManagedRunnerProfile` command under [Before switching on](#before-switching-on), then recreate
-`apiserver` (`docker compose up -d apiserver`). An invalid `sandbox.android` section disables Android alone
-(`ANDROID_PROFILE_INVALID`) and does not stop Linux gVisor sandboxes from starting.
+`apiserver` (`docker compose up -d --no-deps --force-recreate apiserver`). An invalid `sandbox.android` section
+disables Android alone (`ANDROID_PROFILE_INVALID`) and does not stop Linux gVisor sandboxes from starting.
 
 ### Android readiness checks and live verification
 
@@ -558,8 +562,8 @@ Inside an Android Pod, `emu-init` reports structured watchdog/boot failure reaso
 ### Turning off Android sandboxes
 
 1. Set `sandbox.android.enabled` to `false` in `data/managed-runners/profile.json`, check the file with
-   `parseManagedRunnerProfile`, and recreate `apiserver` (`docker compose up -d apiserver`). Linux gVisor sandboxes
-   continue running uninterrupted.
+   `parseManagedRunnerProfile`, and recreate `apiserver` (`docker compose up -d --no-deps --force-recreate
+   apiserver`). Linux gVisor sandboxes continue running uninterrupted.
 2. Every new Android create immediately answers `403 ANDROID_SANDBOX_DISABLED`, and Android canaries stop running.
 3. Because Android devices keep no PVCs, stopping any remaining device transitions it straight to `PURGED`. To end all
    running Android Pods immediately without waiting for TTLs or user stops:
@@ -669,8 +673,8 @@ Then add `sandbox.windows` inside it (while `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLE
 The sizes are fixed: the parser refuses any other value, and a create may choose only the profile. `win11-dev` is the
 only profile and the default; any other name a caller gives is `400 WINDOWS_PROFILE_UNKNOWN`. Check the file with
 `parseManagedRunnerProfile` ([before switching on](#before-switching-on)); its result's `sandbox.windows` must not
-carry an `error`. Then recreate the apiserver (`docker compose up -d apiserver`). An invalid `sandbox.windows` turns
-off Windows alone (`WINDOWS_PROFILE_INVALID`). Linux and Android carry on.
+carry an `error`. Then recreate the apiserver (`docker compose up -d --no-deps --force-recreate apiserver`). An
+invalid `sandbox.windows` turns off Windows alone (`WINDOWS_PROFILE_INVALID`). Linux and Android carry on.
 
 ### Readiness and a live check
 
