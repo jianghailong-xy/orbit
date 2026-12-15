@@ -129,6 +129,30 @@ A change to QEMU, OVMF, the machine type, the CPU model, swtpm or the guest requ
 PID 1 creates a thin qcow2 overlay, a VARS copy and a TPM-state copy under `/scratch`. Backing files always resolve inside the pinned image, which containerd keeps on `/` (NVMe).
 No seed extraction or full-disk copy occurs on create. Disable automatic snapshot saves. A restore failure ends startup with its reason.
 
+**The disk budget and the restore burst.** The overlay is the sandbox's whole writable disk, and the watchdog ends the
+machine with `DISK_FULL` when it reaches 14 GiB of the 15 GiB emptyDir. Three facts made that guard reachable in
+production (W9, 2026-12-15), and the image and supervisor answer one each:
+
+1. **The restore burst.** A restored guest left idle wrote about 15 GiB in its first ten minutes (overlay 0.2 →
+   ~12 GiB), nearly no change in `C:` free space: the restore's clock jump makes the restore-time scheduled tasks
+   overdue, and an idle-gated burst of NGEN recompilation, Store/appx staging, cleanups and index maintenance then
+   churns the volume. The burst is suppressed at bake: the tasks are disabled by name (the list is in the image
+   [README](../deploy/managed-runner/windows-sandbox-image/README.md#restore-time-tasks)), the NGEN queue is drained
+   with `ngen.exe executeQueuedItems`, and `WSearch`, `SysMain` and `DoSvc` are off. Measured on .3: 15.43 GiB of
+   guest writes on an untouched guest against 4.50 GiB on one with the list applied in the first minute.
+2. **Freed space returns only through TRIM, and bulk ReTrim was broken.** The overlay grows about 1:1 with guest
+   writes on first-touch 64K qcow2 clusters; a delete returns space only when the guest's TRIM reaches the device.
+   Per-file delete TRIM works (measured 1:1 in seconds), but `Optimize-Volume -ReTrim` always failed with error
+   40004 and Defrag event 264 (`0x80070017`): Windows' defragsvc (2026-05 updates onward) builds its retrim ranges
+   in a way the virtio driver rejects at the default 512-byte discard granularity
+   ([virtio-win issue 1574](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1574)). The supervisor
+   now reports **`discard_granularity=64K`** on the virtio-blk device — the overlay's cluster size — and the retrim
+   completes. A restored guest keeps the driver state it captured, so only a fresh capture carries the value; a
+   rewrap of an older image cannot deliver it.
+3. **The qcow2 high-water mark.** Clusters written once and never trimmed stay allocated. With the burst suppressed
+   and retrim working, the emptyDir stays 15 GiB and the guard 14 GiB; the numbers the new budget is validated
+   against are the acceptance runs' peak overlay and minimum headroom on the fixed image.
+
 **Shared identity.** Every clone shares the machine SID and the hostname `ORBIT-WIN`. This is acceptable for
 non-domain-joined ephemeral machines. The guest clock wakes at capture time, so PID 1 sets UTC through the agent right after every restore.
 

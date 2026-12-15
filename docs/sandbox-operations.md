@@ -598,6 +598,46 @@ with its `failure` ([when a sandbox stops on its own](#when-a-sandbox-stops-on-i
    `$S delete pod -l orbit.dev/sandbox-kind=android` (keep `sandbox-egress` and the admission webhooks in place).
    To remove the KVM device plugin afterwards, delete DaemonSet `kube-system/orbit-kvm-device-plugin`.
 
+## Windows sandboxes
+
+Windows sandboxes run a restored Windows 11 evaluation guest under QEMU/KVM, one ephemeral Pod per machine, in the
+same namespace and under the same egress policy and KVM device plugin as Android. They are enabled independently
+through the profile's `sandbox.windows` section (shape in the [design](windows-sandbox-design.md) §2): profile
+`win11-dev`, digest-pinned image, 2 CPU request / 4 limit, 8 GiB memory, 16 GiB ephemeral, guest 4 vCPU / 6 GiB.
+A Windows create takes one of the account's two compute reservations.
+
+### Windows watchdog reasons and what to do
+
+The Pod's supervisor (`orbit-win-init`) ends the machine and the row goes `LOST` with one of these reasons
+([design §6](windows-sandbox-design.md#6-the-supervisor) has the whole table):
+
+- `DISK_FULL`: the writable overlay reached 14 GiB of the 15 GiB emptyDir. On the first production image this fired
+  on ordinary work: a restored guest's idle burst wrote ~15 GiB in ten minutes from restore-time scheduled work
+  (NGEN, Store/appx staging, cleanups), and freed space never returned, because the guest's bulk retrim failed with
+  the Windows defragsvc regression against virtio's default discard granularity (guest error 40004 / Defrag event
+  264). The fix is in the image and supervisor from 2026-12-16: the burst writers are off at bake and the virtio-blk
+  device reports `discard_granularity=64K`, so `Optimize-Volume -ReTrim` completes and the overlay can shrink. On
+  the fixed image a guest that still grows into the guard is a regression: capture its overlay series and report it.
+- `AGENT_OFFLINE`: three consecutive 5 s heartbeats went unanswered. A guest under extreme CPU pressure can stop
+  answering; so can a guest that hangs. On this image a warm `Restart-Computer` hangs the guest in that shape (it
+  never finishes booting), so **restarting Windows inside a sandbox ends the sandbox: use
+  `orbit sandbox reset <id>`, which is the supported way to a clean machine.**
+- `BOOT_TIMEOUT`, `RESTORE_FAILED`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`,
+  `GUEST_CHECK_FAILED`, `IMAGE_EXPIRED`, `NETWORK_UNCONFINED`: read the message; for a recurring one, the node's
+  KVM, the image's machine/CPU pins and the canary's log are the first places to look.
+
+### Operator checks for Windows
+
+- **The canary.** `sandbox-windows-canary-<uuid>` runs on start, every ten minutes, and after a breach or a pin
+  change; it holds a KVM slot and 2 CPU for about a minute and gives way to any other sandbox that fits.
+- **Disk.** A run Pod's overlay is at `/var/lib/kubelet/pods/<uid>/volumes/kubernetes.io~empty-dir/scratch/disk.qcow2`
+  on the node; `du` of that directory is what the watchdog counts. From inside the guest, `Optimize-Volume
+  -DriveLetter C -ReTrim` must complete without error on the fixed image; the Defrag event log shows each pass.
+- **The guest's clock.** Every restore's `set-time` jumps the clock by the image's age; the task scheduler stamps
+  overdue tasks at the jump without running them, so `LastRunTime` alone does not mean a task ran. The disable list
+  that keeps the burst down is in the image README; the monthly rebuild rechecks it against times clearly later
+  than `set-time` only.
+
 ## Not verified here
 
 The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the
