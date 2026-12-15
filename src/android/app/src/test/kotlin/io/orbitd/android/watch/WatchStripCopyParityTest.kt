@@ -21,6 +21,7 @@ class WatchStripCopyParityTest {
         assertEquals("Manage in Watches ›", WatchProjection.STRIP_MANAGE)
         assertEquals("Open task ›", WatchProjection.STRIP_OPEN_TASK)
         assertEquals("Open session ›", WatchProjection.STRIP_OPEN_SESSION)
+        assertEquals("Open coordinator ›", WatchProjection.STRIP_OPEN_COORDINATOR)
         assertEquals("Resumes this session when", WatchProjection.STRIP_RESUMES)
         assertEquals("Paused · resumes this session when", WatchProjection.STRIP_PAUSED)
         assertEquals("its condition is met", WatchProjection.STRIP_UNREAD)
@@ -136,6 +137,30 @@ class WatchStripCopyParityTest {
         words.forEach { (state, word) ->
             val target = WatchFixture.watch(targets = listOf(WatchFixture.target("S0", kind = "SESSION", status = WatchFixture.status(state)))).targets[0]
             assertEquals(state, word.jsonPrimitive.content, WatchProjection.stripGlyph(target)?.label)
+        }
+    }
+
+    /** A landing target says how its landing stands, never "Waiting for your reply": its run state is AWAITING_INPUT
+     * for as long as it is open (board docs/mocks/watch-target-landing-word). */
+    @Test fun aLandingTargetsWordIsItsLandings() {
+        val words = fixture["landingWords"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+        val success = fixture["landingSuccess"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertEquals(words, WatchProjection.LANDING_WORDS)
+        assertEquals(success, WatchProjection.LANDING_SUCCESS)
+        assertEquals(fixture["openCoordinator"]!!.jsonPrimitive.content, WatchProjection.STRIP_OPEN_COORDINATOR)
+        words.forEach { (settled, word) ->
+            val json = buildJsonObject {
+                WatchFixture.target("S0", kind = "SESSION", status = WatchFixture.status("AWAITING_INPUT")).forEach { (k, v) -> put(k, v) }
+                putJsonObject("targetLanding") {
+                    put("settledAs", if (settled == "OPEN") null else settled)
+                    put("coordinatorSessionId", "C0")
+                }
+            }
+            val target = WatchFixture.watch(targets = listOf(json)).targets[0]
+            val glyph = WatchProjection.stripGlyph(target)
+            assertEquals(settled, word, glyph?.label)
+            assertEquals(settled, if (settled in success) WatchSessionGlyph.Tone.SUCCESS else WatchSessionGlyph.Tone.NEUTRAL, glyph?.tone)
+            assertEquals("C0", target.targetLanding?.coordinatorSessionId)
         }
     }
 }

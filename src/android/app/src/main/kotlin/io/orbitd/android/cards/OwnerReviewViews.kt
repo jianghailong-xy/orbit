@@ -183,7 +183,7 @@ internal fun ReviewAnswerBlocks(questions: List<JsonObject>, choices: List<Owner
 }
 
 @Composable
-private fun ReviewChoiceRow(label: String, description: String?, selected: Boolean, enabled: Boolean, recommended: Boolean = false, choose: () -> Unit) {
+internal fun ReviewChoiceRow(label: String, description: String?, selected: Boolean, enabled: Boolean, recommended: Boolean = false, choose: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, enabled, role = Role.RadioButton, onClick = choose).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RadioButton(selected, null, enabled = enabled)

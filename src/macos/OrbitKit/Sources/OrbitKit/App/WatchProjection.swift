@@ -461,6 +461,24 @@ public enum WatchProjection {
     /// The opened strip's way to the one target its line names.
     public static let stripOpenTask = "Open task ›"
     public static let stripOpenSession = "Open session ›"
+    /// …and to a lone landing's project's coordinator, where the landing is followed.
+    public static let stripOpenCoordinator = "Open coordinator ›"
+
+    /// A landing target's word, by how its landing settled, `OPEN` while it has not (web
+    /// `LANDING_TARGET_WORDS`, held to `watch-strip.fixture.json`'s `landingWords`).
+    public static let landingWords: [String: String] = [
+        "OPEN": "Landing",
+        "LANDED": "Landed",
+        "ALREADY_LANDED": "Already landed",
+        "MERGED": "Merged",
+        "NOTHING_TO_LAND": "Nothing to land",
+        "HANDLED": "Handled",
+        "DECLINED": "Declined",
+        "CANCELLED": "Landing cancelled",
+        "DELETED": "Deleted",
+    ]
+    /// The landing outcomes drawn green; every other one, and an open landing, is neutral.
+    public static let landingSuccess: Set<String> = ["LANDED", "ALREADY_LANDED", "MERGED"]
 
     static let stripResumes = "Resumes this session when"
     static let stripPaused = "Paused · resumes this session when"
@@ -570,9 +588,21 @@ public enum WatchProjection {
             ?? ReferencedTaskNote.pill(status: standing.status)
     }
 
-    /// A session target's standing: the glyph its own header draws for its run state.
+    /// A session target's standing: the glyph its own header draws for its run state — except a
+    /// landing, whose run state reads AWAITING_INPUT for as long as it is open, and which says how
+    /// its landing stands instead (board docs/mocks/watch-target-landing-word, option A).
     public static func stripGlyph(_ target: WatchTarget) -> SessionStatusGlyph? {
-        guard target.targetKind == .session, let standing = target.targetStatus else { return nil }
+        guard target.targetKind == .session else { return nil }
+        if let landing = target.targetLanding {
+            guard let settled = landing.settledAs else {
+                return .init(shape: .symbol("clock"), tone: .neutral, label: landingWords["OPEN"]!)
+            }
+            let word = landingWords[settled] ?? settled
+            return landingSuccess.contains(settled)
+                ? .init(shape: .symbol("checkmark.circle.fill"), tone: .success, label: word)
+                : .init(shape: .symbol("checkmark.circle"), tone: .neutral, label: word)
+        }
+        guard let standing = target.targetStatus else { return nil }
         let state = SessionRunState(rawValue: standing.status) ?? .unknown
         return SessionStatusGlyph.make(runState: state, successLabel: "Finished")
     }

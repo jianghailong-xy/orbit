@@ -4,6 +4,8 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let state: String
     public let kind: String?
+    /// An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux.
+    public let profile: String?
     public var runsForSessionId: String?
     public let createdAt: String
     public let purpose, imageDigest, stopReason, purgeReason, purgeAt, purgedAt, stopsAt, diskUsedBytes, failure: String?
@@ -15,7 +17,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     public var queuePosition: Int?
     public var queuedAt: String?
 
-    public init(id: String, state: String, kind: String? = nil, runsForSessionId: String? = nil,
+    public init(id: String, state: String, kind: String? = nil, profile: String? = nil, runsForSessionId: String? = nil,
                 createdAt: String = "", purpose: String? = nil, imageRef: String = "",
                 imageDigest: String? = nil, stopReason: String? = nil, purgeReason: String? = nil,
                 purgeAt: String? = nil, purgedAt: String? = nil, stopsAt: String? = nil,
@@ -24,6 +26,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         self.id = id
         self.state = state
         self.kind = kind
+        self.profile = profile
         self.runsForSessionId = runsForSessionId
         self.createdAt = createdAt
         self.purpose = purpose
@@ -42,6 +45,8 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     }
 
     public var deleted: Bool { state == "PURGED" }
+    /// Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`).
+    public var isEphemeral: Bool { kind == "ANDROID" || kind == "WINDOWS" }
     private var rank: Int {
         if deleted { return 2 }
         return state == "STOPPED" || state == "FAILED" ? 1 : 0
@@ -70,9 +75,36 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         return "\(image) @\(digest.prefix(12))"
     }
 
+    /// "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
+    /// (web `machineLabel`). Nil for Linux, and for a payload from before kinds, which is Linux.
+    public var machineLabel: String? {
+        let name: String
+        switch kind {
+        case "WINDOWS": name = "Windows"
+        case "ANDROID": name = "Android"
+        default: return nil
+        }
+        guard let profile, !profile.isEmpty else { return name }
+        return "\(name) · \(profile)"
+    }
+
+    /// The machine said once: its label for Android and Windows, else the image with its digest.
+    public var machineLine: String { machineLabel ?? imageLine }
+
+    /// What Stop's question says it does (web `SessionSandboxesStrip`): Android and Windows machines are discarded.
+    public var stopMessage: String {
+        switch kind {
+        case "WINDOWS": return Self.windowsStopCopy
+        case "ANDROID": return Self.androidStopCopy
+        default: return "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
+        }
+    }
+    public static let androidStopCopy = "The Android device and its data are discarded. It cannot be woken."
+    public static let windowsStopCopy = "Stopping this Windows sandbox deletes its files and installed programs."
+
     public static func fold(_ rows: [Self]) -> BackgroundRowRule.Row? {
         let inputs = rows.map { row in
-            BackgroundRowRule.Input(shellId: row.id, command: row.image, description: row.purposeLine,
+            BackgroundRowRule.Input(shellId: row.id, command: row.machineLabel ?? row.image, description: row.purposeLine,
                                     startedSeq: Int(((RelativeTime.parse(row.createdAt)?.timeIntervalSince1970 ?? 0) * 1000).rounded()),
                                     status: row.rank == 0 ? "running" : row.state == "FAILED" ? "failed" : "killed",
                                     endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt)
@@ -95,7 +127,9 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         return folded
     }
 
-    public var diskLine: String {
+    /// Its disk as the row says it; nil for an Android or Windows machine, which keeps none (web `accountDiskLine`).
+    public var diskLine: String? {
+        if isEphemeral { return nil }
         guard !deleted, let raw = diskUsedBytes, let bytes = Double(raw) else { return "\(diskGiB) GB disk" }
         let gib = bytes / 1_073_741_824
         let size = gib >= 1 ? String(format: "%g GB", (gib * 10).rounded() / 10)
@@ -122,7 +156,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
             guard minutes > 0 else { return "Stops now" }
             return (minutes >= 60 ? "\(minutes / 60)h " : "") + "\(minutes % 60)m left"
         }
-        if state == "STOPPED", let at = purgeAt.flatMap(RelativeTime.parse) {
+        if !isEphemeral, state == "STOPPED", let at = purgeAt.flatMap(RelativeTime.parse) {
             let format = DateFormatter()
             format.locale = Locale(identifier: "en_US")
             format.dateFormat = "MMM d, yyyy"
@@ -132,10 +166,22 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     }
 
     public func stateLine(now: Date) -> String {
+        if deleted, isEphemeral {
+            // A discarded Android or Windows machine keeps why it stopped (web `stateLine`), then when.
+            let gone = kind == "WINDOWS" ? "Files deleted" : "Device discarded"
+            let what = stopReason.map { "Stopped: \(Self.stopWords[$0] ?? $0) · \(gone)" }
+                ?? (kind == "WINDOWS" ? "Stopped · Files deleted" : gone)
+            guard let at = purgedAt.flatMap(RelativeTime.parse) else { return what }
+            let seconds = now.timeIntervalSince(at)
+            return seconds < 10 ? "\(what) just now" : "\(what) \(WatchProjection.duration(seconds)) ago"
+        }
         if deleted, let at = purgedAt.flatMap(RelativeTime.parse) {
             let seconds = now.timeIntervalSince(at)
             return seconds < 10 ? "Deleted just now" : "Deleted \(WatchProjection.duration(seconds)) ago"
         }
+        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
+        // (docs/windows-sandbox-design.md §D2).
+        if isEphemeral, state == "STOPPING", stopReason == nil { return "Resetting" }
         if state == "STOPPED", let reason = stopReason { return "Stopped: " + (Self.stopWords[reason] ?? reason) }
         return Self.stateWords[state] ?? state
     }

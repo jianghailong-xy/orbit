@@ -206,6 +206,26 @@ describe('a turn Orbit wrote in words of its own', () => {
     expect(linuxHtml).toContain('<span class="bgwake-title">Sandbox stopped</span>');
     expect(linuxHtml).toContain('<span class="bgwake-name">orbit-sandbox · idle for 15 minutes</span>');
 
+    // Windows: discarded on stop, its files deleted; a reset (no stop reason) reads Resetting, on Android too.
+    const windowsRunning =
+      'Sandbox 75CHP4WrmhsOyviO4Mp58v is running, registry.example/orbit/windows@sha256:cccc '
+      + '(sha256:cccc), until 2026-12-08T09:21:00.000Z.';
+    const at = () => '5:00 PM';
+    expect(
+      parseOrbitWrittenNotice(windowsRunning, at, () => ({ state: 'PURGED', kind: 'WINDOWS', stopReason: 'TTL' })),
+    ).toMatchObject({ title: 'Sandbox stopped', summary: 'orbit/windows · its time ran out', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(windowsRunning, at, () => ({ state: 'PURGED', kind: 'WINDOWS', stopReason: 'TTL' }))?.facts?.[0],
+    ).toEqual({ label: 'Status', value: 'Stopped: its time ran out · files deleted' });
+    for (const kind of ['WINDOWS', 'ANDROID'] as const) {
+      expect(
+        parseOrbitWrittenNotice(windowsRunning, at, () => ({ state: 'STOPPING', kind, stopReason: null })),
+      ).toMatchObject({ title: 'Sandbox resetting' });
+    }
+    expect(
+      parseOrbitWrittenNotice(windowsRunning, at, () => ({ state: 'STOPPING', kind: 'WINDOWS', stopReason: 'AGENT' })),
+    ).toMatchObject({ title: 'Sandbox stopping' });
+
     // Linux deleted, stopping, and failed variants.
     const fmt = () => '5:00 PM';
     expect(

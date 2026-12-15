@@ -19,7 +19,8 @@
  *   W8  the reaper's API-error backstop, through its sweep                      → the latest turn, ANSWERED before, FAILED
  *   A   the runner's finalize with no end asked and no failure (SUCCEEDED or CANCELLED; the coordinator's option A of
  *       R3/R4): a failure release revived, then finalized before a turn completed → the queued turn CANCELLED, and
- *       the session's copy with it, so the release reads as no failure; with nothing to cut off, nothing is written
+ *       the session's copy with it, so the release reads as no failure; with nothing to cut off, nothing is written.
+ *       An end asked for and honoured (N1) cuts its turn in flight off the same way, whatever word the runner sends
  *   (tx) each writer's turn outcome commits with its release or not at all: a statement after both in the same
  *        transaction is made to fail, and neither the release nor the outcome is found (option A's too)
  *
@@ -404,12 +405,13 @@ test('every failure writer records FAILED and the error on the turn that carries
     const why = "the runner link gave up the session's events: the control plane refused the events after seq 41 5 times in a row";
     await s.api.finalize({ id: w.runnerId }, idle, { status: SharedRunStatus.FAILED, error: why } as never);
     await assertCarried(sql, idle, last, why);
-    // Not a failure: a finalize after an end that was asked for writes no outcome.
+    // Not a failure: a finalize after an end that was asked for records no FAILED. The turn the end cut off is
+    // CANCELLED, as W7's is (design §12.2 N1).
     const ended = await session(s.db, w, { cancelRequestedAt: new Date(), endReason: SessionEndReason.ENDED });
     const endedTurn = await turn(s.db, ended, 1, 'IN_FLIGHT');
     await s.api.finalize({ id: w.runnerId }, ended, { status: SharedRunStatus.FAILED, error: 'killed' } as never);
-    assert.equal((await turnRow(sql, endedTurn)).outcome, null, 'an end asked for records no failure');
-    assert.equal((await sessionRow(sql, ended)).last_turn_outcome, null);
+    assert.equal((await turnRow(sql, endedTurn)).outcome, 'CANCELLED', 'an end asked for records no failure');
+    assert.equal((await sessionRow(sql, ended)).last_turn_outcome, 'CANCELLED');
   });
 
   await t.test('W7 the reaper, an end asked for and not honoured: the turn in flight is CANCELLED, nothing FAILED', async () => {
@@ -526,12 +528,43 @@ test('every failure writer records FAILED and the error on the turn that carries
     assert.equal((await sessionRow(sql, idle)).last_turn_outcome, 'ANSWERED', 'no turn to cut off: no outcome written');
     assert.equal((await turnRow(sql, last)).outcome, 'ANSWERED');
 
-    // An end that was asked for: not this rule's (the end's own status, no outcome written by the finalize).
+    // An end that was asked for and honoured (N1): the turn it cut off ends CANCELLED too. The engine's own report of
+    // that turn never arrives — the runner sends it under the session's context, which the end cancels — so without
+    // this the turn would read ANSWERED with no outcome. The session's copy follows, and the end reason stays.
     const ended = await session(s.db, w, { cancelRequestedAt: new Date(), endReason: SessionEndReason.ENDED });
     const endedTurn = await turn(s.db, ended, 1, 'IN_FLIGHT');
+    const endedQueued = await turn(s.db, ended, 2, 'PENDING');
     await s.api.finalize({ id: w.runnerId }, ended, { status: SharedRunStatus.CANCELLED } as never);
-    assert.equal((await turnRow(sql, endedTurn)).outcome, null, 'an end asked for is not cut off by this rule');
-    assert.equal((await sessionRow(sql, ended)).last_turn_outcome, null);
+    await assertDrainedUnrun(sql, endedQueued);
+    const endedCut = await turnRow(sql, endedTurn);
+    assert.equal(endedCut.outcome, 'CANCELLED', 'the turn an honoured end cut off ends CANCELLED');
+    assert.equal(endedCut.status, 'ANSWERED', 'and is drained as before');
+    const endedRow = await sessionRow(sql, ended);
+    assert.equal(endedRow.last_turn_outcome, 'CANCELLED');
+    assert.equal(endedRow.end_reason, SessionEndReason.ENDED);
+    // Ended with nothing in flight and a turn still queued: that turn never ran, so it is drained with no outcome.
+    const endedWaiting = await session(s.db, w, {
+      status: RunStatus.AWAITING_INPUT, lastTurnOutcome: 'ANSWERED', cancelRequestedAt: new Date(), endReason: SessionEndReason.ENDED,
+    });
+    const waitingQueued = await turn(s.db, endedWaiting, 1, 'PENDING');
+    await s.api.finalize({ id: w.runnerId }, endedWaiting, { status: SharedRunStatus.CANCELLED } as never);
+    await assertDrainedUnrun(sql, waitingQueued);
+    assert.equal((await sessionRow(sql, endedWaiting)).last_turn_outcome, 'ANSWERED');
+    // The hold a failed turn left (FAILED_TURN: a cancel, no end reason, the copy FAILED): a turn queued behind it is
+    // not cut off, and the session keeps the failure it was held for.
+    const held = await session(s.db, w, { cancelRequestedAt: new Date(), lastTurnOutcome: 'FAILED' });
+    const heldQueued = await turn(s.db, held, 2, 'PENDING');
+    await s.api.finalize({ id: w.runnerId }, held, { status: SharedRunStatus.CANCELLED } as never);
+    assert.equal((await turnRow(sql, heldQueued)).outcome, null, 'a turn queued behind a failed one is not cut off');
+    assert.equal((await sessionRow(sql, held)).last_turn_outcome, 'FAILED', 'the hold keeps its failure');
+    // Ended while idle: nothing in flight, so nothing is written and the last turn keeps its own outcome.
+    const endedIdle = await session(s.db, w, {
+      status: RunStatus.AWAITING_INPUT, lastTurnOutcome: 'ANSWERED', cancelRequestedAt: new Date(), endReason: SessionEndReason.ENDED,
+    });
+    const endedLast = await turn(s.db, endedIdle, 1, 'ANSWERED');
+    await s.api.finalize({ id: w.runnerId }, endedIdle, { status: SharedRunStatus.CANCELLED } as never);
+    assert.equal((await sessionRow(sql, endedIdle)).last_turn_outcome, 'ANSWERED');
+    assert.equal((await turnRow(sql, endedLast)).outcome, 'ANSWERED');
   });
 
   await t.test('A (tx) the finalize\'s CANCELLED commits with its release or not at all', async () => {
