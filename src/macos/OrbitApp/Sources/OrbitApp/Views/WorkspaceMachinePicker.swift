@@ -21,7 +21,10 @@ struct WorkspaceMachinePicker: View {
                 Button("Add a machine") { adding = true }
             } else if let machines = workspace.machines, machines.count > 1 {
                 Menu {
-                    Button("Auto (priority order)") { choose(nil) }
+                    Button { choose(nil) } label: {
+                        Text("Pick for me")
+                        if let autoDetail { Text(autoDetail) }
+                    }
                     ForEach(machines) { machine in
                         Button { choose(machine.id) } label: {
                             Text(machine.name)
@@ -29,11 +32,23 @@ struct WorkspaceMachinePicker: View {
                         }
                     }
                 } label: {
-                    let automatic = console.automaticMachine.map { "Auto · \($0.name)" } ?? "Auto"
-                    Label(console.explicitMachine?.name ?? automatic, systemImage: "desktopcomputer")
+                    HStack(spacing: 5) {
+                        Image(systemName: noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
+                            .foregroundStyle(noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text3)
+                        Text(pillLabel)
+                            .foregroundStyle(noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1)
+                        if console.explicitMachine != nil {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                        }
+                    }
                 }
                 .fixedSize()
-                .accessibilityLabel("Machine")
+                .accessibilityLabel(pillAccessibility)
+                #if os(macOS)
+                .help(pillHelp)
+                #endif
             }
             if console.explicitMachine == nil, let refusal = console.machinePreview?.message {
                 Text(refusal).foregroundStyle(.secondary)
@@ -55,6 +70,35 @@ struct WorkspaceMachinePicker: View {
 
     private func choose(_ id: String?) {
         console.selectMachine(id, runners: agents.runnerRows)
+    }
+
+    /// The pill names the machine itself — the permission mode beside it already says Auto (Fable review, 2026-12-15).
+    /// Pinned and automatic both name a machine, so the pin glyph tells them apart; with none ready the pill warns.
+    private var noMachineReady: Bool {
+        console.explicitMachine == nil && console.automaticMachine == nil
+    }
+
+    private var pillLabel: String {
+        console.explicitMachine?.name ?? console.automaticMachine?.name ?? "No machine ready"
+    }
+
+    private var pillAccessibility: String {
+        if let explicit = console.explicitMachine { return "Runs on \(explicit.name), pinned" }
+        if let automatic = console.automaticMachine { return "Runs on \(automatic.name), picked automatically" }
+        return "No machine ready. Choose a machine"
+    }
+
+    private var pillHelp: String {
+        if let explicit = console.explicitMachine { return "Runs on \(explicit.name), pinned to this machine." }
+        if let automatic = console.automaticMachine {
+            return "Runs on \(automatic.name). Orbit picks the first ready machine for this model; choose one to pin it."
+        }
+        return console.machinePreview?.message ?? "No machine ready. Choose a machine to run this session on."
+    }
+
+    private var autoDetail: String? {
+        if let refusal = console.machinePreview?.message { return refusal }
+        return console.automaticMachine.map { "Now: \($0.name) · first ready machine in priority order" }
     }
 
     private func detail(_ machine: WorkspaceMachine) -> String {

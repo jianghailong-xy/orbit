@@ -308,10 +308,10 @@ internal val DirectorySession.displayRunState: RunState get() {
     return effectiveRunState
 }
 
-/** The queued word: "On hold" while the server says the turn is held, "Account paused" where its paused account holds it (OrbitKit
- * `Session.queueWord`). */
+/** The queued word: "On hold" while the server says the turn is held, "Account paused" where its paused account holds it, and
+ * "Runner low on memory" where its Cloud Runner's memory does ([QueuedMemoryLow]) (OrbitKit `Session.queueWord`). */
 internal val DirectorySession.queueWord: String get() = when {
-    waitingOn != "HOLD" -> SessionLineCopy.queued
+    waitingOn != "HOLD" -> if (queuedReason == QueuedMemoryLow.REASON) QueuedMemoryLow.TITLE else SessionLineCopy.queued
     holdReason == "ACCOUNT_PAUSED" -> SessionMark.ACCOUNT_PAUSED.word
     else -> SessionLineCopy.onHold
 }

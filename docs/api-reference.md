@@ -75,7 +75,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Field | Meaning |
 | --- | --- |
-| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs }`: only on a first page without `folderId`. |
+| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs, waiting, queued }`: only on a first page without `folderId`; `waiting` is a full runner's free-slot wait, `queued` any queued turn in the folder. |
 | `entries` | `{ kind: "session", session }` or `{ kind: "project", projectId, placedAt, spokeAt, memberCount, running, jobs, coordinator }`, in list order (in Open: Pinned, then Needs you, then Working, then the rest, each newest listed first, as the web's sections draw them); a project's `running` / `jobs` say whether a member it holds runs / has a background job moving. |
 | `next` | The `after` of the following page, or `null` at the end. |
 | `restarted` | `true` when `after` was written under an order the list no longer has (Completed switches order on whether any session is held by a project): this is the first page again, with its `folders`, and replaces the pages already read. Absent otherwise. |
@@ -717,8 +717,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/wiki/entries/:id/confirm` | path `id` | `WikiController.confirmEntry` |
 | `POST` | `/api/wiki/entries/:id/reject` | body `WikiEntryRejectDto`; path `id` | `WikiController.rejectEntry` |
 | `POST` | `/api/wiki/plan-proposals/:id/decide` | body `Object`; path `id` | `WikiPlanController.decide` |
-| `GET` | `/api/wiki/review` | query `space` | `WikiController.review` |
-| `GET` | `/api/wiki/search` | query `include`, `kind`, `limit`, `paths`, `q`, `semantic`, `space`, `status`, `topic`, `trust` | `WikiController.search` |
+| `GET` | `/api/wiki/review` | query `cursor`, `limit`, `offset`, `space` | `WikiController.review` |
+| `GET` | `/api/wiki/search` | query `include`, `includeChallenged`, `kind`, `limit`, `paths`, `q`, `semantic`, `space`, `status`, `topic`, `trust` | `WikiController.search` |
 | `GET` | `/api/wiki/spaces` | — | `WikiController.listSpaces` |
 | `POST` | `/api/wiki/spaces` | body `CreateWikiSpaceDto` | `WikiController.createSpace` |
 | `DELETE` | `/api/wiki/spaces/:id` | path `id` | `WikiController.moveSpaceToTrash` |
@@ -1111,7 +1111,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/wiki/repo-ops/:id/fragments` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpFragment` |
 | `POST` | `/api/runner/wiki/repo-ops/:id/progress` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpProgress` |
 | `POST` | `/api/runner/wiki/repo-ops/:id/result` | body `Object`; path `id` | `RunnerApiController.wikiRepoOpResult` |
-| `GET` | `/api/runner/wiki/search` | query `kind`, `limit`, `paths`, `q`, `semantic`, `topic`, `trust` | `RunnerWikiController.search` |
+| `GET` | `/api/runner/wiki/search` | query `includeChallenged`, `kind`, `limit`, `paths`, `q`, `semantic`, `topic`, `trust` | `RunnerWikiController.search` |
 | `GET` | `/api/runner/wiki/spaces/:id/import` | path `id` | `RunnerWikiController.importExecutor` |
 | `POST` | `/api/runner/wiki/spaces/:id/import-jobs` | body `WikiImportJobDto`; path `id` | `RunnerWikiController.createImportJob` |
 | `GET` | `/api/runner/wiki/spaces/:id/import-jobs/:jobId` | path `id`, `jobId` | `RunnerWikiController.readImportJob` |

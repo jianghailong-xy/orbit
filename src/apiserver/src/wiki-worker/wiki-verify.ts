@@ -2,6 +2,7 @@ import {
   WIKI_REVIEW_RULES,
   WIKI_VERIFICATION_VERDICTS,
   type WikiSimilar,
+  type WikiVerificationTarget,
   type WikiVerificationVerdict,
 } from '@orbit/shared';
 import { quoted, unwrapped } from '../wiki/wiki-plan';
@@ -57,22 +58,41 @@ export interface WikiVerifyVerdict {
   duplicateOf: string | null;
 }
 
+/** A recently retired neighbour (last 90 days) shown to the verifier as an anti-reingestion counter-example. */
+export interface WikiVerifyRetiredCounterExample {
+  id: string;
+  kind: string;
+  title: string;
+  retiredReason: string | null;
+}
+
+/** Readable repository evidence on `origin/main` gathered by `WikiMaintainRun` for verifying a negative op. */
+export interface WikiVerifyRepoEvidence {
+  sha: string;
+  files: Record<string, string | null>;
+  diff: ReadonlyArray<{ path: string; from: string | null; status: string }>;
+  commits: ReadonlyArray<{ sha: string; onOriginMain: boolean }>;
+}
+
 /** What naming a candidate reads of an op: its op, its own entry for an amend, and the neighbours recorded with it. */
 export interface WikiVerifyItem {
-  op: 'add' | 'amend';
+  op: 'add' | 'amend' | 'retire' | 'supersede';
   entryId: string | null;
   entry: { kind: string; title: string };
   similar: readonly WikiSimilar[];
 }
 
-/** What the prompt reads of an op: the entry as it would read, and every record it cites. */
+/** What the prompt reads of an op: the entry as it would read, optional target/reason for retire/supersede, and every record it cites. */
 export interface WikiVerifyPromptItem extends WikiVerifyItem {
   entry: { kind: string; title: string; summary: string; fields: Record<string, unknown> };
+  target?: WikiVerificationTarget | null;
+  reason?: string | null;
   sources: ReadonlyArray<{ kind: string; ref: string; quote: string | null; text: string | null; truncated: boolean }>;
 }
 
 /** The candidates of one op, in order and numbered (Go `wikiVerifyCandidates`). */
 export function wikiVerifyCandidates(item: WikiVerifyItem): WikiVerifyCandidate[] {
+  if (item.op === 'retire') return [];
   const out: WikiVerifyCandidate[] = [];
   if (item.op === 'amend' && item.entryId !== null) {
     out.push({ number: '', id: item.entryId, kind: item.entry.kind, title: item.entry.title, note: 'the entry this amend changes' });
@@ -82,6 +102,16 @@ export function wikiVerifyCandidates(item: WikiVerifyItem): WikiVerifyCandidate[
     out.push({ number: '', id: near.id, kind: near.kind, title: near.title, note: '' });
   }
   return out.map((candidate, index) => ({ ...candidate, number: `E${index + 1}` }));
+}
+
+/** Retired neighbours from the last 90 days surfaced to the verifier as anti-reingestion counter-examples. */
+export function wikiVerifyRetiredCounterExamples(item: WikiVerifyItem): WikiVerifyRetiredCounterExample[] {
+  const out: WikiVerifyRetiredCounterExample[] = [];
+  for (const near of item.similar) {
+    if (near.status !== 'retired' || near.id === item.entryId) continue;
+    out.push({ id: near.id, kind: near.kind, title: near.title, retiredReason: near.retiredReason ?? null });
+  }
+  return out;
 }
 
 /** The numbers the candidates are listed by, in their order (Go `wikiVerifyNumbers`). */
@@ -109,12 +139,136 @@ function sortKeys(value: unknown): unknown {
   );
 }
 
+/** Render target entry details (for retire/supersede) into the verifier prompt. */
+function appendTargetBlock(lines: string[], heading: string, target: WikiVerificationTarget | null | undefined, fallback: WikiVerifyPromptItem['entry']): void {
+  const kind = target?.kind ?? fallback.kind;
+  const title = target?.title ?? fallback.title;
+  const summary = target?.summary ?? fallback.summary;
+  const fields = target?.fields ?? fallback.fields;
+  lines.push(`## ${heading} (a ${kind})`);
+  lines.push(`Title: ${title}`, `Summary: ${summary}`);
+  const renderedFields = fieldsBlock(fields);
+  if (renderedFields !== '') lines.push('Fields:', renderedFields.trimEnd());
+  if (target && target.anchors.length > 0) {
+    lines.push('Anchors:');
+    for (const anchor of target.anchors) {
+      if (anchor.type === 'path') lines.push(`- path: ${anchor.path}`);
+      else if (anchor.type === 'symbol') lines.push(`- symbol: ${anchor.path}#${anchor.symbol}`);
+      else if (anchor.type === 'commit') lines.push(`- commit: ${anchor.sha}`);
+      else lines.push(`- ${anchor.type}`);
+    }
+  }
+}
+
+/** Render `origin/main` repository snapshot evidence into the verifier prompt for a negative op. */
+function appendRepoEvidenceBlock(lines: string[], repo: WikiVerifyRepoEvidence): void {
+  lines.push('', `## Repository evidence on origin/main (commit ${repo.sha})`);
+  if (repo.commits.length > 0) {
+    lines.push('Cited commits on origin/main:');
+    for (const commit of repo.commits) {
+      lines.push(`- ${commit.sha}: ${commit.onOriginMain ? 'reachable on origin/main' : 'NOT reachable on origin/main (unmerged or unknown)'}`);
+    }
+  }
+  if (repo.diff.length > 0) {
+    lines.push('Changes to anchored paths on origin/main:');
+    for (const change of repo.diff) {
+      lines.push(change.from ? `- ${change.status} ${change.from} -> ${change.path}` : `- ${change.status} ${change.path}`);
+    }
+  }
+  const fileEntries = Object.entries(repo.files);
+  if (fileEntries.length > 0) {
+    for (const [filePath, contents] of fileEntries) {
+      lines.push('', `### File on origin/main: ${filePath}`);
+      if (contents === null) {
+        lines.push('(Does NOT exist on origin/main at this commit.)');
+      } else {
+        lines.push(contents);
+      }
+    }
+  } else if (repo.commits.length === 0 && repo.diff.length === 0) {
+    lines.push('No anchored repository files or origin/main commits were available to inspect.');
+  }
+}
+
+/** Render recently retired neighbours (last 90 days) as anti-reingestion counter-examples. */
+function appendRetiredCounterExamples(lines: string[], item: WikiVerifyItem): void {
+  const retired = wikiVerifyRetiredCounterExamples(item);
+  if (retired.length === 0) return;
+  lines.push('', '## Recently retired entries (counter-examples — do not re-ingest obsolete claims)');
+  for (const entry of retired) {
+    const why = entry.retiredReason ? ` — retired because: ${entry.retiredReason}` : ' — retired';
+    lines.push(`- [${entry.kind}] ${entry.title}${why}`);
+  }
+  lines.push('If the proposed entry merely re-states a recently retired claim whose retirement rationale still holds, answer "unsupported".');
+}
+
 /**
  * The one op, written for a model that sees nothing else: the entry as it would read, each record it cites,
  * the entries it may repeat, and the one answer it may give (Go `wikiVerifyPrompt`).
  */
-export function wikiVerifyPrompt(item: WikiVerifyPromptItem, candidates: readonly WikiVerifyCandidate[]): string {
+export function wikiVerifyPrompt(
+  item: WikiVerifyPromptItem,
+  candidates: readonly WikiVerifyCandidate[],
+  repoEvidence?: WikiVerifyRepoEvidence | null,
+): string {
   const lines: string[] = [];
+  if (item.op === 'retire' || item.op === 'supersede') {
+    lines.push(
+      item.op === 'retire'
+        ? 'Check one proposed wiki retirement against the evidence.'
+        : 'Check one proposed wiki supersession (retiring an existing entry and replacing it with a new one) against the evidence.',
+      '',
+    );
+    appendTargetBlock(
+      lines,
+      item.op === 'retire' ? 'The entry to retire' : 'The existing entry to supersede',
+      item.target,
+      item.entry,
+    );
+    if (item.op === 'retire') {
+      lines.push('', '## Proposed retirement reason', item.reason?.trim() ? item.reason.trim() : '(none given)');
+    } else {
+      lines.push('', `## The proposed replacement entry (a ${item.entry.kind})`);
+      lines.push(`Title: ${item.entry.title}`, `Summary: ${item.entry.summary}`);
+      const fields = fieldsBlock(item.entry.fields);
+      if (fields !== '') lines.push('Fields:', fields.trimEnd());
+    }
+    lines.push('', '## The records it cites');
+    if (item.sources.length === 0) lines.push('None.');
+    item.sources.forEach((source, index) => {
+      lines.push('', `### Record ${index + 1}: ${source.kind} ${source.ref}`);
+      if (source.quote !== null && source.quote.trim() !== '') lines.push(`The proposer quoted: ${JSON.stringify(source.quote)}`);
+      if (source.text === null) {
+        lines.push("(This record's text is not available: judge by the quote alone, if there is one.)");
+        return;
+      }
+      lines.push('Text:', source.text);
+      if (source.truncated) lines.push('(The text was cut here.)');
+    });
+    if (repoEvidence) appendRepoEvidenceBlock(lines, repoEvidence);
+    if (item.op === 'supersede') {
+      lines.push('', '## Entries the space already holds that it may repeat');
+      if (candidates.length === 0) lines.push('None.');
+      for (const candidate of candidates) {
+        const note = candidate.note === '' ? '' : ` (${candidate.note})`;
+        lines.push(`- ${candidate.number}: [${candidate.kind}] ${candidate.title}${note}`);
+      }
+      appendRetiredCounterExamples(lines, item);
+    }
+    lines.push('', '## Your answer',
+      'Decide strictly from readable origin/main repository evidence, landed merge receipts, or verified owner words:',
+      'Unmerged worktree edits, local branch changes not present on origin/main, or unverified claims MUST be answered "unsupported".',
+      item.op === 'retire'
+        ? '- "supported": the evidence clearly proves this entry is obsolete or no longer true on origin/main (or per landed merge receipt / owner words).'
+        : '- "supported": the evidence clearly proves BOTH that the existing entry is obsolete/superseded on origin/main (or per landed merge receipt / owner words) AND that the replacement entry is accurate.',
+      '- "partial": only part of the claim is borne out (a partial negative op is rejected).',
+      '- "unsupported": the evidence does not prove the retirement/supersession, or origin/main still matches the existing entry.',
+      '- "duplicate": only for a supersede whose replacement repeats one of the listed active entries (give its number E1, E2, … as duplicateOf).',
+      'Answer with one JSON object and nothing else:',
+      '{"verdict": "supported" | "partial" | "unsupported" | "duplicate", "reason": "<one sentence>", '
+        + '"duplicateOf": "<the entry\'s number, such as E1, only for a duplicate>"}');
+    return lines.join('\n') + '\n';
+  }
   lines.push('Check one proposed wiki entry against the records it cites.', '');
   if (item.op === 'amend') {
     let amends = 'an entry of the space';
@@ -146,6 +300,7 @@ export function wikiVerifyPrompt(item: WikiVerifyPromptItem, candidates: readonl
     const note = candidate.note === '' ? '' : ` (${candidate.note})`;
     lines.push(`- ${candidate.number}: [${candidate.kind}] ${candidate.title}${note}`);
   }
+  appendRetiredCounterExamples(lines, item);
   lines.push('', '## Your answer',
     'Decide from the records alone:',
     '- "supported": the records bear out everything the entry says.',

@@ -179,7 +179,7 @@ internal fun modeMarkWidth(gap: ModeCapsule.Gap?): Float = when (gap) {
  * [open]. Said aloud with why. Pressed, the modes this engine offers. */
 @Composable
 internal fun ToolbarMode(capsule: ModeCapsule, enabled: Boolean, open: Boolean = false, onOpen: () -> Unit) {
-    val amber = io.orbitd.android.ui.LocalOrbitColors.current.needsYou
+    val amber = permissionModeGapAmber()
     val gap = capsule.gap != null
     val alpha = if (enabled) 1f else 0.38f
     val ink = (if (gap) amber else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha)

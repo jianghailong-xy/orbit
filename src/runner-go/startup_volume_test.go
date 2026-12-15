@@ -42,6 +42,7 @@ func managedTmpIn(t *testing.T, home string) string {
 	must(t, os.WriteFile(filepath.Join(tmp, "go-build1", "b001", "a.out"), []byte("binary"), 0o700))
 	must(t, os.WriteFile(filepath.Join(tmp, "scratch.txt"), []byte("left"), 0o600))
 	must(t, os.MkdirAll(filepath.Join(tmp, ".X11-unix"), 0o700))
+	noChildProcesses(t)
 	previous := managedTmpDir
 	managedTmpDir = tmp
 	t.Cleanup(func() { managedTmpDir = previous })
@@ -147,7 +148,7 @@ func TestManagedStartGoesOnWhileTheVolumeWorkRunsAndCheckoutsWaitForIt(t *testin
 	for _, want := range []string{
 		"1 stale lock files removed, 1 branches restored, 0 checkouts damaged",
 		"temporary directory " + tmp + " emptied at start: removed 3 entries (3 moved aside in ",
-		"session sess-2's checkout waits for the startup volume check and /tmp emptying",
+		"session sess-2's checkout waits for the startup volume work (job adoption, volume check, /tmp emptying)",
 		"startup volume work finished",
 	} {
 		if !strings.Contains(logs, want) {
@@ -253,18 +254,19 @@ func TestCheckoutConsumersWaitForTheStartupVolumeWork(t *testing.T) {
 	}
 }
 
-// The wiring in runLoop: the volume work is started once the jobs the process before handed on are adopted, before the
-// link, and nothing between the two waits for it; cmdRun no longer runs the volume check before runLoop.
+// The wiring in runLoop: the volume work is started once the start's reads are (startStartupReads), before the link, and
+// nothing between the two waits for either; cmdRun no longer runs the volume check before runLoop.
 func TestRunLoopStartsTheVolumeWorkWithoutWaitingForIt(t *testing.T) {
 	body := runLoopSource(t)
-	adopt := strings.Index(body, "pool.adoptRecordedJobs()")
+	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	start := strings.Index(body, "startManagedVolumeWork(pool)")
 	link := strings.Index(body, "stopLink := startLink(t)")
 	beat := strings.Index(body, "close(startupBeatDone)")
 	if adopt < 0 || start < adopt || link < start || beat < link {
 		t.Fatal("the volume work is not started between adopting handed-on jobs and the link")
 	}
-	for _, wait := range []string{"startupVolume.wait(", "recoverManagedRepositories()", "sweepTmp("} {
+	for _, wait := range []string{"startupVolume.wait(", "recoverManagedRepositories()", "sweepTmp(",
+		"pool.adoptRecordedJobs()", "pruneAntigravityTokenCopies()", "secrets.startup()"} {
 		if i := strings.Index(body[:beat], wait); i >= 0 {
 			t.Errorf("runLoop calls %s before its first heartbeat", wait)
 		}
