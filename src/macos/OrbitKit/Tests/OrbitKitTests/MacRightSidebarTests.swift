@@ -101,7 +101,7 @@ final class MacRightSidebarTests: XCTestCase {
 
         // Project Sessions right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange)"))
-        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"))
+        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection)"))
 
         // Wiki Chat right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: wikiChatWidthBinding, range: wikiChatRange)"))

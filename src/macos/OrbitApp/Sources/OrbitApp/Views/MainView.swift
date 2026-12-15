@@ -2060,8 +2060,7 @@ struct MacPagePanel: View {
             } else if openFilePreview == nil, let address = dockedProjectAddress {
                 MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange),
                                       radius: panelRadius) {
-                    SessionProjectPage(address: address, rowNavigation: .selection,
-                                       onClose: { model.setMacProjectColumnFolded(true) })
+                    SessionProjectPage(address: address, rowNavigation: .selection)
                 }
             } else if let open = wikiChatOpen, wikiChatPlacement == .docked {
                 MacRightSidebarDocked(sizing: .resizable(width: wikiChatWidthBinding, range: wikiChatRange),
