@@ -53,6 +53,8 @@ idle)
   cpu idle-cpu 300 clh & cpu idle-cpu 300 runc & wait ;;
 build)
   step=${1:?STEP} reps=${2:?REPS}
+  # The committed bench.sh into both runners first; it prints the sha256 there and here.
+  "$S" update "$CLH" "$HERE/bench.sh" && "$S" update runc "$HERE/bench.sh"
   samples=$(mktemp)
   (while :; do mem "build-$step" clh; mem "build-$step" runc; sleep 10; done >>"$samples" 2>&1) &
   sampler=$!

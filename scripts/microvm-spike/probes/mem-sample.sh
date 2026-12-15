@@ -4,11 +4,11 @@
 #   mem-sample.sh LABEL POD [QSD_UNIT[,QSD_UNIT...]] [INTERVAL_S] [COUNT]
 #
 # With several units (the idle Pod's eight daemons), the daemon figures are their sums.
-# One line per sample, MiB: the Pod's cgroup (memory.current and its anon/file/shmem), each container's cgroup, the
-# storage daemon's unit cgroup, and the RSS and PSS of each container's processes and of the daemon. The cgroups are
-# what the host really holds for the runner: a guest page is charged once, to whoever touched it first (with
-# init_on_alloc=1, the VMM), while RSS counts a page in every process that maps it (the VMM, the daemon and passt all
-# map guest memory), so RSS sums overstate and PSS splits shared pages.
+# One line per sample, MiB: the Pod's cgroup (memory.current and its anon/file/shmem; memory.peak since the Pod
+# started, and its OOM kills), each container's cgroup, the storage daemon's unit cgroup, and the RSS and PSS of each
+# container's processes and of the daemon. The cgroups are what the host really holds for the runner: a guest page is
+# charged once, to whoever touched it first (with init_on_alloc=1, the VMM), while RSS counts a page in every process
+# that maps it (the VMM, the daemon and passt all map guest memory), so RSS sums overstate and PSS splits shared pages.
 #
 # NBD_IMAGE=<rbd image name> adds the RSS and PSS of the rbd-nbd process serving that image: a runc runner's host-side
 # storage process, the counterpart of the daemon unit. It lives in ceph-csi's plugin container, so no cgroup of its own.
@@ -42,6 +42,7 @@ for u in ${UNIT//,/ }; do units+=("/sys/fs/cgroup/system.slice/$u.service"); don
 for ((i = 0; i < COUNT; i++)); do
   line="$(date -u +%FT%TZ) $LABEL pod=$(mib "$(cat "$podcg/memory.current")")"
   line+=" pod_anon=$(mib "$(stat_of "$podcg" anon)") pod_file=$(mib "$(stat_of "$podcg" file)") pod_shmem=$(mib "$(stat_of "$podcg" shmem)")"
+  line+=" pod_peak=$(mib "$(cat "$podcg/memory.peak")") pod_oom_kills=$(awk '$1 == "oom_kill" { print $2 }' "$podcg/memory.events")"
   for c in "${containers[@]}"; do
     name=${c%% *} id=${c#* }
     cg=$podcg/cri-containerd-$id.scope

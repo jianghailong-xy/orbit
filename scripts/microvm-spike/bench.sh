@@ -12,6 +12,8 @@
 #
 # Every timed run prints one line, also appended to $SPIKE/results.tsv:
 #   RESULT <env> <name> <rep> <seconds> <exit status> <details>
+# The details end with how tight memory got: in the guest, the lowest MemAvailable during the step (sampled every
+# second); in runc, where /proc/meminfo is the node's, the container cgroup's memory.peak since the Pod started.
 # Its output goes to $SPIKE/logs/<name>-<rep>.log.
 set -uo pipefail
 ENV=${1:?usage: bench.sh ENV STEP [REP]} STEP=${2:?step} REP=${3:-0}
@@ -30,14 +32,23 @@ result() { # NAME SECONDS STATUS DETAILS
   echo "$line" | tee -a "$SPIKE/results.tsv"
 }
 timed() { # NAME COMMAND...
-  local name=$1 start end status
+  local name=$1 start end status watch=
   shift
   sync
+  if [ "$ENV" = clh ]; then
+    (while :; do awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo; sleep 1; done >"$LOG.avail") &
+    watch=$!
+  fi
   start=$(date +%s.%N)
   "$@" >"$LOG" 2>&1
   status=$?
   end=$(date +%s.%N)
-  result "$name" "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }')" "$status" "$(details "$name")"
+  [ -z "$watch" ] || { kill "$watch"; wait "$watch" 2>/dev/null; }
+  result "$name" "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }')" "$status" "$(details "$name") $(tightest)"
+}
+tightest() {
+  if [ "$ENV" = clh ]; then echo "min_avail_mib=$(sort -n "$LOG.avail" | head -1)"
+  else echo "cg_peak_mib=$(( $(cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576 ))"; fi
 }
 details() {
   case "$1" in

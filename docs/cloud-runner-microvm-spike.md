@@ -61,7 +61,7 @@ The Pod is `k8s/clh-pod.yaml`, in the Android sandbox's security shape (`managed
 It has two containers:
 - **`vmm`:** `pod/launcher.sh` starts Cloud Hypervisor **v54.1** (static binary, sha256
   `f9ffb9646783233d1f0fb09e77db1fca66499d1041e63bc011b90683c0d49933`) under **RuntimeDefault seccomp**. The VM has:
-  - 2 vCPUs and 4 GiB of `shared=on` memory;
+  - 2 vCPUs and `shared=on` memory: 4 GiB for the functional checks, 4.5 GiB for the timed window (finding 13);
   - the erofs root on virtio-pmem with DAX;
   - the volume as vhost-user-blk;
   - passt networking over vhost-user;
@@ -324,3 +324,18 @@ PENDING: numbers. The commands:
       only after the main container has exited, or have the launcher own passt.
     - A passt crash while the VM runs leaves the guest without network while Cloud Hypervisor retries the socket.
       Production needs a rule for that too.
+13. **A guest needs more memory than the runc Pod it replaces.**
+    - A 4 GiB guest's kernel reports 3929 MiB (MemTotal) and keeps the rest. Its slab and page tables also come out
+      of the guest's memory. A runc Pod's 4 GiB limit covers only its processes and their page cache, so the same
+      4 GiB leaves less for the build in a guest.
+    - In a 4 GiB guest, runner-go's `go test -count=1 -run '^$' ./...` failed. The guest's OOM killer killed the
+      compiler on the root package at `anon-rss:3598908kB` (guest kernel log, 2026-12-15 05:33Z). The same build
+      passes in the 4 GiB runc Pod (bgj_a6fa726381f3).
+      - The job that ran it (bgj_1c4e4f09ac17) did not print that log line. An unrelated OOM on HPC killed the job
+        first, and the log line was read from the guest by hand at 05:38Z.
+    - With 4.5 GiB (MemTotal 4427 MiB), the build passed. The guest's lowest MemAvailable during it was 193 MiB,
+      with no OOM kill (bgj_2e7c29a33fd7).
+    - The timed window's guests have 4.5 GiB. Every timed step records its tightest memory: the guest's lowest
+      MemAvailable, and the runc container's cgroup peak.
+    - So the most a building runner can hold is 0.5 GiB higher as a VM than as a runc Pod. How much the host
+      actually holds is what gate 1 measures.

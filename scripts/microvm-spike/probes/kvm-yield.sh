@@ -1,7 +1,14 @@
 #!/bin/bash
-# Run on .3 (ssh ... 'bash -s' < kvm-yield.sh) for as long as the spike may hold a KVM slot. The agreement with the
-# Windows sandbox coordinator (2026-12-15): give the slot back within about a minute when a user's sandbox waits for
-# one, and hold no Cloud Hypervisor Pod at all while a W9 sandbox exists or is queued.
+# Runs on .3 for as long as the spike may hold a KVM slot. The agreement with the Windows sandbox coordinator
+# (2026-12-15): give the slot back within about a minute when a user's sandbox waits for one, and hold no Cloud
+# Hypervisor Pod at all while a W9 sandbox exists or is queued.
+#
+# Start it detached, its output in a file on .3, and follow the file from HPC:
+#   ssh ... 'cat > /root/orbit-microvm-spike/kvm-yield.sh' < kvm-yield.sh
+#   ssh ... 'setsid -f bash /root/orbit-microvm-spike/kvm-yield.sh >> /root/orbit-microvm-spike/kvm-yield.log 2>&1 </dev/null'
+#   ssh ... 'tail -F /root/orbit-microvm-spike/kvm-yield.log'
+# Not as ssh ... 'bash -s' < kvm-yield.sh: on 2026-12-15 an OOM on HPC killed that ssh. Its loop on .3 kept running
+# with no reader on its output, so its first yield would have died of SIGPIPE at the echo, before deleting anything.
 #
 # Every 10 s it looks for what the slot is owed to:
 # - a Pod outside the spike's namespace that asks for a KVM slot and that the scheduler could not place
