@@ -242,6 +242,8 @@ Step 'background services off' {
     }
     Stop-Service DoSvc -Force -ErrorAction SilentlyContinue
     Set-Service DoSvc -StartupType Disabled -ErrorAction SilentlyContinue
+    # DoSvc ignores Set-Service's Disabled startup (it stays Automatic; measured live 2026-12-15): the registry
+    # Start value is what it reads. Recheck this in a restored guest of each new image — Windows can re-arm it.
     Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\DoSvc' Start 4 -Type DWord
     $stillOn = @()
     foreach ($s in 'WSearch', 'SysMain', 'DoSvc') {
@@ -253,15 +255,18 @@ Step 'background services off' {
 }
 
 Step 'NGEN queue drain' {
-    # 2026-12-15: the burst's biggest measured writer is NGEN regenerating native images on a restored guest
-    # (the clock jump makes its queue overdue). The tasks are disabled above; drain the queue here, at bake, so a
-    # restored guest has nothing left even if a queue item survives.
+    # 2026-12-15: on a restored guest, NGEN regenerates native images in bursts (the clock jump makes its queue
+    # overdue; the leading suspect for the restore burst, run A of 35EzXwQ2TVuuHXSORmZcE decides). The tasks are
+    # disabled above; drain the queue here so a restored guest has nothing left. A single bad assembly must not
+    # fail the bake: log failures and verify what remains, don't throw on a nonzero exit.
     $ngen = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\ngen.exe'
     $ngen64 = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\ngen.exe'
     foreach ($n in $ngen64, $ngen) {
         if (Test-Path $n) {
             "draining the queue with $n"
-            Native $n executeQueuedItems
+            $out = & $n executeQueuedItems 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) { "ngen executeQueuedItems exited $LASTEXITCODE; assemblies it could not compile:`n$out" }
+            & $n queue status 2>&1 | Out-String
         }
     }
 }

@@ -55,27 +55,40 @@ that published image (the `rewrap` target): its layers are reused, so the node p
 ## Restore-time tasks
 
 A restore's `set-time` moves the guest clock forward by the image's age: 1.5 h the day it is baked, about a month at
-its end. Scheduled tasks that fell due in that gap, or that fire on a clock change, then all start at once. On .3
-(2026-12-13, an image 58 h old) about 40 fired within 12 s of `set-time`; `taskhostw` and `TiWorker` used about 10 s
-of CPU each, and PID 1's checks took 20–24 s instead of W4's 11–17 s. A further jump of 30 days on the same guest fired
-only 9 more, all cheap: the cost comes once per restore and does not grow with the image's age.
+its end. The task scheduler answers the jump twice over: it stamps `LastRunTime` on every overdue task without
+running it (the stamp is the set-time moment, so it looks as if ~40 tasks fired within seconds — that count is an
+artifact and the earlier "about 40 fired within 12 s" figure is uncertain for it), and it actually starts the subset
+that idle or maintenance conditions allow. The real firings are the ones with times clearly later than set-time.
+On .3 (2026-12-13, an image 58 h old) the real ones cost about 10 s of CPU each from `taskhostw` and `TiWorker`,
+and PID 1's checks took 20–24 s instead of W4's 11–17 s. A further jump of 30 days on the same guest fired only 9
+more, all cheap: the cost comes once per restore and does not grow with the image's age.
 
-`orbit-provision.ps1` therefore disables, by name, the tasks that fired and that nothing in the sandbox needs:
+`orbit-provision.ps1` therefore disables, by name, the tasks that fired for real and that nothing in the sandbox
+needs, and it takes three more steps against the restore burst (2026-12-15, task 35EzXwQ2TVuuHXSORmZcE): a restored
+guest left idle wrote about 15 GiB in its first ten minutes (the overlay reached ~12 GiB of the 14 GiB DISK_FULL
+guard), an idle-gated burst from exactly this machinery.
 
 | Group | Tasks |
 | --- | --- |
-| Updaters | Edge's `MicrosoftEdgeUpdateTaskMachine*`; OneDrive's per-user `OneDrive *` tasks; `InstallService\ScanForUpdates`, `InstallService\RestoreDevice` (Store apps) |
-| Flighting and feedback | `Flighting\OneSettings\RefreshCache`, `Flighting\FeatureConfig\BootstrapUsageDataReporting`, `Flighting\FeatureConfig\ReconcileFeatures`, `Feedback\Siuf\DmClientOnScenarioDownload`, `Customer Experience Improvement Program\Consolidator`, `UsageAndQualityInsights\UsageAndQualityInsights-MaintenanceTask`, `Windows Error Reporting\QueueReporting`, `Application Experience\PcaPatchDbTask`, `Device Information\Device` |
+| Updaters | Edge's `MicrosoftEdgeUpdateTaskMachine*`; OneDrive's per-user `OneDrive *` tasks; `InstallService\ScanForUpdates`, `InstallService\RestoreDevice` (Store apps), `InstallService\ScanForUpdatesAsUser`, `InstallService\SmartRetry` |
+| Flighting and feedback | `Flighting\OneSettings\RefreshCache`, `Flighting\FeatureConfig\BootstrapUsageDataReporting`, `Flighting\FeatureConfig\ReconcileFeatures`, `Flighting\FeatureConfig\SafeguardsReconciliation`, `Flighting\FeatureConfig\UsageDataReceiver`, `Flighting\FeatureConfig\UsageDataReporting`, `Flighting\FeatureConfig\UsageDataFlushing`, `Feedback\Siuf\DmClientOnScenarioDownload`, `Feedback\Siuf\DmClient`, `Customer Experience Improvement Program\Consolidator`, `UsageAndQualityInsights\UsageAndQualityInsights-MaintenanceTask`, `Windows Error Reporting\QueueReporting`, `Application Experience\PcaPatchDbTask`, `Application Experience\StartupAppTask`, `Device Information\Device`, `Device Information\Device User` |
 | Languages | `LanguageComponentsInstaller\Installation`, `LanguageComponentsInstaller\ReconcileLanguageResources`, `International\Synchronize Language Settings` |
-| Accounts and content | `DeviceDirectoryClient\RegisterDeviceAccountChange`, `DeviceDirectoryClient\RegisterUserDevice`, `PushToInstall\LoginCheck`, `PushToInstall\Registration`, `Work Folders\Work Folders Logon Synchronization`, `AppListBackup\BackupNonMaintenance`, `ConsentUX\UnifiedConsent\UnifiedConsentSyncTask`, `WindowsAI\Settings\InitialConfiguration`, `Sustainability\PowerGridForecastTask`, the per-user `\SoftLanding\*` folder |
+| Accounts and content | `DeviceDirectoryClient\RegisterDeviceAccountChange`, `DeviceDirectoryClient\RegisterUserDevice`, `DeviceDirectoryClient\RegisterDeviceProtectionStateChanged`, `PushToInstall\LoginCheck`, `PushToInstall\Registration`, `Work Folders\Work Folders Logon Synchronization`, `Work Folders\Work Folders Maintenance Work`, `AppListBackup\BackupNonMaintenance`, `AppListBackup\Backup`, `ConsentUX\UnifiedConsent\UnifiedConsentSyncTask`, `WindowsAI\Settings\InitialConfiguration`, `WindowsAI\ClickToDo\ModelCachingIdle`, `WindowsAI\ClickToDo\ModelCachingUpdate`, `Sustainability\PowerGridForecastTask`, the per-user `\SoftLanding\*` folder |
+| Disk churners | `Defrag\ScheduledDefrag` (its weekly pass runs on a thin disk anyway, driven from the storage stack, and moves clusters without spending free space), `Chkdsk\ProactiveScan`, `DiskCleanup\SilentCleanup`, `DiskFootprint\Diagnostics`, `DiskFootprint\StorageSense`, `Shell\IndexerAutomaticMaintenance`, `WOF\WIM-Hash-Validation` |
+| Framework and apps | `.NET Framework\.NET Framework NGEN v4.0.30319` and `... 64` (NGEN recompiles native images on every clock-jumped restore — the burst's leading suspect), `AppxDeploymentClient\Pre-staged app cleanup`, `AppxDeploymentClient\UCPD velocity`, `AppListBackup\Backup`, `ApplicationData\appuriverifierdaily`, `ApplicationData\DsSvcCleanup`, `StateRepository\MaintenanceTasks`, `capabilityaccessmanager\maintenancetasks`, `Speech\SpeechModelDownloadTask`, `Shell\ThemesSyncedImageDownload`, `Sysmain\WsSwapAssessmentTask`, `Power Efficiency Diagnostics\AnalyzeSystem`, `MemoryDiagnostic\ProcessMemoryDiagnosticEvents`, `Hotpatch\Monitoring`, `License Manager\TempSignedLicenseExchange` |
+
+Also: **services** `WSearch` (search indexing), `SysMain` (prefetch) and `DoSvc` (delivery optimization) are disabled
+at provisioning (DoSvc only keeps it through its registry Start value — `Set-Service` does not stick; recheck on a
+restored guest), and the **NGEN queue is drained** with `ngen.exe executeQueuedItems` (64- and 32-bit) so a restored
+guest has no backlog even if an item survives.
 
 Kept on purpose, although some fire at a restore too: licensing (`SoftwareProtectionPlatform`, which the evaluation
 clock and `IMAGE_EXPIRED` read), `OrbitAgent`, Defender (real-time protection on; none of its tasks fired),
 `PI\Secure-Boot-Update`, the certificate tasks (`CertificateServicesClient\*`, `AppID\VerifiedPublisherCertStoreCheck`)
 and Windows Update's `UpdateOrchestrator\*`, which end at once because its service is off. A task missing from a new
 Windows build is logged and skipped; one that stays enabled fails the bake. **At each monthly rebuild, recheck the
-list**: list the tasks whose `LastRunTime` follows a fresh Pod's restore (`Get-ScheduledTask | Get-ScheduledTaskInfo`),
-and add any new one that nothing needs.
+list**: list the tasks that ran for real in a fresh Pod — only times clearly later than `set-time` count, because
+the scheduler stamps every overdue task at the jump — and add any new one that nothing needs.
 
 ## The bake
 
