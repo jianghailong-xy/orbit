@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `61e3260da168db159fa9030f8e31992985ca2684fb8518532203cfbc0a37e06c`.
+> Content hash: `6ae621cc26e1700cf596b675a22d25464ce597afec98d9fb0f58e75722c893e3`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -114,7 +114,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `sandbox_extend` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox extend` | Add minutes to a running sandbox's time to live, up to 8 hours per run. |
 | `sandbox_list` | sandbox | low | no | none | no | read | runs | always | always — `orbit sandbox list` | List or search the account's sandboxes (paginated, filterable by query, state or mine). |
 | `sandbox_mount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox mount` | Mount this session's worktree in a running sandbox. |
-| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded. |
+| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox (cancelling one that has not run yet with nothing kept). Otherwise Linux storage is kept until the purge date, and Android apps and data are discarded. |
 | `sandbox_unmount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox unmount` | End a sandbox's worktree mount. |
 | `sandbox_wake` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox wake` | Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running. |
 | `schedule_create` | schedule | high | yes | owner | no | none | runs | always | absent | Propose a scheduled task on a create card the owner answers. |

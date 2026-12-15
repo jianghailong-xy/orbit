@@ -267,6 +267,15 @@ func TestLandingStepShellRunsInItsSandbox(t *testing.T) {
 		}
 	})
 
+	t.Run("a cancelled landing step sandbox stops waiting immediately without retry", func(t *testing.T) {
+		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"CANCELLED"}}
+		res := runIntegrationJob(job("cancelled", IntegrationShellStepSpec{Command: "true"}, sb), silent)
+		detail, _ := res.ErrorDetail["detail"].(string)
+		if res.State != "ERROR" || res.ErrorCode != sandboxProvisionFailedCode || sb.asks != 1 || sb.freshAsks != 0 || !strings.Contains(detail, "cancelled") {
+			t.Fatalf("result = %s %s detail=%q asks=%d freshAsks=%d, want immediate ERROR mentioning cancelled", res.State, res.ErrorCode, detail, sb.asks, sb.freshAsks)
+		}
+	})
+
 	t.Run("a copy whose connection drops is started over; one that keeps dropping fails, saying so", func(t *testing.T) {
 		sb := &fakeStepSandbox{root: t.TempDir(), states: []string{"RUNNING"}, dropCopies: 1}
 		res := runIntegrationJob(job("copy-retry", IntegrationShellStepSpec{Command: "cat pkg/hello.txt"}, sb), silent)

@@ -145,6 +145,19 @@ class OrbitEventWrittenTest {
         assertEquals(OrbitEventTone.NEUTRAL, deletedLinux.tone)
         assertEquals("orbit-sandbox", deletedLinux.summary)
 
+        val cancelledLinux = OrbitEvent.parseWrittenNotice(sandbox) {
+            SessionSandbox(
+                id = "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state = "CANCELLED", runsForSessionId = null, createdAt = "",
+                purpose = null, imageRef = "", imageDigest = null, stopReason = "AGENT",
+                purgeAt = null, purgedAt = null, stopsAt = null, diskUsedBytes = null, diskGiB = 10,
+                kind = "LINUX",
+            )
+        }!!
+        assertEquals("Sandbox cancelled", cancelledLinux.title)
+        assertEquals(OrbitEventTone.NEUTRAL, cancelledLinux.tone)
+        assertEquals("orbit-sandbox · stopped by an agent", cancelledLinux.summary)
+        assertEquals(OrbitEventFact("Status", "Cancelled: stopped by an agent"), cancelledLinux.facts.first())
+
         val failedSandbox = OrbitEvent.parseWrittenNotice(sandbox) {
             SessionSandbox(
                 id = "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state = "FAILED", runsForSessionId = null, createdAt = "",
@@ -182,6 +195,11 @@ class OrbitEventWrittenTest {
         assertEquals("Sandbox running", running.title)
         assertEquals("Left queue · running", running.summary)
         assertEquals(OrbitEventTone.OK, running.tone)
+
+        val cancelled = OrbitEvent.parseWrittenNotice(queuedText) { live("CANCELLED", stopReason = "OWNER") }!!
+        assertEquals("Sandbox cancelled", cancelled.title)
+        assertEquals("Left queue · stopped by you", cancelled.summary)
+        assertEquals(OrbitEventTone.NEUTRAL, cancelled.tone)
 
         val failed = OrbitEvent.parseWrittenNotice(queuedText) { live("FAILED", failure = "SANDBOX_NO_CAPACITY: too large.") }!!
         assertEquals("Sandbox failed", failed.title)

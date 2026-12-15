@@ -811,18 +811,71 @@ Module._load = function (request) {
       assert.equal(w.cluster.object('pods', sandboxRunPodName(made.id)), undefined);
     });
 
-    await s.test('a stop before the first run fails the sandbox and takes its volume', async () => {
+    await s.test('a stop before the first run cancels for deliberate reasons and fails for fault reasons', async () => {
       const w = await environment();
       const accountId = await w.account();
-      const made = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
-      await w.drive(made.id, 'UNPACKING');
-      await w.lifecycle.advance(made.id);
-      const stopped = await w.lifecycle.stop(accountId, made.id, 'SESSION_ENDED');
-      assert.deepEqual([stopped.state, stopped.failure], ['FAILED', 'UNPACKING: stopped (SESSION_ENDED) before it first ran.']);
-      for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
-      assert.equal(w.pvcOf(made.id), undefined);
-      assert.equal(w.cluster.object('pods', sandboxUnpackPodName(made.id)), undefined);
-      assert.deepEqual(await w.row(made.id).then((r) => [r.reservedPods, r.reservedDiskGiB]), [0, 0]);
+      // Deliberate stops across pre-run states end CANCELLED with stopReason, STOPPED history, no failure, and release PVC/reservations.
+      for (const [targetState, reason] of [
+        ['RESOLVING', 'AGENT'],
+        ['PROVISIONING', 'OWNER'],
+        ['UNPACKING', 'SESSION_ENDED'],
+        ['STARTING', 'ADMIN'],
+      ] as const) {
+        const made = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
+        if (targetState === 'STARTING') {
+          await w.drive(made.id, 'UNPACKING');
+          await w.lifecycle.advance(made.id);
+          w.cluster.stopPod(sandboxUnpackPodName(made.id), 0);
+          w.setSupervisor('starting');
+          await w.drive(made.id, 'STARTING');
+          await w.lifecycle.advance(made.id);
+          w.setSupervisor('confined');
+        } else {
+          await w.drive(made.id, targetState);
+          if (targetState === 'UNPACKING') await w.lifecycle.advance(made.id);
+        }
+        const cancelled = await w.lifecycle.stop(accountId, made.id, reason);
+        assert.deepEqual(
+          [cancelled.state, cancelled.stopReason, cancelled.failure, cancelled.purgeAt, cancelled.reservedPods],
+          ['CANCELLED', reason, null, null, 0],
+          `${targetState} / ${reason}`,
+        );
+        assert.ok(cancelled.stoppedAt instanceof Date, `${targetState}: stoppedAt is recorded`);
+        const events = await db.managedSandboxEvent.findMany({ where: { sandboxId: made.id }, orderBy: [{ at: 'asc' }, { kind: 'asc' }] });
+        assert.deepEqual(events.map((e) => [e.kind, e.stopReason]), [['CREATED', null], ['STOPPED', reason]], `${targetState}: STOPPED event, no FAILED`);
+        for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
+        assert.equal(w.pvcOf(made.id), undefined, `${targetState}: PVC deleted`);
+        assert.equal(w.cluster.object('pods', sandboxUnpackPodName(made.id)), undefined);
+        assert.equal(w.cluster.object('pods', sandboxRunPodName(made.id)), undefined);
+        assert.deepEqual(await w.row(made.id).then((r) => [r.reservedPods, r.reservedDiskGiB]), [0, 0]);
+      }
+
+      // Fault stop reasons arriving before the first run still end FAILED.
+      for (const reason of ['LOST', 'OUT_OF_MEMORY', 'NETWORK_UNCONFINED'] as const) {
+        const fault = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
+        await w.drive(fault.id, 'UNPACKING');
+        await w.lifecycle.advance(fault.id);
+        const failed = await w.lifecycle.stop(accountId, fault.id, reason);
+        assert.deepEqual([failed.state, failed.stopReason, failed.failure], ['FAILED', null, `UNPACKING: stopped (${reason}) before it first ran.`]);
+        for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(fault.id);
+        assert.deepEqual(await w.row(fault.id).then((r) => [r.reservedPods, r.reservedDiskGiB]), [0, 0]);
+      }
+
+      // stopForLandingStep auto-stopping a pre-run sandbox leaves it CANCELLED with SESSION_ENDED.
+      const stepId = randomUUID();
+      const landingSb = await w.lifecycle.create({
+        accountId,
+        createdBySessionId: null,
+        runsForSessionId: null,
+        createdByRunnerId: null,
+        landingStepId: stepId,
+        purpose: 'landing check',
+        imageRef: 'postgres:17',
+      });
+      await w.drive(landingSb.id, 'PROVISIONING');
+      assert.deepEqual(await w.lifecycle.stopForLandingStep(accountId, stepId), [landingSb.id]);
+      const cancelledLanding = await w.row(landingSb.id);
+      assert.deepEqual([cancelledLanding.state, cancelledLanding.stopReason, cancelledLanding.failure], ['CANCELLED', 'SESSION_ENDED', null]);
     });
   });
 
@@ -1005,7 +1058,7 @@ Module._load = function (request) {
     const create = (w: Awaited<ReturnType<typeof environment>>, accountId: string) =>
       w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
 
-    await s.test('a create whose volume the quota refuses: QUEUED with no limit, and a stop FAILS it with no PVC; with room, the same create runs', async () => {
+    await s.test('a create whose volume the quota refuses: QUEUED with no limit, and a stop CANCELS it with no PVC; with room, the same create runs', async () => {
       const w = await environment();
       const events = heard(w);
       const accountId = await w.account();
@@ -1023,8 +1076,8 @@ Module._load = function (request) {
       assert.equal((await w.row(made.id)).state, 'QUEUED', 'cannot-fit is about a Pod: a volume refused waits');
       await w.lifecycle.stop(accountId, made.id, 'AGENT');
       for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
-      const failed = await w.row(made.id);
-      assert.deepEqual([failed.state, failed.failure, failed.reservedPods, failed.reservedDiskGiB], ['FAILED', 'QUEUED: stopped (AGENT) before it first ran.', 0, 0]);
+      const cancelled = await w.row(made.id);
+      assert.deepEqual([cancelled.state, cancelled.stopReason, cancelled.failure, cancelled.reservedPods, cancelled.reservedDiskGiB], ['CANCELLED', 'AGENT', null, 0, 0]);
       assert.equal(w.pvcOf(made.id), undefined, 'no PVC is left (§12.7)');
       assert.equal(w.cluster.count('create', 'pods'), 0, 'no Pod was asked for');
       assert.deepEqual(events, [[made.id, 'QUEUED']], 'the session is told it is queued; the stop is its own');
