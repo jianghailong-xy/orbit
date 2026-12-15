@@ -284,7 +284,7 @@ test('delivery keeps the project-page coordinator boundaries without repeating i
   assert.match(delivered, /not for doing their work yourself/);
   assert.match(delivered, /Read first/);
   assert.match(delivered, /recorded through the account owner’s channel/);
-  assert.match(delivered, /directing a runner directly are not in your hands/);
+  assert.match(delivered, /opening another coordinator session directly and directing a runner are not in your hands/);
 });
 
 test('a project-page coordinator does not receive a duplicate of its opening', async () => {
