@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { ManagedSandboxState, Prisma } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
+import { UNREQUESTED_STOPS } from './sandbox-lifecycle';
 
 /**
  * Keyset pagination and filtering helpers for `GET /runner/sandboxes/page` (agent `sandbox_list` and
@@ -33,6 +34,23 @@ const NON_PURGED_STATES: ReadonlySet<string> = new Set<ManagedSandboxState>([
   'STOPPED',
   'FAILED',
 ]);
+
+/** How long an Android or Windows sandbox that stopped unasked stays listed, PURGED, with its reason and failure. */
+export const RECENTLY_ENDED_LISTED_MS = 24 * 60 * 60_000;
+
+/**
+ * An Android or Windows sandbox is PURGED as soon as it stops; one that stopped for a reason no one asked for (LOST,
+ * NETWORK_UNCONFINED, SWITCHED_OFF, OUT_OF_MEMORY) is still listed for a day after its stop, so the agent can read
+ * why. A delete records a purge reason, and is never listed.
+ */
+export function recentlyEndedWhere(now: Date): Prisma.ManagedSandboxWhereInput {
+  return {
+    state: 'PURGED',
+    purgeReason: null,
+    stopReason: { in: [...UNREQUESTED_STOPS, 'OUT_OF_MEMORY'] },
+    stoppedAt: { gte: new Date(now.getTime() - RECENTLY_ENDED_LISTED_MS) },
+  };
+}
 
 const ACTIVE_STATE_SET: ReadonlySet<string> = new Set<ManagedSandboxState>(RUNNER_ACTIVE_STATES);
 
@@ -157,11 +175,11 @@ export function parseRunnerSandboxPageQuery(raw: {
   return { cursor, limit, query, queryIdMatch, state, mine };
 }
 
-/** Prisma condition matching `state` filter (always excluding PURGED). */
-export function runnerSandboxStateWhere(filter: RunnerSandboxStateFilter): Prisma.ManagedSandboxWhereInput {
+/** Prisma condition matching `state` filter (excluding PURGED, but for `all` a recently ended one: recentlyEndedWhere). */
+export function runnerSandboxStateWhere(filter: RunnerSandboxStateFilter, now = new Date()): Prisma.ManagedSandboxWhereInput {
   switch (filter.kind) {
     case 'all':
-      return { state: { not: 'PURGED' } };
+      return { OR: [{ state: { not: 'PURGED' } }, recentlyEndedWhere(now)] };
     case 'active':
       return { state: { in: [...RUNNER_ACTIVE_STATES] } };
     case 'wakeable':
@@ -237,6 +255,7 @@ export function runnerSandboxBucketWhere(
       return { AND: [notMine, { state: 'FAILED', hasRun: true, reservedDiskGiB: { gt: 0 } }] };
     }
     if (stateFilter.kind === 'state' && stateFilter.state !== 'FAILED') return null;
+    if (stateFilter.kind === 'all') return { AND: [notMine, { OR: [{ state: 'FAILED' }, recentlyEndedWhere(new Date())] }] };
     return { AND: [notMine, { state: 'FAILED' }] };
   }
 
@@ -251,7 +270,7 @@ export function runnerSandboxRowBucket(
   if (mine) return 0;
   if (sessionId !== null && row.runsForSessionId === sessionId) return 0;
   if (row.state === 'STOPPED') return 2;
-  if (row.state === 'FAILED') return 3;
+  if (row.state === 'FAILED' || row.state === 'PURGED') return 3;
   return 1;
 }
 

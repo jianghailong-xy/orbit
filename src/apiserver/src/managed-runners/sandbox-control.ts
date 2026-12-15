@@ -31,6 +31,7 @@ import {
 import {
   fetchRunnerSandboxPage,
   parseRunnerSandboxPageQuery,
+  recentlyEndedWhere,
   runnerSandboxBucketWhere,
   runnerSandboxQueryWhere,
   runnerSandboxStateWhere,
@@ -547,7 +548,7 @@ export class SandboxControl {
         accountId: caller.accountId,
         deploymentId: lifecycle.deploymentId,
         runsForSessionId,
-        ...(scoped ? {} : { state: { not: 'PURGED' } }),
+        ...(scoped ? {} : { OR: [{ state: { not: 'PURGED' } }, recentlyEndedWhere(new Date())] }),
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -557,7 +558,7 @@ export class SandboxControl {
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
       ...views[index],
-      ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
+      ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
     }));
   }
@@ -633,6 +634,7 @@ export class SandboxControl {
     return {
       items: rows.map((row, index) => ({
         ...views[index],
+        ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
         ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
       })),
       nextCursor: page.nextCursor,

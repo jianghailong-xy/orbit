@@ -221,10 +221,18 @@ type DeadlineState = 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | '
 
 /**
  * What a session is told without asking (§6): its sandbox is RUNNING or FAILED after a create or a wake, it ran out of
- * memory, the cluster had no room to wake it (NO_CAPACITY: STOPPED again, its storage kept), or it joined the queue
- * for room after its receipt said RESOLVING or WAKING (QUEUED, §16.5).
+ * memory, the cluster had no room to wake it (NO_CAPACITY: STOPPED again, its storage kept), it joined the queue
+ * for room after its receipt said RESOLVING or WAKING (QUEUED, §16.5), or it stopped for a reason no one asked for
+ * (STOPPED: one of UNREQUESTED_STOPS, with the row's `failure` saying why).
  */
-export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY' | 'QUEUED';
+export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY' | 'QUEUED' | 'STOPPED';
+
+/**
+ * The stops neither the agent nor the owner asked for, and no notice came before (TTL and IDLE are warned five minutes
+ * ahead; SESSION_ENDED and ACCOUNT_DISABLED leave no one to tell): each is told to the session as a STOPPED event.
+ * OUT_OF_MEMORY has its own event and words.
+ */
+export const UNREQUESTED_STOPS: readonly ManagedSandboxStopReason[] = ['LOST', 'NETWORK_UNCONFINED', 'SWITCHED_OFF'];
 
 /** What one queue pass did (§16.3): for the log, and what the specs read. */
 export interface SandboxQueuePass {
@@ -292,7 +300,7 @@ export class SandboxLifecycle {
   private readonly waiting = new Map<string, string>();
   /** Told when a sandbox wants a step now: a create, a wake, a stop. The worker sets it. */
   onChange: (sandboxId: string) => void = () => undefined;
-  /** Told when a sandbox became RUNNING or FAILED, or ran out of memory: the sweep tells its session (§6). */
+  /** Told when a sandbox became RUNNING or FAILED, ran out of memory, or stopped unasked: the sweep tells its session (§6). */
   onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
@@ -550,7 +558,7 @@ export class SandboxLifecycle {
    * What the sweep found about a sandbox, written only if it is still in the state the sweep read: when it was last
    * active (S12), or when its supervisor reached a probe target (NETWORK_UNCONFINED). Whether it was written.
    */
-  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date; diskUsedBytes?: bigint; diskMeasuredAt?: Date }): Promise<boolean> {
+  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date; diskUsedBytes?: bigint; diskMeasuredAt?: Date; failure?: string }): Promise<boolean> {
     return inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, data));
   }
 
@@ -896,19 +904,20 @@ export class SandboxLifecycle {
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
     // A Windows machine that was ready records its watchdog's reason as LOST, unless it is a proven network breach or a
-    // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6).
-    const detail = !pod ? null : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : null;
-    const breach = row.kind === 'WINDOWS' ? !!pod && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
+    // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6). Every kind records what
+    // its Pod said, so the reason is readable after the stop.
+    const detail = !pod ? RUN_POD_GONE : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : podFailure(pod, 'The sandbox supervisor');
+    const breach = row.kind === 'WINDOWS' ? !!pod && windowsReason(pod) === 'NETWORK_UNCONFINED' : row.kind === 'ANDROID' && !!pod && detail.includes('NETWORK_UNCONFINED');
     const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
     const moved = await inSandboxAccount(this.prisma, row.accountId, async tx => {
       if (!(await this.stopIn(tx, row, reason, now))) return false;
-      if (detail) await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: detail.slice(0, 4000), ...(breach && { networkBreachAt: now }) } });
+      await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: detail.slice(0, 4000), ...(breach && { networkBreachAt: now }) } });
       return true;
     });
     if (moved) this.waiting.delete(row.id);
     if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
-    if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
+    if (moved) await this.tell(row.id, reason === 'OUT_OF_MEMORY' ? 'OUT_OF_MEMORY' : 'STOPPED');
     return true;
   }
 
@@ -968,14 +977,19 @@ export class SandboxLifecycle {
           && (await this.kube.pods.get(pod.metadata.name))?.metadata.uid === pod.metadata.uid;
       } finally { clearTimeout(timer); exec.close(); }
     }
-    await inSandboxAccount(this.prisma, row.accountId, async tx => {
+    const lost = await inSandboxAccount(this.prisma, row.accountId, async tx => {
       const current = await tx.managedSandbox.findUniqueOrThrow({ where: { id: row.id } });
-      if (current.state !== 'STOPPING' || current.stopReason !== null) return;
+      if (current.state !== 'STOPPING' || current.stopReason !== null) return false;
       if (pending && !(await tx.managedSandboxExec.updateMany({ where: { id: pending.id, state: 'RUNNING' },
-        data: { state: 'EXITED', endedAt: this.now(), exitCode: ready ? 0 : 1, attachedCount: 0 } })).count) return;
+        data: { state: 'EXITED', endedAt: this.now(), exitCode: ready ? 0 : 1, attachedCount: 0 } })).count) return false;
       if (ready) await this.move(tx, current, { state: 'RUNNING', stateDeadlineAt: null });
-      else await this.stopIn(tx, current, 'LOST', this.now());
+      else if (await this.stopIn(tx, current, 'LOST', this.now())) {
+        await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: RESET_NOT_READY } });
+        return true;
+      }
+      return false;
     });
+    if (lost) await this.tell(row.id, 'STOPPED');
     return true;
   }
 
@@ -1854,6 +1868,11 @@ function checkedTtl(minutes: number | undefined): number {
   }
   return ttl;
 }
+
+/** A LOST stop's failure when its run Pod was not there to say anything. */
+const RUN_POD_GONE = 'Its run Pod is gone: it was deleted, or its node was lost.';
+/** A LOST stop's failure when a reset did not bring the machine back ready before its deadline. */
+const RESET_NOT_READY = 'Its reset did not bring it back ready before its deadline.';
 
 /** How a running command ends when its sandbox stops for `reason`. */
 function execEndOf(reason: ManagedSandboxStopReason | null): ManagedSandboxExecState {

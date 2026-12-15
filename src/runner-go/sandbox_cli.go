@@ -652,8 +652,8 @@ type sandboxTerminal interface {
 type sandboxExecClient struct {
 	// dial opens the exec WebSocket with query q; onPing is called for each ping the apiserver sends.
 	dial func(ctx context.Context, q url.Values, onPing func()) (*websocket.Conn, error)
-	// stopReason reads why the sandbox stopped ("" when it cannot).
-	stopReason     func(ctx context.Context) string
+	// stopReason reads why the sandbox stopped and the failure its row records ("" when it cannot).
+	stopReason     func(ctx context.Context) (reason, failure string)
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	terminal       sandboxTerminal // nil: stdin is not a terminal
@@ -718,10 +718,10 @@ func newSandboxExecClientFor(t *Transport, id, session string, in io.Reader, out
 		conn.SetReadLimit(4 << 20)
 		return conn, nil
 	}
-	c.stopReason = func(ctx context.Context) string {
+	c.stopReason = func(ctx context.Context) (string, string) {
 		data, err := runSandboxTool(t, session, "sandbox_list", map[string]interface{}{"query": id, "limit": 1})
 		if err != nil {
-			return ""
+			return "", ""
 		}
 		return sandboxStopReasonIn(data, id)
 	}
@@ -752,17 +752,19 @@ func sandboxRefusalOf(resp *http.Response) *sandboxDialError {
 	return e
 }
 
-// sandboxStopReasonIn finds the sandbox's stopReason in a sandbox_list answer.
-func sandboxStopReasonIn(data interface{}, id string) string {
+// sandboxStopReasonIn finds the sandbox's stopReason, and the failure its row records, in a sandbox_list answer. An
+// Android or Windows sandbox that stopped unasked is listed, PURGED, for a day after its stop.
+func sandboxStopReasonIn(data interface{}, id string) (string, string) {
 	list, _ := data.(map[string]interface{})["sandboxes"].([]interface{})
 	for _, item := range list {
 		row, _ := item.(map[string]interface{})
 		if rowID, _ := row["id"].(string); rowID == id {
 			reason, _ := row["stopReason"].(string)
-			return reason
+			failure, _ := row["failure"].(string)
+			return reason, failure
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // sandboxBackoff is the wait before reattach attempt n: 1 s, doubling, at most 15 s.
@@ -905,7 +907,7 @@ func (c *sandboxExecClient) refusalMessage(ctx context.Context, err error, reatt
 	}
 	switch {
 	case refused.status == http.StatusConflict && refused.code == "SANDBOX_NOT_RUNNING" && reattaching:
-		return c.stoppedMessage(ctx, "")
+		return c.stoppedMessage(ctx, "", "")
 	case refused.status == http.StatusNotFound && refused.code == "SANDBOX_EXEC_UNKNOWN_COMMAND":
 		return sandboxExecLostMessage
 	case refused.status == http.StatusNotFound:
@@ -923,15 +925,22 @@ func (s *sandboxExecState) lostMessage() string {
 	return sandboxExecLostMessage
 }
 
-// stoppedMessage is what a client says of a command its sandbox stopped under: out of memory has its own words.
-func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason string) string {
+// stoppedMessage is what a client says of a command its sandbox stopped under: out of memory has its own words, and
+// any other stop names its reason and the failure recorded for it when they are known.
+func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason, failure string) string {
 	if stopReason == "" && c.stopReason != nil {
-		stopReason = c.stopReason(ctx)
+		stopReason, failure = c.stopReason(ctx)
 	}
-	if stopReason == "OUT_OF_MEMORY" {
+	switch {
+	case stopReason == "OUT_OF_MEMORY":
 		return sandboxExecOutOfMemoryMessage
+	case stopReason == "":
+		return sandboxExecStoppedMessage
 	}
-	return sandboxExecStoppedMessage
+	if failure = strings.TrimSuffix(strings.TrimSpace(failure), "."); failure != "" {
+		return sandboxExecStoppedMessage + " (" + stopReason + ": " + failure + ")"
+	}
+	return sandboxExecStoppedMessage + " (" + stopReason + ")"
 }
 
 // reattach dials op=attach until it holds a connection, for up to the window from s.lostAt: a connection that is
@@ -1026,6 +1035,7 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 				Reason     string `json:"reason"`
 				Message    string `json:"message"`
 				StopReason string `json:"stopReason"`
+				Failure    string `json:"failure"`
 			}
 			if json.Unmarshal(payload, &m) != nil {
 				continue
@@ -1049,7 +1059,7 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 				case "KILLED_UNATTACHED":
 					message = sandboxExecUnattachedMessage
 				case "SANDBOX_STOPPED":
-					message = c.stoppedMessage(ctx, m.StopReason)
+					message = c.stoppedMessage(ctx, m.StopReason, m.Failure)
 				}
 				if message == "" {
 					message = "the command was killed"

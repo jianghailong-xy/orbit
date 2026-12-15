@@ -100,6 +100,7 @@ import {
   parseExecQuery,
   SANDBOX_COPY_MAX_BYTES,
   SANDBOX_EXEC_BAD_REQUEST,
+  stoppedWhy,
   WINDOWS_RUN_RECORD_MAX,
   windowsRunRecord,
   type ExecRequest,
@@ -452,25 +453,30 @@ export class ExecRelay {
     };
     if (!reattach) return lostIt();
     void this.deps.prisma.managedSandbox
-      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
+      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true, failure: true } })
       .then((row) => {
         if (this.ended) return;
         if (row && (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)) return lostIt();
-        this.stopped(row?.stopReason ?? null);
+        this.stopped(row?.stopReason ?? null, row?.failure ?? null);
       })
       .catch(lostIt);
   }
 
-  /** The sandbox stopped under the command (§8, "close on stop"). */
-  private stopped(stopReason: string | null): void {
+  /**
+   * The sandbox stopped under the command (§8, "close on stop"), told with its stop reason and the failure its row
+   * records when they are known.
+   */
+  private stopped(stopReason: string | null, failure: string | null = null): void {
+    const why = stoppedWhy(stopReason, failure);
     if (this.android) {
       this.send(controlMessage(this.windows
-        ? { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'SANDBOX_RESET', message: 'The Windows sandbox stopped or reset.' }
-        : { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: 'The Android device stopped or reset.' }));
+        ? { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'SANDBOX_RESET', message: stopReason ? `The Windows sandbox stopped${why}.` : 'The Windows sandbox stopped or reset.' }
+        : { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: stopReason ? `The Android device stopped${why}.` : 'The Android device stopped or reset.' }));
     } else if (this.mounting || this.directing) {
       this.send(controlMessage({ type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', ...(stopReason ? { stopReason } : {}) }));
     } else if (this.request.op === 'run' || this.request.op === 'attach') {
-      this.send(controlMessage({ ...endMessage({ killed: 'SANDBOX_STOPPED' }), ...(stopReason ? { stopReason } : {}) }));
+      const end = endMessage({ killed: 'SANDBOX_STOPPED' });
+      this.send(controlMessage({ ...end, message: `${String(end.message)}${why}`, ...(stopReason ? { stopReason } : {}), ...(stopReason && failure ? { failure } : {}) }));
     } else {
       this.send(controlMessage({ type: 'error', message: 'The sandbox stopped during the copy.' }));
     }
@@ -980,11 +986,11 @@ export class ExecRelay {
     } else if (this.attachment) this.record(() => beatExec(this.deps.prisma, this.attachment!, this.deps.now()));
     if (this.request.op === 'emu-reset') return;
     void this.deps.prisma.managedSandbox
-      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
+      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true, failure: true } })
       .then((row) => {
         if (this.ended || (row && (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state))) return;
         // Close on stop (§8): the supervisor ends every command as its Pod goes.
-        this.stopped(row?.stopReason ?? null);
+        this.stopped(row?.stopReason ?? null, row?.failure ?? null);
       })
       .catch(() => undefined);
   }

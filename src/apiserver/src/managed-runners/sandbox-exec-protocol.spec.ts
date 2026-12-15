@@ -15,6 +15,7 @@ import {
   message,
   parseExecQuery,
   SANDBOX_EXEC_RELEASE,
+  stoppedWhy,
   windowsRunRecord,
   type ExecRequest,
   type SandboxKind,
@@ -110,6 +111,16 @@ test("a command's end as the client is told it, and the code the CLI exits with"
   });
   assert.deepEqual(endMessage({ killed: 'SANDBOX_STOPPED' }), { type: 'killed', reason: 'SANDBOX_STOPPED', code: 255, message: 'the sandbox stopped while the command ran' });
   assert.deepEqual(endMessage({ code: 0, killed: 'SANDBOX_STOPPED' }), { type: 'exit', code: 0 });
+});
+
+test('a command its sandbox stopped under is told the stop reason and the failure recorded, when they are known', () => {
+  assert.equal(stoppedWhy(null, null), '');
+  assert.equal(stoppedWhy('IDLE', null), ' (IDLE)');
+  assert.equal(
+    stoppedWhy('LOST', "The Windows supervisor ended: DISK_FULL: The machine's disk reached 14.0 GiB of its 15 GiB scratch volume."),
+    " (LOST: The Windows supervisor ended: DISK_FULL: The machine's disk reached 14.0 GiB of its 15 GiB scratch volume)",
+  );
+  assert.equal(stoppedWhy('NETWORK_UNCONFINED', 'Its supervisor reached 10.0.0.1:6443 at a re-probe. '), ' (NETWORK_UNCONFINED: Its supervisor reached 10.0.0.1:6443 at a re-probe)');
 });
 
 // The worktree mount's ops (docs/sandbox-worktree-mount-plan.md §6.2.3, §6.6.3). The relay itself is

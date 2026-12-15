@@ -882,7 +882,7 @@ func sandboxSummaryRow(row map[string]any) map[string]any {
 	out := map[string]any{}
 	for _, key := range []string{
 		"id", "state", "purpose", "imageRef", "cpuMillis", "memoryMiB", "diskGiB",
-		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "diskUsedBytes",
+		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "purgedAt", "diskUsedBytes",
 		"failure", "seedFailure", "queuePosition", "queuedAt", "message",
 		"mount", "mountNote", "createdAt",
 	} {

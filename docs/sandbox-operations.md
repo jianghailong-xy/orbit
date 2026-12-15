@@ -171,7 +171,8 @@ After switching on, and after any change to the node, the policy or the profile:
 
 - **A breach** logs an `error` line starting `NETWORK_UNCONFINED`, with the sandbox and the addresses it reached. The
   sandbox is stopped, its volume kept, and nothing is created or woken until the canary passes again. Treat it as a
-  fault of the NetworkPolicy or the policy controller, and find it before waking that sandbox.
+  fault of the NetworkPolicy or the policy controller, and find it before waking that sandbox. The session it runs for
+  is told, with the addresses ([when a sandbox stops on its own](#when-a-sandbox-stops-on-its-own)).
 - **One sandbox end to end**, from a shell on one of your runners, outside any session (the call is then yours):
 
   ```bash
@@ -254,12 +255,37 @@ shared libraries need to be there because gVisor cannot memory-map FUSE files.
   on the Linux runner host and tune it there. Each mount can use up to 65,536 watches and at most one quarter of
   the limit, and the runner's mounts together can use at most half. Remount to apply the new watch budget.
 
+## When a sandbox stops on its own
+
+These are the stop reasons nobody asked for. For each one, the session the sandbox runs for gets a message with the
+sandbox's id, the reason code, the failure sentence recorded on the row (`failure`), and what to do next. The reason
+also stays readable afterwards.
+
+| Stop reason | What stops it | What the session is told to do |
+| --- | --- | --- |
+| `LOST` | The run Pod ended under a running sandbox, or is gone. A Windows watchdog reason is also `LOST`: `DISK_FULL`, `AGENT_OFFLINE` and the rest. A failed Android or Windows reset is `LOST` too | Linux: its files are kept, and `sandbox_wake` starts it again. Android/Windows: it was discarded, so create a new one. For `DISK_FULL`, the message names the 15 GiB scratch volume and says that a fresh sandbox starts with it empty |
+| `NETWORK_UNCONFINED` | A re-probe reached a blocked address, or the Windows supervisor proved a breach | New sandboxes and wakes are refused until the network check passes again |
+| `SWITCHED_OFF` | The deployment's switch was turned off ([turn off](#turn-off)) | None can start until the switch is on again |
+| `OUT_OF_MEMORY` | The kubelet killed the Pod at its memory limit | Its own message: wake with more CPU (Linux), or create a new one (Android/Windows) |
+
+A Linux `LOST` stop records what the Pod said, for example `The sandbox supervisor ended (exit 1, Error): …`. If the
+Pod is gone, the failure is `Its run Pod is gone: it was deleted, or its node was lost.` TTL and IDLE stops are
+announced five minutes before they happen. `SESSION_ENDED` and `ACCOUNT_DISABLED` have no session left to tell.
+
+**Reading the reason afterwards.** `sandbox_list` and `orbit sandbox list` show each row's `stopReason` and `failure`.
+A Linux sandbox stays `STOPPED`. An Android or Windows sandbox is `PURGED` as soon as it stops. One that stopped for
+one of the reasons above is still listed, `PURGED` with its `purgedAt`, for 24 hours after the stop. A deleted one is
+never listed. A command running under `bg_run {sandbox}` or `orbit sandbox exec` when its sandbox stopped ends with
+the reason and the failure when they are known. For example: `the sandbox stopped while the command ran (LOST: The
+Windows supervisor ended: DISK_FULL: The machine's disk reached 14.0 GiB of its 15 GiB scratch volume)`. The
+operator's log line is `sandbox <id> stopped, <reason>: its run Pod is …`.
+
 ## Turn off
 
 1. Set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=false` in `.env` (or delete the line), and `docker compose up -d
    apiserver`. From then on no session is offered the sandbox tools and every sandbox route answers 404.
 2. The sweep, which runs while managed runners are on, stops every sandbox that is running or on its way (stop reason
-   `SWITCHED_OFF`) within a sweep, refuses wakes, and goes on purging stopped sandboxes on their 30-day clock. Their
+   `SWITCHED_OFF`, which the sandbox's session is told) within a sweep, refuses wakes, and goes on purging stopped sandboxes on their 30-day clock. Their
    volumes are kept until then; switching on again lets their accounts wake them. A session already running keeps its
    tool list, and its sandbox calls answer "This Orbit server has no sandboxes."
    **Keep the profile's `sandbox` section, the manager's kubeconfig and the cluster objects while any sandbox is
@@ -554,6 +580,9 @@ Inside an Android Pod, `emu-init` reports structured watchdog/boot failure reaso
 - `ADB_AUTH_FAILED`: mounted `adbkey` Secret does not match the image's baked `adbkey.pub`, `adbd` skipped auth, or build is not secure `user`.
 - `SNAPSHOT_LOAD_FAILED`: thin AVD scratch preparation or Quick Boot snapshot restore failed.
 - `ADB_OFFLINE`: three consecutive authenticated ADB health checks failed while running (sandbox transitions to `LOST` -> `PURGED`).
+
+A device that stopped `LOST` or `NETWORK_UNCONFINED` is told to its session and stays on `sandbox_list` for 24 hours
+with its `failure` ([when a sandbox stops on its own](#when-a-sandbox-stops-on-its-own)).
 
 ### Turning off Android sandboxes
 
