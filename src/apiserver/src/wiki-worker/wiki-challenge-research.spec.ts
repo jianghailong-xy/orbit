@@ -40,6 +40,7 @@ const PANEL_LINES = [
 ];
 
 /** The repository: its files at each commit, and what changed between two of them worked out from those. */
+const LEGACY = 'export function LegacyPanel() { return waitForSlowServer(30); }\n';
 const TREES: Record<string, Record<string, string>> = {
   [HEAD]: {
     'src/queue.ts': QUEUE,
@@ -48,10 +49,10 @@ const TREES: Record<string, Record<string, string>> = {
     'src/viewer.ts': 'export function viewer() {\n  return pager(images, { onSwipe: nextImage });\n}\n',
     'docs/mock.html': '<button class="create">Create wiki</button>\n',
   },
-  [FIX]: { 'src/queue.ts': QUEUE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
-  [SIBLING]: { 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n'), 'src/sibling.ts': 'export const sibling = 1;' },
-  [PARENT]: { 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
-  [OLD]: { 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
+  [FIX]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
+  [SIBLING]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n'), 'src/sibling.ts': 'export const sibling = 1;' },
+  [PARENT]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
+  [OLD]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
 };
 
 function snapshot(over: Partial<ChallengeSnapshot> = {}): ChallengeSnapshot {
@@ -232,6 +233,14 @@ test('a retire that rests on a file not mentioning the subject, or only on a fil
     rationale: 'src/pages/BalancePage.tsx was deleted.' },
   { title: 'BalancePage never draws a zero', summary: 'A failed balance query offers a retry.', paths: ['src/pages/BalancePage.tsx'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
   assert.equal(gone.verdict, 'escalate', 'its content moved');
+
+  // The lines a commit took out are what the summary speaks of. A title about the file that went goes with it; a lesson learned on it does not.
+  const removed = { evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: 'export function LegacyPanel() { return waitForSlowServer(30); }' }],
+    rationale: 'src/pages/LegacyPanel.tsx was taken out, with its waitForSlowServer.' };
+  const legacy = { summary: 'LegacyPanel calls waitForSlowServer.', paths: ['src/pages/LegacyPanel.tsx'], state: 'missing' as const, reason: 'None of its code anchors exist in this repository' };
+  const lesson = await settled(removed, { ...legacy, title: 'A busy machine makes the first test time out' });
+  assert.match(lesson.rationale, /not that what the title says is no longer so/u);
+  assert.equal((await settled(removed, { ...legacy, title: 'LegacyPanel waits thirty seconds' })).verdict, 'retire');
   assert.equal((await settled({})).verdict, 'retire', 'the file says otherwise');
   const beside = await settled({ evidence: [{ path: 'src/viewer.ts', quote: 'return pager(images, { onSwipe: nextImage });' }], rationale: 'src/viewer.ts swipes through the images.' },
     { title: 'queueMerge refuses a running turn', summary: 'The images of the viewer are swiped through.', paths: ['src/queue.ts', 'src/viewer.ts'] });

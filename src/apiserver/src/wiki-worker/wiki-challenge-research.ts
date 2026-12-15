@@ -295,10 +295,16 @@ const ABSENCE = /\b(?:no|not|never|without|nothing|lacks?|absent|missing|neither
 /** A rationale that itself says the entry does not hold as it stands. */
 const DOUBT = /\b(?:partially|partly|outdated|out of date|no longer (?:true|accurate|valid|correct|current)|needs? (?:to be )?(?:updat|amend|correct|revis)\w*)/iu;
 
+/** A path's file name without what says only which kind of file it is. */
+const stemOf = (path: string) => path.replace(/\/+$/u, '').split('/').pop()!.replace(/(?:\.(?:pg|test|spec|d))*\.\w+$/u, '');
+
+/** Letters and digits alone, so that `TERMINAL_ROUTES`, `terminal-routes.ts` and "terminal routes" are one name. */
+const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
 /** What a text still calls a path that is gone: the path, its file's name, or a migration's number, unless where its content went has that name too. */
 function goneName(text: string, missing: ChallengeEvidence['missing']): string | null {
   for (const { path, movedTo } of missing) {
-    const base = path.replace(/\/+$/u, '').split('/').pop()!.replace(/\..*$/u, '');
+    const base = stemOf(path);
     const number = /^\d{4}(?=_)/u.exec(base)?.[0];
     const name = [path, ...(base.length >= 5 ? [base] : []), ...(number ? [number] : [])].find((one) =>
       new RegExp(`(?<![\\w/])${one.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?!\\w)`, 'u').test(text) && !movedTo.some((to) => to.includes(one)));
@@ -333,6 +339,11 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
   };
   if (!places.some(about)) return 'none of its quotes is about what the entry says';
 
+  const title = termsOf(question.entry.title);
+  const aboutTitle = (place: Place) => {
+    const hits = mentioned(place.around, title);
+    return hits.strong.length > 0 || hits.plain.length >= Math.min(2, title.plain.length);
+  };
   const names = reasonNames(question.reason);
   if (verdict === 'keep' || verdict === 'amend') {
     const now = places.filter((place) => place.kind === 'current' && about(place));
@@ -341,12 +352,7 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
       // What a file said before it went shows what was so then, and a word the summary shares with a file not that the title holds.
       const past = quotes.find((one) => one.places.every((place) => place.kind === 'before'));
       if (past) return `a keep rests on files as they are now, and it quotes ${past.path}, which is gone`;
-      const title = termsOf(question.entry.title);
-      const titled = now.some((place) => {
-        const hits = mentioned(place.around, title);
-        return hits.strong.length > 0 || hits.plain.length >= Math.min(2, title.plain.length);
-      });
-      if (!titled) return 'a keep needs a quote about what the title says from a file as it is now';
+      if (!now.some(aboutTitle)) return 'a keep needs a quote about what the title says from a file as it is now';
     }
     const paths = question.anchors.flatMap((anchor) => ('path' in anchor ? [anchor.path] : []));
     const lost = evidence.missing.filter((one) => one.movedTo.length === 0).map((one) => one.path);
@@ -381,8 +387,8 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
     const positive = places.filter((place) => place.kind !== 'before' && about(place));
     // What the entry names and the repository still has, the title's first: one thing of it being gone says nothing of the others.
     const standing = (text: string) => termsOf(text).strong.filter((name) => repo.knows(name));
-    const titled = standing(question.entry.title);
-    const subject = titled.length > 0 ? titled : standing([question.entry.summary, ...strings(question.entry.fields)].join('\n'));
+    const standsInTitle = standing(question.entry.title);
+    const subject = standsInTitle.length > 0 ? standsInTitle : standing([question.entry.summary, ...strings(question.entry.fields)].join('\n'));
     if (positive.length === 0) {
       const gone = places.some((place) => place.kind === 'before' && about(place)
         && evidence.missing.some((one) => one.path === place.path && one.movedTo.length === 0 && Object.keys(one.stillDeclared).length === 0));
@@ -392,6 +398,14 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
       return `none of its quotes is about ${subject[0]}, which the entry names and the repository still has`;
     } else if (ABSENCE.test(rationale) && positive.every((place) => place.kind === 'current')) {
       return 'it rests on a file not mentioning something, which shows nothing about what the entry says';
+    }
+    // Challenged only because an anchor is gone: a lesson outlives the file it was learned on, unless that file is what it is about.
+    if (names.system && evidence.missing.length > 0 && !positive.some((place) => place.kind === 'current' && aboutTitle(place))) {
+      const titled = squash(question.entry.title);
+      const own = title.strong.map(squash).filter((name) => name.length >= 8);
+      const itself = evidence.missing.filter((one) => one.movedTo.length === 0).map((one) => squash(stemOf(one.path)))
+        .some((stem) => stem.length >= 8 && (titled.includes(stem) || own.some((name) => stem.includes(name))));
+      if (!itself) return 'it shows that a file the entry is anchored to is gone, not that what the title says is no longer so';
     }
   }
   return null;
