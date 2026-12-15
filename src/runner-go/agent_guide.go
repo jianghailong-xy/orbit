@@ -370,7 +370,7 @@ var guideTopics = []guideTopic{
 	{
 		ID:     "sandbox",
 		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres."},
-		Intent: "Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job.",
+		Intent: "Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job.",
 		Steps: []guideStep{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
 			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\\work on Windows)."},
@@ -387,7 +387,7 @@ var guideTopics = []guideTopic{
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
 			sandboxMemoryAdvice,
-			"Run services as root or on high ports: file capabilities are not kept. On your own machine, its Docker is usually faster when it has one.",
+			"Run services as root or on high ports: file capabilities are not kept.",
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at orbit-settings:sandboxesEnabled: say so and do not retry. settings_propose can ask to turn them off, never on.",
 			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",

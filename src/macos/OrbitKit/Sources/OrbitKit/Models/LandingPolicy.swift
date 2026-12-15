@@ -612,6 +612,25 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// Why the Policy Gate's `NEEDS_OWNER` verdict needs a person (2287): untrusted content that tried to steer the
+/// gate (the owner reviews it; the coordinator never handles it), or a judgment the coordinator may work on first.
+public enum LandingNeedsOwnerReason: String, Codable, Equatable, Sendable {
+    case promptInjection = "PROMPT_INJECTION"
+    case ownerJudgment = "OWNER_JUDGMENT"
+    case unknown = "UNKNOWN"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LandingNeedsOwnerReason(rawValue: raw) ?? .unknown
+    }
+}
+
+/// What the owner's decline means for the work (2293): the coordinator stops, or it revises and resubmits.
+public enum LandingDeclineReasonKind: String, Codable, Equatable, Sendable {
+    case doNotLand = "DO_NOT_LAND"
+    case needsChanges = "NEEDS_CHANGES"
+}
+
 /// Who currently holds an awaiting-owner review.
 public enum LandingReviewHolder: String, Codable, Equatable, Sendable {
     case coordinator = "COORDINATOR"
@@ -636,6 +655,14 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public let candidateRef: String?
     public let state: ProjectLandingCandidateState
     public let reviewHolder: LandingReviewHolder?
+    /// Why a `NEEDS_OWNER` verdict needs a person; nil for every other verdict and from an older server.
+    public let needsOwnerReason: LandingNeedsOwnerReason?
+    /// The owner's decline reason as recorded with the decline; nil when none was given or not DECLINED.
+    public let declineReason: String?
+    /// What the owner's decline means for the work; nil when not DECLINED, and on one declined before 2293.
+    public let declineReasonKind: LandingDeclineReasonKind?
+    /// On a DECLINED candidate: the coordinator's resubmission of the same work, derived at read time.
+    public let replacedByCandidateId: String?
     public let failureCode: String?
     public let catchUpFromId: String?
     public let catchUpAttempt: Int
@@ -661,6 +688,8 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
                 candidateCommitSha: String? = nil, candidateTreeSha: String? = nil,
                 candidateRef: String? = nil, state: ProjectLandingCandidateState = .preparing,
                 reviewHolder: LandingReviewHolder? = nil,
+                needsOwnerReason: LandingNeedsOwnerReason? = nil, declineReason: String? = nil,
+                declineReasonKind: LandingDeclineReasonKind? = nil, replacedByCandidateId: String? = nil,
                 failureCode: String? = nil, catchUpFromId: String? = nil, catchUpAttempt: Int = 0,
                 policySessionId: String? = nil, policyRetryCount: Int = 0,
                 gateVerdict: GateVerdict? = nil, gateSummary: String? = nil,
@@ -683,6 +712,10 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         self.candidateRef = candidateRef
         self.state = state
         self.reviewHolder = reviewHolder
+        self.needsOwnerReason = needsOwnerReason
+        self.declineReason = declineReason
+        self.declineReasonKind = declineReasonKind
+        self.replacedByCandidateId = replacedByCandidateId
         self.failureCode = failureCode
         self.catchUpFromId = catchUpFromId
         self.catchUpAttempt = catchUpAttempt
@@ -718,6 +751,10 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         candidateRef = try? c.decodeIfPresent(String.self, forKey: .candidateRef)
         state = (try? c.decodeIfPresent(ProjectLandingCandidateState.self, forKey: .state)) ?? .unknown
         reviewHolder = try? c.decodeIfPresent(LandingReviewHolder.self, forKey: .reviewHolder)
+        needsOwnerReason = (try? c.decodeIfPresent(LandingNeedsOwnerReason.self, forKey: .needsOwnerReason)) ?? nil
+        declineReason = (try? c.decodeIfPresent(String.self, forKey: .declineReason)) ?? nil
+        declineReasonKind = (try? c.decodeIfPresent(LandingDeclineReasonKind.self, forKey: .declineReasonKind)) ?? nil
+        replacedByCandidateId = (try? c.decodeIfPresent(String.self, forKey: .replacedByCandidateId)) ?? nil
         failureCode = try? c.decodeIfPresent(String.self, forKey: .failureCode)
         catchUpFromId = try? c.decodeIfPresent(String.self, forKey: .catchUpFromId)
         catchUpAttempt = try c.decodeIfPresent(Int.self, forKey: .catchUpAttempt) ?? 0
@@ -785,9 +822,12 @@ public struct ApproveLandingCandidateResponse: Codable, Equatable, Sendable {
 /// Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3).
 public struct DeclineOrCancelLandingCandidateBody: Encodable, Equatable, Sendable {
     public let reason: String?
+    /// Decline only: what the decline means for the work; never inferred from `reason`.
+    public let reasonKind: LandingDeclineReasonKind?
 
-    public init(reason: String? = nil) {
+    public init(reason: String? = nil, reasonKind: LandingDeclineReasonKind? = nil) {
         self.reason = reason
+        self.reasonKind = reasonKind
     }
 }
 

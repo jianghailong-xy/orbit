@@ -424,6 +424,117 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertEqual(InlineLandingCopy.chatLine(for: landed), .plain("1 Shell ✓ · Policy Agent signed PASS"))
     }
 
+    /// Web `ownerReviewMode` and its helpers (board landing-card-needs-owner-native, frames C–G).
+    func testOwnerReviewModeUsesTheWebPrecedenceAndOnlyAQuestionBoundToThisCandidate() throws {
+        let candidateJSON = """
+        {"id":"c1","state":"AWAITING_OWNER","reviewHolder":"COORDINATOR","needsOwnerReason":"PROMPT_INJECTION",
+         "gateVerdict":"NEEDS_OWNER","candidateTreeSha":"01e76c4aaa","upstreamRef":"refs/heads/main",
+         "createdAt":"2026-12-14T08:00:00Z"}
+        """
+        let awaiting = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data(candidateJSON.utf8))
+        XCTAssertEqual(awaiting.needsOwnerReason, .promptInjection)
+
+        let itemsJSON = """
+        {"needsYou":[
+          {"kind":"COORDINATOR_QUESTION","itemId":"wrong","landingApproval":{"candidateId":"other"},
+           "question":{"question":"Wrong question","options":[]}},
+          {"kind":"COORDINATOR_QUESTION","itemId":"right",
+           "landingApproval":{"candidateId":"c1","candidateTreeSha":"01e76c4aa","policyRevision":3,"approveOption":0},
+           "question":{"question":"Which way?","recommendedOption":1,"options":[{"label":"First"},{"label":"Second"}]}}
+        ]}
+        """
+        let items = try JSONDecoder().decode(ProjectOpenItemsView.self, from: Data(itemsJSON.utf8))
+        let question = try XCTUnwrap(OwnerReviewLanding.boundQuestion(in: items.needsYou, candidateId: "c1"))
+        XCTAssertEqual(question.itemId, "right")
+        XCTAssertEqual(question.landingApproval, OpenItemLandingApproval(candidateId: "c1", candidateTreeSha: "01e76c4aa",
+                                                                         policyRevision: 3, approveOption: 0))
+        XCTAssertNil(OwnerReviewLanding.boundQuestion(in: items.needsYou, candidateId: "unrelated"))
+
+        func holder(_ c: ProjectLandingCandidate, _ h: LandingReviewHolder?, reason: LandingNeedsOwnerReason? = .promptInjection,
+                    verdict: GateVerdict? = .needsOwner, state: ProjectLandingCandidateState = .awaitingOwner) -> ProjectLandingCandidate {
+            ProjectLandingCandidate(id: c.id, upstreamRef: c.upstreamRef, candidateTreeSha: c.candidateTreeSha, state: state,
+                                    reviewHolder: h, needsOwnerReason: reason, gateVerdict: verdict,
+                                    gateSummary: c.gateSummary, createdAt: c.createdAt, plan: c.plan)
+        }
+        XCTAssertEqual(OwnerReviewLanding.mode(for: awaiting, boundQuestion: question), .question)
+        XCTAssertEqual(OwnerReviewLanding.mode(for: awaiting, boundQuestion: nil), .coordinator)
+        XCTAssertEqual(OwnerReviewLanding.mode(for: holder(awaiting, .owner), boundQuestion: question), .untrusted)
+        XCTAssertEqual(OwnerReviewLanding.mode(for: holder(awaiting, .owner, reason: .ownerJudgment), boundQuestion: nil), .ownerReview)
+        XCTAssertEqual(OwnerReviewLanding.mode(for: holder(awaiting, nil, reason: nil), boundQuestion: nil), .ownerReview)
+        XCTAssertNil(OwnerReviewLanding.mode(for: holder(awaiting, .owner, reason: nil, verdict: .pass), boundQuestion: nil))
+        XCTAssertNil(OwnerReviewLanding.mode(for: holder(awaiting, .coordinator, state: .declined), boundQuestion: question))
+
+        let stages = { (mode: OwnerReviewMode) in OwnerReviewLanding.stages(for: awaiting, mode: mode) }
+        XCTAssertEqual(stages(.coordinator).map(\.label), ["Prepare", "Plan", "Verify", "Judge", "Land"])
+        XCTAssertEqual(stages(.coordinator)[3].state, .decision)
+        XCTAssertEqual(stages(.coordinator)[4].state, .pending)
+        XCTAssertEqual(stages(.question).last, InlineLandingCopy.StagePill(id: "land", label: "Your answer", state: .decision))
+        XCTAssertEqual(stages(.untrusted).last, InlineLandingCopy.StagePill(id: "land", label: "Your decision", state: .decisionUrgent))
+        XCTAssertEqual(stages(.ownerReview).last, InlineLandingCopy.StagePill(id: "land", label: "Your decision", state: .decision))
+
+        XCTAssertEqual(OwnerReviewLanding.title(.coordinator, branch: "main"), "Coordinator is sorting out one check")
+        XCTAssertEqual(OwnerReviewLanding.title(.question, branch: "main"), "One question before landing into main")
+        XCTAssertEqual(OwnerReviewLanding.title(.untrusted, branch: "main"), "Review this landing yourself")
+        XCTAssertEqual(OwnerReviewLanding.pill(.coordinator), "Coordinator handling")
+        XCTAssertEqual(OwnerReviewLanding.pill(.untrusted), "Needs you")
+    }
+
+    func testOwnerReviewLinesDeclineReasonAndFolds() throws {
+        let note = "Couldn't pass under this policy: it needs uploaded IDs. Uploads are forbidden."
+        let decision = ProjectLandingPlanStep(id: "a1", kind: .agentCheck, name: "Verify the sync settings screen",
+                                              status: .needsOwner, summary: note)
+        let shell = (1...6).map { ProjectLandingPlanStep(id: "s\($0)", kind: .shell, name: "Shell \($0)", status: .passed,
+                                                         startedAt: "2026-12-14T08:00:00Z", finishedAt: "2026-12-14T08:00:45Z") }
+        let plan = ProjectLandingPlan(id: "p", rationale: "26 additions, iOS only. No SQL or shared code.", steps: shell + [decision])
+        let held = ProjectLandingCandidate(id: "c1", candidateTreeSha: "01e76c4aa", state: .awaitingOwner,
+                                           reviewHolder: .coordinator, gateVerdict: .needsOwner, plan: plan)
+        // The coordinator handles the step: "Why it stopped" takes its first sentence; the owner gets the whole note.
+        XCTAssertEqual(OwnerReviewLanding.why(held), "Couldn't pass under this policy: it needs uploaded IDs")
+        let owner = ProjectLandingCandidate(id: "c1", state: .awaitingOwner, reviewHolder: .owner, gateVerdict: .needsOwner, plan: plan)
+        XCTAssertEqual(OwnerReviewLanding.why(owner), note)
+        let summarized = ProjectLandingCandidate(id: "c1", state: .awaitingOwner, gateVerdict: .needsOwner,
+                                                 gateSummary: " Check 7 needs uploads. ", plan: plan)
+        XCTAssertEqual(OwnerReviewLanding.why(summarized), "Check 7 needs uploads.")
+        XCTAssertNil(OwnerReviewLanding.firstSentence("  "))
+        XCTAssertEqual(OwnerReviewLanding.firstSentence("v1.2 is out! Then more"), "v1.2 is out")
+
+        XCTAssertEqual(OwnerReviewLanding.chatLine(for: held, mode: .coordinator, question: nil),
+                       .lead("Why it stopped:", "Couldn't pass under this policy: it needs uploaded IDs"))
+        XCTAssertEqual(OwnerReviewLanding.chatLine(for: held, mode: .question, question: "How should this land?"),
+                       .lead("Coordinator asks", "How should this land?"))
+        XCTAssertEqual(OwnerReviewLanding.chatLine(for: owner, mode: .untrusted, question: nil),
+                       .failed("The diff tried to steer the reviewer."))
+        XCTAssertNil(OwnerReviewLanding.chatLine(for: owner, mode: nil, question: nil))
+
+        XCTAssertEqual(OwnerReviewLanding.foldedShellSteps(plan.steps)?.count, 6)
+        XCTAssertEqual(OwnerReviewLandingCopy.shellChecksPassed(6), "6 shell checks passed")
+        XCTAssertEqual(OwnerReviewLanding.totalDuration(shell), "4m 30s")
+        XCTAssertNil(OwnerReviewLanding.foldedShellSteps([shell[0], decision]))
+        XCTAssertEqual(OwnerReviewLanding.reviewerSummary(summarized), "26 additions, iOS only · verdict NEEDS_OWNER")
+
+        XCTAssertEqual(OwnerReviewLanding.declineReason(kind: .doNotLand, note: " Stop for now "), "Don't land this work: Stop for now")
+        XCTAssertEqual(OwnerReviewLanding.declineReason(kind: .needsChanges, note: "  "), "Needs changes")
+        let body = try JSONEncoder().encode(DeclineOrCancelLandingCandidateBody(reason: "Needs changes", reasonKind: .needsChanges))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(json, ["reason": "Needs changes", "reasonKind": "NEEDS_CHANGES"])
+
+        let declinedJSON = """
+        {"id":"c1","state":"DECLINED","candidateTreeSha":"01e76c4aa","upstreamRef":"refs/heads/main",
+         "declineReason":"Needs changes: keep screenshots on the Mac","declineReasonKind":"NEEDS_CHANGES",
+         "replacedByCandidateId":"c2","createdAt":"2026-12-14T08:00:00Z"}
+        """
+        let declined = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data(declinedJSON.utf8))
+        XCTAssertEqual(declined.declineReason, "Needs changes: keep screenshots on the Mac")
+        XCTAssertEqual(declined.declineReasonKind, .needsChanges)
+        XCTAssertEqual(OwnerReviewLanding.declinedNext(declined), .revising)
+        XCTAssertEqual(OwnerReviewLanding.chatLine(for: declined, mode: nil, question: nil),
+                       .plain("tree 01e76c4 · nothing pushed to main"))
+        XCTAssertEqual(OwnerReviewLanding.declinedTitle(declined), "You declined this landing")
+        let stopped = ProjectLandingCandidate(id: "c3", state: .declined, declineReasonKind: .doNotLand, replacedByCandidateId: "c4")
+        XCTAssertEqual(OwnerReviewLanding.declinedNext(stopped), .stopped)
+        XCTAssertEqual(OwnerReviewLanding.declinedNext(ProjectLandingCandidate(id: "c5", state: .declined)), .notified)
+    }
+
     // MARK: 3. Inline Coordinator Tool Call Parsing
 
     func testLandingSubmitCandidateToolCallParsesAndIsNeverGrouped() throws {
