@@ -389,16 +389,16 @@ with `IMAGE_TOO_LARGE`.
 - user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
   `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
 - `terminationGracePeriodSeconds: 30`;
-- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.75 by
+- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.5 by
   default) times its nominal CPU for node CPU overcommitment. **Memory request equals limit,** as the ephemeral limit
   does. gVisor charges file cache to the Pod's memory, and a 2 GiB sandbox sat pinned at its limit during the repo's
   `tsc`; the sandbox with no request was the first the node's OOM killer took. **The CPU limit is `cpuLimitFactor`
   (2) times the nominal CPU**, which keeps the Pod **Burstable, never Guaranteed**.
   - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. At the defaults, a sandbox
-    of 4 cores requests 3 CPU (`0.75 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
+    of 4 cores requests 2 CPU (`0.5 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
   - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
     (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 10, so 10 GiB of disk; ephemeral 1 GiB;
-    `cpuRequestFactor` 0.75; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
+    `cpuRequestFactor` 0.5; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
     names `cpuMillis.ceiling`, `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the
     administrator's setting (§5).
   - **What goes first when the node runs short of memory** follows from the requests. A sandbox holds its whole memory
@@ -886,10 +886,14 @@ This is the verification path: the test run an agent cites happened in the sandb
 
 A `guide` topic, `sandbox`, and one line in the agent instructions, for every session while the switch is on:
 
-> When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there with
-> `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was,
-> but you must start its services again. On your own machine, its Docker is usually faster when it has one.
-> Run services as root or on high ports: file capabilities are not kept.
+> An Orbit Cloud sandbox gives you cloud computing resources on demand: an isolated machine with its own CPU, memory
+> and disk, apart from this machine and production. Use one to run untrusted code, a check that needs root, another OS or a service such as
+> Postgres, or a heavy check (a full test suite, a large build): create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was, but you must start its services again. Run services as
+> root or on high ports: file capabilities are not kept.
+
+The line says what a sandbox is for, not only what it can do: a session that ran a full runner-go suite on a shared
+host short on memory (2026-12-14) lost hours to out-of-memory kills, because nothing in the old line matched a heavy
+but ordinary check. The Docker-is-faster remark lives in the `sandbox` guide topic.
 
 The `sandbox` topic's rules, and one sentence of `sandbox_create`'s description, say the two limits of §5: at most 2
 running, a third refused `SANDBOX_RUNNING_LIMIT`; and at most 1000 kept, where a create is not refused and deletes the
