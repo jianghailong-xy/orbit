@@ -97,6 +97,7 @@ var engineFailureRules = map[string][]failureRule{
 	// Nothing recorded yet for these: every failure stays unclassified.
 	providerOpenCode: {},
 	providerDsh:      {},
+	providerPi:       {},
 }
 
 // RunFailure is engineFailure on the wire (`failure` on /turn-complete, /finalize and the SubAgent fallback ask).

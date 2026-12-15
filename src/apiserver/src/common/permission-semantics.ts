@@ -5,6 +5,7 @@ import {
   CURSOR_PERMISSION_MODES,
   DSH_PERMISSION_MODES,
   ENGINE_CLI_NAMES,
+  PI_PERMISSION_MODES,
   PermissionMode,
 } from '@orbit/shared';
 
@@ -49,4 +50,19 @@ export function cursorDefaultPermissionMode(accountDefault: string | null | unde
   return accountDefault && (CURSOR_PERMISSION_MODES as readonly string[]).includes(accountDefault)
     ? (accountDefault as PermissionMode)
     : CURSOR_DEFAULT_PERMISSION_MODE;
+}
+
+/**
+ * The server half of PI's permission table (PI_PERMISSION_MODES): every mode is enforceable via
+ * Orbit's fail-closed `orbit-gate.ts` extension (docs/pi-runtime-contract.md §3–§4), and PI runs
+ * cleanly as root without Claude Code's root refusal.
+ */
+export function assertPiPermissionMode(permissionMode: string): PermissionMode {
+  if (!(PI_PERMISSION_MODES as readonly string[]).includes(permissionMode)) {
+    throw new BadRequestException(
+      `${ENGINE_CLI_NAMES[AgentProvider.PI]} cannot enforce permission mode "${permissionMode}"; ` +
+        "use Default, Accept Edits, Plan, Auto, Don't Ask or Bypass",
+    );
+  }
+  return permissionMode as PermissionMode;
 }

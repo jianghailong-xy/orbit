@@ -6,6 +6,7 @@ import {
   decodeCursorModel,
   DSH_PERMISSION_MODES,
   GROK_PERMISSION_MODES,
+  PI_PERMISSION_MODES,
   isEngine,
   isOpenCodeFreeModelId,
   isRetiredModel,
@@ -97,7 +98,7 @@ const configuredRow = (
   provider?: string | null,
   configured?: ConfiguredProvider[] | null,
 ): ConfiguredProvider | undefined =>
-  provider && !isLoginProvider(provider) && provider !== AgentProvider.OPENCODE
+  provider && !isLoginProvider(provider) && provider !== AgentProvider.OPENCODE && provider !== AgentProvider.PI
     ? (configured ?? []).find((p) => p.slug === provider)
     : undefined;
 
@@ -131,6 +132,7 @@ export function providerEngines(
   if (!provider) return [];
   if (isLoginProvider(provider)) return [provider as AgentProvider];
   if (provider === AgentProvider.OPENCODE) return [AgentProvider.OPENCODE];
+  if (provider === AgentProvider.PI) return [AgentProvider.PI];
   const row = configuredRow(provider, configured);
   if (row) {
     if (row.engines) return row.engines.filter(isEngine);
@@ -183,6 +185,7 @@ export const providerIdentityResolved = (
   !provider ||
   isLoginProvider(provider) ||
   provider === AgentProvider.OPENCODE ||
+  provider === AgentProvider.PI ||
   configuredProvidersLoaded;
 
 // Model options are sourced exclusively from the runner's live model catalog (Codex:
@@ -353,6 +356,7 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
   // Cursor CLI's are its catalogue's too; naming none runs Auto.
   cursor: '',
   grok: 'default',
+  pi: '',
 };
 
 /** A key's (or pool's) own model table, the same on every engine that runs it: what the runner's CLI
@@ -464,6 +468,13 @@ export const defaultModelFor = (
   const row = configuredRow(provider, configured);
   if (row) return rowDefaultModel(row, modelCatalog, runtimeDefaultModels);
   if (engine === AgentProvider.OPENCODE) return openCodeDefaultModel(modelCatalog, runtimeDefaultModels);
+  if (engine === AgentProvider.PI) {
+    return (
+      runtimeDefaultModels?.[AgentProvider.PI] ||
+      catalogOptions(AgentProvider.PI, modelCatalog)?.[0]?.value ||
+      ''
+    );
+  }
   // Antigravity resolves like the other engines — the runner's reported default, then its
   // catalogue's first row — except that with neither the answer is agy's own pick (''), which is
   // what dispatch sends too. The generic chain below would read '' as missing and land on Claude.
@@ -502,7 +513,7 @@ export const livePinnedModel = (
 ): string | null | undefined => {
   const row = configuredRow(provider, configured);
   // OpenCode's own models: a session saved with no model shows the one dispatch runs it on, which the picker names.
-  if (engine === AgentProvider.OPENCODE) return !row && !model ? undefined : model;
+  if (engine === AgentProvider.OPENCODE || (engine === AgentProvider.PI && !row)) return !row && !model ? undefined : model;
   // Antigravity's '' is the stand-in for a catalogue not reported yet, not a pick that outlives
   // one: dispatch runs a model-less session on the reported default, so that is what to show.
   if (!model) return !row && engine === AgentProvider.ANTIGRAVITY ? undefined : model;
@@ -629,6 +640,16 @@ export const OPENCODE_EFFORT_OPTIONS = [
   { value: 'max', label: 'Max' },
 ];
 
+// PI's thinking levels (docs/pi-runtime-contract.md §6.1 get_available_thinking_levels).
+export const PI_EFFORT_OPTIONS = [
+  { value: '', label: 'Default' },
+  { value: 'off', label: 'Off' },
+  { value: 'minimal', label: 'Minimal' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
+];
+
 const effortLabel = (level: string): string =>
   level === 'xhigh' ? 'xHigh' : level.charAt(0).toUpperCase() + level.slice(1);
 
@@ -742,6 +763,7 @@ export const effortOptionsFor = (
   if (!exactModel) {
     if (engine === AgentProvider.CODEX) return CODEX_EFFORT_OPTIONS;
     if (engine === AgentProvider.ANTIGRAVITY) return ANTIGRAVITY_EFFORT_OPTIONS;
+    if (engine === AgentProvider.PI) return PI_EFFORT_OPTIONS;
     return engine === AgentProvider.KIMI ? KIMI_EFFORT_OPTIONS : OPENCODE_EFFORT_OPTIONS;
   }
   const unique = [...new Set((exactModel.reasoningLevels ?? []).filter(Boolean))];
@@ -850,7 +872,9 @@ export const permissionModeSupported = (mode: string, engine: AgentProvider): bo
     ? (DSH_PERMISSION_MODES as readonly string[]).includes(mode)
     : engine === AgentProvider.CURSOR
       ? (CURSOR_PERMISSION_MODES as readonly string[]).includes(mode)
-      : engine !== AgentProvider.GROK || (GROK_PERMISSION_MODES as readonly string[]).includes(mode);
+      : engine === AgentProvider.PI
+        ? (PI_PERMISSION_MODES as readonly string[]).includes(mode)
+        : engine !== AgentProvider.GROK || (GROK_PERMISSION_MODES as readonly string[]).includes(mode);
 
 /** The mode a session falls back to when its own can't run on `engine`: Default, except on Cursor CLI,
  *  which has none and starts a session in Accept Edits (CURSOR_DEFAULT_PERMISSION_MODE, as the server

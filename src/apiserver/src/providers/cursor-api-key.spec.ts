@@ -160,10 +160,10 @@ test('P2 a Cursor key on any other engine, and any other key on Cursor CLI, is r
     status: 400,
     body: {
       code: 'PROVIDER_ENGINE_INCOMPATIBLE',
-      message: 'provider "glm" cannot run on Cursor CLI; it runs on Claude Code, OpenCode',
+      message: 'provider "glm" cannot run on Cursor CLI; it runs on Claude Code, OpenCode, PI',
       engine: AgentProvider.CURSOR,
       provider: 'glm',
-      engines: [AgentProvider.CLAUDE, AgentProvider.OPENCODE],
+      engines: [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI],
     },
   });
   // OpenCode cannot spend a Cursor key, named in its model the old way or not.

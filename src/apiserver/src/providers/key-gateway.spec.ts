@@ -144,7 +144,7 @@ test('dispatch environment: with the flag off nothing is minted and Claude Code 
         () => resolveProviderExec({ engine: AgentProvider.CLAUDE, customRow: row, declaredProvider: 'openai', declaredProviderBuiltin: false, sessionModel: 'gpt-5.1' }),
         (error: { getResponse?: () => { code?: string; engines?: string[] } }) =>
           error.getResponse?.().code === 'PROVIDER_ENGINE_INCOMPATIBLE'
-          && JSON.stringify(error.getResponse?.().engines) === JSON.stringify(['codex', 'opencode']),
+          && JSON.stringify(error.getResponse?.().engines) === JSON.stringify(['codex', 'opencode', 'pi']),
       );
     });
   }

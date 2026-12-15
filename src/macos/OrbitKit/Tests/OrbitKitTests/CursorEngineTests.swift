@@ -88,10 +88,10 @@ final class CursorEngineTests: XCTestCase {
     /// Cursor CLI is drawn once a runner of the account knows it — declares `provider:cursor`, or reports
     /// the engine, installed or not — and not before (P9: the runners first, then the entrances).
     func testCursorCLIIsDrawnOnceARunnerOfTheAccountKnowsIt() throws {
-        let six = ["claude", "codex", "kimi", "antigravity", "opencode", "dsh"]
+        let seven = ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "pi"]
         for runners in [nil, [], [try olderRunner(claude)]] as [[Runner]?] {
             XCTAssertFalse(ProviderEngines.appleShowsEngine("cursor", runners: runners))
-            XCTAssertEqual(ProviderEngines.all.filter { ProviderEngines.appleShowsEngine($0, runners: runners) }, six)
+            XCTAssertEqual(ProviderEngines.all.filter { ProviderEngines.appleShowsEngine($0, runners: runners) }, seven)
         }
         let declares = try runner(claude)
         let reports = try runner(capabilities: "[]", [#"{"engine":"cursor","installed":false,"auth":"unknown"}"#])
@@ -99,7 +99,7 @@ final class CursorEngineTests: XCTestCase {
             XCTAssertTrue(ProviderEngines.appleShowsEngine("cursor", runners: [try olderRunner(claude), known]))
         }
         XCTAssertEqual(ProviderEngines.all.filter { ProviderEngines.appleShowsEngine($0, runners: [declares]) },
-                       six + ["cursor"])
+                       ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "pi"])
     }
 
     /// Until a runner knows Cursor CLI, a key that runs it changes no list of engines: the new-session
@@ -116,8 +116,9 @@ final class CursorEngineTests: XCTestCase {
         let shown = SessionProviderChoices.engines(sources: ChoiceSources(
             configured: [cursorKey, glm], engines: withCursor.engines,
             cursorState: CursorRuntime.state(of: withCursor), showsCursor: true))
-        XCTAssertEqual(shown.last?.slug, "cursor")
-        XCTAssertEqual(shown.last?.label, "Cursor CLI")
+        let cursorRow = shown.first { $0.slug == "cursor" }
+        XCTAssertEqual(cursorRow?.slug, "cursor")
+        XCTAssertEqual(cursorRow?.label, "Cursor CLI")
         // A machine's rows: Cursor CLI last, after an engine this build doesn't know yet — and on the machine
         // that predates it, beside a fleet that knows it, a row of its own to say it needs an update.
         XCTAssertEqual(RunnerPageFormat.engines(try runner(cursor, claude, #"{"engine":"next-cli","installed":true}"#)).map(\.engine),
@@ -133,15 +134,16 @@ final class CursorEngineTests: XCTestCase {
         func pin(_ json: String, runners: [Runner]? = nil) throws -> TaskRunPin {
             TaskRunPin(task: try decode(TaskItem.self, json), assignee: nil, configured: [cursorKey], runners: runners)
         }
-        let six = ["claude", "codex", "kimi", "antigravity", "opencode", "dsh"]
-        XCTAssertEqual(try pin(#"{"id":"1","title":"a","status":"OPEN"}"#).engineChoices, six)
-        XCTAssertEqual(try pin(#"{"id":"2","title":"a","status":"OPEN","engine":"codex"}"#).engineChoices, six)
+        let seven = ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "pi"]
+        let withCursor = ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "pi"]
+        XCTAssertEqual(try pin(#"{"id":"1","title":"a","status":"OPEN"}"#).engineChoices, seven)
+        XCTAssertEqual(try pin(#"{"id":"2","title":"a","status":"OPEN","engine":"codex"}"#).engineChoices, seven)
         XCTAssertEqual(try pin(#"{"id":"1","title":"a","status":"OPEN"}"#, runners: [try runner(claude)]).engineChoices,
-                       six + ["cursor"])
+                       withCursor)
         let onCursor = try pin(#"{"id":"3","title":"a","status":"OPEN","engine":"cursor","provider":"cursor"}"#)
         XCTAssertEqual(onCursor.pinnedEngine, "cursor")
         XCTAssertEqual(onCursor.runEngine, "cursor")
-        XCTAssertEqual(onCursor.engineChoices, six + ["cursor"])
+        XCTAssertEqual(onCursor.engineChoices, withCursor)
         XCTAssertEqual(ProviderEngines.cliName(onCursor.runEngine), "Cursor CLI")
     }
 

@@ -417,6 +417,7 @@ type ModelCatalog struct {
 	Dsh         []ModelInfo `json:"dsh,omitempty"`
 	Cursor      []ModelInfo `json:"cursor,omitempty"`
 	Grok        []ModelInfo `json:"grok,omitempty"`
+	Pi          []ModelInfo `json:"pi,omitempty"`
 }
 
 type ModelInfo struct {
