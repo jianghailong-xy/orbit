@@ -27,7 +27,7 @@ struct SessionListRow<Content: View>: View {
     let trailing: () -> [RowSwipeAction]
     /// Whether a full swipe runs the first leading action.
     let leadingFullSwipe: Bool
-    /// Whether the row may be picked up and dropped on a folder (the Mac only).
+    /// Whether the row may be picked up and dropped on a folder (the Mac and the iPad).
     let draggable: Bool
     let drag: SessionDragState?
     /// The title the drag's preview card shows.
@@ -96,7 +96,8 @@ struct SessionListRow<Content: View>: View {
         swipeable(wrapped)
             // Both are read off the view the `List` hosts as its row, so they attach here — outside
             // the `Button` where the compact shape has one, never to its label (see `wrapped`).
-            .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
+            // Only the three-column shell (the iPad) picks a row up; the phone keeps its long press.
+            .sessionDragSource(subject, enabled: draggable && navigation == .selection, drag: drag, title: dragTitle)
         #endif
     }
 
