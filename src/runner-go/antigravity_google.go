@@ -178,11 +178,25 @@ func probeAntigravityGoogle(ctx context.Context, binPath string, env []string) a
 		exitCode = cmd.ProcessState.ExitCode()
 	}
 	probe := parseAntigravityGoogleProbe(stdout.Bytes(), stderr.String(), exitCode)
-	if probe.auth == authNo && classifyAgyAuthEnd(exitCode, false, stderr.String(),
-		readAgyLog(filepath.Join(filepath.Dir(cmd.Dir), "probe.log"))) == agyAuthEndNetwork {
+	if probe.auth == authNo && agySignInCheckUnanswered(readAgyLog(filepath.Join(filepath.Dir(cmd.Dir), "probe.log"))) {
 		return antigravityGoogleProbe{auth: authUnknown}
 	}
 	return probe
+}
+
+// agySignInCheckUnanswered is whether agy's log shows its sign-in check ending without an answer from
+// Google. "due to network error" alone does not say it (agy 1.5.31, google-probe-check-ends.json): agy
+// calls the saved token invalid instead when a proxy answers with an HTTP error, or when the error's
+// text merely contains 407, a refused proxy's port number included; and it names neither when it gives
+// up on its own 15 s limit. A refresh that never got through is logged as the failed request
+// (`Post "https://…": …`); one Google refused as Google's answer (`oauth2: "invalid_grant" …`).
+func agySignInCheckUnanswered(agyLog []byte) bool {
+	for _, line := range []string{"due to network error", "token refresh failed: Post ", "keyringAuth: timed out after"} {
+		if bytes.Contains(agyLog, []byte(line)) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseAntigravityGoogleProbe only retains the usage command's four public bucket fields.
