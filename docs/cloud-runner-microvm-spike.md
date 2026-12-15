@@ -1,0 +1,314 @@
+# Cloud runner microVM spike: Cloud Hypervisor inside the runc runner Pod
+
+This spike tests §8 of `docs/cloud-runner-microvm-evaluation.md` (branch `orbit/cloud-runner-firecracker-kata-7aaacf`,
+commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit task 35EqyxmPSVD0viFi3rn0e.
+
+- **Where:** node `workstation` (.3: hostname `gateway`, wg1 10.66.0.3/24), checked before every cited fact.
+- **When:** functional checks on 2026-12-15; timed runs in the window agreed with the Windows coordinator,
+  2026-12-16 00:00–08:00Z.
+- **Scripts:** everything that ran is in [`scripts/microvm-spike/`](../scripts/microvm-spike).
+
+## Result
+
+| # | Gate | Measured on .3 | Pass | Where |
+| --- | --- | --- | --- | --- |
+| 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | PENDING (window) | | |
+| 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window) | | |
+| 3 | 32 reflink checkouts ≤ 4m30s | PENDING (window) | | |
+| 4 | Wake ≤ today's + 2 s | PENDING (window) | | |
+| 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80 |
+| 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10 |
+| 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s; clean replay, twice | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d |
+| 8 | Codex's bwrap sandbox runs in the guest | runs, with a system bwrap and with Codex's bundled one | pass | bgj_edb88d45c155 |
+
+## What ran
+
+### The guest
+
+- **Kernel:** Linux 6.12.122 (LTS), built by `build-kernel.sh`.
+  - The tarball is checked against kernel.org's signed `sha256sums.asc`, by the autosigner's pinned fingerprint.
+  - The resolved config is pinned in `guest-6.12.config`, derived from `x86_64_defconfig` + `kvm_guest.config` +
+    `guest-kernel.fragment`.
+  - It has user namespaces, Landlock, seccomp, cgroup v2 with the memory controller, virtio-blk/net/console/balloon
+    (free page reporting)/vsock/pmem, FS DAX, XFS, erofs and FUSE.
+  - No modules.
+- **Root:** today's runner image (`orbit-cloud-runner:0.2.2-beta.22`,
+  `sha256:e8cfc001999dec7e2db46e7a9ec698a576faf75ba7f9274ca7cc4b9a42e3c10b`), flattened by `build-rootfs.sh` into a
+  read-only erofs image.
+  - The spike adds xfsprogs, fio, bubblewrap, socat, iproute2, fuse3 and util-linux-extra.
+  - The image is 4,383,047,680 bytes, sha256 `a572fa085933828c1f5d7ff3bcaaf8d334b1fab982590a35b4b417a41539cf13`.
+- **Init:** `guest/orbit-spike-init`, a POSIX sh script under tini as PID 1. In order, it:
+  1. mounts proc, sys, devtmpfs, cgroup2 and /run;
+  2. formats the volume with `mkfs.xfs -m reflink=1`, only when the kernel command line carries `orbit.format=1`;
+  3. mounts the volume at `/home/orbit` with runner-data-xfs's options (`noatime,discard`);
+  4. runs `orbit container init-volume`;
+  5. bind-mounts `/tmp` from `/home/orbit/.orbit-tmp`;
+  6. starts `orbit container run` as uid 10001, with no capabilities and the runner image's environment.
+
+  The runner has a fake identity whose server (`https://spike.orbit.invalid`) never resolves, so it starts, logs
+  `online`, and retries.
+- **Control channel:** a vsock agent runs scripts as root in the guest (`guest/orbit-spike-agent`, `pod/guest-exec`).
+  The host reaches it only through the VMM's hybrid vsock socket inside the Pod: `kubectl exec` into the `vmm` container.
+
+### The Pod
+
+The Pod is `k8s/clh-pod.yaml`, in the Android sandbox's security shape (`managed-sandbox-pods.ts`):
+- runAsNonRoot, uid/gid 10001 and fsGroup 10001;
+- the kvm group (105) as a supplemental group, and one `devices.kubevirt.io/kvm` slot;
+- every capability dropped, no privilege escalation, and a read-only root filesystem;
+- no service account token and no service links.
+
+It has two containers:
+- **`vmm`:** `pod/launcher.sh` starts Cloud Hypervisor **v54.1** (static binary, sha256
+  `f9ffb9646783233d1f0fb09e77db1fca66499d1041e63bc011b90683c0d49933`) under **RuntimeDefault seccomp**. The VM has:
+  - 2 vCPUs and 4 GiB of `shared=on` memory;
+  - the erofs root on virtio-pmem with DAX;
+  - the volume as vhost-user-blk;
+  - passt networking over vhost-user;
+  - a balloon with `free_page_reporting=on` and `deflate_on_oom=on`;
+  - vsock.
+
+  If the storage daemon disconnects, the launcher kills Cloud Hypervisor and exits 75.
+- **`net`:** passt `0.0~git20250503.587980c-2+deb13u1` (`--vhost-user --one-off`), under the Localhost seccomp and
+  AppArmor profiles `orbit-win-passt` that the Windows sandbox already installs on the node.
+  - passt isolates itself with namespaces and pivot_root, which RuntimeDefault refuses.
+  - The VMM keeps RuntimeDefault.
+
+The Pod's image is `orbit-microvm-spike:90a6e965c378` (`build-pod-image.sh`). It holds Debian trixie-slim, passt,
+Cloud Hypervisor, the kernel and the erofs root, and was imported into .3's containerd (`imagePullPolicy: Never`).
+
+The namespace `orbit-microvm-spike` has a copy of `orbit-cloud`'s `runner-egress` NetworkPolicy with an identical
+spec, so the Pod's traffic, including everything the guest sends through passt, is under the policy live runners have.
+
+### The storage daemon
+
+`host/qsd-start.sh` runs one `qemu-storage-daemon` (QEMU 7.2.22, Debian 12; librbd 20.2.5) per runner as a transient
+systemd unit. It is the only process that talks to Ceph. The unit:
+- runs as `DynamicUser`, with `NoNewPrivileges`, no capabilities and `SystemCallFilter=@system-service`;
+- has `ProtectSystem=strict` and private /tmp and devices, and the Kubernetes, k3s and Ceph directories are
+  inaccessible to it;
+- has `MemoryMax=1G` and `TasksMax=512`;
+- has `IPAddressDeny=any` with `IPAddressAllow` only for the three Ceph addresses (192.168.1.12, 192.168.1.11,
+  10.66.0.4);
+- gets its key as a systemd credential (`LoadCredential`).
+
+The key is `client.orbit-microvm-spike` (`host/ceph-setup.sh`), so it reaches only the spike's RBD namespace. Its
+caps:
+- mon: `profile rbd`;
+- osd and mgr: `profile rbd pool=kubernetes namespace=microvm-spike`.
+
+The daemon exports the image as vhost-user-blk with 2 queues on an iothread (`discard=unmap`). The socket directory
+is mode 0710, group 10001. It reaches the Pod read-only by hostPath, standing in for the design's `blk.orbit.dev` CSI
+driver.
+
+### The runc baseline
+
+`k8s/runc-pod.yaml` is a live runner Pod's spec, with the same image digest, limits of 2 CPU / 4 GiB, the same
+security context and a fresh 100 GiB `runner-data-xfs` PVC. It runs the same runner process with the same fake
+identity. Both Pods run on the same node, and the timed runs alternate between them.
+
+Both Pods request CPU `10m`. .3's CPU requests already stood at 7.8 of 8 CPUs, so a Pod requesting real CPU could
+not be scheduled. Their limits (2 CPUs) are the live runners'.
+
+## Functional checks on .3, 2026-12-15
+
+These ran on 2026-12-15 between 04:15 and 04:50Z. That was after the Windows sandbox's W9 window and before the
+timed window. Each ran in one Cloud Hypervisor Pod holding one KVM slot.
+
+### Gate 5: the host never sees tenant storage
+
+`probes/host-exposure.sh` ran on .3 at 04:16:21Z, with the guest up and its runner online:
+- **`lsblk`:** only the host's NVMe and the nbd devices of real runners. The script traced each nbd device to its
+  `kubernetes/csi-vol-…` image. Two had no process left (stale devices of ceph-csi). None was the spike's image.
+- **`rbd showmapped`:** empty. .3 has no krbd mapping at all.
+- **rbd-nbd mappings of the `microvm-spike` namespace:** none.
+- **`/proc/mounts`:** 18 XFS mounts, every one an nbd device of a real runner. None was of a spike image or from
+  the daemon's socket directory.
+- **The only spike mount:** the daemon's systemd credential, a read-only ramfs that holds the key on the host side.
+- **The daemon unit:** MemoryCurrent 28.8 MB of a 1 GiB MemoryMax; IPAddressAllow the three Ceph addresses and
+  IPAddressDeny any; DynamicUser; NoNewPrivileges.
+
+### Gate 6: the guest cannot reach Ceph
+
+`probes/ceph-refusal.sh` ran in the guest as root. It tried a TCP connection to each of the 38 Ceph endpoints: the
+three mons on 3300 and 6789, and the OSD ports 6800–6831 on 192.168.1.12. Results:
+- **Connections:** all 38 refused, none connected.
+- **Ceph material:** there is no `/etc/ceph`. A search of the root and the volume found no `*.keyring`, `ceph.conf`
+  or `ceph.client.*` file and no `orbit-microvm-spike` path. The environment has no Ceph variable, and the kernel
+  command line carries nothing of Ceph.
+- **What refuses them:** the copied `runner-egress` NetworkPolicy, which allows no private address except RGW on
+  7480 and 10.66.0.4:443. The mons listen on those addresses, since the host daemon reaches them. The same probe in
+  the runc baseline also refused 38 of 38 (bgj_20f6562192cc).
+
+### Gate 7: killing the storage daemon
+
+`probes/kill-prep.sh` wrote a 64 MiB file with fsync, then left a writer creating, rewriting and deleting small files.
+`probes/kill-qsd.sh` on .3 then sent SIGKILL to the daemon's unit and polled the Pod's phase (bgj_bae89daa9e69):
+- **0.11 s after the kill:** Cloud Hypervisor logged the backend's disconnect.
+- **0.23 s:** the launcher had killed Cloud Hypervisor and exited 75; passt (`--one-off`) exited 0.
+- **3.24 s:** the Pod's phase was Failed, with Ready=False (PodFailed) at 04:32:02Z.
+
+The next boot ran without the runner (`orbit.runner=0`):
+- the kernel logged `Starting recovery` and `Ending recovery` for the volume;
+- the fsynced file's sha256 matched;
+- `xfs_repair -n` on the unmounted volume exited 0.
+
+The first run (bgj_37dbdcd6b54d) gave the same replay result. Its VMM exited 0.40 s after the kill. Its terminal time
+is not counted: its `kubectl get -w` printed no update in the 60 s after the kill, so the re-run polls the phase.
+
+That boot was slow to mount, which is a finding of its own (below): recovery began 22.5–22.8 s after the mount
+started, and the replay took 12.8 s and 5.1 s in the two runs. A clean mount of the same volume took 4.0 s.
+
+### Gate 8 and Antigravity: sandboxes in the guest
+
+Details are under finding 6. `codex sandbox` with the `:workspace` and `:read-only` profiles exits 0 as uid 10001.
+It does so with a system bwrap (bubblewrap 0.12.0, added to the spike's root) and with Codex's bundled bubblewrap
+(the system bwrap hidden). Inside the sandbox:
+- the uid map is `10001 0 1`, in new user, mount and network namespaces;
+- the workspace is writable, a write outside it is refused, and the network is refused.
+
+### Drive's FUSE client in the guest
+
+`probes/drive-fuse.sh` (bgj_9493b61a4d10) used go-fuse's loopback, built from the module Drive's client uses. Root
+mounted it with `allow_other`, as the design's root guest helper would. Results:
+- uid 10001 wrote and read through it, and 64 MiB through FUSE matched the backing file;
+- mkdir, rename and remove worked;
+- `/dev/fuse` is refused to uid 10001, so the runner cannot mount a FUSE file system itself.
+
+The spike used no real credential. What the real client would need:
+- **Credential:** the runner's own mount credential, Secret `mrf-<runnerId>`, scoped to that runner's Drive.
+- **Network:** the door on the API, and RGW for presigned transfers. `runner-egress` already allows RGW on 7480 and
+  10.66.0.4:443.
+
+The open question is where that credential lives:
+- **Today:** the host-side CSI plugin (`drive.orbit.dev`, `src/drive-mount/csi/driver.go`) reads the Secret and runs
+  the daemon on the host. The runner Pod never holds the credential.
+- **Client in the guest:** the credential moves into the VM, readable by guest root. Its scope stays that one runner's
+  Drive.
+- **Keeping it on the host:** run the host daemon and export its mount to the guest over virtio-fs. The spike did not
+  try that.
+
+### Discard reaching RBD
+
+`probes/discard.sh` ran on HPC, the Ceph admin host. In the guest it wrote 2 GiB with fsync, deleted it, and then
+ran fstrim. The volume is mounted with `discard`, as runner-data-xfs mounts it. Two measures were read at each step:
+- `rbd du`: whole 4 MiB objects, from the object map;
+- `rbd du --exact`: the objects' contents.
+
+| Step | Run 1 (bgj_f61d375412c2): objects | Run 2 (bgj_4d9a48f6520e): objects / exact |
+| --- | --- | --- |
+| Before | 212 MiB | 704 MiB / 370 MiB |
+| 2 GiB written | 2.2 GiB | 2.2 GiB / 2.2 GiB |
+| Deleted and synced, 5 s later | 2.2 GiB | |
+| Deleted and synced, 15, 30, 45 and 60 s later | | 704 MiB each time / 370 MiB at 60 s |
+| After fstrim | 704 MiB | 704 MiB / 370 MiB |
+
+- **Online discard reaches RBD.** By 15 s after the sync, run 2 was back to its starting usage on both measures.
+  Run 1 had not moved 5 s after the sync.
+- **fstrim reaches RBD too.** It freed run 1's file; in run 2, online discard had already freed everything.
+- **Discards leave whole objects behind.**
+  - The guest's disk takes discards of at most 16 MiB, at 512 B granularity (`lsblk -D`: DISC-GRAN 512B, DISC-MAX
+    16M). So the guest kernel cuts a large discard into 16 MiB pieces, counted from the start of the extent.
+  - The file's extent began 1.64 MiB into a 4 MiB object (sector 44320), so every piece boundary fell inside an
+    object. librbd zeroes or truncates such an object but does not delete it.
+  - Run 1 left about 123 of them, +492 MiB by object count. Run 2's count came back to exactly its starting
+    704 MiB, so its boundary objects were most likely ones run 1 had already left.
+- **Today's runc runners don't do this.** Their nbd devices take a discard of up to 2 TiB in one piece
+  (`discard_max_bytes` of nbd0 on .3), so only the objects at the two ends of a freed extent stay.
+
+## How each gate was measured
+
+PENDING: numbers. The commands:
+
+| Gate | Command (run from HPC unless it says .3) |
+| --- | --- |
+| 1 Host memory | `probes/mem-sample.sh` on .3 (Pod cgroup, containers, daemon unit; RSS and PSS); `probes/guest-reclaim.sh` in the guest |
+| 2 Builds, fsync | `spike.sh ab spike-clh STEP REPS`: `bench.sh` STEP in runc and in the VM, alternating which goes first |
+| 3 32 checkouts | `spike.sh ab spike-clh checkouts 2` (`checkouts.test`: the runner's own `setupWorktree`, 32 times) |
+| 4 Wake | `probes/wake.sh clh …` and `probes/wake.sh runc …`, five each, alternating |
+| 5 No tenant storage on the host | `probes/host-exposure.sh` on .3 while the guest runs |
+| 6 Ceph refused, no key in the guest | `probes/ceph-refusal.sh` in the guest and in runc |
+| 7 Daemon kill | `probes/kill-prep.sh` (guest), `probes/kill-qsd.sh` (.3), `probes/xfs-replay.sh` (guest, next boot) |
+| 8 Codex bwrap | `probes/codex-bwrap.sh` in the guest and in runc; `probes/agy-auto.sh` for Antigravity |
+
+## Findings that change the design
+
+1. **Cloud Hypervisor v55 does not run on .3's kernel.**
+   - v55.0 refuses to create a VM on Linux 6.1:
+     `VmBoot(CreateVm(CheckExtensions(Capability missing: UserMemory2)))`.
+     It needs `KVM_CAP_USER_MEMORY2`, which arrived in 6.8 (v55 release notes, #9106 #9109).
+   - v54.1, the last v54 release (2026-11-11), checks only `KVM_CAP_USER_MEMORY`. It has everything the design uses:
+     image types, pmem `discard_writes`, balloon free page reporting, and vhost-user reconnect.
+   - Owning the VMM therefore means owning the host kernel too. Either .3 moves to a newer kernel (Debian 12
+     backports has 6.12; that is a reboot, which this spike may not do), or Orbit stays on v54 until it does.
+2. **Guest memory is charged to whoever touches a page first, and the storage daemon touches guest pages.**
+   - With `shared=on`, the guest's memory is one memfd mapped by Cloud Hypervisor, the daemon and passt.
+     cgroup v2 charges each page to the process that faults it in.
+   - On HPC, before the fix, the daemon's unit was charged 188 MiB of shmem after the guest read 600 MB through it.
+     Under the daemon's `MemoryMax`, and with no swap on .3, enough of that OOM-kills the daemon, and so the VM.
+   - `init_on_alloc=1` on the guest's command line makes the guest kernel zero each page when it allocates it, so
+     the VMM's vCPU touches it first. The daemon's unit was then charged 0 MiB of shmem.
+   - The launcher always sets it. The production launcher must too, or run the daemon in the Pod's own cgroup.
+3. **The erofs root needs `-E noinline_data` for DAX.**
+   - erofs maps a file directly (DAX) only if its data is not packed into the inode's tail block, and `mkfs.erofs`
+     packs tails by default.
+   - Without DAX, each guest reads its own copy of the root into its page cache: about 800 MB after boot, most of
+     it the engine binaries the runner's probe reads (`claude` 305 MB, `agy` 345 MB, `codex` 301 MB, `opencode`
+     274 MB, `kimi` 195 MB, `node` 150 MB).
+   - With `noinline_data` and `dax=always` on virtio-pmem, statx reports DAX and the guest's page cache after boot
+     dropped from 807 MB to 4.6 MB (HPC). The host's page cache then holds the root once, for every VM on the node.
+4. **A dead daemon does not stop the VM by itself.**
+   - When the vhost-user-blk backend disconnects, Cloud Hypervisor v54 logs it (info) and keeps trying to reconnect.
+     The guest's I/O hangs and the Pod stays Running.
+   - The launcher watches the log for that line, kills the VMM and exits 75. That is what makes gate 7's
+     terminal Pod. The production launcher needs the same, or a VMM option to fail instead.
+5. **passt needs its own Localhost profiles; the VMM does not.**
+   - passt sandboxes itself with namespaces and pivot_root, which RuntimeDefault and the default AppArmor profile
+     refuse. The Windows sandbox's `orbit-win-passt` profiles, already on the node, work as they are.
+   - Cloud Hypervisor runs under RuntimeDefault seccomp, with no capabilities and no privilege escalation.
+6. **Codex and Antigravity get their sandboxes back.** In the guest, as uid 10001:
+   - Codex 0.177.4's `codex sandbox` runs in new user, mount and network namespaces, both with a system bwrap and
+     with Codex's bundled bubblewrap (the runner image has no system bwrap);
+   - agy 1.5.30's Auto-mode sandbox check passes.
+
+   In the runc baseline Pod on .3 (bgj_20f6562192cc), both fail as they do on today's Cloud runners:
+   - Codex's bundled bubblewrap says `No permissions to create a new namespace`, and both profiles exit 1;
+   - agy warns `--mode auto is not available: cannot create the sandbox's user namespace ... (EPERM)`.
+7. **FUSE in the guest works when root mounts it.**
+   - A FUSE file system mounted by root in the guest (go-fuse's loopback, from the module Drive's client uses) with
+     `allow_other` is read and written by uid 10001.
+   - uid 10001 cannot mount one itself: `/dev/fuse` is `crw------- root` because the guest has no udev rules. The
+     design's guest-side helper is root, so this does not block it.
+8. **A boot after a daemon crash spends about half a minute on the volume.**
+   - In both gate 7 runs, XFS began recovery 22.5–22.8 s after the mount started. The replay then took 12.8 s and
+     5.1 s. A clean mount of the same volume took 4.0 s.
+   - In run 2, the guest's disk counters at the end of the mount showed 513 reads totalling 19.9 s and 67 writes
+     totalling 55.9 s. Most of that time is XFS reading and checking its log through librbd on .3's Ceph.
+   - The new daemon must also take the image's exclusive lock from the dead one. Ceph's audit log shows
+     `client.orbit-microvm-spike` blocklisting the dead daemon's address at 04:22:45.75Z (102 s after the kill,
+     run 1) and at 04:32:29.47Z (28.4 s after the kill, run 2).
+   - The production launcher knows when its daemon is dead, so it can blocklist the old client itself before
+     starting the new one. Then nothing waits on the lock.
+   - Today's rbd-nbd path pays the same replay when a volume is remounted after an rbd-nbd crash or a node failure.
+9. **qemu-storage-daemon's discard pieces don't line up with RBD objects.**
+   - Its vhost-user-blk export tells the guest a 16 MiB maximum discard and 512 B granularity. So a large discard
+     reaches librbd as pieces whose boundaries fall inside 4 MiB objects, and those objects are zeroed, not deleted
+     (see "Discard reaching RBD").
+   - The bytes come back, but objects pile up and `rbd du` overstates usage.
+   - A production backend should tell the guest the object size as its discard granularity. qsd 7.2's export options
+     set only the socket, the logical block size and the queue count.
+10. **The kubelet's image GC removes a VM image that no Pod is using.**
+    - At 03:46:06Z on 2026-12-15, .3's image file system passed its 85% high threshold. The kubelet removed 29 unused
+      images to free 46.5 GB, among them the spike's image (1.6 GiB compressed).
+    - The next Cloud Hypervisor Pod failed with `ErrImageNeverPull` until the image was imported again (66.2 s).
+    - The spike now keeps its image in use with a pin Pod (`k8s/pin-pod.yaml`).
+    - When every runner sleeps, production's VM image (kernel and erofs root) is unused too. It needs a pin of its own,
+      or a wake first pulls it from the registry.
+11. **.3 cannot keep two guests off one core's sibling threads.**
+    - Cloud Hypervisor warns `Kernel lacks CONFIG_SCHED_CORE support - no SMT isolation`. .3's 6.1 kernel has no
+      core scheduling, and SMT is on (4 cores, 8 threads).
+    - .3's CPU runs without microcode updates: `gather_data_sampling` and `srbds` report `Vulnerable: No microcode`,
+      and `mmio_stale_data` reports `Clear CPU buffers attempted, no microcode; SMT vulnerable`.
+    - So a guest can share a core with another tenant's guest, exposed to cross-thread side channels.
+    - The isolation the design claims needs either microcode plus core scheduling (a newer kernel, which also allows
+      Cloud Hypervisor v55) or SMT off, which halves .3's threads.
