@@ -2108,10 +2108,11 @@ private struct MacScopeMenuLabel: View {
 struct AgentSettingsSheet: View {
     let agents: AgentsModel
     let agent: Agent
+    var opensAddMachine = false
 
     var body: some View {
         NavigationStack {
-            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent)
+            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent, opensAddMachine: opensAddMachine)
                 .navigationTitle("\(agent.name) settings")
         }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
@@ -3686,6 +3687,7 @@ private struct MacBreathingSymbolView: NSViewRepresentable {
 struct AgentFormContent: View {
     let agents: AgentsModel
     let agent: Agent
+    var opensAddMachine = false
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
 
@@ -3772,8 +3774,10 @@ struct AgentFormContent: View {
             }
             #endif
 
-            if agent.machines != nil {
-                Section("Machines") { WorkspaceMachinesSection(agents: agents, workspace: agent) }
+            if agent.machines != nil || (opensAddMachine && agent.source == "GITHUB") {
+                Section("Machines") {
+                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
+                }
             } else {
                 Section("Working directory") {
                     TextField("Path", text: $workDir,
