@@ -19777,17 +19777,20 @@ button.chat-jump-start:focus-visible {
   /* Off the tail the capsule takes the title's place in that row — the iOS console's nav-bar
      principal — so the header is one row in both states and never grows as the reader scrolls. It
      stays mounted while hidden (its strip's line is what says something waits), and `.shows-jump`
-     steps the title and its badges aside while it shows. */
+     steps the title and its badges aside while it shows. Centred in the row, as the principal is. */
   .workspace-title-jump {
     display: flex;
     flex: 1 1 auto;
     min-width: 0;
+    justify-content: center;
   }
   .workspace-title-jump[hidden] {
     display: none;
   }
+  /* As wide as what it says, like the iOS principal: stretched to the row, a short question left the
+     ⌃⌃ beside it and an empty capsule after. A long one still shrinks to the row and ellipsizes. */
   .workspace-title-jump .chat-older-pill.chat-older-split {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     max-width: 100%;
     min-width: 0;
   }
@@ -25496,10 +25499,6 @@ button.chat-jump-start:focus-visible {
 /* One type size and one link treatment for every watch surface, which otherwise inherit whatever the
    page around them set. The transcript line takes its size from the background line it is drawn as
    (.bgwake), and only the links from here. */
-.watch-row {
-  font-size: 13px;
-  line-height: 1.45;
-}
 .watch-target,
 .watch-observer,
 .watch-wake a {
@@ -26546,6 +26545,8 @@ button.chat-jump-start:focus-visible {
   width: min(460px, 80vw);
 }
 .watch-row {
+  font-size: 13px;
+  line-height: 1.45;
   display: flex;
   align-items: center;
   gap: 8px;

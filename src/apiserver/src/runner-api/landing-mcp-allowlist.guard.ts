@@ -21,7 +21,8 @@ import { PrismaService } from '../prisma/prisma.service';
  * `LANDING_VERIFIER`:
  *   - `POLICY_GATE`: read-only system/resource discovery (runners, agents, sandboxes, browser
  *     status, model tiers, settings), read-only storage (files & Drive), read-only Repo Wiki &
- *     project/task/landing context, `policy_gate_submit_plan`, and `policy_gate_record_verdict`.
+ *     project/task/landing context, `policy_gate_submit_plan`, `policy_gate_record_verdict`, and
+ *     `policy_gate_amend_plan`.
  *     Blocks all mutations, compute execution, orchestration, cross-session reads, and owner channels.
  *   - `LANDING_VERIFIER`: `file_upload` / file reads, `browser_*` (excluding `browser_request_sign_in`),
  *     `sandbox_*`, `bg_*`, and `verifier_report_step_result`.
@@ -41,9 +42,10 @@ export function isRestrictedLandingOpenedBy(openedBy: string | null | undefined)
 }
 
 const POLICY_GATE_MCP_TOOLS: ReadonlySet<string> = new Set([
-  // Gate actions (Turn 1 PLANNING + Turn 2 JUDGING).
+  // Gate actions (Turn 1 PLANNING + Turn 2 JUDGING, where the reviewer may amend its own plan).
   'policy_gate_submit_plan',
   'policy_gate_record_verdict',
+  'policy_gate_amend_plan',
   // Read-only Repo Wiki.
   'wiki_search',
   'wiki_read',
@@ -151,6 +153,8 @@ const POLICY_GATE_ALLOWED_ROUTES: ReadonlyArray<{ method: string; pattern: RegEx
   { method: 'POST', pattern: new RegExp(`^/runner/projects/${SEG}/landings/${SEG}/policy-gate/plan$`) },
   // Turn 2 (`JUDGING`): policy_gate_record_verdict.
   { method: 'POST', pattern: new RegExp(`^/runner/projects/${SEG}/landings/${SEG}/policy-gate/verdict$`) },
+  // Turn 2 (`JUDGING`): policy_gate_amend_plan (docs/landing-agent-first-design.md §3.2).
+  { method: 'POST', pattern: new RegExp(`^/runner/projects/${SEG}/landings/${SEG}/policy-gate/amend$`) },
 ];
 
 const LANDING_VERIFIER_ALLOWED_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [

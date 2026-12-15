@@ -4,7 +4,10 @@
 #   - keep the 3 newest tags of every repository, by push time (the tag directory's mtime);
 #   - keep every tag that production (10.66.0.4) pulled in the last 7 days, and every tag with a manifest it pulled by
 #     digest, the tag's index or a platform's under it;
-#   - keep what the live hosted-runner profile pins, even if no Pod pulled it recently;
+#   - keep what the live hosted-runner profile pins, the runners' three images and the sandboxes' two, even if no Pod
+#     pulled it recently;
+#   - keep every image of this registry that a Pod of the cluster names, by tag or by digest: a hosted runner started on
+#     an older release keeps that image after the profile has moved on, and must still be able to pull it;
 #   - delete the rest by digest through the registry's API, then garbage-collect (never with -m: it deletes buildx
 #     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
 #   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
@@ -42,8 +45,9 @@
 # the cluster, so its own reads never enter the record.
 #
 #   kubectl apply -f deploy/registry/prune.yaml
-# The hosted-runner pin reader and its Secret must be provisioned as described in docs/self-hosting.md,
-# "Hosted runner pins". Without a valid read, only the orbit-cloud-runner repository is skipped.
+# The profile-pin reader and its Secret must be provisioned as described in docs/self-hosting.md, "Hosted runner
+# pins". Without a valid read, the repositories it pins (orbit-cloud-runner, orbit-sandbox, orbit-sandbox-base) are
+# skipped and the rest pruned. The image is alpine/k8s with the SSH client built in (prune-image/Dockerfile).
 #
 # One run that deletes nothing and lists every manifest it would delete, each tag's index and what is under it:
 #
@@ -103,6 +107,29 @@ subjects:
     name: registry-prune
     namespace: orbit-registry
 ---
+# The images the cluster's Pods run, in every namespace: what they name is kept.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: registry-prune-pods
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: registry-prune-pods
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: registry-prune-pods
+subjects:
+  - kind: ServiceAccount
+    name: registry-prune
+    namespace: orbit-registry
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -131,19 +158,27 @@ data:
     ACCEPT="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
     K="kubectl -n orbit-registry"
 
-    # A forced SSH command on production returns only the runner image pins from the live profile. Do not
-    # infer that nothing is pinned when the read fails or returns an unexpected shape.
-    runner_pins() {
+    # The repositories the live profile pins images of: the hosted runners' and the sandboxes'.
+    PINNED_REPOS="orbit-cloud-runner orbit-sandbox orbit-sandbox-base"
+    # A forced SSH command on production returns only the image pins from the live profile (deploy/registry/
+    # profile-pins): {"runner": [image, previousImage, stableImage], "sandbox": [baseImage, defaultImage.image]}.
+    # Printed as "<repository> <digest>" lines. Do not infer that nothing is pinned when the read fails or returns an
+    # unexpected shape.
+    profile_pins() {
       local pins
       pins=$(ssh -nT -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
         -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/profile-reader/known_hosts -o IdentitiesOnly=yes \
         -i /profile-reader/id_ed25519 "orbit-registry-prune@$PROD") || return 1
       jq -ers '
-        if length == 1 and (.[0] | type == "array" and length == 3 and .[0] != null)
-          and (.[0] | all(.[]; . == null or
-            (type == "string" and test("^10\\.66\\.0\\.3:30500/orbit-cloud-runner@sha256:[a-f0-9]{64}\\z"))))
-        then .[0][] | select(. != null) | split("@")[1]
-        else error("invalid hosted runner pins") end
+        def pinned($r): . == null or
+          (type == "string" and test("^10\\.66\\.0\\.3:30500/" + $r + "@sha256:[a-f0-9]{64}\\z"));
+        if length == 1 and (.[0] | type == "object")
+          and (.[0].runner | type == "array" and length == 3 and .[0] != null
+            and all(.[]; pinned("orbit-cloud-runner")))
+          and (.[0].sandbox | type == "array" and length == 2
+            and (.[0] | pinned("orbit-sandbox-base")) and (.[1] | pinned("orbit-sandbox")))
+        then .[0].runner[], .[0].sandbox[] | select(. != null) | sub("^10\\.66\\.0\\.3:30500/"; "") | sub("@"; " ")
+        else error("invalid profile pins") end
       ' <<< "$pins"
     }
 
@@ -223,6 +258,34 @@ data:
     catalog=$(curl -sf "$R/v2/_catalog?n=1000") || { log "catalog fetch failed; skip"; exit 0; }
     repos=$(printf '%s' "$catalog" | jq -r '.repositories[]')
 
+    # The live profile's pins, read once. Without them, the repositories they pin are left alone this run.
+    if pins=$(profile_pins); then
+      log "profile pins: $(echo $pins)"
+    else
+      pins=""
+      log "could not read the live profile pins; skipping $PINNED_REPOS"
+    fi
+
+    # What the cluster's Pods run from this registry, by any of the names it answers to: "<repository> <tag or
+    # digest>" lines, from each container's image and the digest its runtime resolved. Unknown is never none.
+    if ! pods=$(kubectl get pods -A -o json) || ! podrefs=$(jq -er '.items[]
+        | ((.spec.containers + (.spec.initContainers // []) + (.spec.ephemeralContainers // []))[].image),
+          (((.status.containerStatuses // []) + (.status.initContainerStatuses // []))[].imageID)' <<< "$pods"); then
+      log "could not list the cluster's Pods; skip"
+      exit 0
+    fi
+    inuse=$(printf '%s\n' "$podrefs" | sed -E 's#^[a-z-]+://##' \
+      | grep -E '^((10\.66\.0\.3|localhost|127\.0\.0\.1):30500|registry\.orbit-registry[^/]*:5000)/' \
+      | sed -E 's#^[^/]+/##' | awk '{
+          ref = $0
+          if ((i = index(ref, "@")) > 0) { name = substr(ref, 1, i - 1); print_digest = substr(ref, i + 1) } else { name = ref; print_digest = "" }
+          tag = ""
+          if (match(name, /:[^:\/]+$/)) { tag = substr(name, RSTART + 1); name = substr(name, 1, RSTART - 1) }
+          if (print_digest != "") print name, print_digest
+          if (tag != "") print name, tag
+        }' | sort -u)
+    log "in use by Pods: $(printf '%s\n' "$inuse" | grep -c .) references"
+
     # 2. Delete what no retention rule keeps.
     deleted=0
     for repo in $repos; do
@@ -239,14 +302,16 @@ data:
 
       # What production pulled from this repository in the last 7 days, tags and digests.
       pulled=" $(awk -v r="$repo" '$2 == r {print $3}' "$RECORD" | sort -u | tr '\n' ' ')"
+      # What the cluster's Pods name in it is kept as what production pulled is, and never left out below.
+      used=" $(awk -v r="$repo" '$1 == r {print $2}' <<< "$inuse" | tr '\n' ' ')"
+      pulled="$pulled$used"
       protected="$pulled"
-      if [ "$repo" = orbit-cloud-runner ]; then
-        if ! pins=$(runner_pins); then
-          log "could not read the live hosted runner pins; skip $repo"
-          continue
-        fi
-        protected="$protected $(echo $pins) "
-      fi
+      case " $PINNED_REPOS " in
+        *" $repo "*)
+          [ -n "$pins" ] || continue
+          protected="$protected $(awk -v r="$repo" '$1 == r {print $2}' <<< "$pins" | tr '\n' ' ')"
+          ;;
+      esac
 
       # Every tag with the manifests under it, its own first, read once. A tag stays when it is among the newest,
       # when production pulled it, or when production pulled or pinned a manifest of it: its index, or a platform's. A tag that
@@ -286,7 +351,7 @@ data:
           continue 2
         fi
         # On its own it is an image's manifest that no tag reaches; an index has others under it.
-        case " $BY_TAG_ONLY " in *" $repo "*) [ "$more" = "$m" ] && continue ;; esac
+        case " $BY_TAG_ONLY " in *" $repo "*) [ "$more" = "$m" ] && case "$used" in *" $m "*) ;; *) continue ;; esac ;; esac
         keep="$keep $(echo $more)"
       done
 
@@ -362,15 +427,8 @@ spec:
           restartPolicy: Never
           containers:
             - name: prune
-              image: docker.io/alpine/k8s@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa # 1.37.3
-              command:
-                - /bin/sh
-                - -c
-                - |
-                  if [ -f /profile-reader/id_ed25519 ]; then
-                    timeout 45 apk add --no-cache openssh-client-default || echo "SSH client unavailable; hosted runner pruning will be skipped"
-                  fi
-                  exec /bin/bash /scripts/prune.sh
+              image: 10.66.0.3:30500/orbit-registry-prune@sha256:111085bc652d186ac42767c2fee05eacb4e16a7375d94a06fa38b8ef642ecaec # 1.37.3-openssh, prune-image/Dockerfile
+              command: [/bin/bash, /scripts/prune.sh]
               env:
                 - name: DRY_RUN
                   value: "0"

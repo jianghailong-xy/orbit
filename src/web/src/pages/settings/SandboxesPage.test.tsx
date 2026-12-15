@@ -744,6 +744,14 @@ describe('Windows sandboxes in Settings', () => {
     expect(stopSandbox).toHaveBeenCalledWith(live.id);
   });
 
+  it('lists the queued win11-dev machine under Running and pending with no share yet and no Stop', async () => {
+    const rows = await show('runningAndQueued');
+    const row = billOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11'));
+    expect(text(row.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Queued · position 2 · for /);
+    expect(text(row.querySelector('.sandbox-bill-hours'))).toBe('0 core-hours');
+    expect(offered(row)).toEqual([]);
+  });
+
   it('asks before turning sandboxes off that Windows sandboxes are discarded, not kept', async () => {
     await show('runningAndQueued');
     await click(theSwitch());

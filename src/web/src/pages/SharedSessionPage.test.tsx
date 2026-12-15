@@ -920,7 +920,6 @@ describe('links on the shared page', () => {
       '执行任务：T3b',
       'runner 从项目集成线的 tip 创建 worktree',
       encodeId('01a0c49c-468f-766f-80ff-1fd6245c6dd0'),
-      'View watch',
       rows.EXCEPTION_ITEM.payload.openItemDelivery.task.title,
       'Open the failed session ↗',
     ]) {

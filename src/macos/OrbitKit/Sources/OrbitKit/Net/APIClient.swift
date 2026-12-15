@@ -1655,6 +1655,12 @@ public final class APIClient: @unchecked Sendable {
                        body: DeclineOrCancelLandingCandidateBody(reason: reason, reasonKind: reasonKind))
     }
 
+    /// E2's "It's safe · let agents continue" (design §3.4): clears a prompt-injection flag on a candidate whose checks did
+    /// not all finish and hands the work back to agents. Owner-only; answers the candidate as it now stands.
+    public func clearInjectionLandingCandidate(projectID: String, candidateID: String) async throws -> ProjectLandingCandidate {
+        try await postEmpty("projects/\(projectID)/landings/\(candidateID)/clear-injection")
+    }
+
     /// Owner interactive cancel of a non-terminal landing candidate before the synchronous `PUSH` boundary.
     public func cancelLandingCandidate(projectID: String,
                                        candidateID: String,
