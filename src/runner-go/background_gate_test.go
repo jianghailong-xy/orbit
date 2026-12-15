@@ -316,6 +316,10 @@ func TestBgGateOwnerRefusalInTheCall(t *testing.T) {
 		t.Fatal("a refused job ran")
 	}
 	jobID := fmt.Sprint(f.cards.cards()[0]["backgroundJobId"])
+	// The call is answered before the job's end is reported, so wait for the report.
+	awaitCondition(t, 10*time.Second, "the refused job's end was never reported", func() bool {
+		return len(f.events.withStatus(bgStatusKilled)) > 0
+	})
 	status, _ := f.bg.jobStatus(jobID)
 	if status.Status != bgStatusKilled || status.ExitCode != nil || status.PID != 0 {
 		t.Fatalf("a job that never started reads %+v", status)
