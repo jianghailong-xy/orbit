@@ -168,3 +168,93 @@ without the owner.
    - whether Codex bwrap and Antigravity `set_mode auto` work with userns allowed in the guest;
    - time to start a Pod, and whether `pods/exec`, the NetworkPolicy and the egress probe still hold.
 3. From the memory figures, compute how many awake runners .3 could hold under Kata.
+
+## 7. Plan
+
+Goal: every Cloud runner runs in its own Kata + Cloud Hypervisor VM. Its volume is attached to the VM directly
+(§4a), and no VM ever reaches Ceph. Each phase has a gate, and nothing on .3 changes before the owner signs off on
+phase 0's numbers.
+
+### Phase 0. Spike in a lab (no .3 change)
+
+- The measurements of §6 "Spike", on a lab k3s with nested KVM and a small Ceph (or a lab pool on the home cluster,
+  with the owner's OK).
+- Build the minimum of phase 1 by hand: `qemu-storage-daemon --blockdev rbd,...` → vhost-user-blk socket → Kata
+  direct-assigned volume.
+- **Gate**, reported to the owner:
+  - awake runners .3 could hold, against today's 32;
+  - build-time ratios against runc;
+  - Drive and remount result;
+  - whether engine sandboxes work;
+  - whether the direct volume survives stop and a new generation.
+  - The owner decides go, gVisor fallback, or stop (§6.4).
+
+### Phase 1. `blk.orbit.dev`: a CSI driver that never mounts on the host
+
+- **Controller.** Creates and deletes RBD images in pool `kubernetes` through librbd, with the `exclusive-lock`
+  feature. It holds the CephX key in `orbit-storage-system`, never in a tenant namespace.
+- **Node: NodePublish.**
+  1. Starts one `qemu-storage-daemon` per volume under a systemd scope. It holds the key, has its own Ceph client
+     id, and has a memory cap.
+  2. Exposes a vhost-user-blk socket.
+  3. Writes Kata's direct-volume mount info. No host block device and no host mount are ever made.
+- **Node: NodeUnpublish.** Stops the daemon. A daemon that does not stop is blocklisted (below).
+- **First attach of an empty image.** The runner's `init-volume` step, now inside the guest, runs
+  `mkfs.xfs -m reflink=1`. The local Ceph-CSI reflink patch is not needed for this class.
+- **Existing volumes keep their bytes.** They are already XFS on RBD images. A new static PV that names the same
+  image moves a runner to the new driver with no copy, and rollback is the old PV.
+- **Tests:**
+  - attach and detach, repeated;
+  - daemon crash leads to Pod failure, not silent I/O errors;
+  - two generations never both open the image for writing;
+  - no `nbd` device and no XFS mount appear on the host (`lsblk`, `/proc/mounts`) while a runner runs.
+
+### Phase 2. Fencing by blocklist
+
+- At stop, the manager records the old generation's librbd client address. If the daemon is not proven gone, it
+  runs `ceph osd blocklist add <addr>` for the Pod's grace period plus a margin, and records the result as the
+  fencing receipt.
+- That replaces the operator's receipt in the managed-runner `FENCING` state for this storage class. The operator
+  path stays for runc runners until they are gone.
+- **pg spec:** a new generation starts only after the blocklist receipt or a clean NodeUnpublish.
+
+### Phase 3. Runner under Kata
+
+- **Profile:** new `runner.runtimeClass` (default none, which means runc) and `runner.storageClass`. The manager
+  sets `runtimeClassName`, and `managed-runner-admission.ts` checks it as it already does for sandboxes. The
+  RuntimeClass carries `overhead.podFixed` from phase 0's measurement.
+- **Guest kernel config** allows user namespaces and mounts. The Pod seccomp/AppArmor shape is widened only inside
+  the VM class, so the Codex bwrap and Antigravity Auto fallback paths can be retried.
+- **Drive:**
+  - If phase 0 shows the CSI FUSE mount and its remount reach the guest, keep it.
+  - Otherwise, run the Drive's FUSE client inside the guest with the runner's own Drive credential: no new key,
+    same scope.
+- **Memory:** enable free-page reporting or virtio-balloon in the Kata config. Size the VM to the runner's limit.
+  Set requests to phase 0's measured steady state, not 1 GiB, and lower `maxActiveUsers` to what the gate measured.
+
+### Phase 4. Rollout on .3 (owner sign-off needed: it changes .3's runtime)
+
+1. Install kata-deploy (Cloud Hypervisor) and `blk.orbit.dev` on .3. runc stays the default.
+2. The owner's own runner moves first, for 3 days of normal use.
+3. Then invited testers.
+4. Then every account, one runner per wake.
+5. Then turn off runc for runners.
+
+- **Rollback at any step:** set the runner's class back to runc and its PV back to the Ceph-CSI one (same image),
+  then wake it.
+- **Watch:** node memory, runner OOMs, wake time, and Drive errors.
+- Update the docs: self-hosting "Isolation and its limits" and managed-runner-design's "invited testers only"
+  paragraph.
+
+### Phase 5. Sandboxes (later, with v2's nested Docker)
+
+- Same class and driver; `sandbox.runtimeClass` switches.
+- Rewrite sandbox-design §11, which names gVisor as the boundary.
+- The supervisor's `CAP_SYS_ADMIN` and chroot reasoning holds inside a guest.
+
+### Open questions for the owner
+
+1. How many awake runners .3 must still hold under Kata, to make go/no-go concrete.
+2. Whether the spike may use a lab pool on the home Ceph cluster, or must bring its own Ceph.
+3. Whether a host-side `qemu-storage-daemon` per runner (holding the CephX key, outside the VM) is acceptable as
+   "not through the host". It is the only design that satisfies the 2026-12-15 ruling.
