@@ -77,6 +77,7 @@ import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.core.cards.OwnerRequestsApi
 import io.orbitd.android.core.schedule.ScheduleCopy
 import io.orbitd.android.schedule.ScheduledDrawerCount
+import io.orbitd.android.schedule.ScheduledRunningDot
 import io.orbitd.android.schedule.ScheduleChangePage
 import io.orbitd.android.schedule.ScheduledChatHost
 import io.orbitd.android.schedule.ScheduledPage
@@ -465,9 +466,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     trailing = when (dest) {
                                         Destination.WIKI -> ({ WikiDrawerCount(app, signedIn.handle) })
                                         Destination.PROJECTS -> ({ ProjectsDrawerCount(projects) })
-                                        Destination.SCHEDULED -> ({ ScheduledDrawerCount(scheduledState.needsYouCount, running = scheduledState.running && drawerLive) })
+                                        Destination.SCHEDULED -> ({ ScheduledDrawerCount(scheduledState.needsYouCount) })
                                         else -> null
-                                    }, modifier = if (dest == Destination.SCHEDULED) Modifier.testTag("drawer:scheduled") else Modifier) { DrawerLabel(name) }
+                                    },
+                                    iconBadge = if (dest == Destination.SCHEDULED && scheduledState.running) ({ ScheduledRunningDot() }) else null,
+                                    modifier = if (dest == Destination.SCHEDULED) Modifier.testTag("drawer:scheduled") else Modifier) { DrawerLabel(name) }
                             }
                             if (dest == Destination.WIKI) WikiDrawerRow(app, signedIn.handle, drawer.isOpen, row) else row()
                         }
