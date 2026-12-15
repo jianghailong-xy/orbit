@@ -280,6 +280,51 @@ test('from a runner older than the kinds, the bare sentence at no cost goes thro
     }
   });
 
+/**
+ * Session 47ENBSbNiShGr693M1pvRR (2026-12-14): a Kimi run on a subscription worked for 1 h 48 min at $0 and committed
+ * twice, then died of an error no table knows, in a turn that had said nothing. Its runner reported that turn's
+ * admission, and the rerun's route said "Run 1 failed to start at no cost".
+ */
+test('a run that answered a turn at $0 and then died did start: it counts against the task, raises the tier, and strikes no account',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const s = connect();
+    try {
+      const f = await fixture(s.db, 'worked-at-zero');
+      const taskId = await taskIn(s.db, f);
+      const run1 = await runNow(s, f, taskId);
+      const first = await claimed(s, f, run1);
+      for (const [seq, type] of [[1, 'tool_use'], [2, 'assistant']] as const) {
+        await s.db.runEvent.create({ data: { id: randomUUID(), sessionId: run1, turnId: first, seq, type, payload: { text: 'working' } } });
+      }
+      await s.api.turnComplete({ id: f.runnerId }, run1, {
+        turnId: first, status: SharedRunStatus.SUCCEEDED, subtype: 'completed', numTurns: 1, costUsd: 0, result: 'working',
+      } as never);
+      assert.equal((await s.db.conversationTurn.findUniqueOrThrow({ where: { id: first } })).outcome, 'ANSWERED');
+
+      await s.api.finalize({ id: f.runnerId }, run1, {
+        status: SharedRunStatus.FAILED, admission: true,
+        error: "prompt_id '01a273eb-5e20-768c-90f1-111ec753e3b0' is already used by a different request",
+      } as never);
+      const ended = await s.db.session.findUniqueOrThrow({
+        where: { id: run1 }, select: { ...WORD_SELECT, costUsd: true, admissionFailure: true, accountHealthEffect: true },
+      });
+      assert.equal(wordOf(ended), RunStatus.FAILED);
+      assert.deepEqual([ended.costUsd, ended.admissionFailure, ended.accountHealthEffect], [0, true, null]);
+      assert.deepEqual(await liveHealth(s.db, f.ownerId), [], 'the account is not suspected for it');
+
+      const decision = await decisionOf(s.db, await runNow(s, f, taskId));
+      const reasons = decision.reasons.join(' | ');
+      assert.ok(!reasons.includes('failed to start at no cost'), reasons);
+      assert.ok(!reasons.includes('not counted'), reasons);
+      assert.ok(decision.reasons.some((r) => r.startsWith('[escalate]')), reasons);
+      assert.equal(decision.level, 'XL', 'one tier up from L');
+      assert.equal((decision.features as Record<string, unknown>).priorFailures, 1);
+    } finally {
+      await s.db.$disconnect();
+    }
+  });
+
 test('five refusals on one account, the incident\'s count, spend none of the retry budget and raise no tier; counted, they would retire the task',
   { skip, timeout: 120_000 }, async () => {
     assertCoordinatorPgUrlIsIsolated(URL!);

@@ -501,6 +501,22 @@ scenario('(d) a steer its turn finished without reading is a deliverable wake tu
   }
 });
 
+scenario('(d) a wake steer the runner took, and its turn then finished without reading, is delivered again in a message\'s words', async () => {
+  // Session 47ENBSbNiShGr693M1pvRR (2026-12-14): the steer waited in the runner behind its turn's completion.
+  await seed();
+  const steered = await fileWake(exitWake('bgj_d00000000002'));
+  const taken = await take();
+  assert.deepEqual([taken?.turnId, taken?.kind], [steered.turnId, 'steer']);
+  assert.ok(String(taken?.content).includes(STEER_HEAD), taken?.content);
+
+  await answer(RUNNING_TURN_ID);
+  await complete(RUNNING_TURN_ID);
+  const again = await take();
+  assert.deepEqual([again?.turnId, again?.kind], [steered.turnId, 'message']);
+  assert.ok(String(again?.content).includes(OPENED_HEAD), again?.content);
+  assert.ok(!String(again?.content).includes('added to the turn you are in'), again?.content);
+});
+
 scenario('(d) a missed steer and the wake queued for the next turn are one turn, at the target\'s completion', async () => {
   await seed();
   // The build's output was queued for the next turn; then the build exited while the turn ran and

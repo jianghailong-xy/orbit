@@ -224,6 +224,10 @@ derives the same answer from what it has: the turn is the run's first, its cost 
 `TOOL_USE` event, and it ended within 60 seconds of starting. The derived answer feeds the breaker only; it never
 produces a kind.
 
+Either answer is about the turn that failed. A run that answered an earlier turn, or made a tool call in any, did
+start: its unclassified failure is no breaker strike and counts against its task, whatever it cost. A subscription's
+turns are billed at zero, so cost does not tell such a run from a refused one (2026-12-14).
+
 ### 5.3 In the runner: one result type, one table per engine
 
 Today each adapter returns a sentence. It returns a classified failure instead:
