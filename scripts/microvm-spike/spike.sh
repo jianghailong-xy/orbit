@@ -12,6 +12,8 @@
 #   spike.sh idle-up COUNT ROOT MEM [GUEST_ARGS]     COUNT runners in one Pod (k8s/idle-pod.yaml), VM N on qsd iN
 #   spike.sh runc-init                       the baseline's PVC and its one-time root init Pod
 #   spike.sh runc-up                         create the runc baseline Pod
+#   spike.sh push NAME|runc PAYLOAD_TAR      unpack the payload (build-payload.sh) into the runner's /home/orbit/spike
+#   spike.sh bench NAME|runc STEP [REP]      one bench.sh step as uid 10001 in a guest or in the runc baseline
 #   spike.sh guest NAME < script             run a script as root in the Pod's guest
 #   spike.sh put NAME PORT < file            stream a file to a listener the guest opened on PORT
 #   spike.sh runc < script                   run a script as uid 10001 in the baseline's runner container
@@ -58,7 +60,7 @@ scripts)
       --from-file=launcher.sh=$REMOTE/pod/launcher.sh --from-file=guest-exec=$REMOTE/pod/guest-exec \
       --dry-run=client -o yaml | kubectl apply -f -" ;;
 qsd)
-  s3 "$REMOTE/qsd-start.sh ${1:?NAME} ${2:?IMAGE}" ;;
+  s3 "echo \"qsd-start \$(date -u +%FT%T.%3NZ)\"; $REMOTE/qsd-start.sh ${1:?NAME} ${2:?IMAGE}" ;;
 qsd-stop)
   s3 "systemctl stop orbit-microvm-spike-qsd-${1:?NAME}; systemctl is-active orbit-microvm-spike-qsd-$1 || true" ;;
 clh-up)
@@ -79,6 +81,28 @@ runc-init)
       && kubectl -n $NS logs spike-runc-init && kubectl -n $NS delete pod spike-runc-init --wait" ;;
 runc-up)
   render runc-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" | s3 "$CREATE" ;;
+push)
+  target=${1:?NAME or runc} tar=${2:?PAYLOAD_TAR}
+  sum=$(sha256sum < "$tar" | cut -d' ' -f1)
+  start=$(date +%s.%N)
+  if [ "$target" = runc ]; then
+    k exec -i spike-runc -c runner -- sh -c 'mkdir -p /home/orbit/spike && cat > /home/orbit/spike/payload.tar' < "$tar"
+  else
+    echo 'mkdir -p /home/orbit/spike && chown 10001:10001 /home/orbit/spike && rm -f /home/orbit/spike/payload.tar
+      (setsid socat -u VSOCK-LISTEN:1025 CREATE:/home/orbit/spike/payload.tar >/run/put.log 2>&1 &); sleep 1' | "$0" guest "$target"
+    k exec -i "$target" -c vmm -- python3 /opt/spike-scripts/guest-exec --put 1025 < "$tar"
+  fi
+  echo "payload sent in $(awk -v a="$start" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }') s"
+  unpack="cd /home/orbit/spike && echo '$sum  payload.tar' | sha256sum -c && tar -xf payload.tar && rm payload.tar && ls"
+  if [ "$target" = runc ]; then echo "$unpack" | "$0" runc; else echo "$unpack && chown -R 10001:10001 ." | "$0" guest "$target"; fi ;;
+bench)
+  target=${1:?NAME or runc} step=${2:?STEP} rep=${3:-0}
+  if [ "$target" = runc ]; then
+    echo "bash /home/orbit/spike/bench.sh runc $step $rep" | "$0" runc
+  else
+    echo "setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all env -i HOME=/home/orbit \
+      PATH=/usr/local/bin:/usr/bin:/bin bash /home/orbit/spike/bench.sh clh $step $rep" | "$0" guest "$target"
+  fi ;;
 guest)
   k exec -i "${1:?NAME}" -c vmm -- python3 /opt/spike-scripts/guest-exec ;;
 put)

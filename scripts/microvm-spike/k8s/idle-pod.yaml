@@ -69,7 +69,8 @@ spec:
     - {name: GUEST_ARGS, value: "@GUEST_ARGS@"}
     resources:
       requests: {cpu: 10m, memory: 1Gi, devices.kubevirt.io/kvm: "1"}
-      limits: {cpu: "4", memory: 16Gi, devices.kubevirt.io/kvm: "1"}
+      # 12 GiB bounds what eight idle guests can take from .3 (no swap, about 24 GiB available on 2026-12-15).
+      limits: {cpu: "4", memory: 12Gi, devices.kubevirt.io/kvm: "1"}
     securityContext:
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
