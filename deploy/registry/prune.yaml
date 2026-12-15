@@ -379,7 +379,7 @@ spec:
           restartPolicy: Never
           containers:
             - name: prune
-              image: docker.io/alpine/k8s@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa # 1.37.3
+              image: 10.66.0.3:30500/orbit-registry-prune@sha256:111085bc652d186ac42767c2fee05eacb4e16a7375d94a06fa38b8ef642ecaec # 1.37.3-openssh, prune-image/Dockerfile
               command: [/bin/bash, /scripts/prune.sh]
               env:
                 - name: DRY_RUN
