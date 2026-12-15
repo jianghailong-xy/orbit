@@ -10,7 +10,7 @@
  *       naming it, its account, its size and its last stop; the create then provisions and runs; one that needs two
  *       sandboxes' room deletes the two oldest and no more; a claim-count refusal makes room the same way;
  *   (2) a running sandbox, a queued wake and a create queued for room holding its volume are never deleted, though
- *       the wake stopped first;
+ *       the wake stopped first; within 30 s of a deletion nothing more is deleted, and a pass after that does;
  *   (3) a request that would not fit even with every stopped sandbox gone deletes nothing, and stays queued, also
  *       when its pass comes while volumes deleted for another are still counted as going; one that fits behind it
  *       deletes only its own room;
@@ -130,6 +130,11 @@ test('the sandbox queue: room made by deleting the oldest stopped sandboxes', { 
     // Half a core, 5 GiB: the only stopped one left goes; the running, the queued wake and the queued create stay.
     const second = await w.made(await w.account(), { cpuMillis: 500 });
     assert.deepEqual([second.state, second.queuedFrom], ['QUEUED', 'PROVISIONING']);
+    // Within 30 s of the first deletion its volume may still be counted by the quota, so it is room on its way and
+    // nothing more is deleted yet (§16.13); the next pass after that deletes the stopped one left.
+    assert.deepEqual(await w.states(s2.id), ['STOPPED']);
+    w.later(30 * SECOND);
+    await poll(w);
     assert.deepEqual(await w.states(s2.id, live.id, asleep.id), ['PURGED', 'RUNNING', 'QUEUED']);
     assert.notEqual((await w.row(first.id)).state, 'PURGED');
     assert.ok(pvcOf(w, live.id) && pvcOf(w, asleep.id) && pvcOf(w, first.id), 'the running and the queued sandboxes keep their volumes');

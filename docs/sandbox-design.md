@@ -2056,7 +2056,8 @@ waiting for room. So S13's 30 days is the most a stopped sandbox is kept, not a 
   deployment's sandboxes purged in the last 30 seconds (the quota takes a moment to count a deleted claim out), and
   those of purged sandboxes whose claim deletion Orbit has not seen through. A request that is refused again while
   the room made for it is on its way therefore deletes nothing more; one refused 30 seconds later (should the quota
-  still not have counted) may.
+  still not have counted) may. The price is a wait, never a deletion: when another request has already used that
+  room, a request refused within those 30 seconds gets its room from the first queue pass after them.
 - **Which.** The deployment's kept sandboxes of any account that hold no compute and name no Pod (`STOPPED`, or
   `FAILED` after it had run), oldest last stop first, until what they free covers what is needed in every resource
   named. Running, waking, stopping, starting and queued sandboxes are never deleted (a queued wake keeps its volume),
