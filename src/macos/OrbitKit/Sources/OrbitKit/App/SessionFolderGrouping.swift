@@ -73,6 +73,8 @@ public enum SessionFolderGrouping {
     ///   - byTag: the list is narrowed to a tag or grouped by tag.
     ///   - runnerOffline: the workspace's Runner is explicitly offline, which takes a stale spinner
     ///     off a folder row exactly as it does off the workspace's own row.
+    ///   - folderOf: the folder a session is filed in here, its own `folderId` unless a caller
+    ///     files it elsewhere (a project member under its coordinator's folder).
     ///
     /// Open shows every folder, the empty ones too; Completed only the folders a completed session
     /// is in. Trash is flat, and so is a list narrowed to or grouped by a tag: two groupings
@@ -82,7 +84,8 @@ public enum SessionFolderGrouping {
     /// nobody can open.
     public static func listing(_ sessions: [Session], folders: [SessionFolder], view: SessionView,
                                byTag: Bool, runnerOffline: Bool = false,
-                               watching: [String: WatchSessionSummary] = [:]) -> SessionFolderListing {
+                               watching: [String: WatchSessionSummary] = [:],
+                               folderOf: (Session) -> String? = { $0.folderId }) -> SessionFolderListing {
         guard listShowsFolders(view: view, byTag: byTag) else {
             return SessionFolderListing(folders: [], sessions: sessions)
         }
@@ -90,7 +93,7 @@ public enum SessionFolderGrouping {
         var filed: [String: [Session]] = [:]
         var loose: [Session] = []
         for session in sessions {
-            if let id = session.folderId, known.contains(id) {
+            if let id = folderOf(session), known.contains(id) {
                 filed[id, default: []].append(session)
             } else {
                 loose.append(session)

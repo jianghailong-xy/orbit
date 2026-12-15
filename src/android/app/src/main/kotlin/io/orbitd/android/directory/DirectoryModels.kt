@@ -43,12 +43,19 @@ data class DirectoryWorkspace(val id: String, val name: String, val runnerId: St
             !viable -> WorkspaceMachinesCopy.NO_AUTO_MACHINE
             else -> null
         }
-        // One healthy machine is said by its name, as on a local-folder workspace (and the Apple sidebars).
-        if (attached.size == 1 && warning == null) return null
+        // Only a warning is drawn in the row: one machine is said by its name, several by a long press listing them (web: a tooltip).
+        if (warning == null) return null
         return MachineBadge(WorkspaceMachinesCopy.machineCount(attached.size), warning)
     }
 }
 data class MachineBadge(val label: String, val warning: String?)
+
+/** A GitHub workspace's machines by name, in priority order: [runners]' names (Orbit Cloud by its label), else the machine's own runner's. */
+fun DirectoryWorkspace.machineNames(runners: List<DirectoryRunner>): List<String> = machines?.takeIf { source == "GITHUB" }.orEmpty().mapNotNull { m ->
+    runners.firstOrNull { ObjectId.same(it.id, m.runnerId) }
+        ?.let { if (io.orbitd.android.management.RunnerPage.isManaged(it.id, managed = it.managed)) io.orbitd.android.management.RunnerCopy.MANAGED_RUNNER_LABEL else it.name }
+        ?: m.runner?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.name }
+}
 
 /** One machine attached to a workspace (`GET /workspaces` `machines[]`, server `machineView`): the runner it is, where its checkout is,
  * whether Auto may place sessions on it, and its clone. Every slot but the ids optional: the server sends nulls. */
