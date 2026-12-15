@@ -390,7 +390,8 @@ object InlineLandingCalls {
     }
 
     /**
-     * The compact card's title. The task count is left to the call label above the card, so a phone fits it on one line;
+     * The landing card's title, compact or full. The task count is left to the call label above the card (or a landed
+     * receipt's summary line), so a phone fits it on one line;
      * a blocked landing says which kind of check stopped it, as web does, not the raw failure code.
      */
     fun compactTitle(candidate: ProjectLandingCandidate): String {

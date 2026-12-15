@@ -136,7 +136,6 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:steps:s2:sandbox").assertTextEquals("Sandbox")
         compose.onNodeWithTag("$tag:steps:s4:sandbox").assertTextEquals("Sandbox · ci-node:22-bookworm · 2 CPU")
         assertEquals("0.5 CPU", LandingCandidateCopy.sandboxCpu(0.5))
-        assertEquals("Landing blocked · CHECK_FAILED", LandingCandidateCopy.blockedTitle("CHECK_FAILED", "Failed"))
     }
 
     @Test fun inFlightCardShowsFiveStageStripTurn1PlanLiveStepsAndCancel() {
@@ -162,7 +161,7 @@ class InlineLandingCardViewTest {
 
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:live").assertExists()
-        compose.onNodeWithTag("$tag:title").assertTextContains("Landing into main · 4 tasks batched", substring = true)
+        compose.onNodeWithTag("$tag:title").assertTextEquals("↻ Landing into main")
         compose.onNodeWithTag("$tag:stages:prepare").assertTextEquals("✓ Prepare")
         compose.onNodeWithTag("$tag:stages:plan").assertTextEquals("✓ Plan")
         compose.onNodeWithTag("$tag:stages:verify").assertTextEquals("↻ Verify 2/3")
@@ -288,7 +287,8 @@ class InlineLandingCardViewTest {
 
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:settled").assertExists()
-        compose.onNodeWithTag("$tag:title").assertTextContains("Landed into main · 3f1c2a9 · 4 tasks", substring = true)
+        compose.onNodeWithTag("$tag:title").assertTextEquals("✓ Landed into main · 3f1c2a9")
+        compose.onNodeWithTag("$tag:summary").assertTextContains("4 tasks · ", substring = true)
         compose.onNodeWithTag("$tag:tree-seal").assertTextEquals("✓ verified tree 5e5bfca == landed tree 5e5bfca")
         compose.onNodeWithTag("$tag:steps").assertDoesNotExist()
 

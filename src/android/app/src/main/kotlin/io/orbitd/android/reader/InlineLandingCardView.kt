@@ -463,8 +463,8 @@ internal fun InlineLandingCandidateCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        // The Details sheet's title is narrower than the chat; its task count is in the chat card's call label.
-                        "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, if (startExpanded) 0 else candidate.taskCount)}",
+                        // Short enough for a phone; the task count moves to the summary line below.
+                        "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, 0)}",
                         Modifier.weight(1f).testTag("$tag:title"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -499,7 +499,10 @@ internal fun InlineLandingCandidateCard(
                         )
                     }
                 }
-                val summary = InlineLandingCalls.compactReceiptSummary(candidate)
+                val summary = listOfNotNull(
+                    candidate.taskCount.takeIf { it > 0 }?.let { "$it ${if (it == 1) "task" else "tasks"}" },
+                    InlineLandingCalls.compactReceiptSummary(candidate).ifEmpty { null },
+                ).joinToString(" · ")
                 if (summary.isNotEmpty()) {
                     Text(summary, Modifier.testTag("$tag:summary"), style = MaterialTheme.typography.labelSmall, color = muted)
                 }
@@ -560,15 +563,13 @@ internal fun InlineLandingCandidateCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Review modes say who holds the decision; otherwise the compact card's short title, so a phone shows it whole
+                // (the task count is in the call label above).
                 val heading = when {
                     reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${ReviewCopy.coordinatorSorting}"
                     reviewMode == OwnerReviewMode.QUESTION -> "◆ ${ReviewCopy.oneQuestionBeforeLanding(candidate.targetBranch)}"
                     reviewMode == OwnerReviewMode.UNTRUSTED -> "◆ ${ReviewCopy.untrustedTitle}"
-                    // The Details sheet uses the compact card's shorter title, so a phone shows it whole.
-                    startExpanded -> InlineLandingCalls.compactTitle(candidate)
-                    isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
-                    isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
-                    else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
+                    else -> InlineLandingCalls.compactTitle(candidate)
                 }
                 Text(
                     buildAnnotatedString {

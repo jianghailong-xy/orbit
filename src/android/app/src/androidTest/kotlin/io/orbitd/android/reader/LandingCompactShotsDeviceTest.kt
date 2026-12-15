@@ -29,7 +29,8 @@ import org.junit.Test
 
 /**
  * Emulator frames of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup): verifying with the
- * running check named, quiet, ready to merge, blocked, landed, and the Details sheet opened over the chat. Sample project
+ * running check named, quiet, ready to merge, blocked, landed, the Details sheet opened over the chat, and the full card as the
+ * project page draws it. Sample project
  * "Acme Notes". Saved into the app's files under `landing-compact-shots/`, taken out with `run-as`.
  */
 class LandingCompactShotsDeviceTest {
@@ -70,7 +71,7 @@ class LandingCompactShotsDeviceTest {
             ),
         )
 
-    private fun show(candidate: ProjectLandingCandidate) {
+    private fun show(candidate: ProjectLandingCandidate, compact: Boolean = true) {
         compose.runOnUiThread {
             compose.activity.setContent {
                 OrbitTheme(darkTheme = false) {
@@ -79,7 +80,7 @@ class LandingCompactShotsDeviceTest {
                             Text("Coordinator", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 12.dp))
                             Text("Submitted the three sync badge tasks for landing.", modifier = Modifier.padding(bottom = 8.dp))
                             InlineLandingCandidateCard(
-                                candidate = candidate, now = now, hasCoordinator = true, compact = true,
+                                candidate = candidate, now = now, hasCoordinator = true, compact = compact,
                                 onApprove = { null }, onDecline = { null }, onCancel = { null },
                             )
                             Text("I'll tell you when it lands.", modifier = Modifier.padding(top = 12.dp))
@@ -117,6 +118,18 @@ class LandingCompactShotsDeviceTest {
         capture("5-landed", "$card:compact")
         compose.onNodeWithTag("$card:details").performClick()
         capture("5b-landed-details", "$card:details-sheet")
+        closeSheet()
+
+        // The full card as the project page draws it, at a phone's width.
+        show(candidate(LandingCandidateStates.VERIFYING), compact = false)
+        capture("6-full-verifying", "$card:title")
+        show(candidate(LandingCandidateStates.AWAITING_OWNER, unit = passed, apk = passed, copy = passed), compact = false)
+        capture("7-full-ready-to-merge", "$card:approve")
+        show(candidate(LandingCandidateStates.FAILED, unit = LandingPlanStepStatuses.FAILED, apk = passed, copy = LandingPlanStepStatuses.CANCELLED,
+            failureCode = "STEP_FAILED"), compact = false)
+        capture("8-full-blocked", "$card:title")
+        show(candidate(LandingCandidateStates.LANDED, unit = passed, apk = passed, copy = passed), compact = false)
+        capture("9-full-landed", "$card:title")
     }
 
     /** Back closes the Details sheet, so its scrim does not dim the next frame. */
