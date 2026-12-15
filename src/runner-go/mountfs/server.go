@@ -84,10 +84,13 @@ type Config struct {
 	// Runner holds the bounds every mount of this runner process shares (§4).
 	Runner *RunnerLimits
 	Logf   func(format string, args ...any)
+	// Space reads the size and the free bytes of the worktree's file system for the free-space floor
+	// (§4). nil, which is every production mount, reads the worktree's own file system; tests set it
+	// so a mount does not depend on the free space of the host they run on.
+	Space func() (total, free uint64, err error)
 
 	now   func() time.Time
 	sleep func(ctx context.Context, d time.Duration) error
-	space func() (total, free uint64, err error)
 	tune  tuning
 }
 
@@ -307,7 +310,7 @@ func New(cfg Config) (*Server, error) {
 		r.close()
 		return nil, fmt.Errorf("The worktree's watcher could not be started: %v.", err)
 	}
-	space := cfg.space
+	space := cfg.Space
 	if space == nil {
 		space = r.fsSpace
 	}
