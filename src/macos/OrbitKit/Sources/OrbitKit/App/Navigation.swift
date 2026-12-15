@@ -571,11 +571,12 @@ public struct NavState: Equatable, Sendable {
 
     /// The new-session draft's frame, opened from a list or from a folder's page. A draft over a
     /// folder's page is pushed *over* it — the back swipe returns to the folder, and the session it
-    /// creates is filed in it — while one opened from a list replaces the page the detail pane is
+    /// creates is filed in it — and so is one over a project's sessions page, which stays the iPad
+    /// column's page, while one opened from a list replaces the page the detail pane is
     /// showing, as it always did.
     public mutating func openDraft(agentID: String, folderID: String?) {
         let node = NavNode.compose(agentID: agentID, folderID: folderID)
-        if folderPage != nil {
+        if folderPage != nil || projectSessionsPage != nil {
             withPath { $0.append(node) }
         } else {
             replaceTop(with: node)
