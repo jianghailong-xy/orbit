@@ -851,8 +851,18 @@ struct QuestionCard: View {
     #if os(macOS)
     /// Which question's own-answer field is being typed in: it draws the field's focused edge.
     @FocusState private var focusedField: String?
+    #else
+    @Environment(\.horizontalSizeClass) private var hSize
     #endif
     private var draft: QuestionReviewDraft { drafts.question(approval.id) }
+
+    #if os(iOS)
+    /// A full-width iPad draws the card whole in the conversation and answers it there, as the Mac
+    /// does (board docs/mocks/ipad-question-card, ③). Decided by the window's width, not the device:
+    /// the iPhone, and an iPad window in a narrow Split View or Slide Over slot, keep the preview and
+    /// the review sheet (④).
+    private var inlineOnPad: Bool { hSize == .regular && !inReview }
+    #endif
 
     private var questions: [AskQuestion] {
         // Shown in the owner's language where the server translated it (Settings › Translation, 3A);
@@ -870,6 +880,10 @@ struct QuestionCard: View {
         if inReview { reviewLayout } else { inlineCard }
         #else
         reviewLayout
+            // No review to open: `ApprovalReviewLayout` then draws the card with its content and buttons.
+            .transformEnvironment(\.approvalReviewTarget) { target in
+                if inlineOnPad { target = nil }
+            }
         #endif
     }
 
@@ -881,13 +895,43 @@ struct QuestionCard: View {
             // 360px cap so every line stays visible and the transcript does the scrolling.
             questionList
             #else
-            ForEach(questions) { q in questionBlock(q) }
+            if inlineOnPad {
+                // One box per question, as the Mac's, so two questions on one card read as two.
+                ForEach(questions) { q in
+                    questionBlock(q)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.10))
+                        }
+                }
+            } else {
+                ForEach(questions) { q in questionBlock(q) }
+            }
             #endif
         } actions: {
+            #if os(iOS)
+            if inlineOnPad {
+                // Side by side at their own width under the card: full-width bars across an iPad's
+                // transcript column would read as banners, not buttons.
+                HStack(spacing: 10) {
+                    submitButton
+                    chatButton
+                }
+                .fixedSize()
+            } else {
+                ApprovalActions {
+                    submitButton
+                    chatButton
+                }
+            }
+            #else
             ApprovalActions {
                 submitButton
                 chatButton
             }
+            #endif
         }
     }
 
