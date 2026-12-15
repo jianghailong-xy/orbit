@@ -8891,6 +8891,34 @@ button.toast--pill:focus-visible {
   min-width: 0;
   max-width: 100%;
 }
+.composer-machine-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-machine-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer-machine-icon {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.composer-machine-pin {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-3);
+}
+.composer-toolbar .composer-machine-pill.is-warning .orbit-choice-value {
+  color: var(--warning);
+}
+.composer-machine-pill.is-warning .composer-machine-icon {
+  color: var(--warning);
+}
 .composer-machine-option {
   display: grid;
   gap: 2px;

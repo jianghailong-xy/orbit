@@ -99,9 +99,10 @@ internal object ComposerMachine {
 }
 
 /**
- * The composer's machine pill, under the place pill (board `auto` / `override` frames): `Auto · <recommended>` or the machine picked,
- * shown only when the workspace has two or more machines. Its menu lists Auto (priority order) with the recommendation, then every
- * attached machine — Manual-only ones included — with its live availability.
+ * The composer's machine pill, under the place pill (board `auto` / `override` frames): the machine it will run on — the recommended
+ * one, or the machine picked, with a pin glyph — shown only when the workspace has two or more machines. With none ready it warns
+ * "No machine ready". Its menu opens with Pick for me and the recommendation, then every attached machine — Manual-only ones
+ * included — with its live availability.
  */
 @Composable
 internal fun MachinePill(
@@ -115,26 +116,39 @@ internal fun MachinePill(
 ) {
     if (machines.size < 2) return
     var open by remember { mutableStateOf(false) }
-    val label = picked?.let(ComposerMachine::name) ?: recommended?.let { Copy.autoOn(ComposerMachine.name(it)) } ?: Copy.AUTO
+    val refused = picked == null && recommended == null
+    val label = picked?.let(ComposerMachine::name) ?: recommended?.let(ComposerMachine::name) ?: Copy.NO_MACHINE_READY
+    val spoken = when {
+        picked != null -> Copy.runsPinned(label)
+        recommended != null -> Copy.runsAutomatically(label)
+        else -> Copy.NO_MACHINE_READY_ARIA
+    }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val amber = Ink.amber
     Box {
         Row(
             Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                 .clickable(enabled = enabled, role = Role.Button) { open = true }
-                .semantics(mergeDescendants = true) { contentDescription = Copy.pill(label) }
+                .semantics(mergeDescendants = true) { contentDescription = spoken }
                 .testTag("new-session-machine")
                 .heightIn(min = 32.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_runner), null, Modifier.size(15.dp), tint = muted)
+            Icon(painterResource(if (refused) R.drawable.ic_warning else R.drawable.ic_runner), null, Modifier.size(15.dp),
+                tint = if (refused) amber else muted)
             Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (refused) amber else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.widthIn(max = 200.dp))
+            if (picked != null) {
+                Spacer(Modifier.width(5.dp))
+                Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(12.dp), tint = muted)
+            }
             Spacer(Modifier.width(6.dp))
             Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
         }
         OrbitDropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.testTag("new-session-machine-menu").widthIn(min = 260.dp)) {
-            MachineOption(Copy.AUTO_PRIORITY, preview?.refusal ?: recommended?.let { Copy.recommended(ComposerMachine.name(it)) },
+            MachineOption(Copy.PICK_FOR_ME, preview?.refusal ?: recommended?.let { Copy.autoNow(ComposerMachine.name(it)) },
                 on = picked == null) { open = false; onPick(null) }
             machines.forEach { machine ->
                 MachineOption(ComposerMachine.name(machine), ComposerMachine.detailLine(machine, managed, preview?.reasons?.get(machine.id)),
