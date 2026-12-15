@@ -6,6 +6,8 @@
 #     digest, the tag's index or a platform's under it;
 #   - keep what the live hosted-runner profile pins, the runners' three images and the sandboxes' two, even if no Pod
 #     pulled it recently;
+#   - keep every image of this registry that a Pod of the cluster names, by tag or by digest: a hosted runner started on
+#     an older release keeps that image after the profile has moved on, and must still be able to pull it;
 #   - delete the rest by digest through the registry's API, then garbage-collect (never with -m: it deletes buildx
 #     OCI index child manifests) and restart the registry, whose in-memory blob cache still holds what was deleted;
 #   - collect nothing while an upload is in flight, and neither collect nor restart when nothing was deleted.
@@ -100,6 +102,29 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: registry-prune
+subjects:
+  - kind: ServiceAccount
+    name: registry-prune
+    namespace: orbit-registry
+---
+# The images the cluster's Pods run, in every namespace: what they name is kept.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: registry-prune-pods
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: registry-prune-pods
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: registry-prune-pods
 subjects:
   - kind: ServiceAccount
     name: registry-prune
@@ -241,6 +266,26 @@ data:
       log "could not read the live profile pins; skipping $PINNED_REPOS"
     fi
 
+    # What the cluster's Pods run from this registry, by any of the names it answers to: "<repository> <tag or
+    # digest>" lines, from each container's image and the digest its runtime resolved. Unknown is never none.
+    if ! pods=$(kubectl get pods -A -o json) || ! podrefs=$(jq -er '.items[]
+        | ((.spec.containers + (.spec.initContainers // []) + (.spec.ephemeralContainers // []))[].image),
+          (((.status.containerStatuses // []) + (.status.initContainerStatuses // []))[].imageID)' <<< "$pods"); then
+      log "could not list the cluster's Pods; skip"
+      exit 0
+    fi
+    inuse=$(printf '%s\n' "$podrefs" | sed -E 's#^[a-z-]+://##' \
+      | grep -E '^((10\.66\.0\.3|localhost|127\.0\.0\.1):30500|registry\.orbit-registry[^/]*:5000)/' \
+      | sed -E 's#^[^/]+/##' | awk '{
+          ref = $0
+          if ((i = index(ref, "@")) > 0) { name = substr(ref, 1, i - 1); print_digest = substr(ref, i + 1) } else { name = ref; print_digest = "" }
+          tag = ""
+          if (match(name, /:[^:\/]+$/)) { tag = substr(name, RSTART + 1); name = substr(name, 1, RSTART - 1) }
+          if (print_digest != "") print name, print_digest
+          if (tag != "") print name, tag
+        }' | sort -u)
+    log "in use by Pods: $(printf '%s\n' "$inuse" | grep -c .) references"
+
     # 2. Delete what no retention rule keeps.
     deleted=0
     for repo in $repos; do
@@ -257,6 +302,9 @@ data:
 
       # What production pulled from this repository in the last 7 days, tags and digests.
       pulled=" $(awk -v r="$repo" '$2 == r {print $3}' "$RECORD" | sort -u | tr '\n' ' ')"
+      # What the cluster's Pods name in it is kept as what production pulled is, and never left out below.
+      used=" $(awk -v r="$repo" '$1 == r {print $2}' <<< "$inuse" | tr '\n' ' ')"
+      pulled="$pulled$used"
       protected="$pulled"
       case " $PINNED_REPOS " in
         *" $repo "*)
@@ -303,7 +351,7 @@ data:
           continue 2
         fi
         # On its own it is an image's manifest that no tag reaches; an index has others under it.
-        case " $BY_TAG_ONLY " in *" $repo "*) [ "$more" = "$m" ] && continue ;; esac
+        case " $BY_TAG_ONLY " in *" $repo "*) [ "$more" = "$m" ] && case "$used" in *" $m "*) ;; *) continue ;; esac ;; esac
         keep="$keep $(echo $more)"
       done
 
