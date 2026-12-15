@@ -47,11 +47,13 @@ function harness(previewCreateMany: (ownerId: string, dto: unknown) => Promise<u
         workspaceId: WORKSPACE,
         provider: AgentProvider.CLAUDE,
       }),
+      findUniqueOrThrow: async () => ({ workspace: { id: WORKSPACE, name: 'Home' }, coordinatorForProject: null }),
       // A raised card moves the session's row in its owner's list (session.listed_at, session-listed-at.ts).
       updateMany: async () => ({ count: 1 }),
     },
     approval: {
       findUnique: async () => null,
+      findMany: async () => [],
       create: async ({ data }: { data: Record<string, unknown> }) => {
         created.push(data);
         return { id: 'approval-1', status: 'PENDING', ...data };
@@ -253,7 +255,7 @@ test('the batch door’s refusal of `verification` still files the card', async 
   assert.equal((h.created[0].input as Record<string, unknown>).preview, undefined);
 });
 
-test('every other card is stored exactly as the runner sent it', async () => {
+test('a project card shows coordinator context without requesting a task dispatch preview', async () => {
   const h = harness(async () => PREVIEW);
 
   await h.controller.createApproval({ id: RUNNER_ID }, SESSION, {
@@ -263,7 +265,10 @@ test('every other card is stored exactly as the runner sent it', async () => {
   });
 
   assert.deepEqual(h.previewCalls, [], 'a project create has no dispatch to preview');
-  assert.deepEqual(h.created[0].input, { title: 'Checkout rewrite', goal: 'one page' });
+  assert.deepEqual(h.created[0].input, {
+    title: 'Checkout rewrite', goal: 'one page',
+    coordinator: { mode: 'bind', currentProject: null, workspace: { id: uuidToBase62(WORKSPACE), name: 'Home' }, engine: 'claude' },
+  });
 });
 
 test('a controller built without a tasks service files the card unchanged', async () => {
