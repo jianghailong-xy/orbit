@@ -157,6 +157,14 @@ test('a stop no one asked for is told to the owning session and readable after i
     assert.equal((await w.row(gone.id)).failure, 'Its run Pod is gone: it was deleted, or its node was lost.');
     assert.match((await stopNotice(w.told, gone.id)).text, /stopped unexpectedly \(LOST\)\. Its run Pod is gone: it was deleted, or its node was lost\. Its files are kept\./);
 
+    // OUT_OF_MEMORY keeps its own words, and is not told twice. (Before the breach: a breach refuses new creates.)
+    const oom = await w.running(accountId, sessionId);
+    w.cluster.stopPod(sandboxRunPodName(oom.id), 137, 'OOMKilled');
+    await w.lifecycle.advance(oom.id);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.ok(w.told.some((n) => n.key.startsWith(`sandbox:${oom.id}:oom:`)));
+    assert.ok(!w.told.some((n) => n.key.startsWith(`sandbox:${oom.id}:stopped:`)));
+
     const breached = await w.running(accountId, sessionId);
     w.supervisors.set(sandboxRunPodName(breached.id), { breaches: [{ target: '10.0.0.1:6443', at: w.clock.now.toISOString() }] });
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: breached.id, reason: 'NETWORK_UNCONFINED' }]);
@@ -165,14 +173,6 @@ test('a stop no one asked for is told to the owning session and readable after i
     assert.equal((await stopNotice(w.told, breached.id)).text, `Sandbox ${uuidToBase62(breached.id)} stopped unexpectedly (NETWORK_UNCONFINED). Its supervisor reached 10.0.0.1:6443 at a re-probe; the sandbox network must block these addresses. Its files are kept. Orbit stopped it because its network was not confined, and refuses new sandboxes and wakes until its network check passes again; try again later.`);
     const listedBreach = await listed(control, accountId, breached.id);
     assert.deepEqual([listedBreach?.stopReason, listedBreach?.failure], ['NETWORK_UNCONFINED', unconfined.failure]);
-
-    // OUT_OF_MEMORY keeps its own words, and is not told twice.
-    const oom = await w.running(accountId, sessionId);
-    w.cluster.stopPod(sandboxRunPodName(oom.id), 137, 'OOMKilled');
-    await w.lifecycle.advance(oom.id);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.ok(w.told.some((n) => n.key.startsWith(`sandbox:${oom.id}:oom:`)));
-    assert.ok(!w.told.some((n) => n.key.startsWith(`sandbox:${oom.id}:stopped:`)));
   });
 
   await t.test('(2) Android: LOST and NETWORK_UNCONFINED told, and the PURGED device listed with its reason for a day', async () => {
