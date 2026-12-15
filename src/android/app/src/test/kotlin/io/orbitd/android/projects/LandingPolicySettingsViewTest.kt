@@ -294,10 +294,10 @@ class LandingPolicySettingsViewTest {
         compose.waitForIdle()
 
         compose.onNodeWithTag("owner-request:req-lp:kind").assertTextEquals(LandingPolicyCopy.changeTag)
-        // The change first: a summary and the marked clause; the exact texts one switch away.
+        // The change first: a summary and the changed line only (no markers); the exact texts one switch away.
         compose.onNodeWithTag("owner-request:req-lp:summary").assertTextEquals("1 insertion")
         compose.onNodeWithTag("owner-request:req-lp:changes")
-            .assertTextEquals("• Run unit tests.\n• Run headless browser visual check.")
+            .assertTextEquals("• Run headless browser visual check.")
         compose.onNodeWithTag("owner-request:req-lp:previous").assertDoesNotExist()
         compose.onNodeWithTag("owner-request:req-lp:view:previous").performClick()
         compose.onNodeWithTag("owner-request:req-lp:previous").assertTextEquals("• Run unit tests.")

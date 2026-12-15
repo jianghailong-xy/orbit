@@ -57,8 +57,8 @@ struct ConsoleView: View {
     /// Agent Tools, from the window toolbar (docs/mocks/agent-tools board ⑤).
     @State private var showAgentTools = false
     #endif
-    /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu
-    /// or the Mac toolbar.
+    /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu.
+    /// The Mac shows them in a column beside the conversation instead (`openSettings`).
     @State private var settingsSession: Session?
     #if os(macOS)
     /// The transcript's jump-up pill, which the header draws in its row (`MacJumpUp`).
@@ -364,13 +364,15 @@ struct ConsoleView: View {
     /// The session's title, which opens its settings as the web's title does (`.workspace-name-button`,
     /// docs/mocks/session-settings-column ③) and looks the same hovered as at rest (docs/mocks/session-title-hover).
     @ViewBuilder private func macHeaderTitle(_ session: Session?) -> some View {
+        // Brand blue while its settings are open beside it (③-c), as the Project sessions button is.
+        let open = session != nil && appModel.macSessionSettingsID == session?.id
         let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
             .font(.orbitHeader)
-            .foregroundStyle(OrbitTokens.Palette.text1)
+            .foregroundStyle(open ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
             .lineLimit(1)
             .truncationMode(.tail)
         if let session, session.effectiveLifecycleState != .trash, session.isLanding != true {
-            Button { settingsSession = session } label: { title.contentShape(Rectangle()) }
+            Button { openSettings(session) } label: { title.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Session settings")
                 .accessibilityAddTraits(.isHeader)
@@ -1022,10 +1024,10 @@ struct ConsoleView: View {
                 .task { await appModel.loadSessionTags() }
         }
         #else
-        // The Mac heads the conversation itself (`macHeader`): its ⋯ raises Rename… and Tags… as the
+        // The Mac heads the conversation itself (`macHeader`): its ⋯ holds Rename… and Tags… as the
         // phone's nav-bar menu does, and Share is the button beside it. The window toolbar keeps none of
-        // the session's actions (board docs/mocks/macos-web-alignment, session row "Header").
-        .sessionRenameAlert(isPresented: $renaming, draft: $renameDraft, sessionID: sessionID)
+        // the session's actions (board docs/mocks/macos-web-alignment, session row "Header"). Rename…
+        // focuses the settings column's Name rather than raising an alert.
         // Keep the conversation header's Project sessions count and spinner current while the
         // right-hand project column is closed (open, SessionProjectPage polls these itself).
         .task(id: macProjectButtonReadAddress) {
@@ -1248,6 +1250,15 @@ struct ConsoleView: View {
     }
     #endif
 
+    /// The title and ⋯ Settings…: the phone's sheet, or the Mac's column beside the conversation (web).
+    private func openSettings(_ session: Session) {
+        #if os(macOS)
+        appModel.toggleMacSessionSettings()
+        #else
+        settingsSession = session
+        #endif
+    }
+
     private func sessionWorkspace(_ session: Session) -> Agent? {
         appModel.agents?.items.first { $0.id == (session.agent?.id ?? session.agentId) }
     }
@@ -1306,8 +1317,13 @@ struct ConsoleView: View {
                 }
                 OrbitMenuSection {
                     OrbitMenuAction("Rename…", systemImage: "pencil") {
+                        #if os(macOS)
+                        // The Mac renames in the settings column's Name, as the web does (session-settings-column ④).
+                        appModel.renameInMacSessionSettings()
+                        #else
                         renameDraft = session.title ?? ""
                         renaming = true
+                        #endif
                     }
                     OrbitMenuAction(session.pinnedAt == nil ? "Pin" : "Unpin",
                                     systemImage: session.pinnedAt == nil ? "pin" : "pin.slash") {
@@ -1321,7 +1337,7 @@ struct ConsoleView: View {
                         taggingSession = session
                     }
                     OrbitMenuAction(SessionSettingsPanel.menuItem, systemImage: "gearshape") {
-                        settingsSession = session
+                        openSettings(session)
                     }
                     #if os(macOS)
                     // What the agent here can reach in Orbit and what it was told (docs/mocks/agent-tools

@@ -2474,6 +2474,10 @@ public final class APIClient: @unchecked Sendable {
         try await post("managed-runner/retry",
                        body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey, revision: revision))
     }
+    /// Wake the owner's managed runner where the server offers it (`actions.canWake`).
+    public func wakeManagedRunner(idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
+        try await post("managed-runner/wake", body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey))
+    }
     /// Update Now for the owner's Orbit Cloud runner. A busy runner answers 409 `MANAGED_RUNNER_BUSY` (see
     /// `ManagedRunnerUpdateNow.busy`) unless `interruptTurns` is true.
     public func updateManagedRunnerNow(interruptTurns: Bool) async throws -> ManagedRunnerStatus {

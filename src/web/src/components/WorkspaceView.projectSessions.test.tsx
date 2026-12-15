@@ -762,15 +762,14 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(projectRow().classList.contains('active')).toBe(true);
   });
 
-  it('folds with its ✕, which keeps ?project= on the address so the title bar’s button brings it back', async () => {
+  it('has no ✕ while docked; the title bar’s button folds it and keeps ?project= on the address', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
-    const close = column()!.querySelector('.session-project-page-header .session-folder-back')!;
-    expect(close.getAttribute('aria-label')).toBe('Hide project sessions');
-    // The ✕ ends the bar, top-right, as every other panel's does (owner 2026-11-27).
-    expect(close.closest('.session-project-page-header')!.lastElementChild).toBe(close);
-    await click(close, 'the column ✕');
+    const head = column()!.querySelector('.session-project-page-header')!;
+    expect(head.querySelector('.session-folder-back')).toBeNull();
+    expect(head.lastElementChild?.classList.contains('session-project-page-open')).toBe(true);
+    await click(projectSessionsButton(), 'the Project sessions button');
     await until(() => expect(column()).toBeNull());
     expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
@@ -1181,7 +1180,7 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
-    await click(column()!.querySelector('.session-project-page-header .session-folder-back'), 'the column ✕');
+    await click(button(), 'the Project sessions button');
     await until(() => expect(column()).toBeNull());
     expect(stored.get('orbit.projectColumnFolded')).toBe('1');
     // A fresh page (a reload) keeps it folded, the address still naming the project.

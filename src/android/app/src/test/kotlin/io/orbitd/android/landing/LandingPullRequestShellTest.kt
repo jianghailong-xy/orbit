@@ -150,8 +150,10 @@ class LandingPullRequestShellTest {
     @Test fun theSectionOffersBothChoicesInTheBoardsWords() {
         openSettings(settings("pullRequest"))
         compose.onNodeWithText(WorkspaceLandingWords.SECTION).performScrollTo().assertIsDisplayed()
+        // One row (board docs/mocks/workspace-settings-redesign): the lead as its title, the chosen mode's words under the two modes.
+        compose.onNodeWithText(WorkspaceLandingWords.LEAD.removeSuffix(".")).assertExists()
         compose.onNodeWithText(WorkspaceLandingWords.PULL_REQUEST_BODY).assertExists()
-        compose.onNodeWithText(WorkspaceLandingWords.PUSH_AS_ME_BODY).assertExists()
+        compose.onAllNodesWithText(WorkspaceLandingWords.PUSH_AS_ME_BODY).assertCountEquals(0)
         compose.onNodeWithTag("landing-setting:PULL_REQUEST:badge", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("landing-setting:PUSH_AS_ME:badge", useUnmergedTree = true).assertTextEquals("Default")
         compose.onNodeWithTag("landing-setting:PULL_REQUEST").assertIsSelected()
@@ -180,6 +182,7 @@ class LandingPullRequestShellTest {
         compose.waitUntil(60_000) { writes.isNotEmpty() }
         assertEquals("w1" to buildJsonObject { put("landingMode", "PUSH_AS_ME") }, writes.single())
         compose.onNodeWithTag("landing-setting:PUSH_AS_ME").assertIsSelected()
+        compose.onNodeWithText(WorkspaceLandingWords.PUSH_AS_ME_BODY).assertExists()
     }
 
     @Test fun aRefusedPushIsExplainedAndOffersToConnectAgain() {

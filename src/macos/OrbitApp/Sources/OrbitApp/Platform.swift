@@ -553,6 +553,9 @@ private struct WebWindowChromeModifier: ViewModifier {
                     }
                 }
             }
+            // A page's own toolbar items (Tasks, Wiki, a session folder…) keep the toolbar attached even without
+            // the spacer, so in fullscreen hide the whole window toolbar: no toolbar, no white strip.
+            .toolbar(suppressUnifiedToolbar ? .hidden : .automatic, for: .windowToolbar)
             .modifier(WindowToolbarHidden())
             .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())

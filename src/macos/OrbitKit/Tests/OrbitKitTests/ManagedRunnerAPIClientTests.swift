@@ -46,8 +46,8 @@ private func managedSentBody(of request: URLRequest) -> Data {
 }
 
 /// The managed runner endpoints as macOS and iOS call them: the capability (a pre-feature server's
-/// 404 is no capability), the status read, and the two writes — Retry names the revision it read
-/// and one idempotency key, Set up only the key. Every answer is a server state sample from
+/// 404 is no capability), the status read, and the writes — Retry names the revision it read
+/// and one idempotency key, while Set up and Wake send only the key. Every answer is a server state sample from
 /// src/shared/src/managed-runner-states.fixture.json.
 final class ManagedRunnerAPIClientTests: XCTestCase {
     override func setUp() {
@@ -70,7 +70,7 @@ final class ManagedRunnerAPIClientTests: XCTestCase {
     }
 
     /// A state's status body, exactly as the fixture (and so the server) has it.
-    private static func body(_ name: String) throws -> Data {
+    fileprivate static func body(_ name: String) throws -> Data {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         var source: URL?
         for _ in 0..<12 {
@@ -139,6 +139,24 @@ final class ManagedRunnerAPIClientTests: XCTestCase {
         XCTAssertNotEqual(keys[0], keys[1])
     }
 
+    func testWakePostsOnlyAFreshUUIDForEachRequest() async throws {
+        let waking = try Self.body("waking: a message asked the sleeping runner")
+        ManagedRunnerURLProtocol.handler = { request in
+            request.httpMethod == "POST" && request.url?.path == "/api/managed-runner/wake" ? (202, waking) : (404, Data())
+        }
+        let api = client()
+        let status = try await api.wakeManagedRunner()
+        _ = try await api.wakeManagedRunner()
+        XCTAssertEqual(ManagedRunnerLogic.display(status)?.kind, .waking)
+        let keys = try ManagedRunnerURLProtocol.requests.map { sent in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? [String: String])
+            XCTAssertEqual(Set(body.keys), ["idempotencyKey"])
+            return try XCTUnwrap(UUID(uuidString: XCTUnwrap(body["idempotencyKey"])))
+        }
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertEqual(Set(keys).count, 2)
+    }
+
     func testSetUpPostsTheEnsureWithItsKeyAlone() async throws {
         let preparing = try Self.body("preparing: requested")
         ManagedRunnerURLProtocol.handler = { request in
@@ -160,6 +178,53 @@ final class ManagedRunnerAPIClientTests: XCTestCase {
         } catch {
             XCTAssertEqual(APIClient.refusalCode(error), "MANAGED_RUNNER_REVISION_CONFLICT")
             XCTAssertEqual(APIClient.failureReason(error), "The managed runner moved on: read it again.")
+        }
+    }
+}
+
+final class WorkspaceRowMenuTests: XCTestCase {
+    private func items(_ json: String, status: ManagedRunnerStatus? = nil) throws -> [WorkspaceRowMenuItem] {
+        let workspace = try JSONDecoder().decode(Agent.self, from: Data(json.utf8))
+        return WorkspaceRowMenuItem.items(for: workspace, managedStatus: status)
+    }
+
+    func testFolderWorkspace() throws {
+        XCTAssertEqual(try items(#"{"id":"w","name":"Work","runnerId":"local"}"#),
+                       [.newSession, .divider, .settings])
+    }
+
+    func testGitHubWorkspaceWithMachines() throws {
+        XCTAssertEqual(try items(#"{"id":"w","name":"Work","source":"GITHUB","machines":[{"id":"m","runnerId":"local","schedulingMode":"AUTO"}]}"#),
+                       [.newSession, .divider, .addMachine, .settings])
+    }
+
+    func testGitHubWorkspaceWithoutMachines() throws {
+        XCTAssertEqual(try items(#"{"id":"w","name":"Work","source":"GITHUB","machines":[]}"#),
+                       [.addMachine, .divider, .settings])
+        XCTAssertEqual(try items(#"{"id":"w","name":"Work","source":"GITHUB"}"#),
+                       [.addMachine, .divider, .settings])
+    }
+
+    func testConfigOnlyWorkspace() throws {
+        XCTAssertEqual(try items(#"{"id":"w","name":"Work"}"#), [.settings])
+    }
+
+    func testWakeNeedsTheAccountsSleepingOrStoppingRunnerAndServerPermission() throws {
+        for state in ["sleeping", "stopping: draining for sleep", "waking: a message asked the sleeping runner"] {
+            let data = try ManagedRunnerAPIClientTests.body(state)
+            let status = try JSONDecoder().decode(ManagedRunnerStatus.self, from: data)
+            let runnerID = try XCTUnwrap(status.runnerId)
+            let managed = #"{"id":"w","name":"Work","runnerId":"\#(runnerID)"}"#
+            let normal: [WorkspaceRowMenuItem] = [.newSession, .divider, .settings]
+            XCTAssertEqual(try items(managed, status: status), state.hasPrefix("waking") ? normal : [.wakeMachine] + normal, state)
+            XCTAssertEqual(try items(#"{"id":"w","name":"Work","runnerId":"local"}"#, status: status), normal)
+
+            var blocked = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var actions = try XCTUnwrap(blocked["actions"] as? [String: Any])
+            actions["canWake"] = false
+            blocked["actions"] = actions
+            let blockedStatus = try JSONDecoder().decode(ManagedRunnerStatus.self, from: JSONSerialization.data(withJSONObject: blocked))
+            XCTAssertEqual(try items(managed, status: blockedStatus), normal, state)
         }
     }
 }

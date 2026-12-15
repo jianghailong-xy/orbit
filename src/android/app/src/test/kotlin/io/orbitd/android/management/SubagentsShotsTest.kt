@@ -100,7 +100,7 @@ abstract class SubagentsShots {
                 SubagentsSection(api, true, {}, true, {})
             }
         }
-        await("5 of 6 · Edit")
+        await("5 of 6 enabled providers")
         shot("a-subagents-group")
         compose.onNodeWithTag("subagent-providers").performClick()
         await("Team Codex")
