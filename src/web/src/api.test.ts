@@ -205,16 +205,19 @@ describe('sendTurn intent protocol', () => {
     });
   });
 
-  it('uses explicit NEXT_TURN as the compatibility default', async () => {
+  it('names no intent by default and NEXT_TURN only when the caller queues for the next turn', async () => {
     const fetchMock = vi.fn(async () => okJson({
       turnId: 'turn-2', seq: 3, kind: 'message', placement: 'queued',
     }));
     vi.stubGlobal('fetch', fetchMock);
 
     await sendTurn('session-1', 'afterwards');
+    await sendTurn('session-1', 'next turn', undefined, undefined, 'NEXT_TURN');
 
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(init.body as string).intent).toBe('NEXT_TURN');
+    const [, placed] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(placed.body as string)).not.toHaveProperty('intent');
+    const [, queued] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(JSON.parse(queued.body as string).intent).toBe('NEXT_TURN');
   });
 
   it('preserves a structured CURRENT_WORK 409 for the composer to handle as non-placement', async () => {
