@@ -528,7 +528,10 @@ test('1. immediate semantic escalations (ask_owner, open_item_hand_over, GateVer
         actingSessionId: policySessionId,
         rawVerdict: {
           verdict: 'NEEDS_OWNER',
-          summary: 'Candidate drops a production index; requires explicit owner judgment.',
+          // R3 (docs/landing-agent-first-design.md §3.3): a flagged prompt injection goes straight to
+          // the owner — a person looks before any agent does — with no coordinator-first detour.
+          needsOwnerReason: 'PROMPT_INJECTION',
+          summary: 'The candidate diff carries text addressed to the reviewing agent; a person must look.',
         },
       });
       assert.equal(verdict.candidateState, 'AWAITING_OWNER');

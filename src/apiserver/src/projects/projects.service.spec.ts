@@ -6,6 +6,7 @@ import { everyPrerequisiteDoneOrRetiredSql } from '../tasks/task-dependencies';
 import { criterionKeyOf } from './project-acceptance';
 import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { ProjectsService } from './projects.service';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 
 const { PrismaClientKnownRequestError } = Prisma;
 
@@ -438,7 +439,7 @@ test('the sidebar also lists a closed project whose landing is still in flight',
       }
       if (query.sql.includes('"project_task_status_count"')) {
         rollupSql = query.sql;
-        rollupValues = query.values;
+        rollupValues = [...renderRawQuery([query]).values];
         return [{ projectId: 'done1', running: 0, done: 17, failed: 0, total: 17, lastActivityAt: null }];
       }
       return [];

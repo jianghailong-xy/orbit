@@ -225,8 +225,8 @@ describe('session row swipes on a phone', () => {
     expect(offset(row), 'a row at rest is not slid').toBe('');
 
     await swipe(row, 100);
-    expect(offset(row)).toBe('translateX(144px)');
-    expect(row.querySelector<HTMLElement>('.session-swipe-actions.leading')!.style.width).toBe('144px');
+    expect(offset(row)).toBe('translateX(150px)');
+    expect(row.querySelector<HTMLElement>('.session-swipe-actions.leading')!.style.width).toBe('150px');
     expect(completeMock).not.toHaveBeenCalled();
 
     await tap(row.querySelector('[aria-label="Complete"]')!);
@@ -237,8 +237,8 @@ describe('session row swipes on a phone', () => {
   it('swiping left exposes Share · Move · Delete, and Delete moves the session to Trash', async () => {
     const row = await mountRow();
     await swipe(row, -120);
-    expect(offset(row)).toBe('translateX(-216px)');
-    expect(row.querySelector<HTMLElement>('.session-swipe-actions.trailing')!.style.width).toBe('216px');
+    expect(offset(row)).toBe('translateX(-220px)');
+    expect(row.querySelector<HTMLElement>('.session-swipe-actions.trailing')!.style.width).toBe('220px');
     expect(titles(row, 'trailing')).toEqual(['Share', 'Move', 'Delete']);
 
     await tap(row.querySelector('[aria-label="Delete"]')!);
@@ -249,7 +249,7 @@ describe('session row swipes on a phone', () => {
   it('a long swipe right completes on release; a long swipe left only opens Delete', async () => {
     const row = await mountRow();
     await swipe(row, -390);
-    expect(offset(row)).toBe('translateX(-216px)');
+    expect(offset(row)).toBe('translateX(-220px)');
     expect(deleteMock, 'Delete never fires from a swipe alone').not.toHaveBeenCalled();
 
     // Straight from the open Delete edge through to past 60% of the row.

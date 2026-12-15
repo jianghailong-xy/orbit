@@ -5347,6 +5347,21 @@ export interface IntegrationCheckResult extends Omit<IntegrationCheckSpec, 'time
   durationMs: number;
   /** The last 16 KB of combined output — what a person reads to know why it is red. */
   outputTail: string;
+  /** LANDING_STEP_SHELL whose command exited wrong: the same command run again in the baseline view. */
+  baseline?: IntegrationCheckBaselineRun;
+}
+
+/**
+ * A failed landing step's command run again with the base commit's files under the candidate HEAD
+ * (docs/landing-agent-first-design.md §3.1). `error` says why no run could be compared, and then nothing else is set.
+ * A runner from before the baseline view sends none, which the server reads as NOT_COMPARABLE.
+ */
+export interface IntegrationCheckBaselineRun {
+  baseSha: string;
+  exitCode?: number;
+  durationMs?: number;
+  outputTail?: string;
+  error?: string;
 }
 
 /** A required check GitHub ran on a landing's pull request, as a GITHUB_CHECK result records it (§4.5). */
@@ -5448,6 +5463,9 @@ export interface IntegrationJobCommand {
   candidateRef?: string;
   /** PREPARE_CANDIDATE: ordered source commits/refs to merge or rebase onto upstreamRef. */
   candidateSourceCommits?: Array<{ taskId?: string; sha: string; ref?: string }>;
+  /** PREPARE_CANDIDATE: holding refs of this codebase's candidates that settled without landing and that no job
+   *  still uses, for the runner to delete (answered as `retiredCandidateRefsDeleted`). */
+  retiredCandidateRefs?: string[];
   /** LANDING_STEP_SHELL / LAND_CANDIDATE: exact candidate commit SHA and tree SHA to verify or land (J2). */
   candidateCommitSha?: string;
   candidateTreeSha?: string;
@@ -5466,6 +5484,8 @@ export interface IntegrationJobCommand {
      */
     sandbox?: ShellStepSandboxSpec;
   };
+  /** LANDING_STEP_SHELL: the candidate's base commit, whose tree a failed step is run again on (§3.1 baseline view). */
+  baselineSha?: string;
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
 }
@@ -5644,6 +5664,9 @@ export interface IntegrationJobResultRequest {
   diffStat?: string | null;
   /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
   diffExcerpt?: string | null;
+  /** With PREPARE_CANDIDATE, whatever its state: the command's `retiredCandidateRefs` gone from the remote after
+   *  the job, deleted now or already absent. */
+  retiredCandidateRefsDeleted?: string[];
   checks?: IntegrationCheckResult[];
   conflicts?: string[];
   errorCode?: string | null;
@@ -6151,6 +6174,32 @@ export interface ProjectLandingPlanStepDto {
   quietSeconds?: number | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /**
+   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2307:
+   * `SAME` made it PREEXISTING. Null until a failing run reports a comparison, and from an older server.
+   */
+  baseline?: {
+    outcome: 'RUNNING' | import('./enums').BaselineOutcome;
+    /** The candidate's base commit, shortened to 7 characters. */
+    baseSha7: string;
+    exitCode: number | null;
+    /** The problem lines both runs share. */
+    summary: string | null;
+  } | null;
+  /** The plan revision this step was created under (2307); 1 for every step of an unamended plan. */
+  planRevision?: number;
+  /** On an AMENDED step: the step that replaced it, or null when the amendment dropped it. */
+  amendedByStepId?: string | null;
+}
+
+/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2307). */
+export interface ProjectLandingPlanAmendmentDto {
+  round: number;
+  reason: string;
+  replaced: Array<{ stepId: string; byStepId: string | null; why: string }>;
+  /** The steps this round added beside its replacements; absent when it added none. */
+  added?: string[];
+  at: string;
 }
 
 /** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
@@ -6165,8 +6214,25 @@ export interface ProjectLandingPlanDto {
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
   requiresOwnerNote: string | null;
+  /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
+  revision?: number;
+  amendments?: ProjectLandingPlanAmendmentDto[];
   createdAt: string;
   steps: ProjectLandingPlanStepDto[];
+}
+
+/** Whether a landing candidate's checks are done: `COMPLETE` when every current step passed, was reused, already fails on main, or asks the owner. */
+export type LandingCandidateVerification = 'IN_PROGRESS' | 'COMPLETE' | 'INCOMPLETE';
+
+/**
+ * What the owner may do with an `AWAITING_OWNER` landing candidate. The server computes it with the
+ * same check that guards its approve door, so a client draws exactly the buttons it allows.
+ */
+export interface LandingCandidateOwnerActions {
+  merge: boolean;
+  decline: boolean;
+  /** "It's safe · let agents continue": a flagged prompt injection whose checks did not all finish. */
+  clearInjection: boolean;
 }
 
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
@@ -6217,9 +6283,9 @@ export interface ProjectLandingCandidateDto {
    */
   declineReasonKind?: LandingDeclineReasonKind | null;
   /**
-   * On a DECLINED candidate: the newest candidate submitted after it for the same project and target
-   * (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the coordinator's resubmission of
-   * that work. Derived at read time. Null when there is none, and in every state but DECLINED.
+   * On a DECLINED or SUPERSEDED candidate: the newest candidate submitted after it for the same project
+   * and target (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the resubmission of that
+   * work. Derived at read time. Null when there is none, and in every other state.
    */
   replacedByCandidateId?: string | null;
   pullRequestId: string | null;
@@ -6232,6 +6298,24 @@ export interface ProjectLandingCandidateDto {
   createdAt: string;
   settledAt: string | null;
   plan?: ProjectLandingPlanDto | null;
+  /**
+   * Whether the plan's current checks are done (AMENDED steps are not counted). `IN_PROGRESS` while a
+   * check is pending or running, and before the candidate has a plan; `INCOMPLETE` when one failed or
+   * never ran. Missing from an older server.
+   */
+  verification?: LandingCandidateVerification;
+  /**
+   * The owner's actions on an `AWAITING_OWNER` candidate, null in every other state. A client draws
+   * Merge only when `merge` is true. Missing from an older server, where it reads as
+   * `{ merge: true, decline: true, clearInjection: false }`.
+   */
+  ownerActions?: LandingCandidateOwnerActions | null;
+  /** What changes for the owner once this lands, written by the reviewer for them (2307); null when none. */
+  ownerBrief?: string | null;
+  /** Reviewer plan amendments used on this candidate (2307). */
+  planAmendCount?: number;
+  /** True while an owner approval waits for the serial line to free (2307). */
+  approvalQueued?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

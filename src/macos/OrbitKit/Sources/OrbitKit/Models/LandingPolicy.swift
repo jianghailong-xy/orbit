@@ -323,6 +323,10 @@ public enum LandingPlanStepStatus: String, Codable, Equatable, Sendable {
     case reused = "REUSED"
     case skippedUpstreamFail = "SKIPPED_UPSTREAM_FAIL"
     case cancelled = "CANCELLED"
+    /// Fails the same way on main (the baseline view matched): does not count against the change.
+    case preexisting = "PREEXISTING"
+    /// Replaced or dropped by a reviewer amendment: history only, never counted.
+    case amended = "AMENDED"
     case unknown = "UNKNOWN"
 
     public init(from decoder: Decoder) throws {
@@ -332,6 +336,47 @@ public enum LandingPlanStepStatus: String, Codable, Equatable, Sendable {
 
     public var isGreen: Bool { self == .passed || self == .reused }
     public var isRed: Bool { self == .failed || self == .inconclusive }
+    /// Web `stepNeverRan`: skipped behind a red, still pending, or cancelled.
+    public var neverRan: Bool { self == .skippedUpstreamFail || self == .pending || self == .cancelled }
+}
+
+/// `ProjectLandingCandidate.verification`: whether the plan's current checks are done (missing from an older server).
+public enum LandingCandidateVerification: String, Codable, Equatable, Sendable {
+    case inProgress = "IN_PROGRESS"
+    case complete = "COMPLETE"
+    case incomplete = "INCOMPLETE"
+    case unknown = "UNKNOWN"
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LandingCandidateVerification(rawValue: raw) ?? .unknown
+    }
+}
+
+/// How a failing SHELL step compared in the baseline view (main's files, candidate HEAD): `SAME` made it PREEXISTING.
+public struct LandingStepBaseline: Codable, Equatable, Sendable {
+    /// `RUNNING` while main is being checked, else the server's baseline outcome.
+    public let outcome: String
+    /// The candidate's base commit, shortened to 7 characters.
+    public let baseSha7: String
+    public let exitCode: Int?
+    /// The problem lines both runs share.
+    public let summary: String?
+
+    public init(outcome: String, baseSha7: String = "", exitCode: Int? = nil, summary: String? = nil) {
+        self.outcome = outcome
+        self.baseSha7 = baseSha7
+        self.exitCode = exitCode
+        self.summary = summary
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        outcome = (try? c.decodeIfPresent(String.self, forKey: .outcome)) ?? ""
+        baseSha7 = (try? c.decodeIfPresent(String.self, forKey: .baseSha7)) ?? ""
+        exitCode = (try? c.decodeIfPresent(Int.self, forKey: .exitCode)) ?? nil
+        summary = (try? c.decodeIfPresent(String.self, forKey: .summary)) ?? nil
+    }
 }
 
 /// Where a sandboxed SHELL step runs (`ShellStepSandboxSpec`, agent-first-landing.md §6.4.1): no image means the
@@ -496,6 +541,10 @@ public struct ProjectLandingPlanStep: Codable, Equatable, Sendable, Identifiable
     public let quietSeconds: Int?
     public let startedAt: String?
     public let finishedAt: String?
+    /// Null until a failing run reports a comparison, and from an older server.
+    public let baseline: LandingStepBaseline?
+    /// On an AMENDED step: the step that replaced it, or nil when the amendment dropped it.
+    public let amendedByStepId: String?
 
     public init(id: String, planId: String = "", candidateId: String = "", stageIndex: Int = 0,
                 kind: LandingPlanStepKind = .shell, name: String, why: String = "",
@@ -505,7 +554,8 @@ public struct ProjectLandingPlanStep: Codable, Equatable, Sendable, Identifiable
                 reusedStepId: String? = nil, originalReceiptBaseSha: String? = nil,
                 exitCode: Int? = nil, summary: String? = nil, evidenceFileIds: [String] = [],
                 outputMovedAt: String? = nil, quiet: Bool = false, quietSeconds: Int? = nil,
-                startedAt: String? = nil, finishedAt: String? = nil) {
+                startedAt: String? = nil, finishedAt: String? = nil,
+                baseline: LandingStepBaseline? = nil, amendedByStepId: String? = nil) {
         self.id = id
         self.planId = planId
         self.candidateId = candidateId
@@ -529,6 +579,8 @@ public struct ProjectLandingPlanStep: Codable, Equatable, Sendable, Identifiable
         self.quietSeconds = quietSeconds
         self.startedAt = startedAt
         self.finishedAt = finishedAt
+        self.baseline = baseline
+        self.amendedByStepId = amendedByStepId
     }
 
     public init(from decoder: Decoder) throws {
@@ -556,6 +608,60 @@ public struct ProjectLandingPlanStep: Codable, Equatable, Sendable, Identifiable
         quietSeconds = try? c.decodeIfPresent(Int.self, forKey: .quietSeconds)
         startedAt = try? c.decodeIfPresent(String.self, forKey: .startedAt)
         finishedAt = try? c.decodeIfPresent(String.self, forKey: .finishedAt)
+        baseline = (try? c.decodeIfPresent(LandingStepBaseline.self, forKey: .baseline)) ?? nil
+        amendedByStepId = (try? c.decodeIfPresent(String.self, forKey: .amendedByStepId)) ?? nil
+    }
+}
+
+/// One step a reviewer amendment replaced (`byStepId`), or dropped (nil).
+public struct LandingPlanReplacedStep: Codable, Equatable, Sendable {
+    public let stepId: String
+    public let byStepId: String?
+    public let why: String
+
+    public init(stepId: String, byStepId: String? = nil, why: String = "") {
+        self.stepId = stepId
+        self.byStepId = byStepId
+        self.why = why
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stepId = (try? c.decodeIfPresent(String.self, forKey: .stepId)) ?? ""
+        byStepId = (try? c.decodeIfPresent(String.self, forKey: .byStepId)) ?? nil
+        why = (try? c.decodeIfPresent(String.self, forKey: .why)) ?? ""
+    }
+}
+
+/// A step the reviewer replaced, with the name of the step that replaced it (nil when the amendment dropped it).
+public struct LandingAmendedStep: Equatable, Sendable, Identifiable {
+    public let step: ProjectLandingPlanStep
+    public let replacedBy: String?
+    public var id: String { step.id }
+
+    public init(step: ProjectLandingPlanStep, replacedBy: String?) {
+        self.step = step
+        self.replacedBy = replacedBy
+    }
+}
+
+/// One reviewer amendment of a landing plan (`policy_gate_amend_plan`).
+public struct LandingPlanAmendment: Codable, Equatable, Sendable {
+    public let round: Int
+    public let reason: String
+    public let replaced: [LandingPlanReplacedStep]
+
+    public init(round: Int = 1, reason: String = "", replaced: [LandingPlanReplacedStep] = []) {
+        self.round = round
+        self.reason = reason
+        self.replaced = replaced
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        round = (try? c.decodeIfPresent(Int.self, forKey: .round)) ?? 0
+        reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? ""
+        replaced = (try? c.decodeIfPresent([LandingPlanReplacedStep].self, forKey: .replaced)) ?? []
     }
 }
 
@@ -571,6 +677,7 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
     public let wikiSourcesUsed: [LandingWikiSource]
     public let explicitlySkipped: [LandingSkippedCheck]
     public let requiresOwnerNote: String?
+    public let amendments: [LandingPlanAmendment]
     public let createdAt: String
     public let steps: [ProjectLandingPlanStep]
 
@@ -579,8 +686,8 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
                 rationale: String = "", staticDiffFindings: [String] = [],
                 wikiSourcesUsed: [LandingWikiSource] = [],
                 explicitlySkipped: [LandingSkippedCheck] = [],
-                requiresOwnerNote: String? = nil, createdAt: String = "",
-                steps: [ProjectLandingPlanStep] = []) {
+                requiresOwnerNote: String? = nil, amendments: [LandingPlanAmendment] = [],
+                createdAt: String = "", steps: [ProjectLandingPlanStep] = []) {
         self.id = id
         self.candidateId = candidateId
         self.candidateCommitSha = candidateCommitSha
@@ -591,6 +698,7 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
         self.wikiSourcesUsed = wikiSourcesUsed
         self.explicitlySkipped = explicitlySkipped
         self.requiresOwnerNote = requiresOwnerNote
+        self.amendments = amendments
         self.createdAt = createdAt
         self.steps = steps
     }
@@ -607,8 +715,29 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
         wikiSourcesUsed = (try? c.decodeIfPresent([LandingWikiSource].self, forKey: .wikiSourcesUsed)) ?? []
         explicitlySkipped = (try? c.decodeIfPresent([LandingSkippedCheck].self, forKey: .explicitlySkipped)) ?? []
         requiresOwnerNote = try? c.decodeIfPresent(String.self, forKey: .requiresOwnerNote)
+        amendments = (try? c.decodeIfPresent([LandingPlanAmendment].self, forKey: .amendments)) ?? []
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         steps = (try? c.decodeIfPresent([ProjectLandingPlanStep].self, forKey: .steps)) ?? []
+    }
+}
+
+/// `ownerActions` on a landing candidate: what the owner may do on an `AWAITING_OWNER` candidate.
+public struct LandingCandidateOwnerActions: Codable, Equatable, Sendable {
+    public let merge: Bool
+    public let decline: Bool
+    public let clearInjection: Bool
+
+    public init(merge: Bool = true, decline: Bool = true, clearInjection: Bool = false) {
+        self.merge = merge
+        self.decline = decline
+        self.clearInjection = clearInjection
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        merge = (try? c.decodeIfPresent(Bool.self, forKey: .merge)) ?? true
+        decline = (try? c.decodeIfPresent(Bool.self, forKey: .decline)) ?? true
+        clearInjection = (try? c.decodeIfPresent(Bool.self, forKey: .clearInjection)) ?? false
     }
 }
 
@@ -680,6 +809,46 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public let createdAt: String
     public let settledAt: String?
     public let plan: ProjectLandingPlan?
+    /// The owner's actions on an `AWAITING_OWNER` candidate; nil in other states and from an older server.
+    public let ownerActions: LandingCandidateOwnerActions?
+    /// Whether the plan's current checks are done; nil from an older server.
+    public let verification: LandingCandidateVerification?
+    /// What changes for the owner once this lands, written by the reviewer for them; nil when none.
+    public let ownerBrief: String?
+    /// True while an owner approval waits for the serial line to free.
+    public let approvalQueued: Bool
+
+    /// Merge is drawn unless the server says the merge door would refuse it (choice 9A); missing reads as allowed.
+    /// An approval already queued behind the landing ahead is not pressed twice.
+    public var ownerMayMerge: Bool { (ownerActions?.merge ?? true) && !approvalQueued }
+    public var ownerMayDecline: Bool { ownerActions?.decline ?? true }
+    /// E2: "It's safe · let agents continue" on a flagged prompt injection whose checks did not all finish.
+    public var ownerMayClearInjection: Bool { ownerActions?.clearInjection == true }
+    /// "What changes for you": the reviewer's brief for the owner, falling back to the plan's owner note.
+    public var ownerBriefText: String? {
+        for text in [ownerBrief, plan?.requiresOwnerNote] {
+            if let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty { return trimmed }
+        }
+        return nil
+    }
+    /// Frame F: agents are fixing a check before this can land (`FAILED` with `VERIFICATION_INCOMPLETE`).
+    public var isAgentsFixing: Bool { state == .failed && failureCode == "VERIFICATION_INCOMPLETE" }
+    /// A landing a newer one took over: "This landing moved on".
+    public var isMovedOn: Bool { state == .superseded }
+    /// The plan's current steps: an AMENDED step was replaced by the reviewer and is history only.
+    public var currentSteps: [ProjectLandingPlanStep] { (plan?.steps ?? []).filter { $0.status != .amended } }
+    /// The steps the reviewer replaced, each with the name of the step that replaced it (nil when the amendment dropped it).
+    public var amendedSteps: [LandingAmendedStep] {
+        let all = plan?.steps ?? []
+        var byAmendment: [String: String] = [:]
+        for round in plan?.amendments ?? [] {
+            for replaced in round.replaced { if let by = replaced.byStepId { byAmendment[replaced.stepId] = by } }
+        }
+        return all.filter { $0.status == .amended }.map { step in
+            let by = step.amendedByStepId ?? byAmendment[step.id]
+            return LandingAmendedStep(step: step, replacedBy: by.flatMap { id in all.first { $0.id == id }?.name })
+        }
+    }
 
     public init(id: String, projectId: String = "", codebaseId: String = "", landingId: String = "",
                 landingSessionId: String? = nil, serialKey: String = "", policyRevision: Int = 1,
@@ -695,7 +864,10 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
                 gateVerdict: GateVerdict? = nil, gateSummary: String? = nil,
                 pullRequestId: String? = nil, pullRequest: LandingPullRequestView? = nil,
                 landedSha: String? = nil, quiet: Bool = false, quietSeconds: Int? = nil,
-                createdAt: String = "", settledAt: String? = nil, plan: ProjectLandingPlan? = nil) {
+                createdAt: String = "", settledAt: String? = nil, plan: ProjectLandingPlan? = nil,
+                ownerActions: LandingCandidateOwnerActions? = nil,
+                verification: LandingCandidateVerification? = nil, ownerBrief: String? = nil,
+                approvalQueued: Bool = false) {
         self.id = id
         self.projectId = projectId
         self.codebaseId = codebaseId
@@ -731,6 +903,10 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         self.createdAt = createdAt
         self.settledAt = settledAt
         self.plan = plan
+        self.ownerActions = ownerActions
+        self.verification = verification
+        self.ownerBrief = ownerBrief
+        self.approvalQueued = approvalQueued
     }
 
     public init(from decoder: Decoder) throws {
@@ -770,6 +946,10 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         settledAt = try? c.decodeIfPresent(String.self, forKey: .settledAt)
         plan = try? c.decodeIfPresent(ProjectLandingPlan.self, forKey: .plan)
+        ownerActions = try? c.decodeIfPresent(LandingCandidateOwnerActions.self, forKey: .ownerActions)
+        verification = (try? c.decodeIfPresent(LandingCandidateVerification.self, forKey: .verification)) ?? nil
+        ownerBrief = (try? c.decodeIfPresent(String.self, forKey: .ownerBrief)) ?? nil
+        approvalQueued = (try? c.decodeIfPresent(Bool.self, forKey: .approvalQueued)) ?? false
     }
 }
 
@@ -808,14 +988,17 @@ public struct ApproveLandingCandidateResponse: Codable, Equatable, Sendable {
     public let landJobId: String
     public let candidateTreeSha: String
     public let policyRevision: Int
+    /// Set when another landing holds the line: the approval is recorded and lands when it frees.
+    public let approvalQueued: Bool?
 
     public init(candidateId: String, state: String = "LANDING", landJobId: String = "",
-                candidateTreeSha: String = "", policyRevision: Int = 1) {
+                candidateTreeSha: String = "", policyRevision: Int = 1, approvalQueued: Bool? = nil) {
         self.candidateId = candidateId
         self.state = state
         self.landJobId = landJobId
         self.candidateTreeSha = candidateTreeSha
         self.policyRevision = policyRevision
+        self.approvalQueued = approvalQueued
     }
 }
 
