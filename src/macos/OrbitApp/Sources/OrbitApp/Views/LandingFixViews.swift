@@ -22,7 +22,7 @@ struct LandingFixCardView: View {
                 subtitle: ev.label ?? ev.stepName,
                 isFailure: true)
         }
-        let known = Set(items.map(\.fileId))
+        let known = Set(items.map(\.id))
         for att in attachments where att.isImage && !known.contains(att.id) {
             items.append(LandingEvidenceThumbnailGrid.Item(
                 fileId: att.id,

@@ -1,7 +1,12 @@
 package io.orbitd.android.reader
 
 import androidx.compose.runtime.compositionLocalOf
+import io.orbitd.android.core.cards.number
+import io.orbitd.android.core.cards.obj
+import io.orbitd.android.core.cards.objects
+import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.core.landing.LandingOwnerReviewCopy as ReviewCopy
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import java.time.Duration
@@ -43,13 +48,63 @@ data class SubmittedCandidateReceipt(
     )
 }
 
-enum class LandingStageState { DONE, ACTIVE, PENDING, FAILED }
+enum class LandingStageState { DONE, ACTIVE, PENDING, FAILED, DECISION, DECISION_URGENT }
+
+internal enum class OwnerReviewMode { COORDINATOR, QUESTION, UNTRUSTED, OWNER_REVIEW }
+
+internal fun ownerReviewMode(candidate: ProjectLandingCandidate, question: LandingReviewQuestion?): OwnerReviewMode? = when {
+    !candidate.isAwaitingOwner -> null
+    candidate.reviewHolder == LandingReviewHolders.COORDINATOR ->
+        if (question == null) OwnerReviewMode.COORDINATOR else OwnerReviewMode.QUESTION
+    candidate.needsOwnerReason == "PROMPT_INJECTION" -> OwnerReviewMode.UNTRUSTED
+    candidate.gateVerdict == "NEEDS_OWNER" -> OwnerReviewMode.OWNER_REVIEW
+    else -> null
+}
+
+internal data class LandingReviewQuestion(
+    val itemId: String,
+    val text: String,
+    val options: List<JsonObject>,
+    val recommended: Int?,
+    val tree: String?,
+) {
+    val optionOrder: List<Int> get() = options.indices.sortedBy { it != recommended }
+
+    companion object {
+        fun bound(items: JsonObject?, candidateId: String): LandingReviewQuestion? {
+            val row = items?.objects("needsYou")?.firstOrNull {
+                it.text("kind") == "COORDINATOR_QUESTION" && it.obj("question") != null &&
+                    it.obj("landingApproval")?.text("candidateId") == candidateId
+            } ?: return null
+            val question = row.obj("question") ?: return null
+            val options = question.objects("options")
+            return LandingReviewQuestion(
+                row.text("itemId") ?: return null,
+                question.text("question") ?: return null,
+                options,
+                question.number("recommendedOption")?.takeIf { it in options.indices },
+                row.obj("landingApproval")?.text("candidateTreeSha")?.take(7),
+            )
+        }
+    }
+}
 
 data class LandingStageChip(
     val id: String,
     val label: String,
     val state: LandingStageState,
 )
+
+/** What the compact chat card says on its one line ([InlineLandingCalls.chatLine]). */
+sealed interface LandingChatLine {
+    data class Running(val name: String, val duration: String?, val more: Int) : LandingChatLine
+    data class Quiet(val text: String) : LandingChatLine
+    data class Verified(val text: String) : LandingChatLine
+    data class Failed(val text: String) : LandingChatLine
+    data class Plain(val text: String) : LandingChatLine
+    /** A bold lead and its text: "Why it stopped:" or "Coordinator asks" on an owner-review card. */
+    data class Lead(val lead: String, val text: String) : LandingChatLine
+}
 
 object InlineLandingCalls {
     val TOOL_NAMES = setOf(
@@ -224,8 +279,10 @@ object InlineLandingCalls {
         events: List<RunEvent>,
         allCandidates: Collection<ProjectLandingCandidate> = emptyList(),
         lineageByAncestor: Map<String, ProjectLandingCandidate> = emptyMap(),
+        keepDeclined: Boolean = false,
     ): ProjectLandingCandidate? {
-        if (liveCandidate == null || liveCandidate.isTerminal) return null
+        if (liveCandidate == null || (liveCandidate.isTerminal &&
+                !(keepDeclined && liveCandidate.state == LandingCandidateStates.DECLINED))) return null
         val mounted = mountedCandidateIds(events)
         if (mounted.isNotEmpty()) {
             val chain = lineageIds(liveCandidate, allCandidates, lineageByAncestor)
@@ -324,6 +381,55 @@ object InlineLandingCalls {
         )
     }
 
+    /**
+     * The one line the conversation's compact card keeps under its stage chips (board
+     * docs/mocks/landing-card-compact-popup); everything else is in the Details sheet.
+     */
+    fun chatLine(candidate: ProjectLandingCandidate, now: Instant = Instant.now()): LandingChatLine {
+        val steps = candidate.plan?.steps.orEmpty()
+        val tree = candidate.shortTreeSha
+        return when {
+            candidate.isLanded -> compactReceiptSummary(candidate).ifEmpty { null }?.let { LandingChatLine.Plain(it) }
+                ?: tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedEqualsLanded(it)) }
+                ?: LandingChatLine.Plain(LandingCandidateCopy.gatePassed)
+            candidate.isAwaitingOwner -> tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedTree(it)) }
+                ?: LandingChatLine.Plain(LandingCandidateCopy.awaitingYourApproval)
+            candidate.isFailed -> steps.firstOrNull { it.isFailed }?.let { step ->
+                val first = step.summary?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+                LandingChatLine.Failed("✕ ${step.name}${first?.let { " — $it" } ?: ""}")
+            } ?: LandingChatLine.Plain(
+                listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+                    .joinToString(" · "),
+            )
+            candidate.isTerminal -> LandingChatLine.Plain(
+                listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+                    .joinToString(" · "),
+            )
+            candidate.isQuiet -> LandingChatLine.Quiet(LandingCandidateCopy.quietFor(((candidate.quietSeconds ?: 900) / 60)))
+            else -> {
+                val running = steps.filter { it.isRunning }
+                running.firstOrNull()?.let { step ->
+                    LandingChatLine.Running(step.name, durationLabel(step.startedAt, null, now), running.size - 1)
+                } ?: LandingChatLine.Plain(
+                    listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.livenessHealthyCompact)
+                        .joinToString(" · "),
+                )
+            }
+        }
+    }
+
+    internal fun reviewStages(candidate: ProjectLandingCandidate, mode: OwnerReviewMode?): List<LandingStageChip> {
+        val stages = stages(candidate)
+        if (mode == null) return stages
+        return stages.take(3) + LandingStageChip("judge", LandingCandidateCopy.stageJudge, LandingStageState.DECISION) +
+            when (mode) {
+                OwnerReviewMode.COORDINATOR -> LandingStageChip("land", LandingCandidateCopy.stageLand, LandingStageState.PENDING)
+                OwnerReviewMode.QUESTION -> LandingStageChip("land", ReviewCopy.yourAnswerStage, LandingStageState.DECISION)
+                OwnerReviewMode.OWNER_REVIEW -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION)
+                OwnerReviewMode.UNTRUSTED -> LandingStageChip("land", ReviewCopy.yourDecisionStage, LandingStageState.DECISION_URGENT)
+            }
+    }
+
     /** Compact step & evidence tally line shown on the Approval and Settled cards. */
     fun compactReceiptSummary(candidate: ProjectLandingCandidate): String {
         val steps = candidate.plan?.steps.orEmpty()
@@ -372,9 +478,11 @@ internal data class LandingCandidateHost(
     val candidates: Map<String, ProjectLandingCandidate> = emptyMap(),
     val lineageByAncestor: Map<String, ProjectLandingCandidate> = emptyMap(),
     val activeCandidate: ProjectLandingCandidate? = null,
+    val declinedHere: ProjectLandingCandidate? = null,
     val projectId: String? = null,
     val onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
-    val onDecline: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    val onDecline: (suspend (ProjectLandingCandidate, LandingDeclineKind, String) -> String?)? = null,
+    val review: LandingReviewContext = LandingReviewContext(),
     val onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
     val onOpenSession: (String) -> Unit = {},
     /** Whether the project has a coordinator (`coordinatorSessionId`), for a check left without a result. */
@@ -387,7 +495,16 @@ internal data class LandingCandidateHost(
 
     /** Unanchored live candidate for the Coordinator chat tail slot above the composer (null if claimed or settled). */
     fun unanchoredLiveCandidate(events: List<RunEvent>): ProjectLandingCandidate? =
-        InlineLandingCalls.unanchoredLiveCandidate(activeCandidate, events, candidates.values, lineageByAncestor)
+        InlineLandingCalls.unanchoredLiveCandidate(activeCandidate ?: declinedHere, events, candidates.values, lineageByAncestor,
+            keepDeclined = true)
 }
+
+internal data class LandingReviewContext(
+    val project: JsonObject? = null,
+    val openItems: JsonObject? = null,
+    val onAnswer: (suspend (String, Int) -> String?)? = null,
+    val replacementSession: (suspend (String) -> String?)? = null,
+    val revealReplacement: ((String) -> Unit)? = null,
+)
 
 internal val LocalLandingCandidates = compositionLocalOf { LandingCandidateHost() }

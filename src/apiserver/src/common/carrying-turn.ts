@@ -10,7 +10,8 @@ const WORK_TURN_KINDS = ['message', 'shell'];
  * turn IN_FLIGHT, else the oldest PENDING work turn, which the claim being released was for. `orLatest` adds the
  * last resort two writers have, the latest work turn whatever its status: the runner's finalize of a session
  * with nothing in flight (the events its link gave up were that turn's), and the reaper's API-error backstop,
- * whose last turn was answered by the error. Null when the session has no such turn.
+ * whose last turn was answered by the error. `inFlightOnly` asks for the turn in flight alone: what an end somebody
+ * asked for cut off, when a queued turn never ran. Null when the session has no such turn.
  *
  * Read under the Session row lock the release holds, so no completion or lease moves a turn between this read
  * and the release's write.
@@ -18,9 +19,9 @@ const WORK_TURN_KINDS = ['message', 'shell'];
 export async function carryingTurnOf(
   tx: Prisma.TransactionClient,
   sessionId: string,
-  opts: { orLatest: boolean },
+  opts: { orLatest: boolean; inFlightOnly?: boolean },
 ): Promise<string | null> {
-  for (const status of ['IN_FLIGHT', 'PENDING']) {
+  for (const status of opts.inFlightOnly ? ['IN_FLIGHT'] : ['IN_FLIGHT', 'PENDING']) {
     const turn = await tx.conversationTurn.findFirst({
       where: { sessionId, kind: { in: WORK_TURN_KINDS }, status },
       orderBy: { seq: 'asc' },

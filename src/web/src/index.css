@@ -29403,11 +29403,9 @@ button.project-open-item-action:disabled {
              border: 1px solid var(--border); border-radius: 6px; background: var(--bg-raised); font-size: 14px; color: var(--text-4); }
 .wk-search .ic { color: var(--text-4); font-size: 14px; }
 .wk-search .grow { flex: 1; }
-/* The line is the ⌘K palette's way in: a button the width of the line, drawn as the line itself. */
+/* The line is the wiki search palette's way in: a button the width of the line, drawn as the line itself. */
 .wk-search-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0;
                   background: transparent; font: inherit; color: inherit; text-align: left; cursor: text; }
-.wk-kbd { padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-subtle); color: var(--text-3);
-          font: 11px/17px -apple-system, "Segoe UI", sans-serif; white-space: nowrap; }
 .wk-status-row { margin-top: 14px; }
 .wk-status-row .wk-sep { color: var(--text-4); }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
@@ -30198,8 +30196,6 @@ button.project-open-item-action:disabled {
   .wk-page { display: flex; flex-direction: column; }
   .wk-page > .wk-title-row { order: 0; }
   .wk-page > .wk-search { order: 2; margin-top: 12px; height: 40px; }
-  /* A phone has no ⌘K to press (mocks 12, 30 ③): the line is the search, opened by a tap. */
-  .wk-page > .wk-search .wk-kbd { display: none; }
   .wk-page > .wk-layout, .wk-page > .wk-body { order: 3; }
   .wk-status-review { display: none; }
   .wk-maint-wide { display: none; }
@@ -30737,22 +30733,7 @@ button.project-open-item-action:disabled {
   .wk-browse-doc .h .n { margin-left: auto; }
 }
 
-/* The ⌘K palette's Wiki group: one heading, then rows that are `.ssearch-row`s like any other, so
-   the cursor, the title line and the meta line stay the palette's rather than a second palette's. */
-.wk-pal-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 16px 3px;
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: .03em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.wk-pal-group .n { font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-4); }
-.wk-pal-group + .ssearch-row { margin-top: 0; }
-/* The wiki's rows put their own bits in the palette's slots: a kind tile where a session has its
+/* The wiki palette's rows put their own bits in the palette's slots: a kind tile where a session has its
    status glyph, and the anchor's tick where a hit says what it matched on. */
 .ssearch-row > .wk-kind { flex: none; }
 .ssearch-meta .ok { color: var(--success); }

@@ -490,6 +490,7 @@ TestAgentEvalRegrade | engines | skips itself on Windows: set ORBIT_AGENT_EVAL_R
 TestAnEngineStoppingWhileTheControlPlaneIsUnreachableDoesNotFailTheSession | engines | fails on Windows: timed out after 20s waiting for turn-1 acknowledged and parked [session_release_outage_test.go]
 TestAntigravityGeminiDirIsTheSessionsOwn | engines | fails on Windows: GEMINI.md = "Answer in haiku.\n" (<nil>) [antigravity_test.go]
 TestAntigravityPermissionRulesTranslateOrbitsRules | engines | fails on Windows: deny = ["command(rm)" "command(git push)" "read_file(*)" "write_file(*)"], want ["command(rm)" "command(git push)" "read_file(*)" "write_file(/repo... [antigravity_test.go]
+TestAutoClassifierFollowsWorkspaceLinks | engines | skips itself on Windows: links are not followed on Windows [dsh_permissions_test.go]
 TestBlockedAnswerAfterTheFlipStopsATurnStartedSince | engines | fails on Windows: turn turn-1 was never settled [claude_region_stop_test.go]
 TestBlockedRegionClaimRecyclesTheWarmEngine | engines | fails on Windows: turn turn-1 was never settled [claude_region_session_test.go]
 TestBlockedRegionMessageForARunningEngineIsNotDelivered | engines | fails on Windows: turn turn-1 was never settled [claude_region_session_test.go]

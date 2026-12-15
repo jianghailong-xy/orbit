@@ -1,5 +1,6 @@
 import type { AndroidConfig, AndroidProfileName } from './android-sandbox-profile';
 import type { Pod } from './kube-client';
+import { windowsProfiles, type WindowsConfig, type WindowsProfileName } from './windows-sandbox-profile';
 import { SANDBOX_CLUSTER_DNS_DEFAULT, type ManagedRunnerProfile, type ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes, scaledCpuMillis } from './sandbox-sizes';
 
@@ -84,7 +85,7 @@ export function sandboxCanaryPodName(canaryId: string): string {
 
 /** Which sandbox Pod a name is, or null for a name no sandbox Pod has. */
 export function sandboxPodOfName(name: string | undefined): { kind: SandboxPodKind; id: string } | null {
-  const match = /^sandbox-((?:android-)?canary-)?([0-9a-f-]{36})(-unpack|-run)?$/.exec(name ?? '');
+  const match = /^sandbox-((?:android-|windows-)?canary-)?([0-9a-f-]{36})(-unpack|-run)?$/.exec(name ?? '');
   if (!match || !UUID.test(match[2])) return null;
   if (match[1] && !match[3]) return { kind: 'canary', id: match[2] };
   if (!match[1] && match[3]) return { kind: match[3] === '-run' ? 'run' : 'unpack', id: match[2] };
@@ -354,11 +355,30 @@ function firstDifference(actual: Json, expected: Json, at: string): string | nul
   return actual === expected ? null : at;
 }
 
+function sameJson(a: unknown, b: unknown): boolean {
+  return firstDifference(plain(a), plain(b), '') === null;
+}
+
+/**
+ * The annotations the API server may write before admission: for a container with a Localhost `appArmorProfile`
+ * (only the Windows Pods have one), its deprecated per-container AppArmor annotation, which the Pod strategy syncs
+ * from the field for kubelets that read only the annotation (KEP-24's version skew). Nothing else.
+ */
+function apiServerAnnotations(expected: Pod): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const c of (expected.spec.containers as Array<{ name: string; securityContext?: { appArmorProfile?: { type?: string; localhostProfile?: string } } }> | undefined) ?? []) {
+    const profile = c.securityContext?.appArmorProfile;
+    if (profile?.type === 'Localhost' && profile.localhostProfile) out[`container.apparmor.security.beta.kubernetes.io/${c.name}`] = `localhost/${profile.localhostProfile}`;
+  }
+  return out;
+}
+
 /** Why `actual` (as the API server shows it to admission) is not the Pod `expected`, or null when it is. */
 export function sandboxPodDifference(actual: Pod, expected: Pod): string | null {
   const meta = actual.metadata ?? {};
   if (meta.name !== expected.metadata.name) return `its name is not ${expected.metadata.name}`;
-  if (Object.keys(meta.annotations ?? {}).length > 0) return 'it has annotations';
+  const annotations = meta.annotations ?? {};
+  if (Object.keys(annotations).length > 0 && !sameJson(annotations, apiServerAnnotations(expected))) return 'it has annotations';
   if ((meta.ownerReferences ?? []).length > 0) return 'it has an owner';
   if ((meta.finalizers ?? []).length > 0) return 'it has finalizers';
   const labelsDiffer = firstDifference(plain(meta.labels ?? {}), plain(expected.metadata.labels), 'metadata.labels');
@@ -416,4 +436,84 @@ export function buildAndroidSandboxRunPod(row: SandboxPodRow & { androidProfile?
       || row.reservedCpu !== profile.cpuMillis || row.reservedMemoryMiB !== profile.memoryMiB
       || row.reservedEphemeralMiB !== profile.ephemeralMiB) throw new Error('Android reservation or frozen image differs from the profile.');
   return androidPod(row.id, row.deploymentId, sandbox, config, name, true);
+}
+
+/** PID 1 of the Windows run and canary Pods (docs/windows-sandbox-design.md §6), and the only program the manager execs. */
+export const WINDOWS_INIT = '/.orbit/orbit-win-init';
+/** The Windows Pods' one container. */
+export const WINDOWS_CONTAINER = 'vm';
+/** The two node-installed Localhost profiles passt needs (§4): the only ones admission allows, and only on Windows. */
+export const WINDOWS_SECCOMP_PROFILE = 'profiles/orbit-win-passt.json';
+export const WINDOWS_APPARMOR_PROFILE = 'orbit-win-passt';
+/** The disk-backed scratch emptyDir: 1 GiB of the 16 GiB ephemeral limit is left for logs and other Pod-local charges. */
+export const WINDOWS_SCRATCH_SIZE_LIMIT = '15Gi';
+
+export function windowsCanaryPodName(canaryId: string): string {
+  return `sandbox-windows-canary-${canaryId}`;
+}
+
+/**
+ * The Windows run and canary Pods (§4): the W1b "P1" Pod, Android's shape with container `vm`, no Secret and the
+ * two Localhost security profiles. Everything comes from the trusted profile; the row adds only its id and deployment.
+ */
+function windowsPod(id: string, deployment: string, sandbox: ManagedRunnerSandboxProfile,
+  config: WindowsConfig, name: WindowsProfileName, run: boolean): Pod {
+  const profile = config.profiles[name];
+  const fixed = { memory: canonicalMiB(profile.memoryMiB), 'ephemeral-storage': canonicalMiB(profile.ephemeralMiB), [config.kvmResourceName]: '1' };
+  return {
+    apiVersion: 'v1', kind: 'Pod',
+    metadata: { name: run ? sandboxRunPodName(id) : windowsCanaryPodName(id), namespace: sandbox.context.namespace, labels: {
+      'app.kubernetes.io/name': SANDBOX_APP_LABEL_VALUE, [SANDBOX_DEPLOYMENT_LABEL]: deployment,
+      ...(run ? { [SANDBOX_ID_LABEL]: id } : {}), [SANDBOX_POD_LABEL]: run ? 'run' : 'canary',
+      'orbit.dev/sandbox-kind': 'windows', 'orbit.dev/windows-profile': name,
+    } },
+    spec: {
+      nodeSelector: { ...config.nodeSelector }, restartPolicy: 'Never', terminationGracePeriodSeconds: SANDBOX_TERMINATION_GRACE_SECONDS,
+      ...(run ? {} : { activeDeadlineSeconds: config.canary.deadlineSeconds }), automountServiceAccountToken: false, enableServiceLinks: false,
+      dnsPolicy: 'None', dnsConfig: { nameservers: [...sandbox.sandboxResolvers] },
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001,
+        supplementalGroups: [config.kvmGid], seccompProfile: { type: 'RuntimeDefault' } },
+      containers: [{
+        name: WINDOWS_CONTAINER, image: profile.image, imagePullPolicy: 'IfNotPresent', command: [WINDOWS_INIT, run ? 'serve' : 'canary'],
+        env: [
+          { name: SANDBOX_PROBE_TARGETS_ENV, value: sandbox.sandboxProbeTargets.join(',') },
+          { name: 'ORBIT_SANDBOX_CLUSTER_DNS', value: sandbox.clusterDns ?? SANDBOX_CLUSTER_DNS_DEFAULT },
+          { name: SANDBOX_RESOLVERS_ENV, value: sandbox.sandboxResolvers.join(',') },
+          { name: 'ORBIT_WINDOWS_BOOT_TIMEOUT_SECONDS', value: String(config.canary.bootTimeoutSeconds) },
+        ],
+        resources: {
+          requests: { cpu: canonicalCpu(profile.cpuMillis), ...fixed },
+          limits: { cpu: canonicalCpu(profile.cpuLimitMillis), ...fixed },
+        },
+        securityContext: {
+          privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] },
+          seccompProfile: { type: 'Localhost', localhostProfile: WINDOWS_SECCOMP_PROFILE },
+          appArmorProfile: { type: 'Localhost', localhostProfile: WINDOWS_APPARMOR_PROFILE },
+        },
+        volumeMounts: [{ name: 'scratch', mountPath: '/scratch' }],
+      }],
+      volumes: [{ name: 'scratch', emptyDir: { sizeLimit: WINDOWS_SCRATCH_SIZE_LIMIT } }],
+    },
+  };
+}
+
+/** One Windows profile's readiness canary (§4): the run Pod's image, selector, resources and profiles, `canary`, a deadline. */
+export function buildWindowsCanaryPod(id: string, deployment: string, sandbox: ManagedRunnerSandboxProfile,
+  config: WindowsConfig, name: WindowsProfileName): Pod {
+  return windowsPod(id, deployment, sandbox, config, name, false);
+}
+
+/**
+ * A Windows row's run Pod. Refused unless Windows is on, the row's profile is one of D2's, and the row froze exactly
+ * that profile's image, digest and D3 reservation: a row can never ask for another image or size.
+ */
+export function buildWindowsSandboxRunPod(row: SandboxPodRow & { windowsProfile?: string | null }, sandbox: ManagedRunnerSandboxProfile): Pod {
+  const config = sandbox.windows;
+  const name = windowsProfiles.find(known => known === row.windowsProfile);
+  if (!config?.enabled || !name) throw new Error('Windows profile is unavailable.');
+  const profile = config.profiles[name];
+  if (profile.image !== row.imageRef || row.imageDigest !== profile.image.split('@')[1]
+      || row.reservedCpu !== profile.cpuMillis || row.reservedMemoryMiB !== profile.memoryMiB
+      || row.reservedEphemeralMiB !== profile.ephemeralMiB) throw new Error('Windows reservation or frozen image differs from the profile.');
+  return windowsPod(row.id, row.deploymentId, sandbox, config, name, true);
 }

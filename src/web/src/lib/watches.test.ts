@@ -15,8 +15,12 @@ import {
   type WatchView,
 } from '@orbit/shared';
 import {
+  LANDING_TARGET_SUCCESS,
+  LANDING_TARGET_WORDS,
   LEAF_COPY,
   SESSION_TARGET_WORDS,
+  STRIP_OPEN_COORDINATOR,
+  landingTargetWord,
   TTL_CHOICES,
   ago,
   cancelWatch,
@@ -744,6 +748,9 @@ describe('the Watching strip, in the words both clients say', () => {
       line: string;
     }>;
     sessionWords: Record<string, string>;
+    landingWords: Record<string, string>;
+    landingSuccess: string[];
+    openCoordinator: string;
   };
   const now = Date.parse(fixture.now);
 
@@ -802,6 +809,15 @@ describe('the Watching strip, in the words both clients say', () => {
 
   it('words a session target the way its own header does', () => {
     expect(SESSION_TARGET_WORDS).toEqual(fixture.sessionWords);
+  });
+
+  it('words a landing target by its landing, as every client does', () => {
+    expect(LANDING_TARGET_WORDS).toEqual(fixture.landingWords);
+    expect(LANDING_TARGET_SUCCESS).toEqual(fixture.landingSuccess);
+    expect(STRIP_OPEN_COORDINATOR).toBe(fixture.openCoordinator);
+    expect(landingTargetWord(null)).toBe('Landing');
+    expect(landingTargetWord('MERGED')).toBe('Merged');
+    expect(landingTargetWord('SOMETHING_NEW')).toBe('SOMETHING_NEW');
   });
 
   it('gives a session list row the strip’s line, and the header’s word for its glyph', () => {

@@ -434,7 +434,7 @@ final class PromptOptimizerWiringTests: XCTestCase {
 
     func testSettingsDrawTheSwitchOnBothPlatforms() throws {
         let sheet = try source(app + "Views/SettingsSheet.swift")
-        XCTAssertTrue(sheet.contains("case .promptOptimizer:\n                    promptOptimizerSection"))
+        XCTAssertTrue(sheet.contains("case .promptOptimizer:\n            promptOptimizerSection"))
         XCTAssertTrue(sheet.contains("UpdatePreferencesRequest(promptOptimizer: value)"))
         // On by default (owner, 2026-11-16): both pages seed absent as on and start the toggle on.
         let mac = try source(app + "Views/SettingsMacCorePages.swift")

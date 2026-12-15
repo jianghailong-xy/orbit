@@ -56,6 +56,7 @@ import io.orbitd.android.directory.ProjectMergeTakeover
 import io.orbitd.android.navigation.*
 import io.orbitd.android.cards.CardFocus
 import io.orbitd.android.reader.InlineLandingCandidateCard
+import io.orbitd.android.reader.landingReviewContext
 import io.orbitd.android.reader.LandingFix
 import io.orbitd.android.reader.LandingFixWindowCopy
 import io.orbitd.android.realtime.PagePoll
@@ -561,9 +562,9 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                             } catch (cancel: CancellationException) { throw cancel }
                             catch (err: Exception) { failureReason(err) }
                         },
-                        onDecline = { cand ->
+                        onDecline = { cand, kind, reason ->
                             try {
-                                val updated = api.declineLandingCandidate(id, cand.id)
+                                val updated = api.declineLandingCandidate(id, cand.id, reason, kind)
                                 state.activeCandidate = updated?.takeUnless { it.isTerminal }
                                 scope.launch { load(refreshGraph = false) }
                                 null
@@ -582,6 +583,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         now = now,
                         hasCoordinator = doc.text("coordinatorSessionId") != null,
                         loadEvidence = api::evidencePicture,
+                        review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
                     )
                 }
             }
