@@ -337,6 +337,17 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
   if (verdict === 'keep' || verdict === 'amend') {
     const now = places.filter((place) => place.kind === 'current' && about(place));
     if (now.length === 0) return `a ${verdict} needs a quote about the entry's claim from a file as it is now`;
+    if (verdict === 'keep') {
+      // What a file said before it went shows what was so then, and a word the summary shares with a file not that the title holds.
+      const past = quotes.find((one) => one.places.every((place) => place.kind === 'before'));
+      if (past) return `a keep rests on files as they are now, and it quotes ${past.path}, which is gone`;
+      const title = termsOf(question.entry.title);
+      const titled = now.some((place) => {
+        const hits = mentioned(place.around, title);
+        return hits.strong.length > 0 || hits.plain.length >= Math.min(2, title.plain.length);
+      });
+      if (!titled) return 'a keep needs a quote about what the title says from a file as it is now';
+    }
     if (evidence.unknownCommits.length > 0) return `the reason names commit ${evidence.unknownCommits[0]}, which the snapshot does not hold`;
     for (const commit of evidence.commits.filter((one) => !one.removed)) {
       const touched = new Set(commit.files.map((file) => file.slice(file.indexOf(' ') + 1)));
