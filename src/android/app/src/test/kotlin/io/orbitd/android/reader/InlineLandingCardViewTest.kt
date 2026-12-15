@@ -496,6 +496,7 @@ class InlineLandingCardViewTest {
         onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
         onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
         review: LandingReviewContext = LandingReviewContext(),
+        callLabel: Boolean = true,
     ) {
         compose.runOnUiThread {
             compose.activity.setContent {
@@ -503,6 +504,7 @@ class InlineLandingCardViewTest {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         InlineLandingCandidateCard(
                             candidate = candidate,
+                            callLabel = callLabel,
                             onOpenSession = { opened += it },
                             onApprove = onApprove,
                             onDecline = { _, _, _ -> null },
@@ -540,6 +542,18 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         assertEquals("sess-verifier-1", opened.last())
         compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+    }
+
+    @Test fun projectPageCardLeavesOutTheToolCallLabelItsHeadingReplaces() {
+        val label = "landing_submit_candidate"
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING))
+        compose.onNodeWithText(label, substring = true).assertExists()
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), callLabel = false)
+        compose.onNodeWithTag("inline-landing:cand-ui-1:compact").assertExists()
+        compose.onNodeWithText(label, substring = true).assertDoesNotExist()
+        assertEquals("Landing · 3 tasks", LandingCandidateCopy.withTaskCount(LandingCandidateCopy.section, 3))
+        assertEquals("Landing · 1 task", LandingCandidateCopy.withTaskCount(LandingCandidateCopy.section, 1))
+        assertEquals("Landing", LandingCandidateCopy.withTaskCount(LandingCandidateCopy.section, 0))
     }
 
     @Test fun compactChatCardCancelsWithoutOpeningAndATapOnTheCardOpensTheDetails() {

@@ -55,6 +55,7 @@ import io.orbitd.android.projects.StartSheetLoad
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.reader.InlineLandingCandidateCard
 import io.orbitd.android.reader.landingReviewContext
+import io.orbitd.android.core.landing.LandingCandidateCopy
 import io.orbitd.android.reader.LandingSessionCopy
 import io.orbitd.android.realtime.PagePoll
 import io.orbitd.android.realtime.PagePolls
@@ -695,6 +696,9 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                 integration = state.integration,
             )) {
                 is ProjectMergeSlot.ActiveCandidate -> {
+                    item(key = "heading:landing") {
+                        SectionHeading(LandingCandidateCopy.withTaskCount(LandingCandidateCopy.section, mergeSlot.candidate.taskCount))
+                    }
                     item(key = "merge") {
                         Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-merge-candidate")) {
                             InlineLandingCandidateCard(
@@ -707,6 +711,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                                 now = now,
                                 hasCoordinator = project?.text("coordinatorSessionId") != null,
                                 loadEvidence = projects::evidencePicture,
+                                compact = true,
+                                callLabel = false,
                                 review = landingReviewContext(projects, projectId, project, state.openItems) {
                                     state.openItems = projects.openItems(projectId)
                                     merge.load(force = true)

@@ -46,6 +46,7 @@ import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.cards.ProjectReopenCard
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.LandingCandidateCopy
 import io.orbitd.android.core.landing.LandingPolicyCopy
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectLandingPolicy
@@ -549,7 +550,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         )
         if (activeMergeSlot is ProjectMergeSlot.ActiveCandidate) {
             item(key = "merge") {
-                Box(Modifier.padding(top = 8.dp).testTag("project-merge-candidate")) {
+                SectionHead(LandingCandidateCopy.withTaskCount(LandingCandidateCopy.section, activeMergeSlot.candidate.taskCount))
+                Box(Modifier.testTag("project-merge-candidate")) {
                     InlineLandingCandidateCard(
                         candidate = activeMergeSlot.candidate,
                         onOpenSession = { sessionId -> open(OrbitRoute(Destination.SESSION, sessionId)) },
@@ -592,6 +594,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         now = now,
                         hasCoordinator = doc.text("coordinatorSessionId") != null,
                         loadEvidence = api::evidencePicture,
+                        compact = true,
+                        callLabel = false,
                         review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
                     )
                 }

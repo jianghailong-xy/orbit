@@ -771,6 +771,9 @@ enum class LandingDeclineKind(val label: String, val hint: String) {
 /** English copy for Inline Live Landing Card in Coordinator Chat and Landings Window candidate receipts (§11.3–11.4). */
 object LandingCandidateCopy {
     const val toolLabel = "landing_submit_candidate"
+    /** The project pages' heading over the compact card (board docs/mocks/landing-card-project-page). */
+    const val section = "Landing"
+    fun withTaskCount(label: String, tasks: Int) = if (tasks > 0) "$label · $tasks ${if (tasks == 1) "task" else "tasks"}" else label
     const val transcript = "Transcript"
     const val log = "Log"
     const val watch = "Watch"

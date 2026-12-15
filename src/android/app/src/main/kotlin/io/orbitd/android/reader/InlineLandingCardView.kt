@@ -344,7 +344,9 @@ internal fun InlineLandingCandidateCard(
     loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
     /** The conversation's card: compact in every state, the full card in a Details sheet (board landing-card-compact-popup). */
     compact: Boolean = false,
-    /** The Details sheet's card: a settled receipt drawn open, not folded behind Expand, and no call label above it. */
+    /** The conversation names the tool call above the compact card; a project page has its own "Landing · N tasks" heading instead. */
+    callLabel: Boolean = true,
+    /** The Details sheet's card: a settled receipt drawn open, not folded behind Expand. */
     startExpanded: Boolean = false,
     review: LandingReviewContext = LandingReviewContext(),
 ) {
@@ -390,6 +392,7 @@ internal fun InlineLandingCandidateCard(
         CompactLandingCandidateCard(
             candidate = candidate,
             tag = tag,
+            callLabel = callLabel,
             now = now,
             acting = acting,
             actionError = actionError,
@@ -423,27 +426,6 @@ internal fun InlineLandingCandidateCard(
     }
 
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Call header strip above the card (matching mockup 05); the Details sheet has its own title instead.
-        if (!candidate.isLanded && candidate.state != LandingCandidateStates.DECLINED && !startExpanded) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    buildString {
-                        append("landing_submit_candidate")
-                        if (candidate.taskCount > 0) append(" · ${candidate.taskCount} ${if (candidate.taskCount == 1) "task" else "tasks"}")
-                    },
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
         // Settled LANDED compact receipt (auto-collapsed in chat, expandable in place)
         if (candidate.isLanded) {
             val shape = RoundedCornerShape(12.dp)
@@ -755,6 +737,7 @@ internal fun InlineLandingCandidateCard(
 private fun CompactLandingCandidateCard(
     candidate: ProjectLandingCandidate,
     tag: String,
+    callLabel: Boolean,
     now: Instant,
     acting: Boolean,
     actionError: String?,
@@ -812,11 +795,8 @@ private fun CompactLandingCandidateCard(
     val shape = RoundedCornerShape(12.dp)
 
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            buildString {
-                append(LandingCandidateCopy.toolLabel)
-                if (candidate.taskCount > 0) append(" · ${candidate.taskCount} ${if (candidate.taskCount == 1) "task" else "tasks"}")
-            },
+        if (callLabel) Text(
+            LandingCandidateCopy.withTaskCount(LandingCandidateCopy.toolLabel, candidate.taskCount),
             style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
             color = muted,
             maxLines = 1,
