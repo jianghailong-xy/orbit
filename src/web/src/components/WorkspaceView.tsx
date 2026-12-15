@@ -709,6 +709,7 @@ import {
   sessionRunStatusOf,
 } from '../lib/sessionState';
 import {
+  isSessionQueued,
   sessionDisplayState,
   sessionDisplayText,
   sessionMarks,
@@ -780,6 +781,7 @@ import {
   sessionSendDispositionOf,
 } from '../lib/sessionCapabilities';
 import {
+  QUEUED_LABEL,
   QUEUED_NOTICE_DELAY_MS,
   STARTING_NOTICE_DELAY_MS,
   type QueuedGate,
@@ -4822,6 +4824,7 @@ export function WorkspaceView({
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
     waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
+    queued: (s: SessionListItem) => isSessionQueued(s),
   }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
@@ -11346,10 +11349,11 @@ export function WorkspaceView({
             <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="session-folder-activity" aria-label="Running" />
             </Tooltip>
-          ) : row.waiting ? (
-            // Held by a full runner with nothing in it running: the waiting clock (board queue-on-folder-and-workspace).
-            <Tooltip content={CAPACITY_HELD_LINE} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-              <span className="session-folder-waiting" role="img" aria-label={CAPACITY_HELD_LINE}>
+          ) : row.waiting || row.queued ? (
+            // Held by a full runner (board queue-on-folder-and-workspace) or any other queued turn with nothing in
+            // it running: the waiting clock, its tip saying which wait it is.
+            <Tooltip content={row.waiting ? CAPACITY_HELD_LINE : QUEUED_LABEL} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-waiting" role="img" aria-label={row.waiting ? CAPACITY_HELD_LINE : QUEUED_LABEL}>
                 <ClockCircleOutlined aria-hidden="true" />
               </span>
             </Tooltip>
