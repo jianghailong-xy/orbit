@@ -34,6 +34,12 @@
 #
 # Each job's full log goes to a directory under ${LOCAL_CI_LOGS:-~/.cache/orbit-local-ci/logs};
 # a failing job prints the tail of its log. Exit status is non-zero if any job failed.
+# While a job runs, a line with its elapsed seconds and its latest output line is printed at most
+# once a minute (LOCAL_CI_PROGRESS_SECONDS), and only when the job wrote something since the last
+# one: a caller that kills a step with no output for 30 minutes then stops a hung job, not a slow
+# healthy one. The line is read from this run's own copy of the output, never from the log, whose
+# path every run on the host shares. go-runner prints its own lines instead (below).
+# test/local-ci-run.test.mjs (npm run test:local-ci) drives this helper with fake jobs.
 #
 # Do not edit, merge or switch this checkout while a job runs: swift and the npm build read the
 # tree as it is, and a file changing under them fails as "modified during the build".
@@ -59,7 +65,7 @@ while [ $# -gt 0 ]; do
     --pg-all) pg_all=1 ;;
     --images) with_images=1 ;;
     --list) printf '%s\n' "${all_jobs[@]}" images; exit 0 ;;
-    -h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) jobs+=("$1") ;;
   esac
@@ -79,12 +85,35 @@ mkdir -p "$logs"
 declare -A status duration
 failed=0
 
-run() { # run <job> <command...>
+run() { # run [--own-progress] <job> <command...>
+  local own=0; [ "$1" = --own-progress ] && { own=1; shift; }
   local job=$1; shift
-  local log=$logs/$job.log start end
+  local log=$logs/$job.log start end mine out tee_pid mon= rc i
+  local every=${LOCAL_CI_PROGRESS_SECONDS:-60}
   echo "==> $job: $*"
   start=$(date +%s)
-  if "$@" >"$log" 2>&1; then status[$job]=ok; else status[$job]=FAILED; failed=1; fi
+  # The job writes into a pipe; tee copies it to the log and to a file of this run alone, which
+  # the progress lines read: the log's path is shared with every other run on the host.
+  mine=$(mktemp "${TMPDIR:-/tmp}/local-ci-$job.XXXXXX")
+  exec {out}> >(exec tee "$log" >"$mine" 3>&-); tee_pid=$!
+  if [ "$own" = 0 ]; then # its children write to their own pipes or /dev/null, never to stdout
+    ( seen=0; next=$((start + every))
+      while sleep 1 >/dev/null && kill -0 $$; do
+        now=$(date +%s); [ "$now" -ge "$next" ] || continue
+        size=$(stat -c %s "$mine"); [ "$size" -gt "$seen" ] || continue
+        seen=$size; next=$((now + every))
+        echo "    $job $((now - start))s: $(tail -c 4096 "$mine" | tr '\r' '\n' |
+          sed -E 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g; s/[[:cntrl:]]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' |
+          grep -v '^$' | tail -n 1 | cut -c 1-200)"
+      done ) 2>/dev/null {out}>&- 3>&- & mon=$!
+  fi
+  "$@" >&"$out" 2>&1 {out}>&-; rc=$?
+  exec {out}>&-
+  [ -z "$mon" ] || { kill "$mon"; wait "$mon"; } 2>/dev/null
+  # tee ends when the last writer closes the pipe; a process the job left behind may hold it open.
+  for i in $(seq 20); do kill -0 "$tee_pid" 2>/dev/null || break; sleep 0.1; done
+  kill "$tee_pid" 2>/dev/null; rm -f "$mine"
+  if [ "$rc" = 0 ]; then status[$job]=ok; else status[$job]=FAILED; failed=1; fi
   end=$(date +%s); duration[$job]=$((end - start))
   case ${status[$job]} in
     ok) echo "    ok ($((end - start))s)" ;;
@@ -102,7 +131,8 @@ need() { # need <job> <command> — a missing tool is a refusal, not a pass
 
 javascript_steps=(prisma:generate build test:docs docs:check test:release-identity test:supply-chain
                   test:upgrade-source-sha test:upgrade-runner-link test:upgrade-two-stage
-                  test:compose-topology test:pg-backup-offhost test:registry-prune test:macos-runner-signing)
+                  test:compose-topology test:pg-backup-offhost test:registry-prune test:macos-runner-signing
+                  test:local-ci)
 js() {
   bash scripts/worktree-overlay.sh || return 1
   if command -v npx >/dev/null 2>&1; then npx --yes buf lint contracts/runner-link || return 1; fi
@@ -154,7 +184,8 @@ for job in "${jobs[@]}"; do
                    # go test and the filter get it closed, so no process they leave behind holds it.
                    # Written through fd 3 itself, not tee /dev/fd/3: reopening a file there starts at
                    # offset 0 and overwrites the lines this script has already written.
-                   need go-runner go && run go-runner env -i PATH="$PATH" HOME="$HOME" \
+                   # --own-progress: run prints no progress lines of its own here, so none shows twice.
+                   need go-runner go && run --own-progress go-runner env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
                      GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
                      bash -c 'set -o pipefail; set -- -timeout "$GO_TEST_TIMEOUT"
