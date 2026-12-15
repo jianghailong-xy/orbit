@@ -389,16 +389,16 @@ with `IMAGE_TOO_LARGE`.
 - user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
   `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
 - `terminationGracePeriodSeconds: 30`;
-- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.75 by
+- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.5 by
   default) times its nominal CPU for node CPU overcommitment. **Memory request equals limit,** as the ephemeral limit
   does. gVisor charges file cache to the Pod's memory, and a 2 GiB sandbox sat pinned at its limit during the repo's
   `tsc`; the sandbox with no request was the first the node's OOM killer took. **The CPU limit is `cpuLimitFactor`
   (2) times the nominal CPU**, which keeps the Pod **Burstable, never Guaranteed**.
   - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. At the defaults, a sandbox
-    of 4 cores requests 3 CPU (`0.75 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
+    of 4 cores requests 2 CPU (`0.5 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
   - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
     (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 10, so 10 GiB of disk; ephemeral 1 GiB;
-    `cpuRequestFactor` 0.75; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
+    `cpuRequestFactor` 0.5; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
     names `cpuMillis.ceiling`, `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the
     administrator's setting (§5).
   - **What goes first when the node runs short of memory** follows from the requests. A sandbox holds its whole memory
