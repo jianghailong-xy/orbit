@@ -1311,9 +1311,18 @@ button.toast--pill:focus-visible {
   transition: opacity 0.15s ease;
 }
 .tp-workspace-sortable:hover .tp-workspace-handle,
-.tp-workspace-sortable.dragging .tp-workspace-handle,
 .tp-workspace-handle:focus-visible {
   opacity: 1;
+}
+/* While a row is dragged, the grip takes the icon's place and the icon with its status badges steps
+   aside (board docs/mocks/workspace-reorder, Web ③). */
+.tp-workspace-sortable.dragging .tp-workspace-icon {
+  visibility: hidden;
+}
+.tp-workspace-sortable.dragging .tp-workspace-handle {
+  left: 9px;
+  opacity: 1;
+  transition: none;
 }
 .tp-workspace-handle:hover,
 .tp-workspace-handle:focus-visible {
@@ -1334,7 +1343,12 @@ button.toast--pill:focus-visible {
 .tp-workspace-sortable.dragging .tp-item {
   background: var(--bg-raised);
   box-shadow: 0 8px 24px rgba(31, 35, 41, 0.16), 0 0 0 1px var(--brand-border);
+  color: var(--text-1);
   cursor: grabbing;
+}
+/* The lifted row drops the open workspace's blue with its tint, as on the board. */
+.tp-workspace-sortable.dragging .tp-item .tp-count {
+  color: var(--text-3);
 }
 .tp-add {
   color: var(--text-3);
@@ -8876,6 +8890,34 @@ button.toast--pill:focus-visible {
 .composer-machine-pill .orbit-select {
   min-width: 0;
   max-width: 100%;
+}
+.composer-machine-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-machine-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer-machine-icon {
+  flex: none;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.composer-machine-pin {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-3);
+}
+.composer-toolbar .composer-machine-pill.is-warning .orbit-choice-value {
+  color: var(--warning);
+}
+.composer-machine-pill.is-warning .composer-machine-icon {
+  color: var(--warning);
 }
 .composer-machine-option {
   display: grid;
@@ -19777,17 +19819,20 @@ button.chat-jump-start:focus-visible {
   /* Off the tail the capsule takes the title's place in that row — the iOS console's nav-bar
      principal — so the header is one row in both states and never grows as the reader scrolls. It
      stays mounted while hidden (its strip's line is what says something waits), and `.shows-jump`
-     steps the title and its badges aside while it shows. */
+     steps the title and its badges aside while it shows. Centred in the row, as the principal is. */
   .workspace-title-jump {
     display: flex;
     flex: 1 1 auto;
     min-width: 0;
+    justify-content: center;
   }
   .workspace-title-jump[hidden] {
     display: none;
   }
+  /* As wide as what it says, like the iOS principal: stretched to the row, a short question left the
+     ⌃⌃ beside it and an empty capsule after. A long one still shrinks to the row and ellipsizes. */
   .workspace-title-jump .chat-older-pill.chat-older-split {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     max-width: 100%;
     min-width: 0;
   }
@@ -25496,10 +25541,6 @@ button.chat-jump-start:focus-visible {
 /* One type size and one link treatment for every watch surface, which otherwise inherit whatever the
    page around them set. The transcript line takes its size from the background line it is drawn as
    (.bgwake), and only the links from here. */
-.watch-row {
-  font-size: 13px;
-  line-height: 1.45;
-}
 .watch-target,
 .watch-observer,
 .watch-wake a {
@@ -26546,6 +26587,8 @@ button.chat-jump-start:focus-visible {
   width: min(460px, 80vw);
 }
 .watch-row {
+  font-size: 13px;
+  line-height: 1.45;
   display: flex;
   align-items: center;
   gap: 8px;

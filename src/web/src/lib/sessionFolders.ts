@@ -22,6 +22,8 @@ export interface SessionFolderRow {
   /** A session in it waits for a free slot on a full runner: the icon's clock while nothing in it runs
    *  (board docs/mocks/queue-on-folder-and-workspace). */
   waiting: boolean;
+  /** A session in it has a queued turn (any reason, plain Queued included): the icon's clock while nothing in it runs. */
+  queued: boolean;
 }
 
 /** A workspace's list as it is drawn: the folder rows on top, then the sessions in no folder, which
@@ -39,6 +41,8 @@ export interface FolderSessionReadings<T> {
   motion: (session: T) => 'spinner' | 'pulse' | null;
   /** Whether a full runner holds it (`heldByFullRunner`); absent, none waits. */
   waiting?: (session: T) => boolean;
+  /** Whether it has a queued turn (`isSessionQueued`); absent, none is queued. */
+  queued?: (session: T) => boolean;
 }
 
 /** Whether this list shows folders at all. Trash is flat, and so is a list narrowed to or grouped by
@@ -104,6 +108,7 @@ export function sessionFolderListing<T extends { folderId?: string | null }>(
       // An older server's row breathes for a background job rather than spinning: running here all the same.
       running: motions.some((motion) => motion !== null),
       waiting: !opts.runnerOffline && !!opts.waiting && inside.some(opts.waiting),
+      queued: !opts.runnerOffline && !!opts.queued && inside.some(opts.queued),
     });
   }
   return { folders: rows, sessions: loose };

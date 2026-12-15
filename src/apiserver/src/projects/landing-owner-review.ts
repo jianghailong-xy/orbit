@@ -164,6 +164,8 @@ export function withLandingApproveMarker<Q extends { options: Array<{ label: str
 /** What the owner's bound answer did to the candidate (`ProjectOpenItemService.answerOpenItem`). */
 export type LandingApprovalOutcome =
   | { outcome: 'LANDING'; candidateId: string; landJobId: string }
+  /** Approved while another landing held the serial line (J1): it lands when the line frees (§3.6). */
+  | { outcome: 'QUEUED'; candidateId: string }
   | { outcome: 'NOT_APPROVED'; candidateId: string }
   | { outcome: 'STALE'; candidateId: string; code: string };
 

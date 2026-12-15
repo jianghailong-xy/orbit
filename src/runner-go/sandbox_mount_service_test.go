@@ -221,10 +221,24 @@ func TestMountStandingDaemonLoss(t *testing.T) {
 	m.mu.Unlock()
 }
 
+// shortMountReattachLimit shortens the runner's L to 5 s for a case that runs a real outage to its end, and returns it:
+// the case asserts the end comes at L and not before, whatever L is, and TestMountRetry holds the default to
+// mountfs.ReattachLimit's 60 s on a fake clock. Restored once the case's harnesses have stopped.
+func shortMountReattachLimit(t *testing.T) time.Duration {
+	t.Helper()
+	if mountReattachLimit != mountfs.ReattachLimit {
+		t.Fatalf("the runner's L is %s before the case, want mountfs.ReattachLimit's %s", mountReattachLimit, mountfs.ReattachLimit)
+	}
+	t.Cleanup(func() { mountReattachLimit = mountfs.ReattachLimit })
+	mountReattachLimit = 5 * time.Second
+	return mountReattachLimit
+}
+
 func TestMountStandingReattachLimit(t *testing.T) {
 	if err := mountfs.Supported(); err != nil {
 		t.Skip(err)
 	}
+	limit := shortMountReattachLimit(t)
 	f := newMountTestRelay(t)
 	configureCLITestRunner(t, f.srv.URL)
 	wt := sessionWorktree(t, "sOutage")
@@ -246,11 +260,11 @@ func TestMountStandingReattachLimit(t *testing.T) {
 	_ = p.conn.Close(websocket.StatusServiceRestart, "outage")
 	select {
 	case <-live.done:
-	case <-time.After(70 * time.Second):
+	case <-time.After(limit + 10*time.Second):
 		t.Fatal("runner kept the old mount beyond the reattach limit")
 	}
 	var end *mountEnd
-	if !errors.As(live.err, &end) || end.reason != "timeout" || time.Since(start) < 60*time.Second {
+	if !errors.As(live.err, &end) || end.reason != "timeout" || time.Since(start) < limit {
 		t.Fatal("old mount did not end at L", live.err)
 	}
 	next := f.next(t)
@@ -266,6 +280,7 @@ func TestMountReattachAcceptThenDropEndsAtTheLimit(t *testing.T) {
 	if err := mountfs.Supported(); err != nil {
 		t.Skip(err)
 	}
+	limit := shortMountReattachLimit(t)
 	f := newMountTestRelay(t)
 	configureCLITestRunner(t, f.srv.URL)
 	wt := sessionWorktree(t, "sAcceptDrop")
@@ -287,14 +302,14 @@ func TestMountReattachAcceptThenDropEndsAtTheLimit(t *testing.T) {
 	_ = p.conn.Close(websocket.StatusServiceRestart, "deploy") // the write's reply is never read
 	select {
 	case <-live.done:
-	case <-time.After(mountfs.ReattachLimit + 10*time.Second):
+	case <-time.After(limit + 10*time.Second):
 		t.Fatal("the runner kept reattaching past the reattach limit")
 	}
 	var end *mountEnd
 	if !errors.As(live.err, &end) || end.reason != "timeout" {
 		t.Fatal("the mount did not end with the reattach limit's error", live.err)
 	}
-	if spent := time.Since(start); spent < mountfs.ReattachLimit-time.Second {
+	if spent := time.Since(start); spent < limit-time.Second {
 		t.Fatalf("ended after %s, before L", spent)
 	}
 	f.mu.Lock()

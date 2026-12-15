@@ -43,12 +43,21 @@ internal fun LandingReviewMeta(candidate: ProjectLandingCandidate) {
     }
 }
 
+/**
+ * The banner under the stage strip: untrusted content (E1/E2, with the checks E2 never ran) or why the coordinator holds it (C).
+ * The owner's decision (N1) has none: what it needs is "What changes for you", and the reviewer's reasoning is in its fold.
+ */
 @Composable
 internal fun LandingReviewExplanation(candidate: ProjectLandingCandidate, mode: OwnerReviewMode, tint: Color) {
-    if (mode == OwnerReviewMode.QUESTION) return
+    if (mode == OwnerReviewMode.QUESTION || mode == OwnerReviewMode.OWNER_REVIEW) return
     val summary = candidate.gateSummary?.trim()?.takeIf { it.isNotEmpty() }
     val (lead, detail) = if (mode == OwnerReviewMode.UNTRUSTED) {
-        ReviewCopy.untrustedLead to listOfNotNull(summary, ReviewCopy.untrustedTail).joinToString(" ")
+        val unrun = unfinishedInjectionCount(candidate, mode)
+        ReviewCopy.untrustedLead to listOfNotNull(
+            summary,
+            ReviewCopy.untrustedTail,
+            if (unrun > 0) "${ReviewCopy.checksDidntRun(unrun)}, ${ReviewCopy.cantMergeYet}" else null,
+        ).joinToString(" ")
     } else {
         ReviewCopy.whyItStopped to (reviewWhy(candidate, mode) ?: return)
     }
@@ -58,6 +67,124 @@ internal fun LandingReviewExplanation(candidate: ProjectLandingCandidate, mode: 
     }
     Text(message, Modifier.fillMaxWidth().background(tint.copy(alpha = 0.09f), RoundedCornerShape(8.dp)).padding(8.dp),
         style = MaterialTheme.typography.bodySmall)
+}
+
+/** E2: the checks an untrusted landing never ran (its verification INCOMPLETE), 0 otherwise. */
+internal fun unfinishedInjectionCount(candidate: ProjectLandingCandidate, mode: OwnerReviewMode?): Int =
+    if (mode == OwnerReviewMode.UNTRUSTED && candidate.verification == LandingVerification.INCOMPLETE) {
+        candidate.currentSteps.count { it.neverRan }
+    } else 0
+
+/** N1 · "What changes for you": the reviewer's brief for the owner, in owner terms. */
+@Composable
+internal fun OwnerBriefBlock(brief: String, tag: String) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        Modifier.fillMaxWidth().background(accent.copy(alpha = 0.05f), RoundedCornerShape(10.dp))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)).padding(10.dp).testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(ReviewCopy.whatChangesForYou, Modifier.testTag("$tag:head"),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = accent)
+        Text(brief, Modifier.testTag("$tag:body"), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** An approval recorded while another landing holds the line: it lands when the line frees, so there is no Merge to press. */
+@Composable
+internal fun ApprovalQueuedLine(tag: String) {
+    Text(
+        "✓ ${ReviewCopy.approvedWaitsForLine}",
+        Modifier.testTag(tag),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = LocalOrbitColors.current.success,
+    )
+}
+
+/** A landing a newer one took over (superseded): "This landing moved on", one line and "Newer landing ›", no buttons. */
+@Composable
+internal fun MovedOnLandingCard(
+    candidate: ProjectLandingCandidate,
+    review: LandingReviewContext,
+    onOpenSession: (String) -> Unit,
+    modifier: Modifier,
+    tag: String,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(12.dp)
+    val replacement = candidate.replacedByCandidateId
+    var replacementSession by remember(replacement) { mutableStateOf<String?>(null) }
+    LaunchedEffect(replacement, review.replacementSession) {
+        replacementSession = replacement?.let { review.replacementSession?.invoke(it) }
+    }
+    val link = replacementSession?.let { id -> { onOpenSession(id) } }
+        ?: replacement?.let { id -> review.revealReplacement?.let { reveal -> { reveal(id) } } }
+    Column(
+        modifier.fillMaxWidth().background(muted.copy(alpha = 0.05f), shape)
+            .border(1.dp, muted.copy(alpha = 0.22f), shape).padding(12.dp).testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("↷ ${ReviewCopy.movedOn}", Modifier.testTag("$tag:title"),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
+        Row(Modifier.fillMaxWidth().testTag("$tag:moved-on"), verticalAlignment = Alignment.CenterVertically) {
+            val pushed = candidate.shortTreeSha?.let { ReviewCopy.treeNothingPushed(it, candidate.targetBranch) }
+                ?: LandingCandidateCopy.nothingPushedTo(candidate.targetBranch)
+            Text("${ReviewCopy.movedOnLine} $pushed", Modifier.weight(1f).testTag("$tag:line"),
+                style = MaterialTheme.typography.labelSmall, color = muted)
+            if (link != null) {
+                TextButton(onClick = link, contentPadding = PaddingValues(horizontal = 4.dp), modifier = Modifier.testTag("$tag:newer-landing")) {
+                    Text("${ReviewCopy.newerLanding} ›", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * F · Agents are fixing a check before this can land (`FAILED` · `VERIFICATION_INCOMPLETE`): the coordinator or the author's session
+ * holds it, so it is not an owner card: no buttons, nothing pushed, and the checks that never ran wait for the fixed landing.
+ */
+@Composable
+internal fun AgentsFixingLandingCard(
+    candidate: ProjectLandingCandidate,
+    now: Instant,
+    hasCoordinator: Boolean,
+    review: LandingReviewContext,
+    onOpenSession: (String) -> Unit,
+    tag: String,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(12.dp)
+    val coordinatorSessionId = review.project?.text("coordinatorSessionId")
+    val projectName = review.project?.text("name")?.trim()?.takeIf { it.isNotEmpty() }
+    val steps = candidate.currentSteps
+    val fixing = steps.firstOrNull { it.isFailed }
+    Column(
+        Modifier.fillMaxWidth().background(muted.copy(alpha = 0.05f), shape)
+            .border(1.dp, muted.copy(alpha = 0.22f), shape).padding(12.dp).testTag("$tag:agents-fixing"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("◐ ${ReviewCopy.agentsFixingTitle}", Modifier.weight(1f).testTag("$tag:title"),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
+            StatusPill(ReviewCopy.agentsFixing, muted, "$tag:status")
+        }
+        Text(
+            listOfNotNull(candidate.shortTreeSha?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
+                .joinToString(" · "),
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = muted,
+        )
+        CoordinatorReviewRow(
+            heading = listOfNotNull(if (coordinatorSessionId != null) ReviewCopy.coordinator else ReviewCopy.agents, projectName)
+                .joinToString(" · "),
+            detail = ReviewCopy.agentsFixingLine(fixing?.name, steps.count { it.neverRan }),
+            linkTitle = ReviewCopy.openConversation,
+            link = coordinatorSessionId?.let { id -> { onOpenSession(id) } },
+        )
+        CandidateStepsList(candidate, onOpenSession, now, "$tag:steps", hasCoordinator, foldPassedShell = true)
+        ReviewerFold(candidate, onOpenSession, "$tag:reviewer")
+        Text(ReviewCopy.nothingForYouNotInNeedsYou, Modifier.testTag("$tag:foot"), style = MaterialTheme.typography.labelSmall, color = muted)
+    }
 }
 
 /** "Why it stopped": the gate's summary, else the deciding step's note (its first sentence while the coordinator holds it). */

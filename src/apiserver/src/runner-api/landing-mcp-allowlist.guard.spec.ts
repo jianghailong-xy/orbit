@@ -10,6 +10,7 @@ test('POLICY_GATE allows read-only system, storage, runner, sandbox, project, ta
   for (const tool of [
     'policy_gate_submit_plan',
     'policy_gate_record_verdict',
+    'policy_gate_amend_plan',
     'wiki_search',
     'wiki_read',
     'wiki_get',
@@ -80,6 +81,7 @@ test('POLICY_GATE allows read-only system, storage, runner, sandbox, project, ta
     ['GET', '/api/runner/conditions/cond1'],
     ['POST', '/api/runner/projects/p1/landings/c1/policy-gate/plan'],
     ['POST', '/api/runner/projects/p1/landings/c1/policy-gate/verdict'],
+    ['POST', '/api/runner/projects/p1/landings/c1/policy-gate/amend'],
   ] as const) {
     assert.equal(isLandingSessionRouteAllowed('POLICY_GATE', method, url), true, `POLICY_GATE must allow ${method} ${url}`);
   }
@@ -180,4 +182,10 @@ test('LANDING_VERIFIER allows paginated sandbox_list and file_fetch attachment d
   assert.equal(isLandingSessionRouteAllowed('LANDING_VERIFIER', 'GET', '/api/runner/sandboxes/page?limit=10'), true);
   assert.equal(isLandingSessionRouteAllowed('LANDING_VERIFIER', 'GET', '/api/runner/sessions/s1/attachments/f1'), true);
   assert.equal(isLandingSessionRouteAllowed('LANDING_VERIFIER', 'POST', '/api/runner/browser/sign-in-requests'), false);
+});
+
+test('policy_gate_amend_plan belongs to POLICY_GATE alone (docs/landing-agent-first-design.md §8.4)', () => {
+  assert.equal(isLandingSessionMcpToolAllowed('POLICY_GATE', 'policy_gate_amend_plan'), true);
+  assert.equal(isLandingSessionMcpToolAllowed('LANDING_VERIFIER', 'policy_gate_amend_plan'), false);
+  assert.equal(isLandingSessionRouteAllowed('LANDING_VERIFIER', 'POST', '/api/runner/projects/p1/landings/c1/policy-gate/amend'), false);
 });

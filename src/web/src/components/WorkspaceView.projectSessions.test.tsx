@@ -402,6 +402,7 @@ beforeEach(() => {
       if (path.includes('/created-tasks')) return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
       return reply([]);
     }
+    if (path.includes('/owner-confirmation')) return reply({ task: null, waiting: null, decisions: [], criteria: [] });
     if (path.startsWith('/tasks/evidence-decisions/pending')) return reply({ decidingSessionId: null, count: 0, pending: [], waitingOnYou: [] });
     if (path.endsWith('/acceptance/criteria-decisions/pending')) return reply({
       projectId: PROJECT_ID, readAt: new Date().toISOString(), count: 0,
@@ -819,6 +820,23 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]);
     expect([...column()!.querySelectorAll('.session-row.active .session-title')].map((el) => el.textContent)).toEqual([TASK.title]);
     expect(column()!.innerHTML.replace(/ active/g, '')).toBe(columnBefore);
+  });
+
+  it('keeps the column, not the run’s task, when a task’s run is clicked in it on a wide window', async () => {
+    taskRoom = true;
+    rows = rows.map((r) => (r.id === TASK.id ? { ...r, taskId: pid(899) } : r));
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    await click([...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title),
+      'the task run row in the column');
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    await settle();
+    // The title bar's Task badge reads pressed while the run's task is open beside it.
+    const taskBadge = mounted().querySelector('.workspace-title-line button.coordinator-badge-link');
+    expect(taskBadge).not.toBeNull();
+    expect(taskBadge!.getAttribute('aria-pressed')).toBe('false');
+    expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]);
   });
 
   it('switches the column to another project and opens its coordinator when that project’s row is clicked', async () => {

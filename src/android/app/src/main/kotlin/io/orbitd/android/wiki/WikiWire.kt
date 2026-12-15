@@ -193,7 +193,7 @@ data class WikiChangesetCounts(val applied: Int = 0, val auto: Int = 0, val unre
     val rejectedByCheck: Int = 0, val toReview: Int = 0)
 
 @Serializable
-data class WikiRevertPlan(val adds: Int, val amends: Int)
+data class WikiRevertPlan(val adds: Int, val amends: Int, val retires: Int? = null, val supersedes: Int? = null)
 
 /** `GET /wiki/changesets/:id`: the changeset's own fields at the top level, and what the read adds. */
 data class WikiChangesetView(val changeset: WikiChangeset, val appliedByMode: String? = null,
