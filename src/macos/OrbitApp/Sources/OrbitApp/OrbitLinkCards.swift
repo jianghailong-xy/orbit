@@ -231,7 +231,6 @@ extension AppModel {
         case .newSessionOnMachine(let id):
             settingsPresented = false
             openMachineDraft(id)
-        case .watch(let id):             route(to: .watch(id))
         case .schedule(let id):          openSchedule(id)
         case .settings(.modelRouting?):  openModelRouting()
         case .settings(.providers?):     openProviders()

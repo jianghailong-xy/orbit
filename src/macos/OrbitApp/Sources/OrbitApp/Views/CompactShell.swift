@@ -384,8 +384,6 @@ private struct CompactSections: View {
                             case .taskDetail(let taskID):       TaskDetailPage(taskID: taskID)
                             case .projectDetail(let projectID, _): ProjectDetailView(projectID: projectID)
                             case .createdTasks(let sessionID):  CreatedTasksPage(sessionID: sessionID)
-                            case .watches:                      FollowingListView(rowNavigation: .push)
-                            case .watchDetail(let watchID):     WatchDetailView(watchID: watchID)
                             case .wikiEntry(let entryID):       WikiEntryView(entryID: entryID, rowNavigation: .push)
                             // A drive file or folder a reply links, and what its page pushes in turn.
                             case .driveFile, .driveFolder, .driveVersions: DriveDestination(node: node)
@@ -498,21 +496,6 @@ private struct CompactSections: View {
                         case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
                         case .settingsPage(.modelRouting): ModelRoutingPage()
                         default:                          EmptyView()
-                        }
-                    }
-            }
-
-        // FOLLOWING — watches → one watch's record. Following isn't in the drawer rail: it is entered
-        // from a session's Watching strip, a watch's deep link (`.watch(id)`) or its alert.
-        case .following:
-            NavigationStack(path: $model.nav.path) {
-                FollowingListView(rowNavigation: .push)
-                    .drawerToggle(open: openDrawer)
-                    .refreshable { await model.watches?.load() }
-                    .navigationDestination(for: NavNode.self) { node in
-                        switch node {
-                        case .watchDetail(let watchID): WatchDetailView(watchID: watchID)
-                        default:                        EmptyView()
                         }
                     }
             }
@@ -799,8 +782,8 @@ struct NavigationDrawer: View {
             List {
                 // The work leads the rail — projects and tasks — ABOVE the Workspaces and set apart
                 // from them by a rule; the open projects themselves close it, where the task lists
-                // and Recents used to be. Machines & models lives under Settings, Settings is the action bar's
-                // gear below, and Following has no row (see its section).
+                // and Recents used to be. Machines & models lives under Settings, and Settings is the action
+                // bar's gear below.
                 // The rows are one array (`DrawerWorkLogic`), drawn by one ForEach: an `if` or a
                 // second ForEach under it is the shape the source list's reload aborted on.
                 ForEach(DrawerWorkLogic.rows(

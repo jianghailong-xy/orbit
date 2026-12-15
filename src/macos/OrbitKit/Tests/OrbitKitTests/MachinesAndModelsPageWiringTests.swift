@@ -527,7 +527,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         // Selecting a runner — a three-column row, a deep link — takes the old record's own pages off
         // before the record is replaced, so what lands is the new record alone.
         let select = code(try slice(try appSource("AppModel.swift"), from: "var selectedRunnerID: String? {",
-                                    to: "var selectedWatchID: String? {"))
+                                    to: "/// The project whose page fills the Projects pane"))
         try assertInOrder(select, ["nav.popRunnerPages()", "nav.replaceTop(with: .runnerDetail(runnerID: id))"],
                           "a new selection starts from the record")
     }

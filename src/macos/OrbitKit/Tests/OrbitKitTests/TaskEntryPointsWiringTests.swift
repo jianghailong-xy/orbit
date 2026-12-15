@@ -135,7 +135,7 @@ final class TaskEntryPointsWiringTests: XCTestCase {
         XCTAssertTrue(shell.contains("WikiEntryView(entryID: entryID, rowNavigation: .push)"),
                       "the phone's stacks are the ones that say push")
         XCTAssertTrue(shell.contains("WikiDocScreen(address: WikiDocAddress(slug: slug, section: section), rowNavigation: .push)"))
-        let wikiStack = try slice(shell, from: "case .wiki:", to: "case .following:")
+        let wikiStack = try slice(shell, from: "case .wiki:", to: "// DOCUMENTS")
         XCTAssertTrue(wikiStack.contains("case .taskDetail(let taskID): TaskDetailPage(taskID: taskID)"),
                       "the Wiki stack renders the task page it is asked to push")
     }

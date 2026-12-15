@@ -542,7 +542,7 @@ final class SettingsStackWiringTests: XCTestCase {
 
         let app = try appSource("AppModel.swift")
         let root = code(try slice(app, from: "var sectionAtRoot: Bool {", to: "/// ⌘D: complete the open"))
-        XCTAssertTrue(root.contains("case .skills, .runners, .following, .settings: return nav.sectionAtRoot"),
+        XCTAssertTrue(root.contains("case .skills, .runners, .settings: return nav.sectionAtRoot"),
                       "at root is an empty stack for Settings too")
         XCTAssertFalse(root.contains("case .settings:"),
                        "Settings no longer answers from a flag of its own")

@@ -99,7 +99,6 @@ final class WatchStripCopyParityTests: XCTestCase {
         let lib = try flat(Self.webWatches)
         let pairs: [(what: String, declaration: String, mine: String)] = [
             ("the strip's title", "STRIP_LABEL", WatchProjection.stripLabel),
-            ("the way to the Following page", "STRIP_MANAGE", WatchProjection.stripManage),
             ("the way to a lone task", "STRIP_OPEN_TASK", WatchProjection.stripOpenTask),
             ("the way to a lone session", "STRIP_OPEN_SESSION", WatchProjection.stripOpenSession),
             ("the way to a lone landing's coordinator", "STRIP_OPEN_COORDINATOR", WatchProjection.stripOpenCoordinator),

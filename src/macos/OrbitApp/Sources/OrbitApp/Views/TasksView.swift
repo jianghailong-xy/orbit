@@ -3244,10 +3244,7 @@ private struct TaskDetailContent: View {
                 Text(TaskDetailCopy.nothingWatching).foregroundStyle(.secondary)
             } else {
                 ForEach(followers.live) { watch in
-                    Button { openRoute(.watch(watch.id)) } label: {
-                        FollowingRow(watch: watch, now: Date()).foregroundStyle(Color.primary)
-                    }
-                    .buttonStyle(.plain)
+                    WatchRow(watch: watch, now: Date())
                 }
             }
             if followers.ended > 0 {
@@ -4198,7 +4195,7 @@ extension TaskDetailContent {
     }
 
     /// The web's `TaskFollowedBy`: "Followed by (N)" with Follow task at its right, each live watch as a
-    /// `.watch-row` card (state, condition, `Then notify you · 0 met · checked 2m ago · expires in 6d`, Open),
+    /// `.watch-row` card (state, condition, `Then notify you · 0 met · checked 2m ago · expires in 6d`),
     /// and the ended ones counted under them.
     func webFollowedBySection(_ task: TaskItem) -> some View {
         let store = model.watches
@@ -4271,8 +4268,6 @@ extension TaskDetailContent {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Open") { openRoute(.watch(watch.id)) }
-                .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
         }
         .padding(.vertical, 7)
         .padding(.horizontal, 8)

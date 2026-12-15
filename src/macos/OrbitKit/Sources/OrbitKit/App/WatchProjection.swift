@@ -455,9 +455,6 @@ public enum WatchProjection {
     /// is watched is named beside it, where the header's word counts it.
     public static let stripLabel = "Watching"
 
-    /// The strip's way to the Following page, where Pause and Stop live.
-    public static let stripManage = "Manage in Watches ›"
-
     /// The opened strip's way to the one target its line names.
     public static let stripOpenTask = "Open task ›"
     public static let stripOpenSession = "Open session ›"

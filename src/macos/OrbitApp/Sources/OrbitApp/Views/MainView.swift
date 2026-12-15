@@ -519,8 +519,8 @@ private struct TaskSidebarSyncObserver: View {
 /// in a Mac source list. The work leads (Projects, Tasks, Wiki, with the drawer's
 /// amber counts), then the Workspaces one line each with the drawer's state slot, then every open
 /// project. Mac-sized rows, the system's selection and foldable groups; no New session here (⌘N and
-/// File ▸ New Session start one), and no Following or Settings rows: the footer's gear opens
-/// Settings, and its account menu carries both. The Wiki row is drawn only for an account the
+/// File ▸ New Session start one), and no Settings row: the footer's gear opens
+/// Settings, and its account menu carries it. The Wiki row is drawn only for an account the
 /// server has the wiki on for, as the drawer draws it.
 struct SectionSidebar: View {
     @Environment(AppModel.self) private var model
@@ -2280,8 +2280,6 @@ struct MacPagePanel: View {
                 || (model.nav.taskDetailOnTop != nil && model.nav.projectBeneathTask != nil)
         case .tasks:
             return model.selectedTaskID != nil
-        case .following:
-            return model.selectedWatchID != nil
         case .scheduled:
             guard let scheduled = model.scheduled else { return false }
             return scheduled.changeDraft != nil || scheduled.inspectedID != nil || scheduled.draftPanel != nil
@@ -2354,8 +2352,6 @@ private struct MacPageHeader: View {
         case .projects: return nil
         // The table heads itself, with a task open beside it too; under a task opened over another page, the narrow list.
         case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
-        // Following heads itself too, at the web's side padding (`FollowingMacPage.head`).
-        case .following: return nil
         case .settings: return AppSection.settings.title
         // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
         case .drive:
@@ -2498,8 +2494,6 @@ struct SectionContent: View {
             #else
             ScheduledMacPage().scheduledChatColumn()
             #endif
-        case .following:
-            FollowingListView()
         case .agents:
             AgentContentColumn()
         case .skills:
@@ -2542,8 +2536,6 @@ struct SectionDetail: View {
             ScheduledMacDetail()
                 .frame(minWidth: CGFloat(ScheduledChatLogic.inspectorMin))
             #endif
-        case .following:
-            WatchDetailView()
         case .agents:
             AgentConsoleDetail()
         case .runners:

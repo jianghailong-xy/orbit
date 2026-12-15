@@ -1,8 +1,8 @@
 import Foundation
 import XCTest
 
-/// SwiftUI doesn't exist on Linux, so nothing here compiles the app shells. These hold the two
-/// single-layer sections — Following, Runners — to the source they now *are*: **each
+/// SwiftUI doesn't exist on Linux, so nothing here compiles the app shells. These hold the
+/// single-layer Runners section to the source it now *is*: **each
 /// section's stack in `NavState` is the only copy of what is showing**. The compact shell binds a
 /// `NavigationStack(path:)` to that stack and every row carries its own destination value; the
 /// three-column shells keep their `List(selection:)`, but it is a projection onto the same stack, so
@@ -55,10 +55,8 @@ final class FollowingRunnersWiringTests: XCTestCase {
     func testTheCompactSectionsAreStacksBoundToTheirOwnStack() throws {
         let shell = try appSource("Views/CompactShell.swift")
         let cases: [(name: String, from: String, to: String, root: String, page: String)] = [
-            ("Runners", "case .runners:", "// FOLLOWING", "RunnersListView(rowNavigation: .push)",
+            ("Runners", "case .runners:", "// SKILLS", "RunnersListView(rowNavigation: .push)",
              "RunnerDetailView(runnerID: runnerID)"),
-            ("Following", "case .following:", "// SKILLS", "FollowingListView(rowNavigation: .push)",
-             "WatchDetailView(watchID: watchID)"),
         ]
         for c in cases {
             let section = code(try slice(shell, from: c.from, to: c.to))
@@ -76,20 +74,16 @@ final class FollowingRunnersWiringTests: XCTestCase {
         }
 
         // A runner's record pushes two pages of its own, frames of the same stack.
-        let runners = code(try slice(shell, from: "case .runners:", to: "// FOLLOWING"))
+        let runners = code(try slice(shell, from: "case .runners:", to: "// SKILLS"))
         XCTAssertTrue(runners.contains("case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)"))
         XCTAssertTrue(runners.contains("case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)"))
     }
 
-    /// One row, two containers — for each of the two lists. The row view is built once; what
+    /// One row, two containers. The row view is built once; what
     /// differs is who moves the screen: the three-column `List`'s selection, or the compact row's own
     /// destination value. Both read the same stack, so neither shape draws a row it cannot open.
     func testEveryListBuildsOneRowAndOnlyTheCompactContainerPushes() throws {
         let cases: [(view: String, start: String, end: String, tag: String, push: String)] = [
-            ("Views/FollowingView.swift",
-             "@ViewBuilder private func row(_ watch: Watch) -> some View {",
-             "/// One watch as a Following row", ".tag(watch.id)",
-             "Button { model.push(.watchDetail(watchID: watch.id)) } label: {"),
             ("Views/SkillsRunnersView.swift",
              "@ViewBuilder private func row(_ r: Runner, isManaged: Bool = false, separates: Bool = false) -> some View {",
              "#if os(iOS)", ".tag(r.id)",
@@ -118,13 +112,13 @@ final class FollowingRunnersWiringTests: XCTestCase {
         // shell takes the default — it reaches every list through `SectionContent`, which passes
         // nothing, so those lists keep the `List`'s selection.
         let compact = code(try appSource("Views/CompactShell.swift"))
-        for call in ["FollowingListView(rowNavigation: .push)", "RunnersListView(rowNavigation: .push)"] {
+        for call in ["RunnersListView(rowNavigation: .push)"] {
             XCTAssertTrue(compact.contains(call), "the compact shell pushes rows through \(call)")
         }
         let main = code(try appSource("Views/MainView.swift"))
         XCTAssertFalse(main.contains("rowNavigation: .push"),
                        "the three-column shell keeps the List's selection")
-        XCTAssertTrue(main.contains("FollowingListView()") && main.contains("RunnersListView()"),
+        XCTAssertTrue(main.contains("RunnersListView()"),
                       "reaching each list with its default shape")
     }
 
@@ -132,18 +126,6 @@ final class FollowingRunnersWiringTests: XCTestCase {
     /// section's stack when nothing handed it one — which is the three-column shell, where the frame
     /// on the stack and the selection are the same read.
     func testTheDetailRendersThePageItWasPushedWith() throws {
-        let following = code(try slice(try appSource("Views/WatchViews.swift"),
-                                       from: "struct WatchDetailView: View {",
-                                       to: "/// A watch's whole record"))
-        XCTAssertTrue(following.contains("var watchID: String? = nil"),
-                      "the record to show is the frame the page was pushed with")
-        XCTAssertTrue(following.contains("let id = watchID ?? model.selectedWatchID"),
-                      "and the three-column detail reads that same frame off the stack")
-        // The fallback fetch the deep link depends on: a push can name a watch the list doesn't hold.
-        XCTAssertTrue(following.contains("await store.fetch(id)"),
-                      "a watch the list doesn't hold is fetched before calling it missing")
-        XCTAssertTrue(following.contains("if store.watch(id) == nil { missingID = id }"))
-
         let runners = code(try slice(try appSource("Views/SkillsRunnersView.swift"),
                                      from: "struct RunnerDetailView: View {",
                                      to: "struct RunnerDetailContent: View {"))
@@ -163,15 +145,14 @@ final class FollowingRunnersWiringTests: XCTestCase {
         let model = code(app)
 
         // The projections — the old names, now reads and writes of the section's stack.
-        for projection in ["get { nav.selectedWatchID }", "get { nav.selectedRunnerID }"] {
+        for projection in ["get { nav.selectedRunnerID }"] {
             XCTAssertTrue(model.contains(projection), "\(projection)")
         }
-        for write in ["nav.replaceTop(with: .watchDetail(watchID: id))",
-                      "nav.replaceTop(with: .runnerDetail(runnerID: id))"] {
+        for write in ["nav.replaceTop(with: .runnerDetail(runnerID: id))"] {
             XCTAssertTrue(model.contains(write), "selecting writes \(write)")
         }
         // ... and no flat optional left beside them.
-        for stored in ["var selectedWatchID: String?\n", "var selectedRunnerID: String?\n"] {
+        for stored in ["var selectedRunnerID: String?\n"] {
             XCTAssertFalse(model.contains(stored),
                            "a flat optional is back beside the stack: \(stored.trimmingCharacters(in: .whitespaces))")
         }
@@ -179,35 +160,21 @@ final class FollowingRunnersWiringTests: XCTestCase {
         // At root is an empty stack, for every section that pushes.
         let root = code(try slice(app, from: "var sectionAtRoot: Bool {",
                                   to: "/// ⌘D: complete the open"))
-        XCTAssertTrue(root.contains("case .skills, .runners, .following, .settings: return nav.sectionAtRoot"),
+        XCTAssertTrue(root.contains("case .skills, .runners, .settings: return nav.sectionAtRoot"),
                       "Settings joined the stack-reading arm when both of its pushes became frames")
-        XCTAssertFalse(root.contains("selectedRunnerID == nil") || root.contains("selectedWatchID == nil"))
+        XCTAssertFalse(root.contains("selectedRunnerID == nil"))
 
         // The entries. A runner deep link is the same "select this runner" act a row is.
         let route = code(try slice(app, from: "func route(to route: Route) {",
-                                   to: "/// Open a watch's record on Following."))
+                                   to: "/// One engine's page on one machine"))
         XCTAssertTrue(route.contains("case .runner(let id):  selectedRunnerID = id"),
                       "the deep link routes through the same projection the list selects through")
 
-        // The watch deep link keeps both halves of its old contract: the frame takes the list's
-        // spelling when the list already holds the watch, and an older one it doesn't hold is
-        // fetched first — with the write-back guarded to its own section, since that write now lands
-        // on whichever stack is showing.
-        let watch = code(try slice(app, from: "private func openWatch(_ id: String) {", to: "\n    }"))
-        XCTAssertTrue(watch.contains("selectedWatchID = watches?.watch(id)?.id ?? id"),
-                      "a push naming a UUID is rekeyed to the list's public id")
-        XCTAssertTrue(watch.contains("await watches.fetch(id)"),
-                      "and a watch the list doesn't hold is fetched before it can be spelled")
-        XCTAssertTrue(watch.contains("self.selectedSection == .following"),
-                      "the write-back is guarded to the section whose frame it corrects")
-        XCTAssertTrue(watch.contains("self.selectedWatchID = watch.id"),
-                      "then the frame takes the spelling, in place")
-
-        // Signing out drops every section's stack, which is where these two now live.
+        // Signing out drops every section's stack, which is where this now lives.
         let reset = code(try slice(app, from: "private func resetNavigation() {",
                                    to: "/// Wire up notifications."))
         XCTAssertTrue(reset.contains("nav = NavState()"))
-        for gone in ["selectedWatchID", "selectedRunnerID"] {
+        for gone in ["selectedRunnerID"] {
             XCTAssertFalse(reset.contains(gone), "\(gone) is its stack, cleared by `nav = NavState()`")
         }
     }

@@ -199,7 +199,6 @@ final class WatchWakeCopyParityTests: XCTestCase {
                                                          reason: nil, changedTargets: [])),
                        "the line saying nobody typed the turn", Self.webWakeCard)
         assertRendered(web, WatchWakeCard.undelivered, "the undelivered line", Self.webWakeCard)
-        assertRendered(web, WatchWakeCard.viewWatch, "the way to the watch", Self.webWakeCard)
         assertRendered(web, WatchWakeCard.rawSummary, "the fold the original text stays behind",
                        Self.webWakeCard)
         // How many targets are named before the card stops counting them out.

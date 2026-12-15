@@ -4,8 +4,8 @@ import XCTest
 final class AppSectionTests: XCTestCase {
 
     /// The drawer — on iPhone, as the iPad's sidebar, and as the Mac's source list — leads with the
-    /// work — projects and tasks — and the Wiki, set apart from, and above, the Workspaces. Following is
-    /// not work you open: it has no row. Skills is no destination at all.
+    /// work — projects and tasks — and the Wiki, set apart from, and above, the Workspaces. Skills is
+    /// no destination at all.
     func testWorkSectionsLead() {
         XCTAssertEqual(AppSection.workSections, [.projects, .tasks, .wiki])
         XCTAssertFalse(AppSection.workSections.contains(.skills))

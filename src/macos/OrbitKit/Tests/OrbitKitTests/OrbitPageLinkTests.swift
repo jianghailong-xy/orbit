@@ -23,7 +23,6 @@ final class OrbitPageLinkTests: XCTestCase {
         XCTAssertEqual(page("/tasks"), .section(.tasks))
         XCTAssertEqual(page("/wiki"), .section(.wiki))
         XCTAssertEqual(page("/scheduled"), .section(.scheduled))
-        XCTAssertEqual(page("/following"), .section(.following))
         XCTAssertEqual(page("/drive"), .section(.drive))
     }
 
@@ -33,7 +32,9 @@ final class OrbitPageLinkTests: XCTestCase {
         XCTAssertEqual(page("/runners/HPC1/new"), .newSessionOnMachine("HPC1"))
         XCTAssertEqual(page("/projects/\(projectID)/tasks/\(taskID)"), .task(taskID))
         XCTAssertEqual(page("/wiki/orbit/e/34UDFnrgM4q5oGQloG3uq"), .wikiEntry("34UDFnrgM4q5oGQloG3uq"))
-        XCTAssertEqual(page("/following?watch=w1"), .watch("w1"))
+        // Watches have no page of their own here any more: the old Following address leaves for the browser.
+        XCTAssertNil(page("/following"))
+        XCTAssertNil(page("/following?watch=w1"))
         XCTAssertEqual(page("/scheduled?id=s1"), .schedule("s1"))
     }
 

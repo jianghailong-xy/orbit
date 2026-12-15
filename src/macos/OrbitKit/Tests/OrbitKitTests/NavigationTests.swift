@@ -38,7 +38,7 @@ final class NavigationTests: XCTestCase {
         nav.push(.console(sessionID: "s1", origin: .list))
 
         for page in [NavNode.taskDetail(taskID: "t1"), .projectDetail(projectID: "p1"),
-                     .createdTasks(sessionID: "s1"), .watches, .watchDetail(watchID: "w1"),
+                     .createdTasks(sessionID: "s1"),
                      .console(sessionID: "s2", origin: .conversation)] {
             nav.push(page)
             XCTAssertEqual(nav.path, [.console(sessionID: "s1", origin: .list), page])
@@ -244,26 +244,21 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(nav.sectionAtRoot)
     }
 
-    /// Each single-layer section's selection is the record on top of *its own* stack — Following's
-    /// watch, Runners' runner. Nothing else holds it: the three-column list's
-    /// highlight and the compact pushed page are that one read, and switching sections shows the new
-    /// section's root rather than the other one's record.
+    /// A single-layer section's selection is the record on top of *its own* stack — Runners' runner.
+    /// Nothing else holds it: the three-column list's highlight and the compact pushed page are that
+    /// one read, and switching sections shows the new section's root rather than the other one's record.
     func testEachSingleLayerSectionsSelectionIsTheRecordOnTopOfItsStack() {
-        var nav = NavState(section: .following)
-        XCTAssertNil(nav.selectedWatchID, "the list page shows no record")
-        nav.push(.watchDetail(watchID: "w1"))
-        XCTAssertEqual(nav.selectedWatchID, "w1")
-        XCTAssertFalse(nav.sectionAtRoot, "a record is a page, so the edge goes to the back-swipe")
-
-        nav.section = .runners
-        XCTAssertNil(nav.selectedRunnerID, "Runners shows its own root, not Following's watch")
+        var nav = NavState(section: .runners)
+        XCTAssertNil(nav.selectedRunnerID, "the list page shows no record")
         nav.push(.runnerDetail(runnerID: "r1"))
         XCTAssertEqual(nav.selectedRunnerID, "r1")
+        XCTAssertFalse(nav.sectionAtRoot, "a record is a page, so the edge goes to the back-swipe")
 
-        nav.section = .following
-        XCTAssertEqual(nav.selectedWatchID, "w1", "and each section comes back as you left it")
+        nav.section = .tasks
+        XCTAssertNil(nav.selectedRunnerID, "Tasks shows its own root, not Runners' runner")
+
         nav.section = .runners
-        XCTAssertEqual(nav.selectedRunnerID, "r1")
+        XCTAssertEqual(nav.selectedRunnerID, "r1", "and each section comes back as you left it")
     }
 
     /// Settings is the one section that goes genuinely deep — three layers: a machine's record, which
@@ -345,19 +340,6 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(nav.settingsPath, nav.path)
         nav.settingsPath = []
         XCTAssertEqual(nav, NavState(section: .settings), "an emptied stack leaves nothing behind")
-    }
-
-    /// A deep link names a watch by its UUID while the list tags rows by public id, so the frame is
-    /// rekeyed in place once the watch is in hand: `replaceTop`, not a second frame stacked over the
-    /// first — backing out of a watch must not walk through the same watch twice.
-    func testAWatchNamedByUUIDIsRekeyedInPlace() {
-        var nav = NavState(section: .following)
-        nav.replaceTop(with: .watchDetail(watchID: "7f3c1d2e-0000-4000-8000-000000000000"))
-        nav.replaceTop(with: .watchDetail(watchID: "w_public"))
-
-        XCTAssertEqual(nav.path, [.watchDetail(watchID: "w_public")])
-        XCTAssertEqual(nav.path.count, 1, "rekeying is not a push")
-        XCTAssertEqual(nav.selectedWatchID, "w_public", "the highlight is that same rekeyed frame")
     }
 
     /// The needs-you banner excludes "the console you can already see" and the SSE focus streams it.
