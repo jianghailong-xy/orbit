@@ -677,7 +677,7 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(withMachine).not.toContain('Edit');
   });
 
-  it('hides + until the header is hovered, focused via keyboard, or open, and keeps the drag grip hidden until hover/focus and while dragging', () => {
+  it('hides + until the header is hovered, focused via keyboard, or open, and keeps the drag grip hidden until hover/focus, and swaps it in for the icon while dragging', () => {
     expect(styles).toMatch(/\.tp-group-add\s*\{[\s\S]*?color:\s*var\(--brand\);/);
     expect(styles).toMatch(/\.tp-group-add\s*\{[^}]*opacity:\s*0;/);
     expect(styles).toMatch(
@@ -689,7 +689,8 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(styles).toMatch(
       /\.tp-workspace-sortable:hover \.tp-workspace-handle,\s*\.tp-workspace-handle:focus-visible\s*\{\s*opacity:\s*1;/,
     );
-    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-handle\s*\{\s*opacity:\s*0;/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-icon\s*\{\s*visibility:\s*hidden;/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-handle\s*\{\s*left:\s*9px;\s*opacity:\s*1;/);
   });
 
   it('makes every openable row draggable by default and saves drops through the reorder endpoint', () => {

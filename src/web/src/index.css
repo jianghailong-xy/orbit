@@ -1314,9 +1314,14 @@ button.toast--pill:focus-visible {
 .tp-workspace-handle:focus-visible {
   opacity: 1;
 }
-/* While a row is dragged, the grip disappears so only the lifted row shows. */
+/* While a row is dragged, the grip takes the icon's place and the icon with its status badges steps
+   aside (board docs/mocks/workspace-reorder, Web ③). */
+.tp-workspace-sortable.dragging .tp-workspace-icon {
+  visibility: hidden;
+}
 .tp-workspace-sortable.dragging .tp-workspace-handle {
-  opacity: 0;
+  left: 9px;
+  opacity: 1;
   transition: none;
 }
 .tp-workspace-handle:hover,
