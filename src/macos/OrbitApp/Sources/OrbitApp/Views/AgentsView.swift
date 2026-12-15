@@ -164,6 +164,8 @@ struct WorkspaceNavigationRow: View {
     var capacityHeld: Int = 0
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
+    /// A multi-machine workspace's "· 2 machines"; the iPad's sidebar leaves it off with the runner.
+    var showsMachineCount: Bool = true
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
@@ -197,7 +199,7 @@ struct WorkspaceNavigationRow: View {
                         .accessibilityLabel(warning)
                         .help(warning)
                 }
-                if let count = agent.machineCountLabel {
+                if showsMachineCount, let count = agent.machineCountLabel {
                     Text(" · \(count)")
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)

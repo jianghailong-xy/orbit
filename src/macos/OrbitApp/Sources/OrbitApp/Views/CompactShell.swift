@@ -1327,8 +1327,13 @@ struct NavigationDrawer: View {
     private var agentsRows: some View {
         if let agents = model.agents {
             if agents.loadState.lastLoadFailed { unreachableRow(agents) }
+            // The iPad's sidebar names a row's machine only where another workspace has the same name:
+            // there it tells them apart; anywhere else it repeated machine names down the whole list.
+            let sharedNames = Set(Dictionary(grouping: agents.orderedItems, by: \.name)
+                .filter { $0.value.count > 1 }.keys)
             ForEach(agents.orderedItems) { agent in
-                agentRow(agent, agents: agents)
+                agentRow(agent, agents: agents,
+                         namesMachine: !inSidebarColumn || sharedNames.contains(agent.name))
             }
             ForEach(agents.machinesToSetUp) { machine in
                 setUpRow(machine, separates: machine.isManaged && agents.machinesToSetUp.count > 1)
@@ -1393,7 +1398,8 @@ struct NavigationDrawer: View {
 
     /// A compact Workspace row: folder/offline state leads; Workspace · Runner carries identity; one
     /// trailing slot shows attention or running state. Tapping jumps straight to its sessions.
-    private func agentRow(_ agent: Agent, agents: AgentsModel) -> some View {
+    /// Without `namesMachine` the row is the workspace's name alone: no runner, no machine count.
+    private func agentRow(_ agent: Agent, agents: AgentsModel, namesMachine: Bool) -> some View {
         let selected = model.drawerDestination == .workspace(agentID: agent.id)
         let offline = agents.runnerIsOffline(agent.recommendedRunnerID)
         return Button {
@@ -1408,7 +1414,11 @@ struct NavigationDrawer: View {
                     running: live && model.runningWorkspaceIDs.contains(agent.id),
                     diskHeld: live && model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
-                    capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0
+                    capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0,
+                    // Nothing hovers on the iPad, so an on-hover runner is never drawn; it still
+                    // speaks in the offline and queued hints.
+                    runnerOnHover: !namesMachine,
+                    showsMachineCount: namesMachine
                 )
             }
         }
