@@ -169,7 +169,9 @@ without the owner.
    - time to start a Pod, and whether `pods/exec`, the NetworkPolicy and the egress probe still hold.
 3. From the memory figures, compute how many awake runners .3 could hold under Kata.
 
-## 7. Plan
+## 7. Plan (superseded by §8, 2026-12-15)
+
+Kept for the record; Fable's review found its Kata runtime, fencing phase and memory plan unsound.
 
 Goal: every Cloud runner runs in its own Kata + Cloud Hypervisor VM. Its volume is attached to the VM directly
 (§4a), and no VM ever reaches Ceph. Each phase has a gate, and nothing on .3 changes before the owner signs off on
@@ -259,9 +261,9 @@ phase 0's numbers.
 3. Whether a host-side `qemu-storage-daemon` per runner (holding the CephX key, outside the VM) is acceptable as
    "not through the host". It is the only design that satisfies the 2026-12-15 ruling.
 
-## 8. Fable's recommended design (2026-12-15), which supersedes §7 if the owner agrees
+## 8. Adopted design (owner, 2026-12-15): Cloud Hypervisor inside the runc runner Pod
 
-A review by `claude-fable-5-2` (Orbit run 35EqX0PDjzOcePGWaFoUH) designed this from the scenario up. Its repo
+The owner adopted this on 2026-12-15. A review by `claude-fable-5-2` (Orbit run 35EqX0PDjzOcePGWaFoUH) designed this from the scenario up. Its repo
 citations were spot-checked and hold.
 
 **Shape.** Keep Kubernetes, the manager and a hardened **runc** runner Pod, and run **Cloud Hypervisor inside it**.
