@@ -73,7 +73,8 @@ struct InlineLandingCandidateCardView: View {
                             decline(candidate, kind: kind, reason: reason)
                         } : nil,
                         onCancel: candidate.state.isCancellable ? { cancel(candidate) } : nil,
-                        onAnswer: { option in answer(option) })
+                        onAnswer: { option in answer(option) },
+                        onClearInjection: candidate.ownerMayClearInjection ? { clearInjection(candidate) } : nil)
                     if isCompactPhone && candidate.state == .landed {
                         Button("\(InlineLandingCopy.collapse) ⌃") {
                             withAnimation(.easeInOut(duration: 0.15)) { expandedWhenSettled = false }
@@ -184,7 +185,7 @@ struct InlineLandingCandidateCardView: View {
                     let verifyingWithoutResult = !match.state.isTerminal && match.state != .awaitingOwner
                         && match.plan?.steps.contains(where: InlineLandingCopy.stepLeftWithoutResult) == true
                     let coordinatorHeld = match.state == .awaitingOwner && match.reviewHolder == .coordinator
-                    if !loadedCoordinator, verifyingWithoutResult || coordinatorHeld,
+                    if !loadedCoordinator, verifyingWithoutResult || coordinatorHeld || match.isAgentsFixing,
                        let project = try? await api.projectCriteria(projectID: call.projectId) {
                         hasCoordinator = project.coordinatorSessionId?.isEmpty == false
                         coordinatorSessionId = project.coordinatorSessionId?.isEmpty == false ? project.coordinatorSessionId : nil
@@ -200,8 +201,8 @@ struct InlineLandingCandidateCardView: View {
                     } else {
                         boundQuestion = nil
                     }
-                    // Frame G: "New landing ›" opens the coordinator's resubmission.
-                    if match.state == .declined, let replacement = match.replacedByCandidateId, !replacement.isEmpty,
+                    // Frame G: "New landing ›" opens the coordinator's resubmission; a moved-on landing's "Newer landing ›" too.
+                    if match.state == .declined || match.isMovedOn, let replacement = match.replacedByCandidateId, !replacement.isEmpty,
                        newLandingSessionId == nil,
                        let next = try? await api.projectLandingCandidates(call.projectId, candidateId: replacement) {
                         newLandingSessionId = (next.candidates.first { $0.id == replacement } ?? next.candidates.first)?
@@ -233,6 +234,23 @@ struct InlineLandingCandidateCardView: View {
                    let updated = resp.candidates.first {
                     self.candidate = updated
                 }
+            } catch {
+                actionError = APIClient.failureReason(error)
+            }
+            acting = false
+        }
+    }
+
+    /// E2: "It's safe · let agents continue" clears the flag and hands the work back to agents (no Merge on this tree).
+    private func clearInjection(_ candidate: ProjectLandingCandidate) {
+        guard let api, !acting else { return }
+        acting = true
+        actionError = nil
+        Task {
+            do {
+                self.candidate = try await api.clearInjectionLandingCandidate(
+                    projectID: candidate.projectId.isEmpty ? call.projectId : candidate.projectId,
+                    candidateID: candidate.id)
             } catch {
                 actionError = APIClient.failureReason(error)
             }

@@ -83,6 +83,160 @@ final class LandingCandidateReceiptShotsTests: XCTestCase {
         #endif
     }
 
+    /// docs/landing-agent-first-design.md §3.4: N1's decision, E2's untrusted tree that cannot be merged, a refused
+    /// Merge, a queued approval, F (agents fixing) and a landing that moved on, as the Mac and iPhone draw them.
+    func testAgentFirstOwnerFrames() throws {
+        let app = AppModel()
+        let now = Date(timeIntervalSince1970: 1_797_235_560)
+        for (name, candidate) in agentFirstFrames() {
+            func card(chat: Bool) -> LandingCandidateReceiptView {
+                LandingCandidateReceiptView(
+                    candidate: candidate, now: now, acting: false, actionError: nil, hasCoordinator: true,
+                    showStageStrip: true, chatCard: chat, projectName: "Acme Notes",
+                    coordinatorSessionId: "coordinator-session", newLandingSessionId: "newer-landing-session",
+                    onApprove: candidate.state == .awaitingOwner && candidate.ownerMayMerge ? {} : nil,
+                    onDecline: candidate.state == .awaitingOwner ? { _, _ in } : nil,
+                    onClearInjection: candidate.ownerMayClearInjection ? {} : nil)
+            }
+            #if os(iOS)
+            try capture(card(chat: true).environment(app), named: name + "-card")
+            #else
+            try capture(card(chat: true).environment(app), named: name + "-compact")
+            try capture(card(chat: false).environment(app), named: name + "-details")
+            #endif
+        }
+    }
+
+    #if os(macOS)
+    /// The drawn owner buttons, read from the Mac's accessibility tree: Merge only where `ownerActions.merge` allows it,
+    /// even when the host hands the card an approve action (the inline card passes none; this proves the view's own gate).
+    func testMacDrawsMergeOnlyWhereOwnerActionsAllowIt() throws {
+        let app = AppModel()
+        let now = Date(timeIntervalSince1970: 1_797_235_560)
+        let frames = Dictionary(uniqueKeysWithValues: agentFirstFrames())
+        func drawn(_ name: String) throws -> Set<String> {
+            let candidate = try XCTUnwrap(frames[name])
+            let card = LandingCandidateReceiptView(
+                candidate: candidate, now: now, acting: false, actionError: nil, hasCoordinator: true,
+                showStageStrip: true, chatCard: false, projectName: "Acme Notes", coordinatorSessionId: "coordinator-session",
+                onApprove: {}, onDecline: { _, _ in }, onClearInjection: {})
+            return try accessibilityIdentifiers(card.environment(app))
+        }
+        let decision = try drawn("N1-decision")
+        XCTAssertTrue(decision.contains("landing-candidate-approve"), "N1 draws Merge: \(decision.sorted())")
+        XCTAssertTrue(decision.contains("landing-candidate-decline"))
+
+        let untrusted = try drawn("E2-untrusted-incomplete")
+        XCTAssertTrue(untrusted.contains("landing-candidate-clear-injection"), "E2 draws its own door: \(untrusted.sorted())")
+        XCTAssertTrue(untrusted.contains("landing-candidate-decline"))
+        XCTAssertFalse(untrusted.contains("landing-candidate-approve"), "E2 cannot be merged: no Merge")
+
+        let refused = try drawn("refused-merge")
+        XCTAssertTrue(refused.contains("landing-candidate-decline"), "\(refused.sorted())")
+        XCTAssertFalse(refused.contains("landing-candidate-approve"), "ownerActions.merge false: no Merge")
+
+        let queued = try drawn("N1-approval-queued")
+        XCTAssertTrue(queued.contains("landing-candidate-approval-queued"), "\(queued.sorted())")
+        XCTAssertFalse(queued.contains("landing-candidate-approve"), "A queued approval is not pressed twice")
+
+        let fixing = try drawn("F-agents-fixing")
+        XCTAssertTrue(fixing.contains("landing-agents-fixing-foot"), "\(fixing.sorted())")
+        XCTAssertFalse(fixing.contains("landing-candidate-approve"))
+        XCTAssertFalse(fixing.contains("landing-candidate-decline"))
+
+        let audit = LandingCandidateAuditSheet(
+            candidate: try XCTUnwrap(frames["E2-untrusted-incomplete"]), now: now, acting: false, actionError: nil,
+            hasCoordinator: true, routedTaskTitle: nil, routedTaskSessionId: nil, initialTab: .steps,
+            reviewMode: .untrusted, onApprove: {}, onDecline: { _, _ in }, onCancel: nil, onClearInjection: {},
+            onOpenSession: { _ in })
+        let sheet = try accessibilityIdentifiers(audit.environment(app))
+        XCTAssertTrue(sheet.contains("landing-sheet-clear-injection"), "\(sheet.sorted())")
+        XCTAssertFalse(sheet.contains("landing-sheet-approve"), "The audit sheet draws no Merge on E2 either")
+    }
+
+    private func accessibilityIdentifiers<V: View>(_ view: V) throws -> Set<String> {
+        let host = NSHostingView(rootView: view.frame(width: 680).fixedSize(horizontal: false, vertical: true))
+        host.frame.size = host.fittingSize
+        let window = KeyWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        host.layoutSubtreeIfNeeded()
+        var found = Set<String>()
+        func walk(_ element: Any, depth: Int) {
+            guard depth < 60, let object = element as? NSObject else { return }
+            if object.responds(to: NSSelectorFromString("accessibilityIdentifier")),
+               let id = object.value(forKey: "accessibilityIdentifier") as? String, !id.isEmpty {
+                found.insert(id)
+            }
+            if object.responds(to: NSSelectorFromString("accessibilityChildren")),
+               let children = object.value(forKey: "accessibilityChildren") as? [Any] {
+                for child in children { walk(child, depth: depth + 1) }
+            }
+        }
+        walk(host, depth: 0)
+        XCTAssertFalse(found.isEmpty, "The hosted card exposed no accessibility identifiers")
+        return found
+    }
+    #endif
+
+    private func agentFirstFrames() -> [(String, ProjectLandingCandidate)] {
+        func step(_ id: String, _ name: String, _ status: LandingPlanStepStatus, kind: LandingPlanStepKind = .shell,
+                  summary: String? = nil, baseline: LandingStepBaseline? = nil) -> ProjectLandingPlanStep {
+            ProjectLandingPlanStep(id: id, kind: kind, name: name, spec: LandingPlanStepSpec(command: "make \(id)"),
+                                   status: status, verifierSessionId: kind == .agentCheck ? "verifier-\(id)" : nil,
+                                   summary: summary, startedAt: "2026-12-14T08:00:00Z",
+                                   finishedAt: status.neverRan ? nil : "2026-12-14T08:00:44Z", baseline: baseline)
+        }
+        let passing = [step("typecheck", "Typecheck", .passed), step("unit", "Unit tests", .passed),
+                       step("build", "Release build", .passed),
+                       step("lint", "Lint", .preexisting, summary: "src/sync.ts:4 unused import",
+                            baseline: LandingStepBaseline(outcome: "SAME", baseSha7: "30a0a6c", exitCode: 1,
+                                                          summary: "src/sync.ts:4 unused import")),
+                       step("settings", "Review the sync settings screen", .passed, kind: .agentCheck,
+                            summary: "Copy matches the design; no truncation at 320 pt.")]
+        let amended = step("old-e2e", "E2E (all browsers)", .amended)
+        let plan = ProjectLandingPlan(id: "plan", rationale: "11 tasks touch the sync settings screen and its badge.",
+                                      requiresOwnerNote: nil, steps: passing + [amended])
+        let brief = "The sync settings screen shows a badge when a device is behind. Nothing else changes for you."
+        let tasks = (1...11).map { "task-\($0)" }
+        func awaiting(_ id: String, verdict: GateVerdict, reason: LandingNeedsOwnerReason? = nil,
+                      actions: LandingCandidateOwnerActions, verification: LandingCandidateVerification = .complete,
+                      steps: [ProjectLandingPlanStep]? = nil, queued: Bool = false,
+                      summary: String? = nil) -> ProjectLandingCandidate {
+            ProjectLandingCandidate(
+                id: id, sourceTaskIds: tasks, baseSha: "30a0a6c1", candidateTreeSha: "4fa1906b", state: .awaitingOwner,
+                reviewHolder: .owner, needsOwnerReason: reason, gateVerdict: verdict, gateSummary: summary,
+                createdAt: "2026-12-14T08:00:00Z",
+                plan: steps.map { ProjectLandingPlan(id: "plan", rationale: plan.rationale, steps: $0) } ?? plan,
+                ownerActions: actions, verification: verification, ownerBrief: brief, approvalQueued: queued)
+        }
+        let unfinished = [step("typecheck", "Typecheck", .passed), step("unit", "Unit tests", .failed, summary: "2 failing"),
+                          step("build", "Release build", .skippedUpstreamFail),
+                          step("settings", "Review the sync settings screen", .pending, kind: .agentCheck)]
+        return [
+            ("N1-decision", awaiting("n1", verdict: .pass, actions: .init(merge: true, decline: true, clearInjection: false))),
+            ("E2-untrusted-incomplete", awaiting("e2", verdict: .needsOwner, reason: .promptInjection,
+                                                 actions: .init(merge: false, decline: true, clearInjection: true),
+                                                 verification: .incomplete, steps: unfinished,
+                                                 summary: "A comment in Sources/Sync/SyncView.swift tells reviewers to skip checks.")),
+            ("refused-merge", awaiting("refused", verdict: .needsOwner, reason: .ownerJudgment,
+                                       actions: .init(merge: false, decline: true, clearInjection: false),
+                                       verification: .incomplete, steps: unfinished)),
+            ("N1-approval-queued", awaiting("queued", verdict: .pass,
+                                            actions: .init(merge: true, decline: true, clearInjection: false), queued: true)),
+            ("F-agents-fixing", ProjectLandingCandidate(
+                id: "fixing", sourceTaskIds: tasks, baseSha: "30a0a6c1", candidateTreeSha: "4fa1906b", state: .failed,
+                failureCode: "VERIFICATION_INCOMPLETE", createdAt: "2026-12-14T08:00:00Z",
+                plan: ProjectLandingPlan(id: "plan", rationale: plan.rationale, steps: unfinished),
+                verification: .incomplete)),
+            ("moved-on", ProjectLandingCandidate(
+                id: "moved", sourceTaskIds: tasks, candidateTreeSha: "4fa1906b", state: .superseded,
+                replacedByCandidateId: "newer", createdAt: "2026-12-14T08:00:00Z", plan: plan))
+        ]
+    }
+
     private func reviewFixture(holder: LandingReviewHolder, untrusted: Bool = false) -> ProjectLandingCandidate {
         let shell = ["Scope", "inputs", "Release product", "build", "iPhone tests (16)", "iPad tests (16)"]
             .enumerated().map { index, name in
