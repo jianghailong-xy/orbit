@@ -1,0 +1,4 @@
+{"type":"compaction_start","reason":"manual"}
+{"type":"compaction_end","reason":"manual","aborted":false,"willRetry":false,"errorMessage":"Compaction failed: Nothing to compact (session too small)"}
+{"id":"r_compact","type":"response","command":"compact","success":false,"error":"Nothing to compact (session too small)"}
+{"id":"r_stats","type":"response","command":"get_session_stats","success":true,"data":{"sessionFile":"/work/sessions/2026-12-11T00-00-00-000Z_00000000-0000-7000-8000-000000000001.jsonl","sessionId":"00000000-0000-7000-8000-000000000001","userMessages":8,"assistantMessages":10,"toolCalls":6,"toolResults":6,"totalMessages":25,"tokens":{"input":1460,"output":202,"cacheRead":100,"cacheWrite":200,"total":1962},"cost":0.00819,"contextUsage":{"tokens":189,"contextWindow":200000,"percent":0.0945}}}

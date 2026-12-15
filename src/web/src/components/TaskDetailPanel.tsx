@@ -1167,7 +1167,7 @@ export function TaskDetailPanel({
   const pinLabelOf = (slug: string): string => {
     const pin = pinCredentials.find((c) => c.slug === slug) ?? pinnedOffList;
     if (pin?.kind === 'login' || isLoginProvider(slug)) return assigneeRunnerName ? `Sign-in on ${assigneeRunnerName}` : 'Runner sign-in';
-    if (pin?.kind === 'opencode') return pin.label;
+    if (pin?.kind === 'opencode' || pin?.kind === 'pi') return pin.label;
     return pin?.label ?? slug;
   };
   // The credential whose model space the Model picker lists: the task's own pin, the engine's default

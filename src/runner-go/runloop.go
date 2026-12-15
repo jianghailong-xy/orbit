@@ -533,6 +533,9 @@ var catalogRuntimes = []catalogRuntime{
 	// Live Grok Build models probed via ACP `session/new` (configOptions + models.availableModels)
 	// with fallback to `grok models` (grok_models.go).
 	{providerGrok, grokCLIAvailable, fetchGrokModelCatalog},
+	// PI's built-in models: what the runner's own ~/.pi/agent signs in to and defines, read with that
+	// configuration (pi_models.go). A BYOK key's models come with its dispatch, never from here.
+	{providerPi, piCLIAvailable, fetchPiModelCatalog},
 }
 
 // models is where c keeps engine's list.
@@ -554,6 +557,8 @@ func (c *ModelCatalog) models(engine string) *[]ModelInfo {
 		return &c.Cursor
 	case providerGrok:
 		return &c.Grok
+	case providerPi:
+		return &c.Pi
 	}
 	return nil
 }
