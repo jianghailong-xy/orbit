@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
@@ -86,11 +88,17 @@ internal fun modeLines(detail: JsonObject?, changes: List<PermissionModeChange>,
         catalog?.runner?.flag("runsAsRoot") == true, scheduledOnClaude(detail, engine), PermissionModes.refusals(events))
 }
 
+/** The board's amber for a permission-mode gap (iOS `PermissionModeLineView.gapAmber`, #C2710C in light, bright amber in dark):
+ * shared by the Mode capsule, the menu head's lead, and the transcript line behind the gap. */
+@Composable
+internal fun permissionModeGapAmber(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFFC2710C) else LocalOrbitColors.current.needsYou
+
 /** What the mode menu opens on (A1, C1): why the control reads as it does — its lead in bold, amber where it names a gap — over a rule. */
 @Composable
 internal fun ModeMenuHead(capsule: ModeCapsule) {
     val head = capsule.head ?: return
-    val lead = if (capsule.gap != null) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurface
+    val lead = if (capsule.gap != null) permissionModeGapAmber() else MaterialTheme.colorScheme.onSurface
     Text(buildAnnotatedString {
         withStyle(SpanStyle(color = lead, fontWeight = FontWeight.SemiBold)) { append(head.lead) }
         append(" ")
@@ -104,7 +112,7 @@ internal fun ModeMenuHead(capsule: ModeCapsule) {
  * of a gap that still stands. */
 @Composable
 internal fun PermissionModeLineView(line: ModeLine) {
-    val ink = if (line.gap) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant
+    val ink = if (line.gap) permissionModeGapAmber() else MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(line.key), verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_shield), null, Modifier.padding(top = 2.dp).size(16.dp), tint = ink)

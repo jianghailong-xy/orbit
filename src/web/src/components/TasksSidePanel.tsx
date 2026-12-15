@@ -713,12 +713,16 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   );
   // While a row is held, every row's ⌘N is the one it will have if the row is dropped here.
   const [dragPreviewIds, setDragPreviewIds] = useState<string[] | null>(null);
+  // While any row is held, needs-you counts step aside so every row shows its ⌘N
+  // (board docs/mocks/workspace-reorder, Web ③).
+  const [workspaceDragging, setWorkspaceDragging] = useState(false);
   const onWorkspaceDragOver = ({ active, over }: DragOverEvent) =>
     setDragPreviewIds(
       over ? reorderedWorkspaceIds(orderedWorkspaces, String(active.id), String(over.id)) : null,
     );
   const onWorkspaceDragEnd = ({ active, over }: DragEndEvent) => {
     setDragPreviewIds(null);
+    setWorkspaceDragging(false);
     if (!over || reorderWorkspaces.isPending) return;
     const ids = reorderedWorkspaceIds(orderedWorkspaces, String(active.id), String(over.id));
     if (ids) reorderWorkspaces.mutate(ids);
@@ -1062,9 +1066,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <DndContext
               sensors={workspaceSensors}
               collisionDetection={closestCenter}
+              onDragStart={() => setWorkspaceDragging(true)}
               onDragOver={onWorkspaceDragOver}
               onDragEnd={onWorkspaceDragEnd}
-              onDragCancel={() => setDragPreviewIds(null)}
+              onDragCancel={() => {
+                setDragPreviewIds(null);
+                setWorkspaceDragging(false);
+              }}
             >
               <SortableContext
                 items={orderedWorkspaces.filter(workspaceIsOpenable).map((a) => a.id)}
@@ -1097,7 +1105,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         running={(workspaceRunning.get(a.id) ?? 0) > 0}
                         diskHeld={workspaceDiskHeld.has(a.id)}
                         waiting={workspaceCapacityHeld.get(a.id) ?? 0}
-                        needsYou={workspaceNeedsYou.get(a.id) ?? 0}
+                        needsYou={workspaceDragging ? 0 : (workspaceNeedsYou.get(a.id) ?? 0)}
                         shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}
                         onOpen={openWorkspace}
                         menu={workspaceMenu(a)}

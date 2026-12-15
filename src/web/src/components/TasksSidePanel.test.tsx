@@ -677,7 +677,7 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(withMachine).not.toContain('Edit');
   });
 
-  it('hides + until the header is hovered, focused via keyboard, or open, and keeps the drag grip hidden until hover/focus', () => {
+  it('hides + until the header is hovered, focused via keyboard, or open, and keeps the drag grip hidden until hover/focus, and swaps it in for the icon while dragging', () => {
     expect(styles).toMatch(/\.tp-group-add\s*\{[\s\S]*?color:\s*var\(--brand\);/);
     expect(styles).toMatch(/\.tp-group-add\s*\{[^}]*opacity:\s*0;/);
     expect(styles).toMatch(
@@ -687,8 +687,17 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(styles).not.toContain('.tp-group-action');
     expect(styles).toMatch(/\.tp-workspace-handle\s*\{[\s\S]*?opacity:\s*0;/);
     expect(styles).toMatch(
-      /\.tp-workspace-sortable:hover \.tp-workspace-handle,\s*\.tp-workspace-sortable\.dragging \.tp-workspace-handle,\s*\.tp-workspace-handle:focus-visible\s*\{\s*opacity:\s*1;/,
+      /\.tp-workspace-sortable:hover \.tp-workspace-handle,\s*\.tp-workspace-handle:focus-visible\s*\{\s*opacity:\s*1;/,
     );
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-icon\s*\{\s*visibility:\s*hidden;/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-handle\s*\{\s*left:\s*9px;\s*opacity:\s*1;/);
+  });
+
+  it('collapses needs-you counts into ⌘N and drops the selected blue while a workspace is dragged', () => {
+    expect(source).toContain('onDragStart={() => setWorkspaceDragging(true)}');
+    expect(source).toContain('needsYou={workspaceDragging ? 0 : (workspaceNeedsYou.get(a.id) ?? 0)}');
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-item\s*\{[^}]*color:\s*var\(--text-1\);/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-item \.tp-count\s*\{\s*color:\s*var\(--text-3\);/);
   });
 
   it('makes every openable row draggable by default and saves drops through the reorder endpoint', () => {

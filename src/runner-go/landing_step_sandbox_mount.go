@@ -114,8 +114,9 @@ const landingStepMountFreshPaths = 200
 var landingStepMountFreshWait = 15 * time.Second
 
 // landingStepMountFreshScript prints, for each path it is given (relative to the mount, where it runs), the file's
-// sha256 or that it is absent, so the runner can tell the sandbox reads the files it staged.
-const landingStepMountFreshScript = `for p; do if [ -e "$p" ]; then sha256sum -- "$p" || exit 1; else echo "absent  $p"; fi; done`
+// sha256 or that it is absent, so the runner can tell the sandbox reads the files it staged. It writes the path itself:
+// some sha256sum builds mark the name they print (" *path" for a binary read, Git for Windows' default).
+const landingStepMountFreshScript = `for p; do if [ -e "$p" ]; then s=$(sha256sum < "$p") || exit 1; echo "${s%% *}  $p"; else echo "absent  $p"; fi; done`
 
 // landingStepMountBaselineRun is landingStepBaseline for a `tree: "mount"` step: the view is staged in the runner's
 // checkout as on the host, and the command runs again in the sandbox through the same mount. A sandbox that read what
