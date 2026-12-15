@@ -101,7 +101,6 @@
                 <data android:path="/projects" />
                 <data android:path="/wiki" />
                 <data android:path="/scheduled" />
-                <data android:path="/following" />
                 <data android:path="/drive" />
                 <data android:path="/infrastructure" />
                 <data android:path="/runners" />

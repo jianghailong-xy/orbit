@@ -9,7 +9,7 @@ import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 
-/** OrbitKit `APIClient`'s watch reads and controls (docs/watch-contract.md) on the signed-in handle. */
+/** OrbitKit `APIClient`'s watch reads (docs/watch-contract.md) on the signed-in handle. */
 internal class WatchClient(private val api: OrbitApi, private val handle: SessionHandle) {
     private suspend fun send(path: List<String>, method: HttpMethod = HttpMethod.GET, query: List<Pair<String, String>> = emptyList()): JsonElement =
         Wire.decode(api.request(handle, ApiRequest(path, method, query)).body, JsonElement.serializer())
@@ -37,10 +37,4 @@ internal class WatchClient(private val api: OrbitApi, private val handle: Sessio
         val attention = watchesNeedingAttention()
         return WatchIndex.merge(listOf(active, paused, recent, attention))
     }
-
-    suspend fun watch(id: String): Watch = one(listOf("watches", id))
-    suspend fun pauseWatch(id: String): Watch = one(listOf("watches", id, "pause"), HttpMethod.POST)
-    suspend fun resumeWatch(id: String): Watch = one(listOf("watches", id, "resume"), HttpMethod.POST)
-    /** Stop: the contract's CANCELLED. */
-    suspend fun cancelWatch(id: String): Watch = one(listOf("watches", id, "cancel"), HttpMethod.POST)
 }

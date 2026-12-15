@@ -458,7 +458,6 @@ object TaskDetailCopy {
     const val loadingWatches = "Loading watches…"
     const val watchesUnavailable = "Couldn’t load watches."
     const val nothingWatching = "Nothing is watching this task."
-    fun endedWatches(n: Int) = "$n ended ${if (n == 1) "watch" else "watches"}"
     const val follow = "Follow"
     const val watchingLabel = "Watching"
     const val waitUntilTheTask = "Wait until the task…"

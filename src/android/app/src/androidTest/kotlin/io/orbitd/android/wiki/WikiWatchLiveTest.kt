@@ -60,7 +60,7 @@ private const val ENTRY_GONE = WikiCopy.noEntrySelected
  * Instrumentation arguments (all from the stack's seed.json and accounts.json, see `scripts/a12-stack/live.sh`):
  * a12Server, a12OwnerEmail, a12OwnerPassword, a12OtherEmail, a12OtherPassword, a12Space, a12SpaceSlug,
  * a12SearchEntry, a12SearchQuery, a12FreshChangeset, a12FreshOp, a12FreshEntry, a12StaleChangeset, a12StaleOp,
- * a12StaleEntry, a12EditEntry, a12Watch, a12Task, a12RunChangeset, a12RunEntry. Skipped without a12Server.
+ * a12StaleEntry, a12EditEntry, a12Task, a12RunChangeset, a12RunEntry. Skipped without a12Server.
  *
  * Each journey signs in with `AuthSession.login` before its Activity starts and signs out only after the scenario
  * is closed (see the KDoc on `journey` in [WikiWatchDeviceTest]: under the Compose test rule a live composition
@@ -179,12 +179,6 @@ class WikiWatchLiveTest {
     private fun tagFor(prefix: String, id: String) = SemanticsMatcher("testTag $prefix<$id>") { node ->
         val tag = node.config.getOrNull(SemanticsProperties.TestTag) ?: return@SemanticsMatcher false
         tag.startsWith(prefix) && ObjectId.same(tag.removePrefix(prefix), id)
-    }
-    /** A watch page's own tags, `watch-detail:<id>` and the bar's `watch:<id>:<control>`, in either spelling of the id. */
-    private fun watchTag(id: String, control: String? = null) = SemanticsMatcher("watch tag <$id> ${control.orEmpty()}") { node ->
-        val tag = node.config.getOrNull(SemanticsProperties.TestTag) ?: return@SemanticsMatcher false
-        if (control == null) tag.startsWith("watch-detail:") && ObjectId.same(tag.removePrefix("watch-detail:"), id)
-        else tag.startsWith("watch:") && tag.endsWith(":$control") && ObjectId.same(tag.removePrefix("watch:").removeSuffix(":$control"), id)
     }
     private fun shows(matcher: SemanticsMatcher) = compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun showsText(text: String) = shows(hasText(text, substring = true))
@@ -410,34 +404,6 @@ class WikiWatchLiveTest {
         }
     }
 
-    /** `orbit://watch/<id>`: Pause, Resume and Stop (after its confirmation) are each what the server reads back. */
-    @Test fun j6OwnerPausesResumesAndStopsTheWatch() {
-        val watch = arg("a12Watch")
-        journey("j6-watch-controls", owner, "orbit://watch/$watch") { _ ->
-            val before = readObject("the watch before", owner, "watches/$watch")
-            ok("precondition: the watch is ACTIVE (else the stack needs setup.sh reset)", before.s("state") == "ACTIVE")
-            awaitNode("the watch's page", watchTag(watch))
-            capture("j6-watch-active")
-            press(watchTag(watch, "WATCH_PAUSE"), "Pause")
-            eventually("the watch is PAUSED", owner, "watches/$watch") { it.obj?.s("state") == "PAUSED" }
-            awaitNode("Resume", watchTag(watch, "WATCH_RESUME"))
-            capture("j6-watch-paused")
-            press(watchTag(watch, "WATCH_RESUME"), "Resume")
-            eventually("the watch is ACTIVE again", owner, "watches/$watch") { it.obj?.s("state") == "ACTIVE" }
-            awaitNode("Pause", watchTag(watch, "WATCH_PAUSE"))
-            press(watchTag(watch, "WATCH_CANCEL"), "Stop")
-            await("Stop watching?")
-            capture("j6-watch-stop-confirmation")
-            ok("server: nothing is sent before the confirmation", read("the watch while Stop asks", owner, "watches/$watch").obj?.s("state") == "ACTIVE")
-            press("watch-stop-confirm")
-            eventually("the watch is CANCELLED", owner, "watches/$watch") { it.obj?.s("state") == "CANCELLED" }
-            await("Stopped")
-            ok("an ended watch keeps no controls", !shows(watchTag(watch, "WATCH_PAUSE")) && !shows(watchTag(watch, "WATCH_RESUME")) &&
-                !shows(watchTag(watch, "WATCH_CANCEL")))
-            capture("j6-watch-stopped")
-        }
-    }
-
     // MARK: the other account, on the owner's objects
 
     /** Every title and the slug of the owner's this run can name, as the owner's server holds them — none of which
@@ -484,21 +450,6 @@ class WikiWatchLiveTest {
             val leaked = ownersWordsOnScreen(words)
             ok("none of the owner's content is on screen (saw: $leaked)", leaked.isEmpty())
             ok("the page says \"$SPACE_UNAVAILABLE\"", withdrawn)
-        }
-    }
-
-    /** `orbit://watch/<owner's watch>` as the other account: Watch not found, and the server answers 404. */
-    @Test fun j7cOtherAccountOpensTheOwnersWatch() {
-        val watch = arg("a12Watch")
-        journey("j7c-other-owners-watch", other, "orbit://watch/$watch") { _ ->
-            val words = ownersWords()
-            ok("server: the owner's watch is a 404 to the other account", read("the owner's watch as the other account", other, "watches/$watch").status == 404)
-            awaitTag("watch-not-found")
-            await("Watch not found")
-            ok("no record of the watch is drawn", !shows(watchTag(watch)))
-            capture("j7c-watch-not-found")
-            val leaked = ownersWordsOnScreen(words)
-            ok("none of the owner's content is on screen (saw: $leaked)", leaked.isEmpty())
         }
     }
 
