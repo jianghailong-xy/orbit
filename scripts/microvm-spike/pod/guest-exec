@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Run a bash script as root in the spike guest, through Cloud Hypervisor's hybrid vsock socket.
+
+    guest-exec [-s SOCKET] [-p PORT] [COMMAND ...]    (no COMMAND: the script is read from stdin)
+
+The guest's control agent (orbit-spike-agent, on vsock port 1024) reads the script until this side shuts its write
+half, runs it with bash, streams the output and ends with a marker line carrying the exit status, which becomes
+this program's exit status (255 if the marker never came).
+"""
+import argparse
+import socket
+import sys
+
+MARKER = b"__ORBIT_SPIKE_EXIT__ "
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-s", "--socket", default="/run/vm/vm.vsock.sock")
+    parser.add_argument("-p", "--port", type=int, default=1024)
+    parser.add_argument("command", nargs="*")
+    args = parser.parse_args()
+    script = (" ".join(args.command) + "\n") if args.command else sys.stdin.read()
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(args.socket)
+    sock.sendall(b"CONNECT %d\n" % args.port)
+    reply = b""
+    while not reply.endswith(b"\n"):
+        chunk = sock.recv(1)
+        if not chunk:
+            print("guest-exec: vsock closed during CONNECT", file=sys.stderr)
+            return 255
+        reply += chunk
+    if not reply.startswith(b"OK "):
+        print("guest-exec: vsock refused: %r" % reply, file=sys.stderr)
+        return 255
+    sock.sendall(script.encode())
+    sock.shutdown(socket.SHUT_WR)
+
+    out = sys.stdout.buffer
+    status = 255
+    pending = b""
+    while True:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        pending += chunk
+        *lines, pending = pending.split(b"\n")
+        for line in lines:
+            if line.startswith(MARKER):
+                status = int(line[len(MARKER):] or b"255")
+            else:
+                out.write(line + b"\n")
+        out.flush()
+    if pending:
+        out.write(pending)
+        out.flush()
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
