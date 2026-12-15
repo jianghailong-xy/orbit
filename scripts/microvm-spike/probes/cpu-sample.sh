@@ -7,7 +7,7 @@
 # storage-daemon unit, as the average share of one CPU (100% = one CPU busy for the whole window).
 LABEL=${1:?LABEL} SECONDS_=${2:?SECONDS} POD=${3:?POD}
 shift 3
-NS=orbit-microvm-spike
+NS=${NS:-orbit-microvm-spike}   # NS=orbit-cloud reads a live runner Pod the same way
 json=$(kubectl -n "$NS" get pod "$POD" -o json) || exit 1
 uid=$(jq -r .metadata.uid <<<"$json")
 qos=$(jq -r '.status.qosClass | ascii_downcase' <<<"$json")
