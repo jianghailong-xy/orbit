@@ -75,7 +75,7 @@ func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{
 // ones (the sandbox.check unit of the instruction registry, guarded by I10-sandbox-check).
 const sandboxInstructionLine = "An Orbit Cloud sandbox gives you cloud computing resources on demand: an isolated machine with its own CPU, memory and disk, " +
 	"apart from this machine and production. Use one to run untrusted code, a check that needs root, another OS or a service such as Postgres, or a heavy " +
-	"check (a full test suite, a large build) while this machine is busy or short on memory: create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` " +
+	"check (a full test suite, a large build): create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` " +
 	"brings it back as it was, but you must start its services again. Run services as root or on high ports: file capabilities are not kept."
 
 // sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
@@ -243,7 +243,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": "sandbox_create",
 			"description": "Create an Android emulator for APK testing, a Windows 11 machine for Windows tests, native builds and desktop apps, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
-				"disk, for a check that needs root, another OS or a service, untrusted code, or a heavy check this machine is too busy for. Returns at once with state RESOLVING and its id; this " +
+				"disk, for a check that needs root, another OS or a service, untrusted code, or a heavy check. Returns at once with state RESOLVING and its id; this " +
 				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux and Windows, run commands with bg_run {sandbox: id}, which records " +
 				"the job you cite as evidence. " + sandboxWindowsAdvice + " purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
