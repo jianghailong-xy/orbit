@@ -312,7 +312,7 @@ function goneName(text: string, missing: ChallengeEvidence['missing']): string |
  * that are in the evidence word for word count; one is about what the entry says; a keep rests on a file as it is now and meets the reason;
  * neither a keep nor an amend leaves the entry naming something gone; a retire rests on more than a file's silence; and the verdict goes with what the answer says of the title.
  */
-export function unsupported(value: Record<string, unknown>, question: Pick<Question, 'entry' | 'reason'>, evidence: ChallengeEvidence, repo: ChallengeRepo): string | null {
+export function unsupported(value: Record<string, unknown>, question: Pick<Question, 'entry' | 'reason' | 'anchors'>, evidence: ChallengeEvidence, repo: ChallengeRepo): string | null {
   const { verdict } = value;
   const quotes = quotesOf(value, evidence.shown);
   if (quotes.length === 0) return 'none of its quotes is in what it was shown, word for word';
@@ -348,6 +348,9 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
       });
       if (!titled) return 'a keep needs a quote about what the title says from a file as it is now';
     }
+    const paths = question.anchors.flatMap((anchor) => ('path' in anchor ? [anchor.path] : []));
+    const lost = evidence.missing.filter((one) => one.movedTo.length === 0).map((one) => one.path);
+    if (paths.length > 0 && paths.every((path) => lost.includes(path))) return 'every file it was anchored to is gone, and what they held went nowhere';
     if (evidence.unknownCommits.length > 0) return `the reason names commit ${evidence.unknownCommits[0]}, which the snapshot does not hold`;
     for (const commit of evidence.commits.filter((one) => !one.removed)) {
       const touched = new Set(commit.files.map((file) => file.slice(file.indexOf(' ') + 1)));
@@ -376,14 +379,17 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
   if (verdict === 'retire') {
     // Lines taken out show what was there; a file as it is now shows only what it says.
     const positive = places.filter((place) => place.kind !== 'before' && about(place));
-    const subject = termsOf(question.entry.title).strong.filter((name) => repo.knows(name));
+    // What the entry names and the repository still has, the title's first: one thing of it being gone says nothing of the others.
+    const standing = (text: string) => termsOf(text).strong.filter((name) => repo.knows(name));
+    const titled = standing(question.entry.title);
+    const subject = titled.length > 0 ? titled : standing([question.entry.summary, ...strings(question.entry.fields)].join('\n'));
     if (positive.length === 0) {
       const gone = places.some((place) => place.kind === 'before' && about(place)
         && evidence.missing.some((one) => one.path === place.path && one.movedTo.length === 0 && Object.keys(one.stillDeclared).length === 0));
       const left = termsOf(`${question.entry.title}\n${question.entry.summary}`).strong.filter((name) => repo.knows(name));
       if (!gone || claim.strong.length === 0 || left.length > 0) return 'a file that is gone does not show that what the entry says is obsolete';
-    } else if (subject.length > 0 && !positive.some((place) => mentioned(place.around, { strong: subject, plain: [] }).strong.length > 0)) {
-      return `none of its quotes is about ${subject[0]}, which the title names and the repository still has`;
+    } else if (subject.length > 0 && !positive.some((place) => mentioned(`${place.path}\n${place.around}`, { strong: subject, plain: [] }).strong.length > 0)) {
+      return `none of its quotes is about ${subject[0]}, which the entry names and the repository still has`;
     } else if (ABSENCE.test(rationale) && positive.every((place) => place.kind === 'current')) {
       return 'it rests on a file not mentioning something, which shows nothing about what the entry says';
     }

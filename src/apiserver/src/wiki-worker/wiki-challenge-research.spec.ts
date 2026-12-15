@@ -224,6 +224,10 @@ test('a retire that rests on a file not mentioning the subject, or only on a fil
   const worded = await settled({ rationale: 'src/queue.ts does not mention a conflict any more.' });
   assert.equal(worded.verdict, 'escalate');
   assert.match(worded.rationale, /rests on a file not mentioning something/u);
+  // One of the things the entry names is gone; the other is still there, and nothing it quotes is about that one.
+  const other = await settled({ evidence: [{ path: 'src/viewer.ts', quote: 'return pager(images, { onSwipe: nextImage });' }], rationale: 'src/viewer.ts swipes through the images.' },
+    { title: 'The viewer lists its images', summary: 'The images of the viewer are listed after queueMerge and after mergeLater.', paths: ['src/queue.ts', 'src/viewer.ts'] });
+  assert.match(other.rationale, /none of its quotes is about queueMerge, which the entry names/u);
   const gone = await settled({ evidence: [{ path: 'src/pages/BalancePage.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
     rationale: 'src/pages/BalancePage.tsx was deleted.' },
   { title: 'BalancePage never draws a zero', summary: 'A failed balance query offers a retry.', paths: ['src/pages/BalancePage.tsx'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
@@ -231,7 +235,7 @@ test('a retire that rests on a file not mentioning the subject, or only on a fil
   assert.equal((await settled({})).verdict, 'retire', 'the file says otherwise');
   const beside = await settled({ evidence: [{ path: 'src/viewer.ts', quote: 'return pager(images, { onSwipe: nextImage });' }], rationale: 'src/viewer.ts swipes through the images.' },
     { title: 'queueMerge refuses a running turn', summary: 'The images of the viewer are swiped through.', paths: ['src/queue.ts', 'src/viewer.ts'] });
-  assert.match(beside.rationale, /none of its quotes is about queueMerge, which the title names and the repository still has/u);
+  assert.match(beside.rationale, /none of its quotes is about queueMerge, which the entry names and the repository still has/u);
 });
 
 test('a verdict that does not go with what either reading says of the title settles nothing', async () => {
@@ -272,6 +276,10 @@ test('a keep or an amend that leaves something untrue in the entry, or takes som
   assert.match(past.rationale, /it quotes src\/pages\/BalancePage.tsx, which is gone/u);
   const untitled = await settled(panel, { ...moved, title: 'Provider cards sort by name', paths: ['src/settings/BalancePanel.tsx'], state: 'verified' });
   assert.match(untitled.rationale, /a quote about what the title says/u);
+
+  // Nothing of what the entry was about is left, and a line elsewhere shares its words.
+  const lost = await settled({ verdict: 'keep' }, { ...about, paths: ['src/sibling.ts'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
+  assert.match(lost.rationale, /every file it was anchored to is gone, and what they held went nowhere/u);
 
   const amended = (summary: string) => settled({ verdict: 'amend', summary });
   assert.match((await amended('A merge is queued at once, beside a running turn.')).rationale, /leaves out queueMerge, which is still in the repository/u);
