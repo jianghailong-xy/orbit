@@ -996,6 +996,32 @@ export class RunnerProjectsController {
   }
 
   /**
+   * Policy Agent Turn 2 self-repair (`JUDGING` -> `policy_gate_amend_plan`, docs/landing-agent-first-design.md §3.2).
+   * Only the candidate's active `POLICY_GATE` session may replace, drop or add steps of its own plan, at most
+   * MAX_PLAN_AMENDMENTS times per candidate; the amended steps run and the same session judges again.
+   */
+  @Post('projects/:id/landings/:candidateId/policy-gate/amend')
+  @HttpCode(200)
+  amendPolicyGatePlan(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.policyGate) {
+      throw new HttpException('policy gate is not available on this server', 503);
+    }
+    return this.policyGate.amendPlan({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawAmendment: body,
+    });
+  }
+
+  /**
    * Isolated `LANDING_VERIFIER` result submission (`verifier_report_step_result`, §6.4, §10.3).
    * Enforces honesty (`PASS` without `evidenceFileIds` when `expectedEvidence` is declared ->
    * `INCONCLUSIVE` + retry once) and auto-stops `SANDBOX_SMOKE` sandboxes on settle.

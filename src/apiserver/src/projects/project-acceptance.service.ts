@@ -68,6 +68,7 @@ import {
   doneReadiness,
 } from './project-done-request';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { settleRegatedLandings, type RegateResult } from './landing-owner-reach';
 
 /** One stated criterion, as every read surface reports it. */
 export interface AcceptanceCriterionStanding {
@@ -99,6 +100,8 @@ interface ProjectStartOutcome {
   version: StandardSetVersion;
   record: ProjectStartRecord;
   lineLocked: boolean;
+  /** Candidates the sealed policy's new revision re-gated (R4), whose landings settle after the commit. */
+  regated: RegateResult | null;
 }
 
 /** The 409 a start gets on a project that has been started already, before anything is written. */
@@ -749,7 +752,7 @@ export class ProjectAcceptanceService {
         select: { id: true },
       });
       await answerStartRequests(tx, { ownerId, projectId, at });
-      await sealProjectLandingPolicyOnStart(tx, {
+      const regated = await sealProjectLandingPolicyOnStart(tx, {
         ownerId,
         projectId,
         at,
@@ -757,7 +760,7 @@ export class ProjectAcceptanceService {
         suggested: suggested?.landingPolicy,
         hasCodebase: line.upstreamRef !== undefined,
       });
-      return { confirmationId: confirmation.id, at, version, record, lineLocked: line.locked };
+      return { confirmationId: confirmation.id, at, version, record, lineLocked: line.locked, regated };
     }, loggedRetry(this.logger, 'projectAcceptance.start'));
   }
 
@@ -772,6 +775,7 @@ export class ProjectAcceptanceService {
     projectId: string,
     started: ProjectStartOutcome,
   ): Promise<void> {
+    if (started.regated) await settleRegatedLandings(this.prisma, started.regated);
     if (this.sessions) {
       await tellCoordinatorProjectStarted(this.prisma, this.sessions, {
         ownerId,

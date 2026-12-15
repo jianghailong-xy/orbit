@@ -957,14 +957,14 @@ interface PreparedSection {
  * (with the chat's title). The owner's restore is the writer's own (`WikiDocs.restore`) and no caller's to name.
  */
 export type WikiDocWriteCause =
-  | { reason: 'maintenance'; jobId: string }
-  | { reason: 'build'; jobId: string; planVersion: number }
-  | { reason: 'merge' | 'landing'; jobId: string; title: string; sha: string }
+  | { reason: 'maintenance'; jobId: string; forceRewrite?: boolean }
+  | { reason: 'build'; jobId: string; planVersion: number; forceRewrite?: boolean }
+  | { reason: 'merge' | 'landing'; jobId: string; title: string; sha: string; forceRewrite?: boolean }
   /**
    * A chat's press (`docs.follow.triggers.press`). `draftIds` names the cards that asked for the section when nothing
    * else did: the write is skipped once every one of them is undone (`store`, contract `chat.presses.undo`).
    */
-  | { reason: 'chat'; jobId: string; title: string; draftIds?: readonly string[] };
+  | { reason: 'chat'; jobId: string; title: string; draftIds?: readonly string[]; forceRewrite?: boolean };
 
 /** What a version says replaced it: a writer's cause, or the owner's restore of another version. */
 type VersionCause = WikiDocWriteCause | { reason: 'restore'; versionId: string };
@@ -1843,12 +1843,14 @@ export class WikiDocs {
       },
     });
     const storedByKey = new Map(stored.map((section) => [section.key, section]));
+    const forceRewrite = cause.reason !== 'restore' && cause.forceRewrite === true;
     // Unchanged: the fingerprint it was written from, and nothing withdrawn from it since. A restore is written
     // whatever the fingerprint says — the text it puts back is what changes — unless the section already stands as
-    // the version kept it (`restoreIdentity`): then it is left as it is, its stale mark too.
+    // the version kept it (`restoreIdentity`): then it is left as it is, its stale mark too. An in-job stricter-grounding
+    // rewrite (`forceRewrite`) also writes over the ungrounded first pass with the same fingerprint.
     let toWrite = pressUndone
       ? []
-      : restoring
+      : (restoring || forceRewrite)
       ? prepared
       : prepared.filter((section) => {
         const old = storedByKey.get(section.key);
@@ -1856,8 +1858,9 @@ export class WikiDocs {
       });
     // The sections written over, as they stand: each is kept as a version below (contract `docs.versions.kept`). So is
     // every section the plan's document no longer has, which this write takes out: a plan card's Undo puts back a section
-    // a build moved into another document or removed (C17).
-    const overwritten = stored.filter((section) => toWrite.some((write) => write.key === section.key));
+    // a build moved into another document or removed (C17). An in-job stricter-grounding rewrite (`forceRewrite`) replaces
+    // the same job's ungrounded first pass without recording a second version snapshot of that rejected draft.
+    const overwritten = forceRewrite ? [] : stored.filter((section) => toWrite.some((write) => write.key === section.key));
     const planKeys = new Set(planDoc.sections.map((section) => section.key));
     const dropped = stored.filter((section) => !planKeys.has(section.key));
     const asTheyStand = await standingSections(tx, ownerId, [...overwritten, ...dropped].map((section) => section.id));

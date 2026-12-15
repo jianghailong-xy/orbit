@@ -191,6 +191,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'policySessionId',
   'verifierSessionId',
   'reusedStepId',
+  // The step that replaced an AMENDED one, and the person who cleared a flagged injection (2307):
+  // addresses a reader follows, like reusedStepId and confirmedByUserId.
+  'amendedByStepId',
+  'injectionClearedByUserId',
   'evidenceFileIds',
   // The pull request a landing or a session's Merge waits on or landed through (migration 1527).
   'pullRequestId',

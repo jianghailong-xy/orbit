@@ -942,6 +942,8 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // session is the authority — the server checks it against the project's current coordinator —
     // and the gate is the claim's own lease expiry, not an item's assignment.
     'abandonIntegrationJob',
+    // Policy Agent Turn 2 repairing its own InspectionPlan (`policy_gate_amend_plan`, §3.2).
+    'amendPolicyGatePlan',
     // A coordinator putting a question to the account owner (§5.2 R7). It belongs on the machine
     // door and nowhere else: only the conversation a project is coordinated FROM may ask, and that
     // conversation reaches Orbit through this door. Asking grants nothing and starts nothing — the
@@ -1052,6 +1054,7 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
   );
   assert.deepEqual(verbs, {
     abandonIntegrationJob: RequestMethod.POST,
+    amendPolicyGatePlan: RequestMethod.POST,
     askOwner: RequestMethod.POST,
     createProject: RequestMethod.POST,
     // POST because it may open one, like the owner's open and replace. The verb is not the

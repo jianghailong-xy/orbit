@@ -119,6 +119,7 @@ PRISMA="$API/node_modules/.bin/prisma"; [ -x "$PRISMA" ] || PRISMA="$REPO/node_m
 [ -x "$TSC" ]    || die "no tsc after the overlay — run npm install in the main checkout first"
 [ -x "$PRISMA" ] || die "no prisma after the overlay — run npm install in the main checkout first"
 
+compile_test_tree() {
 echo "==> building the test tree (rm -rf build first)"
 rm -rf "$API/build"
 # RUN_PG_SPEC_COMPILE=specs compiles only the named specs and what they import, plus src/main.ts (the specs that
@@ -155,6 +156,26 @@ case "${RUN_PG_SPEC_COMPILE:-}" in
     ;;
   *) die "RUN_PG_SPEC_COMPILE must be unset or specs" ;;
 esac
+}
+# One tsc at a time on this machine: the whole test tree takes about 5.9 GB, and parallel runs
+# (a landing gate starts several batches in the same second) were OOM-killed mid-compile. The lock
+# is held by the subshell's file descriptor 9, so the kernel drops it the moment the compile ends,
+# however it ends (error, SIGKILL) — no stale lock to clean up. Only the compile waits; Postgres and
+# the specs still run side by side. RUN_PG_SPEC_TSC_LOCK names another lock file; set it empty to
+# compile without one. A die inside the subshell exits it with 2, which the `|| exit` passes on.
+TSC_LOCK="${RUN_PG_SPEC_TSC_LOCK-/tmp/orbit-run-pg-spec-tsc.lock}"
+if [ -n "$TSC_LOCK" ] && command -v flock >/dev/null 2>&1; then
+  (
+    if ! flock -n 9; then
+      echo "==> waiting for tsc build lock ($TSC_LOCK)"
+      flock 9 || die "could not take the tsc build lock $TSC_LOCK"
+      echo "==> acquired tsc build lock"
+    fi
+    compile_test_tree
+  ) 9>"$TSC_LOCK" || exit $?
+else
+  compile_test_tree
+fi
 # The overlay's `src/node_modules/@orbit/shared` already answers for everything under `build/`;
 # this one is here because it is nearer still, and because `build/` is this script's own to lay out.
 mkdir -p "$API/build/node_modules/@orbit"
