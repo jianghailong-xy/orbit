@@ -9539,9 +9539,15 @@ button.chat-jump-start {
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
-button.chat-jump-start:hover {
+button.chat-jump-start:hover,
+button.chat-jump-start:focus-visible {
   background: var(--bg-sunken);
   color: var(--text-1);
+}
+/* Keyboard focus is the hover tint, never a ring: the browser's square ring is cut by the round pill
+   and reads as a stray blue box, as it did on the Needs-you segment beside it. */
+button.chat-jump-start:focus-visible {
+  outline: none;
 }
 /* The pill split in two: the person's last message (the main press) and the way back to the
    beginning as an icon. */
