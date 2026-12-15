@@ -1346,6 +1346,10 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }),
   },
+  'GET /runner/sessions query folderId': {
+    as: ['runner', 'service', 'session'],
+    request: (of) => ({ params: {}, query: { folderId: of.folderId } }),
+  },
   // `file_list`: what the owner has under one task, one session or one evidence version. An id of another account's
   // is refused as one that names nothing, not answered as an empty list of it.
   'GET /runner/files query taskId': { as: RUNNER, request: (of) => ({ params: {}, query: { taskId: of.taskId } }) },

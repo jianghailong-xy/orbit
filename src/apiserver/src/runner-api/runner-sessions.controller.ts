@@ -312,6 +312,7 @@ export class RunnerSessionsController {
     @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
     @Query('status') status: string | undefined,
     @Query('parentSessionId', PublicIdPipe) parentSessionId: string | undefined,
+    @Query('folderId', PublicIdPipe) folderId: string | undefined,
   ) {
     // Ignore an unknown status rather than letting Prisma 500 on a bad enum value.
     const s =
@@ -320,12 +321,13 @@ export class RunnerSessionsController {
       return this.sessions.listForOrchestration(runner.ownerId, {
         status: s,
         parentSessionId,
+        folderId,
         scope: this.headlessScope(runner, grant, 'session:list'),
       });
     }
     this.assertNoServiceToken(grant);
     await this.orchestration.assert(runner, callingSessionId, orchestrationToken);
-    return this.sessions.listForOrchestration(runner.ownerId, { status: s, parentSessionId });
+    return this.sessions.listForOrchestration(runner.ownerId, { status: s, parentSessionId, folderId });
   }
 
   // Same cross-scope search the clients' ⌘K palette runs (SessionsService.search), scoped to the
