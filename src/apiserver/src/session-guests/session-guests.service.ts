@@ -24,6 +24,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
+import { clearWithdrawnPreview } from '../sessions/withdrawn-turn-preview';
 import { assertEngineSession } from '../sessions/engine-session';
 import { LEGACY_STATUS_SELECT, readLandingSettlements } from '../sessions/session-legacy-words';
 import { withSessionState } from '../sessions/session-state';
@@ -275,7 +276,7 @@ export class SessionGuestsService {
           status: 'PENDING',
         },
         orderBy: { seq: 'asc' },
-        select: { id: true, kind: true },
+        select: { id: true, kind: true, content: true, displayPrompt: true },
       });
       let take = queued;
       // A RUNNING session whose runner has claimed it but not yet leased a turn holds a runner permit only a
@@ -299,9 +300,10 @@ export class SessionGuestsService {
       // A turn HELD for its translation (Settings › Translation) is undelivered too, so it goes with the
       // invitation (§6 rule 6). A translation that finishes after this commit meets no row: releaseHeldTurn
       // and the FAILED write both match on status HELD, so the late answer delivers nothing.
-      const held = await tx.conversationTurn.deleteMany({
-        where: { sessionId, externalSenderSource: 'ORBIT_GUEST', externalSenderId: guestId, status: 'HELD' },
-      });
+      const heldWhere = { sessionId, externalSenderSource: 'ORBIT_GUEST', externalSenderId: guestId, status: 'HELD' };
+      const heldTurns = await tx.conversationTurn.findMany({ where: heldWhere, select: { content: true, displayPrompt: true } });
+      const held = await tx.conversationTurn.deleteMany({ where: heldWhere });
+      await clearWithdrawnPreview(tx, sessionId, [...take, ...heldTurns]);
       // The last queued message gone from a session that was only waiting for it: back to waiting for the next.
       if (turn === 'QUEUED') {
         const executable = await tx.conversationTurn.count({

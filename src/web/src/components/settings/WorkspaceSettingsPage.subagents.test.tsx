@@ -154,8 +154,8 @@ const TIERS = {
 
 /** The SubAgents group's row whose label reads `label`. */
 const subagentRow = (label: string) => {
-  const row = [...form().querySelectorAll<HTMLElement>('.subagents-row')].find(
-    (el) => el.querySelector('.rd-set-label')?.textContent === label,
+  const row = [...form().querySelectorAll<HTMLElement>('.workspace-section-subagents .settings-row')].find(
+    (el) => el.querySelector('.settings-row-title')?.textContent === label,
   );
   if (!row) throw new Error(`no SubAgents row "${label}"`);
   return row;
@@ -165,19 +165,22 @@ describe('the SubAgents group on the Agent (docs/subagent-design.md §7)', () =>
   it('shows the three rows with the board copy and the defaults: on, on, every provider', async () => {
     mount(workspace(), {});
     await openEditor();
-    const group = form().querySelector<HTMLElement>('.subagents-group')!;
-    expect([...group.querySelectorAll('.rd-set-label')].map((el) => el.textContent)).toEqual([
+    const group = form().querySelector<HTMLElement>('.workspace-section-subagents')!;
+    expect(group.querySelector('.settings-section-title')?.textContent).toBe('SubAgents');
+    expect([...group.querySelectorAll('.settings-row-title')].map((el) => el.textContent)).toEqual([
       'SubAgents', 'Workflows', 'Providers',
     ]);
-    expect(subagentRow('SubAgents').querySelector('.rd-set-desc')?.textContent)
-      .toBe('Let this agent hand work to other providers in the same folder');
+    expect(subagentRow('SubAgents').querySelector('.settings-row-description')?.textContent)
+      .toBe('Let this agent hand work to other providers in the same folder.');
     expect(subagentRow('SubAgents').querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
-    expect(subagentRow('Workflows').querySelector('.rd-set-desc')?.textContent)
-      .toBe('Let this agent run a script that starts many SubAgents and wakes it once');
+    expect(subagentRow('Workflows').querySelector('.settings-row-description')?.textContent)
+      .toBe('Let this agent run a script that starts many SubAgents and wakes it once.');
+    // Workflows sits under SubAgents.
+    expect(subagentRow('Workflows').closest('.subagents-nested')).not.toBeNull();
     expect(subagentRow('Workflows').querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
-    expect(subagentRow('Providers').querySelector('.rd-set-desc')?.textContent)
-      .toBe('All enabled providers. Block one to keep SubAgents off it.');
-    expect(squash(subagentRow('Providers').querySelector('button')?.textContent)).toBe('6 of 6 · Edit');
+    expect(subagentRow('Providers').querySelector('.settings-row-description')?.textContent)
+      .toBe('6 of 6 enabled providers. Block one to keep SubAgents off it.');
+    expect(squash(subagentRow('Providers').querySelector('button')?.textContent)).toBe('Edit');
   });
 
   it('saves the switch through its own PATCH /workspaces/:id', async () => {
@@ -206,6 +209,7 @@ describe('the SubAgents group on the Agent (docs/subagent-design.md §7)', () =>
     const sw = subagentRow('Workflows').querySelector<HTMLElement>('[role="switch"]')!;
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(sw.hasAttribute('disabled') || sw.getAttribute('aria-disabled') === 'true' || sw.hasAttribute('data-disabled')).toBe(true);
+    expect(subagentRow('Workflows').querySelector('.settings-row-description')?.textContent).toBe('Needs SubAgents.');
     await click(sw);
     expect(writes).toEqual([]);
     // SubAgents back on: Workflows reads its own value again.
@@ -219,7 +223,7 @@ describe('the SubAgents group on the Agent (docs/subagent-design.md §7)', () =>
   it('blocks a provider through PATCH /users/me/preferences, and the count follows', async () => {
     const { writes } = mount(workspace(), { subagentBlockedProviders: ['kimi'] });
     await openEditor();
-    expect(squash(subagentRow('Providers').querySelector('button')?.textContent)).toBe('5 of 6 · Edit');
+    expect(squash(subagentRow('Providers').querySelector('.settings-row-description')?.textContent)).toMatch(/^5 of 6 enabled providers/);
     await click(subagentRow('Providers').querySelector<HTMLElement>('button')!);
     const sw = document.body.querySelector<HTMLElement>('.subagents-providers-list [aria-label="DeepSeek"]')!;
     expect(sw.getAttribute('aria-checked')).toBe('true');
@@ -228,6 +232,6 @@ describe('the SubAgents group on the Agent (docs/subagent-design.md §7)', () =>
     expect(writes).toEqual([
       { method: 'PATCH', path: '/users/me/preferences', body: { subagentBlockedProviders: ['kimi', 'deepseek-1'] } },
     ]);
-    expect(squash(subagentRow('Providers').querySelector('button')?.textContent)).toBe('4 of 6 · Edit');
+    expect(squash(subagentRow('Providers').querySelector('.settings-row-description')?.textContent)).toMatch(/^4 of 6 enabled providers/);
   });
 });

@@ -2108,10 +2108,11 @@ private struct MacScopeMenuLabel: View {
 struct AgentSettingsSheet: View {
     let agents: AgentsModel
     let agent: Agent
+    var opensAddMachine = false
 
     var body: some View {
         NavigationStack {
-            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent)
+            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent, opensAddMachine: opensAddMachine)
                 .navigationTitle("\(agent.name) settings")
         }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
@@ -2455,6 +2456,14 @@ struct NewSessionView: View {
                     VStack(spacing: 12) {
                         engineHeroButton
                         placePill
+                        #if os(iOS)
+                        // The machine sits under the place, so everything about where it runs is one group
+                        // (docs/mocks/ios-machine-picker, option A).
+                        if let agents = app.agents {
+                            WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents, inHero: true)
+                                .padding(.top, -4)
+                        }
+                        #endif
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -2580,7 +2589,7 @@ struct NewSessionView: View {
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
                 if let intent = app.coordinatorDraftIntent { coordinatorIntentStrip(intent) }
-                if let agents = app.agents {
+                if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
                 ComposerView(console: draft, autoFocus: focusesComposer)
@@ -2852,6 +2861,16 @@ struct NewSessionView: View {
         .padding(.bottom, 8)
     }
     #endif
+
+    /// On iOS the hero carries the machine picker under the place pill; when the hero gives way to the
+    /// pending bubble or status cards, the picker returns above the composer.
+    private var machineInHero: Bool {
+        #if os(iOS)
+        draft.draftPendingBubble == nil && draft.localStatusCards.isEmpty
+        #else
+        false
+        #endif
+    }
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
@@ -3686,6 +3705,7 @@ private struct MacBreathingSymbolView: NSViewRepresentable {
 struct AgentFormContent: View {
     let agents: AgentsModel
     let agent: Agent
+    var opensAddMachine = false
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
 
@@ -3729,11 +3749,30 @@ struct AgentFormContent: View {
         agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.recommendedRunnerID)
     }
 
-    var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+    /// Machines in place of a single path: attached machines, or a GitHub workspace opened to add its first.
+    private var showsMachines: Bool { agent.machines != nil || (opensAddMachine && agent.source == "GITHUB") }
 
+    var body: some View {
+        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
+        // Machines, General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        Form {
+            if showsMachines {
+                Section("Machines") {
+                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
+                }
+            }
+
+            Section("General") {
+                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+                if !showsMachines {
+                    TextField("Working directory", text: $workDir,
+                              prompt: Text("/path/to/project on the runner (optional)"))
+                }
+            }
+
+            WorkspaceLandingSection(agent: agent)
+
+            Section("Sessions") {
                 // A new session with this agent seeds its reasoning effort from here; "Default"
                 // (the empty value) leaves it to the model's default.
                 Picker("Effort", selection: $effort) {
@@ -3741,60 +3780,53 @@ struct AgentFormContent: View {
                         Text($0.label).tag($0)
                     }
                 }
-
-                Toggle("Enabled", isOn: $enabled)
                 // Takes effect at once (board 04), apart from Done: it asks first when the main checkout
                 // holds what new sessions would no longer see.
                 WorktreeIsolationSwitch(workspace: agent)
             }
 
-            WorkspaceLandingSection(agent: agent)
-
-            Section("Instructions") {
-                TextEditor(text: $instructions)
-                    .frame(minHeight: 90)
-                    .font(.body)
-                    #if os(macOS)
-                    .focused($instructionsFocused)
-                    #endif
-                Text("Added to every run's runtime instructions (optional).")
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-            }
-
-            #if os(macOS)
-            // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
-            // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
-            // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
-            Section {
-                Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
-            } footer: {
-                Text(AgentToolsCopy.workspaceRow)
-            }
-            #endif
-
-            if agent.machines != nil {
-                Section("Machines") { WorkspaceMachinesSection(agents: agents, workspace: agent) }
-            } else {
-                Section("Working directory") {
-                    TextField("Path", text: $workDir,
-                              prompt: Text("/path/to/project on the runner (optional)"))
-                }
-            }
-
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
                                     workflowsEnabled: $workflowsEnabled)
 
-            if let env = agent.env, !env.isEmpty {
-                Section("Environment") {
+            Section("Agent environment") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Instructions")
+                    TextEditor(text: $instructions)
+                        .frame(minHeight: 90)
+                        .font(.body)
+                        #if os(macOS)
+                        .focused($instructionsFocused)
+                        #endif
+                    Text("Added to every run's runtime instructions (optional).")
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                if let env = agent.env, !env.isEmpty {
                     ForEach(env.sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
                         LabeledContent(k, value: v)
                     }
                     Text("Env editing is coming in a follow-up.")
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
+                #if os(macOS)
+                // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
+                // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
+                // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
+                    Text(AgentToolsCopy.workspaceRow).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                #endif
             }
 
             Section {
+                // The working copy's Enabled, read the other way round as the web's Danger zone switch.
+                Toggle(isOn: Binding(get: { !enabled }, set: { enabled = !$0 })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Disable workspace")
+                        Text("Park it: no new sessions start here until you turn it back on.")
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                    }
+                }
                 Button("Delete workspace", role: .destructive) { confirmingDelete = true }
                     // Delete is destructive and drops the agent from the list, so gate it behind an
                     // explicit confirmation — on the button that asks, so the panel opens against it
@@ -3810,6 +3842,8 @@ struct AgentFormContent: View {
                     } message: {
                         Text(agent.deleteMessage)
                     }
+            } header: {
+                Text("Danger zone").foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)
