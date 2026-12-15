@@ -110,7 +110,8 @@ test('the sandbox queue: room made by deleting the oldest stopped sandboxes', { 
     const [s1, s2] = [await keptOne(w), await keptOne(w)];
     const live = await w.made(await w.account());
     assert.equal(live.state, 'RUNNING');
-    // Room for one 1-core run Pod beside the canary, and for the four volumes there are now.
+    // Beside the running one and the canary, room for one more 1-core Pod but not the 2-core wake below, and for the
+    // four volumes there are now.
     w.quota({ 'requests.storage': '40Gi', 'requests.cpu': '1100m' });
     // Woken at 2 cores, larger than the creates below, so they do not queue behind it at the call (§16.2).
     const woken = await w.lifecycle.wake({ accountId: asleep.accountId, sandboxId: asleep.id, runsForSessionId: null, cpuMillis: 2000 });
