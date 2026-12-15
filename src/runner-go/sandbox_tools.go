@@ -73,8 +73,8 @@ func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{
 
 // sandboxInstructionLine is §7.4's line in the agent instructions, for every session whose tools include the sandbox
 // ones (the sandbox.check unit of the instruction registry, guarded by I10-sandbox-check).
-const sandboxInstructionLine = "An Orbit Cloud sandbox is an isolated machine made on demand, with its own CPU, memory and disk, apart from this " +
-	"machine and production. Use one to run untrusted code, a check that needs root, another OS or a service such as Postgres, or a heavy " +
+const sandboxInstructionLine = "An Orbit Cloud sandbox gives you cloud computing resources on demand: an isolated machine with its own CPU, memory and disk, " +
+	"apart from this machine and production. Use one to run untrusted code, a check that needs root, another OS or a service such as Postgres, or a heavy " +
 	"check (a full test suite, a large build) while this machine is busy or short on memory: create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` " +
 	"brings it back as it was, but you must start its services again. Run services as root or on high ports: file capabilities are not kept."
 
