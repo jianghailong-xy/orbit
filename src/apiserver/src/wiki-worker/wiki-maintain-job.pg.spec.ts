@@ -5653,9 +5653,9 @@ test('a challenge whose answer cannot be read is asked about again within a boun
 test('what the breaker holds back of a run\'s research is taken up by the next', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
   await clearWork(h);
-  const fx = await fixture(h, { activeEntries: 35, wholeFile: true });
+  const fx = await fixture(h, { activeEntries: 100, wholeFile: true });
   noDossiers(h, fx);
-  await pendingChallenges(h, fx, 5);
+  await pendingChallenges(h, fx, 14);
   h.model.answer = (hit) => (secondReading(hit) ? CONFIRMED : researched('retire'));
   const run = async (which: { jobId: string }) => {
     await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, which.jobId)).state),
@@ -5664,9 +5664,9 @@ test('what the breaker holds back of a run\'s research is taken up by the next',
     assert.equal(job.state, 'succeeded', job.error ?? '');
     return takenUp(h, fx, which.jobId);
   };
-  assert.deepEqual(await run(fx), places(0, 5));
+  assert.deepEqual(await run(fx), places(0, 14));
   const left = await h.prisma.wikiChangesetOp.findMany({ where: { op: 'challenge', decision: 'pending', changeset: { spaceId: fx.spaceId } }, orderBy: { seq: 'asc' } });
-  assert.ok(left.length > 0 && left.length < 5, 'the 10% breaker left some of them');
+  assert.ok(left.length > 0 && left.length < 14, 'the 10% breaker left some of them');
   assert.ok(left.every((op) => (op.payload as { research: { verdict: string; deferred?: boolean } }).research.deferred === true));
   assert.deepEqual(await run(await runAgain(h, fx)), left.map((op) => op.seq));
 });

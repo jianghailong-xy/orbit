@@ -40,8 +40,8 @@ export function challengeSnapshotOf(
 export type ShownKind = 'current' | 'before' | 'removed' | 'added';
 export interface ShownText { path: string; kind: ShownKind; text: string; commit?: string }
 
-/** A path that is gone: where it was last, and the files that hold its content now. */
-export interface MissingPath { path: string; lastSeenAt: string | null; movedTo: string[]; stillDeclared: Record<string, string[]> }
+/** A path that is gone: where it was last, the commit that took it out, and the files that hold its content now. */
+export interface MissingPath { path: string; lastSeenAt: string | null; removedBy: string | null; movedTo: string[]; stillDeclared: Record<string, string[]> }
 
 export interface ChallengeEvidence {
   base: string | undefined;
@@ -49,7 +49,8 @@ export interface ChallengeEvidence {
   /** The current files shown, whole or as excerpts; null for one that is not there. */
   files: Record<string, string | null>;
   missing: Array<MissingPath & { before?: string }>;
-  commits: Array<{ sha: string; files: string[]; changes: Record<string, string> }>;
+  /** What the commits the reason names changed, and those that took an anchored path out (`removed`). */
+  commits: Array<{ sha: string; removed?: string[]; files: string[]; changes: Record<string, string> }>;
   /** The commits the reason names that the snapshot does not hold. */
   unknownCommits: string[];
   shown: ShownText[];
@@ -57,12 +58,13 @@ export interface ChallengeEvidence {
 
 const BUDGET = { file: 6_000, files: 19_000, before: 3_000, changes: 8_000 } as const;
 const FILES_MAX = 8;
-/** How far back, in commits, a missing path is looked for, and how close the search then comes to where it went. */
+/** How far back, in commits, a missing path is looked for. */
 const HISTORY_STEPS = [128, 512, 1_500, 3_000, 6_000, 9_000, 12_000, 16_000, 20_000, 26_000, 32_000] as const;
-const HISTORY_CLOSE = 256;
-const HISTORY_BISECTIONS = 2;
-/** The diffs a run spends looking for missing paths; every challenge shares them. */
-const HISTORY_DIFFS_MAX = 32;
+/** The diffs a run spends looking for missing paths, and the commits it looks at for the ones that took them out; every challenge shares them. */
+const HISTORY_DIFFS_MAX = 16;
+const HISTORY_LOOKS_MAX = 400;
+/** A merge that changed more files than this says too little about any one of them. */
+const MERGE_FILES_MAX = 700;
 /** The commits listed after a named one its own change is read against: its parent is nearly always among them. */
 const PARENT_CANDIDATES = 8;
 
@@ -217,6 +219,8 @@ export class ChallengeRepo {
   /** The same names and the files' own, without their case and punctuation: `session-x-v1` finds SESSION_X_V1 and session-x.ts. */
   private readonly spelled = new Map<string, string[]>();
   private readonly history = new Map<string, Promise<Map<string, RepoChange>>>();
+  private readonly removals = new Map<string, Removal | null>();
+  private looks = 0;
 
   constructor(readonly snapshot: ChallengeSnapshot, private readonly clean: (text: string) => string = (text) => text) {
     snapshot.commits.forEach((sha, at) => this.order.set(sha.toLowerCase(), at));
@@ -307,7 +311,7 @@ export class ChallengeRepo {
   }
 
   /** The newest of the commits looked at that still had a missing path, and what the history since then says became of it. */
-  private async lastSeen(path: string, hint: string | undefined, missingAt: string | null): Promise<{ base: string; was: string; change: RepoChange } | null> {
+  private async lastSeen(path: string, hint: string | undefined, missingAt: string | null): Promise<{ base: string; was: string; change: RepoChange; near: number; far: number } | null> {
     const { commits, source } = this.snapshot;
     if (source !== 'git') return null;
     const under = `${path.replace(/\/+$/u, '')}/`;
@@ -319,33 +323,57 @@ export class ChallengeRepo {
       for (const [was, change] of names) if (was.startsWith(under)) return { base: commits[index]!, was, change };
       return null;
     };
-    let found: Awaited<ReturnType<typeof at>> = null;
-    let near = 0;
-    let far = 0;
     const since = missingAt === null ? 0 : this.order.get(missingAt) ?? 0;
+    let near = since;
+    let far = 0;
     const hinted = hint === undefined ? undefined : this.order.get(hint.toLowerCase());
     for (const step of [...HISTORY_STEPS, ...(hinted ? [hinted] : [])]) {
       far = Math.min(step, commits.length - 1);
       if (far <= 0) return null;
-      if (far <= since) { near = far; continue; }
-      found = await at(far);
-      if (found) break;
+      if (far <= since) continue;
+      const found = await at(far);
+      if (found) return { ...found, near: Math.min(near, far - 1), far };
       near = far;
       if (far === commits.length - 1 && !hinted) return null;
     }
-    for (let i = 0; found && i < HISTORY_BISECTIONS && far - near > HISTORY_CLOSE; i += 1) {
-      const middle = Math.floor((near + far) / 2);
-      const closer = await at(middle);
-      if (closer) { found = closer; far = middle; } else near = middle;
+    return null;
+  }
+
+  /** The commit that took a path out, between one that has it (`far`) and a newer one that does not; null when none is found. */
+  private async removal(path: string, near: number, far: number): Promise<Removal | null> {
+    const held = this.removals.get(path);
+    if (held !== undefined) return held;
+    for (const one of this.removals.values()) if (one?.files.some((file) => (file.from ?? file.path) === path && /^[DR]/u.test(file.status))) return one;
+    const { commits } = this.snapshot;
+    let [gone, there] = [near, far];
+    while (there - gone > 1) {
+      if (this.looks >= HISTORY_LOOKS_MAX) return null;
+      this.looks += 1;
+      const middle = Math.floor((gone + there) / 2);
+      if ((await this.files([path], commits[middle]!))[path]) there = middle; else gone = middle;
     }
+    const took = (files: readonly RepoChange[]) => files.some((file) => (file.from ?? file.path) === path && /^[DR]/u.test(file.status));
+    const sha = commits[gone]!;
+    const own = await this.changeOf(sha);
+    let found: Removal | null = own && took(own.files) ? { sha, ...own } : null;
+    if (!found) {
+      // A merge brought it in from a branch that some of the commits listed next are on: what it changed against one that still had the path.
+      for (const base of commits.slice(gone + 1, gone + 1 + PARENT_CANDIDATES)) {
+        const files = await this.snapshot.diff(base, sha);
+        if (took(files) && files.length <= MERGE_FILES_MAX && (!found || files.length < found.files.length)) found = { sha, base, files };
+      }
+    }
+    this.removals.set(path, found);
     return found;
   }
 
   /** Where a missing path's content is now: the file git says it was renamed to, and those that hold its own lines. */
-  async moved(path: string, hint: string | undefined, missingAt: string | null = null): Promise<MissingPath & { old: string | null; lines: ReadonlySet<string> }> {
+  async moved(path: string, hint: string | undefined, missingAt: string | null = null): Promise<MissingPath & { old: string | null; lines: ReadonlySet<string>; removal: Removal | null }> {
     const seen = await this.lastSeen(path, hint, missingAt);
-    if (!seen) return { path, lastSeenAt: null, movedTo: [], stillDeclared: {}, old: null, lines: new Set() };
-    const old = (await this.files([seen.was], seen.base))[seen.was] ?? '';
+    if (!seen) return { path, lastSeenAt: null, removedBy: null, movedTo: [], stillDeclared: {}, old: null, lines: new Set(), removal: null };
+    const removal = await this.removal(seen.was, seen.near, seen.far);
+    const lastSeenAt = removal?.base ?? seen.base;
+    const old = (await this.files([seen.was], lastSeenAt))[seen.was] ?? '';
     const names = [...new Set([...old.matchAll(DECLARATION)].map((match) => match[1]!))];
     const stillDeclared: Record<string, string[]> = {};
     const weight = new Map<string, number>();
@@ -353,13 +381,17 @@ export class ChallengeRepo {
       if (this.snapshot.paths.has(file) && !isRecord(file)) weight.set(file, (weight.get(file) ?? 0) + by);
     };
     for (const name of names) {
-      const files = this.declaredIn(name);
-      if (files.length === 0) continue;
+      const files = this.declaredIn(name).filter((file) => !isRecord(file));
+      if (files.length === 0 || files.length > 4) continue;
       stillDeclared[name] = files.slice(0, 3);
       for (const file of files) add(file, 3 / files.length);
     }
     const renamed = seen.change.status.startsWith('R') ? seen.change.path : null;
     if (renamed) add(renamed, 100);
+    // What the commit that took it out put in or changed beside it.
+    for (const change of removal && removal.files.length <= 150 ? removal.files : []) {
+      if (!change.status.startsWith('D') && change.path.endsWith(seen.was.slice(seen.was.lastIndexOf('.')))) add(change.path, change.status.startsWith('M') ? 1 : 2);
+    }
     // A file put in since, beside it or named after it, may hold what it held.
     const ext = seen.was.slice(seen.was.lastIndexOf('.'));
     const directory = seen.was.slice(0, seen.was.lastIndexOf('/') + 1);
@@ -380,7 +412,7 @@ export class ChallengeRepo {
       .sort((a, b) => Number(b.file === renamed) - Number(a.file === renamed) || b.shared - a.shared)
       .slice(0, 3).map(({ file }) => file);
     return {
-      path, lastSeenAt: seen.base, movedTo, stillDeclared: Object.fromEntries(Object.entries(stillDeclared).slice(0, 12)), old, lines: own,
+      path, lastSeenAt, removedBy: removal?.sha ?? null, movedTo, stillDeclared: Object.fromEntries(Object.entries(stillDeclared).slice(0, 12)), old, lines: own, removal,
     };
   }
 
@@ -403,11 +435,14 @@ export class ChallengeRepo {
   }
 }
 
+/** The commit that took a path out, and what it changed itself against the one it is read against, which still had the path. */
+interface Removal { sha: string; base: string; files: RepoChange[] }
+
 /** What a design or a check left behind: a copy of the code as it was, never the code. */
 const isRecord = (path: string) => /^docs\/(?:mocks|evidence)\//u.test(path);
 
 /** A path kept out of the change of a commit unless nothing else explains it: what a reader learns least from. */
-const isSide = (path: string) => !wikiPlanIsSource(path) || /(?:^|\/)docs\//u.test(path);
+const isSide = (path: string) => !wikiPlanIsSource(path) || /(?:^|\/)docs\/|(?:test|spec)\.|Tests?\.|\/tests?\//u.test(path);
 
 /**
  * The evidence for one entry. `paths` are its anchors', `modified` the ones a sweep found changed since `base`. The files
@@ -436,8 +471,10 @@ export async function gatherEvidence(repo: ChallengeRepo, about: {
   const gone = anchored.filter((path) => !snapshot.paths.has(path) && !directories.includes(path));
   const marked = new Set<string>();
   const movedTo: string[] = diff.filter((change) => change.from !== null).map((change) => change.path);
+  const removals = new Map<string, { removal: Removal; paths: string[] }>();
   for (const path of gone.slice(0, 3)) {
-    const { old, lines, ...where } = await repo.moved(path, base, names.missingAt);
+    const { old, lines, removal, ...where } = await repo.moved(path, base, names.missingAt);
+    if (removal) removals.set(removal.sha, { removal, paths: [...(removals.get(removal.sha)?.paths ?? []), path] });
     const before = old && missing.filter((row) => row.before !== undefined).length < 2 ? excerpt(old, terms, BUDGET.before) : undefined;
     if (before) {
       shown.push({ path, kind: 'before', text: before });
@@ -447,7 +484,8 @@ export async function gatherEvidence(repo: ChallengeRepo, about: {
     missing.push({ ...where, ...(before ? { before } : {}) });
   }
 
-  // The commits the reason names: what each changed, the files that say most about the entry first.
+  // The commits the reason names, and those that took an anchored path out: what each changed, the files that say most
+  // about the entry first.
   const commits: ChallengeEvidence['commits'] = [];
   const unknownCommits: string[] = [];
   const committed: string[] = [];
@@ -468,19 +506,26 @@ export async function gatherEvidence(repo: ChallengeRepo, about: {
     }
     return changes;
   };
+  const viewOf = async (sha: string, change: { base: string; files: RepoChange[] }, share: number, removed?: string[]) => {
+    const rank = (file: RepoChange) => {
+      const hits = mentioned(file.path, terms);
+      return (anchored.includes(file.path) ? 10 : 0) + hits.strong.length * 3 + hits.plain.length - (isSide(file.path) ? 4 : 0);
+    };
+    // What a removed file said is shown as that (`before`), not once more as lines taken out.
+    const ranked = [...change.files].sort((a, b) => rank(b) - rank(a) || a.path.localeCompare(b.path));
+    const changes = await changeView(change.base, sha, ranked.filter((file) => !removed?.includes(file.path)).slice(0, 16), share, sha);
+    commits.push({ sha, ...(removed ? { removed } : {}), files: ranked.map((file) => `${file.status} ${file.path}`).slice(0, 40), changes });
+    committed.push(...Object.keys(changes));
+  };
+  const taken = [...removals.values()].slice(0, 2);
+  const share = Math.floor(BUDGET.changes / Math.max(1, names.commits.length + taken.length));
   for (const prefix of names.commits) {
     const sha = snapshot.source === 'git' ? repo.commit(prefix) : null;
     const change = sha === null ? null : await repo.changeOf(sha);
-    if (sha === null || change === null) { unknownCommits.push(prefix); continue; }
-    const rank = (file: RepoChange) => {
-      const hits = mentioned(file.path, terms);
-      return (anchored.includes(file.path) ? 10 : 0) + hits.strong.length * 3 + hits.plain.length - (isSide(file.path) ? 2 : 0);
-    };
-    const files = [...change.files].sort((a, b) => rank(b) - rank(a) || a.path.localeCompare(b.path));
-    const changes = await changeView(change.base, sha, files.slice(0, 16), Math.floor(BUDGET.changes / names.commits.length), sha);
-    commits.push({ sha, files: change.files.map((file) => `${file.status} ${file.path}`).slice(0, 40), changes });
-    committed.push(...Object.keys(changes));
+    if (sha === null || change === null) unknownCommits.push(prefix);
+    else await viewOf(sha, change, share);
   }
+  for (const { removal, paths } of taken) if (!commits.some((one) => one.sha === removal.sha)) await viewOf(removal.sha, removal, share, paths);
   // A sweep's question is what the change since the last check did to the entry's files.
   if (about.modified && base) {
     const files = diff.filter((change) => about.modified!.includes(change.path) || (change.from !== null && about.modified!.includes(change.from)));

@@ -158,13 +158,18 @@ test('where a missing file\'s content went is in the prompt, with what the file 
     title: 'A failed balance query never shows zero', summary: 'BalancePanel shows the reason and a retry when the balance query fails.', paths: ['src/pages/BalancePage.tsx'], state: 'missing',
     reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/pages/BalancePage.tsx is missing. Quarantined.`,
   }), snapshot(), [], asked.ask);
-  const material = JSON.parse(asked.prompts[0]!) as { files: Record<string, string | null>; missing: Array<{ path: string; lastSeenAt: string; movedTo: string[]; before: string }> };
+  const material = JSON.parse(asked.prompts[0]!) as { files: Record<string, string | null>; missing: Array<{ path: string; lastSeenAt: string; removedBy: string; movedTo: string[]; before: string }>;
+    commits: Array<{ sha: string; removed: string[]; changes: Record<string, string> }> };
   assert.equal(material.files['src/pages/BalancePage.tsx'], null);
   assert.equal(material.missing[0]!.path, 'src/pages/BalancePage.tsx');
-  assert.equal(material.missing[0]!.lastSeenAt, OLD);
+  assert.equal(material.missing[0]!.lastSeenAt, FIX, 'the last commit that had it');
+  assert.equal(material.missing[0]!.removedBy, HEAD);
   assert.deepEqual(material.missing[0]!.movedTo, ['src/settings/BalancePanel.tsx']);
   assert.match(material.missing[0]!.before, /never draws a zero/u);
   assert.match(material.files['src/settings/BalancePanel.tsx']!, /never draws a zero/u);
+  assert.deepEqual(material.commits.map(({ sha, removed }) => ({ sha, removed })), [{ sha: HEAD, removed: ['src/pages/BalancePage.tsx'] }]);
+  assert.match(material.commits[0]!.changes['src/settings/BalancePanel.tsx']!, /^\+ .*never draws a zero/mu, 'what the commit that took it out put in its place');
+  assert.ok(asked.prompts[0]!.length < WIKI_CHALLENGE_TRIAGE.evidenceMaxChars + 4_000);
 });
 
 test('the evidence stays within its bound, and a long file is shown where it mentions the entry', async () => {
