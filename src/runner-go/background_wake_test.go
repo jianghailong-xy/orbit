@@ -606,6 +606,7 @@ func superviseWakeImage(t *testing.T, job *ClaimedSession, pool *sessionPool, ap
 //     its control plane was away when the runner re-executed.
 func TestAStallWakeIsNeitherRepeatedNorMissedAcrossASelfUpdate(t *testing.T) {
 	shortStallFloor(t)
+	shortDrainWait(t) // the next image's stop drains three jobs that never end on their own
 	job := runnerStopJob(t, "sess-stall-selfupdate")
 	quiet := filepath.Join(os.Getenv("ORBIT_HOME"), "quiet")
 	oldAPI := newWakeControlPlane()
