@@ -7,7 +7,7 @@
 #   bench.sh ENV vitest REP           the web suite (npm test in src/web: vitest run --maxWorkers=2)
 #   bench.sh ENV gocompile REP        runner-go: every package's test binary from an empty build cache
 #   bench.sh ENV goslice REP          runner-go: the small packages' tests and a fixed slice of the main package's
-#   bench.sh ENV fsync REP            fio: 4 KiB writes, each followed by fsync, 60 s; fsync latency percentiles
+#   bench.sh ENV fsync REP            4 KiB random writes, each followed by fsync, 60 s; fsync latency percentiles
 #   bench.sh ENV checkouts REP        32 session checkouts by the runner's setupWorktree (checkouts.test)
 #
 # Every timed run prints one line, also appended to $SPIKE/results.tsv:
@@ -75,18 +75,34 @@ goslice)
   timed goslice sh -c "go test -count=1 ./linkpb ./mountfs ./sandboxtar ./cmd/... && go test -count=1 -run '$SLICE' ."
   ;;
 fsync)
-  dir=$SPIKE/fio && rm -rf "$dir" && mkdir -p "$dir"
-  timed fsync fio --name=fsync --directory="$dir" --rw=randwrite --bs=4k --size=256m --fsync=1 --ioengine=psync \
-    --runtime=60 --time_based --output-format=json --output="$SPIKE/logs/fsync-$REP.json"
+  # fio's psync job with fsync=1, in Python: today's runner image has no fio, and both runners must run the same
+  # test. 4 KiB writes at random offsets of a preallocated 256 MiB file, each followed by fsync, for 60 s; the fsync
+  # calls are timed. Python's own cost per write is microseconds; an fsync on RBD takes milliseconds.
+  dir=$SPIKE/fsync && rm -rf "$dir" && mkdir -p "$dir"
+  timed fsync python3 - "$dir/f" 60 "$SPIKE/logs/fsync-$REP.json" <<'PY'
+import json, os, random, sys, time
+path, seconds, out = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+size, bs = 256 << 20, 4096
+fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+os.posix_fallocate(fd, 0, size)
+os.fsync(fd)
+buf, lat = os.urandom(bs), []
+end = time.monotonic() + seconds
+while time.monotonic() < end:
+    os.pwrite(fd, buf, random.randrange(size // bs) * bs)
+    t = time.perf_counter_ns()
+    os.fsync(fd)
+    lat.append(time.perf_counter_ns() - t)
+os.close(fd)
+json.dump({"fsync_ns": lat}, open(out, "w"))
+PY
   python3 - "$SPIKE/logs/fsync-$REP.json" "$ENV" "$REP" <<'PY' | tee -a "$SPIKE/results.tsv"
 import json, sys
-job = json.load(open(sys.argv[1]))["jobs"][0]
-lat = job["sync"]["lat_ns"]
-p = lat["percentile"]
-ms = lambda ns: "%.3f" % (ns / 1e6)
-print("RESULT\t%s\tfsync-latency\t%s\tp99_ms=%s\t0\tp50_ms=%s p99.9_ms=%s mean_ms=%s fsyncs=%d write_iops=%.0f" % (
-    sys.argv[2], sys.argv[3], ms(p["99.000000"]), ms(p["50.000000"]), ms(p["99.900000"]), ms(lat["mean"]),
-    lat["N"], job["write"]["iops"]))
+lat = sorted(json.load(open(sys.argv[1]))["fsync_ns"])
+n = len(lat)
+ms = lambda q: "%.3f" % (lat[min(n - 1, int(q * n))] / 1e6)
+print("RESULT\t%s\tfsync-latency\t%s\tp99_ms=%s\t0\tp50_ms=%s p99.9_ms=%s mean_ms=%.3f fsyncs=%d" % (
+    sys.argv[2], sys.argv[3], ms(0.99), ms(0.50), ms(0.999), sum(lat) / n / 1e6, n))
 PY
   rm -rf "$dir"
   ;;

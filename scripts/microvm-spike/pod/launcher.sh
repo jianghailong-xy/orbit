@@ -4,8 +4,10 @@
 #
 # - The volume is a vhost-user-blk socket served by a host-side qemu-storage-daemon (BLK_SOCKET); the network is passt
 #   in vhost-user mode in the Pod's `net` container (NET_SOCKET). Both must exist before the VM starts.
-# - Losing either backend kills the VM at once: Cloud Hypervisor itself would retry the socket for 60 s while the
-#   guest's I/O hangs. The launcher reads CH's log for its "disconnected" line, SIGKILLs CH and exits 75.
+# - Losing the volume's backend kills the VM at once: Cloud Hypervisor itself would retry the socket for 60 s while the
+#   guest's I/O hangs. The launcher reads CH's log for the volume socket's "disconnected" line, SIGKILLs CH and exits
+#   75. passt's socket is left alone: passt exits as soon as the Pod is told to stop, and killing the VM on that
+#   (as this launcher did until 2026-12-15) powered it off before the guest had synced and unmounted the volume.
 # - SIGTERM (Pod deletion) asks the guest to stop its runner, unmount the volume and power off, through the control
 #   agent on vsock; CH is killed if the guest is not down within STOP_SECONDS.
 # - ROOT=blk (default) gives the guest its read-only erofs root as a virtio-blk disk, so each guest caches what it reads
@@ -91,7 +93,7 @@ trap on_term TERM INT
   while IFS= read -r line; do
     printf '%s\n' "$line" >&2
     case "$line" in
-      *"disconnected, attempting reconnection"*)
+      *"socket $BLK_SOCKET disconnected, attempting reconnection"*)
         echo "launcher[$(date +%s.%N)] $NAME: BACKEND_LOST: $line" >&2
         kill -KILL "$CH" 2>/dev/null || true
         echo lost > "$RUN/$NAME.backend-lost"

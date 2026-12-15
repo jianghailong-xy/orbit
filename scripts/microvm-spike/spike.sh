@@ -126,7 +126,7 @@ push)
     k exec -i "$target" -c vmm -- python3 /opt/spike-scripts/guest-exec --put 1025 < "$tar"
   fi
   echo "payload sent in $(awk -v a="$start" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }') s"
-  unpack="cd /home/orbit/spike && echo '$sum  payload.tar' | sha256sum -c && tar -xf payload.tar && rm payload.tar && ls"
+  unpack="cd /home/orbit/spike && echo '$sum  payload.tar' | sha256sum -c && tar -xf payload.tar && rm payload.tar && sync && ls"
   if [ "$target" = runc ]; then echo "$unpack" | "$0" runc; else echo "$unpack && chown -R 10001:10001 ." | "$0" guest "$target"; fi ;;
 bench)
   # The step runs detached inside the runner, and this side polls every 10 s for its exit status, then prints its
