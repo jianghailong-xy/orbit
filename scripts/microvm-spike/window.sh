@@ -13,7 +13,9 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$HERE/spike.sh P=$HERE/probes
 export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:90a6e965c378}
-CLH=spike-clh QSD=r1 IMAGE=runner-1 MEM=4G
+# The guest gets 4.5 GiB, not the runc runner's 4 GiB: a 4 GiB guest (MemTotal 3929 MiB) OOM-killed the Go compiler
+# building runner-go's root package (3.6 GB anon) on 2026-12-15, a build the 4 GiB runc Pod completes.
+CLH=spike-clh QSD=r1 IMAGE=runner-1 MEM=4608M
 s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 root@10.66.0.3 "$@"; }
 runc_image() { s3 'kubectl get pv "$(kubectl -n orbit-microvm-spike get pvc spike-runc-home -o jsonpath={.spec.volumeName})" \
   -o jsonpath={.spec.csi.volumeAttributes.imageName}'; }

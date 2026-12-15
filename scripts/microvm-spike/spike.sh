@@ -9,12 +9,13 @@
 #                                            kubelet's image GC leaves them alone
 #   spike.sh qsd NAME IMAGE                  start a confined qemu-storage-daemon for kubernetes/microvm-spike/IMAGE
 #   spike.sh qsd-stop NAME
-#   spike.sh clh-up NAME QSD ROOT MEM [GUEST_ARGS]   create a Cloud Hypervisor Pod (ROOT blk|pmem, MEM e.g. 4G) from
-#                                                    image $SPIKE_IMAGE
+#   spike.sh clh-up NAME QSD ROOT MEM [GUEST_ARGS]   create a Cloud Hypervisor Pod (ROOT blk|pmem, MEM e.g. 4G or
+#                                                    4608M) from image $SPIKE_IMAGE
 #   spike.sh idle-up COUNT ROOT MEM [GUEST_ARGS]     COUNT runners in one Pod (k8s/idle-pod.yaml), VM N on qsd iN
 #   spike.sh runc-init                       the baseline's PVC and its one-time root init Pod
 #   spike.sh runc-up                         create the runc baseline Pod
 #   spike.sh push NAME|runc PAYLOAD_TAR      unpack the payload (build-payload.sh) into the runner's /home/orbit/spike
+#   spike.sh update NAME|runc FILE...        replace files of the unpacked payload (e.g. a changed bench.sh)
 #   spike.sh bench NAME|runc STEP [REP]      one bench.sh step as uid 10001 in a guest or in the runc baseline
 #   spike.sh ab NAME STEP REPS               STEP REPS times in each runner, alternating which goes first
 #   spike.sh guest NAME < script             run a script as root in the Pod's guest
@@ -85,7 +86,11 @@ clh-up)
   image=${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG, as imported}
   kvm_ok || exit 1
   # The guest's memory, plus 512 MiB for Cloud Hypervisor and the root file's page cache charged to the container.
-  vmm_memory=$(( ${mem%G} * 1024 + 512 ))Mi
+  case $mem in
+  *G) vmm_memory=$(( ${mem%G} * 1024 + 512 ))Mi ;;
+  *M) vmm_memory=$(( ${mem%M} + 512 ))Mi ;;
+  *) echo "MEM: whole GiB or MiB, e.g. 4G or 4608M" >&2; exit 2 ;;
+  esac
   render clh-pod.yaml NAME="$name" IMAGE="$image" QSD="$qsd" ROOT="$root" MEM="$mem" VMM_MEMORY="$vmm_memory" \
     GUEST_ARGS="$args" | s3 "$CREATE" ;;
 idle-up)
@@ -128,6 +133,19 @@ push)
   echo "payload sent in $(awk -v a="$start" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }') s"
   unpack="cd /home/orbit/spike && echo '$sum  payload.tar' | sha256sum -c && tar -xf payload.tar && rm payload.tar && sync && ls"
   if [ "$target" = runc ]; then echo "$unpack" | "$0" runc; else echo "$unpack && chown -R 10001:10001 ." | "$0" guest "$target"; fi ;;
+update)
+  # Sends each file whole, base64 in the script, and prints its sha256 there and here.
+  target=${1:?NAME or runc}; shift
+  for f in "${@:?FILE...}"; do
+    dest=/home/orbit/spike/$(basename "$f")
+    script="base64 -d > $dest.new <<'EOF'
+$(base64 < "$f")
+EOF
+chmod 0755 $dest.new && mv $dest.new $dest && sync && sha256sum $dest"
+    if [ "$target" = runc ]; then echo "$script" | "$0" runc
+    else echo "$script && chown 10001:10001 $dest" | "$0" guest "$target"; fi
+    echo "$(sha256sum < "$f" | cut -d' ' -f1)  (sent)"
+  done ;;
 bench)
   # The step runs detached inside the runner, and this side polls every 10 s for its exit status, then prints its
   # output: a kubectl exec (or the guest's vsock connection) dropped during a long, quiet step cannot end it.
