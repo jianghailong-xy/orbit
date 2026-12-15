@@ -126,8 +126,8 @@ rm -rf "$API/build"
 # build/ layout (rootDir is src). For machines whose memory cap kills the whole test tree's tsc;
 # the rest of the tree is then not type-checked by this run. Either way the compile goes through
 # scripts/apiserver-test-compile.sh: one at a time on this host, and `--singleThreaded`, which keeps a
-# whole-tree compile under a job memory ceiling that kills the default parallel build (about 3.7 GB
-# instead of 5.9 GB). RUN_PG_SPEC_TSC_FLAGS is laid after the project flag, so it can override that.
+# whole-tree compile under a job memory ceiling that kills the default parallel build (about 6.5 GB
+# instead of 9.5 GB). RUN_PG_SPEC_TSC_FLAGS is laid after the project flag, so it can override that.
 # shellcheck disable=SC2086
 case "${RUN_PG_SPEC_COMPILE:-}" in
   '')

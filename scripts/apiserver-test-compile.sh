@@ -3,11 +3,11 @@
 #
 #   cd src/apiserver && ../../scripts/apiserver-test-compile.sh <tsc> -p tsconfig.test.json [tsc flags...]
 #
-# The whole tree's compile takes about 5.9 GB, or about 3.7 GB with --singleThreaded. A landing runs
-# several suites in parallel and each starts with this compile, so on a shared 15 GB host the kernel
-# killed one of them. `npm test` in src/apiserver and scripts/run-pg-spec.sh both compile through
-# this script; the tests that follow are not serialized. --singleThreaded comes first, so a caller's
-# own flags still win.
+# The whole tree's compile peaks at about 9.5 GB, or 6.5 GB with --singleThreaded (December 2026,
+# TypeScript 7.0.2). A landing runs several suites in parallel and each starts with this compile, so
+# on a shared 15 GB host the kernel killed one of them. `npm test` in src/apiserver and
+# scripts/run-pg-spec.sh both compile through this script; the tests that follow are not serialized.
+# --singleThreaded comes first, so a caller's own flags still win.
 #
 # The lock is one file for the whole host, not one per worktree, and not under $TMPDIR, which can
 # differ between sessions. This script holds it and the compiler does not: node closes inherited
