@@ -10,7 +10,8 @@ import (
 // and the tools of one turn, about 1 GiB. Below it the runner claims nothing and starts no reclaimed RUNNING session;
 // the work waits queued on the control plane, or in the reclaim, until memory comes back. On 2026-11-20 a 4 GiB
 // managed runner raised to 4 sessions was OOM-killed three minutes later, and again on every restart, as its reclaim
-// started all four at once.
+// started all four at once. The session list names this wait from the beat's memory reading with the same number
+// (apiserver common/runner-memory-gate.ts RUNNER_TURN_MEMORY_RESERVE_BYTES): change both together.
 const turnMemoryReserveBytes = 1 << 30
 
 // turnMemoryRecheck is how often a wait on the reserve reads memory again: nothing signals that memory came back.

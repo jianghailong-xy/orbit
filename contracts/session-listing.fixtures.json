@@ -9,7 +9,7 @@
     "Order: in the Open view, entries go by the section the web's sessionTimeSections (attention on) draws them in: Pinned (a project entry is pinned when its coordinator is), then Needs you, then Working (running entries before queued and retrying ones), then the rest. A session's section is its list row's (`rows`), by src/web/src/lib/sessionGrouping.ts sessionNeedsOwner, sessionIsWorking and sessionIsRunning; a project entry is in Needs you when a member it holds has pendingApprovals, in Working (running) when its `running` is set. Within a section (and each Working sub-group), as the web's compareListed sorts it: placement (listedAt, else createdAt) descending; then createdAt descending; then id ascending.",
     "The Completed view has no Pinned, and its order switches on whether any session of the view in this workspace (every folder counted) is held by a project: none held, GET /sessions?view=completed's order — COALESCE(completedAt, archivedAt) descending, then createdAt descending, then id ascending; any held, placement (listedAt, else createdAt) descending; at the same placement a session before a project (the order sessionProjectListing leaves); then createdAt descending; then id ascending. A cursor written under one order and read under the other starts again from the first page.",
     "A project entry's placedAt is the greatest listedAt (else createdAt) of the members it holds; its spokeAt the greatest lastTurnAt (else createdAt); memberCount how many members it holds here; its createdAt (for order) its coordinator's, else that of the member that placed it; running / jobs whether any member it holds runs / has a background job moving, by workspaceSessionCounts' predicates.",
-    "Folder rows (first page, no folderId): every live folder in Open, only those holding a session of the view in Completed, by name (case-insensitive, digits by value), the id settling a tie. rowCount: the rows the folder's page lists (a project is one row). needsYou: how many of its sessions (held members filed with their project) need you; running / jobs: whether any of them runs / has a background job moving — workspaceSessionCounts' predicates.",
+    "Folder rows (first page, no folderId): every live folder in Open, only those holding a session of the view in Completed, by name (case-insensitive, digits by value), the id settling a tie. rowCount: the rows the folder's page lists (a project is one row). needsYou: how many of its sessions (held members filed with their project) need you; running / jobs: whether any of them runs / has a background job moving — workspaceSessionCounts' predicates; waiting / queued: whether any of them waits for a free slot on a full runner / has a queued turn.",
     "Paging: each page's `next` is the sort key of its last entry; the next page lists the entries strictly after it, so no entry is skipped or repeated however many share a place."
   ],
   "sessionFields": {
@@ -134,9 +134,9 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F3", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false },
-              { "folderId": "F2", "rowCount": 2, "needsYou": 1, "running": false, "jobs": true, "waiting": false },
-              { "folderId": "F1", "rowCount": 2, "needsYou": 1, "running": true, "jobs": false, "waiting": false }
+              { "folderId": "F3", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false },
+              { "folderId": "F2", "rowCount": 2, "needsYou": 1, "running": false, "jobs": true, "waiting": false, "queued": false },
+              { "folderId": "F1", "rowCount": 2, "needsYou": 1, "running": true, "jobs": false, "waiting": false, "queued": false }
             ],
             "entries": [
               { "kind": "session", "id": "u1" },
@@ -224,8 +224,8 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false },
-              { "folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false }
+              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false },
+              { "folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false }
             ],
             "entries": [
               { "kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 1, "placedAt": "2026-11-20T11:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false },
@@ -239,9 +239,9 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false },
-              { "folderId": "F7", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false },
-              { "folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false }
+              { "folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false },
+              { "folderId": "F7", "rowCount": 0, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false },
+              { "folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false }
             ],
             "entries": [
               { "kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 1, "placedAt": "2026-11-20T15:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false }
@@ -253,9 +253,9 @@
           "folderId": null,
           "expected": {
             "folders": [
-              {"folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false},
-              {"folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false},
-              {"folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false}
+              {"folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false},
+              {"folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false},
+              {"folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false}
             ],
             "entries": [
               {"kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 2, "placedAt": "2026-11-20T15:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false},
@@ -286,7 +286,7 @@
           "folderId": null,
           "expected": {
             "folders": [
-              { "folderId": "F10", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false }
+              { "folderId": "F10", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false, "queued": false }
             ],
             "entries": [
               { "kind": "session", "id": "kc" },

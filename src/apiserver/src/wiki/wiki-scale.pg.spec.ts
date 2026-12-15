@@ -707,6 +707,7 @@ interface PlanNode {
   'Relation Name'?: string;
   'Index Name'?: string;
   'Index Cond'?: string;
+  Filter?: string;
   'Parent Relationship'?: string;
   'Subplan Name'?: string;
   'Actual Rows': number;
@@ -782,9 +783,11 @@ async function assertReadsTheIndex(h: Harness, owner: Account, spaceId: string, 
   const returned = root['Actual Rows'];
   assert.equal(returned, 5, `the planted draft has five neighbours:\n${text}`);
   const perRow = nodes.filter((node) => node['Parent Relationship'] === 'SubPlan');
-  assert.ok(perRow.length > 0, `the rejection's reason is not asked per row at all:\n${text}`);
+  // A retirement's reason is asked only of a retired neighbour, and the planted family has none.
+  const ofRetired = (subplan: PlanNode) => nodesOf(subplan).some((node) => /'retire'/u.test(node.Filter ?? ''));
+  assert.ok(perRow.some((subplan) => !ofRetired(subplan)), `the rejection's reason is not asked per row at all:\n${text}`);
   for (const subplan of perRow) {
-    assert.ok(subplan['Actual Loops'] > 0, `${subplan['Subplan Name']} never ran, so it proves nothing:\n${text}`);
+    assert.ok(subplan['Actual Loops'] > 0 || ofRetired(subplan), `${subplan['Subplan Name']} never ran, so it proves nothing:\n${text}`);
     assert.ok(
       subplan['Actual Loops'] <= returned,
       `${subplan['Subplan Name']} ran ${subplan['Actual Loops']} times for ${returned} rows returned:\n${text}`,

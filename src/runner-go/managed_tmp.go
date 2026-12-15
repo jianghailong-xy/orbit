@@ -142,7 +142,9 @@ func sweepManagedTmpWhenIdle(pool *sessionPool) {
 const tmpEmptiedAtStartPrefix = "orbit-emptied-at-start-"
 
 // sweepTmpAtStart empties dir, unless a job handed on from the process before is still running here
-// (pool.adoptRecordedJobs), whose files may be in it.
+// (pool.adoptRecordedJobs), whose files may be in it. On a managed runner the adoption runs beside this
+// (startStartupReads), so the pool cannot say yet: a job handed on is this process's child (it re-executed in place),
+// and nothing here has started one yet, so a process with no child has none.
 //
 // In two steps, so that the start does not wait for the removal: every entry is renamed into one directory of dir at
 // once, which leaves dir empty before anything here writes there (milliseconds), and that directory is removed on the
@@ -150,7 +152,7 @@ const tmpEmptiedAtStartPrefix = "orbit-emptied-at-start-"
 // entry that cannot be moved is removed in place, at once, as before. On a volume of many checkouts the removal took
 // 2.3–5.4 s of the start (production, 2026-12-13).
 func sweepTmpAtStart(pool *sessionPool, dir string) {
-	if pool.backgroundJobTotal() > 0 {
+	if pool.backgroundJobTotal() > 0 || hasChildProcess() {
 		logln("temporary directory: not emptied at start, a background job from the process before is still running")
 		return
 	}

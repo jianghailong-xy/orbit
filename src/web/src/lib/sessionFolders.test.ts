@@ -133,6 +133,16 @@ describe('sessionFolderListing', () => {
       .folders.some((r) => r.waiting)).toBe(false);
   });
 
+  it('shows a queued clock when any session inside has a queued turn, never with the Runner offline', () => {
+    const queued = (s: Row) => s.id === 's4';
+    const [empty, release, wiki] = sessionFolderListing(sessions, folders, { view: 'open', byTag: false, ...readings, queued }).folders;
+    expect([empty.queued, release.queued, wiki.queued]).toEqual([false, false, true]);
+    // Without the reading none is queued; with the Runner offline none shows the clock either.
+    expect(sessionFolderListing(sessions, folders, { view: 'open', byTag: false, ...readings }).folders.some((r) => r.queued)).toBe(false);
+    expect(sessionFolderListing(sessions, folders, { view: 'open', byTag: false, runnerOffline: true, ...readings, queued })
+      .folders.some((r) => r.queued)).toBe(false);
+  });
+
   it('draws no activity while the Runner is offline, but still counts who waits on you', () => {
     const [, release, wiki] = sessionFolderListing(sessions, folders, {
       view: 'open',

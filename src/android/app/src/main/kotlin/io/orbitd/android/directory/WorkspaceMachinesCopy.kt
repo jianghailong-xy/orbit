@@ -67,18 +67,20 @@ object WorkspaceMachinesCopy {
     const val NO_AUTO_MACHINE = "No machine available for Auto routing"
     fun machineCount(count: Int) = "$count ${if (count == 1) "machine" else "machines"}"
 
-    // Composer (§9.4).
-    const val AUTO_PRIORITY = "Auto (priority order)"
+    // Composer (§9.4). The pill names the machine itself — the permission mode beside it already says Auto.
+    const val PICK_FOR_ME = "Pick for me"
+    const val NO_MACHINE_READY = "No machine ready"
+    const val NO_MACHINE_READY_ARIA = "No machine ready. Choose a machine"
     const val ADD_A_MACHINE = "Add a machine"
     const val ATTACH_TO_START = "Attach a machine to start a session"
     const val PREVIOUS_AVAILABLE = "Previous conversations are still available."
     const val ALL_CONVERSATIONS = "All conversations"
     const val CLONE_FAILED = "Clone failed"
     const val SEND = "Send"
-    fun autoOn(machine: String) = "Auto · $machine"
-    fun recommended(machine: String) = "Recommended: $machine"
+    fun autoNow(machine: String) = "Now: $machine · first ready machine in priority order"
+    fun runsAutomatically(machine: String) = "Runs on $machine, picked automatically"
+    fun runsPinned(machine: String) = "Runs on $machine, pinned"
     fun overrideLine(machine: String) = "Machine override for this session · $machine"
-    fun pill(label: String) = "Machine: $label"
 
     // SubAgent block (§9.4).
     const val REMOVED_MACHINE = "Removed machine"
