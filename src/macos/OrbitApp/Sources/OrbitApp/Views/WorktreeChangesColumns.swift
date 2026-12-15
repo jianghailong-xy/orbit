@@ -18,6 +18,12 @@ struct WorktreeChangesColumns: View {
     @State private var openCommit: String?
     @State private var openPath: String?
     @State private var opened = false
+    @State private var columns = NavigationSplitViewVisibility.all
+    /// Wide enough for all three columns (landscape); narrower, the first folds behind the sidebar button.
+    @State private var wide = true
+
+    /// Narrower than this (a portrait iPad), the diff would get too little room beside three columns.
+    private static let allColumnsWidth: CGFloat = 1100
 
     /// Whether Worktree changes opens full screen in columns rather than as the phone's sheet.
     static func fillsScreen(_ horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
@@ -39,7 +45,7 @@ struct WorktreeChangesColumns: View {
         let active = shown.first { $0.path == openPath }
         let nav = WorktreeDiff.navigation(order: order, active: active?.path)
 
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             changesColumn(commits: commits, files: files, detail: detail)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 400)
         } content: {
@@ -56,6 +62,14 @@ struct WorktreeChangesColumns: View {
                 }
             }
             .toolbar { toolbar(nav: nav) }
+        }
+        .background {
+            GeometryReader { g in
+                Color.clear.onChange(of: g.size.width >= Self.allColumnsWidth, initial: true) { _, isWide in
+                    wide = isWide
+                    columns = isWide ? .all : .doubleColumn
+                }
+            }
         }
         .onAppear { openFirst(commits: commits, files: files) }
         .onChange(of: commits.map(\.sha)) { _, _ in openFirst(commits: commits, files: files) }
@@ -119,6 +133,8 @@ struct WorktreeChangesColumns: View {
                 case .all: openAll(files)
                 case nil: break
                 }
+                // Picked from the column unfolded over a portrait screen: fold it away again.
+                if !wide { columns = .doubleColumn }
             })
         return List(selection: pick) {
             Section("Changes") {

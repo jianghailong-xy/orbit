@@ -58,6 +58,7 @@ final class WorktreeChangesColumnsShotsTests: XCTestCase {
 
                 let host = UIHostingController(rootView: DiffSheet(console: console).environment(AppModel()))
                 host.traitOverrides.horizontalSizeClass = shot.sizeClass
+                host.overrideUserInterfaceStyle = style
                 let window = UIWindow(frame: CGRect(origin: .zero, size: shot.size))
                 window.overrideUserInterfaceStyle = style
                 window.rootViewController = host

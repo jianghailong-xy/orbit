@@ -1465,6 +1465,7 @@ struct DiffSheet: View {
             }
             #if os(iOS)
             .listSectionSpacing(.compact)
+            .contentMargins(.top, 8, for: .scrollContent)
             #endif
             .navigationTitle("Worktree changes")
             #if os(iOS)
