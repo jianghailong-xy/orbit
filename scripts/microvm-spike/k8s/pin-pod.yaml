@@ -1,0 +1,48 @@
+# Keeps the spike's two images in use, so the kubelet's image garbage collection leaves them alone between runs: .3's
+# image filesystem sits near the 85% threshold, and at 03:46Z on 2026-12-15 the collector removed the imported spike
+# image, which no container was using then. The runc baseline's runner image is pinned for the same reason: a wake
+# that has to pull it again is not today's wake. No KVM slot, no volume, no network use.
+# Placeholders (spike.sh pin): @IMAGE@ @RUNNER_IMAGE@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spike-image-pin
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: image-pin
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Always
+  terminationGracePeriodSeconds: 1
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: pin
+    image: @IMAGE@
+    imagePullPolicy: Never
+    command: [sleep, infinity]
+    resources:
+      requests: {cpu: 1m, memory: 8Mi}
+      limits: {cpu: 10m, memory: 16Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+  - name: pin-runner
+    image: @RUNNER_IMAGE@
+    imagePullPolicy: IfNotPresent
+    command: [sleep, infinity]
+    resources:
+      requests: {cpu: 1m, memory: 8Mi}
+      limits: {cpu: 10m, memory: 16Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}

@@ -5,6 +5,8 @@
 #   spike.sh ship-image TAG                  docker save | zstd | ssh .3 k3s ctr import
 #   spike.sh setup                           namespace, a verbatim copy of orbit-cloud/runner-egress, the scripts
 #   spike.sh scripts                         refresh the spike-scripts ConfigMap from pod/
+#   spike.sh pin                             keep $SPIKE_IMAGE and the runner image in use (k8s/pin-pod.yaml), so the
+#                                            kubelet's image GC leaves them alone
 #   spike.sh qsd NAME IMAGE                  start a confined qemu-storage-daemon for kubernetes/microvm-spike/IMAGE
 #   spike.sh qsd-stop NAME
 #   spike.sh clh-up NAME QSD ROOT MEM [GUEST_ARGS]   create a Cloud Hypervisor Pod (ROOT blk|pmem, MEM e.g. 4G) from
@@ -70,6 +72,10 @@ scripts)
   s3 "mv $REMOTE/pod/qsd-start.sh $REMOTE/qsd-start.sh && kubectl -n $NS create configmap spike-scripts \
       --from-file=launcher.sh=$REMOTE/pod/launcher.sh --from-file=guest-exec=$REMOTE/pod/guest-exec \
       --dry-run=client -o yaml | kubectl apply -f -" ;;
+pin)
+  k delete pod spike-image-pin --ignore-not-found --wait=true
+  render pin-pod.yaml IMAGE="${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG}" RUNNER_IMAGE="$RUNNER_IMAGE" | s3 kubectl apply -f -
+  s3 "kubectl -n $NS wait --for=condition=Ready pod/spike-image-pin --timeout=120s" ;;
 qsd)
   s3 "echo \"qsd-start \$(date -u +%FT%T.%3NZ)\"; $REMOTE/qsd-start.sh ${1:?NAME} ${2:?IMAGE}" ;;
 qsd-stop)
