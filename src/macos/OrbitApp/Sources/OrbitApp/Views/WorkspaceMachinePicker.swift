@@ -5,6 +5,9 @@ struct WorkspaceMachinePicker: View {
     let console: ConsoleModel
     let workspace: Agent
     let agents: AgentsModel
+    /// On iOS the new-session hero draws it centred under the place pill, as "Runs on <machine>"
+    /// (docs/mocks/ios-machine-picker, option A); elsewhere it sits above the composer.
+    var inHero = false
     @Environment(AppModel.self) private var app
     @State private var adding = false
 
@@ -15,9 +18,10 @@ struct WorkspaceMachinePicker: View {
 
     var body: some View {
         let query = Query(workspace: workspace, parameters: console.placementParameters)
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: inHero ? .center : .leading, spacing: 4) {
             if workspace.hasNoMachines {
                 Text("No machines attached. Add a machine to start new sessions in this workspace.")
+                    .multilineTextAlignment(inHero ? .center : .leading)
                 Button("Add a machine") { adding = true }
             } else if let machines = workspace.machines, machines.count > 1 {
                 Menu {
@@ -33,6 +37,9 @@ struct WorkspaceMachinePicker: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
+                        if inHero && !noMachineReady {
+                            Text("Runs on").foregroundStyle(pillQuiet)
+                        }
                         Image(systemName: noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
                             .foregroundStyle(noMachineReady ? pillWarning : pillQuiet)
                         Text(pillLabel)
@@ -40,6 +47,11 @@ struct WorkspaceMachinePicker: View {
                         if console.explicitMachine != nil {
                             Image(systemName: "pin.fill")
                                 .font(.orbitMicroLabel)
+                                .foregroundStyle(pillQuiet)
+                        }
+                        if inHero {
+                            Image(systemName: "chevron.down")
+                                .font(pillChevron)
                                 .foregroundStyle(pillQuiet)
                         }
                     }
@@ -52,10 +64,11 @@ struct WorkspaceMachinePicker: View {
             }
             if console.explicitMachine == nil, let refusal = console.machinePreview?.message {
                 Text(refusal).foregroundStyle(.secondary)
+                    .multilineTextAlignment(inHero ? .center : .leading)
             }
         }
         .font(.orbitLabel)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: inHero ? .center : .leading)
         .sheet(isPresented: $adding) { WorkspaceAttachSheet(agents: agents, workspaceID: workspace.id) }
         .task(id: query) {
             console.updatePlacement(for: workspace, runners: agents.runnerRows)
@@ -73,10 +86,12 @@ struct WorkspaceMachinePicker: View {
     private var pillWarning: Color { OrbitTokens.Palette.warning }
     private var pillText: Color { OrbitTokens.Palette.text1 }
     private var pillQuiet: Color { OrbitTokens.Palette.text3 }
+    private var pillChevron: Font { .orbitChevron }
     #else
     private var pillWarning: Color { .orange }
     private var pillText: Color { .primary }
     private var pillQuiet: Color { .secondary }
+    private var pillChevron: Font { .caption2.weight(.medium) }
     #endif
 
     private func choose(_ id: String?) {
