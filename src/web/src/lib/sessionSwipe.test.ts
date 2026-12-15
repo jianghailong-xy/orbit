@@ -8,6 +8,7 @@ import {
   settleSwipe,
   swipeActionsOnScreen,
   swipeGeometry,
+  swipeReveal,
 } from './sessionSwipe';
 
 // A 400px phone row. Open reveals two leading actions (144px) and three trailing (216px); a full
@@ -104,5 +105,19 @@ describe('settleSwipe', () => {
     expect(restingOffset('leading', trash)).toBe(72);
     expect(restingOffset('trailing', trash)).toBe(-72);
     expect(settleSwipe(null, dragOffset(null, 36, trash), trash).open).toBe('leading');
+  });
+});
+
+describe('swipeReveal', () => {
+  // A half-swiped row shows whole, smaller buttons (as iOS does), not each squeezed into a share of
+  // the gap and clipped into slivers.
+  it('grows each button in over the last 30px before its slot clears, outermost first', () => {
+    expect(swipeReveal(0, 0)).toBe(0);
+    expect(swipeReveal(0, 42)).toBe(0);
+    expect(swipeReveal(0, 57)).toBe(0.5);
+    expect(swipeReveal(0, 72)).toBe(1);
+    expect(swipeReveal(1, 72)).toBe(0);
+    expect(swipeReveal(2, -201)).toBe(0.5); // trailing drags are negative
+    expect(swipeReveal(2, -216)).toBe(1);
   });
 });

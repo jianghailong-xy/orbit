@@ -43,6 +43,18 @@ export const sessionMovable = (session: { projectMembership?: { role: string } |
 export const swipeActionsOnScreen = <T = SwipeAction>(side: SwipeSide, actions: readonly T[]): T[] =>
   side === 'leading' ? [...actions] : [...actions].reverse();
 
+/** The distance (px) over which a half-revealed button grows in. */
+const SWIPE_GROWTH = 30;
+
+/** How far a side's button has grown in, 0 to 1, with the row slid `revealed` px: button `index`,
+ *  counted from the screen edge inward, grows from a dot over the last `SWIPE_GROWTH` px before its
+ *  slot is clear of the row, so a partial swipe shows whole small buttons, never clipped slivers
+ *  (OrbitKit `RowSwipeGeometry.reveal`). */
+export function swipeReveal(index: number, revealed: number): number {
+  const clear = (index + 1) * SWIPE_ACTION_WIDTH;
+  return Math.min(1, Math.max(0, (Math.abs(revealed) - (clear - SWIPE_GROWTH)) / SWIPE_GROWTH));
+}
+
 export interface SwipeWidths {
   leadingWidth: number;
   trailingWidth: number;
