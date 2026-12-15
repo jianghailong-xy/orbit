@@ -35,6 +35,7 @@ print("addresses tried: %d, connected: %d" % (len(targets), connected))
 PY
 echo "--- Ceph keys and configuration in this filesystem tree:"
 ls -la /etc/ceph 2>&1 | head -3
-find / -xdev \( -name '*.keyring' -o -name 'ceph.conf' -o -name 'ceph.client.*' -o -path '*orbit-microvm-spike*' \) 2>/dev/null | head
+found=$(find / -xdev \( -name '*.keyring' -o -name 'ceph.conf' -o -name 'ceph.client.*' -o -path '*orbit-microvm-spike*' \) 2>/dev/null | head)
+echo "${found:-no *.keyring, ceph.conf, ceph.client.* or orbit-microvm-spike path anywhere on the root or the volume}"
 env | grep -i ceph || echo "no CEPH variable in the environment"
 echo "kernel command line: $(cat /proc/cmdline)"
