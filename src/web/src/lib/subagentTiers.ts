@@ -103,8 +103,8 @@ export const QUALITY_FOOT = 'Quality is shown, not used for routing. SubAgents: 
   'result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs ' +
   'that hit a usage limit or a model at capacity are left out.';
 
-/** The SubAgents Providers row's button: how many of the listed providers SubAgents may use. */
+/** The SubAgents Providers row's line: how many of the listed providers SubAgents may use. */
 export function providersCountText(providers: readonly { slug: string }[], blocked: readonly string[]): string {
   const allowed = providers.filter((provider) => !blocked.includes(provider.slug)).length;
-  return `${allowed} of ${providers.length} · Edit`;
+  return `${allowed} of ${providers.length}`;
 }

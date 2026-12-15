@@ -1686,6 +1686,9 @@ struct MacPagePanel: View {
     @State private var panelWidth: CGFloat = 0
     /// Width of the right-hand Project Sessions panel, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
+    /// Width of the Session settings column, kept apart from the project column's (web `ss-column`:
+    /// 320–560, 380 at first; docs/mocks/session-settings-column B).
+    @AppStorage("orbit.sessionSettingsWidth") private var sessionSettingsWidth: Double = 380
     /// Dragged width of the docked Task right sidebar, persisted across launches (web `orbit.taskDetailWidth`).
     /// `0` means untouched: use the responsive `TaskRunSidebarLayout.macSidebarWidth` default.
     @AppStorage("orbit.taskDetailWidth") private var taskDetailWidth: Double = 0
@@ -1759,6 +1762,16 @@ struct MacPagePanel: View {
                         model.updateMacProjectColumnLayout(detailWidth: detailWidth, columnWidth: Double(next))
                     }
                 })
+    }
+
+    private var sessionSettingsRange: ClosedRange<CGFloat> {
+        320...max(320, min(560, projectColRange.upperBound))
+    }
+
+    private var sessionSettingsWidthBinding: Binding<CGFloat> {
+        Binding(get: { min(max(OrbitTextScale.points(CGFloat(sessionSettingsWidth)), sessionSettingsRange.lowerBound),
+                           sessionSettingsRange.upperBound) },
+                set: { next in sessionSettingsWidth = Double(next / OrbitTextScale.shared.factor) })
     }
 
     private var taskSidebarRange: ClosedRange<CGFloat> {
@@ -1924,6 +1937,15 @@ struct MacPagePanel: View {
             ? model.macProjectColumnAddress : nil
         let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
+        // Session settings take the project column's slot (docs/mocks/session-settings-column ⑤), beside the
+        // conversation when it keeps its 480 beside them, else over its right edge (⑥), as the project column does.
+        let settingsID: String? = (showsProjectColumnHost && openFilePreview == nil && !dockedTask && !overlayTask)
+            ? model.macSessionSettingsID : nil
+        let settingsMeasured = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
+        let settingsCrowd = settingsMeasured > 0
+            && settingsMeasured - sessionSettingsWidthBinding.wrappedValue - 1 < CGFloat(SessionProjectSheet.minConversationWidthForColumn)
+        let dockedSettingsID = settingsCrowd ? nil : settingsID
+        let overlaySettingsID = settingsCrowd ? settingsID : nil
         let filePreviewBack: FilePreviewBackTarget? = (showsProjectColumnHost && openFilePreview != nil && model.macProjectColumnAddress != nil)
             ? FilePreviewBackTarget(label: model.macProjectColumnTitle, onBack: { model.closeMacFilePreview() })
             : nil
@@ -1953,6 +1975,7 @@ struct MacPagePanel: View {
         let hasRightSidebarOverlay = overlayFilePreview
             || overlayTask
             || overlayProjectAddress != nil
+            || overlaySettingsID != nil
             || wikiChatPlacement == .overlay
             || scheduledChatPlacement == .overlay
             || driveChatPlacement == .overlay
@@ -2057,6 +2080,11 @@ struct MacPagePanel: View {
                                       radius: panelRadius) {
                     TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
                 }
+            } else if let id = dockedSettingsID {
+                MacRightSidebarDocked(sizing: .resizable(width: sessionSettingsWidthBinding, range: sessionSettingsRange),
+                                      radius: panelRadius) {
+                    SessionSettingsColumn(sessionID: id)
+                }
             } else if openFilePreview == nil, let address = dockedProjectAddress {
                 MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange),
                                       radius: panelRadius) {
@@ -2118,6 +2146,15 @@ struct MacPagePanel: View {
                 MacRightSidebarOverlay(width: taskPanelWidth, radius: panelRadius,
                                        onDismiss: { model.closeTaskOverPageFromUser(inSessionID: hereSessionID) }) {
                     TaskOverPagePanel()
+                }
+            } else if let id = overlaySettingsID {
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: Double(sessionSettingsWidthBinding.wrappedValue),
+                    minWidth: 240,
+                    availableWidth: Double(settingsMeasured)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { model.closeMacSessionSettings() }) {
+                    SessionSettingsColumn(sessionID: id)
                 }
             } else if openFilePreview == nil, let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -2196,6 +2233,8 @@ struct MacPagePanel: View {
         .onExitCommand {
             if openFilePreview != nil {
                 model.closeMacFilePreview()
+            } else if settingsID != nil {
+                model.closeMacSessionSettings()
             } else if showsProjectColumnHost, !dockedTask, !overlayTask, model.macProjectColumnAddress != nil {
                 model.setMacProjectColumnFolded(true)
             }
@@ -2205,6 +2244,12 @@ struct MacPagePanel: View {
         .onChange(of: model.selectedSection) { _, _ in model.closeMacFilePreview() }
         .onChange(of: model.composingAgentSession) { _, composing in if composing { model.closeMacFilePreview() } }
         .onChange(of: model.guestSessionID) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.macSessionSettingsID != nil) { _, open in
+            // The column's dock-or-float choice reads the measured width, which only a floating column keeps.
+            if open, let last = model.macProjectColumnLastDetailWidth, last > 0 {
+                if overlayDetailWidth != CGFloat(last) { overlayDetailWidth = CGFloat(last) }
+            }
+        }
         .onChange(of: model.macFilePreview?.key) { _, key in
             if key != nil, let last = model.macProjectColumnLastDetailWidth, last > 0 {
                 let measured = CGFloat(last)
@@ -2280,7 +2325,7 @@ struct MacPagePanel: View {
     private func applyDetailWidth(_ detailWidth: CGFloat) {
         model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
                                            columnWidth: Double(projectColWidthBinding.wrappedValue))
-        if model.macProjectColumnOverlay || model.macFilePreview != nil {
+        if model.macProjectColumnOverlay || model.macFilePreview != nil || model.macSessionSettingsID != nil {
             if overlayDetailWidth != detailWidth { overlayDetailWidth = detailWidth }
         } else if overlayDetailWidth != nil {
             overlayDetailWidth = nil
