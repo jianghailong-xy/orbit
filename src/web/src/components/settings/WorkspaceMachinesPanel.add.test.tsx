@@ -20,7 +20,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); document.body.i
 
 it('puts Orbit Cloud first and picks it', async () => {
   const runners = [
-    { id: 'r1', name: 'HPC', online: true, capabilities: ['os:linux'] },
+    { id: 'r1', name: 'HPC', online: true, capabilities: ['os:linux', 'provider:claude', 'provider:codex'] },
     { id: 'r2', name: 'old-mac', online: false, capabilities: ['os:darwin'] },
     { id: 'r3', name: 'orbit-cloud-xyz', online: true, managed: true },
   ];
@@ -37,8 +37,7 @@ it('puts Orbit Cloud first and picks it', async () => {
   expect(document.body.textContent).toContain('Orbit clones the repository onto Orbit Cloud.');
   await act(async () => { trigger.click(); });
   const options = [...document.querySelectorAll('[role="option"]')].map(o => o.textContent);
-  expect(options).toEqual(['Orbit CloudOnline', 'HPCLinuxOnline', 'old-macmacOSOffline']);
-  expect(document.querySelector('[role="option"] .wm-status-ready')).not.toBeNull();
-  expect([...document.querySelectorAll('[role="option"] .wm-choice-dot')].map(d => d.className))
-    .toEqual(['wm-choice-dot wm-status-ready', 'wm-choice-dot wm-status-ready', 'wm-choice-dot wm-status-off']);
+  expect(options).toEqual(['Orbit CloudOnline', 'HPCLinuxClaude, CodexOnline', 'old-macmacOSOffline']);
+  expect([...document.querySelectorAll('[role="option"] .wm-status')].map(d => d.className))
+    .toEqual(['wm-status wm-status-ready', 'wm-status wm-status-ready', 'wm-status wm-status-off']);
 });

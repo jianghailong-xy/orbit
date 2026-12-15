@@ -103,18 +103,23 @@ function MachineRow({ machine, editable, rank, last, busy, progress, change }: {
 
 const MANAGED_TONE: Readonly<Record<string, Tone>> = { ready: 'ready', progress: 'busy', idle: 'off', attention: 'error' };
 
-/** A machine in the Add a machine list: its status dot, name and OS, and its presence at the end. */
-function MachineChoice({ runner }: { runner: Runner | undefined }) {
+/** A machine in Add a machine's picker, drawn as the Machines rows are (docs/mocks/workspace-settings-redesign):
+ *  its name and OS, its providers under them in the open list, and its status dot and word at the end. */
+function MachineChoice({ runner, open }: { runner: Runner | undefined; open?: boolean }) {
   const { managed } = useManagedRunner();
   if (!runner) return null;
   const row = managedRowOf(managed, runner.id);
   const tone = row ? MANAGED_TONE[row.tone] : runner.online ? 'ready' : 'off';
-  const os = runner.capabilities?.find(cap => cap.startsWith('os:'))?.slice(3);
+  const caps = runner.capabilities ?? [];
+  const os = caps.find(cap => cap.startsWith('os:'))?.slice(3);
+  const providers = caps.filter(cap => cap.startsWith('provider:')).map(cap => providerName(cap.slice(9)));
   return <span className="wm-choice">
-    <span className={`wm-choice-dot wm-status-${tone}`} aria-hidden />
-    <span className="wm-choice-name">{machineName(runner, managed?.status.runnerId)}</span>
-    {os && <span className="wm-os">{OS_LABEL[os] ?? os}</span>}
-    <span className="wm-choice-status">{row?.label ?? (runner.online ? 'Online' : 'Offline')}</span>
+    <span className="wm-choice-info">
+      <span className="wm-name"><span className="wm-choice-name">{machineName(runner, managed?.status.runnerId)}</span>
+        {os && <span className="wm-os">{OS_LABEL[os] ?? os}</span>}</span>
+      {open && providers.length > 0 && <span className="wm-choice-detail">{providers.join(', ')}</span>}
+    </span>
+    <span className={`wm-status wm-status-${tone}`}>{row?.label ?? (runner.online ? 'Online' : 'Offline')}</span>
   </span>;
 }
 
@@ -171,7 +176,7 @@ export function WorkspaceMachinesPanel({ id, name, machines, runners, editable, 
           placeholder="No unattached machines" onValueChange={value => value && select(value)}
           options={available.map(r => ({ value: r.id, label: machineName(r, managed?.status.runnerId) }))}
           renderValue={value => <MachineChoice runner={available.find(r => r.id === value)} />}
-          renderOption={option => <MachineChoice runner={available.find(r => r.id === option.value)} />} /></div>
+          renderOption={option => <MachineChoice open runner={available.find(r => r.id === option.value)} />} /></div>
         <label><input type="radio" name="wm-source" checked={!existing} onChange={() => setExisting(false)} /> Clone automatically</label>
         <label><input type="radio" name="wm-source" checked={existing} onChange={() => setExisting(true)} /> Use existing folder</label>
         {existing ? <label className="wm-stack">Folder<Input value={folder} onChange={e => setFolder(e.target.value)} /><small>Choose a folder under home or the repos root.</small></label>
