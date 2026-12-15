@@ -176,7 +176,9 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
     await w.stopped(x, holder.id);
     let from = w.cluster.calls.length;
     await fresh.sweepNow();
-    await Promise.all([fresh.readiness!.refreshAndroid(), fresh.readiness!.refreshWindows()]);
+    // Ends at once when they give way; one given its Pod would hold it.
+    const gaveWay = Promise.all([fresh.readiness!.refreshAndroid(), fresh.readiness!.refreshWindows()]);
+    await Promise.race([gaveWay, new Promise((resolve) => setTimeout(resolve, 5 * SECOND))]);
     assert.deepEqual(askedSince(w, from), ['linux canary'], 'room is free, and it is kept for the queued Linux sandbox');
     assert.deepEqual(
       [fresh.readiness!.androidWaitingForRoom('api36-phone'), fresh.readiness!.androidWaitingForRoom('api36-tablet'), fresh.readiness!.windowsWaitingForRoom('win11-dev'), fresh.readiness!.waitingForRoom()],
