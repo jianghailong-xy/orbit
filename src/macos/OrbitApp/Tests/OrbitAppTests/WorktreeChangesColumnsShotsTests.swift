@@ -56,7 +56,9 @@ final class WorktreeChangesColumnsShotsTests: XCTestCase {
                 XCTAssertEqual(WorktreeChangesColumns.fillsScreen(shot.sizeClass == .regular ? .regular : .compact),
                                shot.sizeClass == .regular)
 
-                let host = UIHostingController(rootView: DiffSheet(console: console).environment(AppModel()))
+                // The root takes the shot's size itself: the window can be laid out at the Simulator's own orientation.
+                let host = UIHostingController(rootView: DiffSheet(console: console).environment(AppModel())
+                    .frame(width: shot.size.width, height: shot.size.height))
                 host.traitOverrides.horizontalSizeClass = shot.sizeClass
                 host.overrideUserInterfaceStyle = style
                 let window = UIWindow(frame: CGRect(origin: .zero, size: shot.size))
