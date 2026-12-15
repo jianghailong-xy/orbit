@@ -64,7 +64,7 @@ the runner manager's.
     least 5 GiB: half a core at 10 GiB per core), or a smaller bound the operator chooses.
 
   Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
-  A sandbox's Pods request `cpuRequestFactor` (0.75) times its CPU and its full memory and ephemeral storage, with
+  A sandbox's Pods request `cpuRequestFactor` (0.5) times its CPU and its full memory and ephemeral storage, with
   memory and ephemeral limits equal to their requests and a CPU limit of `cpuLimitFactor` (2) times its CPU, on purpose
   (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU requests and
   has no `limits.cpu`: with one equal to the CPU requests, a full quota of requests would be refused. Leave room for

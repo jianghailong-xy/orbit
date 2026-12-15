@@ -858,6 +858,141 @@ groups:
             datasourceUid: __expr__
             model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.9]}}]}
   - orgId: 1
+    name: orbit-sandbox-storage-80
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-sandbox-storage-80
+        title: 'Sandbox storage quota over 80%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Sandbox volumes hold over 80% of the sandbox-budget storage quota{{ if .Labels.cluster }} on {{ .Labels.cluster }}{{ end }}'
+          description: 'The volumes of Orbit Cloud sandboxes have requested more than 80% of requests.storage in the ResourceQuota sandbox-budget (namespace orbit-cloud-sandboxes) for 15 minutes. At 100% every new sandbox, Agent-First Landing steps among them, queues for room. Raise it with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes, or delete stopped sandboxes. The volumes are thin Ceph RBD images in the pool kubernetes, so a quota can promise more than Ceph holds: check "Ceph pool over 80%" before raising it.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="requests.storage", type="used"}[5m])) / max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="requests.storage", type="hard"}[5m]) > 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.8]}}]}
+  - orgId: 1
+    name: orbit-sandbox-storage-95
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-sandbox-storage-95
+        title: 'Sandbox storage quota over 95%'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Sandbox volumes hold over 95% of the sandbox-budget storage quota{{ if .Labels.cluster }} on {{ .Labels.cluster }}{{ end }}'
+          description: 'The volumes of Orbit Cloud sandboxes have requested more than 95% of requests.storage in the ResourceQuota sandbox-budget for 5 minutes. The next sandboxes will queue for room. Raise it with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes, or delete stopped sandboxes. The volumes are thin Ceph RBD images in the pool kubernetes, so a quota can promise more than Ceph holds: check "Ceph pool over 80%" before raising it.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="requests.storage", type="used"}[5m])) / max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="requests.storage", type="hard"}[5m]) > 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.95]}}]}
+  - orgId: 1
+    name: orbit-sandbox-pvcs-80
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-sandbox-pvcs-80
+        title: 'Sandbox volume claim quota over 80%'
+        condition: C
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Sandboxes hold over 80% of the sandbox-budget volume claim quota{{ if .Labels.cluster }} on {{ .Labels.cluster }}{{ end }}'
+          description: 'More than 80% of persistentvolumeclaims in the ResourceQuota sandbox-budget (namespace orbit-cloud-sandboxes) has been used for 15 minutes. At 100% every new sandbox queues for room. Raise it with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes, or delete stopped sandboxes.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="persistentvolumeclaims", type="used"}[5m])) / max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="persistentvolumeclaims", type="hard"}[5m]) > 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.8]}}]}
+  - orgId: 1
+    name: orbit-sandbox-pvcs-95
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-sandbox-pvcs-95
+        title: 'Sandbox volume claim quota over 95%'
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Sandboxes hold over 95% of the sandbox-budget volume claim quota{{ if .Labels.cluster }} on {{ .Labels.cluster }}{{ end }}'
+          description: 'More than 95% of persistentvolumeclaims in the ResourceQuota sandbox-budget has been used for 5 minutes. The next sandboxes will queue for room. Raise it with kubectl edit resourcequota sandbox-budget -n orbit-cloud-sandboxes, or delete stopped sandboxes.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="persistentvolumeclaims", type="used"}[5m])) / max by (cluster, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="persistentvolumeclaims", type="hard"}[5m]) > 0)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [0.95]}}]}
+  - orgId: 1
+    name: orbit-sandbox-queued-10m
+    folder: Orbit
+    interval: 1m
+    rules:
+      - uid: orbit-sandbox-queued-10m
+        title: 'Sandboxes queued for room over 10 minutes'
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: 'A sandbox has waited for room for more than 10 minutes'
+          description: 'The earliest sandbox create or wake still queued for room was asked for more than 10 minutes ago. The Orbit capacity dashboard shows how many wait and why: cause quota means the ResourceQuota sandbox-budget is full (see the sandbox storage and volume claim alerts), cause scheduler that no node has room for the Pod.'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: orbit-prometheus
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'max(orbit_sandbox_queue_oldest_wait_seconds)', instant: true, range: false}
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
+          - refId: C
+            datasourceUid: __expr__
+            model: {refId: C, datasource: {type: __expr__, uid: __expr__}, type: threshold, expression: B, conditions: [{evaluator: {type: gt, params: [600]}}]}
+  - orgId: 1
     name: orbit-k8s-node-condition
     folder: Orbit
     interval: 1m

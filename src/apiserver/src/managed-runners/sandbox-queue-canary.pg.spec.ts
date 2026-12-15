@@ -57,7 +57,7 @@ test('the sandbox queue: the canary waits with it and runs ahead of it', { skip:
     const w = await queueWorld(db);
     const [x, a, b, k] = [await w.account(), await w.account(), await w.account(), await w.account()];
     const asleep = await w.stopped(k, (await w.made(k, { cpuMillis: 500 })).id);
-    w.quota({ 'requests.cpu': '750m' });
+    w.quota({ 'requests.cpu': '500m' });
     const holder = await w.made(x);
     const refused = await w.made(b);
     assert.deepEqual([holder.state, refused.state, refused.queuedFrom], ['RUNNING', 'QUEUED', 'UNPACKING']);
@@ -108,7 +108,7 @@ test('the sandbox queue: the canary waits with it and runs ahead of it', { skip:
     const w = await queueWorld(db);
     const second = await queueWorld(db, { sameDeploymentAs: w });
     const [x, a, b] = [await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '750m' });
+    w.quota({ 'requests.cpu': '500m' });
     const holder = await w.made(x);
     const queued = await w.made(a);
     assert.equal(queued.state, 'QUEUED');
@@ -175,7 +175,7 @@ test('the sandbox queue: the canary waits with it and runs ahead of it', { skip:
   await t.test('(3) a new apiserver on a full pool does not refuse SANDBOX_NETWORK_UNPROVEN', async () => {
     const w = await queueWorld(db);
     const [x, a] = [await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '750m' });
+    w.quota({ 'requests.cpu': '500m' });
     const holder = await w.made(x);
 
     // A deploy: a new apiserver of the same deployment starts with the pool full.
@@ -211,7 +211,7 @@ test('the sandbox queue: the canary waits with it and runs ahead of it', { skip:
     const [x, a, k] = [await w.account(), await w.account(), await w.account()];
     const [sa, sk] = [await w.session(a), await w.session(k)];
     const asleep = await w.stopped(k, (await w.made(k, { createdBySessionId: sk, runsForSessionId: sk })).id);
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const holder = await w.made(x);
     const queued = await w.made(a, { createdBySessionId: sa, runsForSessionId: sa });
     w.later(SECOND);
@@ -256,7 +256,7 @@ test('the sandbox queue: the canary waits with it and runs ahead of it', { skip:
   await t.test('(5) cannot fit: a canary\'s Pod is another Pod in the namespace', async () => {
     const w = await queueWorld(db);
     const a = await w.account();
-    w.quota({ 'requests.cpu': '2' });
+    w.quota({ 'requests.cpu': '1333m' });
     // Another apiserver's canary, in flight.
     const canary = buildSandboxCanaryPod(randomUUID(), w.deploymentId, w.sandbox);
     await w.cluster.sandboxClient({ username: w.sandbox.context.username }).pods.create(canary);

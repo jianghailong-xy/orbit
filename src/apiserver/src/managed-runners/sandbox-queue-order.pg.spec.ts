@@ -45,7 +45,7 @@ test('the sandbox queue: order and fairness', { skip: !URL, concurrency: 1, time
   await t.test('(1) three accounts\' requests of one size start in the order asked', async () => {
     const w = await queueWorld(db);
     const [x, a, b, c] = [await w.account(), await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const holder = await w.made(x);
     assert.equal(holder.state, 'RUNNING');
 
@@ -85,7 +85,7 @@ test('the sandbox queue: order and fairness', { skip: !URL, concurrency: 1, time
   await t.test('(2) a later 1-core request starts while an earlier 4-core one waits; one no smaller never passes it', async () => {
     const w = await queueWorld(db);
     const [x, y, a, b, c, d, e] = await Promise.all(Array.from({ length: 7 }, () => w.account()));
-    w.quota({ 'requests.cpu': '4' });
+    w.quota({ 'requests.cpu': '2666m' });
     const two = await w.made(x, { cpuMillis: 2000 });
     const one = await w.made(y);
     assert.deepEqual([two.state, one.state], ['RUNNING', 'RUNNING'], 'three of the four cores are held');
@@ -135,7 +135,7 @@ test('the sandbox queue: order and fairness', { skip: !URL, concurrency: 1, time
   await t.test('(3) a sandbox queued a second time keeps its place, and starts first', async () => {
     const w = await queueWorld(db);
     const [x, b, c] = [await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const holder = await w.made(x);
     w.later(SECOND);
     const earlier = await w.made(b);
