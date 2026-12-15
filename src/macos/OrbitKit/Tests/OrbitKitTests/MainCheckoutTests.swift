@@ -59,7 +59,6 @@ final class MainCheckoutTests: XCTestCase {
         }
     }
 
-    /// The variants the contract names but the fixture leaves out.
     func testAskBannersNameWhatTheSendIsAbout() {
         XCTAssertEqual(MainCheckoutCopy.askAboutChangesBanner(root: "/home/orbit/orbit", fileCount: 200, truncated: true),
                        "About: at least 200 files changed in the main checkout /home/orbit/orbit")
@@ -72,6 +71,7 @@ final class MainCheckoutTests: XCTestCase {
         XCTAssertEqual(MainCheckoutCopy.askPlaceholder, "Add anything, or send to ask as it is…")
     }
 
+    /// The variants the contract names but the fixture leaves out.
     func testLineVariants() {
         var move = MainCheckoutActionResult(requestId: "r", kind: .move, root: "/root/orbit", status: "done",
                                             finishedAt: "2026-11-12T08:00:00Z")
