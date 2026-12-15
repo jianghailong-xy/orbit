@@ -77,6 +77,7 @@ import kotlinx.serialization.json.contentOrNull
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
 import io.orbitd.android.ui.OrbitMenuItem
+import io.orbitd.android.navigation.RunningMark
 
 // The Scheduled page on a phone (docs/mocks/scheduled-tasks/01-board.png ② ③ ⑧, 02-agent-first.png ③; iOS `ScheduledPage`): a
 // timeline in the manner of Reminders' Scheduled list — grouped by the day each schedule next runs, the circle its state — a detail
@@ -808,7 +809,9 @@ private fun ScheduleDraftSheet(store: ScheduledStore, panel: ScheduledStore.Draf
 /** The drawer's number beside Scheduled (board 01 ① 2): the schedules that need the owner — held, failing with no run under way,
  * or a condition that cannot be read — in the orange the Projects row writes its own in, and nothing at zero. */
 @Composable
-fun ScheduledDrawerCount(count: Int) {
+fun ScheduledDrawerCount(count: Int, running: Boolean = false) {
     if (count > 0) Text("$count", Modifier.testTag("scheduled-drawer-count").semantics { contentDescription = "$count need you" },
         color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
+    // A scheduled run running, in the count's place while nothing needs you: a workspace row's running mark.
+    else if (running) RunningMark(Modifier.testTag("scheduled-drawer-running"))
 }

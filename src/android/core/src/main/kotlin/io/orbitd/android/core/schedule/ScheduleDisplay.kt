@@ -339,6 +339,12 @@ object ScheduleDisplay {
         return schedule.condition?.cantRead == true || (schedule.consecutiveFailures > 0 && !runUnderWay(schedule, runs))
     }
 
+    /**
+     * Whether a scheduled run is running now (web `scheduleRunning`): Scheduled's running mark in the drawer, as a workspace's
+     * row wears one. A queued run waits for a slot and an AWAITING_APPROVAL one waits on you: neither.
+     */
+    fun running(runs: List<ScheduleRunView>): Boolean = runs.any { it.state == "RUNNING" }
+
     /** The drawer's number: how many schedules, and tasks waiting on a condition, need you; nothing at zero. */
     fun needsYouCount(schedules: List<ScheduleView>, waitingTasks: List<ScheduleWaitingTask> = emptyList(),
                       runs: List<ScheduleRunView> = emptyList()): Int =
