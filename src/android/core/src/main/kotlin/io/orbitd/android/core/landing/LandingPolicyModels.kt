@@ -294,6 +294,10 @@ data class ProjectLandingCandidate(
     val gateSummary: String? = null,
     /** Who works an `AWAITING_OWNER` review first ([LandingReviewHolders]); null in every other state and from an older server. */
     val reviewHolder: String? = null,
+    val needsOwnerReason: String? = null,
+    val declineReason: String? = null,
+    val declineReasonKind: String? = null,
+    val replacedByCandidateId: String? = null,
     val pullRequestId: String? = null,
     val pullRequest: JsonObject? = null,
     val landedSha: String? = null,
@@ -306,6 +310,7 @@ data class ProjectLandingCandidate(
     val targetBranch: String get() = upstreamRef.removePrefix("refs/heads/").ifEmpty { "main" }
     val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
     val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
+    val isWaitingForOwnerApproval: Boolean get() = isAwaitingOwner && reviewHolder != LandingReviewHolders.COORDINATOR
     val isLanded: Boolean get() = state == LandingCandidateStates.LANDED
     val isFailed: Boolean get() = state == LandingCandidateStates.FAILED || state == LandingCandidateStates.CONFLICT
     val isQuiet: Boolean get() = quiet == true
@@ -577,6 +582,63 @@ object LandingPolicyCopy {
     const val changeStaleNote = "The landing policy changed since this proposal was filed."
     const val changeNone = "None"
     fun authorityLabel(authority: String) = if (authority == LandingAuthorities.AUTOMATIC) automatic else askMe
+}
+
+/** Web OWNER_REVIEW_LANDING_COPY, shared by the Android review and decline states. */
+object LandingOwnerReviewCopy {
+    const val coordinatorSorting = "Coordinator is sorting out one check"
+    const val coordinatorHandling = "Coordinator handling"
+    const val whyItStopped = "Why it stopped:"
+    const val coordinator = "Coordinator"
+    const val coordinatorWorking = "Reading the reviewer's report · will fix the plan or ask you one question"
+    const val openConversation = "Open conversation"
+    const val nothingToDoYet = "Nothing for you to do yet"
+    const val decideMyself = "Decide myself"
+    const val waitsForCheckAbove = "Waits for the check above"
+    const val show = "Show"
+    const val hide = "Hide"
+    const val reviewerPlanAndSignOff = "Reviewer's plan and sign-off"
+    const val needsYou = "Needs you"
+    const val coordinatorAsks = "Coordinator asks"
+    const val recommended = "Recommended"
+    const val answer = "Answer"
+    const val yourAnswerStage = "Your answer"
+    const val yourDecisionStage = "Your decision"
+    const val reviewYourself = "Review this landing yourself"
+    const val untrustedLead = "The diff tried to steer the reviewer."
+    const val untrustedTail = "Agents don't handle this one; only you decide."
+    const val declineEllipsis = "Decline…"
+    const val declineTitle = "Decline this landing?"
+    const val declineNeedsChanges = "Needs changes"
+    const val declineNeedsChangesHint = "The coordinator revises it and submits a new landing."
+    const val declineDoNotLand = "Don't land this work"
+    const val declineDoNotLandHint = "The coordinator stops and won't resubmit."
+    const val declineNote = "Add a note (optional)"
+    const val decline = "Decline"
+    const val youDeclined = "You declined this landing"
+    const val declined = "Declined"
+    const val coordinatorStopped = "Coordinator stopped."
+    const val coordinatorStoppedTail = "It won't resubmit this work."
+    const val coordinatorRevising = "Coordinator is revising"
+    const val coordinatorRevisingTail = "the plan after your “Needs changes”."
+    const val newLanding = "New landing"
+    const val coordinatorNotified = "Coordinator notified."
+    const val coordinatorNotifiedTail = "It has your reason and decides what to do next."
+    const val showChecks = "Show checks"
+    const val hideChecks = "Hide checks"
+
+    fun shellChecksPassed(count: Int) = "$count shell ${if (count == 1) "check" else "checks"} passed"
+    fun oneQuestionBeforeLanding(branch: String) = "One question before landing into $branch"
+    fun appliesToTree(sha7: String) = "Applies to tree $sha7 only"
+    fun declineLead(branch: String) = "Nothing is pushed to $branch. The coordinator is told your reason."
+    fun treeNothingPushed(sha7: String, branch: String) = "tree $sha7 · nothing pushed to $branch"
+}
+
+enum class LandingDeclineKind(val label: String, val hint: String) {
+    NEEDS_CHANGES(LandingOwnerReviewCopy.declineNeedsChanges, LandingOwnerReviewCopy.declineNeedsChangesHint),
+    DO_NOT_LAND(LandingOwnerReviewCopy.declineDoNotLand, LandingOwnerReviewCopy.declineDoNotLandHint);
+
+    fun reason(note: String): String = note.trim().takeIf { it.isNotEmpty() }?.let { "$label: $it" } ?: label
 }
 
 /** English copy for Inline Live Landing Card in Coordinator Chat and Landings Window candidate receipts (§11.3–11.4). */

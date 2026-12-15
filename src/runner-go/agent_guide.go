@@ -370,7 +370,7 @@ var guideTopics = []guideTopic{
 	{
 		ID:     "sandbox",
 		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres."},
-		Intent: "Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job.",
+		Intent: "Run a check in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check this machine is too busy for. Cite the job.",
 		Steps: []guideStep{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
 			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\\work on Windows)."},

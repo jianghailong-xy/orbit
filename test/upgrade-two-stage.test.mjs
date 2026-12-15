@@ -248,6 +248,7 @@ function makeFixture(t) {
   };
   fixture.env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORBIT_|COMPOSE_|GIT_|RUNNER_LINK_|DOCKER_)/.test(name))),
+    ORBIT_UPGRADE_LOCK: path.join(root, 'upgrade.lock'),
     PATH: `${bin}:${process.env.PATH}`,
     FAKE_DOCKER_LOG: fixture.dockerLog,
     FAKE_SSH_LOG: fixture.sshLog,

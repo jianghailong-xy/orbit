@@ -126,7 +126,7 @@ object NeedsYouLogic {
         }
         val openItems = snapshot.standing["openItems"] as? JsonObject
         val rows = belowRows(CardCatalog.session(sessionId, snapshot, answered = answered), asking).toMutableList()
-        val awaitingCandidate = ProjectOpenItemLandings.awaitingLandingCandidate(openItems)?.takeIf { it.isAwaitingOwner }
+        val awaitingCandidate = ProjectOpenItemLandings.awaitingLandingCandidate(openItems)?.takeIf { it.isWaitingForOwnerApproval }
         if (awaitingCandidate != null && rows.none { it.rowId.startsWith("promotion:") || it.rowId.startsWith(CardFocus.LANDING) }) {
             rows += BelowRow(CardFocus.landing(awaitingCandidate.id), isQuestion = false)
         }
