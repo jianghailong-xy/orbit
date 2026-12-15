@@ -1085,6 +1085,56 @@ test('a session target names the task its session runs, and no other', { skip, t
   assert.equal(runTarget.targetTitle, 'a run of it', 'the session itself is still named');
 });
 
+test('a landing target says how its landing settled and names its project\'s coordinator; no other target does', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  const owner = await account(h, 'lands into main');
+  const project = randomUUID();
+  const codebase = randomUUID();
+  await h.sql.query(`INSERT INTO "project" ("id", "owner_id", "title", "updated_at") VALUES ($1, $2, 'landing words', now())`, [project, owner.id]);
+  await h.sql.query(
+    `INSERT INTO "project_codebase" ("id", "owner_id", "project_id", "canonical_repo_url", "upstream_ref", "integration_ref",
+                                     "ref_authority", "updated_at")
+     VALUES ($1, $2, $3, $4, 'refs/heads/main', 'refs/heads/main', 'REMOTE', now())`,
+    [codebase, owner.id, project, `https://github.com/example/watch-landing-${codebase}`],
+  );
+  const coordinator = await session(h, owner.id, { status: 'AWAITING_INPUT' });
+  await h.sql.query(`UPDATE "project" SET "coordinator_session_id" = $2 WHERE "id" = $1`, [project, coordinator]);
+  const landing = async (settledAs: string | null): Promise<string> => {
+    const id = await session(h, owner.id, { status: 'AWAITING_INPUT' });
+    await h.sql.query(`UPDATE "session" SET "kind" = 'LANDING' WHERE "id" = $1`, [id]);
+    // A TASK segment: a PROMOTION round needs a promotion row, and the words do not depend on the subject.
+    const landed = await task(h, owner.id, 'DONE');
+    await h.sql.query(
+      `INSERT INTO "project_landing" ("id", "project_id", "owner_id", "codebase_id", "subject", "task_id", "session_id", "settled_at", "settled_as")
+       VALUES (gen_random_uuid(), $1, $2, $3, 'TASK', $4, $5, $6, $7)`,
+      [project, owner.id, codebase, landed, id, settledAs == null ? null : new Date(), settledAs],
+    );
+    if (settledAs != null) await h.sql.query(`UPDATE "session" SET "finished_at" = now() WHERE "id" = $1`, [id]);
+    return id;
+  };
+  const open = await landing(null);
+  const merged = await landing('MERGED');
+  const plain = await session(h, owner.id, { status: 'AWAITING_INPUT' });
+
+  const watch = await create(h, owner, watchBody(sessions([open, merged, plain]), { predicate: ALL_SETTLED }), 'a watch over two landings');
+  type Landed = { targetResourceId: string; targetLanding?: unknown };
+  const landingOf = (targets: Landed[]) => new Map(targets.map((t) => [toUuid(t.targetResourceId), t.targetLanding]));
+  const coordinatorIds = { coordinatorSessionId: uuidToBase62(coordinator), coordinatorSessionPublicId: uuidToBase62(coordinator) };
+  const created = landingOf(watch.targets);
+  assert.deepEqual(created.get(open), { settledAs: null, ...coordinatorIds }, 'an open landing: not settled, and its coordinator');
+  assert.deepEqual(created.get(merged), { settledAs: 'MERGED', ...coordinatorIds }, 'a settled landing says how');
+  assert.equal(created.get(plain), null, 'a conversation is no landing');
+
+  const read = await call(h, owner.bearer, 'GET', `/watches/${watch.id}`);
+  expectStatus(read, 200, 'the watch reads back');
+  assert.deepEqual(landingOf(read.body.targets), created, 'the read says what the create said');
+
+  // Without a coordinator, the landing still says how it stands, and names none.
+  await h.sql.query(`UPDATE "project" SET "coordinator_session_id" = NULL WHERE "id" = $1`, [project]);
+  const bare = await call(h, owner.bearer, 'GET', `/watches/${watch.id}`);
+  assert.deepEqual(landingOf(bare.body.targets).get(open), { settledAs: null, coordinatorSessionId: null, coordinatorSessionPublicId: null }, 'no coordinator, none named');
+});
+
 // ── lifecycle ───────────────────────────────────────────────────────────────────────────────────
 
 test('pause, resume, edit and cancel move only along the contract transitions', { skip, timeout: 120_000 }, async () => {

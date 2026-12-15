@@ -13,7 +13,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  useStore,
+  useViewportStore,
   type Edge,
   type Node,
   type NodeProps,
@@ -42,6 +42,7 @@ import {
   type TaskDependencyGraphNode,
   type TaskDependencyGraphResponse,
   type TaskDependencyVisualState,
+  fitPadding,
 } from '../lib/taskDependencyGraph';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { TaskStatusPill, taskStatusPillText } from './TaskStatusPill';
@@ -104,7 +105,7 @@ export function viewportForFocusedDependencyGraph(
     canvasSize.height,
     MIN_ZOOM,
     MAX_FIT_ZOOM,
-    padding,
+    fitPadding(padding),
   );
   if (fittedViewport.zoom >= MIN_READABLE_ZOOM) {
     return { viewport: fittedViewport, requiresPanning: false };
@@ -517,8 +518,8 @@ function DependencyFlow({
   const visibleGraph = projection.graph;
   const direct = useMemo(() => getFocusPathSets(normalized).directPrerequisiteIds, [normalized]);
   const { getViewport, setCenter, setViewport } = useReactFlow();
-  const flowWidth = useStore((state) => state.width);
-  const flowHeight = useStore((state) => state.height);
+  const flowWidth = useViewportStore((state) => state.width);
+  const flowHeight = useViewportStore((state) => state.height);
   const canPan = !vertical || fullScreen;
   const reduceMotion =
     typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -727,7 +728,7 @@ function DependencyFlow({
         showInteractive={false}
         orientation="horizontal"
         position="bottom-left"
-        fitViewOptions={{ padding: fullScreen ? 0.2 : 0.12, maxZoom: MAX_FIT_ZOOM }}
+        fitViewOptions={{ padding: fitPadding(fullScreen ? 0.2 : 0.12), maxZoom: MAX_FIT_ZOOM }}
         onFitView={() => setPanHintDismissed(true)}
       >
         <ControlButton

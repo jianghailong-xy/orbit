@@ -94,6 +94,7 @@ Module._load = function (request) {
         const u = new URL(process.env.SPEC_BRIDGE + '/exec');
         u.searchParams.set('pod', pod);
         for (const c of o.command) u.searchParams.append('command', c);
+        if (o.container) u.searchParams.set('container', o.container);
         if (o.stdin) u.searchParams.set('stdin', '1');
         const ws = new WS(u.toString());
         let status = null;
@@ -140,6 +141,8 @@ const frame = (kind: number, payload: Buffer) => {
   return b;
 };
 const control = (v: unknown) => frame(3, Buffer.from(JSON.stringify(v)));
+/** A 1×1 PNG, as `orbit-win-init ctl screenshot` writes one. */
+const WINDOWS_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 interface Ended {
   code?: number;
@@ -225,6 +228,8 @@ class FakeSupervisor {
   readonly commands = new Map<string, FakeCommand>();
   readonly files = new Map<string, Buffer>();
   readonly seen: string[][] = [];
+  /** Each Windows `pods/exec`: its container and argv, and a run's first stdin record as PID 1 read it. */
+  readonly windows: Array<{ container: string | null; command: string[]; record?: Record<string, unknown> }> = [];
   private seq = 0;
   private readonly sweep = setInterval(() => {
     for (const c of this.commands.values()) {
@@ -236,9 +241,46 @@ class FakeSupervisor {
     clearInterval(this.sweep);
   }
 
+  /**
+   * A `pods/exec` of `orbit-win-init ctl` (docs/windows-sandbox-design.md §4, §7): the allowlisted argv only, in
+   * container vm. A run reads its command from the first stdin record, a kind-3 frame, before anything else; then it,
+   * attach, kill and the copies behave as the Linux supervisor's, and screenshot answers a PNG.
+   */
+  private serveWindows(command: string[], ws: Ws, container: string | null): void {
+    const seen: { container: string | null; command: string[]; record?: Record<string, unknown> } = { container, command };
+    this.windows.push(seen);
+    assert.equal(command[1], 'ctl');
+    const [op, ...args] = command.slice(2);
+    const linux = (rest: string[]) => this.serve(['/.orbit/init', 'ctl', ...rest], ws, null, true);
+    if (op === 'screenshot') {
+      const say = (kind: number, payload: Buffer) => ws.readyState === 1 && ws.send(Buffer.concat([Buffer.from([kind]), payload]));
+      say(1, WINDOWS_PNG);
+      say(3, Buffer.from(JSON.stringify({ code: 0 })));
+      ws.close(1000);
+      return;
+    }
+    if (op !== 'run') return linux([op, ...args]);
+    assert.deepEqual(args, ['--frames'], 'the command never travels in the argv');
+    let first: Buffer | null = Buffer.alloc(0);
+    ws.on('message', (d) => {
+      if (first === null) return;
+      assert.equal(d[0], 0, 'the run record is stdin');
+      first = Buffer.concat([first, d.subarray(1)]);
+      if (first.length < 5 || first.length < 5 + first.readUInt32BE(1)) return;
+      assert.equal(first[0], 3, 'the first stdin record is kind 3, the command');
+      assert.equal(first.length, 5 + first.readUInt32BE(1), 'and nothing of the client came before or with it');
+      const record = JSON.parse(first.subarray(5).toString()) as { argv?: string[]; cwd?: string; tty?: boolean };
+      seen.record = record;
+      first = null;
+      const argv = record.argv ?? ['/bin/sh'];
+      linux(['run', '--frames', ...(record.tty ? ['--tty'] : []), '--', ...argv]);
+    });
+  }
+
   /** One `pods/exec`: `ws` is the relay's side, as the kubelet would carry it. */
-  serve(command: string[], ws: Ws): void {
-    this.seen.push(command);
+  serve(command: string[], ws: Ws, container: string | null = null, fromWindows = false): void {
+    if (command[0] === '/.orbit/orbit-win-init') return this.serveWindows(command, ws, container);
+    if (!fromWindows) this.seen.push(command);
     const say = (kind: number, payload: Buffer) => ws.readyState === 1 && ws.send(Buffer.concat([Buffer.from([kind]), payload]));
     const exit = (code: number) => {
       say(3, Buffer.from(JSON.stringify({ code })));
@@ -455,7 +497,7 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     const u = new URL(req.url ?? '/', 'http://bridge');
     wss.handleUpgrade(req, socket as Duplex, head, (ws) => {
       sockets.add(ws);
-      supervisor.serve(u.searchParams.getAll('command'), ws);
+      supervisor.serve(u.searchParams.getAll('command'), ws, u.searchParams.get('container'));
     });
   });
   await new Promise<void>((r) => bridge.listen(0, '127.0.0.1', () => r()));
@@ -606,6 +648,84 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
       assert.deepEqual([result.status, result.body.code, result.body.operation], [400, 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', op]);
     }
     assert.deepEqual(await execRows(device.id), []);
+  });
+
+  await t.test('a Windows sandbox: the kind/op matrix, its paths, and run, copies and a screenshot through orbit-win-init in container vm', async () => {
+    const win = await runningSandbox();
+    await sql.query(`UPDATE managed_sandbox SET kind = 'WINDOWS', windows_profile = 'win11-dev', pvc_name = null,
+      disk_gib = 0, reserved_attachments = 0, image_env = '[]'::jsonb, image_working_dir = null WHERE id = $1`, [win.id]);
+    const before = supervisor.windows.length;
+    const refusal = async (query: Array<[string, string]>) => {
+      const o = await openExec(B, win.spelled, [['v', '1'], ...query], asRunner(r1, s1));
+      assert.ok(!o.ok, JSON.stringify(query));
+      return [o.status, o.body.code, o.body.operation ?? null, o.body.message];
+    };
+    const mountMessage = 'Worktree mounts require a Linux sandbox. Use --seed checkout or orbit sandbox cp.';
+    assert.deepEqual(await refusal([['op', 'mount'], ['id', '0'.repeat(32)]]), [400, 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', 'mount', mountMessage]);
+    assert.deepEqual(await refusal([['op', 'mount-attach'], ['id', '0'.repeat(32)]]), [400, 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', 'mount-attach', mountMessage]);
+    assert.deepEqual(await refusal([['op', 'unmount']]), [400, 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', 'unmount', mountMessage]);
+    assert.deepEqual(await refusal([['op', 'adb'], ['id', 'a'.repeat(32)]]), [400, 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', 'adb', 'This sandbox runs Windows. Use orbit sandbox exec.']);
+    const pathMessage = 'A Windows sandbox path is drive-absolute, as in C:/work/out.txt.';
+    for (const bad of ['/work', '\\\\host\\share', 'C:\\work\\..\\x', 'C:/work/NUL']) {
+      assert.deepEqual(await refusal([['op', 'tar-out'], ['path', bad]]), [400, 'SANDBOX_EXEC_BAD_REQUEST', null, pathMessage], bad);
+    }
+    assert.deepEqual(await refusal([['argv', 'cmd'], ['cwd', '/work']]), [400, 'SANDBOX_EXEC_BAD_REQUEST', null, pathMessage]);
+    assert.equal(supervisor.windows.length, before, 'no refusal reached the sandbox');
+
+    // A run: the command in the first stdin record, the client's stdin after it even when sent at once.
+    const c = opened(await openExec(B, win.spelled, run(['cat'], [['cwd', 'C:\\work']]), asRunner(r1, s1)));
+    c.send(0, 'hello from the runner\n');
+    await c.waitFor(() => c.out.includes('hello from the runner'), 'stdin echoed after the run record');
+    c.send(0, '');
+    assert.equal(await c.closed, 1000);
+    assert.deepEqual(last(c), { type: 'exit', code: 0 });
+    const ran = supervisor.windows[before];
+    assert.deepEqual([ran.container, ran.command], ['vm', ['/.orbit/orbit-win-init', 'ctl', 'run', '--frames']]);
+    assert.deepEqual(ran.record, { argv: ['cat'], cwd: 'C:\\work', tty: false });
+
+    // A reattach by offset after the relay lost its socket, as after a handover.
+    const slow = opened(await openExec(A, win.spelled, run(['fake-sleep', '1500', '5']), asRunner(r1, s1)));
+    await slow.waitFor(() => slow.out.includes('first'), 'the first output');
+    const id = String(slow.controls[0].id);
+    const offset = slow.offset;
+    slow.ws.terminate();
+    const again = opened(await openExec(B, win.spelled, [['v', '1'], ['op', 'attach'], ['id', id], ['offset', String(offset)]], asRunner(r1, s1)));
+    assert.equal(await again.closed, 1000);
+    assert.equal(again.out, 'slept\n', 'the rest of the output, from exactly the offset');
+    assert.deepEqual(last(again), { type: 'exit', code: 5 });
+    assert.deepEqual(supervisor.windows.at(-1)!.command, ['/.orbit/orbit-win-init', 'ctl', 'attach', '--frames', id, String(offset)]);
+
+    // Copies both ways, with a drive-absolute path in either spelling.
+    const tar = Buffer.from('a tar, as far as the relay knows');
+    const into = opened(await openExec(B, win.spelled, [['v', '1'], ['op', 'tar-in'], ['path', 'C:/work']], asRunner(r1, s1)));
+    into.send(0, tar);
+    into.send(0, Buffer.alloc(0));
+    assert.equal(await into.closed, 1000);
+    assert.deepEqual(last(into), { type: 'exit', code: 0 });
+    const outOf = opened(await openExec(B, win.spelled, [['v', '1'], ['op', 'tar-out'], ['path', 'C:/work']], asRunner(r1, s1)));
+    assert.equal(await outOf.closed, 1000);
+    assert.equal(outOf.out, tar.toString());
+    assert.deepEqual(supervisor.windows.slice(-2).map((w) => [w.container, ...w.command]), [
+      ['vm', '/.orbit/orbit-win-init', 'ctl', 'tar-in', 'C:/work'], ['vm', '/.orbit/orbit-win-init', 'ctl', 'tar-out', 'C:/work'],
+    ]);
+
+    // A screenshot: started, the PNG, exit 0.
+    const shot = opened(await openExec(B, win.spelled, [['v', '1'], ['op', 'emu-screenshot']], asRunner(r1, s1)));
+    const png: Buffer[] = [];
+    shot.ws.on('message', (d) => d[0] === 1 && png.push(d.subarray(1)));
+    assert.equal(await shot.closed, 1000);
+    assert.deepEqual(shot.controls, [{ type: 'started' }, { type: 'exit', code: 0 }]);
+    assert.ok(Buffer.concat(png).equals(WINDOWS_PNG), 'the PNG as PID 1 wrote it');
+    assert.deepEqual(supervisor.windows.at(-1)!.command, ['/.orbit/orbit-win-init', 'ctl', 'screenshot']);
+    assert.equal(supervisor.windows.at(-1)!.container, 'vm');
+  });
+
+  await t.test('screenshot and reset on a Linux sandbox say they need Android or Windows', async () => {
+    for (const query of [[['op', 'emu-screenshot']], [['op', 'emu-reset'], ['id', 'b'.repeat(32)]]] as Array<Array<[string, string]>>) {
+      const o = await openExec(B, sbx.spelled, [['v', '1'], ...query], asRunner(r1, s1));
+      assert.ok(!o.ok);
+      assert.deepEqual([o.status, o.body.code, o.body.message], [400, 'SANDBOX_ANDROID_REQUIRED', 'This operation requires an Android or Windows sandbox.']);
+    }
   });
 
   await t.test('ADB attachment belongs to the opening caller across servers', async () => {

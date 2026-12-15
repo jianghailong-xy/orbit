@@ -184,7 +184,7 @@ test('a new runner\'s Pod is created within a second of its claim binding, on a 
     return { fromBind, api };
   }
 
-  await t.test('(1) the credentials are made while the claim binds; after the bind, the Pod\'s create is sent within 1 s', async () => {
+  await t.test('(1) the credentials are made while the claim binds; after the bind, the Pod\'s create is sent within 1 s', async (st) => {
     // Every attempt asserts the ordering, the invariants and the API's share. The wall-clock bound is asked of the
     // best of up to ATTEMPTS fresh runners: a host stalled by other work (seen at load 30, swap full) adds hundreds of
     // milliseconds off the API that this change neither causes nor can remove.
@@ -195,6 +195,7 @@ test('a new runner\'s Pod is created within a second of its claim binding, on a 
       if (timing.fromBind < WITHIN_MS) break;
     }
     const best = Math.min(...seen.map((s) => s.fromBind));
+    st.diagnostic(`bind to Pod create: ${seen.map((s) => `${s.fromBind} ms (${s.api} ms on the API)`).join(', ')}`);
     assert.ok(best < WITHIN_MS, `the Pod's create was sent ${seen.map((s) => `${s.fromBind} ms (${s.api} ms on the API)`).join(', ')} after the bind, never within ${WITHIN_MS} ms`);
   });
 

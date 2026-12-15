@@ -24,7 +24,8 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-k8s-pod-pending', 'orbit-k8s-pod-restarting', 'orbit-k8s-pvc-85', 'orbit-k8s-quota-90', 'orbit-k8s-target-down', 'orbit-machine-down',
     'orbit-machine-unreachable', 'orbit-mirror-failing',
     'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
-    'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
+    'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95',
+    'orbit-sandbox-pvcs-80', 'orbit-sandbox-pvcs-95', 'orbit-sandbox-queued-10m', 'orbit-sandbox-storage-80', 'orbit-sandbox-storage-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
 });
@@ -93,6 +94,24 @@ test('the Capacity dashboard reads every capacity family, each combined across a
     assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
     assert.ok(panel.targets.length > 0, panel.title);
   }
+});
+
+test('the Capacity dashboard shows sandbox storage and volume claims against the quota, and the sandboxes queued for room', () => {
+  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/capacity.json'));
+  const exprOf = (title) => {
+    const panel = capacity.panels.find((p) => p.title === title);
+    assert.ok(panel, title);
+    return panel.targets.map((target) => target.expr).join('\n');
+  };
+  for (const [title, resource] of [['Sandbox quota: storage', 'requests.storage'], ['Sandbox quota: volume claims', 'persistentvolumeclaims']]) {
+    const expr = exprOf(title);
+    assert.match(expr, /resourcequota="sandbox-budget"/, title);
+    assert.match(expr, /type=~"used\|hard"/, title);
+    assert.ok(expr.includes(`resource="${resource}"`), title);
+  }
+  assert.match(exprOf('Sandbox queue: length'), /orbit_sandbox_queue_length/);
+  const ids = capacity.panels.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
 });
 
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
@@ -239,6 +258,38 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
   assert.match(block('orbit-k8s-target-down'), /summary: 'Prometheus cannot scrape \{\{ \.Labels\.job \}\}: \{\{ \.Labels\.instance \}\}'/);
 });
 
+// Orbit Cloud's sandboxes (docs/sandbox-design.md): the ResourceQuota sandbox-budget bounds their volumes, and a create
+// or wake that does not fit queues for room. On 2026-12-14 its storage filled and every new sandbox queued with nobody
+// told. A deployment without Orbit Cloud has neither series, which must never alert.
+test('the sandbox rules alert on the sandbox-budget storage and volume claims, and on a sandbox queued for 10 minutes', () => {
+  const rules = read(`${dir}/rules.yml`);
+  const block = (uid) => {
+    const start = rules.indexOf(`- uid: ${uid}\n`);
+    assert.ok(start >= 0, uid);
+    return rules.slice(start, rules.indexOf('\n  - orgId:', start));
+  };
+  const quota = (resource) => {
+    const sel = `namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="${resource}"`;
+    return `max by (cluster, resource) (last_over_time(kube_resourcequota{${sel}, type="used"}[5m])) / max by (cluster, resource) (last_over_time(kube_resourcequota{${sel}, type="hard"}[5m]) > 0)`;
+  };
+  for (const [uid, wait, severity, expr, value] of [
+    ['orbit-sandbox-storage-80', '15m', 'warning', quota('requests.storage'), '0.8'],
+    ['orbit-sandbox-storage-95', '5m', 'critical', quota('requests.storage'), '0.95'],
+    ['orbit-sandbox-pvcs-80', '15m', 'warning', quota('persistentvolumeclaims'), '0.8'],
+    ['orbit-sandbox-pvcs-95', '5m', 'critical', quota('persistentvolumeclaims'), '0.95'],
+    // The oldest wait is 0 with nothing queued, so it passes 600 only once a request has waited 10 minutes.
+    ['orbit-sandbox-queued-10m', '1m', 'critical', 'max(orbit_sandbox_queue_oldest_wait_seconds)', '600'],
+  ]) {
+    const rule = block(uid);
+    assert.match(rule, new RegExp(`^ {8}for: ${wait}\n {8}noDataState: OK$`, 'm'), uid);
+    assert.match(rule, new RegExp(`^ {10}severity: ${severity}$`, 'm'), uid);
+    assert.ok(rule.includes(`expr: '${expr}', instant: true`), `${uid} does not query ${expr}`);
+    assert.ok(rule.includes(`evaluator: {type: gt, params: [${value}]}`), `${uid} does not compare gt ${value}`);
+    assert.ok(rule.includes('datasourceUid: orbit-prometheus'), uid);
+    assert.doesNotMatch(rule, /watchdog/, uid);
+  }
+});
+
 test('Prometheus reads a Kubernetes cluster from targets directories that install and upgrade make', () => {
   const config = read('deploy/monitoring/prometheus.yml');
   for (const [job, sub] of [['kube-state-metrics', 'kube-state-metrics'], ['kubelet', 'kubelet'], ['kubelet-resource', 'kubelet']]) {
@@ -261,8 +312,20 @@ test('the Kubernetes dashboard reads what the rules read, and CPU and memory by 
   assert.match(queries, /sum by \(namespace, phase\) \(kube_pod_status_phase\)/);
   for (const panel of dashboard.panels) {
     assert.equal(panel.datasource.uid, 'orbit-prometheus', panel.title);
-    assert.ok(panel.targets.length > 0, panel.title);
+    if (panel.type !== 'row') assert.ok(panel.targets.length > 0, panel.title);
   }
+  // Node capacity: what each node offers, what Running and Pending Pods reserve, and what is in use, each panel explained.
+  const row = dashboard.panels.findIndex((panel) => panel.type === 'row' && panel.title === 'Node capacity');
+  assert.ok(row >= 0, 'no Node capacity row');
+  const capacity = dashboard.panels.slice(row + 1);
+  const capacityQueries = capacity.flatMap((panel) => panel.targets.map((target) => target.expr)).join('\n');
+  for (const family of ['kube_node_status_allocatable', 'kube_pod_container_resource_requests', 'node_cpu_usage_seconds_total', 'node_memory_working_set_bytes']) {
+    assert.match(capacityQueries, new RegExp(`\\b${family}\\b`), `no Node capacity panel reads ${family}`);
+  }
+  for (const expr of capacityQueries.split('\n').filter((expr) => expr.includes('kube_pod_container_resource_requests'))) {
+    assert.ok(expr.includes('kube_pod_status_phase{phase=~"Running|Pending"} == 1'), expr);
+  }
+  for (const panel of capacity) assert.match(panel.description ?? '', /scheduler places a Pod by reservations/, panel.title);
   // Of the kubelet's /metrics, Prometheus keeps the volume statistics alone: a panel or a rule reads no other family of it.
   const exprs = queries + [...read(`${dir}/rules.yml`).matchAll(/expr: '(.*)', instant/g)].map((m) => m[1]).join('\n');
   assert.deepEqual([...new Set([...exprs.matchAll(/\bkubelet_\w+/g)].map((m) => m[0]))].filter((name) => !name.startsWith('kubelet_volume_stats_')), []);

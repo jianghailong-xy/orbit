@@ -46,11 +46,20 @@ func cmdSandboxCopyCLI(args []string, errW io.Writer) error {
 	if toRemote {
 		id, remotePath = toID, to
 	}
-	if !strings.HasPrefix(remotePath, "/") {
-		return fmt.Errorf("%q: a path in the sandbox is absolute, as in %s:/work", remotePath, id)
+	if !strings.HasPrefix(remotePath, "/") && !sandboxWindowsDrive.MatchString(remotePath) {
+		return fmt.Errorf("%q: a path in the sandbox is absolute, as in %s:/work, or drive-absolute in a Windows sandbox, as in %s:C:/work", remotePath, id, id)
 	}
 	t, err := cliTransport()
 	if err != nil {
+		return err
+	}
+	// Which of the two the path must be is the sandbox's kind's (docs/windows-sandbox-design.md §8), read before
+	// anything here is read or written.
+	kind, err := sandboxKindOf(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), id)
+	if err != nil {
+		return err
+	}
+	if err := sandboxPathFor(kind, remotePath, id); err != nil {
 		return err
 	}
 	c := newSandboxExecClient(t, id, nil, io.Discard, errW)

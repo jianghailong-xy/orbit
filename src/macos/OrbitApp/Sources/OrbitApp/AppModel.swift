@@ -4616,6 +4616,17 @@ final class AppModel {
         }
     }
 
+    #if os(macOS)
+    /// A row clicked in the Mac's right-hand project column: only the conversation switches. The
+    /// sidebar and the session list stay on the workspace they show, even for a member filed in
+    /// another one, as on web desktop (owner 2026-12-14, docs/mocks/project-column-member-switch).
+    /// The console reads the member's workspace from its stored record (`agentID(for:)`).
+    func selectProjectColumnMember(_ session: Session) {
+        sessionDetails.store(session)
+        nav.selectConsole(.console(sessionID: session.id, origin: .list))
+    }
+    #endif
+
     /// A project row whose line says a member is waiting on you (owner 2026-11-14,
     /// `SessionProjectSheet.RowTap.waitingMember`): that member's conversation, opened at the top of
     /// its waiting card rather than at the transcript's end. A phone pushes it over the list, as it
