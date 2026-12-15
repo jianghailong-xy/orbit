@@ -232,6 +232,21 @@ const click = async (el: Element) => {
   });
   await settle(3);
 };
+/** A whole mouse press, which is what the shared Select opens and picks on. */
+const press = async (el: Element) => {
+  const init = { bubbles: true, cancelable: true, button: 0, detail: 1 };
+  await act(async () => {
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...init, pointerType: 'mouse' }));
+    el.dispatchEvent(new MouseEvent('mousedown', init));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  await act(async () => {
+    el.dispatchEvent(new PointerEvent('pointerup', { ...init, pointerType: 'mouse' }));
+    el.dispatchEvent(new MouseEvent('mouseup', init));
+    el.dispatchEvent(new MouseEvent('click', init));
+  });
+  await settle(3);
+};
 const type = async (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
   const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   await act(async () => {
@@ -283,22 +298,18 @@ describe('workspace machine attachments', () => {
     const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
     await click(button('+ Add machine'));
     const dialog = drawer()!;
-    // The machine list is a Select, disabled until the runners have loaded; its options exist only while it is open.
-    const trigger = () => dialog.querySelector<HTMLButtonElement>('.orbit-select-trigger')!;
-    await vi.waitFor(async () => {
-      await settle();
-      expect(trigger().disabled).toBe(false);
-    });
-    await click(trigger());
-    await vi.waitFor(async () => {
-      await settle();
-      expect($$('[role="option"]').map((option) => `${text(option.querySelector('.wm-choice-name'))} ${text(option.querySelector('.wm-status'))}`))
-        .toEqual(['studio-mac Online']);
-    });
-    await click($$('[role="option"]')[0]);
+    const picker = dialog.querySelector('[role="combobox"]')!;
+    expect(text(picker)).toContain('studio-mac');
+    await press(picker);
+    const options = $$('[role="listbox"] [role="option"]');
+    expect(options).toHaveLength(1);
+    expect(text(options[0])).toContain('studio-mac');
+    await press(options[0]);
     await click(dialog.querySelectorAll('input[type=radio]')[1]);
     expect(button('Add', dialog).disabled).toBe(true);
-    await type($$('label', dialog).find((label) => text(label).startsWith('Folder'))!.querySelector('input')!, '/Users/me/src/app');
+    const folder = $$('label', dialog).find((label) => text(label).startsWith('Folder'))!;
+    await type(folder.querySelector('input')!, '/Users/me/src/app');
+    expect(button('Add', dialog).disabled).toBe(false);
     await click(button('Add', dialog));
     expect(sent).toEqual([{ method: 'POST', path: `/workspaces/${ORBIT}/machines`,
       body: { runnerId: OTHER_RUNNER_ID, workDir: '/Users/me/src/app' } }]);
