@@ -530,6 +530,7 @@ struct SectionSidebar: View {
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
     /// The workspace whose settings its row's menu opened.
     @State private var editingWorkspace: Agent?
+    @State private var opensAddMachine = false
     /// The Shared with me row whose Leave… is asking first, and why the last leave failed.
     @State private var leavingShared: GuestSessionSummary?
     @State private var leaveFailure: String?
@@ -683,7 +684,9 @@ struct SectionSidebar: View {
             .background(OrbitTokens.Palette.canvas)
         }
         .sheet(item: $editingWorkspace) { agent in
-            if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
+            if let agents = model.agents {
+                AgentSettingsSheet(agents: agents, agent: agent, opensAddMachine: opensAddMachine)
+            }
         }
         // Leave… asks first: it cannot be undone, only its owner inviting you again brings it back.
         .alert(leavingShared.map(SharedWithMe.leaveTitle) ?? "", isPresented: Binding(
@@ -866,22 +869,31 @@ struct SectionSidebar: View {
         }
     }
 
-    /// A workspace row's right-click menu (docs/mocks/macos-sidebar, 01, owner 2026-11-12): a session in
-    /// it, its list, its settings, its folder's path, and the machine it runs on.
-    @ViewBuilder
+    /// A workspace row's right-click menu (docs/mocks/workspace-row-menu).
     private func workspaceMenu(_ agent: Agent) -> some View {
-        Button("New Session") {
-            openWorkspace(agent.id)
-            model.newSessionInCurrentAgent()
-        }
-        Button("Open Sessions") { openWorkspace(agent.id) }
-        Divider()
-        Button("Workspace Settings…") { editingWorkspace = agent }
-        if let path = agent.workDir {
-            Button("Copy Path") { PlatformPasteboard.copyString(path) }
-        }
-        if let runnerID = agent.runnerId {
-            Button("Show Machine") { model.route(to: .runner(runnerID)) }
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+            switch item {
+            case .wakeMachine:
+                Button("Wake Machine") { Task { await model.managedRunner?.wake(for: agent) } }
+                    .disabled(model.managedRunner?.acting == true)
+            case .newSession:
+                Button("New Session") {
+                    openWorkspace(agent.id)
+                    model.newSessionInCurrentAgent()
+                }
+            case .divider:
+                Divider()
+            case .addMachine:
+                Button("Add Machine…") {
+                    opensAddMachine = true
+                    editingWorkspace = agent
+                }
+            case .settings:
+                Button("Settings…") {
+                    opensAddMachine = false
+                    editingWorkspace = agent
+                }
+            }
         }
     }
 
