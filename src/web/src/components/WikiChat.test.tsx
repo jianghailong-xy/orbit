@@ -587,7 +587,8 @@ describe('where a chat runs (design §5.1)', () => {
     attached = machines;
     await open('/wiki/orbit?chat=new');
     const picker = composer()!.querySelector<HTMLElement>('.composer-machine-pill [role="combobox"]')!;
-    expect(picker.textContent).toContain('Auto · Lab Mac');
+    expect(picker.textContent).toContain('Lab Mac');
+    expect(picker.getAttribute('aria-label')).toBe('Runs on Lab Mac, picked automatically');
     expect(composer()!.querySelector('.composer-model-name')?.textContent).toBe('Lab Sonnet');
     if (override) {
       await act(async () => picker.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));

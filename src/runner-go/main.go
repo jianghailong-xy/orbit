@@ -1033,6 +1033,7 @@ func cmdRun() {
 	}
 	// A runner that receives the drive shows it to its agents as ~/Drive (drive_link.go).
 	ensureDriveLink(func(format string, args ...interface{}) { fmt.Fprintf(os.Stderr, format+"\n", args...) })
+	logStartupStep("reading the environment, the runner's config and the drive link", runnerProcessStarted)
 	// A managed runner's volume has to survive its node's power loss (volume_durability.go): what the
 	// last stop left is looked at as the daemon starts, beside the link (startManagedVolumeWork).
 	logManagedVolumeSyncs()

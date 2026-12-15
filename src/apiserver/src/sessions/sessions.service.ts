@@ -4161,6 +4161,8 @@ export class SessionsService {
    * A held session is also in `active`, as every queued one is.
    * `capacityHeld` is the queued sessions a full runner holds (queuedReason `runner_at_capacity`, the same CASE): the
    * row's waiting clock, shown while nothing in the workspace runs (board docs/mocks/queue-on-folder-and-workspace).
+   * `queued` is every queued turn in the workspace (any reason, plain Queued included): the same clock when no
+   * capacity gate names the wait.
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4178,10 +4180,15 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies, diskHeld, capacityHeld, coordinatorEnded] = await Promise.all([
+    const [active, queued, tallies, diskHeld, capacityHeld, coordinatorEnded] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
+        _count: { _all: true },
+      }),
+      this.prisma.session.groupBy({
+        by: ['workspaceId'],
+        where: { ...open, ...turnStateFilter(['QUEUED']) },
         _count: { _all: true },
       }),
       this.sessionTallies(ownerId, open),
@@ -4191,17 +4198,20 @@ export class SessionsService {
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number }
+      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number; queued: number }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0 };
+      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0, queued: 0 };
       counts.set(workspaceId, fresh);
       return fresh;
     };
     for (const session of active) {
       if (session.workspaceId) row(session.workspaceId).active = session._count._all;
+    }
+    for (const session of queued) {
+      if (session.workspaceId) row(session.workspaceId).queued = session._count._all;
     }
     for (const workspaceId of tallies.needsYou.values()) row(workspaceId).needsYou += 1;
     for (const { workspaceId, coordinatorId } of coordinatorEnded) {

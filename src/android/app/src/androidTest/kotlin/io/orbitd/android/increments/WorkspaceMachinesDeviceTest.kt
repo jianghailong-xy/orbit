@@ -75,10 +75,12 @@ class WorkspaceMachinesDeviceTest : IncrementDeviceTest() {
         compose.startNewSession()
         awaitTag("new-session-machine")
         await("the recommendation read") { calls.any { it == "POST workspaces/$workspace/resolve-machine" } }
-        verify("Auto names the recommended machine", says("new-session-machine", "Auto · mac-studio", substring = true))
+        verify("the machine pill names the recommended machine", says("new-session-machine", "mac-studio", substring = true))
         capture("wm-composer-auto")
         compose.onNodeWithTag("new-session-machine", useUnmergedTree = true).performClick(); settle()
         awaitTag("new-session-machine-menu")
+        verify("the menu opens with Pick for me", exists(hasText("Pick for me") and hasAnyAncestor(hasTestTag("new-session-machine-menu")),
+            unmerged = true))
         capture("wm-composer-menu")
         compose.onAllNodes(hasText("Fixture runner", substring = true) and hasAnyAncestor(hasTestTag("new-session-machine-menu")))
             .onFirst().performClick(); settle()

@@ -1760,7 +1760,9 @@ func idleUsage(provider string, configured func(string) bool, engines *engineHea
 func runLoop(cfg *RunnerConfig) (bool, func()) {
 	t := NewTransport(cfg.ServerURL, cfg.RunnerToken)
 	// The image an update restarted into is back: the Updated card's "Took 34 s" ends here.
-	markSelfUpdateBack(time.Now())
+	stepBegan := time.Now()
+	markSelfUpdateBack(stepBegan)
+	logStartupStep("reading the self-update record", stepBegan)
 
 	// Claude Code's cwd is per session: the server hands each claimed/reclaimed
 	// session the project directory of its agent. sessionExecDir resolves it, falling
@@ -1814,37 +1816,44 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// A managed instance claims nothing, and starts no reclaimed RUNNING session, while its container has less than one
 	// more turn's memory left (memory_reserve.go). Nil anywhere else: it admits.
 	turnMemory := newTurnMemoryGate(currentManagedInstance() != nil)
-	// Before this image does anything else — spawns a probe, reclaims a session, sweeps a checkout. A
-	// job the image before handed on as it re-executed is still this process's child, and until the
-	// pool holds it again the sweep takes its checkout for one nobody is using.
-	pool.adoptRecordedJobs()
+	// Before this image does anything else — spawns a probe, reclaims a session, sweeps a checkout: the jobs the image
+	// before handed on are adopted (until the pool holds one again, the sweep takes its checkout for one nobody is
+	// using), the Antigravity sign-in copies a crash or a kill left in session directories go before any session starts
+	// again, and every owner-request secret past its expiry goes before any session is reclaimed, whether or not the
+	// control plane can be reached (secret_store.go). A managed runner does them beside the link and the first heartbeat,
+	// on the startup volume gate, and the startup reclaim waits for them (startStartupReads).
+	secrets := newSecretStore(t, secretLedgerPath())
+	// Asked before anything here starts a process: only a child can be a job handed on (adoptRecordedJobs).
+	mayAdoptJobs := hasChildProcess()
+	startupReads := startStartupReads(pool, secrets)
+	runnerSecretStore.Store(secrets)
+	defer runnerSecretStore.Store(nil)
 	// A managed runner's volume check (managed_repo_recovery.go) and the emptying of its /tmp, a directory of its data
 	// volume that outlives the container (managed_tmp.go). Started now, before anything here runs Git on the volume or
 	// writes in /tmp, and not waited for: the link and the first heartbeat go beside them, and what uses a checkout
 	// waits for them (startupVolume).
+	stepBegan = time.Now()
 	startManagedVolumeWork(pool)
+	logStartupStep("starting the volume check and the /tmp emptying", stepBegan)
 	// Remote SubAgents a previous process was hosting when it ended unreported: worktrees removed, runs INTERRUPTED.
 	// Once the startup volume check is done with those worktrees.
 	go func() {
 		awaitStartupVolume(context.Background(), "the recovery of remote SubAgents")
 		recoverRemoteSubagents(t)
 	}()
-	// A copy of the Google sign-in lives in a session's directory only while an agy runs on it; the
-	// copies a crash or a kill left behind go before any session starts again.
-	pruneAntigravityTokenCopies()
-	// Owner-request secrets (secret_store.go): every file past its expiry goes now, before any session is reclaimed,
-	// whether or not the control plane can be reached. What is still live is held again from the ledger.
-	secrets := newSecretStore(t, secretLedgerPath())
-	secrets.startup()
-	runnerSecretStore.Store(secrets)
-	defer runnerSecretStore.Store(nil)
 	// Heartbeat answers are applied here, and the ledger's expiries are checked every minute.
 	secretSync := newSecretReconciler(secrets)
 	forkRefs := newForkRefSweeper()
 	var syncRefs syncRefSweeper
 	secretCtx, stopSecrets := context.WithCancel(context.Background())
 	defer stopSecrets()
-	go secretSync.run(secretCtx, secretExpiryInterval)
+	// Not before the ledger has been read again (startStartupReads): an answer applied first would deliver again what
+	// the ledger still holds.
+	go func() {
+		if awaitStartupReads(secretCtx, startupReads, "the secret reconciler") {
+			secretSync.run(secretCtx, secretExpiryInterval)
+		}
+	}()
 	// The runner link (link_mode.go), which carries t's daemon calls. Started before anything sends on t.
 	stopLink := startLink(t)
 	defer stopLink()
@@ -1863,7 +1872,24 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Whether session checkouts here are cloned from their workspace's checkout or written out by git: the worktrees
 	// root's filesystem is probed at start, so that the log says which before the first checkout is made. A checkout
 	// made later probes again only on a filesystem not probed yet (clone_checkout.go).
-	_, _ = clonableFilesystem(worktreesDir())
+	// A managed runner's probe writes on its data volume, so it runs beside the link and the first heartbeat, and with it
+	// the one for the sharing of duplicate files on that volume while it is idle (managed_dedupe.go).
+	var dedupe atomic.Pointer[homeDedupe]
+	probeCloning := func() {
+		began := time.Now()
+		_, _ = clonableFilesystem(worktreesDir())
+		logStartupStep("probing whether checkouts can be cloned", began)
+	}
+	if currentManagedInstance() == nil {
+		probeCloning()
+	} else {
+		go func() {
+			probeCloning()
+			if home, err := os.UserHomeDir(); err == nil {
+				dedupe.Store(newHomeDedupe(home))
+			}
+		}()
+	}
 
 	loopCtx, stopLoop := context.WithCancelCause(context.Background())
 	loopCancel := func() { stopLoop(nil) }
@@ -1871,7 +1897,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// A managed runner takes no new work while its data volume is below its free-space reserve
 	// (managed_disk_reserve.go). Checked once now, before the reclaim and the first claim.
 	if currentManagedInstance() != nil {
+		stepBegan = time.Now()
 		watchDataVolumeReserve(loopCtx, pool, func() string { return measureDataVolumeHold(&storage) }, dataVolumeCheckInterval)
+		logStartupStep("measuring the data volume's free space", stepBegan)
 	}
 	// The other half of what a finished session's checkout can hold: one that still has
 	// uncommitted work is never reclaimed, so the control plane is told which ones those are
@@ -2048,8 +2076,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// as this loop runs, and a second blocked answer stops the running Anthropic-bound Claude turns. It
 	// starts from the decided answers kept on disk before this start, so a runner restarted on a blocked
 	// verdict carries it over as one that kept running would, and says so once.
+	stepBegan = time.Now()
 	regionCheck := newClaudeRegionCheck(t, cfg.Name, claudeRegionStorePath())
 	logln(regionCheck.kept)
+	logStartupStep("reading the kept Claude region answers", stepBegan)
 	regionCheck.lifetime = loopCtx
 	claudeRegion.Store(regionCheck)
 	defer claudeRegion.Store(nil)
@@ -2237,13 +2267,17 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Before the heartbeat, which is what claims work: a result an earlier process of this image ran
 	// and could not deliver is offered to the control plane first, so a job this machine is holding a
 	// finished answer for is settled rather than claimed and run again (integration_result_spool.go).
+	stepBegan = time.Now()
 	replaySpooledIntegrationResults(loopCtx, t)
+	logStartupStep("offering spooled integration results", stepBegan)
 
 	// A scratch worktree a process killed mid-landing left under the worktrees directory is
 	// nobody's work; it goes before this process can claim a job. The ones builds before the move
 	// staged beside their workspace are swept once the first heartbeat names the workspaces (the
 	// beat function below), because only the control plane knows those directories.
+	stepBegan = time.Now()
 	sweepIntegrationScratch([]string{worktreesDir()}, nil)
+	logStartupStep("sweeping leftover integration scratch checkouts", stepBegan)
 
 	// Heartbeat every 30s, and first right after the reclaim below; honor server-requested cancellations.
 	hbStop := make(chan struct{})
@@ -2270,18 +2304,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	resets := newCodexResetRelay(resetCtx, t, resetConsumer.execute, &heartbeatOps)
 	// A managed instance's side of idle sleep (managed_sleep.go); unused by a self-managed runner.
 	sleeper := newManagedSleep()
-	// A managed instance shares the duplicate files on its own volume while it is idle (managed_dedupe.go).
-	var dedupe *homeDedupe
-	if currentManagedInstance() != nil {
-		if home, err := os.UserHomeDir(); err == nil {
-			dedupe = newHomeDedupe(home)
-		}
-	}
-	defer dedupe.stop()
+	defer func() { dedupe.Load().stop() }()
 	// What the workload report says: a dedupe pass is one of its operations, so the runner is not put to sleep under it.
 	managedWorkload := func() ManagedWorkload {
 		counts := managedWorkloadCounts(pool, &heartbeatOps, login, install)
-		counts.Operations += dedupe.inFlight()
+		counts.Operations += dedupe.Load().inFlight()
 		return counts
 	}
 	// Closed once a managed instance's first heartbeat has been taken, or given up on
@@ -2331,7 +2358,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			if currentManagedInstance() != nil {
 				// The pass itself left out: whether anything else is at work. One is not started for a stop already
 				// under way, nor once a sleep request has been accepted.
-				dedupe.tick(managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() && !draining && !sleeper.hasAccepted())
+				dedupe.Load().tick(managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() && !draining && !sleeper.hasAccepted())
 				report := sleeper.report(managedWorkload())
 				workload = &report
 			}
@@ -3237,6 +3264,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// reclaimStarter.expectRest), and every open session supervised, since such a control plane names
 	// nothing to attach.
 	var startupStarts *reclaimStarter
+	// Not before the jobs the image before handed on are adopted, the leftover Antigravity sign-in copies removed and
+	// the expired owner secrets gone (startStartupReads): every session start, claim and sweep comes after this reclaim.
+	awaitStartupReads(loopCtx, startupReads, "the startup reclaim")
 	reclaimBegan := time.Now()
 	hostNeeded := sessionsNeedingAHost(pool, t)
 	byNeed := true
@@ -3784,6 +3814,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// "install". Stop signal forwarding first so this final channel check cannot
 	// miss a delivery racing with the return value.
 	signal.Stop(sig)
+	// A managed runner may stop before its adoption of the jobs the image before handed on has ended
+	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline. With no
+	// job to adopt, as after every start of a container, it does not wait.
+	if mayAdoptJobs {
+		adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
+		awaitStartupReads(adoptWait, startupReads, "the stop")
+		adoptWaitDone()
+	}
 	// Never enter another run loop in this process while an old session goroutine
 	// may still own its credential or worktree. The service manager can restart a
 	// timed-out daemon; foreground mode exits cleanly for operator intervention.

@@ -56,8 +56,8 @@ Then:
    `origin/main` with nothing uncommitted. Read the notes, then merge the release commit into `main`.
 2. **Tag and watch**, in the background: `delegate({ description: "Tag and watch release <version>", size: "S",
    background: true, prompt: <the tag brief> })`. End the turn: Orbit wakes this session with the result.
-3. **Publish the Orbit Cloud runner image** on orbit-ws03, in the background, once the tag is pushed, then pull it
-   onto the k3s node through orbit-ws03 (see [Orbit Cloud runner image](#orbit-cloud-runner-image)).
+3. **Publish the Orbit Cloud runner image** on orbit-ws03, in the background, once the tag is pushed (see
+   [Orbit Cloud runner image](#orbit-cloud-runner-image)).
 4. **Report** the tag, the run's link, each job's outcome, the TestFlight and Android state, the Orbit Cloud runner
    image, and any job that failed with its log lines. A failed job is reported, not retried: re-running or deleting a tag is the
    session's decision (see Notes).
@@ -152,31 +152,16 @@ the first step that fails; do not improvise around a guard. Never push to git, n
 5. Hand back: whether each image was built or already there, the digests it printed (runner, orbit-sandbox, orbit-sandbox-base), and on failure the last 40 lines.
 ```
 
-**Then pull it onto the node.** Once the publish brief hands back its `✓` line, take the reference by digest from it
-(`10.66.0.3:30500/orbit-cloud-runner@sha256:<64 hex>`, the one a deploy writes into the profile) and pull it onto
-production's k3s node, workspace **orbit-ws03** (`workstation`), in the background:
-`delegate({ description: "Pull Orbit Cloud runner <version> onto the node", size: "S", workspace: "orbit-ws03",
-background: true, prompt: <the pre-pull brief> })`. A runner's Pod pulls its image only as it starts, so without this
-the first runner to start after the deploy waits for the 1.5 GB pull first: 116 s on 2026-11-25, against about 9 s for
-the ones after it. The pull is bounded by the registry link, not by the image: on 2026-11-26 it took 1773 s (~30 min
-at 0.2–1 MB/s) and outlasted a 30-minute job limit. It is idempotent, and containerd keeps a partial ingest, so a
-same-command re-run resumes where the first stopped; a failed or killed pull costs nothing but that wait: report it
-with the release's result, and do not hold the release for it.
-
-The pre-pull brief: fill in `<version>` and `<ref>`.
-
-```text
-Pull the Orbit Cloud runner image of release v<version> onto this k3s node, so that the first runner to start on it
-does not wait for the pull. Answer in English. Run as root. Change nothing else on the node: no Pod, no other image,
-no k3s setting. Stop and report at the first step that fails.
-
-1. `git -C /root/orbit fetch --quiet origin "refs/tags/v<version>:refs/tags/v<version>"`.
-2. `git -C /root/orbit show "v<version>:deploy/managed-runner/prepull-runner-image.sh" | bash -s -- <ref>`. It usually
-   takes a minute or two, but a slow registry link can make it far longer (1773 s on 2026-11-26). containerd keeps a
-   partial ingest, so if the command is interrupted or a host limit kills it, run the same command again to resume —
-   that is not a failure. It must end with a line starting `✓ <ref> is on this node`.
-3. Hand back its last lines.
-```
+**The pull onto the node is the deploy's own step.** A two-stage deploy that writes this image into the hosted
+runners' profile pulls it onto production's k3s node first, before the profile changes: release.sh runs
+`deploy/managed-runner/prepull-runner-image.sh` on the build host, which is that node, for the image and for the
+stable image when the deploy changes it. A runner's Pod pulls its image only as it starts (IfNotPresent), so without
+this the first runner to start after the deploy waits for the 1.5 GB pull: 116 s on 2026-11-25, against about 9 s for
+the ones after it. A pull that fails stops the deploy before anything changes, saying so and naming the image, so no
+deploy moves runners to an image the node lacks; the deploy's plan only says whether each image is on the node, and
+changes nothing. The pull is bounded by the registry link, not by the image: on 2026-11-26 it took 1773 s (~30 min at
+0.2–1 MB/s). It is idempotent, and containerd keeps a partial ingest, so an interrupted deploy's re-run resumes where
+the first stopped.
 
 ## How to use
 
