@@ -8,7 +8,6 @@ export const PANEL_BREAKPOINT = {
   chatDock: 1200,
   chatWide: 1440,
   taskDock: 1640,
-  driveWithChat: 1760,
 } as const;
 
 type Row = RefObject<HTMLElement | null> | HTMLElement | null;
