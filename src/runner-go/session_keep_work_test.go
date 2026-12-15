@@ -156,6 +156,7 @@ func TestRemoteSubagentNotStoppedWhenItsCoordinatorHandsOver(t *testing.T) {
 	r.call("subagent_start", map[string]interface{}{
 		"toolUseId": "toolu_delegate", "description": "build", "prompt": "build", "background": true,
 	})
+	s.stopRemoteSubagentsOnCleanup(t)
 
 	s.queue(RunInboxResponse{TurnID: "end-1", Kind: "end", Content: keepWorkEnd})
 	waitUntil(t, func() bool { return r.pathIndex("/finalize") >= 0 }, "the session was never finalized")
