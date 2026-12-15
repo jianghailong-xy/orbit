@@ -65,11 +65,14 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         return ProjectLandingCandidate.decode(json)
     }
     /** Owner interactive decline of an `AWAITING_OWNER` landing candidate (`POST /projects/:id/landings/:candidateId/decline`). */
-    suspend fun declineLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
+    suspend fun declineLandingCandidate(id: String, candidateId: String, reason: String? = null, reasonKind: LandingDeclineKind? = null): ProjectLandingCandidate? {
         val json = send(
             "candidate:decline:$candidateId",
             listOf("projects", id, "landings", candidateId, "decline"),
-            body = buildJsonObject { reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) } },
+            body = buildJsonObject {
+                reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) }
+                reasonKind?.let { put("reasonKind", it.name) }
+            },
         ) as? JsonObject
         return ProjectLandingCandidate.decode(json)
     }
@@ -82,6 +85,10 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         ) as? JsonObject
         return ProjectLandingCandidate.decode(json)
     }
+    suspend fun answerOpenItem(id: String, itemId: String, option: Int) =
+        send("owner-answer:$itemId:$option", listOf("projects", id, "open-items", itemId, "answer"),
+            body = buildJsonObject { put("option", option) })
+
     suspend fun openItems(id: String) = readObject(listOf("projects", id, "open-items"))
     suspend fun coordinator(id: String) = readObject(listOf("projects", id, "coordinator", "status"))
     suspend fun graph(id: String) = readObject(listOf("projects", id, "dependency-graph"))

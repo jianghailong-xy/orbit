@@ -11,15 +11,15 @@ import { Switch } from '../../components/ui/Switch';
 import { useNow } from '../../components/WatchParts';
 import {
   accountDiskLine,
-  androidLabel,
-  ANDROID_STOP_COPY,
   billName,
   coreHoursLine,
   coreHoursNumber,
   deletedLine,
+  ephemeralStopCopy,
   failureLine,
   groupRank,
   imageLine,
+  machineLabel,
   monthLabel,
   purposeLine,
   queuedLine,
@@ -173,7 +173,11 @@ export function SandboxesSettingsPage() {
   });
 
   const stopping = stoppedByTurningOff(activeRows);
-  const question = turnOffQuestion(stopping.length, stopping.filter((row) => row.kind === 'ANDROID').length);
+  const question = turnOffQuestion(
+    stopping.length,
+    stopping.filter((row) => row.kind === 'ANDROID').length,
+    stopping.filter((row) => row.kind === 'WINDOWS').length,
+  );
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
   const queued = activeRows.filter((row) => row.state === 'QUEUED').length;
   // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
@@ -360,7 +364,8 @@ function BillRow({
   largest: number;
   onStop: () => unknown;
 }) {
-  const android = androidLabel(row);
+  const machine = machineLabel(row);
+  const stopCopy = ephemeralStopCopy(row);
   const live = row.state === 'RUNNING';
   const metered = METERED.has(row.state);
   const state = live
@@ -378,7 +383,7 @@ function BillRow({
         <div className="settings-row-text">
           <div className="settings-row-title sandbox-account-name">{billName(row)}</div>
           <div className="settings-row-description sandbox-account-facts">
-            {android && purposeLine(row) && `${android} · `}
+            {machine && purposeLine(row) && `${machine} · `}
             {state}
             {row.runsForSessionId === null ? (
               ' · for your own terminal'
@@ -397,7 +402,7 @@ function BillRow({
             {live && (
               <Popconfirm
                 title="Stop this sandbox?"
-                description={android ? `It stops adding core-hours. ${ANDROID_STOP_COPY}` : "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."}
+                description={stopCopy ? `It stops adding core-hours. ${stopCopy}` : "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."}
                 confirmText="Stop"
                 danger
                 onConfirm={onStop}
@@ -417,7 +422,7 @@ function BillRow({
             <span className="sandbox-meter-label">Memory</span>
             <span className="sandbox-meter-value">{res.memory}</span>
           </div>
-          {!android && (
+          {!machine && (
             <div className={`sandbox-meter${res.disk.warn ? ' warn' : ''}`} data-resource="disk">
               <span className="sandbox-meter-label">Disk</span>
               <span className="sandbox-meter-value">{res.disk.detail}</span>
@@ -444,7 +449,7 @@ function SandboxRow({
   now: number;
   coreHours: number | null;
 }) {
-  const android = androidLabel(row);
+  const machine = machineLabel(row);
   const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
   const gone = row.state === 'PURGED';
@@ -456,10 +461,10 @@ function SandboxRow({
     <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
       <div className="settings-row-text">
-        <div className="settings-row-title sandbox-account-name">{purpose ?? android ?? image}</div>
+        <div className="settings-row-title sandbox-account-name">{purpose ?? machine ?? image}</div>
         <div className="settings-row-description sandbox-account-facts">
           {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
-          {android ? (purpose && ` · ${android}`) : ` · ${image}${digest ? ` @${digest}` : ''}`}
+          {machine ? (purpose && ` · ${machine}`) : ` · ${image}${digest ? ` @${digest}` : ''}`}
         </div>
       </div>
       <div className="settings-row-control sandbox-account-side">

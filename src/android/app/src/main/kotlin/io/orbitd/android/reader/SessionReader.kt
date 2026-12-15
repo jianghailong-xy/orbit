@@ -534,6 +534,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val unanchoredLiveCandidate = remember(
         isCoordinatorSession,
         landingCandidateHost.activeCandidate,
+        landingCandidateHost.declinedHere,
         landingCandidateHost.candidates,
         landingCandidateHost.lineageByAncestor,
         state.window.events,
@@ -541,7 +542,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         if (!isCoordinatorSession) null
         else landingCandidateHost.unanchoredLiveCandidate(state.window.events)
     }
-    val awaitingLandingCandidate = landingCandidateHost.activeCandidate?.takeIf { it.isAwaitingOwner }
+    val awaitingLandingCandidate = landingCandidateHost.activeCandidate?.takeIf { it.isWaitingForOwnerApproval }
     // What the needs-you bar counts in this conversation (iOS `ConsoleModel.openBelowRows`), and which way it lies from
     // the reader: the cards are drawn in the rail before the tail, so they are above only once the reader is past it. A question
     // answered here stops counting with the press, not with the read after it (A08-13).
@@ -809,6 +810,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             }
         }
     }
+    val landingReview = landingCandidateHost.review.copy(revealReplacement = revealLandingCandidate)
     // An exception delivery's Go to the item card ↑ (board card-ui-polish ②; iOS `revealOpenItemCard`): the item's own card, brought into
     // view the way a waiting card is, wherever this conversation's rail draws it — false when it draws none, which the delivery card says.
     val revealItemCard: (String) -> Boolean = { itemId ->
@@ -1065,7 +1067,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         LocalSubagentStopAction provides stopSubagentAction,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
         LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards,
-        LocalLandingCandidates provides landingCandidateHost) {
+        LocalLandingCandidates provides landingCandidateHost.copy(review = landingReview)) {
         SessionCardsReads(cards)
         val cardsEnv = rememberSessionCardsEnv(cards, orderedVisibleCards)
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1542,6 +1544,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                     onCancel = landingCandidateHost.onCancel,
                                     hasCoordinator = landingCandidateHost.hasCoordinator,
                                     loadEvidence = landingCandidateHost.loadEvidence,
+                                    compact = true,
+                                    review = landingReview,
                                 )
                             }
                         }

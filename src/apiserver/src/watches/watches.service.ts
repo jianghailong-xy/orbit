@@ -28,6 +28,7 @@ import {
   type WatchSnapshot,
   type WatchState,
   type WatchTargetKind,
+  type WatchTargetLandingView,
   type WatchTargetStatusView,
   type WatchTargetTaskView,
 } from '@orbit/shared';
@@ -139,6 +140,7 @@ type NamedWatchRow = Omit<WatchRow, 'targets'> & {
     targetTitle: string | null;
     targetStatus: WatchTargetStatusView | null;
     targetTask: WatchTargetTaskView | null;
+    targetLanding: WatchTargetLandingView | null;
   })[];
   deadLetterCount: number;
 };
@@ -439,6 +441,35 @@ export class WatchesService {
    * so the sessions are read first, for their task ids: three reads for the whole answer, however many
    * targets it names. A task this account cannot read is not named, and the session target names none.
    */
+  /**
+   * The LANDING sessions among a watch's session targets, by session id: how each landing settled (null while it is
+   * open — its run state says AWAITING_INPUT all that time) and its project's coordinator, where a reader follows a
+   * landing now that it has no page of its own. Two reads, made only when some target is a landing.
+   */
+  private async landingTargets(
+    ownerId: string,
+    sessions: ReadonlyArray<{ id: string; sessionKind: string }>,
+  ): Promise<Map<string, WatchTargetLandingView>> {
+    const ids = sessions.filter((row) => row.sessionKind === 'LANDING').map((row) => row.id);
+    if (ids.length === 0) return new Map();
+    const landings = await this.prisma.projectLanding.findMany({
+      where: { sessionId: { in: ids }, ownerId },
+      select: { sessionId: true, projectId: true, settledAs: true },
+    });
+    const projectIds = [...new Set(landings.map((row) => row.projectId))];
+    const projects = projectIds.length === 0
+      ? []
+      : await this.prisma.project.findMany({
+          where: { id: { in: projectIds }, ownerId },
+          select: { id: true, coordinatorSessionId: true },
+        });
+    const coordinatorOf = new Map(projects.map((row) => [row.id, row.coordinatorSessionId]));
+    return new Map(landings.map((row) => [row.sessionId, {
+      settledAs: row.settledAs,
+      coordinatorSessionId: coordinatorOf.get(row.projectId) ?? null,
+    }]));
+  }
+
   private async named(ownerId: string, watches: WatchRow[]): Promise<NamedWatchRow[]> {
     const idsOf = (kind: WatchTargetKind): string[] => [
       ...new Set(
@@ -453,6 +484,7 @@ export class WatchesService {
           select: { id: true, title: true, taskId: true, ...LEGACY_STATUS_SELECT },
         });
     const landings = await readLandingSettlements(this.prisma, sessions);
+    const landingById = await this.landingTargets(ownerId, sessions);
     const taskIds = [...new Set([...idsOf('TASK'), ...sessions.flatMap((row) => (row.taskId ? [row.taskId] : []))])];
     const [tasks, carriers] = await Promise.all([
       taskIds.length === 0
@@ -474,7 +506,12 @@ export class WatchesService {
       const { running, queued } = taskRunOverlay(carriers.get(row.id));
       taskById.set(row.id, { id: row.id, title: row.title, status: { status: row.status, running, queued } });
     }
-    const read = new Map<string, { title: string | null; status: WatchTargetStatusView; task: WatchTargetTaskView | null }>();
+    const read = new Map<string, {
+      title: string | null;
+      status: WatchTargetStatusView;
+      task: WatchTargetTaskView | null;
+      landing?: WatchTargetLandingView | null;
+    }>();
     for (const row of sessions) {
       const state = deriveSessionRunState({ status: legacySessionStatus(row, landings.get(row.id)), endReason: row.endReason });
       read.set(`SESSION:${row.id}`, {
@@ -485,6 +522,7 @@ export class WatchesService {
           queued: state === SessionRunState.QUEUED,
         },
         task: row.taskId ? taskById.get(row.taskId) ?? null : null,
+        landing: landingById.get(row.id) ?? null,
       });
     }
     for (const task of taskById.values()) {
@@ -499,6 +537,7 @@ export class WatchesService {
           targetTitle: row?.title ?? null,
           targetStatus: row?.status ?? null,
           targetTask: row?.task ?? null,
+          targetLanding: row?.landing ?? null,
         };
       }),
       // Counted from the deliveries this read already carries: every Match's, and the one the watch's end owes.
