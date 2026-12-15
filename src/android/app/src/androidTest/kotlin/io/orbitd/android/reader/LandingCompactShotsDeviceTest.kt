@@ -81,7 +81,7 @@ class LandingCompactShotsDeviceTest {
                             Text("Submitted the three sync badge tasks for landing.", modifier = Modifier.padding(bottom = 8.dp))
                             InlineLandingCandidateCard(
                                 candidate = candidate, now = now, hasCoordinator = true, compact = compact,
-                                onApprove = { null }, onDecline = { null }, onCancel = { null },
+                                onApprove = { null }, onDecline = { _, _, _ -> null }, onCancel = { null },
                             )
                             Text("I'll tell you when it lands.", modifier = Modifier.padding(top = 12.dp))
                         }
