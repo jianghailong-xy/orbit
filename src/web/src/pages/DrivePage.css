@@ -627,11 +627,17 @@ span.files-title-parent {
   border-radius: 0;
   box-shadow: none;
 }
-/* The viewer's Details panel: a file's facts, under the viewer's close button. */
+/* The viewer's Details card: a file's facts (ImagePreview's aside is the card). */
 .files-pane.in-viewer {
+  position: relative;
   width: auto;
-  padding: 64px 24px 24px;
-  border-left: 0;
+  padding: 0;
+  border: 0;
+}
+.files-pane.in-viewer .files-pane-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
 }
 .files-pane-name {
   margin: 0;
@@ -653,6 +659,7 @@ span.files-title-parent {
 }
 .files-pane.in-viewer .files-pane-facts {
   grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
   column-gap: 16px;
 }
 .files-pane-facts dt {

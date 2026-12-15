@@ -316,8 +316,8 @@ function EarlierVersions({ file }: { file: DriveEntry }) {
 }
 
 /**
- * A file's facts in the viewer's Details panel (board drive-file-viewer 01 ③), with its ⋯ menu. Download and Share
- * link… are the viewer's own.
+ * A file's facts in the viewer's Details card, with its ⋯ menu. Its name, size, Download and Share link… are in the
+ * viewer's bar right under it.
  */
 function DetailsPane({
   entry,
@@ -333,8 +333,6 @@ function DetailsPane({
   const detail = useQuery(driveEntryQuery(entry.id));
   return (
     <aside className="files-pane in-viewer" aria-label={`${entry.name} details`}>
-      <h2 className="files-pane-name">{entry.name}</h2>
-      <div className="files-pane-kind">{formatSize(entry.sizeBytes)}</div>
       <dl className="files-pane-facts">
         <dt>Last written</dt>
         <dd>{formatWhen(entry.lastWriter.at)}</dd>

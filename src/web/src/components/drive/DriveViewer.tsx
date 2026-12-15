@@ -212,6 +212,7 @@ export function DriveViewer({
         )
       }
       aside={details && showDetails ? <OverlayScope>{details(file)}</OverlayScope> : undefined}
+      onAsideClose={() => setShowDetails(false)}
       caption={
         <div className="files-viewer-caption">
           <div className="files-viewer-name" title={file.name}>{file.name}</div>

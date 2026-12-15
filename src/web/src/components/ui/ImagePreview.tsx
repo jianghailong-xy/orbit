@@ -63,8 +63,10 @@ export interface ImagePreviewProps {
    * wheel and a finger scroll the page rather than move a picture.
    */
   stage?: ReactNode;
-  /** A panel down the viewer's right side; the picture or page, the arrows and the footer keep to the room left of it. */
+  /** A card floating over the picture or page, above the buttons that opened it; nothing moves to make room for it. */
   aside?: ReactNode;
+  /** Esc, or a press on the dark area, while the card shows: it closes first, the viewer on the next one. */
+  onAsideClose?: () => void;
   /** Offer a Full screen / Exit full screen toggle (F shortcut + browser Fullscreen API) for edge-to-edge reading. */
   allowFullscreen?: boolean;
 }
@@ -182,7 +184,7 @@ function useImageTransform(
  * moves it; ←/→ page a group. Esc, the close button or a press on the mask
  * closes it, and focus goes back where it was.
  */
-export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, aside, allowFullscreen = false }: ImagePreviewProps) {
+export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, aside, onAsideClose, allowFullscreen = false }: ImagePreviewProps) {
   const layer = useOverlayChild(open, onClose);
   const popupNode = useRef<HTMLDivElement | null>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -547,6 +549,8 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
     ...fullscreenAction,
   ];
   const { x, y, scale, rotate, flipX, flipY } = transform;
+  // Full screen hides the footer, and the card with it.
+  const asideShown = aside != null && !fullscreen && onAsideClose != null;
 
   return (
     <BaseDialog.Root
@@ -558,13 +562,18 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
           exitFullscreen();
           return;
         }
+        if (asideShown && details.reason === 'escape-key') {
+          details.cancel();
+          onAsideClose!();
+          return;
+        }
         handleClose();
       }}
     >
       <BaseDialog.Portal container={typeof document === 'undefined' ? undefined : layer.getContainer()}>
         <BaseDialog.Popup
           ref={setPopup}
-          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${aside != null ? ' orbit-image-preview-asided' : ''}${fullscreen ? ' orbit-image-preview-fullscreen' : ''}`}
+          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${fullscreen ? ' orbit-image-preview-fullscreen' : ''}`}
           style={{ zIndex: layer.zIndex + 80 }}
           aria-label={item?.alt || 'Image preview'}
           // Focus starts on the close button, as it did in the replaced preview; Base UI would move it a frame later.
@@ -573,7 +582,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
             return false;
           }}
         >
-          <div className="orbit-image-preview-mask" onClick={handleClose} />
+          <div className="orbit-image-preview-mask" onClick={asideShown ? onAsideClose : handleClose} />
           <div
             ref={body}
             className="orbit-image-preview-body"
@@ -679,11 +688,11 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
                   ))}
                 </div>
               </OverlayScope>
-            </div>
-          )}
-          {aside != null && (
-            <div ref={asideRef} className="orbit-image-preview-aside">
-              {aside}
+              {aside != null && (
+                <div ref={asideRef} className="orbit-image-preview-aside">
+                  {aside}
+                </div>
+              )}
             </div>
           )}
         </BaseDialog.Popup>

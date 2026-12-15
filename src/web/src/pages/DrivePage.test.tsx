@@ -584,7 +584,7 @@ describe('the folder tree and the list', () => {
       }
     });
 
-    it('shows the file’s details beside it, kept open while paging, and shares from the viewer', async () => {
+    it('shows the file’s details in a card over it, kept open while paging, and Esc closes the card before the viewer', async () => {
       await visit('/drive?folder=f-ui');
       await menu('sign-in-v3.png', 'Open');
       await until(() => expect(caption()).toContain('sign-in-v3.png'));
@@ -594,12 +594,15 @@ describe('the folder tree and the list', () => {
       await click(details());
       expect(details().getAttribute('aria-pressed')).toBe('true');
       const panel = () => viewer()!.querySelector('.orbit-image-preview-aside .files-pane.in-viewer');
-      await until(() => expect(panel()?.querySelector('.files-pane-name')?.textContent).toBe('sign-in-v3.png'));
+      expect(panel()?.closest('.orbit-image-preview-footer'), 'the card stands on the bar, not in a column').toBeTruthy();
       await until(() => expect(panel()?.querySelector('.files-pane-path')?.textContent).toBe('/Drive/Orbit UI migration/sign-in-v3.png'));
       // Download and Share link… are the pill's, not the panel's.
       expect(button('Download', panel()!)).toBeUndefined();
       await key(document.body, 'ArrowLeft');
-      await until(() => expect(panel()?.querySelector('.files-pane-name')?.textContent).toBe('migration-notes.md'));
+      await until(() => expect(panel()?.querySelector('.files-pane-path')?.textContent).toBe('/Drive/Orbit UI migration/migration-notes.md'));
+      await key(document.body, 'Escape');
+      await until(() => expect(panel()).toBeNull());
+      expect(viewer()).not.toBeNull();
 
       await click(viewer()!.querySelector('[aria-label="Share link…"]')!);
       await until(() => expect(viewer()).toBeNull());
