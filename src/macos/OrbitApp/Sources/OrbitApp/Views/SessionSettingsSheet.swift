@@ -51,6 +51,8 @@ struct SessionSettingsSheet: View {
 struct SessionSettingsColumn: View {
     @Environment(AppModel.self) private var app
     let sessionID: String
+    /// What the column reads and writes through; nil is the server's (`APIClient`). The evidence shots pass a fixture.
+    var api: SessionSettingsAPI? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,8 +71,10 @@ struct SessionSettingsColumn: View {
             }
             .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
             Divider()
-            if let baseURL = app.baseURL {
-                // One model per session: switching conversations reads the new one's settings afresh.
+            // One model per session: switching conversations reads the new one's settings afresh.
+            if let api {
+                SessionSettingsColumnBody(sessionID: sessionID, api: api).id(sessionID)
+            } else if let baseURL = app.baseURL {
                 SessionSettingsColumnBody(sessionID: sessionID,
                                           api: APIClient(baseURL: baseURL, tokenStore: app.tokenStore))
                     .id(sessionID)
