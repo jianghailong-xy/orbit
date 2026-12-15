@@ -622,7 +622,7 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
 3. **Keep the pin among the 3 newest tags.** The registry's hourly prune
    (`deploy/registry/prune.yaml`) keeps the 3 newest tags of each repository and what production (`10.66.0.4`)
    pulled. Production never pulls a sandbox image: the k3s node does, by digest, so nothing else protects the pin.
-   A fourth newer push to `orbit-windows-win11-dev` deletes the pinned manifest while the profile still names it.
+   A third newer push to `orbit-windows-win11-dev` deletes the pinned manifest while the profile still names it.
    The next create on a node without the image then fails. So move the profile's pin to a new image before the third
    newer tag is pushed, and check after each push:
 
