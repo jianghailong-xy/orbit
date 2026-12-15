@@ -69,23 +69,6 @@ final class WatchContractTests: XCTestCase {
         }
     }
 
-    /// A card can only offer a move the server's machine has, from the state the watch is in.
-    func testEveryOfferedControlIsALegalMove() {
-        for state in WatchState.allCases {
-            for control in WatchStateMachine.controls(for: state) {
-                guard let next = control.resultingState else { continue }
-                XCTAssertTrue(WatchStateMachine.canTransition(from: state, to: next),
-                              "\(control) offered on \(state) would move it to \(next)")
-            }
-        }
-        XCTAssertEqual(WatchStateMachine.controls(for: .active), [.view, .edit, .pause, .stop])
-        XCTAssertEqual(WatchStateMachine.controls(for: .paused), [.view, .edit, .resume, .stop])
-        for state in WatchStateMachine.terminal.union([.unknown]) {
-            XCTAssertEqual(WatchStateMachine.controls(for: state), [.view], "\(state)")
-        }
-        XCTAssertEqual(WatchControl.allCases.map(\.title), ["View", "Edit", "Pause", "Resume", "Stop"])
-    }
-
     func testTargetAndDeliveryStatesMatchTheContract() throws {
         let states = try object(contract()["states"], "states")
         let target = try object(states["target"], "states.target")
@@ -109,8 +92,6 @@ final class WatchContractTests: XCTestCase {
             XCTAssertEqual(definition["targetKind"] as? String, leaf.targetKind?.rawValue, leaf.rawValue)
             XCTAssertEqual(definition["sinceVersion"] as? Int ?? 1, leaf.sinceVersion, leaf.rawValue)
             XCTAssertTrue(served.contains(try XCTUnwrap(leaf.sinceVersion)), leaf.rawValue)
-            // Only a leaf of the grammar this build writes may be sent back.
-            XCTAssertEqual(WatchPredicate.all(leaf).isWritable, leaf.sinceVersion == WatchPredicate.version, leaf.rawValue)
         }
         // A leaf some later grammar adds is still one this build reads as a leaf it does not know.
         XCTAssertEqual(try JSONDecoder().decode([WatchLeaf].self, from: Data("[\"TASK_REOPENED\"]".utf8)), [.unknown])
@@ -134,8 +115,6 @@ final class WatchContractTests: XCTestCase {
             XCTAssertEqual(try JSONDecoder().decode(WatchPredicate.self, from: data), term, "\(term)")
         }
         XCTAssertEqual(encoded[2]["count"] as? Int, 2)
-        XCTAssertFalse(WatchPredicate.atLeast(2, .taskDone).isWritable)
-        XCTAssertFalse(WatchPredicate.anyOf([.all(.taskDone), .atLeast(2, .taskDone)]).isWritable)
         // A quorum that states no count is no quorum this build can say.
         let bare: [String: Any] = ["kind": "AT_LEAST", "over": "ALL_TARGETS", "leaf": WatchLeaf.taskDone.rawValue]
         XCTAssertEqual(try JSONDecoder().decode(WatchPredicate.self, from: JSONSerialization.data(withJSONObject: bare)),
@@ -229,14 +208,15 @@ final class WatchContractTests: XCTestCase {
         }
     }
 
-    /// Nothing the Edit sheet offers is a condition the server would refuse.
+    /// Nothing Follow offers is a condition the server would refuse.
     func testEveryOfferedConditionIsOneTheServerAccepts() {
         for kind in [WatchTargetKind.task, .session] {
             let offered = WatchEditing.conditions(for: kind)
             XCTAssertFalse(offered.isEmpty, "\(kind)")
             for predicate in offered {
                 XCTAssertTrue(predicate.isKnown, "\(predicate)")
-                XCTAssertTrue(predicate.isWritable, "\(predicate) is not of the grammar this build writes")
+                XCTAssertTrue(predicate.leaves.allSatisfy { $0.sinceVersion == WatchPredicate.version },
+                              "\(predicate) is not of the grammar this build writes")
                 XCTAssertTrue(predicate.leaves.allSatisfy { $0.targetKind == kind },
                               "\(predicate) would be refused as TARGET_KIND_MISMATCH on \(kind) targets")
                 XCTAssertLessThanOrEqual(depth(predicate), WatchLimits.maxPredicateDepth, "\(predicate)")

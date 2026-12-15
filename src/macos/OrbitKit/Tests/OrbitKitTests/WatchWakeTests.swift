@@ -227,6 +227,5 @@ final class WatchWakeTests: XCTestCase {
         XCTAssertEqual(WatchProjection.targetTitle(kind: .session, id: F.wakeTaskID, name: ""),
                        "Session 0195c0de")
         XCTAssertEqual(WatchProjection.targetTitle(kind: .unknown, id: "x", name: nil), "x")
-        XCTAssertEqual(WatchProjection.shownTargets, 3)
     }
 }

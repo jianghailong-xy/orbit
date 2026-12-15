@@ -338,7 +338,7 @@ final class TaskDetailCopyParityTests: XCTestCase {
         assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.nothingWatching)</div>", in: Self.followedBy)
 
         let editor = try source(Self.watchEditor)
-        assertSays(editor, "{editing ? 'Save' : '\(TaskDetailCopy.follow)'}", in: Self.watchEditor)
+        assertSays(editor, "> \(TaskDetailCopy.follow) </Button>", in: Self.watchEditor)
         XCTAssertEqual(TaskDetailCopy.followTask, "\(TaskDetailCopy.follow) task", "the sheet's title for one task")
         assertSays(editor, "`Follow ${several ? `${targets.length} ${noun}s` : noun}`", in: Self.watchEditor)
         assertSays(editor, "<div className=\"watch-editor-label\">\(TaskDetailCopy.watchingLabel)</div>", in: Self.watchEditor)
@@ -346,13 +346,13 @@ final class TaskDetailCopyParityTests: XCTestCase {
                    in: Self.watchEditor)
         assertSays(editor, "<div className=\"watch-editor-label\">\(TaskDetailCopy.thenLabel)</div>", in: Self.watchEditor)
         assertSays(editor, "<span className=\"watch-editor-option\">\(TaskDetailCopy.notifyMe)</span>", in: Self.watchEditor)
-        assertSays(editor, "{editing ? 'Deadline' : '\(TaskDetailCopy.stopWatchingAfter)'}", in: Self.watchEditor)
+        assertSays(editor, "<div className=\"watch-editor-label\">\(TaskDetailCopy.stopWatchingAfter)</div>", in: Self.watchEditor)
         // The hint, with the web's resume-only clause where the phone (Notify me only) has nothing.
         let hint = TaskDetailCopy.followDeadlineHint.replacingOccurrences(
-            of: "expires.", with: "expires {!editing && action === 'RESUME_SESSION' ? ' and tells the session so' : ''}.")
+            of: "expires.", with: "expires {action === 'RESUME_SESSION' ? ' and tells the session so' : ''}.")
         assertSays(editor, hint, in: Self.watchEditor)
         assertSays(editor, "'\(TaskDetailCopy.followMatchedAtOnce)'", in: Self.watchEditor)
-        assertSays(editor, ": '\(TaskDetailCopy.following)',", in: Self.watchEditor)
+        assertSays(editor, ": '\(TaskDetailCopy.following)')", in: Self.watchEditor)
     }
 
     // MARK: smart model selection (docs/model-routing-design.md §9)

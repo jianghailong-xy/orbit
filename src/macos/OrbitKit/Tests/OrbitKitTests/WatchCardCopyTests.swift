@@ -9,7 +9,6 @@ final class WatchCardCopyTests: XCTestCase {
     private typealias F = WatchFixture
     private let now = WatchFixture.now
     private static let webWatches = "src/web/src/lib/watches.ts"
-    private static let webParts = "src/web/src/components/WatchParts.tsx"
 
     /// A web source, found by walking up from this file. A missing file fails: a check that opts out
     /// reports green on the day the thing it watches goes missing.
@@ -93,24 +92,6 @@ final class WatchCardCopyTests: XCTestCase {
         }
     }
 
-    // MARK: progress
-
-    func testTheBarFillsTowardWhatTheConditionNeeds() {
-        func fraction(_ predicate: [String: Any], _ targets: [[String: Any]]) -> Double {
-            WatchProjection.cardProgressFraction(for: F.watch(predicate: predicate, targets: targets))
-        }
-        XCTAssertEqual(fraction(F.all("TASK_TERMINAL"), F.tasks(1)), 0)
-        XCTAssertEqual(fraction(F.all("TASK_TERMINAL"), F.tasks(3, met: 1)), 0.33)
-        XCTAssertEqual(fraction(F.all("TASK_TERMINAL"), F.tasks(4, met: 4)), 1)
-        // One target settles an ANY watch, and the bar never passes its track.
-        XCTAssertEqual(fraction(F.any("TASK_FAILED"), F.tasks(4, met: 2)), 1)
-        XCTAssertEqual(fraction(F.all("TASK_TERMINAL"), []), 0)
-        // A quorum fills toward its own count.
-        let quorum: [String: Any] = ["kind": "AT_LEAST", "count": 2, "over": "ALL_TARGETS", "leaf": "TASK_DONE"]
-        XCTAssertEqual(fraction(quorum, F.tasks(4, met: 1)), 0.5)
-        XCTAssertEqual(fraction(quorum, F.tasks(4, met: 3)), 1)
-    }
-
     // MARK: times
 
     func testAgoIsTheWebsWording() {
@@ -121,34 +102,6 @@ final class WatchCardCopyTests: XCTestCase {
         XCTAssertEqual(WatchProjection.cardAgo(F.ago(3 * 3_600 + 20 * 60), now: now), "3h 20m ago")
         XCTAssertEqual(WatchProjection.cardAgo(nil, now: now), "never")
         XCTAssertEqual(WatchProjection.cardAgo("not a date", now: now), "unknown")
-    }
-
-    func testAgeNamesWhatHappenedLast() {
-        XCTAssertEqual(WatchProjection.cardAge(for: F.watch(createdAt: F.ago(480)), now: now), "created 8m ago")
-        XCTAssertEqual(WatchProjection.cardAge(for: F.watch(state: "PAUSED", createdAt: F.ago(480)), now: now),
-                       "created 8m ago")
-        let matched = F.watch(state: "MATCHED", matches: [F.match(deliveries: [])], createdAt: F.ago(7_200))
-        XCTAssertEqual(WatchProjection.cardAge(for: matched, now: now), "triggered 1m ago")
-        let expired = F.watch(state: "EXPIRED", createdAt: F.ago(90_000), expiresAt: F.ago(3_600))
-        XCTAssertEqual(WatchProjection.cardAge(for: expired, now: now), "ended 1h ago")
-        XCTAssertEqual(WatchProjection.cardAge(for: F.watch(state: "CANCELLED", createdAt: F.ago(600)), now: now),
-                       "ended 10m ago")
-    }
-
-    func testUpdatedReadsTheLatestChangeAndTheLastLook() {
-        var moved = F.target("T0")
-        moved["lastEvaluatedAt"] = F.ago(120)
-        let watch = F.watch(targets: [moved, F.target("T1")], lastEvaluatedAt: F.ago(20), createdAt: F.ago(600))
-        XCTAssertEqual(WatchProjection.cardLastChange(for: watch, now: now), "Last change 2m ago")
-        XCTAssertEqual(WatchProjection.cardChecked(for: watch, now: now), "checked 20s ago")
-        // Nothing moved since it was made: the creation is the last change.
-        XCTAssertEqual(WatchProjection.cardLastChange(for: F.watch(createdAt: F.ago(480)), now: now), "Last change 8m ago")
-        // A Match is a change too.
-        let matched = F.watch(state: "MATCHED", matches: [F.match(deliveries: [])], createdAt: F.ago(600))
-        XCTAssertEqual(WatchProjection.cardLastChange(for: matched, now: now), "Last change 1m ago")
-        let paused = F.watch(state: "PAUSED", lastEvaluatedAt: F.ago(180))
-        XCTAssertEqual(WatchProjection.cardChecked(for: paused, now: now), "checked 3m ago (paused)")
-        XCTAssertEqual(WatchProjection.cardChecked(for: F.watch(lastEvaluatedAt: nil), now: now), "checked never")
     }
 
     // MARK: what went wrong
@@ -199,18 +152,5 @@ final class WatchCardCopyTests: XCTestCase {
                         "'A deleted target no longer counts toward the condition.'"] {
             XCTAssertTrue(source.contains(written), "\(Self.webWatches) no longer writes \(written)")
         }
-    }
-
-    // MARK: a deleted target
-
-    func testADeletedTargetIsNamedAsDeleted() throws {
-        let watch = F.watch(targets: [F.target("T0", state: "GONE"), F.target("S0", kind: "SESSION", state: "GONE"),
-                                      F.target("T1")])
-        XCTAssertEqual(watch.targets.map { WatchProjection.cardTargetName($0, name: "Ship the release") },
-                       ["Deleted task", "Deleted session", "Ship the release"])
-        XCTAssertEqual(WatchProjection.cardTargetName(watch.targets[2], name: nil), "Task T1")
-        let parts = try web(Self.webParts)
-        XCTAssertTrue(parts.contains("state === 'GONE' ? `Deleted ${noun.toLowerCase()}`"),
-                      "\(Self.webParts) no longer names a deleted target that way")
     }
 }

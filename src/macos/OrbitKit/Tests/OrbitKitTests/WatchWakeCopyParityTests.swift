@@ -339,14 +339,6 @@ final class WatchWakeCopyParityTests: XCTestCase {
 
     // MARK: the strip above the composer
 
-    /// How many targets the strip names before it stops counting them out.
-    func testTheStripsTargetCapIsTheBrowsers() throws {
-        // The cap lives in the shared library: one declaration keeps the two ends from drifting.
-        let shown = try capture(try flat(Self.webWatches), "const SHOWN_TARGETS = (\\d+)",
-                                "SHOWN_TARGETS", Self.webWatches)
-        XCTAssertEqual(String(WatchProjection.shownTargets), shown)
-    }
-
     /// The line the strip always opens as: the fixed "Watching" title, then what the wait is for —
     /// the one target a lone watch over one names, the threshold a lone watch over several asks
     /// for, or the distinct targets several watches cover — and, when it names no one target,
