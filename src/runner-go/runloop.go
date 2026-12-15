@@ -1755,7 +1755,9 @@ func idleUsage(provider string, configured func(string) bool, engines *engineHea
 func runLoop(cfg *RunnerConfig) (bool, func()) {
 	t := NewTransport(cfg.ServerURL, cfg.RunnerToken)
 	// The image an update restarted into is back: the Updated card's "Took 34 s" ends here.
-	markSelfUpdateBack(time.Now())
+	stepBegan := time.Now()
+	markSelfUpdateBack(stepBegan)
+	logStartupStep("reading the self-update record", stepBegan)
 
 	// Claude Code's cwd is per session: the server hands each claimed/reclaimed
 	// session the project directory of its agent. sessionExecDir resolves it, falling
@@ -1812,12 +1814,16 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Before this image does anything else — spawns a probe, reclaims a session, sweeps a checkout. A
 	// job the image before handed on as it re-executed is still this process's child, and until the
 	// pool holds it again the sweep takes its checkout for one nobody is using.
+	stepBegan = time.Now()
 	pool.adoptRecordedJobs()
+	logStartupStep("adopting the background jobs the image before handed on", stepBegan)
 	// A managed runner's volume check (managed_repo_recovery.go) and the emptying of its /tmp, a directory of its data
 	// volume that outlives the container (managed_tmp.go). Started now, before anything here runs Git on the volume or
 	// writes in /tmp, and not waited for: the link and the first heartbeat go beside them, and what uses a checkout
 	// waits for them (startupVolume).
+	stepBegan = time.Now()
 	startManagedVolumeWork(pool)
+	logStartupStep("starting the volume check and the /tmp emptying", stepBegan)
 	// Remote SubAgents a previous process was hosting when it ended unreported: worktrees removed, runs INTERRUPTED.
 	// Once the startup volume check is done with those worktrees.
 	go func() {
@@ -1826,11 +1832,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	}()
 	// A copy of the Google sign-in lives in a session's directory only while an agy runs on it; the
 	// copies a crash or a kill left behind go before any session starts again.
+	stepBegan = time.Now()
 	pruneAntigravityTokenCopies()
+	logStartupStep("removing leftover Antigravity sign-in copies", stepBegan)
 	// Owner-request secrets (secret_store.go): every file past its expiry goes now, before any session is reclaimed,
 	// whether or not the control plane can be reached. What is still live is held again from the ledger.
 	secrets := newSecretStore(t, secretLedgerPath())
+	stepBegan = time.Now()
 	secrets.startup()
+	logStartupStep("removing expired owner secrets", stepBegan)
 	runnerSecretStore.Store(secrets)
 	defer runnerSecretStore.Store(nil)
 	// Heartbeat answers are applied here, and the ledger's expiries are checked every minute.
@@ -1858,7 +1868,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Whether session checkouts here are cloned from their workspace's checkout or written out by git: the worktrees
 	// root's filesystem is probed at start, so that the log says which before the first checkout is made. A checkout
 	// made later probes again only on a filesystem not probed yet (clone_checkout.go).
+	stepBegan = time.Now()
 	_, _ = clonableFilesystem(worktreesDir())
+	logStartupStep("probing whether checkouts can be cloned", stepBegan)
 
 	loopCtx, stopLoop := context.WithCancelCause(context.Background())
 	loopCancel := func() { stopLoop(nil) }
@@ -1866,7 +1878,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// A managed runner takes no new work while its data volume is below its free-space reserve
 	// (managed_disk_reserve.go). Checked once now, before the reclaim and the first claim.
 	if currentManagedInstance() != nil {
+		stepBegan = time.Now()
 		watchDataVolumeReserve(loopCtx, pool, func() string { return measureDataVolumeHold(&storage) }, dataVolumeCheckInterval)
+		logStartupStep("measuring the data volume's free space", stepBegan)
 	}
 	// The other half of what a finished session's checkout can hold: one that still has
 	// uncommitted work is never reclaimed, so the control plane is told which ones those are
@@ -2043,8 +2057,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// as this loop runs, and a second blocked answer stops the running Anthropic-bound Claude turns. It
 	// starts from the decided answers kept on disk before this start, so a runner restarted on a blocked
 	// verdict carries it over as one that kept running would, and says so once.
+	stepBegan = time.Now()
 	regionCheck := newClaudeRegionCheck(t, cfg.Name, claudeRegionStorePath())
 	logln(regionCheck.kept)
+	logStartupStep("reading the kept Claude region answers", stepBegan)
 	regionCheck.lifetime = loopCtx
 	claudeRegion.Store(regionCheck)
 	defer claudeRegion.Store(nil)
@@ -2232,13 +2248,17 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Before the heartbeat, which is what claims work: a result an earlier process of this image ran
 	// and could not deliver is offered to the control plane first, so a job this machine is holding a
 	// finished answer for is settled rather than claimed and run again (integration_result_spool.go).
+	stepBegan = time.Now()
 	replaySpooledIntegrationResults(loopCtx, t)
+	logStartupStep("offering spooled integration results", stepBegan)
 
 	// A scratch worktree a process killed mid-landing left under the worktrees directory is
 	// nobody's work; it goes before this process can claim a job. The ones builds before the move
 	// staged beside their workspace are swept once the first heartbeat names the workspaces (the
 	// beat function below), because only the control plane knows those directories.
+	stepBegan = time.Now()
 	sweepIntegrationScratch([]string{worktreesDir()}, nil)
+	logStartupStep("sweeping leftover integration scratch checkouts", stepBegan)
 
 	// Heartbeat every 30s, and first right after the reclaim below; honor server-requested cancellations.
 	hbStop := make(chan struct{})
@@ -2269,7 +2289,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	var dedupe *homeDedupe
 	if currentManagedInstance() != nil {
 		if home, err := os.UserHomeDir(); err == nil {
+			stepBegan = time.Now()
 			dedupe = newHomeDedupe(home)
+			logStartupStep("probing whether the volume can share duplicate blocks", stepBegan)
 		}
 	}
 	defer dedupe.stop()

@@ -116,6 +116,12 @@ func awaitStartupVolume(ctx context.Context, what string) bool {
 	return ok
 }
 
+// logStartupStep says how long one of the start's steps on the data volume took since began, so that a wake's log shows
+// where its time went before the link and the first heartbeat.
+func logStartupStep(what string, began time.Time) {
+	logln(fmt.Sprintf("startup: %s took %s", what, roundedDuration(time.Since(began))))
+}
+
 // startManagedVolumeWork starts a managed runner's volume check and /tmp emptying, and returns at once: the link and
 // the first heartbeat do not wait for them (startupVolume). Called as the daemon starts, once the jobs the image before
 // handed on are adopted (the /tmp emptying keeps their files) and before anything here runs Git on the volume.
