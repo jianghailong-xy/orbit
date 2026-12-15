@@ -5323,11 +5323,39 @@ private struct CoordinatorQuestionCardView: View {
         }
     }
 
-    /// One row that can be picked: a radio, its label, the recommendation where it was made, and
-    /// the reason the coordinator gave for it. Pressing anywhere on the row picks it — a 44pt
-    /// target, not a dot.
     private func choiceRow(selected: Bool, label: String, why: String?, recommended: Bool,
                            pick: @escaping () -> Void) -> some View {
+        ApprovalChoiceRow(selected: selected, label: label, why: why, recommended: recommended, pick: pick)
+    }
+
+    /// The press re-reads what the button was rendered from, so a race between a render and a tap
+    /// cannot send an answer to a question that is no longer open. A press the door takes leaves the
+    /// card as the record of the answer (`ConsoleModel.answerQuestion`); a refusal leaves it
+    /// standing, with the reason in the console's status line.
+    private func send(_ row: ProjectOpenItemRow, _ question: CoordinatorQuestion, sendAsWritten: Bool = false) {
+        guard !sending, CoordinatorQuestions.sendable(question: question, chosen: draft.chosen, text: draft.text)
+        else { return }
+        PlatformHaptics.tap()
+        sending = true
+        Task {
+            _ = await console.answerQuestion(row, chosen: draft.chosen, text: draft.text,
+                                             sendAsWritten: sendAsWritten)
+            sending = false
+        }
+    }
+}
+
+/// One row that can be picked: a radio, its label, the recommendation where it was made, and
+/// the reason the coordinator gave for it. Pressing anywhere on the row picks it — a 44pt
+/// target, not a dot. The question card's rows, and the landing card's bound question (frame D).
+struct ApprovalChoiceRow: View {
+    let selected: Bool
+    let label: String
+    let why: String?
+    let recommended: Bool
+    let pick: () -> Void
+
+    var body: some View {
         Button {
             PlatformHaptics.tap()
             pick()
@@ -5355,22 +5383,6 @@ private struct CoordinatorQuestionCardView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    /// The press re-reads what the button was rendered from, so a race between a render and a tap
-    /// cannot send an answer to a question that is no longer open. A press the door takes leaves the
-    /// card as the record of the answer (`ConsoleModel.answerQuestion`); a refusal leaves it
-    /// standing, with the reason in the console's status line.
-    private func send(_ row: ProjectOpenItemRow, _ question: CoordinatorQuestion, sendAsWritten: Bool = false) {
-        guard !sending, CoordinatorQuestions.sendable(question: question, chosen: draft.chosen, text: draft.text)
-        else { return }
-        PlatformHaptics.tap()
-        sending = true
-        Task {
-            _ = await console.answerQuestion(row, chosen: draft.chosen, text: draft.text,
-                                             sendAsWritten: sendAsWritten)
-            sending = false
-        }
     }
 }
 

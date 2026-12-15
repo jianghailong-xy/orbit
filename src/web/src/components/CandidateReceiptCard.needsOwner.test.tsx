@@ -38,7 +38,7 @@ async function mount(
   { needsYou = [] as ProjectOpenItemRow[] } = {},
 ): Promise<void> {
   const openItems = { needsYou, withCoordinator: [] };
-  const project = { name: 'Wikova native SwiftUI for iOS', coordinatorSessionId: '35WikovaCoordinator01' };
+  const project = { title: 'Wikova native SwiftUI for iOS', coordinatorSessionId: '35WikovaCoordinator01' };
   apiMock.mockImplementation(async (path: string) => {
     if (path === '/projects/P/open-items') return openItems;
     if (path === '/projects/P') return project;
