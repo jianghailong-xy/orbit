@@ -30,10 +30,15 @@ k() { s3 kubectl -n "$NS" "$@"; }
 # Creates a Pod from stdin on .3 and prints .3's own clock (ms) just before and after: the wake time's start.
 CREATE='echo "create-start $(date -u +%FT%T.%3NZ)"; kubectl create -f - -o name; echo "create-returned $(date -u +%FT%T.%3NZ)"'
 
-# No KVM Pod within 10 minutes of the KVM-yield watcher giving the slot back (probes/kvm-yield.sh).
+# Checked before every KVM Pod (the agreement with the Windows sandbox coordinator): no other session's window open
+# (HOLD, created by hand on its "window start" and removed on its "window end"), no yield by the KVM-yield watcher in
+# the last 10 minutes, and nothing the watcher's own check says the slot is owed to (probes/kvm-yield.sh).
+HOLD=${SPIKE_HOLD:-/mnt/tmp/microvm-spike/HOLD}
 kvm_ok() {
+  if [ -e "$HOLD" ]; then echo "on hold: $(cat "$HOLD")" >&2; return 1; fi
   s3 "f=$REMOTE/YIELDED; if [ -e \$f ] && [ \$(( \$(date +%s) - \$(stat -c %Y \$f) )) -lt 600 ]; then
-        echo 'the spike yielded in the last 10 minutes:'; tail -1 \$f; exit 1; fi" >&2
+        echo 'the spike yielded in the last 10 minutes:'; tail -1 \$f; exit 1; fi" >&2 || return 1
+  s3 "bash -s -- --check" < "$HERE/probes/kvm-yield.sh" >&2 || { echo "a KVM slot is owed elsewhere (above)" >&2; return 1; }
 }
 render() { # FILE KEY=VALUE...
   local file=$1; shift

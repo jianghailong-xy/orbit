@@ -1,20 +1,50 @@
 #!/bin/bash
-# Run on .3 (ssh ... 'bash -s' < kvm-yield.sh) for as long as the spike may hold a KVM slot: the agreement with the
-# sandbox coordinator is to give the slot back within about a minute when a user's sandbox waits for one.
+# Run on .3 (ssh ... 'bash -s' < kvm-yield.sh) for as long as the spike may hold a KVM slot. The agreement with the
+# Windows sandbox coordinator (2026-12-15): give the slot back within about a minute when a user's sandbox waits for
+# one, and hold no Cloud Hypervisor Pod at all while a W9 sandbox exists or is queued.
 #
-# Every 10 s: if a Pod outside the spike's namespace that asks for a KVM slot is Pending, or the scheduler refused
-# one for want of a slot in the last 90 s (the manager deletes such a Pod and queues the sandbox again, §16.11),
-# every spike Pod holding a slot is deleted at once and /root/orbit-microvm-spike/YIELDED records when and for
-# whom. The measurement driver (spike.sh) starts no KVM Pod while that file is younger than 10 minutes.
+# Every 10 s it looks for what the slot is owed to:
+# - a Pod outside the spike's namespace that asks for a KVM slot and is Pending;
+# - the scheduler refusing one for want of a slot in the last 90 s (the manager deletes such a Pod and queues the
+#   sandbox again, §16.11);
+# - a W9 sandbox: a Pod in orbit-cloud-sandboxes labelled orbit.dev/sandbox-kind=windows and not named
+#   sandbox-windows-canary-*.
+# If it finds any, every spike Pod holding a slot is deleted at once, and /root/orbit-microvm-spike/YIELDED records
+# when and for whom. The measurement driver (spike.sh) starts no KVM Pod while that file is younger than 10 minutes,
+# nor while this check finds anything:
+#   ssh ... 'bash -s -- --check' < kvm-yield.sh      prints what the slot is owed to; exit 1 if anything
 #
 # It also guards .3's memory, which has no swap: when MemAvailable falls below 6 GiB, every spike Pod is deleted,
 # KVM or not, and YIELDED records it the same way.
 #
-# It prints only when it yields or cannot read the cluster.
+# The watcher prints only when it yields or cannot read the cluster.
 NS=orbit-microvm-spike
 KVM=devices.kubevirt.io/kvm
 FLAG=/root/orbit-microvm-spike/YIELDED
 FLOOR_KIB=$((6 * 1024 * 1024))
+
+owed() { # what a KVM slot is owed to, one line each; fails if the cluster cannot be read
+  local pending refused w9
+  pending=$(kubectl get pods -A -o json | jq -r --arg ns "$NS" --arg kvm "$KVM" '
+      .items[] | select(.metadata.namespace != $ns and .status.phase == "Pending")
+      | select([.spec.containers[].resources.requests[$kvm] // empty] | length > 0)
+      | "pending \(.metadata.namespace)/\(.metadata.name)"') || return 1
+  refused=$(kubectl get events -A --field-selector reason=FailedScheduling -o json | jq -r --arg ns "$NS" '
+      .items[] | select(.metadata.namespace != $ns and (.message | test("kubevirt.io/kvm")))
+      | select((now - ((.lastTimestamp // .eventTime // .metadata.creationTimestamp) | sub("\\.[0-9]+"; "") | fromdateiso8601)) < 90)
+      | "refused \(.metadata.namespace)/\(.involvedObject.name): \(.message)"') || return 1
+  w9=$(kubectl -n orbit-cloud-sandboxes get pods -l orbit.dev/sandbox-kind=windows -o json | jq -r '
+      .items[] | select(.metadata.name | startswith("sandbox-windows-canary-") | not)
+      | "W9 sandbox orbit-cloud-sandboxes/\(.metadata.name) (\(.status.phase))"') || return 1
+  printf '%s\n' "$pending" "$refused" "$w9" | grep -v '^$' || true
+}
+
+if [ "${1:-}" = --check ]; then
+  now=$(owed) || { echo "cannot read the cluster"; exit 1; }
+  [ -z "$now" ] || { echo "$now"; exit 1; }
+  exit 0
+fi
+
 # One watcher at a time: a new one ends the one before it (a killed ssh leaves its remote loop running).
 PIDFILE=/root/orbit-microvm-spike/kvm-yield.pid
 old=$(cat "$PIDFILE" 2>/dev/null)
@@ -33,16 +63,8 @@ while :; do
       kubectl -n "$NS" delete $all --grace-period=5 --wait=false
     fi
   fi
-  if waiting=$(kubectl get pods -A -o json | jq -r --arg ns "$NS" --arg kvm "$KVM" '
-        .items[] | select(.metadata.namespace != $ns and .status.phase == "Pending")
-        | select([.spec.containers[].resources.requests[$kvm] // empty] | length > 0)
-        | "pending \(.metadata.namespace)/\(.metadata.name)"') \
-     && refused=$(kubectl get events -A --field-selector reason=FailedScheduling -o json | jq -r --arg ns "$NS" '
-        .items[] | select(.metadata.namespace != $ns and (.message | test("kubevirt.io/kvm")))
-        | select((now - ((.lastTimestamp // .eventTime // .metadata.creationTimestamp) | sub("\\.[0-9]+"; "") | fromdateiso8601)) < 90)
-        | "refused \(.metadata.namespace)/\(.involvedObject.name): \(.message)"'); then
+  if need=$(owed); then
     fails=0
-    need="$waiting$refused"
     if [ -n "$need" ]; then
       mine=$(kubectl -n "$NS" get pods -o json | jq -r --arg kvm "$KVM" '
         .items[] | select(.status.phase == "Running" or .status.phase == "Pending")
