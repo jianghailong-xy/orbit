@@ -107,7 +107,7 @@ import {
   type SidebarProject,
 } from '../lib/projectAttention';
 import { wikiShown, wikiWaitingOnYou } from '../lib/wiki';
-import { useScheduledNeedsCount } from '../lib/schedules';
+import { useScheduledNeedsCount, useScheduledRunning } from '../lib/schedules';
 import { wikiWaiting, writeWikiFromWorkspace } from '../lib/wikiSpace';
 import { SidebarNavIcon } from './SidebarNavIcon';
 import { Avatar } from './ui/Avatar';
@@ -174,6 +174,9 @@ interface TopNavItem {
 // Fixed product destinations, the same for every account: Admin is a row of the account menu at the
 // panel's foot, not among these. Individual Workspace rows are primary destinations
 // in their own right, so there is no proxy Workspaces parent here.
+/** The running dot on Scheduled, read aloud. */
+const SCHEDULED_RUNNING_LABEL = 'A scheduled run is running';
+
 const TOP: TopNavItem[] = [
   {
     key: 'projects',
@@ -461,6 +464,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // The open projects, which close the rail the way they close the iPhone drawer (below).
   const projects = useQuery(openProjectsQuery());
   const scheduledNeeds = useScheduledNeedsCount();
+  // A scheduled run running now: the workspaces' running dot on Scheduled's icon, beside any needs-you count.
+  const scheduledRunning = useScheduledRunning();
   const openProjects = useMemo(() => sidebarProjects(projects.data ?? []), [projects.data]);
   // A project's own page lights its row in that group rather than the Projects entry, which stands
   // for the index — the drawer's rule. A project the group does not list (a closed one) keeps the
@@ -910,6 +915,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               aria-label={(t.key === 'scheduled' && scheduledNeeds > 0) || (t.key === 'wiki' && wikiWaitingCount > 0) ? undefined : `${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`}
             >
               <span className="tp-ico">{t.icon}</span>
+              {t.key === 'scheduled' && scheduledRunning && (
+                <span className="tp-rail-scheduled-running" role="img" aria-label={SCHEDULED_RUNNING_LABEL} />
+              )}
               {t.key === 'scheduled' && scheduledNeeds > 0 && (
                 <span className="tp-rail-badge needs-you" data-scheduled-count="">
                   {scheduledNeeds}
@@ -977,7 +985,23 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               tabIndex={0}
               aria-current={sel === t.key ? 'page' : undefined}
             >
-              <span className="tp-ico">{t.icon}</span>
+              {t.key === 'scheduled' ? (
+                <span className="tp-ico tp-workspace-icon">
+                  {t.icon}
+                  {scheduledRunning && (
+                    <Tooltip content="Running" delay={TEXT_TOOLTIP_DELAY_MS}>
+                      <span
+                        className="tp-workspace-icon-running"
+                        role="img"
+                        aria-label={SCHEDULED_RUNNING_LABEL}
+                        data-scheduled-running=""
+                      />
+                    </Tooltip>
+                  )}
+                </span>
+              ) : (
+                <span className="tp-ico">{t.icon}</span>
+              )}
               <span className="tp-label">{t.label}</span>
               {t.key === 'scheduled' && scheduledNeeds > 0 ? (
                 <span className="tp-count needs-you" data-scheduled-count="">

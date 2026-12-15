@@ -108,6 +108,29 @@ describe('the sidebar’s Scheduled entry', () => {
     expect(entry().querySelector('[data-scheduled-count]')).toBeNull();
   });
 
+  it('wears the running dot while a scheduled run is running, and not for a queued or waiting one', async () => {
+    const healthy = LIST_ROWS.find((s) => s.state === 'ACTIVE' && s.consecutiveFailures === 0)!;
+    const run = (id: string, state: 'RUNNING' | 'QUEUED' | 'AWAITING_APPROVAL' | 'CHANGED') => ({
+      id, scheduleId: healthy.id, scheduleRevision: healthy.revision, plannedAt: '2025-11-14T04:27:00.000Z',
+      trigger: 'MANUAL' as const, state, attempt: 1, startedAt: '2025-11-14T04:27:00.000Z', endedAt: null, sessionId: null,
+      key: null, summary: null, links: [], failureReason: null, heldReason: null, newFinding: false, notified: false,
+    });
+    serve(LIST_ROWS, { runs: [run('run-queued', 'QUEUED'), run('run-approval', 'AWAITING_APPROVAL'), run('run-done', 'CHANGED')] });
+    await visit('/projects');
+    expect(entry().querySelector('[data-scheduled-running]')).toBeNull();
+    expect(container!.querySelector('.tp-rail-scheduled-running')).toBeNull();
+    act(() => root?.unmount());
+    container?.remove();
+
+    serve(LIST_ROWS, { runs: [run('run-now', 'RUNNING')] });
+    await visit('/projects');
+    const dot = entry().querySelector('[data-scheduled-running]')!;
+    expect(dot.getAttribute('aria-label')).toBe('A scheduled run is running');
+    // Beside the count, not in its place.
+    expect(entry().querySelector('[data-scheduled-count]')!.textContent).toBe('2');
+    expect(container!.querySelector('.tp-rail-scheduled-running')).not.toBeNull();
+  });
+
   it('opens the Scheduled page and is lit there', async () => {
     serve();
     await visit('/projects');

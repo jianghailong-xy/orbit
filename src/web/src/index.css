@@ -1682,6 +1682,17 @@ button.toast--pill:focus-visible {
   border-radius: 50%;
   background: var(--bg-raised);
 }
+/* Scheduled in the collapsed rail while a scheduled run is running: the workspace dot, at the rail's size. */
+.tp-rail-scheduled-running {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 1.5px var(--bg-raised);
+}
 .tp-rail-offline {
   position: absolute;
   right: 1px;
