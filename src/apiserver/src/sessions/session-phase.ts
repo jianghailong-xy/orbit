@@ -19,6 +19,7 @@ import {
   RESUME_WATCH,
   RUNNING_BG_JOB,
   RUNNING_SUBAGENT,
+  SANDBOX_ON_ITS_WAY,
   type SessionWorkingRow,
 } from '../common/session-working';
 import { readOwnerDecisionsBySession } from '../projects/owner-decision-signal';
@@ -74,7 +75,7 @@ export const NO_HOLD: SessionHoldFacts = { dispatchPaused: false, runnerUnavaila
 
 /** Work that executes for a held session outside a dispatched turn (common/session-working.ts). */
 const OUTSIDE_TURN_FACTS = [ENGINE_TURN, RUNNING_SUBAGENT, RUNNING_BG_JOB] as const;
-const WAKE_FACTS = [RESUME_WATCH, PENDING_WAKEUP, ARMED_RETRY] as const;
+const WAKE_FACTS = [RESUME_WATCH, PENDING_WAKEUP, SANDBOX_ON_ITS_WAY, ARMED_RETRY] as const;
 
 /**
  * `phase`: RUNNING while anything executes for the session (a dispatched turn, the engine's own turn, a sub-agent or
@@ -116,11 +117,12 @@ export function sessionIsHeld(
 /**
  * Whether something will give the session a turn without anybody writing to it: what `waitingOn: WAKE` says, and
  * what a reader that must not mistake a waiting session for a finished one asks beside PERSON (a scheduled run).
- * A held session wakes by any of its wake facts (a watch, a wake-up, an armed retry; nothing executing is a reader's
- * to ask beside it, through the phase). A released one comes back only by what revives a release:
- * an armed retry, or a scheduled wake-up on a release by a failure that is still filed in Open
+ * A held session wakes by any of its wake facts (a watch, a wake-up, a sandbox not started yet, an armed retry; nothing
+ * executing is a reader's to ask beside it, through the phase). A released one comes back only by what revives a
+ * release: an armed retry, or a scheduled wake-up on a release by a failure that is still filed in Open
  * (runner-api/scheduled-wakeup.ts `tickStanding`; any other release drops the wake-up when it comes due). A watch
- * never revives a released session (watches/watch-delivery.service.ts), so one left behind is no wake.
+ * never revives a released session (watches/watch-delivery.service.ts), so one left behind is no wake, and neither is
+ * a sandbox: the sweep cancels one whose session has ended (managed-runners/sandbox-sweep.ts).
  */
 export function sessionWakes(row: SessionPhaseRow): boolean {
   if (!isReleased(row)) return WAKE_FACTS.some((fact) => fact.holds(row));
@@ -142,8 +144,8 @@ export function sessionWakes(row: SessionPhaseRow): boolean {
  *   2. a RUNNING session owes nothing else: null;
  *   3. WAKE — a PENDING one with no turn queued: an armed retry will re-send it (the owner, 2026-11-26);
  *      HOLD — a PENDING one whose queued turn is held (`sessionIsHeld`);
- *   4. WAKE — an IDLE one something will wake (`sessionWakes`: a RESUME_SESSION watch, a scheduled wake-up, an armed
- *      retry; on a released session only a wake-up on a failure release still in Open, an armed retry being PENDING).
+ *   4. WAKE — an IDLE one something will wake (`sessionWakes`: a RESUME_SESSION watch, a scheduled wake-up, a sandbox
+ *      not started yet, an armed retry; on a released session only a wake-up on a failure release still in Open, an armed retry being PENDING).
  *      A PENDING one with a turn queued is waiting on its claim, not a wake;
  *   5. null — nothing. A parked conversation that asked for nothing, and a released one with no retry armed.
  * Not wake sources here, so null when they are all an IDLE session has: an open session request it sent, and a
@@ -228,6 +230,7 @@ interface FactsRow {
   retryAt: Date | null;
   hasResumeWatch: boolean;
   hasPendingWakeup: boolean;
+  hasSandboxOnItsWay: boolean;
   runnerUnavailable: boolean;
   dispatchPaused: boolean;
 }
@@ -272,6 +275,7 @@ export async function readSessionPhaseReadings(
            s."running_bg_jobs" AS "runningBgJobs", s."running_bg_shells" AS "runningBgShells", s."retry_at" AS "retryAt",
            (${Prisma.raw(RESUME_WATCH.sql('s'))}) AS "hasResumeWatch",
            (${Prisma.raw(PENDING_WAKEUP.sql('s'))}) AS "hasPendingWakeup",
+           (${Prisma.raw(SANDBOX_ON_ITS_WAY.sql('s'))}) AS "hasSandboxOnItsWay",
            ${runnerUnavailableSql('r')} AS "runnerUnavailable",
            ${DISPATCH_PAUSED} AS "dispatchPaused"
       FROM "session" s
