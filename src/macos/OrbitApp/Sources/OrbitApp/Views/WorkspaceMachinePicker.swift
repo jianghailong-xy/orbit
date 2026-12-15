@@ -39,7 +39,7 @@ struct WorkspaceMachinePicker: View {
                             .foregroundStyle(noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1)
                         if console.explicitMachine != nil {
                             Image(systemName: "pin.fill")
-                                .font(.system(size: 10))
+                                .font(.orbitMicroLabel)
                                 .foregroundStyle(OrbitTokens.Palette.text3)
                         }
                     }
