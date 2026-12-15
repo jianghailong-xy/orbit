@@ -276,7 +276,7 @@ test('a keep or an amend that leaves something untrue in the entry, or takes som
   const panel = { evidence: [{ path: 'src/settings/BalancePanel.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
     rationale: 'src/settings/BalancePanel.tsx says why a failed balance query has no number.', verdict: 'keep' };
   const moved = { title: 'A failed balance query never draws a zero', summary: 'A failed balance query says why and offers a retry.', paths: ['src/pages/BalancePage.tsx'],
-    state: 'missing', reason: 'None of its code anchors exist in this repository' };
+    state: 'missing' as const, reason: 'None of its code anchors exist in this repository' };
   assert.equal((await settled(panel, moved)).verdict, 'keep');
   assert.match((await settled(panel, { ...moved, summary: 'A failed balance query on BalancePage says why and offers a retry.' })).rationale, /would still name BalancePage, which is gone/u);
 
