@@ -3251,10 +3251,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// reclaimStarter.expectRest), and every open session supervised, since such a control plane names
 	// nothing to attach.
 	var startupStarts *reclaimStarter
-	reclaimBegan := time.Now()
 	// Not before the jobs the image before handed on are adopted, the leftover Antigravity sign-in copies removed and
 	// the expired owner secrets gone (startStartupReads): every session start, claim and sweep comes after this reclaim.
 	awaitStartupVolume(loopCtx, "the startup reclaim")
+	reclaimBegan := time.Now()
 	hostNeeded := sessionsNeedingAHost(pool, t)
 	byNeed := true
 	pendingStarts, idleReclaims, reclaimSetAside, reclaimErr := reclaimNeededSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, hostNeeded)
@@ -3801,14 +3801,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// "install". Stop signal forwarding first so this final channel check cannot
 	// miss a delivery racing with the return value.
 	signal.Stop(sig)
-	// Never enter another run loop in this process while an old session goroutine
-	// may still own its credential or worktree. The service manager can restart a
-	// timed-out daemon; foreground mode exits cleanly for operator intervention.
 	// A managed runner may stop before its adoption of the jobs the image before handed on has ended
 	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline.
 	adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
 	awaitStartupVolume(adoptWait, "the stop")
 	adoptWaitDone()
+	// Never enter another run loop in this process while an old session goroutine
+	// may still own its credential or worktree. The service manager can restart a
+	// timed-out daemon; foreground mode exits cleanly for operator intervention.
 	restart := restartForUpdate(updateRequested.Load(), drainTimedOut, sig)
 	endHandedOn := func() { pool.endHostlessJobs(bgRunnerShutdownReason) }
 	if !restart {
