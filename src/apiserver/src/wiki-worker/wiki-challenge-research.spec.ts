@@ -280,6 +280,8 @@ test('a keep or an amend that leaves something untrue in the entry, or takes som
   assert.equal((await settled(panel, moved)).verdict, 'keep');
   assert.match((await settled(panel, { ...moved, summary: 'A failed balance query on BalancePage says why and offers a retry.' })).rationale, /would still name BalancePage, which is gone/u);
 
+  assert.match((await settled(panel, { ...moved, summary: 'A failed balance query on the balance page says why and offers a retry.' })).rationale, /would still name Balance Page, which is gone/u);
+
   // Of two quotes, one is of the file that is gone; or the one of now is about the summary's words and not the title's.
   const past = await settled({ ...panel, evidence: [...panel.evidence, { path: 'src/pages/BalancePage.tsx', quote: 'import { Page } from "./Page";' }] }, moved);
   assert.match(past.rationale, /it quotes src\/pages\/BalancePage.tsx, which is gone/u);

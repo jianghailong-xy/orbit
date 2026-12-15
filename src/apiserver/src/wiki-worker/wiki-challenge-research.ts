@@ -309,6 +309,13 @@ function goneName(text: string, missing: ChallengeEvidence['missing']): string |
     const name = [path, ...(base.length >= 5 ? [base] : []), ...(number ? [number] : [])].find((one) =>
       new RegExp(`(?<![\\w/])${one.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?!\\w)`, 'u').test(text) && !movedTo.some((to) => to.includes(one)));
     if (name) return name;
+    // In prose, `ProjectLandingsWindow.kt` is "the Landings window": the last words of the name, two at least.
+    const words = base.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/gu) ?? [];
+    const spoken = words.slice(0, -1).map((_, from) => words.slice(from)).find((some) => {
+      const last = squash(some.join(''));
+      return last.length >= 10 && squash(text).includes(last) && !movedTo.some((to) => squash(to).includes(last));
+    });
+    if (spoken) return spoken.join(' ');
   }
   return null;
 }
