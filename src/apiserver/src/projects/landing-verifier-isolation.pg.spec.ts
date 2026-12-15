@@ -3,7 +3,8 @@
  * guard, `POST /runner/git-credential` write/push refusal, `BROWSER_VISUAL` login isolation,
  * `SANDBOX_SMOKE` `landingStepId` tagging & auto-stop, verifier honesty check (`PASS` without
  * `evidenceFileIds` -> `INCONCLUSIVE` -> retry once -> `JUDGING`), `CHECK_MUTATED_TREE`, and
- * pre-`PUSH` cancellation/supersession teardown (`J-T8`, `M-T6`, `M-T10`).
+ * pre-`PUSH` cancellation/supersession teardown (`J-T8`, `M-T6`, `M-T10`), and what skips later stages: a
+ * final `FAILED` or `INCONCLUSIVE` does, an agent step ending `NEEDS_OWNER` does not (§5.2).
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-verifier-isolation.pg.spec.ts
  */
@@ -649,6 +650,103 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
       actingSessionId: undefined,
       reason: 'cleanup after subtest 3',
     });
+  });
+
+  // ── (5) §5.2: only a final FAILED or INCONCLUSIVE skips later stages; NEEDS_OWNER is a question, not a red ──
+  await t.test('(5) an agent step that ends NEEDS_OWNER still launches the next stage; a FAIL or a final INCONCLUSIVE skips it', async () => {
+    let commit = 0;
+    async function twoStageCandidate(): Promise<{ candidateId: string; agent: { id: string; verifierSessionId: string }; shellId: string }> {
+      commit += 1;
+      const cand = await candidates.createCandidate({ ownerId, projectId, codebaseId, sourceTaskIds: [taskId] });
+      const prep = await candidates.onPrepareCompleted({
+        ownerId,
+        candidateId: cand.candidateId,
+        outcome: 'READY',
+        baseSha: SHA('a'),
+        candidateCommitSha: SHA(String(commit)),
+        candidateTreeSha: SHA(String(commit)),
+      });
+      const submitted = await policyGate.submitPlan({
+        ownerId,
+        projectId,
+        candidateId: cand.candidateId,
+        actingSessionId: prep.policySessionId!,
+        rawPlan: {
+          riskLevel: 'MEDIUM',
+          rationale: 'Check the behaviour, then run the suite.',
+          staticDiffFindings: [],
+          wikiSourcesUsed: [],
+          stages: [
+            {
+              stageIndex: 0,
+              steps: [{
+                kind: 'AGENT_CHECK',
+                id: 'behaviour-0',
+                name: 'Behaviour check',
+                mode: 'CUSTOM',
+                instructions: 'Read the change and decide whether it behaves as described.',
+                expectedEvidence: 'A short note',
+                why: 'The change alters behaviour',
+              }],
+            },
+            {
+              stageIndex: 1,
+              steps: [{ kind: 'SHELL', id: 'suite-1', name: 'Unit suite', command: 'npm test', why: 'after the behaviour check' }],
+            },
+          ],
+          explicitlySkipped: [],
+        },
+      });
+      assert.equal(submitted.candidateState, 'VERIFYING');
+      const steps = await prisma.projectLandingPlanStep.findMany({ where: { candidateId: cand.candidateId } });
+      const agent = steps.find((s) => s.kind === 'AGENT_CHECK')!;
+      const shell = steps.find((s) => s.kind === 'SHELL')!;
+      assert.equal(shell.status, 'PENDING');
+      return { candidateId: cand.candidateId, agent: { id: agent.id, verifierSessionId: agent.verifierSessionId! }, shellId: shell.id };
+    }
+    const report = (c: { candidateId: string }, stepId: string, sessionId: string, rawReport: unknown) =>
+      candidates.reportVerifierStepResult({ ownerId, projectId, candidateId: c.candidateId, stepId, actingSessionId: sessionId, rawReport });
+    const statusOf = async (id: string) => (await prisma.projectLandingPlanStep.findUniqueOrThrow({ where: { id } })).status;
+    const stateOf = async (id: string) => (await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id } })).state;
+    const cancel = (candidateId: string, reason: string) =>
+      candidates.cancelCandidateForOwner({ ownerId, projectId, candidateId, actingSessionId: undefined, reason });
+
+    // A: NEEDS_OWNER -> stage 1 launches, nothing is skipped, the candidate keeps verifying.
+    const a = await twoStageCandidate();
+    const askA = await report(a, a.agent.id, a.agent.verifierSessionId, {
+      result: 'NEEDS_OWNER', summary: 'Whether the new default suits the owner is theirs to say.', evidenceFileIds: [randomUUID()],
+    });
+    assert.equal(askA.accepted, true);
+    assert.equal(await statusOf(a.agent.id), 'NEEDS_OWNER');
+    assert.equal(await statusOf(a.shellId), 'RUNNING', 'a NEEDS_OWNER stage still launches the next stage');
+    const skippedA = await prisma.projectLandingPlanStep.count({ where: { candidateId: a.candidateId, status: 'SKIPPED_UPSTREAM_FAIL' } });
+    assert.equal(skippedA, 0, 'no step becomes SKIPPED_UPSTREAM_FAIL after NEEDS_OWNER');
+    assert.equal(await stateOf(a.candidateId), 'VERIFYING');
+    await cancel(a.candidateId, 'cleanup after subtest 5a');
+
+    // B: FAIL -> stage 1 is skipped and the candidate goes to judging.
+    const b = await twoStageCandidate();
+    const failB = await report(b, b.agent.id, b.agent.verifierSessionId, {
+      result: 'FAIL', summary: 'The change breaks the described behaviour.', evidenceFileIds: [randomUUID()],
+    });
+    assert.equal(failB.accepted, true);
+    assert.equal(await statusOf(b.agent.id), 'FAILED');
+    assert.equal(await statusOf(b.shellId), 'SKIPPED_UPSTREAM_FAIL', 'a final FAILED skips later stages');
+    assert.equal(await stateOf(b.candidateId), 'JUDGING');
+    await cancel(b.candidateId, 'cleanup after subtest 5b');
+
+    // C: a PASS with no evidence twice -> final INCONCLUSIVE -> stage 1 is skipped. The first INCONCLUSIVE is a retry,
+    // not final: stage 1 stays PENDING while it runs.
+    const c = await twoStageCandidate();
+    const first = await report(c, c.agent.id, c.agent.verifierSessionId, { result: 'PASS', summary: 'Fine.', evidenceFileIds: [] });
+    assert.equal(first.retrying, true);
+    assert.equal(await statusOf(c.shellId), 'PENDING', 'a retrying INCONCLUSIVE is not final and skips nothing yet');
+    const second = await report(c, c.agent.id, first.nextVerifierSessionId!, { result: 'PASS', summary: 'Still fine.', evidenceFileIds: [] });
+    assert.equal(second.stepFinished, true);
+    assert.equal(await statusOf(c.agent.id), 'INCONCLUSIVE');
+    assert.equal(await statusOf(c.shellId), 'SKIPPED_UPSTREAM_FAIL', 'a final INCONCLUSIVE skips later stages');
+    assert.equal(await stateOf(c.candidateId), 'JUDGING');
+    await cancel(c.candidateId, 'cleanup after subtest 5c');
   });
 
   // ── (4) Cancellation / Supersession (J-T8, M-T6, M-T10) teardown + post-PUSH refusal ──────────────

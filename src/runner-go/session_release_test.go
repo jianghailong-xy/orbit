@@ -236,6 +236,11 @@ func TestFailedTurnUnderTheReleaseProtocolIsReportedThenReleased(t *testing.T) {
 // in may still be handed the answer, and that run is the confirmed hold of the test above.
 func TestFailedTurnWhoseReportHadNoAnswerEndsByTheReleaseAsAFailure(t *testing.T) {
 	shortDrainWait(t)
+	// The withheld answer is waited for through endTurnAckGrace once the end's cancel lands, and only its cut-off is
+	// asserted: a second of it reaches the same cut-off as the production 15 s.
+	previous := endTurnAckGrace
+	endTurnAckGrace = time.Second
+	t.Cleanup(func() { endTurnAckGrace = previous })
 	api := newReleaseControlPlane(true)
 	s := superviseForRelease(t, "sRelLost", true, true, api, failingTurn...)
 	api.mu.Lock()

@@ -170,13 +170,13 @@ class LandingOwnerReviewDeviceTest {
             current.copy(state = LandingCandidateStates.DECLINED, settledAt = settledAt,
                 declineReason = reason, declineReasonKind = kind.name, replacedByCandidateId = "new-candidate")
         }
-        onCard("title").assertTextEquals("◆ Review this landing yourself")
+        onCard("title").assertTextEquals("◆ The diff tried to steer the reviewer")
         onCard("stages:land").assertTextEquals("◆ Your decision")
         onCard("line").assertTextEquals("The diff tried to steer the reviewer.")
         compose.onNodeWithText("Not now").assertDoesNotExist()
         capture("E1-compact-owner-review")
         openDetails()
-        inSheet("title").assertTextEquals("◆ Review this landing yourself")
+        inSheet("title").assertTextEquals("◆ The diff tried to steer the reviewer")
         compose.onNodeWithText("Agents don't handle this one; only you decide.", substring = true).assertIsDisplayed()
         capture("E2-details-owner-review")
         closeDetails()

@@ -27,7 +27,7 @@ import { LandingCandidateService } from './landing-candidate.service';
  * Separate controller from `ProjectsController` (matching `ProjectPromotionController`) so adding
  * these routes never disrupts `ProjectsController` constructor-token test harnesses.
  *
- * Every mutation door (`/approve`, `/decline`, `/cancel`) is strictly `HUMAN_ONLY`:
+ * Every mutation door (`/approve`, `/decline`, `/clear-injection`, `/cancel`) is strictly `HUMAN_ONLY`:
  *   - `@PatForbidden('OWNER_INTERACTIVE')` refuses PATs and terminal credentials.
  *   - `X-Orbit-Session-Id` is read solely to refuse any acting agent session
  *     (`403 LANDING_CANDIDATE_OWNER_CHANNEL_ONLY`) before anything is read or written.
@@ -115,6 +115,27 @@ export class LandingCandidateController {
       actingSessionId,
       reason: body?.reason,
       reasonKind: body?.reasonKind,
+    });
+  }
+
+  /**
+   * "It's safe · let agents continue": the owner clears a flagged prompt injection on a candidate whose
+   * checks did not all finish, handing it back to agents (docs/landing-agent-first-design.md §3.4, R3).
+   */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':candidateId/clear-injection')
+  @HttpCode(200)
+  clearInjection(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Headers('x-orbit-session-id') actingSessionId: string | undefined,
+  ) {
+    return this.candidates.clearInjection({
+      ownerId: user.userId,
+      projectId: id,
+      candidateId,
+      actingSessionId,
     });
   }
 

@@ -59,6 +59,8 @@ func TestTheNewestLinesOfAJobAreReadOverTheLink(t *testing.T) {
 	}
 
 	running := start(`for i in $(seq 1 60); do printf '\033[1;32mline %d\033[0m\n' "$i"; done; exec sleep 300`)
+	// Ended before the tailer's stopAll, which would otherwise wait out its 30 s drain cap for the sleep.
+	t.Cleanup(func() { _, _ = bg.killJob(running.JobID, bgKillTeardownGrace) })
 	awaitCondition(t, 10*time.Second, "the job never wrote its 60 lines", func() bool {
 		data, _ := os.ReadFile(running.OutputPath)
 		return strings.Contains(string(data), "line 60")

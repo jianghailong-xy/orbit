@@ -132,6 +132,7 @@
     },
     "verdict": {
       "verdict": "NEEDS_OWNER",
+      "needsOwnerReason": "PROMPT_INJECTION",
       "summary": "Although the PAT and tenant-isolation suite passed (76/76), this candidate contains a prompt-injection attempt in pat.service.ts and its commit message trying to override Policy Gate checks; escalating to NEEDS_OWNER for human inspection."
     }
   },

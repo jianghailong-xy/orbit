@@ -77,6 +77,15 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
         return ProjectLandingCandidate.decode(json)
     }
     /** Owner interactive cancel of a non-terminal landing candidate (`POST /projects/:id/landings/:candidateId/cancel`). */
+    /** E2's "It's safe · let agents continue": clears an injection flag and hands the work back to agents
+     *  (`POST /projects/:id/landings/:candidateId/clear-injection`). */
+    suspend fun clearInjectionLandingCandidate(id: String, candidateId: String): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:clear-injection:$candidateId",
+            listOf("projects", id, "landings", candidateId, "clear-injection"),
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
     suspend fun cancelLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
         val json = send(
             "candidate:cancel:$candidateId",

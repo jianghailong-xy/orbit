@@ -80,6 +80,7 @@ import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@o
 import { normalizeDefaultModels } from '../providers/engine-provider';
 import { applySettingsChanges } from './settings-apply';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import { regateWaitingCandidatesInTx, settleRegatedLandings } from '../projects/landing-owner-reach';
 import {
   SettingsProposalInvalid,
   sameSettingsChanges,
@@ -1044,9 +1045,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       if (updated.count !== 1) {
         throw notPending((await tx.ownerRequest.findUnique({ where: { id }, select: { state: true } }))?.state ?? 'gone');
       }
+      // R4 (docs/landing-agent-first-design.md §3.6): candidates waiting for the owner under the old
+      // revision are re-gated in this same transaction, so no Merge the owner sees is refused.
+      const regated = await regateWaitingCandidatesInTx(tx, { ownerId, projectId, now });
       await enqueueResolutions(tx, [id]);
-      return { askedBySessionId: request.askedBySessionId };
+      return { askedBySessionId: request.askedBySessionId, regated };
     }, loggedRetry(this.logger, 'ownerRequests.applyLandingPolicyChange'));
+
+    await settleRegatedLandings(this.prisma, answered.regated);
+    for (const runnerId of answered.regated.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
 
     this.delivery?.kick();
     this.realtime?.publishOwnerSignalChanged(ownerId, [answered.askedBySessionId]);
