@@ -6,7 +6,7 @@ routes: [/wiki/review, /wiki/:space/review, /wiki/:space/settings]
 errors: []
 platforms: [web, macos, ios, android]
 common: false
-updated: 2026-11-14
+updated: 2026-12-16
 ---
 
 Sessions propose new wiki entries and changes as they work. Proposals that need a person wait in [Review](orbit:/wiki/review).
@@ -20,6 +20,8 @@ Each proposal shows the entry, what it is based on and the session that proposed
 - **Reject** turns it down. Pick a reason: **Not true**, **Not useful**, **Duplicate** or **Too specific**. The reason helps future sessions propose better.
 
 An entry someone has challenged offers **Keep**, **Amend…** or **Retire…** instead.
+
+In an Automatic space with maintenance on, maintenance checks challenges to entries you haven't written or confirmed. They don't wait for you or count in the badge. On the web, the line "handled by maintenance" at the end of Review opens them, with what maintenance last found. You can still answer any of them.
 
 "Nothing is waiting for you." means Review is empty.
 
