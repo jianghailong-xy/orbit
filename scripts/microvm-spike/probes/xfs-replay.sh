@@ -4,6 +4,10 @@
 set -u
 VOLUME=$(findmnt -no SOURCE /home/orbit)
 echo "volume $VOLUME"
+# Nothing else has touched the volume since init mounted it, so these are the mount's own I/O: a slow read phase and
+# a write that waits (for the RBD exclusive lock the dead daemon held) look different here.
+awk '{ printf "== %s I/O since boot: %d reads, %d ms reading; %d writes, %d ms writing; %d flushes, %d ms\n",
+  dev, $1, $4, $5, $8, $16, $17 }' dev="${VOLUME#/dev/}" "/sys/block/${VOLUME#/dev/}/stat"
 echo "== kernel log at mount:"
 dmesg | grep -E 'XFS \(' | sed 's/^/  /'
 echo "== the file fsynced before the kill:"
