@@ -69,6 +69,7 @@ for (const width of (process.env.WIDTHS||'1280,1440,2560').split(',').map(Number
   const hover = await page.evaluate(() => { const row = document.querySelector('tr.files-row'); const a = row.querySelector('.files-col-writer a'); const s = getComputedStyle(a); return { color: s.color, textDecoration: s.textDecorationLine, moreOpacity: getComputedStyle(row.querySelector('.files-row-more')).opacity }; });
   await page.screenshot({ path: `${OUT}/drive-${width}-hover.png` });
   await page.click('tr.files-row:first-of-type td.files-col-name', { timeout: 4000, force: true }).catch(() => {});
+  await page.click('.orbit-image-preview [aria-label="Details"]', { timeout: 3000 }).catch(() => {});
   await page.waitForSelector('.files-pane', { timeout: 3000 }).catch(() => {});
   await page.mouse.move(5, 5);
   const pane = await page.evaluate(() => ({ present: !!document.querySelector('.files-pane'), writerColumnVisible: getComputedStyle(document.querySelector('.files-list th.files-col-writer')).display !== 'none',

@@ -487,13 +487,13 @@ describe('the folder tree and the list', () => {
       );
     });
 
-    it('opens a file with a preview on a single click and pages the folder’s files that have one, leaving the last selected with no pane', async () => {
+    it('opens a file on a single click and pages the folder’s files, leaving the last selected in the list', async () => {
       await visit('/drive?folder=f-ui');
       await click(row('home.png'));
       await until(() => expect(shown()?.getAttribute('src')).toBe('blob:4'));
       expect(location).toBe('/drive?folder=f-ui&file=home');
-      // home.png, migration-notes.md, sign-in-v3.png, zz-huge.jpg: the .docx has no preview and is skipped.
-      expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('1 / 4');
+      // deploy-checklist.docx, home.png, migration-notes.md, sign-in-v3.png, zz-huge.jpg.
+      expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('2 / 5');
       expect(caption()).toContain('home.png');
       expect(caption()).toContain('4 B · You ·');
       expect(document.querySelector('.files-pane')).toBeNull();
@@ -531,7 +531,7 @@ describe('the folder tree and the list', () => {
       expect(row('migration-notes.md').classList.contains('selected')).toBe(true);
     });
 
-    it('opens the selected file on Enter or Space, but not from a field, and not one with no preview', async () => {
+    it('opens the selected file on Enter or Space, but not from a field', async () => {
       await visit('/drive?folder=f-ui');
       await click(row('home.png'));
       await until(() => expect(viewer()).not.toBeNull());
@@ -546,12 +546,42 @@ describe('the folder tree and the list', () => {
       await key(document.body, 'Enter');
       await until(() => expect(viewer()).not.toBeNull());
 
-      // A file with no preview shows its details pane, and Enter opens nothing.
-      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+    });
+
+    it('opens a file with no preview too, saying so, with Download and Share link…, and reads none of it (board drive-file-details 02, C)', async () => {
+      await visit('/drive?folder=f-ui');
       await click(row('deploy-checklist.docx'));
-      await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('deploy-checklist.docx'));
-      await key(document.body, 'Enter');
-      expect(viewer()).toBeNull();
+      const card = () => viewer()?.querySelector<HTMLElement>('.files-no-preview');
+      await until(() => expect(card()?.textContent).toContain('No preview for this kind of file'));
+      expect(card()!.querySelector('h3')?.textContent).toBe('deploy-checklist.docx');
+      expect(location).toBe('/drive?folder=f-ui&file=deploy');
+      expect(document.querySelector('.files-pane'), 'no column beside the list').toBeNull();
+      expect(button('Download', card()!)).toBeTruthy();
+      // Read neither when shown nor ahead, from the file next to it.
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('home.png');
+      expect(reads()).not.toContain('/api/drive/entries/deploy/content');
+      await key(document.body, 'ArrowLeft');
+      await click(button('Share link…', card()!));
+      await until(() => expect(viewer()).toBeNull());
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('deploy-checklist.docx');
+    });
+
+    it('picks a file or a folder with Ctrl without opening anything', async () => {
+      await visit('/drive?folder=f-ui');
+      for (const name of ['deploy-checklist.docx', 'screens']) {
+        await act(async () => {
+          row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+        });
+        await settle();
+        expect(row(name).classList.contains('selected')).toBe(true);
+        expect(viewer()).toBeNull();
+        expect(document.querySelector('.files-pane')).toBeNull();
+        expect(location).toBe('/drive?folder=f-ui');
+        await act(async () => {
+          row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+        });
+      }
     });
 
     it('shows the file’s details beside it, kept open while paging, and shares from the viewer', async () => {
@@ -719,8 +749,7 @@ describe('the folder tree and the list', () => {
       await click(viewer()!.querySelector('[aria-label="Close"]')!);
       await until(() => expect(viewer()).toBeNull());
       await click(row('eval.zip'));
-      await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('eval.zip'));
-      expect(viewer()).toBeNull();
+      await until(() => expect(viewer()?.querySelector('.files-no-preview h3')?.textContent).toBe('eval.zip'));
     });
   });
 });
@@ -892,14 +921,14 @@ describe('download', () => {
     });
     try {
       await visit('/drive?folder=f-ui&file=deploy');
-      await until(() => expect(document.querySelector('.files-pane')).toBeTruthy());
-      await click_(button('Download', document.querySelector('.files-pane')!));
+      await until(() => expect(document.querySelector('.files-no-preview')).toBeTruthy());
+      await click_(button('Download', document.querySelector('.files-no-preview')!));
       await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-deploy']));
       expect(calls.find((c) => c.path === '/drive/entries/deploy/download-link')).toEqual({
         method: 'POST', path: '/drive/entries/deploy/download-link', body: {},
       });
       // No byte of it went through the page.
-      const reads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input).includes('/content'));
+      const reads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input).includes('/entries/deploy/content'));
       expect(reads).toEqual([]);
     } finally {
       click.mockRestore();
@@ -1377,8 +1406,8 @@ describe('the one-file share link', () => {
   it('warns, naming what the check found, and the owner can still share', async () => {
     shareCheck = { warnings: [{ kind: 'an AWS access key id', line: 14 }], checkedBytes: 26_214_400, partial: true };
     await visit('/drive?folder=f-ui&file=deploy');
-    await until(() => expect(document.querySelector('.files-pane')).toBeTruthy());
-    await click(button('Share link…', document.querySelector('.files-pane')!));
+    await until(() => expect(document.querySelector('.files-no-preview')).toBeTruthy());
+    await click(button('Share link…', document.querySelector('.files-no-preview')!));
     await until(() => expect(document.querySelector('.files-share-warning')).toBeTruthy());
     const warning = document.querySelector('.files-share-warning')!.textContent!;
     expect(warning).toContain('This file looks like it holds secrets');
@@ -1397,8 +1426,8 @@ describe('the one-file share link', () => {
 
   it('makes the link at once when the check finds nothing', async () => {
     await visit('/drive?folder=f-ui&file=deploy');
-    await until(() => expect(document.querySelector('.files-pane')).toBeTruthy());
-    await click(button('Share link…', document.querySelector('.files-pane')!));
+    await until(() => expect(document.querySelector('.files-no-preview')).toBeTruthy());
+    await click(button('Share link…', document.querySelector('.files-no-preview')!));
     await until(() => expect(document.querySelector<HTMLInputElement>('input[aria-label="Share link"]')).toBeTruthy());
     expect(document.querySelector('.files-share-warning')).toBeNull();
     expect(calls.filter((c) => c.path.endsWith('/share-check')).map((c) => c.path)).toEqual(['/drive/entries/deploy/share-check']);
@@ -1407,6 +1436,8 @@ describe('the one-file share link', () => {
   it('offers Share this version when the link pins an earlier one, and moves it', async () => {
     links = [{ id: 'link-1', token: 'Gk2e8TqB', driveEntryId: 'deploy', pinnedIsCurrent: false, state: 'ACTIVE' }];
     await visit('/drive?folder=f-ui&file=deploy');
+    await until(() => expect(document.querySelector('.files-no-preview')).toBeTruthy());
+    await click(document.querySelector('.orbit-image-preview [aria-label="Details"]')!);
     await until(() => expect(document.querySelector('.files-pane-shared')?.textContent).toContain('An earlier version'));
     await click(button('Share this version'));
     await until(() => expect(calls.some((c) => c.path === '/share-links' && c.method === 'POST')).toBe(true));
