@@ -117,6 +117,7 @@
   <symbol id="trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2a1.5 1.5 0 0 0 1.5 1.3h6.2a1.5 1.5 0 0 0 1.5-1.3L17.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 3L5 13.5h6L10.5 21 19 10h-6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="addm" viewBox="0 0 24 24"><rect x="3" y="4.5" width="13" height="10" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.5 18.5h6M9.5 14.5v4M19 13v7M15.5 16.5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   <symbol id="arrow" viewBox="0 0 14 20"><path d="M1 1v15.5l4-3.6 2.6 5.8 2.4-1.1-2.6-5.6H13z" fill="#111" stroke="#fff" stroke-width="1.2"/></symbol>
 </svg>
 
@@ -161,7 +162,7 @@
 <!-- ===================================================== 2. proposal -->
 <section class="b-part">
   <h2>Proposal — a short menu of quick actions, Settings last</h2>
-  <p class="b-sub">The menu only holds things you do <i>with</i> the workspace. Anything about <i>managing</i> it — machines, Duplicate, Disable, Delete — lives on its Settings page, which is the last item. No red item in the sidebar. A typical row shows three items. The menu opens below the ⋯ and the row stays outlined, so you can always see which workspace it belongs to.</p>
+  <p class="b-sub">The top group is for using the workspace. The bottom group is for changing it: Add machine… (GitHub workspaces), then Settings, where everything else lives — Duplicate, Disable, Delete. No red item in the sidebar. A row shows two or three items. The menu opens below the ⋯ and the row stays outlined, so you can always see which workspace it belongs to.</p>
   <div class="b-row">
     <div class="b-cell">
       <span class="b-tag new">Web — ⋯ on hover</span>
@@ -169,13 +170,13 @@
         <div class="nav" style="height:330px">
           <div class="nav-h">Workspaces <span class="c">23</span></div>
           <div class="it"><span class="ico"><svg><use href="#cloud"/></svg><span class="dot"></span></span><span class="nm">orbit-ws01</span><span class="kb">⌘1</span></div>
-          <div class="it active menu-open"><span class="ico"><svg><use href="#folder"/></svg><span class="dot"></span></span><span class="nm">orbit <span class="mach">· wikova</span></span><span class="keb">···</span></div>
+          <div class="it active menu-open"><span class="ico"><svg><use href="#folder"/></svg><span class="dot"></span></span><span class="nm">orbit <span class="mach">· GitHub · wikova</span></span><span class="keb">···</span></div>
           <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit-site</span><span class="kb">⌘3</span></div>
           <div class="it"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">scratch</span><span class="kb">⌘4</span></div>
           <div class="menu" style="left:88px;top:126px">
             <div class="mi hl"><svg><use href="#plus"/></svg>New session</div>
-            <div class="mi"><svg><use href="#copy"/></svg>Copy path</div>
             <div class="sep"></div>
+            <div class="mi"><svg><use href="#addm"/></svg>Add machine…</div>
             <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
         </div>
@@ -186,22 +187,23 @@
       <div class="mac">
         <div class="m">New Session</div>
         <div class="m gone">Open Sessions</div>
-        <div class="m">Copy Path</div>
+        <div class="m gone">Copy Path</div>
         <div class="m gone">Show Machine</div>
         <div class="s"></div>
+        <div class="m add">Add Machine…</div>
         <div class="m">Settings…</div>
       </div>
-      <p class="b-cap">“Open Sessions” is what a click on the row already does; “Show Machine” is on the Settings page and is ambiguous when a workspace has several machines. “Workspace Settings…” becomes “Settings…” and moves last. (macOS keeps its ellipsis: the item opens a sheet.)</p>
+      <p class="b-cap">“Open Sessions” is what a click on the row already does; “Copy Path” isn't needed; “Show Machine” is on the Settings page and is ambiguous when a workspace has several machines. <b>Blue</b> = added. “Workspace Settings…” becomes “Settings…” and moves last. (macOS keeps its ellipsis: the item opens a sheet.)</p>
     </div>
     <div class="b-cell">
       <span class="b-tag new">Android — long-press in the drawer</span>
       <div class="b-frame" style="background:#f2f3f5;padding:40px 0 0">
         <div class="sheet">
           <div class="grab"></div>
-          <div class="t">orbit<span>wikova</span></div>
+          <div class="t">orbit<span>GitHub · wikova</span></div>
           <div class="r"><svg><use href="#plus"/></svg>New session</div>
-          <div class="r"><svg><use href="#copy"/></svg>Copy path</div>
           <div class="sp"></div>
+          <div class="r"><svg><use href="#addm"/></svg>Add machine…</div>
           <div class="r"><svg><use href="#gear"/></svg>Settings</div>
         </div>
       </div>
@@ -210,9 +212,9 @@
     <div class="b-cell" style="width:340px">
       <ul class="b-notes">
         <li><span class="b-n g">A</span><span><b>New session</b>: the row click opens the session list; this is the one step the menu saves. It uses the existing <code>/workspaces/&lt;id&gt;/new</code> route.</span></li>
-        <li><span class="b-n g">B</span><span><b>Copy path</b>: cheap, doesn't navigate, and macOS already has it. Shown only when the workspace has a folder path.</span></li>
-        <li><span class="b-n g">C</span><span><b>Settings</b>, last, after a separator: everything else about the workspace, including Delete, is one click further.</span></li>
-        <li><span class="b-n g">D</span><span><b>Gone from the menu:</b> Delete workspace… (Settings › Danger zone), Disable (same place), Show machine (Settings › Machines), Duplicate (Settings header ⋯).</span></li>
+        <li><span class="b-n g">B</span><span><b>Add machine…</b> on GitHub workspaces: opens Settings with its Add machine dialog already up (the existing <code>?addMachine=1</code>, the same link the no-machine screen uses). A folder workspace lives on one machine, so it doesn't get the item.</span></li>
+        <li><span class="b-n g">C</span><span><b>Settings</b>, last: everything else about the workspace, including Delete, is one click further.</span></li>
+        <li><span class="b-n g">D</span><span><b>Gone from the menu:</b> Copy path (not needed), Delete workspace… (Settings › Danger zone), Disable (same place), Show machine (Settings › Machines), Duplicate (Settings header ⋯).</span></li>
       </ul>
     </div>
   </div>
@@ -221,7 +223,7 @@
 <!-- ===================================================== 3. states -->
 <section class="b-part">
   <h2>States — items appear when they apply, nothing is greyed out</h2>
-  <p class="b-sub">Only one state adds an item: an Orbit Cloud machine that's asleep. Everything else — offline machines, low disk, queued work, sessions that need you — is already shown on the row and explained on the Settings page or in the session list.</p>
+  <p class="b-sub">Only two things change the list: an Orbit Cloud machine that's asleep, and whether the workspace can take more machines. Everything else — offline machines, low disk, queued work, sessions that need you — is already shown on the row and explained on the Settings page or in the session list.</p>
   <div class="b-row">
     <div class="b-cell">
       <span class="b-tag new">① Orbit Cloud asleep</span>
@@ -231,7 +233,6 @@
           <div class="menu" style="left:88px;top:56px">
             <div class="mi hl"><svg><use href="#bolt"/></svg>Wake machine</div>
             <div class="mi"><svg><use href="#plus"/></svg>New session</div>
-            <div class="mi"><svg><use href="#copy"/></svg>Copy path</div>
             <div class="sep"></div>
             <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
@@ -245,13 +246,14 @@
         <div class="nav" style="height:230px">
           <div class="it menu-open"><span class="ico"><svg><use href="#folder"/></svg></span><span class="nm">orbit <span class="mach">· 3 machines</span></span><span class="keb">···</span></div>
           <div class="menu" style="left:88px;top:56px">
-            <div class="mi hl"><svg><use href="#plus"/></svg>New session</div>
+            <div class="mi"><svg><use href="#plus"/></svg>New session</div>
             <div class="sep"></div>
+            <div class="mi hl"><svg><use href="#addm"/></svg>Add machine…</div>
             <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
         </div>
       </div>
-      <p class="b-cap">No single folder path, so no Copy path. Its machines are in Settings › Machines.</p>
+      <p class="b-cap">Machines can be added, so <b>Add machine…</b> is in. With <b>no machines yet</b>, New session goes and Add machine… moves to the top.</p>
     </div>
     <div class="b-cell">
       <span class="b-tag new">③ No machine (config-only)</span>
@@ -274,7 +276,6 @@
           <svg class="cursor" style="left:86px;top:64px"><use href="#arrow"/></svg>
           <div class="menu" style="left:92px;top:80px">
             <div class="mi"><svg><use href="#plus"/></svg>New session</div>
-            <div class="mi"><svg><use href="#copy"/></svg>Copy path</div>
             <div class="sep"></div>
             <div class="mi"><svg><use href="#gear"/></svg>Settings</div>
           </div>
@@ -285,12 +286,8 @@
   </div>
 
   <div class="b-row" style="margin-top:30px">
-    <div class="b-cell">
-      <span class="b-tag new">⑤ Copy path → toast</span>
-      <div class="toast">Path copied <span style="color:#a9b0bb;font-family:'DejaVu Sans Mono',monospace;font-size:12.5px">~/code/orbit</span></div>
-    </div>
     <div class="b-cell" style="flex:1">
-      <span class="b-tag today">⑥ Settings › Danger zone — unchanged</span>
+      <span class="b-tag today">⑤ Settings › Danger zone — unchanged</span>
       <div class="b-frame" style="width:880px;padding:22px 28px 26px">
         <div style="font-weight:600;font-size:17px;margin-bottom:10px">Danger zone</div>
         <div style="border:1px solid var(--border);border-radius:12px">
@@ -319,17 +316,18 @@
         <tr><th>Item</th><th>When shown</th><th>Calls</th><th>Web</th><th>macOS</th><th>Android</th></tr>
         <tr><td>Wake machine</td><td>Orbit Cloud asleep</td><td><code>POST /managed-runner/wake</code></td><td class="new">new</td><td class="new">new</td><td class="new">new</td></tr>
         <tr><td>New session</td><td>has a machine</td><td><code>/workspaces/&lt;id&gt;/new</code></td><td class="new">new</td><td class="y">has</td><td class="new">new</td></tr>
-        <tr><td>Copy path</td><td>has a folder path</td><td>clipboard</td><td class="new">new</td><td class="y">has</td><td class="new">new</td></tr>
+        <tr><td class="n">Copy path</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">remove</td><td class="n">—</td></tr>
+        <tr><td>Add machine…</td><td>GitHub workspace</td><td><code>/settings/workspaces/&lt;id&gt;?addMachine=1</code></td><td class="new">new</td><td class="new">new</td><td class="new">new</td></tr>
         <tr><td>Settings</td><td>always</td><td><code>/settings/workspaces/&lt;id&gt;</code></td><td class="y">rename</td><td class="y">rename, move</td><td class="new">new</td></tr>
         <tr><td class="n">Open Sessions</td><td class="n">—</td><td class="n">same as row click</td><td class="n">—</td><td class="n">remove</td><td class="n">—</td></tr>
         <tr><td class="n">Show machine</td><td class="n">—</td><td class="n">Settings › Machines</td><td class="n">—</td><td class="n">remove</td><td class="n">long-press → Settings</td></tr>
         <tr><td class="n">Delete workspace…</td><td class="n">—</td><td class="n">Settings › Danger zone</td><td class="n">remove</td><td class="n">—</td><td class="n">—</td></tr>
       </table>
-      <p class="b-cap" style="max-width:none;margin-top:12px">Also needed outside the menu: the popover stops covering its own row; the sidebar's workspace list carries the folder path for Copy path; the web menu's delete dialog code goes away with the item.</p>
+      <p class="b-cap" style="max-width:none;margin-top:12px">Also needed outside the menu: the popover stops covering its own row; the web menu's delete dialog code goes away with the item.</p>
     </div>
     <div class="b-cell" style="flex:1">
       <ul class="b-notes">
-        <li><span class="b-n q">?</span><span><b>macOS trims to match.</b> Drawn dropping Open Sessions and Show Machine. The alternative is keeping macOS's longer menu as a platform habit.</span></li>
+        <li><span class="b-n q">?</span><span><b>macOS trims to match.</b> Drawn dropping Open Sessions, Copy Path and Show Machine. The alternative is keeping macOS's longer menu as a platform habit.</span></li>
         <li><span class="b-n q">?</span><span><b>Android long-press.</b> Drawn replacing today's machine list with this sheet on every row. The alternative is leaving Android without a row menu.</span></li>
         <li><span class="b-n q">?</span><span><b>Config-only workspaces.</b> Drawn with Settings opening for them, since that's now the only way to delete one. The alternative is hiding their ⋯ and deleting them from the machine's page.</span></li>
         <li><span class="b-n q">?</span><span><b>Considered and left out:</b> Stop all sessions (no workspace-level API, and it's destructive), Jump to the session that needs you (the row click already lands there), Mark all read and Pin (no API; drag already orders rows).</span></li>
