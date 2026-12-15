@@ -835,6 +835,24 @@ class SessionProjectsTest {
         assertEquals(SessionLine("Last reply", Tone.PREVIEW), healthy.line)
     }
 
+    /** `GET /projects/sidebar` also lists a project recorded done while its landing is in flight, with the pause it closed with: the
+     * row says the landing, reads no pause and asks nothing (web `sessionProjectLanding.test.ts`, OrbitKit
+     * `SessionProjectCoordinatorDownTests`). */
+    @Test fun aClosedProjectStillLandingSaysTheLandingAndNoPause() {
+        val landing = integration(1)
+        val done = JsonObject(endedPause { put("integration", landing) } + buildJsonObject { put("status", "DONE") })
+        val row = downRow(endedCoordinator(), done)
+        assertEquals("DONE", row.status)
+        assertFalse(row.pause.paused)
+        assertNull(row.pauseLine)
+        assertFalse(row.needsYou)
+        assertEquals(SessionProjectCopy.landingLine(landing, now, "main"), row.line)
+        assertEquals(listOf("Open project"), ComposerRefsProbe.titles(listOf(
+            buildJsonObject { put("id", "o1"); put("title", "Open project"); put("status", "OPEN"); put("createdAt", ago(5)) },
+            buildJsonObject { put("id", "d1"); put("title", "Done project"); put("status", "DONE"); put("createdAt", ago(1)) },
+        ), now))
+    }
+
     @Test fun failedIsReadOffRetryAtAloneAScheduledWakeUpNotwithstanding() {
         assertEquals(SessionProjectRow.CoordinatorDown.FAILED, downRow(released().copy(phase = "PENDING", waitingOn = "WAKE")).coordinatorDown)
     }
@@ -897,4 +915,10 @@ class SessionProjectsTest {
         assertNull(resumed.pauseLine)
         assertEquals("Last reply", resumed.line.text)
     }
+}
+
+/** The `#` menu's project rows by title: what [io.orbitd.android.composer.ComposerRefs.projectRows] offers from the sidebar read. */
+private object ComposerRefsProbe {
+    fun titles(projects: List<JsonObject>, now: Instant) =
+        io.orbitd.android.composer.ComposerRefs.projectRows(projects, null, "", emptyList(), now.toEpochMilli()).map { it.title }
 }

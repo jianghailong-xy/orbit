@@ -15,7 +15,6 @@
           { "/": "/wiki" },
           { "/": "/wiki/*/e/*" },
           { "/": "/scheduled" },
-          { "/": "/following" },
           { "/": "/drive" },
           { "/": "/infrastructure" },
           { "/": "/runners/*/browser", "exclude": true, "comment": "the runner's browser has no screen in the app" },

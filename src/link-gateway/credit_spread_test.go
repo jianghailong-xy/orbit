@@ -35,8 +35,10 @@ func TestACreditChangeIsToldToTheConnectionsAFewAtATime(t *testing.T) {
 	// However the walk is scheduled, it has written at most one batch per step begun since it started.
 	steps := 0
 	for credits() < conns {
+		// The count before the clock: a pause between the two then allows more frames, never fewer than were due.
+		got := credits()
 		elapsed := time.Since(start)
-		if got, most := credits(), perStep*(int(elapsed/every)+1); got > most {
+		if most := perStep * (int(elapsed/every) + 1); got > most {
 			t.Fatalf("%d credit frames written %s after the change: more than %d steps of %d", got, elapsed, int(elapsed/every)+1, perStep)
 		}
 		if elapsed > 20*time.Second {

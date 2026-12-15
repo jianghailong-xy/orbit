@@ -173,11 +173,17 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     assert.deepEqual(delta(after.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
 
     // A create at the limit recycles (docs/sandbox-design.md §5): the purged sandbox is not kept, even while its
-    // volume is still to delete, so the account is at the limit and not over it.
+    // volume is still to delete, so the account is at the limit and not over it; nor is a CANCELLED one.
+    const cancelledId = await create(a);
+    await inSandboxAccount(prisma, a, async (tx) => {
+      await tx.managedSandbox.update({ where: { id: cancelledId }, data: { state: 'CANCELLED', stopReason: 'AGENT', stoppedAt: new Date() } });
+      await releaseSandboxCompute(tx, cancelledId);
+    });
     await settle(await create(b), 'RUNNING');
     assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, state: 'PURGED', purgeReason: 'RECYCLED', reservedDiskGiB: { gt: 0 } } }), 1);
     assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, reservedDiskGiB: { gt: 0 }, NOT: { state: 'PURGED' } } }), SANDBOX_KEPT_CAP);
     const recycled = (await readCapacityGauges(prisma, sources)).sandboxes!;
+    assert.equal(recycled.states.cancelled - before.states.cancelled, 1);
     assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
   });
 

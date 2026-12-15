@@ -3176,7 +3176,7 @@ export function TaskDetailPanel({
       </Dialog>
       {followOpen && (
         <WatchEditorModal
-          mode={{ kind: 'create', targets: [{ kind: 'TASK', id: taskId }] }}
+          targets={[{ kind: 'TASK', id: taskId }]}
           onClose={() => setFollowOpen(false)}
         />
       )}

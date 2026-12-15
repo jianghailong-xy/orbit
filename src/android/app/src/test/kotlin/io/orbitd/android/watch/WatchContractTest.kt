@@ -30,21 +30,6 @@ class WatchContractTest {
         WatchStateMachine.transitions.forEach { assertFalse("${it.first} is terminal", it.first in WatchStateMachine.terminal) }
     }
 
-    /** A page can only offer a move the server's machine has, from the state the watch is in. */
-    @Test fun everyOfferedControlIsALegalMove() {
-        WatchState.values().forEach { state ->
-            WatchStateMachine.controls(state).forEach { control ->
-                control.resultingState?.let { next ->
-                    assertTrue("$control offered on $state would move it to $next", WatchStateMachine.canTransition(state, next))
-                }
-            }
-        }
-        assertEquals(listOf(WatchControl.VIEW, WatchControl.EDIT, WatchControl.PAUSE, WatchControl.STOP), WatchStateMachine.controls(WatchState.ACTIVE))
-        assertEquals(listOf(WatchControl.VIEW, WatchControl.EDIT, WatchControl.RESUME, WatchControl.STOP), WatchStateMachine.controls(WatchState.PAUSED))
-        (WatchStateMachine.terminal + WatchState.UNKNOWN).forEach { assertEquals("$it", listOf(WatchControl.VIEW), WatchStateMachine.controls(it)) }
-        assertEquals(listOf("View", "Edit", "Pause", "Resume", "Stop"), WatchControl.values().map { it.title })
-    }
-
     @Test fun targetAndDeliveryStatesMatchTheContract() {
         val states = contract.obj("states")
         assertEquals(states.obj("target").strings("values"), known(WatchTargetState.values()))
@@ -94,28 +79,6 @@ class WatchContractTest {
         val predicate = WatchPredicate.decode(raw)
         assertEquals(WatchPredicate.AnyOf(listOf(WatchPredicate.All(WatchLeaf.TASK_TERMINAL), WatchPredicate.Any(WatchLeaf.TASK_FAILED))), predicate)
         assertEquals(raw, predicate.json())
-    }
-
-    /** The dead letters shown without being raised are the contract's `needsAttention: false` codes. */
-    @Test fun quietDeadLetterCodesMatchTheContract() {
-        val codes = contract.obj("deliveryGuards").obj("deadLetterCodes")
-        val quiet = codes.filter { (code, value) ->
-            val entry = value as JsonObject
-            val needsAttention = requireNotNull(entry["needsAttention"]?.jsonPrimitive?.booleanOrNull) { "$code does not say whether it needs attention" }
-            if (!needsAttention) assertEquals("$code can be redriven, so somebody has to see it", false, entry["retryable"]?.jsonPrimitive?.booleanOrNull)
-            !needsAttention
-        }.keys
-        assertEquals(quiet, WatchDeadLetter.quietCodes)
-    }
-
-    /** The other two ways into Needs attention, beside a dead letter: the contract's `attention.states` and
-     * `attention.expiredActions`, which `GET /watches?needsAttention=true` picks by. */
-    @Test fun theEndsThatNeedAttentionMatchTheContract() {
-        val attention = contract.obj("attention")
-        assertEquals(attention.strings("states").toSet(), WatchAttentionRule.states.map { it.name }.toSet())
-        assertEquals(attention.strings("expiredActions").toSet(), WatchAttentionRule.expiredActions.map { it.name }.toSet())
-        val terminal = contract.obj("states").obj("watch").strings("terminal").toSet()
-        WatchAttentionRule.states.forEach { assertTrue("${it.name} is terminal", it.name in terminal) }
     }
 
     @Test fun limitsMatchTheContract() {

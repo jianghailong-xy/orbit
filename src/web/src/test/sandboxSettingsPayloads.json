@@ -1,9 +1,9 @@
 {
   "me": {
-    "id": "1yEqpNrLsbWHcCOl2OAv1W",
-    "email": "owner-1f5b17d7@sandbox-settings.invalid",
+    "id": "4PKnRZl6srWqaBFVMeeJ5k",
+    "email": "owner-8ae68774@sandbox-settings.invalid",
     "name": "owner",
-    "createdAt": "2026-12-05T12:05:52.179Z",
+    "createdAt": "2026-12-14T16:57:26.957Z",
     "preferences": {},
     "role": "MEMBER",
     "avatarUpdatedAt": null,
@@ -16,11 +16,11 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
-    "publicId": "1yEqpNrLsbWHcCOl2OAv1W"
+    "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "sandboxes": [
     {
-      "id": "15oQSi58jTSLk88qyQFUEl",
+      "id": "6VVSDuO2WYHrWfQwHNWmx5",
       "kind": "LINUX",
       "profile": null,
       "state": "RUNNING",
@@ -30,57 +30,87 @@
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0Z1AoorxntzW8TP7Z",
-      "createdBySessionId": "359P0Z1AoorxntzW8TP7Z",
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
       "ttlMinutes": 480,
-      "stopsAt": "2026-12-05T19:45:52.351Z",
+      "stopsAt": "2026-12-15T00:37:27.150Z",
       "stopReason": null,
       "purgeAt": null,
       "diskUsedBytes": null,
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:45:52.351Z",
+      "createdAt": "2026-12-14T16:37:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Build the web client in a sandbox",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "runsForSessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "publicId": "15oQSi58jTSLk88qyQFUEl"
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "6VVSDuO2WYHrWfQwHNWmx5"
     },
     {
-      "id": "4ikS1e8H7HtRyqTxkc0303",
+      "id": "3h8kU8A4Muj1zpowwZlQue",
       "kind": "LINUX",
       "profile": null,
-      "state": "FAILED",
+      "state": "CANCELLED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
       "imageDigest": null,
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0Z1AoorxntzW8TP7Z",
-      "createdBySessionId": "359P0Z1AoorxntzW8TP7Z",
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
       "ttlMinutes": 120,
       "stopsAt": null,
-      "stopReason": null,
+      "stopReason": "AGENT",
       "purgeAt": null,
       "diskUsedBytes": null,
-      "failure": "RESOLVING: stopped (AGENT) before it first ran.",
+      "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:35:52.351Z",
+      "createdAt": "2026-12-14T16:27:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Build the web client in a sandbox",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "runsForSessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "publicId": "4ikS1e8H7HtRyqTxkc0303"
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "3h8kU8A4Muj1zpowwZlQue"
     },
     {
-      "id": "4VKoDByjtjSzhL0EFraSzc",
+      "id": "6DulzlwcuARiN35egmFDA6",
+      "kind": "LINUX",
+      "profile": null,
+      "state": "FAILED",
+      "purpose": "Verify the broken base image",
+      "imageRef": "ghcr.io/acme/broken:latest",
+      "imageDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "cpuMillis": 1000,
+      "memoryMiB": 4096,
+      "diskGiB": 10,
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
+      "ttlMinutes": 120,
+      "stopsAt": null,
+      "stopReason": null,
+      "purgeAt": null,
+      "diskUsedBytes": null,
+      "failure": "UNPACKING: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB.",
+      "seedFailure": null,
+      "createdAt": "2026-12-14T16:22:27.150Z",
+      "queuePosition": null,
+      "queuedAt": null,
+      "runsForSessionTitle": "Build the web client in a sandbox",
+      "purgeReason": null,
+      "purgedAt": null,
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "6DulzlwcuARiN35egmFDA6"
+    },
+    {
+      "id": "1PKKPeWuMIP3Hsx0WViMSk",
       "kind": "LINUX",
       "profile": null,
       "state": "RUNNING",
@@ -90,27 +120,27 @@
       "cpuMillis": 2000,
       "memoryMiB": 8192,
       "diskGiB": 20,
-      "runsForSessionId": "359P0YxrLLeFYthWKuhkV",
-      "createdBySessionId": "359P0YxrLLeFYthWKuhkV",
+      "runsForSessionId": "35EeDOXyXtePaPeARpxIy",
+      "createdBySessionId": "35EeDOXyXtePaPeARpxIy",
       "ttlMinutes": 480,
-      "stopsAt": "2026-12-05T19:15:52.351Z",
+      "stopsAt": "2026-12-15T00:07:27.150Z",
       "stopReason": null,
       "purgeAt": null,
       "diskUsedBytes": "1288490189",
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:15:52.351Z",
+      "createdAt": "2026-12-14T16:07:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Fix the flaky migration test",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "runsForSessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "publicId": "4VKoDByjtjSzhL0EFraSzc"
+      "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "publicId": "1PKKPeWuMIP3Hsx0WViMSk"
     },
     {
-      "id": "KYP2WyCkCYtV5RiKJWuAd",
+      "id": "2925WifR1pR5o8ZS9RlV0A",
       "kind": "LINUX",
       "profile": null,
       "state": "STOPPED",
@@ -123,13 +153,13 @@
       "runsForSessionId": null,
       "createdBySessionId": null,
       "ttlMinutes": 240,
-      "stopsAt": "2026-11-30T16:05:52.351Z",
+      "stopsAt": "2026-11-30T13:00:00.000Z",
       "stopReason": "TTL",
-      "purgeAt": "2026-12-30T15:05:52.351Z",
+      "purgeAt": "2026-12-30T12:00:00.000Z",
       "diskUsedBytes": "52428800",
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-11-30T12:05:52.351Z",
+      "createdAt": "2026-11-30T09:00:00.000Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": null,
@@ -137,10 +167,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": null,
       "runsForSessionPublicId": null,
-      "publicId": "KYP2WyCkCYtV5RiKJWuAd"
+      "publicId": "2925WifR1pR5o8ZS9RlV0A"
     },
     {
-      "id": "6KwMkaS0bGEeTUxfCyq6yy",
+      "id": "rKue7tCWGU5YKtGG1sEUn",
       "kind": "LINUX",
       "profile": null,
       "state": "PURGED",
@@ -150,8 +180,8 @@
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0YxrLLeFYthWKuhkV",
-      "createdBySessionId": "359P0YxrLLeFYthWKuhkV",
+      "runsForSessionId": "35EeDOXyXtePaPeARpxIy",
+      "createdBySessionId": "35EeDOXyXtePaPeARpxIy",
       "ttlMinutes": 120,
       "stopsAt": "2026-10-15T14:00:00.000Z",
       "stopReason": "IDLE",
@@ -165,79 +195,109 @@
       "runsForSessionTitle": "Fix the flaky migration test",
       "purgeReason": "EXPIRED",
       "purgedAt": "2026-11-14T12:31:00.000Z",
-      "createdBySessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "runsForSessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "publicId": "6KwMkaS0bGEeTUxfCyq6yy"
+      "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "publicId": "rKue7tCWGU5YKtGG1sEUn"
     }
   ],
   "history": {
-    "4ikS1e8H7HtRyqTxkc0303": [
+    "3h8kU8A4Muj1zpowwZlQue": [
       {
-        "id": "359P0ZYtzmbKKT8AEiZI7",
+        "id": "35EeDPExmtUp0KGQRx8Ez",
         "kind": "CREATED",
-        "at": "2026-12-05T11:35:52.351Z",
+        "at": "2026-12-14T16:27:27.150Z",
         "stopReason": null,
         "purgeReason": null,
-        "sessionId": "359P0Z1AoorxntzW8TP7Z",
+        "sessionId": "35EeDOba1njn5Qn9T2wrp",
         "sessionTitle": "Build the web client in a sandbox",
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZYtzmbKKT8AEiZI7",
-        "sessionPublicId": "359P0Z1AoorxntzW8TP7Z"
+        "publicId": "35EeDPExmtUp0KGQRx8Ez",
+        "sessionPublicId": "35EeDOba1njn5Qn9T2wrp"
       },
       {
-        "id": "359P0ZZmKuwgDqeGXaUc0",
+        "id": "35EeDPFe2bgw9HS5lyUcH",
+        "kind": "STOPPED",
+        "at": "2026-12-14T16:28:27.150Z",
+        "stopReason": "AGENT",
+        "purgeReason": null,
+        "sessionId": null,
+        "sessionTitle": null,
+        "detail": null,
+        "queueOutcome": null,
+        "waitedMs": null,
+        "publicId": "35EeDPFe2bgw9HS5lyUcH",
+        "sessionPublicId": null
+      }
+    ],
+    "6DulzlwcuARiN35egmFDA6": [
+      {
+        "id": "35EeDP9hO5XthjRUlzX3M",
+        "kind": "CREATED",
+        "at": "2026-12-14T16:22:27.150Z",
+        "stopReason": null,
+        "purgeReason": null,
+        "sessionId": "35EeDOba1njn5Qn9T2wrp",
+        "sessionTitle": "Build the web client in a sandbox",
+        "detail": null,
+        "queueOutcome": null,
+        "waitedMs": null,
+        "publicId": "35EeDP9hO5XthjRUlzX3M",
+        "sessionPublicId": "35EeDOba1njn5Qn9T2wrp"
+      },
+      {
+        "id": "35EeDPCEUHKKz1RilOfTh",
         "kind": "FAILED",
-        "at": "2026-12-05T11:36:52.351Z",
+        "at": "2026-12-14T16:22:27.150Z",
         "stopReason": null,
         "purgeReason": null,
         "sessionId": null,
         "sessionTitle": null,
-        "detail": "RESOLVING: stopped (AGENT) before it first ran.",
+        "detail": "UNPACKING: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB.",
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZZmKuwgDqeGXaUc0",
+        "publicId": "35EeDPCEUHKKz1RilOfTh",
         "sessionPublicId": null
       }
     ],
-    "15oQSi58jTSLk88qyQFUEl": [
+    "6VVSDuO2WYHrWfQwHNWmx5": [
       {
-        "id": "359P0ZaSkOxONfgd3ZIU8",
+        "id": "35EeDPHgxedAOK1HBJut0",
         "kind": "CREATED",
-        "at": "2026-12-05T11:45:52.351Z",
+        "at": "2026-12-14T16:37:27.150Z",
         "stopReason": null,
         "purgeReason": null,
-        "sessionId": "359P0Z1AoorxntzW8TP7Z",
+        "sessionId": "35EeDOba1njn5Qn9T2wrp",
         "sessionTitle": "Build the web client in a sandbox",
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZaSkOxONfgd3ZIU8",
-        "sessionPublicId": "359P0Z1AoorxntzW8TP7Z"
+        "publicId": "35EeDPHgxedAOK1HBJut0",
+        "sessionPublicId": "35EeDOba1njn5Qn9T2wrp"
       }
     ],
-    "4VKoDByjtjSzhL0EFraSzc": [
+    "1PKKPeWuMIP3Hsx0WViMSk": [
       {
-        "id": "359P0ZUVulH5jC6sRFwSw",
+        "id": "35EeDP5neJ92IzGpTAFfM",
         "kind": "CREATED",
-        "at": "2026-12-05T11:15:52.351Z",
+        "at": "2026-12-14T16:07:27.150Z",
         "stopReason": null,
         "purgeReason": null,
-        "sessionId": "359P0YxrLLeFYthWKuhkV",
+        "sessionId": "35EeDOXyXtePaPeARpxIy",
         "sessionTitle": "Fix the flaky migration test",
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZUVulH5jC6sRFwSw",
-        "sessionPublicId": "359P0YxrLLeFYthWKuhkV"
+        "publicId": "35EeDP5neJ92IzGpTAFfM",
+        "sessionPublicId": "35EeDOXyXtePaPeARpxIy"
       }
     ],
-    "KYP2WyCkCYtV5RiKJWuAd": [
+    "2925WifR1pR5o8ZS9RlV0A": [
       {
-        "id": "359P0ZNmwGFAFsQaDrTF8",
+        "id": "35EeDOymZw4D5Jaq2Fd9C",
         "kind": "CREATED",
-        "at": "2026-11-30T12:05:52.351Z",
+        "at": "2026-11-30T09:00:00.000Z",
         "stopReason": null,
         "purgeReason": null,
         "sessionId": null,
@@ -245,13 +305,13 @@
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZNmwGFAFsQaDrTF8",
+        "publicId": "35EeDOymZw4D5Jaq2Fd9C",
         "sessionPublicId": null
       },
       {
-        "id": "359P0ZRsmNqiGVyvqIyYt",
+        "id": "35EeDP2yTjpCK2jaJRSUU",
         "kind": "STOPPED",
-        "at": "2026-11-30T15:05:52.351Z",
+        "at": "2026-11-30T12:00:00.000Z",
         "stopReason": "TTL",
         "purgeReason": null,
         "sessionId": null,
@@ -259,27 +319,27 @@
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZRsmNqiGVyvqIyYt",
+        "publicId": "35EeDP2yTjpCK2jaJRSUU",
         "sessionPublicId": null
       }
     ],
-    "6KwMkaS0bGEeTUxfCyq6yy": [
+    "rKue7tCWGU5YKtGG1sEUn": [
       {
-        "id": "359P0Z6pG5OI0EO7Efa1M",
+        "id": "35EeDOihKleagd92RERTC",
         "kind": "CREATED",
         "at": "2026-10-15T09:00:00.000Z",
         "stopReason": null,
         "purgeReason": null,
-        "sessionId": "359P0YxrLLeFYthWKuhkV",
+        "sessionId": "35EeDOXyXtePaPeARpxIy",
         "sessionTitle": "Fix the flaky migration test",
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0Z6pG5OI0EO7Efa1M",
-        "sessionPublicId": "359P0YxrLLeFYthWKuhkV"
+        "publicId": "35EeDOihKleagd92RERTC",
+        "sessionPublicId": "35EeDOXyXtePaPeARpxIy"
       },
       {
-        "id": "359P0ZCZwEG1gwplQ9QLX",
+        "id": "35EeDOoFlpcmxEGLjViGo",
         "kind": "STOPPED",
         "at": "2026-10-15T11:00:00.000Z",
         "stopReason": "AGENT",
@@ -289,25 +349,25 @@
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZCZwEG1gwplQ9QLX",
+        "publicId": "35EeDOoFlpcmxEGLjViGo",
         "sessionPublicId": null
       },
       {
-        "id": "359P0ZFzPu420jUm6OOUM",
+        "id": "35EeDOrlMC1kn19HWvcUa",
         "kind": "WOKEN",
         "at": "2026-10-15T12:00:00.000Z",
         "stopReason": null,
         "purgeReason": null,
-        "sessionId": "359P0YxrLLeFYthWKuhkV",
+        "sessionId": "35EeDOXyXtePaPeARpxIy",
         "sessionTitle": "Fix the flaky migration test",
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZFzPu420jUm6OOUM",
-        "sessionPublicId": "359P0YxrLLeFYthWKuhkV"
+        "publicId": "35EeDOrlMC1kn19HWvcUa",
+        "sessionPublicId": "35EeDOXyXtePaPeARpxIy"
       },
       {
-        "id": "359P0ZIurqU1Vqsh2HbUj",
+        "id": "35EeDOu6VtST134OzBRUv",
         "kind": "STOPPED",
         "at": "2026-10-15T12:30:00.000Z",
         "stopReason": "IDLE",
@@ -317,11 +377,11 @@
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZIurqU1Vqsh2HbUj",
+        "publicId": "35EeDOu6VtST134OzBRUv",
         "sessionPublicId": null
       },
       {
-        "id": "359P0ZKreNMQwl4CYh3gx",
+        "id": "35EeDOvxL9rQK8vbNZ4S7",
         "kind": "PURGED",
         "at": "2026-11-14T12:31:00.000Z",
         "stopReason": null,
@@ -331,32 +391,32 @@
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZKreNMQwl4CYh3gx",
+        "publicId": "35EeDOvxL9rQK8vbNZ4S7",
         "sessionPublicId": null
       }
     ]
   },
   "usage": {
-    "asOf": "2026-12-05T12:05:54.609Z",
+    "asOf": "2026-12-14T16:57:29.755Z",
     "months": [
       {
         "month": "2026-12",
         "coreHours": 2.002,
         "sandboxes": [
           {
-            "sandboxId": "4VKoDByjtjSzhL0EFraSzc",
+            "sandboxId": "1PKKPeWuMIP3Hsx0WViMSk",
             "coreHours": 1.668,
-            "sandboxPublicId": "4VKoDByjtjSzhL0EFraSzc"
+            "sandboxPublicId": "1PKKPeWuMIP3Hsx0WViMSk"
           },
           {
-            "sandboxId": "15oQSi58jTSLk88qyQFUEl",
+            "sandboxId": "6VVSDuO2WYHrWfQwHNWmx5",
             "coreHours": 0.334,
-            "sandboxPublicId": "15oQSi58jTSLk88qyQFUEl"
+            "sandboxPublicId": "6VVSDuO2WYHrWfQwHNWmx5"
           }
         ],
         "days": [
           {
-            "day": "2026-12-05",
+            "day": "2026-12-14",
             "coreHours": 2.002,
             "sandboxes": 2
           }
@@ -367,14 +427,14 @@
         "coreHours": 1.5,
         "sandboxes": [
           {
-            "sandboxId": "KYP2WyCkCYtV5RiKJWuAd",
+            "sandboxId": "2925WifR1pR5o8ZS9RlV0A",
             "coreHours": 1.5,
-            "sandboxPublicId": "KYP2WyCkCYtV5RiKJWuAd"
+            "sandboxPublicId": "2925WifR1pR5o8ZS9RlV0A"
           }
         ],
         "days": [
           {
-            "day": "2026-11-01",
+            "day": "2026-11-30",
             "coreHours": 1.5,
             "sandboxes": 1
           }
@@ -385,14 +445,14 @@
         "coreHours": 2.5,
         "sandboxes": [
           {
-            "sandboxId": "6KwMkaS0bGEeTUxfCyq6yy",
+            "sandboxId": "rKue7tCWGU5YKtGG1sEUn",
             "coreHours": 2.5,
-            "sandboxPublicId": "6KwMkaS0bGEeTUxfCyq6yy"
+            "sandboxPublicId": "rKue7tCWGU5YKtGG1sEUn"
           }
         ],
         "days": [
           {
-            "day": "2026-10-01",
+            "day": "2026-10-15",
             "coreHours": 2.5,
             "sandboxes": 1
           }
@@ -401,39 +461,39 @@
     ],
     "sandboxes": [
       {
-        "sandboxId": "6KwMkaS0bGEeTUxfCyq6yy",
+        "sandboxId": "rKue7tCWGU5YKtGG1sEUn",
         "coreHours": 2.5,
-        "sandboxPublicId": "6KwMkaS0bGEeTUxfCyq6yy"
+        "sandboxPublicId": "rKue7tCWGU5YKtGG1sEUn"
       },
       {
-        "sandboxId": "4VKoDByjtjSzhL0EFraSzc",
+        "sandboxId": "1PKKPeWuMIP3Hsx0WViMSk",
         "coreHours": 1.668,
-        "sandboxPublicId": "4VKoDByjtjSzhL0EFraSzc"
+        "sandboxPublicId": "1PKKPeWuMIP3Hsx0WViMSk"
       },
       {
-        "sandboxId": "KYP2WyCkCYtV5RiKJWuAd",
+        "sandboxId": "2925WifR1pR5o8ZS9RlV0A",
         "coreHours": 1.5,
-        "sandboxPublicId": "KYP2WyCkCYtV5RiKJWuAd"
+        "sandboxPublicId": "2925WifR1pR5o8ZS9RlV0A"
       },
       {
-        "sandboxId": "15oQSi58jTSLk88qyQFUEl",
+        "sandboxId": "6VVSDuO2WYHrWfQwHNWmx5",
         "coreHours": 0.334,
-        "sandboxPublicId": "15oQSi58jTSLk88qyQFUEl"
+        "sandboxPublicId": "6VVSDuO2WYHrWfQwHNWmx5"
       }
     ],
     "days": [
       {
-        "day": "2026-12-05",
+        "day": "2026-12-14",
         "coreHours": 2.002,
         "sandboxes": 2
       }
     ]
   },
   "turnedOff": {
-    "id": "1yEqpNrLsbWHcCOl2OAv1W",
-    "email": "owner-1f5b17d7@sandbox-settings.invalid",
+    "id": "4PKnRZl6srWqaBFVMeeJ5k",
+    "email": "owner-8ae68774@sandbox-settings.invalid",
     "name": "owner",
-    "createdAt": "2026-12-05T12:05:52.179Z",
+    "createdAt": "2026-12-14T16:57:26.957Z",
     "preferences": {
       "sandboxesEnabled": false
     },
@@ -448,11 +508,11 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
-    "publicId": "1yEqpNrLsbWHcCOl2OAv1W"
+    "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "sandboxesStopping": [
     {
-      "id": "15oQSi58jTSLk88qyQFUEl",
+      "id": "6VVSDuO2WYHrWfQwHNWmx5",
       "kind": "LINUX",
       "profile": null,
       "state": "STOPPING",
@@ -462,57 +522,87 @@
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0Z1AoorxntzW8TP7Z",
-      "createdBySessionId": "359P0Z1AoorxntzW8TP7Z",
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
       "ttlMinutes": 480,
-      "stopsAt": "2026-12-05T19:45:52.351Z",
+      "stopsAt": "2026-12-15T00:37:27.150Z",
       "stopReason": "TURNED_OFF_IN_SETTINGS",
       "purgeAt": null,
       "diskUsedBytes": null,
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:45:52.351Z",
+      "createdAt": "2026-12-14T16:37:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Build the web client in a sandbox",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "runsForSessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "publicId": "15oQSi58jTSLk88qyQFUEl"
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "6VVSDuO2WYHrWfQwHNWmx5"
     },
     {
-      "id": "4ikS1e8H7HtRyqTxkc0303",
+      "id": "3h8kU8A4Muj1zpowwZlQue",
       "kind": "LINUX",
       "profile": null,
-      "state": "FAILED",
+      "state": "CANCELLED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
       "imageDigest": null,
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0Z1AoorxntzW8TP7Z",
-      "createdBySessionId": "359P0Z1AoorxntzW8TP7Z",
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
       "ttlMinutes": 120,
       "stopsAt": null,
-      "stopReason": null,
+      "stopReason": "AGENT",
       "purgeAt": null,
       "diskUsedBytes": null,
-      "failure": "RESOLVING: stopped (AGENT) before it first ran.",
+      "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:35:52.351Z",
+      "createdAt": "2026-12-14T16:27:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Build the web client in a sandbox",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "runsForSessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "publicId": "4ikS1e8H7HtRyqTxkc0303"
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "3h8kU8A4Muj1zpowwZlQue"
     },
     {
-      "id": "4VKoDByjtjSzhL0EFraSzc",
+      "id": "6DulzlwcuARiN35egmFDA6",
+      "kind": "LINUX",
+      "profile": null,
+      "state": "FAILED",
+      "purpose": "Verify the broken base image",
+      "imageRef": "ghcr.io/acme/broken:latest",
+      "imageDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "cpuMillis": 1000,
+      "memoryMiB": 4096,
+      "diskGiB": 10,
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
+      "ttlMinutes": 120,
+      "stopsAt": null,
+      "stopReason": null,
+      "purgeAt": null,
+      "diskUsedBytes": null,
+      "failure": "UNPACKING: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB.",
+      "seedFailure": null,
+      "createdAt": "2026-12-14T16:22:27.150Z",
+      "queuePosition": null,
+      "queuedAt": null,
+      "runsForSessionTitle": "Build the web client in a sandbox",
+      "purgeReason": null,
+      "purgedAt": null,
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "6DulzlwcuARiN35egmFDA6"
+    },
+    {
+      "id": "1PKKPeWuMIP3Hsx0WViMSk",
       "kind": "LINUX",
       "profile": null,
       "state": "STOPPING",
@@ -522,27 +612,27 @@
       "cpuMillis": 2000,
       "memoryMiB": 8192,
       "diskGiB": 20,
-      "runsForSessionId": "359P0YxrLLeFYthWKuhkV",
-      "createdBySessionId": "359P0YxrLLeFYthWKuhkV",
+      "runsForSessionId": "35EeDOXyXtePaPeARpxIy",
+      "createdBySessionId": "35EeDOXyXtePaPeARpxIy",
       "ttlMinutes": 480,
-      "stopsAt": "2026-12-05T19:15:52.351Z",
+      "stopsAt": "2026-12-15T00:07:27.150Z",
       "stopReason": "TURNED_OFF_IN_SETTINGS",
       "purgeAt": null,
       "diskUsedBytes": "1288490189",
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:15:52.351Z",
+      "createdAt": "2026-12-14T16:07:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Fix the flaky migration test",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "runsForSessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "publicId": "4VKoDByjtjSzhL0EFraSzc"
+      "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "publicId": "1PKKPeWuMIP3Hsx0WViMSk"
     },
     {
-      "id": "KYP2WyCkCYtV5RiKJWuAd",
+      "id": "2925WifR1pR5o8ZS9RlV0A",
       "kind": "LINUX",
       "profile": null,
       "state": "STOPPED",
@@ -555,13 +645,13 @@
       "runsForSessionId": null,
       "createdBySessionId": null,
       "ttlMinutes": 240,
-      "stopsAt": "2026-11-30T16:05:52.351Z",
+      "stopsAt": "2026-11-30T13:00:00.000Z",
       "stopReason": "TTL",
-      "purgeAt": "2026-12-30T15:05:52.351Z",
+      "purgeAt": "2026-12-30T12:00:00.000Z",
       "diskUsedBytes": "52428800",
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-11-30T12:05:52.351Z",
+      "createdAt": "2026-11-30T09:00:00.000Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": null,
@@ -569,10 +659,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": null,
       "runsForSessionPublicId": null,
-      "publicId": "KYP2WyCkCYtV5RiKJWuAd"
+      "publicId": "2925WifR1pR5o8ZS9RlV0A"
     },
     {
-      "id": "6KwMkaS0bGEeTUxfCyq6yy",
+      "id": "rKue7tCWGU5YKtGG1sEUn",
       "kind": "LINUX",
       "profile": null,
       "state": "PURGED",
@@ -582,8 +672,8 @@
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0YxrLLeFYthWKuhkV",
-      "createdBySessionId": "359P0YxrLLeFYthWKuhkV",
+      "runsForSessionId": "35EeDOXyXtePaPeARpxIy",
+      "createdBySessionId": "35EeDOXyXtePaPeARpxIy",
       "ttlMinutes": 120,
       "stopsAt": "2026-10-15T14:00:00.000Z",
       "stopReason": "IDLE",
@@ -597,14 +687,14 @@
       "runsForSessionTitle": "Fix the flaky migration test",
       "purgeReason": "EXPIRED",
       "purgedAt": "2026-11-14T12:31:00.000Z",
-      "createdBySessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "runsForSessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "publicId": "6KwMkaS0bGEeTUxfCyq6yy"
+      "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "publicId": "rKue7tCWGU5YKtGG1sEUn"
     }
   ],
   "sandboxesOff": [
     {
-      "id": "15oQSi58jTSLk88qyQFUEl",
+      "id": "6VVSDuO2WYHrWfQwHNWmx5",
       "kind": "LINUX",
       "profile": null,
       "state": "STOPPED",
@@ -614,57 +704,87 @@
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0Z1AoorxntzW8TP7Z",
-      "createdBySessionId": "359P0Z1AoorxntzW8TP7Z",
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
       "ttlMinutes": 480,
-      "stopsAt": "2026-12-05T19:45:52.351Z",
+      "stopsAt": "2026-12-15T00:37:27.150Z",
       "stopReason": "TURNED_OFF_IN_SETTINGS",
-      "purgeAt": "2027-01-04T12:05:54.645Z",
+      "purgeAt": "2027-01-13T16:57:29.792Z",
       "diskUsedBytes": null,
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:45:52.351Z",
+      "createdAt": "2026-12-14T16:37:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Build the web client in a sandbox",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "runsForSessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "publicId": "15oQSi58jTSLk88qyQFUEl"
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "6VVSDuO2WYHrWfQwHNWmx5"
     },
     {
-      "id": "4ikS1e8H7HtRyqTxkc0303",
+      "id": "3h8kU8A4Muj1zpowwZlQue",
       "kind": "LINUX",
       "profile": null,
-      "state": "FAILED",
+      "state": "CANCELLED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
       "imageDigest": null,
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0Z1AoorxntzW8TP7Z",
-      "createdBySessionId": "359P0Z1AoorxntzW8TP7Z",
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
       "ttlMinutes": 120,
       "stopsAt": null,
-      "stopReason": null,
+      "stopReason": "AGENT",
       "purgeAt": null,
       "diskUsedBytes": null,
-      "failure": "RESOLVING: stopped (AGENT) before it first ran.",
+      "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:35:52.351Z",
+      "createdAt": "2026-12-14T16:27:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Build the web client in a sandbox",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "runsForSessionPublicId": "359P0Z1AoorxntzW8TP7Z",
-      "publicId": "4ikS1e8H7HtRyqTxkc0303"
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "3h8kU8A4Muj1zpowwZlQue"
     },
     {
-      "id": "4VKoDByjtjSzhL0EFraSzc",
+      "id": "6DulzlwcuARiN35egmFDA6",
+      "kind": "LINUX",
+      "profile": null,
+      "state": "FAILED",
+      "purpose": "Verify the broken base image",
+      "imageRef": "ghcr.io/acme/broken:latest",
+      "imageDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "cpuMillis": 1000,
+      "memoryMiB": 4096,
+      "diskGiB": 10,
+      "runsForSessionId": "35EeDOba1njn5Qn9T2wrp",
+      "createdBySessionId": "35EeDOba1njn5Qn9T2wrp",
+      "ttlMinutes": 120,
+      "stopsAt": null,
+      "stopReason": null,
+      "purgeAt": null,
+      "diskUsedBytes": null,
+      "failure": "UNPACKING: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB.",
+      "seedFailure": null,
+      "createdAt": "2026-12-14T16:22:27.150Z",
+      "queuePosition": null,
+      "queuedAt": null,
+      "runsForSessionTitle": "Build the web client in a sandbox",
+      "purgeReason": null,
+      "purgedAt": null,
+      "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
+      "publicId": "6DulzlwcuARiN35egmFDA6"
+    },
+    {
+      "id": "1PKKPeWuMIP3Hsx0WViMSk",
       "kind": "LINUX",
       "profile": null,
       "state": "STOPPED",
@@ -674,27 +794,27 @@
       "cpuMillis": 2000,
       "memoryMiB": 8192,
       "diskGiB": 20,
-      "runsForSessionId": "359P0YxrLLeFYthWKuhkV",
-      "createdBySessionId": "359P0YxrLLeFYthWKuhkV",
+      "runsForSessionId": "35EeDOXyXtePaPeARpxIy",
+      "createdBySessionId": "35EeDOXyXtePaPeARpxIy",
       "ttlMinutes": 480,
-      "stopsAt": "2026-12-05T19:15:52.351Z",
+      "stopsAt": "2026-12-15T00:07:27.150Z",
       "stopReason": "TURNED_OFF_IN_SETTINGS",
-      "purgeAt": "2027-01-04T12:05:54.645Z",
+      "purgeAt": "2027-01-13T16:57:29.792Z",
       "diskUsedBytes": "1288490189",
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-12-05T11:15:52.351Z",
+      "createdAt": "2026-12-14T16:07:27.150Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": "Fix the flaky migration test",
       "purgeReason": null,
       "purgedAt": null,
-      "createdBySessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "runsForSessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "publicId": "4VKoDByjtjSzhL0EFraSzc"
+      "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "publicId": "1PKKPeWuMIP3Hsx0WViMSk"
     },
     {
-      "id": "KYP2WyCkCYtV5RiKJWuAd",
+      "id": "2925WifR1pR5o8ZS9RlV0A",
       "kind": "LINUX",
       "profile": null,
       "state": "STOPPED",
@@ -707,13 +827,13 @@
       "runsForSessionId": null,
       "createdBySessionId": null,
       "ttlMinutes": 240,
-      "stopsAt": "2026-11-30T16:05:52.351Z",
+      "stopsAt": "2026-11-30T13:00:00.000Z",
       "stopReason": "TTL",
-      "purgeAt": "2026-12-30T15:05:52.351Z",
+      "purgeAt": "2026-12-30T12:00:00.000Z",
       "diskUsedBytes": "52428800",
       "failure": null,
       "seedFailure": null,
-      "createdAt": "2026-11-30T12:05:52.351Z",
+      "createdAt": "2026-11-30T09:00:00.000Z",
       "queuePosition": null,
       "queuedAt": null,
       "runsForSessionTitle": null,
@@ -721,10 +841,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": null,
       "runsForSessionPublicId": null,
-      "publicId": "KYP2WyCkCYtV5RiKJWuAd"
+      "publicId": "2925WifR1pR5o8ZS9RlV0A"
     },
     {
-      "id": "6KwMkaS0bGEeTUxfCyq6yy",
+      "id": "rKue7tCWGU5YKtGG1sEUn",
       "kind": "LINUX",
       "profile": null,
       "state": "PURGED",
@@ -734,8 +854,8 @@
       "cpuMillis": 1000,
       "memoryMiB": 4096,
       "diskGiB": 10,
-      "runsForSessionId": "359P0YxrLLeFYthWKuhkV",
-      "createdBySessionId": "359P0YxrLLeFYthWKuhkV",
+      "runsForSessionId": "35EeDOXyXtePaPeARpxIy",
+      "createdBySessionId": "35EeDOXyXtePaPeARpxIy",
       "ttlMinutes": 120,
       "stopsAt": "2026-10-15T14:00:00.000Z",
       "stopReason": "IDLE",
@@ -749,31 +869,31 @@
       "runsForSessionTitle": "Fix the flaky migration test",
       "purgeReason": "EXPIRED",
       "purgedAt": "2026-11-14T12:31:00.000Z",
-      "createdBySessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "runsForSessionPublicId": "359P0YxrLLeFYthWKuhkV",
-      "publicId": "6KwMkaS0bGEeTUxfCyq6yy"
+      "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
+      "publicId": "rKue7tCWGU5YKtGG1sEUn"
     }
   ],
   "historyOff": {
-    "4VKoDByjtjSzhL0EFraSzc": [
+    "1PKKPeWuMIP3Hsx0WViMSk": [
       {
-        "id": "359P0ZUVulH5jC6sRFwSw",
+        "id": "35EeDP5neJ92IzGpTAFfM",
         "kind": "CREATED",
-        "at": "2026-12-05T11:15:52.351Z",
+        "at": "2026-12-14T16:07:27.150Z",
         "stopReason": null,
         "purgeReason": null,
-        "sessionId": "359P0YxrLLeFYthWKuhkV",
+        "sessionId": "35EeDOXyXtePaPeARpxIy",
         "sessionTitle": "Fix the flaky migration test",
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ZUVulH5jC6sRFwSw",
-        "sessionPublicId": "359P0YxrLLeFYthWKuhkV"
+        "publicId": "35EeDP5neJ92IzGpTAFfM",
+        "sessionPublicId": "35EeDOXyXtePaPeARpxIy"
       },
       {
-        "id": "359P0ccIydS9EGvXTVIZ1",
+        "id": "35EeDSkvdNskbQG0vav9y",
         "kind": "STOPPED",
-        "at": "2026-12-05T12:05:54.625Z",
+        "at": "2026-12-14T16:57:29.773Z",
         "stopReason": "TURNED_OFF_IN_SETTINGS",
         "purgeReason": null,
         "sessionId": null,
@@ -781,32 +901,32 @@
         "detail": null,
         "queueOutcome": null,
         "waitedMs": null,
-        "publicId": "359P0ccIydS9EGvXTVIZ1",
+        "publicId": "35EeDSkvdNskbQG0vav9y",
         "sessionPublicId": null
       }
     ]
   },
   "usageOff": {
-    "asOf": "2026-12-05T12:05:54.679Z",
+    "asOf": "2026-12-14T16:57:29.825Z",
     "months": [
       {
         "month": "2026-12",
         "coreHours": 2.002,
         "sandboxes": [
           {
-            "sandboxId": "4VKoDByjtjSzhL0EFraSzc",
+            "sandboxId": "1PKKPeWuMIP3Hsx0WViMSk",
             "coreHours": 1.668,
-            "sandboxPublicId": "4VKoDByjtjSzhL0EFraSzc"
+            "sandboxPublicId": "1PKKPeWuMIP3Hsx0WViMSk"
           },
           {
-            "sandboxId": "15oQSi58jTSLk88qyQFUEl",
+            "sandboxId": "6VVSDuO2WYHrWfQwHNWmx5",
             "coreHours": 0.334,
-            "sandboxPublicId": "15oQSi58jTSLk88qyQFUEl"
+            "sandboxPublicId": "6VVSDuO2WYHrWfQwHNWmx5"
           }
         ],
         "days": [
           {
-            "day": "2026-12-05",
+            "day": "2026-12-14",
             "coreHours": 2.002,
             "sandboxes": 2
           }
@@ -817,14 +937,14 @@
         "coreHours": 1.5,
         "sandboxes": [
           {
-            "sandboxId": "KYP2WyCkCYtV5RiKJWuAd",
+            "sandboxId": "2925WifR1pR5o8ZS9RlV0A",
             "coreHours": 1.5,
-            "sandboxPublicId": "KYP2WyCkCYtV5RiKJWuAd"
+            "sandboxPublicId": "2925WifR1pR5o8ZS9RlV0A"
           }
         ],
         "days": [
           {
-            "day": "2026-11-01",
+            "day": "2026-11-30",
             "coreHours": 1.5,
             "sandboxes": 1
           }
@@ -835,14 +955,14 @@
         "coreHours": 2.5,
         "sandboxes": [
           {
-            "sandboxId": "6KwMkaS0bGEeTUxfCyq6yy",
+            "sandboxId": "rKue7tCWGU5YKtGG1sEUn",
             "coreHours": 2.5,
-            "sandboxPublicId": "6KwMkaS0bGEeTUxfCyq6yy"
+            "sandboxPublicId": "rKue7tCWGU5YKtGG1sEUn"
           }
         ],
         "days": [
           {
-            "day": "2026-10-01",
+            "day": "2026-10-15",
             "coreHours": 2.5,
             "sandboxes": 1
           }
@@ -851,29 +971,29 @@
     ],
     "sandboxes": [
       {
-        "sandboxId": "6KwMkaS0bGEeTUxfCyq6yy",
+        "sandboxId": "rKue7tCWGU5YKtGG1sEUn",
         "coreHours": 2.5,
-        "sandboxPublicId": "6KwMkaS0bGEeTUxfCyq6yy"
+        "sandboxPublicId": "rKue7tCWGU5YKtGG1sEUn"
       },
       {
-        "sandboxId": "4VKoDByjtjSzhL0EFraSzc",
+        "sandboxId": "1PKKPeWuMIP3Hsx0WViMSk",
         "coreHours": 1.668,
-        "sandboxPublicId": "4VKoDByjtjSzhL0EFraSzc"
+        "sandboxPublicId": "1PKKPeWuMIP3Hsx0WViMSk"
       },
       {
-        "sandboxId": "KYP2WyCkCYtV5RiKJWuAd",
+        "sandboxId": "2925WifR1pR5o8ZS9RlV0A",
         "coreHours": 1.5,
-        "sandboxPublicId": "KYP2WyCkCYtV5RiKJWuAd"
+        "sandboxPublicId": "2925WifR1pR5o8ZS9RlV0A"
       },
       {
-        "sandboxId": "15oQSi58jTSLk88qyQFUEl",
+        "sandboxId": "6VVSDuO2WYHrWfQwHNWmx5",
         "coreHours": 0.334,
-        "sandboxPublicId": "15oQSi58jTSLk88qyQFUEl"
+        "sandboxPublicId": "6VVSDuO2WYHrWfQwHNWmx5"
       }
     ],
     "days": [
       {
-        "day": "2026-12-05",
+        "day": "2026-12-14",
         "coreHours": 2.002,
         "sandboxes": 2
       }
@@ -892,10 +1012,10 @@
     ]
   },
   "turnedOn": {
-    "id": "1yEqpNrLsbWHcCOl2OAv1W",
-    "email": "owner-1f5b17d7@sandbox-settings.invalid",
+    "id": "4PKnRZl6srWqaBFVMeeJ5k",
+    "email": "owner-8ae68774@sandbox-settings.invalid",
     "name": "owner",
-    "createdAt": "2026-12-05T12:05:52.179Z",
+    "createdAt": "2026-12-14T16:57:26.957Z",
     "preferences": {
       "sandboxesEnabled": true
     },
@@ -910,10 +1030,10 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "changedBy": {},
-    "publicId": "1yEqpNrLsbWHcCOl2OAv1W"
+    "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
   },
   "emptyUsage": {
-    "asOf": "2026-12-05T12:05:54.777Z",
+    "asOf": "2026-12-14T16:57:29.939Z",
     "months": [
       {
         "month": "2026-12",

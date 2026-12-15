@@ -510,7 +510,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     /// the Runners section's in the compact shell — and fill the three-column pane in its place.
     func testTheRecordsOwnPagesAreFramesOnEveryStack() throws {
         let sheet = code(try appSource("Views/SettingsSheet.swift"))
-        let compact = code(try slice(try appSource("Views/CompactShell.swift"), from: "case .runners:", to: "// FOLLOWING"))
+        let compact = code(try slice(try appSource("Views/CompactShell.swift"), from: "case .runners:", to: "// SKILLS"))
         for (name, stack) in [("Settings", sheet), ("the compact Runners stack", compact)] {
             XCTAssertTrue(stack.contains("case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)"),
                           "\(name) renders the engine page")
@@ -527,7 +527,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         // Selecting a runner — a three-column row, a deep link — takes the old record's own pages off
         // before the record is replaced, so what lands is the new record alone.
         let select = code(try slice(try appSource("AppModel.swift"), from: "var selectedRunnerID: String? {",
-                                    to: "var selectedWatchID: String? {"))
+                                    to: "/// The project whose page fills the Projects pane"))
         try assertInOrder(select, ["nav.popRunnerPages()", "nav.replaceTop(with: .runnerDetail(runnerID: id))"],
                           "a new selection starts from the record")
     }

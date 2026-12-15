@@ -96,6 +96,9 @@ final class ScheduledModel {
                                       runs: listRuns ?? schedules.compactMap(\.lastRun))
     }
 
+    /// A scheduled run is running now: the running mark on Scheduled in the drawer (`ScheduleDisplay.running`).
+    var running: Bool { ScheduleDisplay.running(listRuns ?? schedules.compactMap(\.lastRun)) }
+
     /// The count beside the page title (board ②): what the timeline lists.
     var listedCount: Int { shownSchedules.count + drafts.count + shownWaitingTasks.count }
 
