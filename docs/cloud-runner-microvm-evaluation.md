@@ -84,11 +84,15 @@ Ways to do it:
 |---|---|---|---|
 | **A. Userspace storage daemon to vhost-user-blk** | Per VM, a trusted `qemu-storage-daemon` (or SPDK) opens the image with **librbd** and serves it to the VMM over a vhost-user-blk socket. Cloud Hypervisor supports vhost-user-blk; Firecracker's support is newer (to verify). | Stay on the host side, in the daemon; the guest sees only a block device | **Recommended** |
 | B. VMM's built-in RBD driver | QEMU's `rbd:` block driver, same idea in one process | Same as A, but only with QEMU, the largest VMM | Acceptable fallback |
-| C. The guest maps RBD itself | Kernel RBD inside the guest | **The CephX key and a route to the OSDs inside the tenant's VM.** That breaks §11 of sandbox-design ("no Orbit credential enters", Ceph addresses refused). | Rejected |
+| C. The guest maps RBD itself | Kernel RBD inside the guest | **The CephX key and a route to the OSDs inside the tenant's VM.** That breaks §11 of sandbox-design ("no Orbit credential enters", Ceph addresses refused). | **Forbidden** (owner, 2026-12-15) |
 
 "Not through the host" therefore means not through the host's **kernel block layer or filesystem**. With A, the
 bytes still pass through a host userspace process and the host's NIC. Only C avoids that, and C hands the tenant
 the storage cluster.
+
+**Owner ruling, 2026-12-15: a VM must never connect to Ceph on its own.** No CephX key, Ceph config or route to a
+monitor or OSD may reach a guest. Only a trusted process outside the VM talks to Ceph (option A, or B), and the
+NetworkPolicy and egress probe keep refusing every Ceph address from inside the VM.
 
 What this changes:
 
