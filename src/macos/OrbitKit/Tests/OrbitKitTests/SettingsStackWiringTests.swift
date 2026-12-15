@@ -178,6 +178,46 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(sheet.contains("settingsRunners"), "the runners list's own frame went with the Providers page")
     }
 
+    /// On an iPad the sheet opens at `SettingsHome.sheetSize` and, measured wide enough, stands the list
+    /// beside the page (docs/mocks/ipad-settings-split, owner 2026-12-15: the selection in blue). It is
+    /// the same stack: its first frame is the page the list has selected, the rest what that page pushed,
+    /// so `NavState.push` and `openSettings(at:)` land in the page column. A row there selects rather
+    /// than pushes, and the account is one row.
+    func testTheIPadSheetStandsTheListBesideThePage() throws {
+        let source = try appSource("Views/SettingsSheet.swift")
+        let sizing = code(try slice(source, from: "private struct SettingsSheetSizing: ViewModifier {", to: "private struct SettingsSelectionKey"))
+        XCTAssertTrue(code(source).contains("SettingsSheet().modifier(SettingsSheetSizing())"))
+        for piece in ["UIDevice.current.userInterfaceIdiom == .pad, room.regular",
+                      "SettingsHome.sheetSize(windowWidth: Double(room.size.width), windowHeight: Double(room.size.height))",
+                      ".frame(idealWidth: size.width, idealHeight: size.height)", ".presentationSizing(.fitted)"] {
+            XCTAssertTrue(sizing.contains(piece), "the sheet's size lost `\(piece)`")
+        }
+        let sheet = code(try slice(source, from: "struct SettingsSheet: View {", to: "/// The page a `SettingsPage` frame names."))
+        XCTAssertTrue(sheet.contains("if UIDevice.current.userInterfaceIdiom == .pad, width >= SettingsHome.twoColumnsFrom {"),
+                      "measured: a sheet on an iPad says compact whatever its size")
+        for piece in ["let shown = model.nav.settingsPath.first ?? .settingsPage(.general)",
+                      "set: { if let node = $0 { model.nav.settingsPath = [node] } })",
+                      "get: { Array(model.nav.settingsPath.dropFirst()) },",
+                      "set: { model.nav.settingsPath = [shown] + $0 })",
+                      ".environment(\\.settingsSelection, selection)",
+                      ".frame(width: SettingsHome.listColumnWidth(sheetWidth: width))",
+                      "NavigationStack(path: pushed) {", "destination(shown)",
+                      "if model.nav.settingsPath.isEmpty { model.nav.settingsPath = [.settingsPage(.general)] }"] {
+            XCTAssertTrue(sheet.contains(piece), "the two columns lost `\(piece)`")
+        }
+        let list = code(try slice(source, from: "struct SettingsHomeView: View {", to: "private struct SettingsLink<Content: View>: View {"))
+        XCTAssertTrue(list.contains("if selection == nil { header } else { accountRow }"))
+        XCTAssertTrue(list.contains("AccountAvatar(name: displayName, diameter: 44,"))
+        XCTAssertFalse(list.contains("NavigationLink(value:"), "every row goes through SettingsLink")
+        let link = code(try slice(source, from: "private struct SettingsLink<Content: View>: View {", to: "private struct SettingsRowLabel: View {"))
+        for piece in ["Button { selection.wrappedValue = node } label: {",
+                      ".listRowBackground(selected ? Color.accentColor : nil)",
+                      ".environment(\\.colorScheme, selected ? .dark : colorScheme)",
+                      "NavigationLink(value: node) { content }"] {
+            XCTAssertTrue(link.contains(piece), "the row lost `\(piece)`")
+        }
+    }
+
     /// Every page the list can open has a view. Adding a `SettingsPage` without one would push a
     /// frame onto a blank screen, and nothing but this would say so.
     func testEveryPageHasItsView() throws {
@@ -208,8 +248,9 @@ final class SettingsStackWiringTests: XCTestCase {
             XCTAssertTrue(rows.contains(".\(row.rawValue)"), "the list has no drawing for .\(row.rawValue)")
         }
         // A form row that opens a page is a link, and draws the platform's arrow — the settings
-        // shape, where every row that goes somewhere says so.
-        XCTAssertTrue(rows.contains("NavigationLink(value: NavNode.settingsPage(.providers))"))
+        // shape, where every row that goes somewhere says so; beside the page it selects it instead
+        // (`testTheIPadSheetStandsTheListBesideThePage`).
+        XCTAssertTrue(rows.contains("SettingsLink(NavNode.settingsPage(.providers))"))
         // The Machines group lists the machines themselves (owner, 2026-11-25): in the page's order, drawn
         // as its rows, each opening its record on Settings' stack — then Add machine, the page's Add sheet.
         XCTAssertTrue(list.contains("if group == .machines {"))
@@ -217,13 +258,13 @@ final class SettingsStackWiringTests: XCTestCase {
         let machines = try slice(list, from: "private struct SettingsMachinesSection: View {", to: "private var machinesValue:")
         for piece in ["ManagedRunnerBanner(display: onboarding",
                       "ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID))",
-                      "NavigationLink(value: NavNode.runnerDetail(runnerID: r.id))", "RunnerRow(runner: r",
+                      "SettingsLink(NavNode.runnerDetail(runnerID: r.id))", "RunnerRow(runner: r",
                       "Label(MachinesAndModels.addMachine, systemImage: \"plus\")",
                       ".sheet(isPresented: $addingRunner) { AddRunnerSheet() }",
                       "SettingsHeader(MachinesAndModels.machines)"] {
             XCTAssertTrue(machines.contains(piece), "the Machines group draws \(piece)")
         }
-        XCTAssertTrue(rows.contains("NavigationLink(value: NavNode.settingsPage(page))"))
+        XCTAssertTrue(rows.contains("SettingsLink(NavNode.settingsPage(page))"))
         // Machines' and Providers' values are their pages' Needs you, counted the page's own way and split
         // between them, in amber while they hold anything — over lists the list reads for them, pools
         // and their people included.
