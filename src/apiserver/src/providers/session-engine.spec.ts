@@ -149,16 +149,16 @@ test('T2 dispatch refuses a credential the session engine cannot run instead of 
   // DeepSeek Harness on a key that is not DeepSeek's.
   assert.deepEqual(refusal(AgentProvider.DSH, key()), {
     code: 'PROVIDER_ENGINE_INCOMPATIBLE',
-    message: 'provider "my-key" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode',
+    message: 'provider "my-key" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, PI',
     engine: AgentProvider.DSH,
     provider: 'my-key',
-    engines: [AgentProvider.CLAUDE, AgentProvider.OPENCODE],
+    engines: [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI],
   });
   // OpenCode on a Claude subscription token, which Anthropic serves to Claude Code alone.
   assert.equal(refusal(AgentProvider.OPENCODE, key({ apiKeyEnc: encryptSecret('sk-ant-oat01-x') })).code, 'PROVIDER_ENGINE_INCOMPATIBLE');
   // A key whose protocol was changed under a Claude Code session.
   assert.equal(refusal(AgentProvider.CLAUDE, key({ runtime: 'codex' })).message,
-    'provider "my-key" cannot run on Claude Code; it runs on Codex, OpenCode');
+    'provider "my-key" cannot run on Claude Code; it runs on Codex, OpenCode, PI');
   // A sign-in runs its own engine only.
   assert.equal(refusal(AgentProvider.CODEX, null, AgentProvider.CLAUDE).message,
     'provider "claude" cannot run on Codex; it runs on Claude Code');

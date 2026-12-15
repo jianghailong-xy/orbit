@@ -24,10 +24,87 @@ interface CatalogEntry {
   id?: unknown;
   name?: unknown;
   tool_call?: unknown;
+  reasoning?: unknown;
   release_date?: unknown;
-  modalities?: { output?: unknown };
-  limit?: { context?: unknown };
-  cost?: { output?: unknown };
+  modalities?: { input?: unknown; output?: unknown };
+  limit?: { context?: unknown; output?: unknown };
+  cost?: { input?: unknown; output?: unknown; cache_read?: unknown; cache_write?: unknown };
+}
+
+/** Rich per-model metadata parsed from models.dev for engines like PI that synthesize `models.json`. */
+export interface ModelSpecMetadata {
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+  reasoning?: boolean;
+  input?: Array<'text' | 'image'>;
+  cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
+}
+
+/** Per-preset, per-model metadata from the last refresh. */
+export type ModelMetadataMap = Map<string, Map<string, ModelSpecMetadata>>;
+
+let liveMetadata: ModelMetadataMap = new Map();
+
+/** Install the per-model metadata a refresh read. */
+export function setModelMetadata(next: ModelMetadataMap): void {
+  liveMetadata = next;
+}
+
+/** Rich metadata for `model` on `preset`, when the last models.dev refresh provided it. */
+export function catalogModelMetadata(preset: ProviderPreset, model: string): ModelSpecMetadata | undefined {
+  return liveMetadata.get(preset.slug)?.get(model);
+}
+
+/** Parse per-model metadata (contextWindow, maxTokens, cost, reasoning, input modalities) from models.dev
+ *  for every preset backed by a `catalog` or `prices` source. */
+export function parseModelMetadata(payload: unknown, presets: ProviderPreset[] = PROVIDER_PRESETS): ModelMetadataMap {
+  const metadata: ModelMetadataMap = new Map();
+  if (!payload || typeof payload !== 'object') return metadata;
+  const vendors = payload as Record<string, { models?: Record<string, CatalogEntry> } | undefined>;
+  const nonNeg = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+  const posInt = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined;
+  for (const preset of presets) {
+    const source = preset.catalog?.source ?? preset.prices?.source;
+    const models = source ? vendors[source]?.models : undefined;
+    if (!models || typeof models !== 'object') continue;
+    const byModel = new Map<string, ModelSpecMetadata>();
+    for (const m of Object.values(models)) {
+      if (typeof m?.id !== 'string' || !m.id) continue;
+      const contextWindow = posInt(m.limit?.context);
+      const maxTokens = posInt(m.limit?.output);
+      const inputCost = nonNeg(m.cost?.input);
+      const outputCost = nonNeg(m.cost?.output);
+      const cacheRead = nonNeg(m.cost?.cache_read);
+      const cacheWrite = nonNeg(m.cost?.cache_write);
+      const hasCost = inputCost !== undefined || outputCost !== undefined || cacheRead !== undefined || cacheWrite !== undefined;
+      const inputMods = Array.isArray(m.modalities?.input)
+        ? m.modalities!.input.filter((v): v is 'text' | 'image' => v === 'text' || v === 'image')
+        : undefined;
+      const spec: ModelSpecMetadata = {
+        ...(typeof m.name === 'string' && m.name.trim() ? { name: m.name.trim() } : {}),
+        ...(contextWindow ? { contextWindow } : {}),
+        ...(maxTokens ? { maxTokens } : {}),
+        ...(typeof m.reasoning === 'boolean' ? { reasoning: m.reasoning } : {}),
+        ...(inputMods && inputMods.length > 0 ? { input: [...new Set(inputMods)] } : {}),
+        ...(hasCost
+          ? {
+              cost: {
+                input: inputCost ?? 0,
+                output: outputCost ?? 0,
+                cacheRead: cacheRead ?? 0,
+                cacheWrite: cacheWrite ?? 0,
+              },
+            }
+          : {}),
+      };
+      if (Object.keys(spec).length > 0) byModel.set(m.id, spec);
+    }
+    if (byModel.size > 0) metadata.set(preset.slug, byModel);
+  }
+  return metadata;
 }
 
 /** Resolved model lists by preset slug. A slug is absent until a refresh finds models for it. */
