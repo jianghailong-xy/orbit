@@ -336,8 +336,6 @@ final class TaskDetailCopyParityTests: XCTestCase {
         assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.loadingWatches)</div>", in: Self.followedBy)
         assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.watchesUnavailable)</div>", in: Self.followedBy)
         assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.nothingWatching)</div>", in: Self.followedBy)
-        XCTAssertEqual(TaskDetailCopy.endedWatches(1), "1 ended watch")
-        assertSays(web, "{ended.length} ended {ended.length === 1 ? 'watch' : 'watches'}", in: Self.followedBy)
 
         let editor = try source(Self.watchEditor)
         assertSays(editor, "{editing ? 'Save' : '\(TaskDetailCopy.follow)'}", in: Self.watchEditor)

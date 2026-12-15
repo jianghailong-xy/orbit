@@ -3,8 +3,7 @@ import XCTest
 @testable import OrbitKit
 
 /// The console's Watching strip is a hand-copy of the browser's (`lib/watches.ts`'s `STRIP_*`
-/// constants, drawn by `WatchRelations.tsx`'s `SessionWatchStrip`), and the Stop warning the strip
-/// sends people to the detail page for is a hand-copy of `WatchCard.tsx`'s. The two clients share no
+/// constants, drawn by `WatchRelations.tsx`'s `SessionWatchStrip`). The two clients share no
 /// compiler, so a sentence reworded at one end simply never appears at the other — and the strip is
 /// the one place both say the same thing above a composer, so a drift is one session reading two
 /// different things about the same wait.
@@ -16,7 +15,6 @@ final class WatchStripCopyParityTests: XCTestCase {
 
     private static let webWatches = "src/web/src/lib/watches.ts"
     private static let webRelations = "src/web/src/components/WatchRelations.tsx"
-    private static let webCard = "src/web/src/components/WatchCard.tsx"
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -409,28 +407,6 @@ final class WatchStripCopyParityTests: XCTestCase {
             XCTAssertEqual(glyph?.label, word, settled)
             XCTAssertEqual(glyph?.tone, f.landingSuccess.contains(settled) ? .success : .neutral, settled)
             XCTAssertEqual(target.targetLanding?.coordinatorSessionId, "C0")
-        }
-    }
-
-    /// What Stop costs, said before it happens, on both ends' detail views. CANCELLED is the one end
-    /// nobody is told about (contract §3), so the warning names the consequence the person would
-    /// otherwise assume — the web's `WatchControls` and this client's detail toolbar read the same
-    /// two sentences.
-    func testWhatStopCostsIsSaidInTheBrowsersWords() throws {
-        let card = try flat(Self.webCard)
-        let pairs: [(declaration: String, watch: Watch)] = [
-            ("STOP_WARNING_RESUME", WatchFixture.watch(action: "RESUME_SESSION")),
-            ("STOP_WARNING_NOTIFY", WatchFixture.watch(action: "NOTIFY_USER")),
-        ]
-        for pair in pairs {
-            // A backreference to the opening quote: these sentences contain apostrophes, and a
-            // character class would stop at the one inside "won't".
-            let web = try capture(card, "const \(pair.declaration) = ([\"'])(.+?)\\1;",
-                                  pair.declaration, Self.webCard, group: 2)
-            XCTAssertEqual(WatchProjection.stopWarning(for: pair.watch), web,
-                           "the warning for a \(pair.watch.action.rawValue) watch drifted — first "
-                               + "is WatchProjection.stopWarning, second is \(pair.declaration) in "
-                               + "\(Self.webCard).")
         }
     }
 

@@ -510,7 +510,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     /// the Runners section's in the compact shell — and fill the three-column pane in its place.
     func testTheRecordsOwnPagesAreFramesOnEveryStack() throws {
         let sheet = code(try appSource("Views/SettingsSheet.swift"))
-        let compact = code(try slice(try appSource("Views/CompactShell.swift"), from: "case .runners:", to: "// FOLLOWING"))
+        let compact = code(try slice(try appSource("Views/CompactShell.swift"), from: "case .runners:", to: "// SKILLS"))
         for (name, stack) in [("Settings", sheet), ("the compact Runners stack", compact)] {
             XCTAssertTrue(stack.contains("case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)"),
                           "\(name) renders the engine page")

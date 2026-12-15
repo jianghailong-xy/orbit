@@ -467,8 +467,6 @@ final class TaskDetailLogicTests: XCTestCase {
         let (followers, endedCount) = TaskDetailLogic.followers(of: vllm.id, in: [live, byUUID, ended, session, other])
         XCTAssertEqual(followers.map(\.id), ["W1", "W2"], "either spelling of the id, live states only")
         XCTAssertEqual(endedCount, 1)
-        XCTAssertEqual(TaskDetailCopy.endedWatches(1), "1 ended watch")
-        XCTAssertEqual(TaskDetailCopy.endedWatches(3), "3 ended watches")
         XCTAssertEqual(TaskDetailLogic.followedToast(ended), TaskDetailCopy.followMatchedAtOnce)
         XCTAssertEqual(TaskDetailLogic.followedToast(live), TaskDetailCopy.following)
     }

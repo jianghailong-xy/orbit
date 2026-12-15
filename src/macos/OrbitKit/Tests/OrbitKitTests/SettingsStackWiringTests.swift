@@ -497,7 +497,7 @@ final class SettingsStackWiringTests: XCTestCase {
                       "a pool's row pushes its page the same way")
 
         let shell = code(try slice(try appSource("Views/CompactShell.swift"), from: "case .runners:",
-                                   to: "// FOLLOWING"))
+                                   to: "// SKILLS"))
         for frame in ["case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)",
                       "RunnerEnginePage(runnerID: runnerID, engine: engine)", "RunnerNamePage(runnerID: runnerID)",
                       "case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)",

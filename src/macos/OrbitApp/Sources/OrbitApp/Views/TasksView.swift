@@ -3247,11 +3247,6 @@ private struct TaskDetailContent: View {
                     WatchRow(watch: watch, now: Date())
                 }
             }
-            if followers.ended > 0 {
-                Text(TaskDetailCopy.endedWatches(followers.ended))
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
-            }
             Button { following = true } label: {
                 Label(TaskDetailCopy.followTask, systemImage: "eye")
             }
@@ -4211,12 +4206,6 @@ extension TaskDetailContent {
                     Text(TaskDetailCopy.nothingWatching).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                 } else {
                     ForEach(followers.live) { watch in webWatchRow(watch, now: now) }
-                }
-                if followers.ended > 0 {
-                    Text(TaskDetailCopy.endedWatches(followers.ended))
-                        .font(.orbitLabel)
-                        .foregroundStyle(OrbitTokens.Palette.brand)
-                        .padding(.top, 2)
                 }
             }
         } header: {

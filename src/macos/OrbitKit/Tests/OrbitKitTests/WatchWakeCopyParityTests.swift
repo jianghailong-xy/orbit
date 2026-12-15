@@ -7,7 +7,7 @@ import XCTest
 ///
 /// `WatchWake.swift` is a hand-copy of the browser's reading of a wake (`lib/watches.ts`'s
 /// `parseWatchWake`) and of the card it draws (`WatchWakeCard.tsx`), and the console's Watching strip
-/// is a hand-copy of `WatchCard.tsx` and `WatchRelations.tsx`. The Swift client and the browser bundle
+/// is a hand-copy of `WatchRelations.tsx`. The Swift client and the browser bundle
 /// share no compiler, so a sentence reworded at one end simply never appears at the other — and the
 /// one that matters most here is the reading itself: a head line the server reworded, or a marker
 /// only one end knows, turns every wake back into a bubble that looks typed by the user. That was the
@@ -30,7 +30,6 @@ final class WatchWakeCopyParityTests: XCTestCase {
 
     private static let webWatches = "src/web/src/lib/watches.ts"
     private static let webWakeCard = "src/web/src/components/WatchWakeCard.tsx"
-    private static let webCard = "src/web/src/components/WatchCard.tsx"
     private static let webRelations = "src/web/src/components/WatchRelations.tsx"
     private static let webWorkspace = "src/web/src/components/WorkspaceView.tsx"
 
@@ -340,32 +339,9 @@ final class WatchWakeCopyParityTests: XCTestCase {
 
     // MARK: the strip above the composer
 
-    /// The card's labelled rows. This client had none of them — one headline and one line of
-    /// condition — and the two it was missing entirely (what happens when the condition holds, and
-    /// when the watch runs out) are exactly what a person above a composer is deciding about.
-    func testTheCardsRowLabelsAreTheBrowsersRowLabels() throws {
-        let labels = try captures(try flat(Self.webCard), "<dt>(.*?)</dt>")
-        guard !labels.isEmpty else {
-            throw ParityError.notDeclared(what: "any <dt> label", file: Self.webCard)
-        }
-        let mine = [WatchRowLabel.watching, WatchRowLabel.progress, WatchRowLabel.updated,
-                    WatchRowLabel.then, WatchRowLabel.expires]
-        var last = -1
-        for label in mine {
-            // Written bare, or as one arm of the live/ended ternary the browser picks it with.
-            guard let at = labels.firstIndex(where: { $0 == label || $0.contains("'\(label)'") }) else {
-                return XCTFail("the \(label) row drifted: \(Self.webCard) no longer labels a row "
-                                   + "\(label.debugDescription). Rows this client draws and the "
-                                   + "browser doesn't are rows one set of readers can't ask about.")
-            }
-            XCTAssertGreaterThan(at, last, "the \(label) row moved: the two cards read top to bottom "
-                                     + "in different orders, which is the same card twice only to "
-                                     + "somebody who never sees both.")
-            last = at
-        }
-        // The cap itself lives in the shared library, not in the card: the strip's Watching row caps
-        // at the same number, and one declaration is what keeps the two ends of the browser from
-        // drifting apart from each other as well as from this client.
+    /// How many targets the strip names before it stops counting them out.
+    func testTheStripsTargetCapIsTheBrowsers() throws {
+        // The cap lives in the shared library: one declaration keeps the two ends from drifting.
         let shown = try capture(try flat(Self.webWatches), "const SHOWN_TARGETS = (\\d+)",
                                 "SHOWN_TARGETS", Self.webWatches)
         XCTAssertEqual(String(WatchProjection.shownTargets), shown)
