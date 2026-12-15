@@ -10,10 +10,13 @@
 //   --sweep <ids>       entries a staleness sweep changed to ask about as well: comma-separated entry UUIDs
 //   --only-named        ask about the --settled and --sweep ones alone
 //   --out <file>        keep each result there as it comes, and go on from it when the replay is run again
+//   --answers <files>   results of earlier replays, comma-separated: a question asked there word for word is not asked again,
+//                       so that a check made tighter is replayed without asking the model everything anew
 //
 // The repository is read at the commit of the snapshot the space holds, with the index its runner built, as a run reads
 // it. One question is asked at a time. The JSON report goes to stdout.
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { readFileSync, existsSync, appendFileSync } = require('node:fs');
 const { parseArgs } = require('node:util');
 const { prismaClientFor } = require('../src/apiserver/build/prisma/prisma-client');
@@ -29,7 +32,7 @@ const { readWikiSystemModel } = require('../src/apiserver/build/wiki-worker/wiki
 async function replay() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     labels: { type: 'string' }, limit: { type: 'string' }, settled: { type: 'string' }, sweep: { type: 'string' },
-    'only-named': { type: 'boolean' }, out: { type: 'string' },
+    'only-named': { type: 'boolean' }, out: { type: 'string' }, answers: { type: 'string' },
   } });
   const [spaceId, repository] = positionals;
   if (!spaceId || !repository) throw new Error('Replay requires a space UUID and its repository directory.');
@@ -99,14 +102,24 @@ async function replay() {
     await db.$disconnect();
   }
 
-  const kept = values.out && existsSync(values.out) ? readFileSync(values.out, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const rowsOf = (file) => readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  const kept = values.out && existsSync(values.out) ? rowsOf(values.out) : [];
+  const known = new Map(list(values.answers).flatMap(rowsOf).flatMap((row) => row.questions.map((question, i) => [question, row.answers[i]])));
   const results = [];
   for (const { from, id, entry, item } of questions) {
     const before = kept.find((row) => row.id === id && row.ref === snapshot.sha);
     if (before) { results.push(before); continue; }
-    const calls = { asked: 0, inputTokens: 0, outputTokens: 0, promptMaxChars: 0, seconds: 0 };
+    const calls = { asked: 0, known: 0, inputTokens: 0, outputTokens: 0, promptMaxChars: 0, seconds: 0 };
     const answers = [];
+    const asked = [];
     const ask = async (_id, system, prompt, maxTokens) => {
+      const question = createHash('sha256').update(JSON.stringify([config.model, system, prompt, maxTokens])).digest('hex');
+      asked.push(question);
+      if (known.has(question)) {
+        calls.known += 1;
+        answers.push(known.get(question));
+        return known.get(question);
+      }
       // git runs between two questions and holds this process up meanwhile, so the model server may have closed the idle connection.
       const once = () => askWikiSystemModel(config, { system, prompt, maxTokens, timeoutMs: 300_000 });
       const started = Date.now();
@@ -121,7 +134,7 @@ async function replay() {
     };
     const { anchorFingerprint: _fingerprint, ...result } = from === 'sweep'
       ? await researchWikiStaleness(item, snapshot, literals, ask) : await researchWikiChallenge(item, snapshot, literals, ask);
-    const row = { from, id, entryId: entry.id, title: entry.title, kind: entry.kind, trust: entry.trust, ...result, calls, answers, expected: labels[id] ?? null };
+    const row = { from, id, entryId: entry.id, title: entry.title, kind: entry.kind, trust: entry.trust, ...result, calls, questions: asked, answers, expected: labels[id] ?? null };
     results.push(row);
     if (values.out) appendFileSync(values.out, JSON.stringify(row) + '\n');
     process.stderr.write(`${results.length}/${questions.length} ${result.failed ? 'failed' : result.verdict} ${entry.title}\n`);
