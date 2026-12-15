@@ -339,7 +339,7 @@ func TestTheWorktreeSweepSparesTheCheckoutOfAJobAdoptedFromItsRecord(t *testing.
 
 	pool := newSessionPool(1)
 	pool.adoptRecordedJobs()
-	gcWorktrees(f.transport, pool.ids(), diskUnderTheFloor())
+	gcWorktrees(f.transport, pool, diskUnderTheFloor())
 
 	requireCheckoutOnDisk(t, held, "a job adopted from its record is still running in it")
 	requireRunning(t, child.pid, "the adopted job")

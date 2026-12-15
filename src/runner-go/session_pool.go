@@ -255,6 +255,10 @@ type sessionPool struct {
 	// checkout until the start ends; what this map adds is that a RUNNING one already holds its slot
 	// (admissionIdleCapacity) and that its checkout is live (ids).
 	reclaiming map[string]bool
+	// checkoutHolds is sessionID → closed when the sweep, or the start, that has the session's checkout is done with it
+	// (checkout_hold.go). sweepStopped: the run loop is stopping and the sweep takes no further checkout.
+	checkoutHolds map[string]chan struct{}
+	sweepStopped  bool
 	// subagents is runID → slot entry for every local or remote SubAgent queued or executing on this runner;
 	// subagentQueue holds the ones still waiting for a slot in FIFO order.
 	subagents             map[string]*subagentSlot
