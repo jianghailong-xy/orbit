@@ -693,6 +693,7 @@ import { useSessionTagLevel } from './SessionTagPicker';
 import {
   isSessionBusy,
   isSessionLive,
+  isSessionQueued,
   isSessionTerminal,
   SESSION_ACTIVITY_WORD,
   sessionActivityOf,
@@ -723,7 +724,12 @@ import {
 import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStateGlyph } from './SessionStateDisplay';
 import { deliveryFailureExplanation, offersSteerWithdraw, steerDeliveryState } from '../lib/steerDelivery';
 import { backgroundWorkIsActive, isSessionTurnActive, outlivingSessionWork } from '../lib/sessionActivity';
-import { MainCheckoutCtx, type MainCheckoutTarget } from '../lib/mainCheckout';
+import {
+  MAIN_CHECKOUT_ASK_PLACEHOLDER,
+  MainCheckoutCtx,
+  type MainCheckoutAsk,
+  type MainCheckoutTarget,
+} from '../lib/mainCheckout';
 import { useMainCheckoutController } from './MainCheckoutDrawer';
 import type { MainCheckoutRepoHealth } from '@orbit/shared';
 import type { OutlivingWork } from '../lib/sessionActivity';
@@ -780,6 +786,7 @@ import {
   sessionSendDispositionOf,
 } from '../lib/sessionCapabilities';
 import {
+  QUEUED_LABEL,
   QUEUED_NOTICE_DELAY_MS,
   STARTING_NOTICE_DELAY_MS,
   type QueuedGate,
@@ -3709,7 +3716,10 @@ export function WorkspaceView({
       | { kind: 'coordinatorChat'; projectId: string; about: ChatAbout }
       // A request this session filed for the owner (`OwnerRequestCard`), talked about rather than
       // answered: an ordinary turn with the request named in front, through no door.
-      | { kind: 'ownerRequest'; requestId: string };
+      | { kind: 'ownerRequest'; requestId: string }
+      // The main checkout's "Ask the agent" (`MainCheckout`): an ordinary turn with its prompt in
+      // front, through no door. The prompt is a whole request, so a send with nothing typed goes too.
+      | { kind: 'mainCheckout' };
     /** What the reply bar says it is about to answer, whole — built by whoever armed it. */
     banner: string;
     /** What the empty composer asks for while this is armed. */
@@ -4387,15 +4397,15 @@ export function WorkspaceView({
   const selectedTaskOpen =
     !!selected?.taskId && taskOverPage != null && routeId(taskOverPage) === routeId(selected.taskId);
   // A task's own run conversation opens its task beside it (docs/task-run-sidebar-design.md, D2 = B): while
-  // the window has room for the column, nothing else is open over the page or in the column's slot, and the
+  // the window has room for the column, nothing is open over the page or in the column's slot, and the
   // task was not closed in this conversation before (lib/taskRunSidebar). Below that width it stays closed
-  // until asked for: the overlay would cover the conversation it was opened for.
+  // until asked for: the overlay would cover the conversation it was opened for. An open project column
+  // stays: a run picked from it switches only the conversation (docs/mocks/project-column-member-switch).
   const ownRunSessionId: string | null = selected?.taskId && !selectedTrashed ? selected.id : null;
   const ownRunTaskId: string | null = ownRunSessionId ? selected!.taskId! : null;
-  // Before paint, so a run switched to never draws the project column for a frame in the task's slot.
   useLayoutEffect(() => {
     if (!ownRunSessionId || !ownRunTaskId || !taskColumnRoomy || settingsOpen || taskOverPage != null) return;
-    if (slot.top && slot.top.id !== 'project') return;
+    if (slot.top) return;
     if (taskRunSidebarClosed(ownRunSessionId)) return;
     showTaskOverPage(encodeId(ownRunTaskId));
   }, [ownRunSessionId, ownRunTaskId, taskColumnRoomy, settingsOpen, taskOverPage, slot.top?.id, showTaskOverPage]);
@@ -4822,6 +4832,7 @@ export function WorkspaceView({
     runnerOffline: runner.online === false,
     needsYou: sessionNeedsYou,
     waiting: (s: SessionListItem) => heldByFullRunner(s as CapacityGate),
+    queued: (s: SessionListItem) => isSessionQueued(s),
   }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
     projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
@@ -7277,6 +7288,17 @@ export function WorkspaceView({
     });
     setTimeout(() => taRef.current?.focus(), 0);
   }, []);
+  // The main checkout's "Ask the agent" arms the composer the same way: its prompt rides in front of
+  // whatever is typed, and its card keeps its own buttons.
+  const startMainCheckoutAsk = useCallback((ask: MainCheckoutAsk): void => {
+    setReplyTo({
+      target: { kind: 'mainCheckout' },
+      banner: ask.banner,
+      placeholder: MAIN_CHECKOUT_ASK_PLACEHOLDER,
+      context: ask.prompt,
+    });
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, []);
   const ownerRequestCards = useSessionOwnerRequestInserts(
     selectedTrashed ? null : selectedId,
     transcriptEvents,
@@ -7632,6 +7654,7 @@ export function WorkspaceView({
       replyTo.target.kind === 'planChange'
       || replyTo.target.kind === 'coordinatorChat'
       || replyTo.target.kind === 'ownerRequest'
+      || replyTo.target.kind === 'mainCheckout'
     ) return;
     // An evidence version: the row leaving the pending read is what says it was answered elsewhere
     // or displaced by a newer revision — the two refusals the door gives. Read off the same queue
@@ -9738,8 +9761,12 @@ export function WorkspaceView({
       // primary action is still the other way out. A request talked about is the same turn, with
       // the request named in front instead of a plan. A request may ask for a screenshot, and no
       // door waits on a note, so an image alone goes there too; a plan change still needs words.
-      if (replyTo.target.kind === 'planChange' || replyTo.target.kind === 'ownerRequest') {
-        if (!c && (replyTo.target.kind === 'planChange' || readyImages.length === 0)) return;
+      if (
+        replyTo.target.kind === 'planChange'
+        || replyTo.target.kind === 'ownerRequest'
+        || replyTo.target.kind === 'mainCheckout'
+      ) {
+        if (!c && (replyTo.target.kind === 'planChange' || (replyTo.target.kind === 'ownerRequest' && readyImages.length === 0))) return;
         pinToBottom();
         const carried = replyTo.context;
         setReplyTo(null);
@@ -9863,7 +9890,8 @@ export function WorkspaceView({
   const localSlashReady = pendingSlashCommand !== null && isLocalSlashCommand(pendingSlashCommand);
   const canSend = localSlashReady
     ? !send.isPending
-    : (!!text.trim() || images.length > 0) &&
+    : // The main checkout's ask is a whole request on its own, so it sends with nothing typed.
+      (!!text.trim() || images.length > 0 || replyTo?.target.kind === 'mainCheckout') &&
       !send.isPending &&
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
@@ -10655,7 +10683,7 @@ export function WorkspaceView({
     actionsSupported: consoleWorkspace?.mainCheckoutActions === true,
     health: (consoleWorkspace?.repoHealth as MainCheckoutRepoHealth | null | undefined) ?? null,
     targets: mainCheckoutTargets,
-    askAgent: restoreUndelivered ?? undefined,
+    askAgent: selectedTrashed || selectedMissing ? undefined : startMainCheckoutAsk,
     openNewSession: openMainCheckoutSession,
     cleanUp: mainCheckoutCleanUp,
     viewChanges: viewSessionChanges,
@@ -11346,10 +11374,11 @@ export function WorkspaceView({
             <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="session-folder-activity" aria-label="Running" />
             </Tooltip>
-          ) : row.waiting ? (
-            // Held by a full runner with nothing in it running: the waiting clock (board queue-on-folder-and-workspace).
-            <Tooltip content={CAPACITY_HELD_LINE} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-              <span className="session-folder-waiting" role="img" aria-label={CAPACITY_HELD_LINE}>
+          ) : row.waiting || row.queued ? (
+            // Held by a full runner (board queue-on-folder-and-workspace) or any other queued turn with nothing in
+            // it running: the waiting clock, its tip saying which wait it is.
+            <Tooltip content={row.waiting ? CAPACITY_HELD_LINE : QUEUED_LABEL} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-waiting" role="img" aria-label={row.waiting ? CAPACITY_HELD_LINE : QUEUED_LABEL}>
                 <ClockCircleOutlined aria-hidden="true" />
               </span>
             </Tooltip>

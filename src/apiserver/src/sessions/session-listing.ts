@@ -74,6 +74,15 @@ export const listingRowIsRunning = (row: ListingRowFacts): boolean => {
   return phase ? phase === 'RUNNING' : row.status === 'RUNNING';
 };
 
+/** `isSessionQueued`: a turn waiting to be claimed (`phase` PENDING, not an armed retry's); from an older control plane,
+ *  the word PENDING/QUEUED. The word holds under the phase facts too: an armed retry is PENDING in phase but reads
+ *  AWAITING_INPUT or FAILED, while a queued turn reads PENDING (session-turn-state). */
+export const listingRowIsQueued = (row: ListingRowFacts): boolean => {
+  const word = row.status === 'PENDING' || row.status === 'QUEUED';
+  const phase = knownPhase(row.phase);
+  return word && (!phase || phase === 'PENDING');
+};
+
 /** A project's coordinator, in either lifecycle but never in Trash, as `GET /sessions/project-placement` finds it. */
 export interface ListingCoordinator {
   id: string;
@@ -112,6 +121,8 @@ export interface ListingFolderTally {
   jobs: boolean;
   /** A session in it waits for a free slot on a full runner (board docs/mocks/queue-on-folder-and-workspace). */
   waiting: boolean;
+  /** A session in it has a queued turn (any reason, plain Queued included): the folder's queued clock. */
+  queued: boolean;
 }
 
 /**
@@ -316,6 +327,7 @@ export function buildSessionListing(input: {
           : false,
         jobs: activity ? filed.some((session) => activity.jobs.has(session.id)) : false,
         waiting: activity ? filed.some((session) => !!activity.capacityHeld?.has(session.id)) : false,
+        queued: filed.some((session) => !!session.row && listingRowIsQueued(session.row)),
       });
     }
   }

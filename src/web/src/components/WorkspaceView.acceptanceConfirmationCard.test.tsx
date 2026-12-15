@@ -1266,14 +1266,20 @@ describe('where the card is mounted', () => {
    * settlement card's press was the other kind on this branch until 2026-09-25; it now sends its
    * own turn from its own handler, with no armed reply and nothing typed. Since 2026-11-14 the
    * branch also sends a talked-about owner request (848d2fffe), which is the same ordinary turn
-   * with a request in front instead of a plan, so it is shared with that kind and nothing else.
+   * with a request in front instead of a plan, and since 2026-12-15 a question about the main checkout.
    */
   it('sends a plan change as an ordinary turn carrying the plan, through no door', () => {
     const source = workspaceView();
-    // The whole line: the disarm effect above carries the same kind and ends in `return;`, and this
+    // The whole condition: the disarm effect above carries the same kind and ends in `return;`, and this
     // is the branch that sends.
     const at = source.indexOf(
-      "if (replyTo.target.kind === 'planChange' || replyTo.target.kind === 'ownerRequest') {",
+      [
+        "if (",
+        "        replyTo.target.kind === 'planChange'",
+        "        || replyTo.target.kind === 'ownerRequest'",
+        "        || replyTo.target.kind === 'mainCheckout'",
+        "      ) {",
+      ].join('\n'),
     );
     expect(at, 'nothing in onSend handles an armed plan change').toBeGreaterThan(-1);
     // To the end of the branch: the `return` that leaves onSend's replyTo block.

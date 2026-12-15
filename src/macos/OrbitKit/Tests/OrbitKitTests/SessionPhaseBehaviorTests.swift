@@ -128,6 +128,10 @@ final class SessionPhaseBehaviorTests: XCTestCase {
         let disk = try session(#""status":"PENDING","waitingOn":"HOLD","queuedReason":"disk_below_floor""#)
         XCTAssertEqual(SessionHeader.statusWord(for: disk), QueuedDiskLow.title)
         XCTAssertEqual(SessionLine.make(for: disk, live: true).text, QueuedDiskLow.title)
+        let memory = try session(#""status":"PENDING","queuedReason":"runner_memory_low""#)
+        XCTAssertEqual(SessionHeader.statusWord(for: memory), "Runner low on memory")
+        XCTAssertEqual(SessionLine.make(for: memory, live: true).text, "Runner low on memory")
+        XCTAssertEqual(SessionLine.make(for: memory, live: true).tone, .queued)
     }
 
     func testGuestTerminalWordingUsesNewFactsAsTheyBecomeAvailable() throws {

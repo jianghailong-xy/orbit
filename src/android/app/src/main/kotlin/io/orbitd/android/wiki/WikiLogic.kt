@@ -600,8 +600,9 @@ internal object WikiModeLogic {
     data class RunRow(val op: WikiChangesetOp, val entryId: String?, val title: String, val summary: String, val trust: String?)
     data class RunSummary(val applied: Int = 0, val auto: Int = 0, val unreviewed: Int = 0, val rejectedByCheck: Int = 0,
         val toReview: Int = 0, val added: List<RunRow> = emptyList(), val amended: List<RunRow> = emptyList(),
-        val reinforced: List<RunRow> = emptyList(), val revertible: Boolean = false, val revertAdds: Int = 0, val revertAmends: Int = 0) {
-        val revertTotal get() = revertAdds + revertAmends
+        val reinforced: List<RunRow> = emptyList(), val revertible: Boolean = false, val revertAdds: Int = 0, val revertAmends: Int = 0,
+        val revertRetires: Int = 0, val revertSupersedes: Int = 0) {
+        val revertTotal get() = revertAdds + revertAmends + revertRetires + revertSupersedes
     }
     fun runSummary(run: WikiChangesetView): RunSummary {
         val byId = run.entries.associateBy { wikiKey(it.id) }
@@ -612,7 +613,8 @@ internal object WikiModeLogic {
             when (op.op) { "add" -> added += row; "amend" -> amended += row; "reinforce" -> reinforced += row }
         }
         return RunSummary(run.counts.applied, run.counts.auto, run.counts.unreviewed, run.counts.rejectedByCheck, run.counts.toReview,
-            added, amended, reinforced, run.revertible, run.revert?.adds ?: 0, run.revert?.amends ?: 0)
+            added, amended, reinforced, run.revertible, run.revert?.adds ?: 0, run.revert?.amends ?: 0,
+            run.revert?.retires ?: 0, run.revert?.supersedes ?: 0)
     }
     /** A verdict that what it could read held at Unreviewed, whatever it said (the web's `wikiEvidenceCaps`). */
     private fun evidenceCaps(evidence: String?) = evidence == "second_hand" || evidence == "unreadable"
@@ -636,8 +638,15 @@ internal object WikiModeLogic {
         val clauses = mutableListOf<String>()
         if (summary.revertAdds > 0) clauses += "${summary.revertAdds} added ${if (summary.revertAdds == 1) "entry is" else "entries are"} withdrawn"
         if (summary.revertAmends > 0) clauses += "${summary.revertAmends} amended ${if (summary.revertAmends == 1) "one goes back to its" else "ones go back to their"} previous revision"
+        if (summary.revertRetires > 0) clauses += "${summary.revertRetires} retired ${if (summary.revertRetires == 1) "entry is" else "entries are"} restored"
+        if (summary.revertSupersedes > 0) clauses += "${summary.revertSupersedes} superseded ${if (summary.revertSupersedes == 1) "entry is" else "entries are"} restored"
         val head = "The $total change${if (total == 1) "" else "s"} it applied ${if (total == 1) "is" else "are"} undone"
-        val body = if (clauses.isEmpty()) head else "$head: ${clauses.joinToString(" and ")}"
+        val joined = if (clauses.size <= 2) clauses.joinToString(" and ")
+            else "${clauses.dropLast(1).joinToString(", ")} and ${clauses.last()}"
+        val body = if (clauses.isEmpty()) head else "$head: $joined"
+        if ((summary.revertRetires > 0 || summary.revertSupersedes > 0) && summary.revertAdds == 0 && summary.revertAmends == 0) {
+            return "$body. Restored ${if (total == 1) "entry returns" else "entries return"} as unreviewed."
+        }
         return "$body. Agents stop getting ${if (total == 1) "it" else "them"}."
     }
 
