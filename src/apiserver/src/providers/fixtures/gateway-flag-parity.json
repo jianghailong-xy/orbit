@@ -114,7 +114,7 @@
       "refusal": null
     },
     "env": null,
-    "refusal": "provider \"codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode",
+    "refusal": "provider \"codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode, PI",
     "engines": [
       "codex"
     ]
@@ -152,7 +152,7 @@
       "refusal": null
     },
     "env": null,
-    "refusal": "provider \"shared-codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode",
+    "refusal": "provider \"shared-codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode, PI",
     "engines": [
       "codex"
     ]
@@ -179,7 +179,8 @@
     "refusal": null,
     "engines": [
       "claude",
-      "opencode"
+      "opencode",
+      "pi"
     ]
   },
   "anthropic-key/opencode": {
@@ -200,7 +201,30 @@
     "refusal": null,
     "engines": [
       "claude",
-      "opencode"
+      "opencode",
+      "pi"
+    ]
+  },
+  "anthropic-key/pi": {
+    "resolution": {
+      "provider": "anthropic",
+      "runtimeSessionId": "runtime-anthropic-key/pi",
+      "engine": "pi",
+      "keyFingerprint": "86e3dfc94026f4fb",
+      "endpoint": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "dispatchable": true,
+      "refusal": null
+    },
+    "env": {
+      "PARITY_WORKSPACE_VAR": "kept",
+      "ORBIT_PI_MODELS_JSON": "{\"providers\":{\"orbit-anthropic\":{\"baseUrl\":\"https://api.anthropic.com\",\"apiKey\":\"fake-anthropic-key-parity-0001\",\"api\":\"anthropic-messages\",\"models\":[{\"id\":\"claude-opus-5-5\",\"name\":\"claude-opus-5-5\",\"reasoning\":true,\"input\":[\"text\",\"image\"],\"cost\":{\"input\":0,\"output\":20,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":200000,\"maxTokens\":16384}]}}}"
+    },
+    "refusal": null,
+    "engines": [
+      "claude",
+      "opencode",
+      "pi"
     ]
   },
   "deepseek-key/claude": {
@@ -227,7 +251,8 @@
     "engines": [
       "claude",
       "opencode",
-      "dsh"
+      "dsh",
+      "pi"
     ]
   },
   "deepseek-key/dsh": {
@@ -250,7 +275,8 @@
     "engines": [
       "claude",
       "opencode",
-      "dsh"
+      "dsh",
+      "pi"
     ]
   },
   "deepseek-key/opencode": {
@@ -272,7 +298,31 @@
     "engines": [
       "claude",
       "opencode",
-      "dsh"
+      "dsh",
+      "pi"
+    ]
+  },
+  "deepseek-key/pi": {
+    "resolution": {
+      "provider": "deepseek",
+      "runtimeSessionId": "runtime-deepseek-key/pi",
+      "engine": "pi",
+      "keyFingerprint": "3f5bb5d7d463b844",
+      "endpoint": "https://api.deepseek.com/anthropic",
+      "model": "deepseek-chat",
+      "dispatchable": true,
+      "refusal": null
+    },
+    "env": {
+      "PARITY_WORKSPACE_VAR": "kept",
+      "ORBIT_PI_MODELS_JSON": "{\"providers\":{\"orbit-deepseek\":{\"baseUrl\":\"https://api.deepseek.com/anthropic\",\"apiKey\":\"fake-deepseek-key-parity-0002\",\"api\":\"anthropic-messages\",\"models\":[{\"id\":\"deepseek-chat\",\"name\":\"deepseek-chat\",\"reasoning\":true,\"input\":[\"text\",\"image\"],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":200000,\"maxTokens\":16384}]}}}"
+    },
+    "refusal": null,
+    "engines": [
+      "claude",
+      "opencode",
+      "dsh",
+      "pi"
     ]
   },
   "subscription-token/claude": {
@@ -316,6 +366,23 @@
       "claude"
     ]
   },
+  "subscription-token/pi": {
+    "resolution": {
+      "provider": "claude-sub",
+      "runtimeSessionId": "runtime-subscription-token/pi",
+      "engine": "pi",
+      "keyFingerprint": "e69dad9f201d25b7",
+      "endpoint": "https://api.anthropic.com",
+      "model": "claude-opus-5-5",
+      "dispatchable": false,
+      "refusal": "provider \"claude-sub\" cannot run on PI; it runs on Claude Code"
+    },
+    "env": null,
+    "refusal": "provider \"claude-sub\" cannot run on PI; it runs on Claude Code",
+    "engines": [
+      "claude"
+    ]
+  },
   "openai-key/codex": {
     "resolution": {
       "provider": "openai",
@@ -335,7 +402,8 @@
     "refusal": null,
     "engines": [
       "codex",
-      "opencode"
+      "opencode",
+      "pi"
     ]
   },
   "openai-key/opencode": {
@@ -356,7 +424,30 @@
     "refusal": null,
     "engines": [
       "codex",
-      "opencode"
+      "opencode",
+      "pi"
+    ]
+  },
+  "openai-key/pi": {
+    "resolution": {
+      "provider": "openai",
+      "runtimeSessionId": "runtime-openai-key/pi",
+      "engine": "pi",
+      "keyFingerprint": "036c3e8120d0c656",
+      "endpoint": "https://api.openai.com/v1",
+      "model": "gpt-5.1",
+      "dispatchable": true,
+      "refusal": null
+    },
+    "env": {
+      "PARITY_WORKSPACE_VAR": "kept",
+      "ORBIT_PI_MODELS_JSON": "{\"providers\":{\"orbit-openai\":{\"baseUrl\":\"https://api.openai.com/v1\",\"apiKey\":\"fake-openai-key-parity-0004\",\"api\":\"openai-responses\",\"models\":[{\"id\":\"gpt-5.1\",\"name\":\"GPT-5.1\",\"reasoning\":true,\"input\":[\"text\",\"image\"],\"cost\":{\"input\":0,\"output\":10,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":400000,\"maxTokens\":16384}]}}}"
+    },
+    "refusal": null,
+    "engines": [
+      "codex",
+      "opencode",
+      "pi"
     ]
   },
   "openai-key/claude": {
@@ -368,13 +459,14 @@
       "endpoint": "https://api.openai.com/v1",
       "model": "gpt-5.1",
       "dispatchable": false,
-      "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode"
+      "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode, PI"
     },
     "env": null,
-    "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode",
+    "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode, PI",
     "engines": [
       "codex",
-      "opencode"
+      "opencode",
+      "pi"
     ]
   },
   "moonshot-key/kimi": {
@@ -398,7 +490,8 @@
     "refusal": null,
     "engines": [
       "kimi",
-      "opencode"
+      "opencode",
+      "pi"
     ]
   },
   "moonshot-key/opencode": {
@@ -419,7 +512,30 @@
     "refusal": null,
     "engines": [
       "kimi",
-      "opencode"
+      "opencode",
+      "pi"
+    ]
+  },
+  "moonshot-key/pi": {
+    "resolution": {
+      "provider": "moonshot",
+      "runtimeSessionId": "runtime-moonshot-key/pi",
+      "engine": "pi",
+      "keyFingerprint": "aef7d1c6c94f138e",
+      "endpoint": "https://api.moonshot.ai/v1",
+      "model": "kimi-k2",
+      "dispatchable": true,
+      "refusal": null
+    },
+    "env": {
+      "PARITY_WORKSPACE_VAR": "kept",
+      "ORBIT_PI_MODELS_JSON": "{\"providers\":{\"orbit-moonshot\":{\"baseUrl\":\"https://api.moonshot.ai/v1\",\"apiKey\":\"fake-moonshot-key-parity-0005\",\"api\":\"openai-completions\",\"models\":[{\"id\":\"kimi-k2\",\"name\":\"kimi-k2\",\"reasoning\":true,\"input\":[\"text\",\"image\"],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":200000,\"maxTokens\":16384}]}}}"
+    },
+    "refusal": null,
+    "engines": [
+      "kimi",
+      "opencode",
+      "pi"
     ]
   },
   "gemini-key/antigravity": {
@@ -441,7 +557,8 @@
     "refusal": null,
     "engines": [
       "antigravity",
-      "opencode"
+      "opencode",
+      "pi"
     ]
   },
   "gemini-key/opencode": {
@@ -462,7 +579,30 @@
     "refusal": null,
     "engines": [
       "antigravity",
-      "opencode"
+      "opencode",
+      "pi"
+    ]
+  },
+  "gemini-key/pi": {
+    "resolution": {
+      "provider": "gemini",
+      "runtimeSessionId": "runtime-gemini-key/pi",
+      "engine": "pi",
+      "keyFingerprint": "b25487b25a930070",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-3-pro",
+      "dispatchable": true,
+      "refusal": null
+    },
+    "env": {
+      "PARITY_WORKSPACE_VAR": "kept",
+      "ORBIT_PI_MODELS_JSON": "{\"providers\":{\"orbit-gemini\":{\"baseUrl\":\"https://generativelanguage.googleapis.com/v1beta\",\"apiKey\":\"fake-gemini-key-parity-0006\",\"api\":\"google-generative-ai\",\"models\":[{\"id\":\"gemini-3-pro\",\"name\":\"gemini-3-pro\",\"reasoning\":true,\"input\":[\"text\",\"image\"],\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0},\"contextWindow\":200000,\"maxTokens\":16384}]}}}"
+    },
+    "refusal": null,
+    "engines": [
+      "antigravity",
+      "opencode",
+      "pi"
     ]
   },
   "cursor-key/cursor": {
@@ -485,6 +625,23 @@
       "cursor"
     ]
   },
+  "cursor-key/pi": {
+    "resolution": {
+      "provider": "cursor-key",
+      "runtimeSessionId": "runtime-cursor-key/pi",
+      "engine": "pi",
+      "keyFingerprint": "b0386ab0ce85cd88",
+      "endpoint": "https://api.cursor.com",
+      "model": "auto",
+      "dispatchable": false,
+      "refusal": "provider \"cursor-key\" cannot run on PI; it runs on Cursor CLI"
+    },
+    "env": null,
+    "refusal": "provider \"cursor-key\" cannot run on PI; it runs on Cursor CLI",
+    "engines": [
+      "cursor"
+    ]
+  },
   "opencode-config/opencode": {
     "resolution": {
       "provider": "opencode",
@@ -502,6 +659,25 @@
     "refusal": null,
     "engines": [
       "opencode"
+    ]
+  },
+  "pi-config/pi": {
+    "resolution": {
+      "provider": "pi",
+      "runtimeSessionId": "runtime-pi-config/pi",
+      "engine": "pi",
+      "keyFingerprint": null,
+      "endpoint": null,
+      "model": "anthropic/claude-sonnet-4-5",
+      "dispatchable": true,
+      "refusal": null
+    },
+    "env": {
+      "PARITY_WORKSPACE_VAR": "kept"
+    },
+    "refusal": null,
+    "engines": [
+      "pi"
     ]
   }
 }

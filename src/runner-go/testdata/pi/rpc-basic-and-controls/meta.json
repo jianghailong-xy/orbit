@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_d231ca3536d8",
+  "stdinLines": 8,
+  "stdoutLines": 30,
+  "description": "get_state, set_model (invalid + valid), get_available_thinking_levels, set_thinking_level, malformed JSON parse error, and basic prompt streaming with thinking/text deltas and usage."
+}
