@@ -863,14 +863,14 @@ struct NavigationDrawer: View {
                     actionBar
                 }
                 // The same soft edge under the action bar, from the bottom of the screen up: rows
-                // fade out behind the buttons rather than reading through around them.
+                // fade out behind the buttons rather than reading through around them. The iPad's
+                // column too: its header rides the bar, but the action bar floats over its rows as
+                // the phone's does (docs/mocks/ipad-settings-split).
                 .background {
-                    if !inSidebarColumn {
-                        SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)
-                            .padding(.top, -16)
-                            .ignoresSafeArea(edges: .bottom)
-                            .allowsHitTesting(false)
-                    }
+                    SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)
+                        .padding(.top, -16)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
                 }
             }
         }
