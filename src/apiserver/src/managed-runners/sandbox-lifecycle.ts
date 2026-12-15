@@ -1986,10 +1986,15 @@ export class SandboxLifecycle {
   /** Why a seed ended at its deadline: it stalled, or it ran past its cap. */
   private seedTimeout(row: ManagedSandbox, now: Date): string {
     const capMs = this.deadlines.seeding.capSeconds * 1000;
+    // A copy of the whole checkout crosses the same link the seed just stalled on; a mount fetches only what is read.
+    const next = row.kind === 'WINDOWS'
+      ? 'The sandbox is running: copy what you need in with orbit sandbox cp.'
+      : 'The sandbox is running: mount this session\'s worktree with sandbox_mount, which reads files as they are needed '
+        + '(not from a Mac), or copy what you need in with orbit sandbox cp.';
     if (row.runStartedAt && now.getTime() >= row.runStartedAt.getTime() + capMs) {
-      return `The seed did not finish within ${spokenDuration(capMs)} of the sandbox's start. The sandbox is running: copy the checkout in with cp.`;
+      return `The seed did not finish within ${spokenDuration(capMs)} of the sandbox's start. ${next}`;
     }
-    return `The seed stalled: no byte of it arrived for ${spokenDuration(this.deadlines.seeding.stallSeconds * 1000)}. The sandbox is running: copy the checkout in with cp.`;
+    return `The seed stalled: no byte of it arrived for ${spokenDuration(this.deadlines.seeding.stallSeconds * 1000)}. ${next}`;
   }
 }
 

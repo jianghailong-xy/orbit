@@ -694,7 +694,7 @@ Module._load = function (request) {
       await w.lifecycle.advance(stalled.id);
       const ranOn = await w.row(stalled.id);
       assert.deepEqual([ranOn.state, ranOn.stateDeadlineAt], ['RUNNING', null]);
-      assert.equal(ranOn.seedFailure, 'The seed stalled: no byte of it arrived for 2 min. The sandbox is running: copy the checkout in with cp.');
+      assert.equal(ranOn.seedFailure, 'The seed stalled: no byte of it arrived for 2 min. The sandbox is running: mount this session\'s worktree with sandbox_mount, which reads files as they are needed (not from a Mac), or copy what you need in with orbit sandbox cp.');
       assert.deepEqual([ranOn.reservedPods, ranOn.reservedDiskGiB], [1, 10], 'not a sandbox failure: it keeps running');
 
       const long = await w.running(accountId, { seed: true });
@@ -703,7 +703,7 @@ Module._load = function (request) {
       assert.equal((await w.row(long.id)).stateDeadlineAt?.toISOString(), new Date(long.runStartedAt!.getTime() + 3600 * SECOND).toISOString(), 'never past the cap');
       w.later(11 * SECOND);
       await w.lifecycle.advance(long.id);
-      assert.deepEqual(await w.row(long.id).then((r) => [r.state, r.seedFailure]), ['RUNNING', 'The seed did not finish within 60 min of the sandbox\'s start. The sandbox is running: copy the checkout in with cp.']);
+      assert.deepEqual(await w.row(long.id).then((r) => [r.state, r.seedFailure]), ['RUNNING', 'The seed did not finish within 60 min of the sandbox\'s start. The sandbox is running: mount this session\'s worktree with sandbox_mount, which reads files as they are needed (not from a Mac), or copy what you need in with orbit sandbox cp.']);
     });
 
     await s.test('SEEDING ended by the runner: in, or failed, RUNNING either way', async () => {
