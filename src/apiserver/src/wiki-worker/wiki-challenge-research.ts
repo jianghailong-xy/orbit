@@ -244,8 +244,8 @@ function answerOf(text: string): { value: Record<string, unknown> } | { refusal:
   return { value };
 }
 
-/** What a text says however it is wrapped: a quote is compared by its words. */
-const flat = (text: string) => text.replace(/^@@ .*$/gmu, ' ').replace(/\s+/gu, ' ').trim();
+/** What a text says however it is wrapped, in a comment or out of one: a quote is compared by its words. */
+const flat = (text: string) => text.replace(/^@@ .*$/gmu, ' ').replace(/^(\s*[-+]?\s*)(?:\/{2,}!?|\/?\*+\/?|#+|--)(?=\s|$)/gmu, '$1').replace(/\s+/gu, ' ').trim();
 
 /** Where a quote stands among what was shown, with the lines around it; null when it is nowhere at that path. */
 function placeOf(quote: string, path: string, shown: readonly ShownText[]): Array<ShownText & { around: string }> {
