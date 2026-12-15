@@ -3949,8 +3949,23 @@ export class WikiService {
         if (result.verdict === 'amend' && result.summary) changes.summary = result.summary;
         if (rebaseline.changed) changes.anchors = rebaseline.anchors;
         const amend = result.verdict === 'amend' || (result.verdict === 'keep' && rebaseline.changed);
-        const { anchorFingerprint, ...metadata } = result;
-        const payload = { ...(challenge.payload as Prisma.JsonObject), research: { ...metadata, jobId } };
+        const { anchorFingerprint, failed, ...metadata } = result;
+        const { research: _before, researchFailure, ...asked } = challenge.payload as Prisma.JsonObject;
+        if (failed) {
+          // A question without an answer is kept as that, and what an earlier run researched is not left standing for it.
+          const last = researchFailure as { method?: number; revision?: number; state?: string; count?: number } | undefined;
+          const { method, revision, state, ref } = result;
+          const again = last?.method === method && last.revision === revision && last.state === state;
+          await tx.wikiChangesetOp.updateMany({
+            where: { id: challenge.id, ownerId, decision: 'pending' },
+            data: { payload: { ...asked, researchFailure: { method, revision, state, ref, jobId, count: (again ? last.count ?? 0 : 0) + 1 } } },
+          });
+          continue;
+        }
+        // No room left in this run: the next one takes the challenge up again.
+        const deferred = machine && (amend || result.verdict === 'retire')
+          && (seq >= WIKI_LIMITS.opsPerChangeset || (!changed.has(entry.id) && changed.size >= limit));
+        const payload = { ...asked, research: { ...metadata, jobId, ...(deferred ? { deferred } : {}) } } as unknown as Prisma.InputJsonObject;
         const close = machine && result.verdict === 'keep' && !rebaseline.changed
           && (entry.anchorState === 'verified' || storedAnchors(entry.anchors).length === 0);
         const wrote = await tx.wikiChangesetOp.updateMany({
@@ -3963,10 +3978,9 @@ export class WikiService {
           await this.settleChangeset(tx, ownerId, challenge.changesetId);
           continue;
         }
-        if (!machine || (!amend && result.verdict !== 'retire') || seq >= WIKI_LIMITS.opsPerChangeset) continue;
+        if (!machine || (!amend && result.verdict !== 'retire') || deferred) continue;
         if (amend && (!KIND_SPECS[entry.kind as WikiKind].amendable
           || (result.verdict === 'amend' && (!changes.summary || validateWikiEntryChanges({ summary: changes.summary }, entry.kind as WikiKind, 'changes').length)))) continue;
-        if (!changed.has(entry.id) && changed.size >= limit) continue;
         if (!changesetId) {
           const row = await tx.wikiChangeset.create({ data: { ownerId, spaceId, jobId, origin: 'maintenance',
             rationale: 'Resolve challenges against the maintenance repository snapshot.', status: 'settled', decidedAt: new Date(),
@@ -4040,6 +4054,7 @@ export class WikiService {
         const trust = await this.reviewTarget(tx, ownerId, entry);
         const machine = trust.machineWritten && !trust.ownerVouched && entry.kind !== 'principle';
         if (!machine) continue;
+        if (result.failed) continue;
         if (result.verdict === 'keep') {
           await tx.wikiEntry.updateMany({
             where: { id: entry.id, ownerId, status: 'active', currentRevision: entry.currentRevision },

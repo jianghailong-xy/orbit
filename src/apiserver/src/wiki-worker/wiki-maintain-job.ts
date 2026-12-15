@@ -8,6 +8,7 @@ import {
   type WikiStalenessCandidate,
   type WikiStalenessResearch,
 } from './wiki-challenge-research';
+import { challengeSnapshotOf } from './wiki-challenge-evidence';
 import { createHash } from 'node:crypto';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -1896,6 +1897,7 @@ class WikiMaintainRun {
   }
 
   private readonly diffCache = new Map<string, Array<{ path: string; from: string | null; status: string }>>();
+  private researchSnapshot: ChallengeSnapshot | null = null;
 
   private async cachedDiff(base: string, head: string): Promise<Array<{ path: string; from: string | null; status: string }>> {
     const key = `${base}..${head}`;
@@ -2011,23 +2013,11 @@ class WikiMaintainRun {
     if (!candidates.length) return;
 
     const literals = await ownerEnvLiterals(this.deps.prisma, ownerId);
-    const repo: ChallengeSnapshot = {
-      sha: snapshot.sha,
-      source: 'git',
-      commits: new Set(snapshot.index.commits),
-      diff: (base) => this.cachedDiff(base, snapshot.sha),
-      files: async (paths) => {
-        const available = paths.filter((path) => snapshot.sizes.has(path));
-        const reads = available.length ? await this.readFiles(snapshot.sha, available, snapshot.sizes) : null;
-        return Object.fromEntries(paths.map((path) => [path, wikiRepoFileText(reads?.get(path)).slice(0, 8000) || null]));
-      },
-    };
+    const repo = this.challengeSnapshot(snapshot);
     const research: WikiStalenessResearch[] = [];
     for (const candidate of candidates) {
-      research.push(await researchWikiStaleness(candidate, repo, literals, async (id, system, prompt) => {
-        const unit = id + '#' + createHash('sha256').update(prompt).digest('hex').slice(0, 16);
-        return (await this.ask('stalenessSweep', unit, system, prompt, 600)).text;
-      }));
+      research.push(await researchWikiStaleness(candidate, repo, literals, (id, system, prompt, maxTokens) =>
+        this.askResearch('stalenessSweep', id, system, prompt, maxTokens)));
       if (this.snapshot?.sha !== snapshot.sha) return;
     }
     const result = await this.deps.wiki.applyStalenessResearch(ownerId, spaceId, jobId, research);
@@ -2044,27 +2034,45 @@ class WikiMaintainRun {
       where: { id: spaceId, ownerId, settings: { path: ['reviewMode'], equals: 'automatic' } }, select: { id: true },
     });
     if (!automatic) return;
-    const challenges = await openWikiChallenges(this.deps.prisma, ownerId, spaceId, this.deps.triageChallengesMax);
+    const repo = this.challengeSnapshot(snapshot);
+    const challenges = await openWikiChallenges(this.deps.prisma, ownerId, spaceId, repo, this.deps.triageChallengesMax);
     if (!challenges.length) return;
     const literals = await ownerEnvLiterals(this.deps.prisma, ownerId);
-    const repo: ChallengeSnapshot = {
-      sha: snapshot.sha, source: snapshot.source, commits: new Set(snapshot.index.commits),
-      diff: (base) => this.cachedDiff(base, snapshot.sha),
-      files: async (paths) => {
-        const available = paths.filter(path => snapshot.sizes.has(path));
-        const reads = available.length ? await this.readFiles(snapshot.sha, available, snapshot.sizes) : null;
-        return Object.fromEntries(paths.map(path => [path, wikiRepoFileText(reads?.get(path)).slice(0, 8000) || null]));
-      },
-    };
     const research: WikiChallengeResearch[] = [];
     for (const challenge of challenges) {
-      research.push(await researchWikiChallenge(challenge, repo, literals, async (id, system, prompt) => {
-        const unit = id + '#' + createHash('sha256').update(prompt).digest('hex').slice(0, 16);
-        return (await this.ask('triageChallenges', unit, system, prompt, 600)).text;
-      }));
+      research.push(await researchWikiChallenge(challenge, repo, literals, (id, system, prompt, maxTokens) =>
+        this.askResearch('triageChallenges', id, system, prompt, maxTokens)));
       if (this.snapshot?.sha !== snapshot.sha) return;
     }
     await this.deps.wiki.applyChallengeResearch(ownerId, spaceId, jobId, research);
+  }
+
+  /** The snapshot as the challenge and staleness research reads it, the same one for both steps. */
+  private challengeSnapshot(snapshot: WikiMaintainSnapshot): ChallengeSnapshot {
+    if (this.researchSnapshot?.sha === snapshot.sha) return this.researchSnapshot;
+    this.researchSnapshot = challengeSnapshotOf(snapshot.sha, snapshot.source, snapshot.index, {
+      diff: async (from, to = snapshot.sha) => {
+        try {
+          return await this.cachedDiff(from, to);
+        } catch (error) {
+          // A diff git could not make leaves that much less evidence; one that did not settle is the platform's, as ever.
+          if (!(error instanceof WikiJobInfraError) || !error.message.startsWith('REPO_OP_FAILED')) throw error;
+          this.jobContext.log(error.message);
+          return [];
+        }
+      },
+      files: async (paths, sha = snapshot.sha) => {
+        const available = sha === snapshot.sha ? paths.filter((path) => snapshot.sizes.has(path)) : paths;
+        const reads = available.length ? await this.readFiles(sha, available, snapshot.sizes) : null;
+        return Object.fromEntries(paths.map((path) => [path, wikiRepoFileText(reads?.get(path)) || null]));
+      },
+    });
+    return this.researchSnapshot;
+  }
+
+  private async askResearch(step: string, id: string, system: string, prompt: string, maxTokens: number): Promise<string> {
+    const unit = id + '#' + createHash('sha256').update(system + prompt).digest('hex').slice(0, 16);
+    return (await this.ask(step, unit, system, prompt, maxTokens)).text;
   }
 
   /**
