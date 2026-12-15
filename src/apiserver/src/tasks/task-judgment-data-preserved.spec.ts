@@ -3978,6 +3978,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2278_subagent_machine_sync',
       // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
       '2279_subagent_received_sha',
+      // 2280 (renumbered from the branch's 2275, which main claimed) widens three CHECK constraints on
+      // `wiki_changeset_op` (0311 applied_by_mode_op_chk, 0312 verification_op_chk, 0488
+      // answers_challenge_op_chk) to admit `retire` and `supersede`; catalog-only, idempotent DROP IF
+      // EXISTS + ADD CONSTRAINT, no row written, and no preserved relation, trigger, function, or DONE
+      // fence is named.
+      '2280_wiki_reversible_lifecycle_checks',
       // 2282 adds a managed runner's own size, nullable, with a CHECK that holds all four columns together. All existing rows
       // retain their values.
       '2282_managed_runner_size',
@@ -4000,10 +4006,24 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2303_managed_volume_pool',
       // 2304 adds a nullable session placement record. No existing rows, judgment tables, triggers or DONE fence change.
       '2304_session_skipped_machines',
-      // 2305 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
+      // 2305 adds CANCELLED to the `managed_sandbox_state` enum. No rows or task tables are touched.
+      '2305_managed_sandbox_cancelled_state',
+      // 2306 backfills deliberate pre-run stops from `managed_sandbox` / `managed_sandbox_event` to CANCELLED.
+      '2306_managed_sandbox_cancelled_backfill',
+      // 2307 restates `project_landing_plan_step_status_chk` with PREEXISTING and AMENDED added and every other
+      // spelling kept, and adds nullable or defaulted, CHECK-constrained columns to `project_landing_plan_step`,
+      // `project_landing_plan` and `project_landing_candidate`. No row is written, and no task, preserved relation,
+      // trigger, function, or DONE fence is named. Written as 2294, renumbered above main's 2306 when the project
+      // line synced main in.
+      '2307_landing_agent_first_settle',
+      // 2308 creates `project_landing_candidate_ref_cleanup` (one row per settled, unlanded candidate whose holding
+      // ref a runner reported gone) and a partial index on `project_landing_candidate`. No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named. Written as 2295, renumbered with 2307.
+      '2308_landing_candidate_ref_cleanup',
+      // 2309 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
       // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
       // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
-      '2305_pi_engine'],
+      '2309_pi_engine'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

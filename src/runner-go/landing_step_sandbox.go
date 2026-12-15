@@ -166,15 +166,7 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 	}
 
 	// ── seed: the commit's bare tree, committed in /work so its state after the command can be compared ──────────
-	seedErr := copyLandingStepTree(stop, sb, sandboxID, func(w io.Writer) error {
-		archive := exec.CommandContext(stop, "git", "-C", repoRoot, "archive", "--format=tar", result.TestedSha)
-		var stderr bytes.Buffer
-		archive.Stdout, archive.Stderr = w, &stderr
-		if err := archive.Run(); err != nil {
-			return fmt.Errorf("git archive %s: %v %s", result.TestedSha, err, strings.TrimSpace(stderr.String()))
-		}
-		return nil
-	})
+	seedErr := copyLandingStepTree(stop, sb, sandboxID, landingStepSandboxWorkDir, gitArchiveOf(stop, repoRoot, result.TestedSha))
 	if stop.Err() != nil {
 		return integrationStoppedResult(stop, "CHECK")
 	}
@@ -221,11 +213,126 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 	}
 
 	if outcome.ExitCode == nil || *outcome.ExitCode != outcome.ExpectedExitCode {
+		if outcome.ExitCode != nil && strings.TrimSpace(cmd.BaselineSha) != "" {
+			baseline, ended, ok := landingStepSandboxBaselineRun(stop, cmd, repoRoot, sb, sandboxID, workDir, result, progress)
+			if !ok {
+				return ended
+			}
+			result.Checks[0].Baseline = baseline
+		}
 		result.State, result.Phase = "CHECK_FAILED", "CHECK"
 		return result
 	}
 	result.State, result.Phase = "READY", "CHECK"
 	return result
+}
+
+// landingStepSandboxBaselineDir is where the base commit's tree is copied before it is staged into /work.
+const landingStepSandboxBaselineDir = "/work.baseline"
+
+// landingStepBaselineStageScript turns /work into the baseline view, run in /work: the candidate's tracked files go,
+// the base's files take their place and are staged, and the seed commit stays HEAD, as the candidate commit stays HEAD
+// on the host. Untracked output the command left stays, as it does on the host. It prints the staged tree, which the
+// runner compares with the base tree, and fails if a tracked file differs from what is staged.
+const landingStepBaselineStageScript = `set -e
+git ls-files -z | xargs -0 rm -f --
+cp -a ../work.baseline/. .
+git add -u
+(cd ../work.baseline && find . \( -type f -o -type l \) -print0) | xargs -0 git add -f --
+git diff --quiet
+git write-tree`
+
+// landingStepBaselineViewScript prints the staged tree, and fails if a tracked file differs from it.
+const landingStepBaselineViewScript = `set -e
+git diff --quiet
+git write-tree`
+
+// landingStepSandboxBaselineRun is landingStepBaseline in a copy-mode sandbox: the base commit's tree is copied in and
+// staged over the seed, the command runs again in the same directory under the same limits, and the view is checked
+// before and after. ok is false only when the job itself ended (stopped, cancelled, its claim lost), with ended its
+// result.
+func landingStepSandboxBaselineRun(stop context.Context, cmd IntegrationJobCommand, repoRoot string, sb landingStepSandbox, sandboxID, workDir string, result integrationResult, progress *integrationProgress) (baseline *IntegrationCheckBaseline, ended integrationResult, ok bool) {
+	baseSha := strings.ToLower(strings.TrimSpace(cmd.BaselineSha))
+	baseline = &IntegrationCheckBaseline{BaseSha: baseSha}
+	notComparable := func(detail string) (*IntegrationCheckBaseline, integrationResult, bool) {
+		baseline.Error = clip(detail, 1000)
+		return baseline, result, true
+	}
+	if !fullSha.MatchString(baseSha) {
+		return notComparable("baselineSha is not an exact 40-hex commit")
+	}
+	baseTree, err := git(repoRoot, "rev-parse", "--verify", "--quiet", baseSha+"^{tree}")
+	if err != nil {
+		return notComparable("base commit " + baseSha + " is not in this runner's repository")
+	}
+	baseTree = strings.ToLower(strings.TrimSpace(baseTree))
+	viewDrift := func(script string) (string, bool) {
+		var out, errOut bytes.Buffer
+		code, err := sb.run(stop, sandboxID, []string{"sh", "-c", script}, landingStepSandboxWorkDir, &out, &errOut)
+		if stop.Err() != nil {
+			return "", false
+		}
+		if got := strings.ToLower(strings.TrimSpace(out.String())); err != nil || code != 0 || got != baseTree {
+			return fmt.Sprintf("exit %d, staged tree %q, want the base tree %s: %s", code, clip(got, 100), baseTree, clip(strings.TrimSpace(errOut.String()), 500)), true
+		}
+		return "", true
+	}
+
+	if err := copyLandingStepTree(stop, sb, sandboxID, landingStepSandboxBaselineDir, gitArchiveOf(stop, repoRoot, baseSha)); err != nil {
+		if stop.Err() != nil {
+			return nil, integrationStoppedResult(stop, "CHECK"), false
+		}
+		return notComparable("copying the base tree into the sandbox: " + err.Error())
+	}
+	if drift, alive := viewDrift(landingStepBaselineStageScript); !alive {
+		return nil, integrationStoppedResult(stop, "CHECK"), false
+	} else if drift != "" {
+		return notComparable("staging the base tree in the sandbox: " + drift)
+	}
+	if rel := strings.TrimPrefix(workDir, landingStepSandboxWorkDir); rel != "" {
+		code, err := sb.run(stop, sandboxID, []string{"test", "-d", "." + rel}, landingStepSandboxWorkDir, io.Discard, io.Discard)
+		if stop.Err() != nil {
+			return nil, integrationStoppedResult(stop, "CHECK"), false
+		}
+		if err != nil || code != 0 {
+			return notComparable("in the base tree, shellStep.cwd " + cmd.ShellStep.Cwd + " is not a directory")
+		}
+	}
+
+	started := time.Now()
+	uploadBaselineHeading(progress, baseSha)
+	run, ended, ok := runLandingStepCommand(stop, cmd, sb, sandboxID, workDir, result, progress)
+	if !ok {
+		if ended.ErrorCode == stepOutputStalledCode || ended.ErrorCode == stepWallTimeoutCode {
+			return notComparable("the baseline run was killed: " + ended.ErrorCode)
+		}
+		return nil, ended, false
+	}
+	if run.ExitCode == nil {
+		return notComparable("the baseline run produced no exit code")
+	}
+	if drift, alive := viewDrift(landingStepBaselineViewScript); !alive {
+		return nil, integrationStoppedResult(stop, "CHECK"), false
+	} else if drift != "" {
+		return notComparable("the command changed the baseline view: " + drift)
+	}
+	baseline.ExitCode = run.ExitCode
+	baseline.DurationMs = time.Since(started).Milliseconds()
+	baseline.OutputTail = run.OutputTail
+	return baseline, result, true
+}
+
+// gitArchiveOf writes the commit's tree as a tar, as a sandbox is seeded with it.
+func gitArchiveOf(stop context.Context, repoRoot, sha string) func(io.Writer) error {
+	return func(w io.Writer) error {
+		archive := exec.CommandContext(stop, "git", "-C", repoRoot, "archive", "--format=tar", sha)
+		var stderr bytes.Buffer
+		archive.Stdout, archive.Stderr = w, &stderr
+		if err := archive.Run(); err != nil {
+			return fmt.Errorf("git archive %s: %v %s", sha, err, strings.TrimSpace(stderr.String()))
+		}
+		return nil
+	}
 }
 
 // runLandingStepCommand runs the step's command in the sandbox under the same limits as on the host. ok is false when
@@ -301,9 +408,9 @@ func runLandingStepCommand(stop context.Context, cmd IntegrationJobCommand, sb l
 // session's seed does (sandboxSeeder.copy): every attempt sends the same archive, which the sandbox extracts over
 // what a cut attempt left, by name. A refusal, a non-zero exit in the sandbox or a failing `git archive` is not a
 // dropped connection and ends the seed at once.
-func copyLandingStepTree(stop context.Context, sb landingStepSandbox, sandboxID string, write func(io.Writer) error) error {
+func copyLandingStepTree(stop context.Context, sb landingStepSandbox, sandboxID, dir string, write func(io.Writer) error) error {
 	for attempt := 1; ; attempt++ {
-		err := sb.copyIn(stop, sandboxID, landingStepSandboxWorkDir, write)
+		err := sb.copyIn(stop, sandboxID, dir, write)
 		var lost *copyConnectionLost
 		if err == nil || !errors.As(err, &lost) || attempt >= sandboxSeedCopyAttempts {
 			if err != nil && attempt > 1 {
@@ -356,6 +463,8 @@ func awaitLandingStepSandbox(stop context.Context, sb landingStepSandbox, poll t
 			retried, fresh, errs = true, true, 0
 			logln("landing step: sandbox", resp.SandboxID, "failed to start (", resp.Failure, "); asking for another")
 			continue
+		case resp.State == "CANCELLED":
+			return "", "the sandbox was cancelled before it started"
 		default:
 			errs, lastState = 0, resp.State
 		}

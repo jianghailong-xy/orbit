@@ -1,11 +1,11 @@
 import Foundation
 
-// The Following page's card in the web's own words: `WatchCard.tsx` over `lib/watches.ts`. The Mac draws
-// the web's page (project "macOS client matches the web"), so its card says what the web's card says.
+// A watch's row under a task's Followed by on the Mac, in the web's own words (`lib/watches.ts`). The Mac
+// draws the web's page (project "macOS client matches the web"), so its row says what the web's says.
 //
 // Everything here is new beside `WatchProjection`'s older readings, and nothing replaces one: `condition`,
-// `progress`, `expiresIn` and `checked` keep the words the iPhone's rows, the detail sheet and the console
-// strip read. `WatchCardCopyTests` holds each sentence to the web's source.
+// `progress`, `expiresIn` and `checked` keep the words the iPhone's rows and the console strip read.
+// `WatchCardCopyTests` holds each sentence to the web's source.
 
 extension WatchProjection {
     /// The card's heading, the web's `describeCondition`: "When the task finishes", "When both tasks
@@ -56,7 +56,7 @@ extension WatchProjection {
         }
     }
 
-    // MARK: what went wrong, and where the card is filed
+    // MARK: what went wrong
 
     /// Why a watch needs somebody to look at it, as the card's banner says it.
     public struct CardProblem: Equatable, Sendable {
@@ -112,85 +112,7 @@ extension WatchProjection {
         return text.isEmpty ? nil : text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    /// The tab a card is under, the web's `watchBucket`: Needs attention while `cardProblem` names
-    /// something, otherwise Active while the watch is live and history once it ended.
-    public static func cardGroup(of watch: Watch) -> WatchGroup {
-        if cardProblem(for: watch) != nil { return .needsAttention }
-        return WatchStateMachine.isLive(watch.state) ? .active : .history
-    }
-
-    /// Every tab's cards, the web's `groupWatches`: each tab keeps the order the watches came in, but
-    /// history, which reads newest end first.
-    public static func cardGroups(_ watches: [Watch]) -> [WatchGroup: [Watch]] {
-        var groups = Dictionary(grouping: watches, by: cardGroup(of:))
-        let ended = (groups[.history] ?? []).enumerated().map { (index: $0.offset, watch: $0.element,
-                                                                 at: RelativeTime.parse(cardEndedAt($0.element))) }
-        groups[.history] = ended.sorted { a, b in
-            let (x, y) = (a.at ?? .distantPast, b.at ?? .distantPast)
-            return x == y ? a.index < b.index : x > y
-        }.map(\.watch)
-        return groups
-    }
-
-    /// When a watch stopped being live: its last Match, its deadline, or the write that ended it.
-    static func cardEndedAt(_ watch: Watch) -> String {
-        if watch.state == .matched, let match = watch.matches.last { return match.matchedAt }
-        return watch.state == .expired ? watch.expiresAt : watch.updatedAt
-    }
-
     // MARK: the rows
-
-    /// A target's name on the card: its own, or "Deleted task" once the watch records it gone, which
-    /// the card strikes through.
-    public static func cardTargetName(_ target: WatchTarget, name: String?) -> String {
-        if target.state == .gone { return target.targetKind == .session ? "Deleted session" : "Deleted task" }
-        return targetTitle(kind: target.targetKind, id: target.targetResourceId, name: name)
-    }
-
-    /// The label of the row under Watching: "Progress" while the watch is live, "Result" once it ended.
-    public static func cardProgressLabel(for watch: Watch) -> String {
-        WatchStateMachine.isLive(watch.state) ? WatchRowLabel.progress : "Result"
-    }
-
-    /// What an ended watch's Result row says in place of the bar: its last Match's reason in words
-    /// ("1 of 1 finished all their work"). Nil while the watch is live, and for an end with no Match,
-    /// which keeps the bar and its count.
-    public static func cardResult(for watch: Watch) -> String? {
-        guard !WatchStateMachine.isLive(watch.state), let match = watch.matches.last else { return nil }
-        return WatchWakeCard.describeReason(match.reason)
-    }
-
-    /// How the watch's latest delivery went, which the Then row says after its action.
-    public struct CardDelivery: Equatable, Sendable {
-        /// The colour the words are drawn in: the web's `is-delivered` and `is-dead_letter`.
-        public enum Tone: Sendable { case plain, delivered, failed }
-        /// "sent 2m ago", "turn queued 2m ago", "wake withdrawn", "not delivered", "retrying", "delivering".
-        public let text: String
-        public let tone: Tone
-    }
-
-    /// The Then row's second half (the web's `ThenLine`): the delivery made last. Nil until there is one.
-    public static func cardDelivery(for watch: Watch, now: Date = Date()) -> CardDelivery? {
-        var latest: (delivery: WatchDelivery, at: Date)?
-        for delivery in deliveries(of: watch) {
-            let at = RelativeTime.parse(delivery.createdAt) ?? .distantPast
-            if let held = latest, at < held.at { continue }
-            latest = (delivery, at)
-        }
-        guard let delivery = latest?.delivery else { return nil }
-        switch delivery.state {
-        case .delivered:
-            let verb = delivery.action == .notifyUser ? "sent" : "turn queued"
-            return CardDelivery(text: "\(verb) \(cardAgo(delivery.deliveredAt, now: now))", tone: .delivered)
-        case .deadLetter:
-            // Taken back on purpose before it ran, which is no failure and never takes its colour.
-            return WatchDeadLetter.needsAttention(delivery)
-                ? CardDelivery(text: "not delivered", tone: .failed)
-                : CardDelivery(text: "wake withdrawn", tone: .plain)
-        case .pending, .inFlight, .unknown:
-            return CardDelivery(text: delivery.attempts > 0 ? "retrying" : "delivering", tone: .plain)
-        }
-    }
 
     /// The Progress row, the web card's `describeProgress(progress)`: "0 met", "3 of 7 met · 1 deleted".
     /// The card counts against every target the watch names, whatever the condition asks for.
@@ -203,50 +125,12 @@ extension WatchProjection {
         return gone > 0 ? "\(text) · \(gone) deleted" : text
     }
 
-    /// How much of the Progress row's bar is filled, 0 to 1: the targets that met the condition over the
-    /// number it needs (`thresholdOf`), rounded to a whole percent and never past the track.
-    public static func cardProgressFraction(for watch: Watch) -> Double {
-        let needed = threshold(watch.predicate, targets: watch.targets).needed
-        guard needed > 0 else { return 0 }
-        let met = watch.targets.filter { $0.state == .satisfied }.count
-        return min(1, (Double(met) / Double(needed) * 100).rounded() / 100)
-    }
-
     /// The web's `ago`: "just now" under ten seconds, then the span and "ago" ("20s ago", "3h 20m ago").
     public static func cardAgo(_ iso: String?, now: Date = Date()) -> String {
         guard let iso else { return "never" }
         guard let at = RelativeTime.parse(iso) else { return "unknown" }
         let diff = now.timeIntervalSince(at)
         return diff < 10 ? "just now" : "\(duration(diff)) ago"
-    }
-
-    /// The heading's right side: "created 8m ago" while the watch is live, "triggered 2h ago" once it
-    /// matched, "ended 1d ago" for every other end.
-    public static func cardAge(for watch: Watch, now: Date = Date()) -> String {
-        if WatchStateMachine.isLive(watch.state) { return "created \(cardAgo(watch.createdAt, now: now))" }
-        if watch.state == .matched, let match = watch.matches.last {
-            return "triggered \(cardAgo(match.matchedAt, now: now))"
-        }
-        return "ended \(cardAgo(watch.state == .expired ? watch.expiresAt : watch.updatedAt, now: now))"
-    }
-
-    /// The Updated row's first half, "Last change 8m ago": the latest of the watch's creation, a target's
-    /// recorded change and a Match (the web's `lastChangedAt`).
-    public static func cardLastChange(for watch: Watch, now: Date = Date()) -> String {
-        var latest = watch.createdAt
-        var best = RelativeTime.parse(latest)
-        for candidate in watch.targets.compactMap(\.lastEvaluatedAt) + watch.matches.map(\.matchedAt) {
-            guard let at = RelativeTime.parse(candidate) else { continue }
-            if let known = best, at <= known { continue }
-            best = at
-            latest = candidate
-        }
-        return "Last change \(cardAgo(latest, now: now))"
-    }
-
-    /// The Updated row's second half, which the card draws muted: "checked 20s ago", "checked 3m ago (paused)".
-    public static func cardChecked(for watch: Watch, now: Date = Date()) -> String {
-        "checked \(cardAgo(watch.lastEvaluatedAt, now: now))\(watch.state == .paused ? " (paused)" : "")"
     }
 
     /// The card's deadline row.

@@ -89,7 +89,7 @@ class WikiLargeTypeTest {
     }
 
     @Test fun aBarTitleWithoutRoomEndsInAnEllipsisOnOneLine() {
-        val route = OrbitRoute(Destination.WATCH, id = "01a0cca7-8609-70ed-a0e2-d4b55b832b63")
+        val route = OrbitRoute(Destination.WIKI_ENTRY, id = "01a0cca7-8609-70ed-a0e2-d4b55b832b63")
         large { Column {
             PageBar.Bind(route, "Watching")
             Box(Modifier.width(56.dp)) { PageBar.Title(route) { Text("fallback") } }

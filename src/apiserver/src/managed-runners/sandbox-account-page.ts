@@ -5,8 +5,8 @@ import type { ManagedSandboxState } from '@prisma/client';
  * Cursor-based pagination helpers for `GET /sandboxes/account/page` (docs/sandbox-design.md §9).
  *
  * Rows under Settings → Sandboxes → History → All sandboxes are ordered in four groups — active/queued first, then
- * stopped, failed, and deleted — newest first (`createdAt DESC, id DESC`) within each group. Keyset paging walks those
- * four buckets in order so the cursor stays exact without scanning prior pages.
+ * stopped (and cancelled), failed, and deleted — newest first (`createdAt DESC, id DESC`) within each group. Keyset
+ * paging walks those four buckets in order so the cursor stays exact without scanning prior pages.
  */
 
 export const DEFAULT_ACCOUNT_PAGE_LIMIT = 50;
@@ -14,7 +14,7 @@ export const MAX_ACCOUNT_PAGE_LIMIT = 100;
 
 export const SANDBOX_HISTORY_GROUPS: ReadonlyArray<readonly ManagedSandboxState[]> = [
   ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'WAKING', 'QUEUED'],
-  ['STOPPED'],
+  ['STOPPED', 'CANCELLED'],
   ['FAILED'],
   ['PURGED'],
 ];
@@ -40,7 +40,7 @@ export interface ParsedAccountSandboxPageQuery {
 export function sandboxHistoryGroup(state: ManagedSandboxState): number {
   if (state === 'PURGED') return 3;
   if (state === 'FAILED') return 2;
-  if (state === 'STOPPED') return 1;
+  if (state === 'STOPPED' || state === 'CANCELLED') return 1;
   return 0;
 }
 

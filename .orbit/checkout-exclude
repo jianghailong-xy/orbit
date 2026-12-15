@@ -18,6 +18,8 @@ docs/mocks/
 !docs/mocks/first-workspace-in-conversation/03-iphone.html
 # README.md and docs/90-second-demo.md show it
 !docs/mocks/project-progress/04-merge-to-main.png
+# src/macos/OrbitKit: SessionDisplayTests.swift
+!docs/mocks/session-display-three-states/capture/rules.mjs
 # src/macos/OrbitKit: WikiStartParityTests.swift
 !docs/mocks/wiki/41-home-setup.html
 # src/shared/src/wikiChatContract.spec.ts (the PNG is contracts/wiki.contract.json's chat.board)

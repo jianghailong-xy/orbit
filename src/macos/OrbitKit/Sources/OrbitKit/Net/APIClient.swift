@@ -1655,6 +1655,12 @@ public final class APIClient: @unchecked Sendable {
                        body: DeclineOrCancelLandingCandidateBody(reason: reason, reasonKind: reasonKind))
     }
 
+    /// E2's "It's safe · let agents continue" (design §3.4): clears a prompt-injection flag on a candidate whose checks did
+    /// not all finish and hands the work back to agents. Owner-only; answers the candidate as it now stands.
+    public func clearInjectionLandingCandidate(projectID: String, candidateID: String) async throws -> ProjectLandingCandidate {
+        try await postEmpty("projects/\(projectID)/landings/\(candidateID)/clear-injection")
+    }
+
     /// Owner interactive cancel of a non-terminal landing candidate before the synchronous `PUSH` boundary.
     public func cancelLandingCandidate(projectID: String,
                                        candidateID: String,
@@ -1943,7 +1949,7 @@ public final class APIClient: @unchecked Sendable {
     public func watchesNeedingAttention() async throws -> [Watch] {
         try await get("watches", query: [URLQueryItem(name: "needsAttention", value: "true")])
     }
-    /// Everything the Following page, the Watching card and the session rows draw from, as one list. Each read
+    /// Everything a task's Followed by, the Watching card and the session rows draw from, as one list. Each read
     /// answers with at most 100 watches, so the live states and the ones that need attention are read on their own
     /// beside the newest of every state: neither a live watch nor a failure waiting to be seen is pushed out by
     /// however many watches ended after it. `WatchIndex.merge` keeps each watch once, newest first.
@@ -1954,13 +1960,6 @@ public final class APIClient: @unchecked Sendable {
         let attention = try await watchesNeedingAttention()
         return WatchIndex.merge([active, paused, recent, attention])
     }
-    public func watch(_ id: String) async throws -> Watch { try await get("watches/\(id)") }
-    /// Edit the condition and/or the deadline of a live watch; answers with the watch as it now stands.
-    public func updateWatch(_ id: String, _ req: UpdateWatchRequest) async throws -> Watch { try await patch("watches/\(id)", body: req) }
-    public func pauseWatch(_ id: String) async throws -> Watch { try await postEmpty("watches/\(id)/pause") }
-    public func resumeWatch(_ id: String) async throws -> Watch { try await postEmpty("watches/\(id)/resume") }
-    /// Stop: the contract's CANCELLED.
-    public func cancelWatch(_ id: String) async throws -> Watch { try await postEmpty("watches/\(id)/cancel") }
     /// Follow: create a watch; answers with it as it stands (already MATCHED when the condition held).
     public func createWatch(_ req: CreateWatchRequest) async throws -> Watch { try await post("watches", body: req) }
 
@@ -2018,9 +2017,27 @@ public final class APIClient: @unchecked Sendable {
         try await get("wiki/spaces/\(spaceID)/topics/\(slug)")
     }
     /// `GET /wiki/review`: the changesets with an op still waiting for the owner, across every space,
-    /// or one space's when `spaceID` is given. Their decided ops ride along; Review keeps the pending.
-    public func wikiReview(spaceID: String? = nil) async throws -> [WikiChangeset] {
-        try await get("wiki/review", query: spaceID.map { [URLQueryItem(name: "space", value: $0)] } ?? [])
+    /// or one space's when `spaceID` is given. Pages through with `cursor` so large queues never truncate
+    /// behind `pendingOps`. Their decided ops ride along; Review keeps the pending.
+    public func wikiReview(spaceID: String? = nil, pageSize: Int = 100) async throws -> [WikiChangeset] {
+        var items: [WikiChangeset] = []
+        var seen = Set<String>()
+        var cursor: String?
+        repeat {
+            var query: [URLQueryItem] = []
+            if let spaceID { query.append(URLQueryItem(name: "space", value: spaceID)) }
+            if pageSize != 100 { query.append(URLQueryItem(name: "limit", value: String(pageSize))) }
+            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+            let page: [WikiChangeset] = try await get("wiki/review", query: query)
+            var added = 0
+            for row in page where seen.insert(row.id).inserted {
+                items.append(row)
+                added += 1
+            }
+            if page.count < pageSize || added == 0 { break }
+            cursor = page.last?.id
+        } while cursor != nil
+        return items
     }
     /// `GET /wiki/changesets/:id`: one run as its page reads it — its ops, the entries they name, what it
     /// did counted, and whether Revert run… would take anything back — whatever of it waits in Review.

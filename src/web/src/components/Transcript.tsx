@@ -2807,7 +2807,6 @@ export function QueuedUserTurn({
 // `queued` is the queue's own line for a turn still waiting to be delivered (QueuedUserTurn): the
 // turn is drawn by this same dispatch, with that line in the slot each card keeps for it.
 function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?: ReactNode }) {
-  const exporting = useContext(ExportCtx);
   const authHelp = useContext(AuthErrorCtx);
   const withdrawal = useContext(SteerWithdrawCtx);
   switch (node.kind) {
@@ -2913,7 +2912,6 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
             text={node.text}
             seq={seq}
             ts={node.ts}
-            linkable={!exporting}
             undelivered={node.delivery === 'failed' || node.delivery === 'unconfirmed'}
             queued={queued}
           />

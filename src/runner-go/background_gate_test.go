@@ -316,6 +316,10 @@ func TestBgGateOwnerRefusalInTheCall(t *testing.T) {
 		t.Fatal("a refused job ran")
 	}
 	jobID := fmt.Sprint(f.cards.cards()[0]["backgroundJobId"])
+	// The call is answered before the job's end is reported, so wait for the report.
+	awaitCondition(t, 10*time.Second, "the refused job's end was never reported", func() bool {
+		return len(f.events.withStatus(bgStatusKilled)) > 0
+	})
 	status, _ := f.bg.jobStatus(jobID)
 	if status.Status != bgStatusKilled || status.ExitCode != nil || status.PID != 0 {
 		t.Fatalf("a job that never started reads %+v", status)
@@ -340,6 +344,8 @@ func TestBgGateAnswerAfterTheCallStartsTheJobAndWakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Ended before the fixture's stopAll, which would otherwise wait out its 30 s drain cap for the sleep.
+	t.Cleanup(func() { _, _ = f.bg.killJob(status.JobID, bgKillTeardownGrace) })
 	if took := time.Since(started); took > 10*time.Second {
 		t.Fatalf("the call stayed open %s", took)
 	}
@@ -558,6 +564,8 @@ func TestBgGateWaitIsNotNewOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Ended before the fixture's stopAll, which would otherwise wait out its 30 s drain cap for the sleep.
+	t.Cleanup(func() { _, _ = f.bg.killJob(status.JobID, bgKillTeardownGrace) })
 	awaitCondition(t, 10*time.Second, "no card was filed", func() bool { return len(f.cards.cards()) == 1 })
 	f.cards.decide(1, "ALLOWED", "")
 	awaitCondition(t, 10*time.Second, "the answer never woke the session", func() bool { return len(f.wakesOf(status.JobID)) == 1 })

@@ -353,7 +353,7 @@ final class LandingCopyParityTests: XCTestCase {
             ("ANSWER", CompactLandingCopy.answer),
             ("YOUR_ANSWER_STAGE", OwnerReviewLandingCopy.yourAnswerStage),
             ("YOUR_DECISION_STAGE", OwnerReviewLandingCopy.yourDecisionStage),
-            ("REVIEW_YOURSELF", OwnerReviewLandingCopy.reviewYourself),
+            ("UNTRUSTED_TITLE", OwnerReviewLandingCopy.untrustedTitle),
             ("UNTRUSTED_LEAD", OwnerReviewLandingCopy.untrustedLead),
             ("UNTRUSTED_TAIL", OwnerReviewLandingCopy.untrustedTail),
             ("DECLINE_ELLIPSIS", OwnerReviewLandingCopy.declineEllipsis),
@@ -375,6 +375,23 @@ final class LandingCopyParityTests: XCTestCase {
             ("COORDINATOR_NOTIFIED_TAIL", OwnerReviewLandingCopy.coordinatorNotifiedTail),
             ("SHOW_CHECKS", OwnerReviewLandingCopy.showChecks),
             ("HIDE_CHECKS", OwnerReviewLandingCopy.hideChecks),
+            // docs/landing-agent-first-design.md §3.4: the Agent First owner frames.
+            ("WHAT_CHANGES_FOR_YOU", OwnerReviewLandingCopy.whatChangesForYou),
+            ("ON_MAIN_BADGE", OwnerReviewLandingCopy.onMainBadge),
+            ("ALREADY_FAILING_ON_MAIN", OwnerReviewLandingCopy.alreadyFailingOnMain),
+            ("CANT_MERGE_YET", OwnerReviewLandingCopy.cantMergeYet),
+            ("DIDNT_RUN", OwnerReviewLandingCopy.didntRun),
+            ("DIDNT_RUN_YET", OwnerReviewLandingCopy.didntRunYet),
+            ("LET_AGENTS_CONTINUE", OwnerReviewLandingCopy.letAgentsContinue),
+            ("AGENTS_FIXING_TITLE", OwnerReviewLandingCopy.agentsFixingTitle),
+            ("AGENTS_FIXING", OwnerReviewLandingCopy.agentsFixing),
+            ("AGENTS", OwnerReviewLandingCopy.agents),
+            ("NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU", OwnerReviewLandingCopy.nothingForYouNotInNeedsYou),
+            ("APPROVED_WAITS_FOR_LINE", OwnerReviewLandingCopy.approvedWaitsForLine),
+            ("MOVED_ON", OwnerReviewLandingCopy.movedOn),
+            ("MOVED_ON_LINE", OwnerReviewLandingCopy.movedOnLine),
+            ("NEWER_LANDING", OwnerReviewLandingCopy.newerLanding),
+            ("REPLACED_BY_REVIEWER", OwnerReviewLandingCopy.replacedByReviewer),
         ]
         for (key, value) in pairs {
             // The web quotes a sentence with an apostrophe in double quotes, every other one in single quotes.
@@ -392,6 +409,28 @@ final class LandingCopyParityTests: XCTestCase {
         assertSays(web, "`Applies to tree ${sha7} only`", in: Self.landingPolicy)
         assertSays(web, "`Nothing is pushed to ${branch}. The coordinator is told your reason.`", in: Self.landingPolicy)
         assertSays(web, "`tree ${sha7} · nothing pushed to ${branch}`", in: Self.landingPolicy)
+        // The Agent First templates, by their output (web `landingPolicy.parity.test.ts` and the Android port).
+        XCTAssertEqual(OwnerReviewLandingCopy.failsSameOnMain("30a0a6c", "lint.ts:4 unused"),
+                       "Fails the same way on main (30a0a6c): lint.ts:4 unused · not caused by this change")
+        XCTAssertEqual(OwnerReviewLandingCopy.failsSameOnMain(nil, nil), "Fails the same way on main · not caused by this change")
+        XCTAssertEqual(OwnerReviewLandingCopy.checkingMain(1), "Exit 1 on this tree · checking whether main fails the same way…")
+        XCTAssertEqual(OwnerReviewLandingCopy.checkingMain(nil), "Failed on this tree · checking whether main fails the same way…")
+        XCTAssertEqual(OwnerReviewLandingCopy.checksDone(7, "4fa1906"), "7 checks done on tree 4fa1906")
+        XCTAssertEqual(OwnerReviewLandingCopy.checksDone(1, "4fa1906"), "1 check done on tree 4fa1906")
+        XCTAssertEqual(OwnerReviewLandingCopy.alreadyOnMain(1), "1 already failing on main")
+        XCTAssertEqual(OwnerReviewLandingCopy.checksDidntRun(1), "1 check didn't run")
+        XCTAssertEqual(OwnerReviewLandingCopy.checksDidntRun(3), "3 checks didn't run")
+        XCTAssertEqual(OwnerReviewLandingCopy.agentsFixingLine("Unit tests", 2),
+                       "Fixing “Unit tests”, then submits a new landing · 2 checks still to run")
+        XCTAssertEqual(OwnerReviewLandingCopy.agentsFixingLine(nil, 0), "Fixing the checks, then submits a new landing")
+        XCTAssertEqual(OwnerReviewLandingCopy.replacedByStep("Unit tests (web)"), "Replaced by the reviewer with “Unit tests (web)”")
+        assertSays(web, "`${count} ${count === 1 ? 'check' : 'checks'} done on tree ${sha7}`", in: Self.landingPolicy)
+        assertSays(web, "`${count} already failing on main`", in: Self.landingPolicy)
+        assertSays(web, "`${count} ${count === 1 ? \"check didn't\" : \"checks didn't\"} run`", in: Self.landingPolicy)
+        assertSays(web, "· not caused by this change`", in: Self.landingPolicy)
+        assertSays(web, "· checking whether main fails the same way…`", in: Self.landingPolicy)
+        assertSays(web, "`Fixing “${stepName}”, then submits a new landing`", in: Self.landingPolicy)
+        assertSays(web, "`Replaced by the reviewer with “${stepName}”`", in: Self.landingPolicy)
     }
 
     /// Dead v1 landing-check controls and copy constants stay pruned from Web & Apple.

@@ -96,6 +96,7 @@ export class RunnerWikiController {
     @Query('paths') paths?: string | string[],
     @Query('limit') limit?: string,
     @Query('semantic') semantic?: string,
+    @Query('includeChallenged') includeChallenged?: string,
   ) {
     const sessionId = await this.callingSession(runner, callingSessionId);
     if (!sessionId) {
@@ -120,6 +121,7 @@ export class RunnerWikiController {
       paths: listParam(paths),
       limit: limit === undefined ? undefined : Number(limit),
       semantic: flagParam(semantic),
+      includeChallenged: flagParam(includeChallenged),
     });
     await this.recordExposure(runner.ownerId, sessionId, 'search', answer.hits.map((hit) => hit.id));
     return answer;

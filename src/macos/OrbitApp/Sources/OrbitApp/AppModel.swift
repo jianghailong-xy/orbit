@@ -287,19 +287,6 @@ final class AppModel {
             }
         }
     }
-    /// The watch whose record fills Following's detail: a public id, or the UUID a push names until
-    /// ``openWatch`` replaces it with the list's spelling (see there). The same projection as the
-    /// runner's, onto Following's own stack.
-    var selectedWatchID: String? {
-        get { nav.selectedWatchID }
-        set {
-            if let id = newValue {
-                nav.replaceTop(with: .watchDetail(watchID: id))
-            } else if case .watchDetail = nav.path.last {
-                nav.pop()
-            }
-        }
-    }
     /// The project whose page fills the Projects pane — the row the three-column list draws as
     /// selected, and the page the compact stack pushes. A read of the section's stack.
     var selectedProjectID: String? {
@@ -3378,7 +3365,7 @@ final class AppModel {
     /// compact shell uses this to yield the left screen edge to its drawer-open gesture only where
     /// no pushed page needs the edge for the system back-swipe. Every section that pushes reads its
     /// own stack — Tasks (a detail, then the list directory), Agents (a draft, then a console),
-    /// Machines & models, Following, and Settings (a page, then what that page pushes).
+    /// Machines & models, and Settings (a page, then what that page pushes).
     var sectionAtRoot: Bool {
         switch selectedSection {
         // Nothing pushed on the Tasks stack: not a task's detail, not the list directory — one
@@ -3392,7 +3379,7 @@ final class AppModel {
         // three-column selection and the compact push. Skills pushes nothing (always at root);
         // Settings pushes its pages and what they push in turn (Machines & models, then a
         // machine's record).
-        case .skills, .runners, .following, .settings: return nav.sectionAtRoot
+        case .skills, .runners, .settings: return nav.sectionAtRoot
         // A project's page over the index: the same one read.
         case .projects: return nav.sectionAtRoot
         // An entry's page, or Review, over the Wiki's home: the same one read.
@@ -5491,7 +5478,6 @@ final class AppModel {
             tasks?.filter = .all
             selectedTaskID = nil
         case .runner(let id):  selectedRunnerID = id
-        case .watch(let id):   openWatch(id)
         }
     }
 
@@ -5531,23 +5517,6 @@ final class AppModel {
             // task, so its page does not load again.
             self.selectedSection = .projects
             #endif
-        }
-    }
-
-    /// Open a watch's record on Following. A push names the watch by its UUID while the list tags rows
-    /// by public id, so the selection takes the list's spelling once the watch is in hand — fetched
-    /// first when it's an older one the list doesn't hold.
-    private func openWatch(_ id: String) {
-        selectedWatchID = watches?.watch(id)?.id ?? id
-        guard let watches, watches.watch(id) == nil else { return }
-        Task { @MainActor [weak self] in
-            await watches.fetch(id)
-            // The section guard is load-bearing now that the selection writes through the stack:
-            // `replaceTop` edits whatever section is showing, so without it a fetch landing after
-            // the user has switched away would put a watch frame on top of another section's page.
-            guard let self, self.selectedSection == .following,
-                  self.selectedWatchID == id, let watch = watches.watch(id) else { return }
-            self.selectedWatchID = watch.id
         }
     }
 
@@ -5702,10 +5671,15 @@ final class AppModel {
     ///   conversation and auto-open the new conversation's own task when roomy and not remembered closed.
     /// - When the conversation stays the same (`sessionChanged == false`, e.g. `taskId` arrived or the
     ///   window became roomy), auto-open only while nothing else is open in the slot.
+    /// On the Mac an open project column stays: a run picked from it switches only the conversation
+    /// (`docs/mocks/project-column-member-switch`).
     func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {
         let resolved = sessionID.flatMap { session(id: $0) }
         let trashed = resolved?.effectiveLifecycleState == .trash
-        let closed = sessionID.map { TaskRunSidebarMemory.isClosed(sessionID: $0) } ?? false
+        var closed = sessionID.map { TaskRunSidebarMemory.isClosed(sessionID: $0) } ?? false
+        #if os(macOS)
+        if macProjectColumnAddress != nil { closed = true }
+        #endif
         let autoTask = TaskRunSidebarLogic.autoOpenTaskID(
             sessionID: sessionID,
             taskID: resolved?.taskId,

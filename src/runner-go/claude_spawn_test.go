@@ -450,6 +450,7 @@ func TestClaudeCommandArgsLandingRolesUnattendedAndIsolated(t *testing.T) {
 			claudeToolName("wiki_get"),
 			claudeToolName(policyGateSubmitPlanTool),
 			claudeToolName(policyGateRecordVerdictTool),
+			claudeToolName(policyGateAmendPlanTool),
 		} {
 			if !strings.Contains(","+allowed+",", ","+want+",") {
 				t.Errorf("POLICY_GATE --allowedTools missing %q: %s", want, allowed)

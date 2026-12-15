@@ -292,37 +292,19 @@ final class WatchProjectionTests: XCTestCase {
         XCTAssertEqual(WatchProjection.attention(for: F.watch(state: "EXPIRED", action: "RESUME_SESSION"), now: now), [])
     }
 
-    /// Every ended watch is filed by the contract's `attention` rule, which `WatchAttentionRule` transcribes and
-    /// `GET /watches?needsAttention=true` picks by (`WatchContractTests` holds the transcription to the file).
-    /// The app reads that route beside the newest list, so a watch it hands back and this filed under History
-    /// would be one fetched on purpose and then put where nobody looks — which is how the expiry of a notify
-    /// watch went missing. The web pins the same table in `src/web/src/lib/watches.test.ts`.
-    func testEveryEndedWatchIsFiledWhereTheContractSaysItBelongs() {
+    /// Every ended watch needs attention exactly where the contract's `attention` rule says, which
+    /// `WatchAttentionRule` transcribes and `GET /watches?needsAttention=true` picks by (`WatchContractTests`
+    /// holds the transcription to the file). The web pins the same table in `src/web/src/lib/watches.test.ts`.
+    func testEveryEndedWatchNeedsAttentionWhereTheContractSays() {
         for state in WatchStateMachine.terminal {
             for action in WatchAction.allCases where action != .unknown {
                 let needed = WatchAttentionRule.states.contains(state)
                     || (state == .expired && WatchAttentionRule.expiredActions.contains(action))
                 let watch = F.watch(state: state.rawValue, action: action.rawValue)
-                XCTAssertEqual(WatchProjection.group(of: watch, now: now),
-                               needed ? .needsAttention : .history,
+                XCTAssertEqual(!WatchProjection.attention(for: watch, now: now).isEmpty, needed,
                                "\(state.rawValue) \(action.rawValue)")
             }
         }
-    }
-
-    func testSectionsPutAttentionFirstThenLiveThenHistoryInArrivalOrder() {
-        let active = F.watch(id: "A1")
-        let paused = F.watch(id: "P1", state: "PAUSED")
-        let matched = F.watch(id: "H1", state: "MATCHED", matches: [F.match(deliveries: [F.delivery("DELIVERED")])])
-        let cancelled = F.watch(id: "H2", state: "CANCELLED")
-        let expired = F.watch(id: "H3", state: "EXPIRED")
-        let revoked = F.watch(id: "N1", state: "REVOKED")
-        let stale = F.watch(id: "N2", lastEvaluatedAt: F.ago(900))
-        let sections = WatchProjection.sections([matched, active, revoked, paused, cancelled, stale, expired], now: now)
-        XCTAssertEqual(sections.map { $0.group }, [.needsAttention, .active, .history])
-        XCTAssertEqual(sections.map { $0.watches.map(\.id) }, [["N1", "N2"], ["A1", "P1"], ["H1", "H2", "H3"]])
-        XCTAssertEqual(WatchGroup.allCases.map(\.title), ["Needs attention", "Active", "History"])
-        XCTAssertTrue(WatchProjection.sections([], now: now).isEmpty)
     }
 
     // MARK: index
@@ -367,9 +349,9 @@ final class WatchProjectionTests: XCTestCase {
                        "Couldn't resume the watch — the connection dropped.")
     }
 
-    // MARK: history and stopping
+    // MARK: history
 
-    func testHistoryNamesEachDeliveryAndHowAnUnmatchedWatchEnded() {
+    func testHistoryNamesEachDelivery() {
         func deadLetter(_ lastError: String) -> WatchDelivery {
             F.watch(state: "MATCHED", matches: [F.match(deliveries: [F.delivery("DEAD_LETTER", lastError: lastError)])])
                 .matches[0].deliveries[0]
@@ -378,32 +360,18 @@ final class WatchProjectionTests: XCTestCase {
         XCTAssertEqual(WatchProjection.deliveryStatus(deadLetter("WAKE_WITHDRAWN: x")), "Wake withdrawn")
         XCTAssertEqual(WatchProjection.deliveryStatus(deadLetter("OBSERVER_TURN_INTERRUPTED: x")),
                        "Delivery failed: OBSERVER_TURN_INTERRUPTED: x")
-        XCTAssertEqual(WatchProjection.endTitle(.expiry), "Expired before it matched")
-        XCTAssertEqual(WatchProjection.endTitle(.revoked), "Stopped: access to its targets was revoked")
-        XCTAssertEqual(WatchProjection.endTitle(.unresolvable), "Stopped: every target was deleted")
     }
 
     /// Two rows a real apiserver sent: a Match whose queued wake was withdrawn before it ran, and one whose wake was
     /// refused because its observer changed owner. Only the second is somebody's to look at.
-    func testAWithdrawnWakeIsHistoryWhileADeadLetterThatFailedStillNeedsAttention() {
+    func testAWithdrawnWakeNeedsNoAttentionWhileADeadLetterThatFailedDoes() {
         let withdrawn = F.server(F.withdrawnWakeJSON)
         XCTAssertEqual(WatchProjection.attention(for: withdrawn, now: now), [])
-        XCTAssertEqual(WatchProjection.group(of: withdrawn, now: now), .history)
         // Still shown, in plain words.
         XCTAssertEqual(WatchProjection.deliveryStatus(for: withdrawn), "Wake withdrawn")
 
         let revoked = F.server(F.permissionRevokedJSON)
         XCTAssertEqual(WatchProjection.attention(for: revoked, now: now), [.deliveryFailed(
             "PERMISSION_REVOKED: the observer session no longer belongs to the watch's owner, so it was not woken")])
-        XCTAssertEqual(WatchProjection.sections([withdrawn, revoked], now: now).map { $0.watches.map(\.id) },
-                       [[revoked.id], [withdrawn.id]])
-    }
-
-    /// Stop is the one end nobody is told about (contract §3), so the confirmation says so first.
-    func testStopWarningSaysWhoWontBeTold() {
-        XCTAssertEqual(WatchProjection.stopWarning(for: F.watch()),
-                       "The waiting session won't be resumed, and it isn't told the watch stopped.")
-        XCTAssertEqual(WatchProjection.stopWarning(for: F.watch(action: "NOTIFY_USER", observer: nil)),
-                       "You won't be notified when the condition holds.")
     }
 }

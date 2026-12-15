@@ -4,7 +4,8 @@
 S14 and S15; after the second review, S16–S18; on 2026-12-03, S19–S21 (Settings → Sandboxes); on 2026-12-04, S22 (the
 kept limit), S23–S25 (a sandbox's size), S26–S28 (Settings → Sandboxes leads with usage) and S29 (no room is a
 queue); on 2026-12-05, S33–S35 (an unschedulable Pod is no room, a stuck Pod says Kubernetes' reason, and the queue
-has no limit). **v1 is built**, and switched on on production (.3) since 2026-12-02
+has no limit); on 2026-12-14, S37 (a `CANCELLED` end state for a deliberate stop before the first run, with no separate
+cancel tool). **v1 is built**, and switched on on production (.3) since 2026-12-02
 ([deployment record](managed-runner-k3s-xfs-deployment.md#sandboxes), [operator runbook](sandbox-operations.md)). This
 text was compared with the code and manifests on 2026-12-03; where v1 differs from what was decided here, §15 says so.
 **S29 is decided and not built:** §16 is its design, and until it is built §5 and §6 describe what runs.
@@ -50,7 +51,7 @@ Two more kinds build on this design: [Android sandboxes](android-sandbox-design.
 | S10 | Commands across a deploy | An **in-sandbox supervisor** runs each command and records its pid, output and exit status. A client that loses its connection reattaches. `bg_kill` kills by command id. |
 | S11 | Owner surface in v1 | The session panel's **Sandboxes** row with **Stop** and **Delete**, on web, in v1. The terminal and the other clients come in v1.1. |
 | S12 | Idle | A sandbox is idle only when no command runs in it, no client is attached, **and** the session it runs for (if any) has no turn and no job. After 15 idle minutes it stops. |
-| S13 | Storage and wake | A stopped sandbox keeps its **whole filesystem** for **30 days** after its last stop. If no session wakes it in that time, it is deleted as it lies, without being started. **`sandbox_wake <id>`** starts it again on that filesystem. Processes do not survive a stop. `sandbox_delete` deletes at once. |
+| S13 | Storage and wake | A stopped sandbox keeps its **whole filesystem** for **30 days** after its last stop. Since the owner's decision of 2026-12-15 it may go sooner: when the namespace's storage budget is full, the oldest stopped sandboxes are deleted to make room for a new one (§16.13). If no session wakes it in that time, it is deleted as it lies, without being started. **`sandbox_wake <id>`** starts it again on that filesystem. Processes do not survive a stop. `sandbox_delete` deletes at once. |
 | S14 | Where storage lives | **On Ceph RBD.** Each sandbox's filesystem is one Ceph-CSI PVC. So v1 is the **Kubernetes backend** (production on .3). The Docker backend gets no sandboxes for now (§4.6). |
 | S15 | Self-registered runners | Sessions on a machine the account registered itself (`orbit` on its own Mac, Linux or Windows machine) use sandboxes exactly as Cloud sessions do: same tools, CLI, `bg_run {sandbox}`, quota and account boundary. The sandbox still runs on Orbit Cloud's cluster. |
 | S16 | Filesystem layout | **The whole volume, chrooted.** The image is copied onto the PVC once. Every run mounts the PVC whole, and the supervisor chroots into it, so every file and directory the agent makes is kept. To mount `/proc`, `/sys` and `/dev` inside it, the run container gets **`CAP_SYS_ADMIN`**, inside gVisor's own kernel. The supervisor drops it from every command it runs. |
@@ -191,7 +192,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | # | What | Decision |
 | --- | --- | --- |
 | S26 | Usage first | The page opens with **this month's core-hours** as its one large figure, what is adding to it now (the sandboxes running, their cores, the core-hours they add an hour), and last month beside it. Then **this month by sandbox**: each sandbox's share of this month, running ones first, then the largest; five, then "N more" with their sum, then a Total the column adds up to. **Stop** is the one action there. Earlier months follow, each opening to its shares. The switch (S19) comes after, under Access. |
-| S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped, failed, deleted; a failure says why on its row; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
+| S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped and cancelled, failed, deleted; a failure says why on its row and a cancelled one its stop reason; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
 | S28 | Core-hours, not money | Until there is a price, the page shows core-hours only; it names no amount. Only CPU-hours of runs are metered: a stopped sandbox's kept disk adds nothing, and the page says so. |
 | S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
 | S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
@@ -233,6 +234,14 @@ and wakes are admitted without a per-account running/queued cap and queued for c
 ResourceQuota is full (§16). The 1000-kept limit (S22) remains, recycling the oldest stopped sandbox and refusing
 `SANDBOX_KEPT_LIMIT` only if all 1000 kept sandboxes hold compute.
 
+## Owner decision (2026-12-14): `CANCELLED` end state for a deliberate stop before the first run
+
+An agent that called `sandbox_stop` on a sandbox `QUEUED` for room saw it end as **Failed** (`"QUEUED: stopped (AGENT) before it first ran."`). Nothing had failed: it was a deliberate cancel. The owner decided on a real server-side state rather than a client-only label (so agents reading `sandbox_list` are not misled), and on **no separate `sandbox_cancel` tool**: calling `sandbox_stop` before the first run is the cancel.
+
+| # | What | Decision |
+| --- | --- | --- |
+| S37 | Deliberate stop before the first run | Decided by **stop reason**, not by state or caller: a deliberate stop (`AGENT`, `OWNER`, `ADMIN`, `SESSION_ENDED`, `ACCOUNT_DISABLED`, `SWITCHED_OFF`, `TURNED_OFF_IN_SETTINGS`) of a sandbox that has not run yet — a queued create (`QUEUED` with `queuedFrom !== 'WAKING'`) or `RESOLVING`..`STARTING` — ends **`CANCELLED`** with `stopReason` and a `STOPPED` history event (plus `QUEUE_ENDED (CANCELLED)` if queued), instead of `FAILED`. Fault reasons before the first run (`LOST`, `OUT_OF_MEMORY`, `NETWORK_UNCONFINED`, `SANDBOX_NO_CAPACITY`, deadlines, provision/unpack errors) stay `FAILED`; a queued wake still ends `STOPPED` with its volume kept. `CANCELLED` deletes its PVC immediately, releases compute and disk reservations, is never kept, never counts toward the 1000 kept, and cannot be woken. Clients display it neutrally as `"Cancelled"` with its reason, grouped with stopped, settled and with no Wake action. |
+
 ## 3. The switch
 
 Two switches decide whether an account's sessions get a sandbox. The deployment's is the operator's; the account's is
@@ -272,8 +281,8 @@ written as every account setting is: the owner's `PATCH /users/me/preferences`, 
 
 - **Off stops what runs.** When the write commits, every sandbox of the account that is running or on its way to
   running is stopped with the reason `TURNED_OFF_IN_SETTINGS`. A running one keeps its whole volume and gets the
-  usual purge date, 30 days on (§6); one that had not run yet ends `FAILED` with nothing kept, as after any stop that
-  early. A sandbox stopped earlier keeps its own reason and date. Other accounts are untouched.
+  usual purge date, 30 days on (§6); one that had not run yet ends `CANCELLED` with nothing kept, as after any deliberate
+  stop that early (§6). A sandbox stopped earlier keeps its own reason and date. Other accounts are untouched.
 - **While it is off, a create and a wake are refused** `403 SANDBOXES_TURNED_OFF`, at the runner's door (the tools,
   `orbit sandbox`, `bg_run {sandbox}`) and at the owner's, before anything is written. The refusal says, in English,
   that sandboxes are turned off for the account in Settings and that only its owner turns them on, and carries the
@@ -532,9 +541,9 @@ start:
 - **Its own size.** Each `ManagedSandbox` records what it holds in its `reserved_*` columns, which the caps count and
   its Pods are sized from; nothing outside the row is reserved against:
   - compute (CPU, memory, one Pod, one attachment) is held from create and wake, and released in the transaction
-    that marks it `STOPPED` or `FAILED`. The unpack Pod runs within it;
+    that marks it `STOPPED`, `CANCELLED` or `FAILED`. The unpack Pod runs within it;
   - disk (`diskGiB`) is held from create, and released in the transaction that purges it, or that deletes the PVC of
-    a sandbox that failed before it first ran (§6).
+    a sandbox that failed or was cancelled before it first ran (§6).
 - **.3's memory pool is 32 GiB** (the owner raised it from 16 GiB to 24 GiB on 2026-12-02, and to 32 GiB on
   2026-12-04, S25; the runners keep 16 GiB). A full TypeScript build of this repository needs an 8 GiB sandbox, which
   is 2 cores (§13, Q10), and a sandbox holds its whole memory as a request, running or idle. At 16 GiB two such
@@ -576,7 +585,7 @@ start:
     still succeeded, and the manager's next pass deletes it;
   - only a stopped sandbox is recycled, never one that holds compute (running, on its way, stopping, waking or queued).
     If every kept one holds compute, the create is refused `SANDBOX_KEPT_LIMIT`;
-  - a sandbox that failed before it first ran is not kept (§6), and neither is a purged one whose PVC is still being
+  - a sandbox that failed or was cancelled before it first ran is not kept (§6), and neither is a purged one whose PVC is still being
     deleted: neither counts toward the 1000;
   - a wake takes no new volume, so it is not held to the kept limit and recycles nothing;
   - the session a recycled sandbox ran for is told as for any other purge: the sandbox leaves `sandbox_list` and the
@@ -585,8 +594,9 @@ start:
   - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
     concurrent calls never pass the kept limit, and never recycle one sandbox twice.
 - **Queued on no room, refused on size or switches.** A sandbox over the largest size or when a switch is off is refused
-  at once; one the quota has no room for is queued (§16). No runner or running sandbox is stopped to make room; the one
-  thing given up for a create is the account's own oldest stopped sandbox, at the kept limit.
+  at once; one the quota has no room for is queued (§16). No runner or running sandbox is stopped to make room; what
+  is given up for a create is the account's own oldest stopped sandbox, at the kept limit, and, when the storage
+  budget refuses its volume, the deployment's oldest stopped sandboxes (§16.13).
 - **A create says what the sandbox is for** (the owner's request, 2026-12-03). `purpose` is one short sentence from
   whoever creates it, saying what it will do there, for example "Run the apiserver pg specs for the canary fix". The
   owner reads it as the sandbox's title (§9), so they can see what each sandbox is doing.
@@ -613,8 +623,9 @@ start:
 ```
 create: RESOLVING → PROVISIONING (PVC) → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
 wake:                                                STOPPED → WAKING → RUNNING
-STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED
-any state before RUNNING may go to FAILED
+STOPPED ─(30 days, a delete, or recycled by a create at the kept limit or for room in the storage budget, §16.13)─▶ PURGED
+any state before RUNNING (or QUEUED create) ─(deliberate stop reason, S37)─▶ CANCELLED
+any state before RUNNING (fault, deadline or cannot-fit) ─▶ FAILED
 
 S29 (§16, not built yet):
 PROVISIONING, UNPACKING, STARTING or WAKING ─(the quota has no room)─▶ QUEUED ─(room)─▶ the state it left
@@ -624,6 +635,7 @@ QUEUED ─(30 minutes in all)─▶ FAILED (a create) or STOPPED, NO_CAPACITY (a
 S33–S35 (§16.11, §16.4, not built yet):
 UNPACKING, STARTING or WAKING ─(its Pod unschedulable for 30 s)─▶ QUEUED, the Pod deleted
 QUEUED ─(cannot fit, §16.4)─▶ FAILED (a create) or STOPPED, NO_CAPACITY (a wake); there is no time limit
+QUEUED (create) ─(deliberate stop, S37)─▶ CANCELLED; QUEUED (wake) ─(deliberate stop)─▶ STOPPED
 ```
 
 **Deadlines.** No state waits forever. A state past its deadline goes to `FAILED`, with the state and the deadline in
@@ -646,6 +658,12 @@ Each figure is a profile value (`sandbox.deadlines`); the table gives what appli
 .3.
 
 **Failures.**
+- **A sandbox stopped on purpose before it first ran** (`QUEUED` for a create, or `RESOLVING` to `STARTING`, for
+  reason `AGENT`, `OWNER`, `ADMIN`, `SESSION_ENDED`, `ACCOUNT_DISABLED`, `SWITCHED_OFF`, or
+  `TURNED_OFF_IN_SETTINGS`) is `CANCELLED`, with its stop reason: nothing is kept, its PVC and compute/disk
+  reservations are released at once, it is not counted toward the 1000 kept, and it cannot be woken. `FAILED` is
+  for what went wrong (deadlines, `SANDBOX_NO_CAPACITY` for a request that cannot fit, provision/unpack/start errors,
+  `LOST`, `NETWORK_UNCONFINED`, `OUT_OF_MEMORY`). No "Sandbox … failed" notice is sent on a deliberate cancel.
 - **A sandbox that fails before it first ran** (`RESOLVING` to `STARTING`, until its supervisor has accepted its
   first command) has its PVC deleted at once. A half-copied
   image is never kept, never counts toward the 1000 kept, and can never be woken.
@@ -683,7 +701,7 @@ from their own terminal (S17) runs for no session.
 | 30 days after its last stop, unless woken before. The PVC is deleted without any Pod being started | `EXPIRED` |
 | A session or the owner calls `sandbox_delete`, or the owner presses Delete | `AGENT` / `OWNER` |
 | The account is deleted | `ACCOUNT_DELETED` |
-| A create finds the account at 1000 kept, and this is its oldest stopped sandbox (§5) | `RECYCLED` |
+| A create finds the account at 1000 kept, and this is its oldest stopped sandbox (§5); or, since 2026-12-15, the namespace's storage budget refused a new sandbox's volume and this is among the deployment's oldest stopped sandboxes deleted to make room (§16.13) | `RECYCLED` |
 
 - **Deleting an account** (the purge of a closed account, or an administrator's delete) deletes its sandboxes first,
   whatever their state and whether the switch is on or off: each not yet purged becomes `PURGED` with
@@ -740,7 +758,7 @@ from their own terminal (S17) runs for no session.
 | `sandbox_wake` | `id`, `ttlMinutes?`, `cpu?` (a new size for the run, and its memory with it, up to the largest sandbox; absent, as before) | a receipt at once, state `WAKING`; woken as for create |
 | `sandbox_list` | none | the account's sandboxes that are not purged, this session's first, with purpose, state, disk used (as last measured while running), purge date and the session each runs for |
 | `sandbox_extend` | `id`, `minutes` | the new stop time, or a refusal past 8 h for this run |
-| `sandbox_stop` | `id` | a receipt; storage kept until the purge date it names |
+| `sandbox_stop` | `id` | a receipt (`STOPPED` with storage kept until the purge date it names; or `CANCELLED` if stopped before its first run, with nothing kept and a message saying it was cancelled and cannot be woken) |
 | `sandbox_delete` | `id` | a receipt; stops it if running, then deletes its storage |
 
 - **The queue (S29, §16.5).** Once it is built, either receipt may say `QUEUED` instead, with the sandbox's place in
@@ -900,7 +918,8 @@ account's oldest stopped sandbox to make room, never a running one, and a wake d
 
 With S29 built they add the queue's rule (§16.5): when Orbit Cloud is full a create or a wake is queued for up to 30
 minutes, the session is told when it starts, and a queued sandbox counts as one of the account's 2. Since S35 it is
-queued until room frees, with no limit (§16.5 gives the words).
+queued until room frees, with no limit (§16.5 gives the words). Under S37, `sandbox_stop`'s description and the
+`sandbox` guide topic add: "Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken."
 
 The `sandbox_create` and `sandbox_wake` descriptions add what a size costs: that the size is `cpu` and memory follows
 it at 4 GiB per core (the default 1 core has 4 GiB, 2 have 8 GiB, 4 have 16 GiB), that the largest sandbox is set by
@@ -1030,7 +1049,7 @@ secret.
     (`GET /sandboxes/account/page`, cursor-paginated 50 at a time on demand when opened and loaded automatically while
     scrolling with a Show more fallback, while the page's live poll reads only `?scope=active` plus the total count;
     `GET /sandboxes/account` remains for full reads), ordered running (and on
-    their way), stopped, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
+    their way), stopped and cancelled, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
     (a failed one its failure, without the state or code it starts with; a deleted one the date and reason its storage
     went), the time left or the purge date, its disk and its image in the short form; and its total core-hours over all
     its runs (from the page's per-row `coreHours` / `GET /sandboxes/usage`'s `sandboxes`, 0 for one that never ran), with
@@ -1063,7 +1082,7 @@ secret.
 - `pvcName`, `podName`;
 - `cpu` (millicores), `memoryMiB`, `diskGiB`, and the reservation it holds: `reservedCpu`, `reservedMemoryMiB`,
   `reservedEphemeralMiB`, `reservedPods`, `reservedAttachments`, `reservedDiskGiB`;
-- `state`, `stateDeadlineAt`, `stopReason`, `purgeReason` (`RECYCLED` since migration 2201, §5), `failure` (in
+- `state` (includes `CANCELLED`, S37, added by migration 2305 and backfilled in 2306), `stateDeadlineAt`, `stopReason` (also set on `CANCELLED`), `purgeReason` (`RECYCLED` since migration 2201, §5), `failure` (in
   English, as Kubernetes or the supervisor reported it);
 - `hasRun` (set when its supervisor first accepts a command, at the end of `STARTING`; §6's failure rule reads it);
 - `seedRequested`, `seedFailure` (the reason a seed failed, if it did);
@@ -1078,8 +1097,8 @@ secret.
 
 `ManagedSandboxEvent` (migration 2200), a sandbox's history, append-only:
 - `id`, `sandboxId`, `at`;
-- `kind`: `CREATED`, `STOPPED`, `WOKEN`, `FAILED`, `PURGED`;
-- `stopReason?` (a `STOPPED` line), `purgeReason?` (a `PURGED` line), `detail?` (a `FAILED` line: the failure's words);
+- `kind`: `CREATED`, `STOPPED` (also written when cancelled before first run, with `stopReason`), `WOKEN`, `FAILED`, `PURGED`;
+- `stopReason?` (a `STOPPED` line, including pre-run cancels), `purgeReason?` (a `PURGED` line), `detail?` (a `FAILED` line: the failure's words);
 - `sessionId?`: the session that created or woke it, null for the owner's own terminal (S17) and set null when that
   session is deleted.
 
@@ -1416,7 +1435,7 @@ amendment says so.
     is none, and a queued row's `stateDeadlineAt` is null.
 - **History.** The first time a create or a wake is queued, its history gets a `QUEUED` line. When that request's
   waiting is over it gets a `QUEUE_ENDED` line with how it ended (`STARTED`, `TIMED_OUT`, `CANCELLED`, `CANNOT_FIT`)
-  and how long it waited in all. A timeout or a cancel also writes the `FAILED` or `STOPPED` line it writes today.
+  and how long it waited in all. A cancel writes a `STOPPED` line with its stop reason (for both a cancelled create and a stopped wake), while a cannot-fit/timeout create writes `FAILED`.
   Going back into the queue within one request writes nothing more. Since S35 nothing writes `TIMED_OUT`; lines
   written before keep it. Since S33 the `QUEUED` line names its cause (§16.11).
   - *Why two lines:* the table is append-only, so the wait's length cannot be written onto the first line. The
@@ -1570,16 +1589,21 @@ Orbit retries by asking again, on two triggers, both kept in the database.
     sets it above what the node can ever hold, such a request waits until it is stopped or its session ends, and
     the operator sees it on Grafana (§16.7): `orbit_sandbox_queue_length{cause="scheduler"}` above 0 and the
     oldest wait climbing past 20 minutes while CPU reserved stays below the quota.
-- **Cancelling.** Everything that stops or deletes a sandbox before it runs does the same to a queued one, with the
-  same reasons and records as today:
-  - `sandbox_stop`, or Stop on a row: a queued wake is `STOPPED` (`AGENT` / `OWNER`) with its volume kept; a queued
-    create is `FAILED` ("QUEUED: stopped (AGENT) before it first ran."), with nothing kept;
-  - `sandbox_delete`, or Delete: `PURGED`, its volume deleted;
-  - the end of the session it runs for (`SESSION_ENDED`), the account disabled, either switch turned off (§3): as
-    for any state before `RUNNING`. `QUEUED` joins the states those sweeps stop. Since S35 these are what end a
-    request that waits, and they are unchanged.
+- **Cancelling.** Decided by stop reason, not by state or caller (S37): everything that stops or deletes a sandbox
+  before it first runs does the same to a queued create or any pre-run state (`RESOLVING`..`STARTING`):
+  - deliberate stops — `sandbox_stop` or Stop on a row (`AGENT` / `OWNER`), `ADMIN`, the end of the session it runs
+    for (`SESSION_ENDED`), the account disabled (`ACCOUNT_DISABLED`), or either switch turned off (`SWITCHED_OFF` /
+    `TURNED_OFF_IN_SETTINGS`) — send a queued create (or any pre-run state) to **`CANCELLED`** with `stopReason` and
+    a `STOPPED` history event (no `FAILED` event and no session failure notice), releasing its compute and disk
+    reservations and deleting any PVC at once;
+  - a queued wake stopped for those reasons still goes to `STOPPED` with its volume kept and its purge clock
+    restarted;
+  - fault reasons before the first run (`LOST`, `OUT_OF_MEMORY`, `NETWORK_UNCONFINED`, `SANDBOX_NO_CAPACITY`,
+    deadlines, provision/unpack/start failures) stay `FAILED`;
+  - `sandbox_delete`, or Delete: `PURGED`, its volume deleted.
 
-  Each releases the reservation and writes `QUEUE_ENDED` (`CANCELLED`).
+  Each queued stop/cancel releases the reservation and writes `QUEUE_ENDED` (`CANCELLED`), and `QUEUED` joins the
+  states the session-end, account-disabled, and switch-off sweeps stop.
 - **No per-account running cap** (owner decision, 2026-12-06): creates and wakes are not refused for how many
   sandboxes an account already has running or queued; they are admitted and queued until room frees.
 - **The kept limit** (S22) is unchanged. A queued sandbox holds a reservation, so it is never the one recycled.
@@ -1651,6 +1675,11 @@ everything else in this section stands.
 - **A runner from before S35** may print "stops waiting at" with nothing after it, or no stop time, where the field
   is absent; its tool schema still names `queueEndsAt`, which is never filled. Nothing breaks, and the new words come
   with the runner's release.
+- **Stopping/cancelling before first run (S37):** calling `sandbox_stop` or `orbit sandbox stop` on a sandbox that has
+  not run yet cancels it (`CANCELLED`); the stop receipt carries `"This sandbox was cancelled before its first run:
+  nothing is kept and it cannot be woken."`, `sandbox_list` and `orbit sandbox list` accept and display `CANCELLED`,
+  and `sandbox_stop`'s tool description and the guide say `"Stopping one that has not run yet cancels it: nothing
+  is kept and it cannot be woken."`
 - **Since S33, no copy says why a request was queued.** The notices and receipts are the same for a quota refusal
   and an unschedulable Pod. *Why:* to the agent both mean that Orbit Cloud has no room for this size now, and its
   choices (wait, stop one of its own, ask for less `cpu`) are the same. Naming the node would also be a hint of
@@ -1774,6 +1803,11 @@ is.
   shows "waiting since" (§16.5). History writes no new "Left the queue after 30 min: no room"; a line written before
   S35 keeps those words. "Started after 12 min in the queue" counts hours where it waited hours.
 - **Since S33** no surface shows the cause: "Queued for room" is the history line for both (§16.5).
+- **Since S37 (`CANCELLED`):** Web, macOS/iOS, and Android show a `CANCELLED` sandbox in a neutral color as
+  **"Cancelled"** with its reason (e.g. `"Cancelled: its session ended"`), grouped with `STOPPED` in All sandboxes and
+  session sandbox ordering, treated as settled, and with no Wake action. Already-shipped native builds rank an unknown
+  state string as running (`groupRank == 0`) and keep polling (`AccountSandboxes.swift` / `AccountSandboxes.kt`), so
+  clients should ship with or before the server.
 - The web's payloads for these states come from a real apiserver, not from hand-made fixtures.
 - *Why "Stop waiting" and not a new action:* it is the stop the row already has, and it does what §16.4 says a stop
   does. A second verb would need a second route.
@@ -1810,6 +1844,15 @@ One migration.
 - `queueOutcome` keeps `TIMED_OUT` for the lines that carry it; nothing writes it again.
 - `sandbox.deadlines.queuedSeconds` leaves the profile (§16.4).
 
+**S37's migrations (two migrations — Postgres `ADD VALUE` cannot share a transaction with rows using it):**
+
+- `2305_managed_sandbox_cancelled_state`: adds `'CANCELLED'` to `managed_sandbox_state`.
+- `2306_managed_sandbox_cancelled_backfill`: idempotently reclassifies existing pre-run `FAILED` rows whose
+  `failure` matches `<STATE>: stopped (<REASON>) before it first ran.` for a deliberate reason (`AGENT`, `OWNER`,
+  `ADMIN`, `SESSION_ENDED`, `ACCOUNT_DISABLED`, `SWITCHED_OFF`, `TURNED_OFF_IN_SETTINGS`) to `CANCELLED` with
+  `stop_reason`, clears `failure`, and updates their matching `FAILED` history event to `STOPPED` with `stop_reason`
+  while leaving fault rows untouched.
+
 ### 16.10 Acceptance
 
 §12.15 lists what must hold. These specs prove it; each pg spec runs against PostgreSQL with a fake Kubernetes client
@@ -1820,7 +1863,7 @@ whose quota refuses by size, as `sandbox-lifecycle.pg.spec.ts` refuses today.
 | `sandbox-queue-state.pg.spec.ts` | §16.1: a quota refusal at the volume, the unpack Pod, the run Pod and a wake's Pod each gives `QUEUED` with the right `queuedFrom`; what each holds (no Pod; a volume only if it had one); the return to the state it left with a fresh deadline; `stopsAt` counted from `RUNNING`; no run row and no core-hours for the wait; the `QUEUED` and `QUEUE_ENDED` lines; `orbit_sandbox_reserved` and the runner's `SANDBOX` reason leaving it out |
 | `sandbox-queue-order.pg.spec.ts` | §16.2: three accounts' requests of one size start in the order asked; a later 1-core request starts while an earlier 4-core one waits; a later request that is no smaller is queued at the call and never starts first; a sandbox queued a second time keeps its place; positions |
 | `sandbox-queue-retry.pg.spec.ts` | §16.3: each kind of release makes a pass due in its own transaction; the 30-second pass finds room no event announced; two workers on one database make one pass at a time and start each sandbox once, in order; a holder killed after making a Pod and before moving the row is finished by the next pass; the lease runs out; the webhook admits, and the sweep keeps, a queued row's expected Pod |
-| `sandbox-queue-limit.pg.spec.ts` | §16.4: at 30 minutes in all a create is `FAILED` `SANDBOX_NO_CAPACITY` with no PVC and its reservation released, and a wake is `STOPPED` `NO_CAPACITY` with its PVC; the clock does not start again on a second entry; stop, delete, session end and both switches each take a sandbox out of the queue with today's records; cannot-fit ends on the second lone refusal and not on the first; one running and one queued refuse a third create and a wake with `SANDBOX_RUNNING_LIMIT`; twenty concurrent creates against a full quota leave at most 2 queued or running; a queued sandbox is not recycled |
+| `sandbox-queue-limit.pg.spec.ts` | §16.4: at 30 minutes in all a create is `FAILED` `SANDBOX_NO_CAPACITY` with no PVC and its reservation released, and a wake is `STOPPED` `NO_CAPACITY` with its PVC; the clock does not start again on a second entry; deliberate stops (agent/owner stop, session end, account disabled, switches) end a queued create as `CANCELLED` with `stopReason`, a `STOPPED` history line, `QUEUE_ENDED (CANCELLED)`, and released PVC/reservations, while a queued wake ends `STOPPED` (`delete` still `PURGED`); cannot-fit ends on the second lone refusal and not on the first; one running and one queued refuse a third create and a wake with `SANDBOX_RUNNING_LIMIT`; twenty concurrent creates against a full quota leave at most 2 queued or running; a queued sandbox is not recycled |
 | `sandbox-queue-wire.pg.spec.ts` | §16.5: the receipt at both doors when queued at the call and when not; the list fields; each notice's words, sent once; the cap refusal's words; no figure of the quota in any body or notice |
 | `sandbox-queue-canary.pg.spec.ts` | §16.6: a canary the quota refuses leaves readiness "waiting for room" and creates queued, not refused; when room frees the canary's Pod is asked for before any sandbox's, and the queue starts after it passes; a failed canary and a breach refuse at once and hold the queue; a new apiserver on a full pool does not refuse `SANDBOX_NETWORK_UNPROVEN`; a limit reached under a real refusal ends with that refusal's code |
 | `capacity-metrics.spec.ts` and its pg spec | §16.7: every series, the histogram's buckets, and `orbit_sandbox_reserved` without queued compute |
@@ -1842,7 +1885,7 @@ refuse it 403; and to honour a delete's `uid` precondition.
 | `sandbox-queue-unschedulable.pg.spec.ts` (new) | §16.11: the fake reports the unpack Pod `Unschedulable` ("0/1 nodes are available: 1 Insufficient cpu."); at 10 s the row is still `UNPACKING`; at 30 s the Pod is deleted with its `uid` as precondition and the row is `QUEUED` with `queuedFrom` `UNPACKING`, `queueCause` `SCHEDULER`, its volume and reservation kept, one `QUEUED` line with that cause and one notice; the fake then places the next Pod, and the sandbox goes on to `RUNNING` with a `QUEUE_ENDED` line `STARTED` whose wait includes the unscheduled 30 s. The same for the run Pod in `STARTING` and in `WAKING` (a wake keeps its volume and is not purged). A Pod `Unschedulable` and placed at 20 s is never queued; `SchedulingGated` is not queued and fails at the deadline quoting it. The requeue sets no `retryAt`. In one pass, a `SCHEDULER` request given its Pod skips later requests no smaller and not smaller ones. A pass that finds a queued row's leftover Pod unschedulable deletes it and leaves the row queued. Two workers judging one Pod delete it once and move the row once; a worker killed between the delete and the move leaves a row that makes its Pod again. A lone unschedulable Pod twice, 30 s apart, does not end the request, and it is still `QUEUED` at 10 minutes; a lone quota refusal, then a lone unschedulable Pod, then a lone quota refusal 30 s later does not end it either (the unschedulable result cleared `queueEmptyRefusedAt`), while two lone quota refusals 30 s apart still end it `CANNOT_FIT`. A canary Pod unschedulable for 30 s leaves readiness "waiting for room", and creates are queued. No notice, receipt or list names the cause |
 | `sandbox-stuck-reason.pg.spec.ts` (new) | §16.12: a placed unpack Pod stuck in `ContainerCreating` with a `FailedAttachVolume` warning fails at its deadline with "Kubernetes' latest warning was FailedAttachVolume: …", the volume named "its volume"; the same for a run Pod in `WAKING`, which keeps its PVC; an unpack container in `ErrImagePull` fails at the pull ceiling quoting `ErrImagePull` and its message, with the deployment's registry address taken out and a public image's reference kept; a Pod with only a `Pulling` event quotes that event; a Pod with no condition, status or event says Kubernetes gave no reason, and so does one whose events `list` is refused 403, without delay; the failure is written the same by an apiserver that never stepped the row before; no failure says "pulling its image" otherwise; a 1,000-character message is cut to 300 with "…" |
 | `sandbox-stuck-reason.spec.ts` (new) | §16.12's cleaning function on messages captured in the lab: no IP address, `host:port`, node name, cluster DNS name or volume handle survives, the agent's own `imageRef` does, and the length rule holds |
-| `sandbox-queue-limit.pg.spec.ts` (changed) | §16.4 since S35: a create and a wake queued for 3 hours are still `QUEUED` with a null `stateDeadlineAt`, and start when room frees; nothing writes `TIMED_OUT`; a row queued before the migration loses its deadline; a profile naming `sandbox.deadlines.queuedSeconds` is refused in §16.4's words. Its cancel, cannot-fit, cap and recycle cases stay |
+| `sandbox-queue-limit.pg.spec.ts` (changed) | §16.4 since S35 and S37: a create and a wake queued for 3 hours are still `QUEUED` with a null `stateDeadlineAt`, and start when room frees; nothing writes `TIMED_OUT`; a row queued before the migration loses its deadline; a profile naming `sandbox.deadlines.queuedSeconds` is refused in §16.4's words; deliberate stops of queued creates end `CANCELLED` with `stopReason` and `STOPPED` history (`QUEUE_ENDED (CANCELLED)`), while queued wakes end `STOPPED`. Its cannot-fit, cap and recycle cases stay |
 | `sandbox-queue-wire.pg.spec.ts`, `sandbox-queue-canary.pg.spec.ts` (changed) | §16.5 since S35: no `queueEndsAt` in any body, and the new receipt, CLI and notice words; no notice for a limit; §16.6's limit-under-a-real-refusal case replaced by a request that waits through it |
 | `capacity-metrics.spec.ts` and its pg spec (changed) | §16.7: `orbit_sandbox_queue_length` by `cause`, and the histogram's buckets to 8 h |
 | `sandboxRows.test.ts`, the Settings page's tests, runner-go `sandbox_cli_test.go` and the tool contract tests (changed) | §16.8 and §16.5 since S35: "since", never "until"; `queueEndsAt` gone from the schema and `--json` |
@@ -2045,6 +2088,47 @@ cleaning below; a longer one is cut at the last space before it, and ends with "
   whole text goes to the operator's log, as the quota's does (§5).
 - *Why take them out though the failure is the account's own:* the cluster's addresses and names are the operator's,
   and §5 already keeps the quota's figures out of every Orbit surface for the same reason.
+
+### 16.13 A full storage budget deletes the oldest stopped sandboxes (2026-12-15)
+
+**Decided by the owner on 2026-12-15.** On 2026-12-14, 69 stopped sandboxes held 1023 GiB of the 1 TiB
+`requests.storage`, so every new sandbox's volume was refused and waited in the queue until its landing step gave up.
+Since this decision a full storage budget resolves itself: older stopped sandboxes are deleted instead of new ones
+waiting for room. So S13's 30 days is the most a stopped sandbox is kept, not a promise.
+
+- **When.** Only when the quota refuses a sandbox's **volume** (its PVC in `PROVISIONING`, at its step or in a queue
+  pass) and every resource the refusal names is `requests.storage` or `persistentvolumeclaims`. A refused Pod, or a
+  volume refused on anything else, deletes nothing: deleting a stopped sandbox's volume gives back neither.
+- **How much.** The refusal's own figures (`requested`, `used`, `limited` of each resource it names) say how far over
+  the volume is. The manager reads them from that answer only; it still never reads the quota (§5), and no figure
+  reaches any Orbit surface. Volumes Kubernetes may still count are taken off what is needed: those of the
+  deployment's sandboxes purged in the last 30 seconds (the quota takes a moment to count a deleted claim out), and
+  those of purged sandboxes whose claim deletion Orbit has not seen through. A request that is refused again while
+  the room made for it is on its way therefore deletes nothing more; one refused 30 seconds later (should the quota
+  still not have counted) may. The price is a wait, never a deletion: when another request has already used that
+  room, a request refused within those 30 seconds gets its room from the first queue pass after them.
+- **Which.** The deployment's kept sandboxes of any account that hold no compute and name no Pod (`STOPPED`, or
+  `FAILED` after it had run), oldest last stop first, until what they free covers what is needed in every resource
+  named. Running, waking, stopping, starting and queued sandboxes are never deleted (a queued wake keeps its volume),
+  and neither is a sandbox that names a Pod. When even all of them would not be enough, none is deleted, and the
+  request waits in the queue as before (§16.4). That is judged as if the volumes still going were already counted
+  out, so they never make a request that cannot fit look as if it could: where Orbit cannot tell, it deletes less.
+- **As a purge.** Each becomes `PURGED` with purge reason `RECYCLED`, its line of history saying "recycled to make
+  room for a new sandbox", in a transaction under its account's lock (the same transition `sandbox_delete` makes);
+  once that has committed its claim is deleted with no Pod started, and its RBD image with it, exactly as after a
+  delete (§6). Its session and its owner see it as any other purged sandbox (§5's recycled case). Each deletion is a
+  warning in the operator's log naming the sandbox, its account, its size, its last stop and the sandbox it made room
+  for.
+- **Concurrency.** The whole choice runs in one transaction holding a per-deployment advisory lock
+  (`SANDBOX_ROOM_LOCK_NAMESPACE`), taken before any account's lock, and nothing that holds an account's lock waits
+  for it. Two volumes refused at once are served one after the other: the second sees the first's deletions as room
+  on its way and deletes only what it still needs. A queued request ahead of the refused one waiting for its volume
+  is counted with it, when they fit together, so the room made is not taken by the request ahead.
+- **Then.** The refused sandbox is queued (`QUOTA`) as before. Giving back the deleted volumes' disk makes a queue
+  pass due 3 seconds on (§16.3), which gives it its volume.
+- *Why the refusal's figures and not one at a time:* deleting one sandbox and asking again cannot tell a request that
+  would fit after two deletions from one that never fits, and every refusal while the quota catches up would delete
+  another. *Why oldest last stop of any account:* the owner chose it; it is the order S13's purge already follows.
 ## S36: Worktree mount
 
 The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mount-plan.md#11-the-text-as-the-owner-confirmed-it)

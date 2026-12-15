@@ -518,6 +518,16 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the landing card's Open coordinator in the column switches only the conversation too")
     }
 
+    func testATaskRunOpenedBesideTheMacColumnKeepsTheColumn() throws {
+        let app = code(try appSource("AppModel.swift"))
+        let sync = try slice(app, from: "func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {", to: "\n    }")
+        let mac = try slice(sync, from: "#if os(macOS)", to: "#endif")
+        XCTAssertTrue(mac.contains("if macProjectColumnAddress != nil { closed = true }"),
+                      "a task's run does not dock its task over an open project column")
+        XCTAssertLessThan(try XCTUnwrap(sync.range(of: "closed = true")).lowerBound,
+                          try XCTUnwrap(sync.range(of: "TaskRunSidebarLogic.autoOpenTaskID(")).lowerBound)
+    }
+
     func testThePageDrawsProgressCoordinatorThenOrdinaryMemberRows() throws {
         let source = code(try appSource("Views/SessionProjectPage.swift"))
         let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")

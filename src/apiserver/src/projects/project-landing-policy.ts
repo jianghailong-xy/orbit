@@ -22,6 +22,7 @@ import {
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { settlePendingLandingPolicyChanges } from '../owner-requests/landing-policy-change';
 import type { PrismaService } from '../prisma/prisma.service';
+import { regateWaitingCandidatesInTx, type RegateResult } from './landing-owner-reach';
 import { DEFAULT_UPSTREAM_REF } from './project-integration-line';
 
 /**
@@ -329,6 +330,9 @@ export async function readProjectLandingPolicy(
  * - When neither provides `landingPolicy` and an unsealed draft row already exists, seals it.
  * - When neither provides `landingPolicy` and no row exists (legacy v1 Start), leaves the project
  *   without a sealed policy row so `synthesizeLegacyMergeCheckGuardrail` preserves v1 compat.
+ * - When it moves the revision, re-gates every candidate waiting for the owner under an older one in
+ *   the same transaction (docs/landing-agent-first-design.md R4, §3.6); the caller settles the
+ *   superseded candidates' landings after its commit (`settleRegatedLandings`).
  */
 export async function sealProjectLandingPolicyOnStart(
   tx: Prisma.TransactionClient,
@@ -340,12 +344,12 @@ export async function sealProjectLandingPolicyOnStart(
     suggested?: ProjectLandingPolicyInput;
     hasCodebase: boolean;
   },
-): Promise<void> {
+): Promise<RegateResult | null> {
   const existing = await tx.projectLandingPolicy.findUnique({
     where: { projectId: input.projectId },
   });
   const chosen = input.asked ?? input.suggested;
-  if (!chosen && !existing) return;
+  if (!chosen && !existing) return null;
 
   const normalized = chosen ? validateLandingPolicyInput(chosen) : null;
   const authority: LandingAuthority = normalized?.authority
@@ -371,7 +375,7 @@ export async function sealProjectLandingPolicyOnStart(
       },
       select: { id: true },
     });
-    return;
+    return regateWaitingCandidatesInTx(tx, { ownerId: input.ownerId, projectId: input.projectId, now: input.at });
   }
 
   await tx.projectLandingPolicy.create({
@@ -388,6 +392,7 @@ export async function sealProjectLandingPolicyOnStart(
     },
     select: { id: true },
   });
+  return null;
 }
 
 /**
@@ -396,8 +401,10 @@ export async function sealProjectLandingPolicyOnStart(
  * Refuses any request carrying `X-Orbit-Session-Id` before reading anything, locks `project`
  * `FOR NO KEY UPDATE` (rank 40), updates `project_codebase.upstream_ref` if bound and requested
  * (rank 55, refusing if integration line is locked), upserts `project_landing_policy` (rank 60)
- * bumping `policyRevision` and sealing `confirmedAt`/`confirmedByUserId`, and withdraws any
- * waiting `LANDING_POLICY_CHANGE` owner request for this project.
+ * bumping `policyRevision` and sealing `confirmedAt`/`confirmedByUserId`, re-gates every candidate
+ * waiting for the owner under an older revision (docs/landing-agent-first-design.md R4, §3.6), and
+ * withdraws any waiting `LANDING_POLICY_CHANGE` owner request for this project. The caller settles the
+ * superseded candidates' landings after the commit (`settleRegatedLandings`).
  */
 export async function updateProjectLandingPolicy(
   prisma: PrismaService,
@@ -406,7 +413,7 @@ export async function updateProjectLandingPolicy(
   rawPatch: unknown,
   actingSessionId: string | undefined,
   logger: Logger,
-): Promise<{ policy: ProjectLandingPolicyDto; withdrawnRequestAskers: string[] }> {
+): Promise<{ policy: ProjectLandingPolicyDto; withdrawnRequestAskers: string[]; regated: RegateResult }> {
   if (actingSessionId !== undefined && actingSessionId.trim() !== '') {
     refuseLandingPolicyActingSession(actingSessionId);
   }
@@ -483,6 +490,8 @@ export async function updateProjectLandingPolicy(
           },
         });
 
+    const regated = await regateWaitingCandidatesInTx(tx, { ownerId, projectId, now });
+
     const withdrawn = await settlePendingLandingPolicyChanges(tx, ownerId, projectId, {
       resolvedByUserId: ownerId,
       resolutionNote: LANDING_POLICY_CHANGE_NOTES.editedDirectly,
@@ -491,6 +500,7 @@ export async function updateProjectLandingPolicy(
     return {
       policy: toPolicyDto(projectId, saved, effectiveCodebase),
       withdrawnRequestAskers: withdrawn.map((row) => row.askedBySessionId),
+      regated,
     };
   }, loggedRetry(logger, 'projects.updateLandingPolicy'));
 }

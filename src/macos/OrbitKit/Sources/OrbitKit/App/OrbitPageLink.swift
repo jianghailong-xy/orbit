@@ -17,7 +17,7 @@ import Foundation
 public enum OrbitPage: Equatable, Sendable {
     /// `/` — the app's own landing.
     case home
-    /// A section's own page: `/projects`, `/tasks`, `/wiki`, `/scheduled`, `/following`, `/drive`,
+    /// A section's own page: `/projects`, `/tasks`, `/wiki`, `/scheduled`, `/drive`,
     /// and Machines & models (`/runners`, `/infrastructure`).
     case section(AppSection)
     /// One machine's page: `/runners/<id>`, `/settings/machines/<id>`. The id as the link spelled it.
@@ -32,8 +32,6 @@ public enum OrbitPage: Equatable, Sendable {
     case task(String)
     /// A wiki entry: `/wiki/<space>/e/<id>`. Public spelling.
     case wikiEntry(String)
-    /// One watch on Following: `/following?watch=<id>`.
-    case watch(String)
     /// One schedule on Scheduled: `/scheduled?id=<id>`.
     case schedule(String)
 }
@@ -72,8 +70,6 @@ public enum OrbitPageLink {
             return nil
         case "scheduled" where segments.count == 1:
             return param("id").map(OrbitPage.schedule) ?? .section(.scheduled)
-        case "following" where segments.count == 1:
-            return param("watch").map(OrbitPage.watch) ?? .section(.following)
         case "drive" where segments.count == 1: return .section(.drive)
         case "infrastructure" where segments.count == 1: return .section(.runners)
         case "runners":

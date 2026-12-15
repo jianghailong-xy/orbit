@@ -15,7 +15,7 @@ import type { SandboxRuntime } from './sandbox-worker';
 export const ACCOUNT_SANDBOXES_LEFT = 'ACCOUNT_SANDBOXES_LEFT';
 
 /** A sandbox of which only the row is left. */
-const ROW_ONLY = { state: { in: ['PURGED', 'FAILED'] }, reservedDiskGiB: 0, podName: null } satisfies Prisma.ManagedSandboxWhereInput;
+const ROW_ONLY = { state: { in: ['PURGED', 'FAILED', 'CANCELLED'] }, reservedDiskGiB: 0, podName: null } satisfies Prisma.ManagedSandboxWhereInput;
 
 /**
  * Delete every sandbox of the account, with ACCOUNT_DELETED. Refused, 409 ACCOUNT_SANDBOXES_LEFT, while any of them

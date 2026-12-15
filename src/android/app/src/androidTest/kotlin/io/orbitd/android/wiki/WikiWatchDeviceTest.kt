@@ -515,39 +515,6 @@ class WikiWatchDeviceTest {
         return green
     }
 
-    // MARK: Watch
-
-    private fun watchState() = http("/__stats").getValue("watch").jsonObject.string("state")
-
-    /** A watch's link opens its record over Following: Pause and Resume are written and read back, Stop asks first,
-     * an ended watch keeps no controls, and Back lands on Following — whose row opens the record again. */
-    @Test fun aWatchLinkControlsItsRecordAndBackLandsOnFollowing() = journey("watch", { "orbit://watch/${it.string("watch")}" }) { _, ids ->
-        val watch = ids.string("watch")
-        awaitTag("watch-detail:$watch")
-        capture("watch-active")
-        press("watch:$watch:WATCH_PAUSE")
-        compose.waitUntil(15_000) { watchState() == "PAUSED" }
-        press("watch:$watch:WATCH_RESUME")
-        compose.waitUntil(15_000) { watchState() == "ACTIVE" }
-        press("watch:$watch:WATCH_CANCEL")
-        await("Stop watching?")
-        assertEquals("nothing is sent before the confirmation", "ACTIVE", watchState())
-        capture("watch-stop-confirmation")
-        press("watch-stop-confirm")
-        compose.waitUntil(15_000) { watchState() == "CANCELLED" }
-        await("Stopped")
-        compose.onNodeWithTag("watch:$watch:WATCH_PAUSE").assertDoesNotExist()
-        compose.onNodeWithTag("watch:$watch:WATCH_CANCEL").assertDoesNotExist()
-        capture("watch-stopped")
-        assertEquals(listOf("/pause", "/resume", "/cancel"), journal().filter { it.string("method") == "POST" && it.string("path").startsWith("/api/watches/") }
-            .map { "/" + it.string("path").substringAfterLast('/') })
-        compose.onNodeWithContentDescription("Back").performClick()
-        awaitTag("following-list")
-        capture("following")
-        pressIn("following-list", "following-row:$watch")
-        awaitTag("watch-detail:$watch")
-    }
-
     /** A session's wait on a task: since A08-6 (iOS 516ac3389) the task is a row of the session's Tasks card, with its eye, and a
      * wait on tasks alone draws no Watching strip. The row opens the task's own page over the session; Back returns to the
      * conversation. */

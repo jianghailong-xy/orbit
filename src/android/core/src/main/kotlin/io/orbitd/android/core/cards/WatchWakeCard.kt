@@ -14,7 +14,6 @@ object WatchWakeCard {
     const val shownChanges = 5
     const val details = "Details"
     const val undelivered = "The session has not confirmed it received this."
-    const val viewWatch = "View watch"
     const val rawSummary = "What the agent received"
 
     fun targets(wake: JsonObject): List<JsonObject> = wake.objects("changedTargets").filter { it.text("kind") != null && it.text("id") != null }

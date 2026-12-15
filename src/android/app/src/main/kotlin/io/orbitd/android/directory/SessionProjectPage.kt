@@ -702,6 +702,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                                 onOpenSession = { sessionId -> pick(OrbitRoute(Destination.SESSION, sessionId, route.workspaceId, origin = Origin.LIST)) },
                                 onApprove = { merge.approveCandidate(it) },
                                 onDecline = merge::declineCandidate,
+                                onClearInjection = { merge.clearInjectionCandidate(it) },
                                 onCancel = { merge.cancelCandidate(it) },
                                 now = now,
                                 hasCoordinator = project?.text("coordinatorSessionId") != null,

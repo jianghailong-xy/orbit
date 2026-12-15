@@ -15,9 +15,9 @@ import type { Me } from '../../lib/queries';
 /**
  * Settings → Sandboxes over the answers of a real apiserver: `src/test/sandboxSettingsPayloads.json` is what
  * `GET /users/me`, `GET /sandboxes/account`, `GET /sandboxes/usage`, `GET /sandboxes/:id/history` and
- * `PATCH /users/me/preferences` answered for an account with five sandboxes the real lifecycle made (apiserver
+ * `PATCH /users/me/preferences` answered for an account with six sandboxes the real lifecycle made (apiserver
  * managed-runners/sandbox-settings-wire.pg.spec.ts writes it and holds it to the server's shape): two running for two
- * sessions, one stopped by its TTL in the owner's terminal, one that failed before it ran, and one deleted by the
+ * sessions, one stopped by its TTL in the owner's terminal, one cancelled before it ran, one that failed before it ran, and one deleted by the
  * 30-day clock after a stop, a wake and a second stop.
  */
 vi.mock('../../api', async (importOriginal) => ({
@@ -46,7 +46,8 @@ const byPurpose = (rows: AccountSandboxView[], purpose: string) => rows.find((ro
 const live = byPurpose(captured.sandboxes, 'Run the apiserver pg specs for the canary fix');
 const other = byPurpose(captured.sandboxes, 'Build the web client');
 const kept = byPurpose(captured.sandboxes, 'Try the release build on Ubuntu 24.04');
-const failed = byPurpose(captured.sandboxes, 'Load the fixture database');
+const cancelled = byPurpose(captured.sandboxes, 'Load the fixture database');
+const failed = byPurpose(captured.sandboxes, 'Verify the broken base image');
 const purged = byPurpose(captured.sandboxes, 'Reproduce the flaky migration test on PostgreSQL 17');
 
 let container: HTMLDivElement;
@@ -174,8 +175,8 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(bill.map((row) => text(row.querySelector('.sandbox-account-name')))).toEqual([live.purpose, other.purpose]);
     // This month's share, not the sandbox's total over all months.
     expect(bill.map((row) => text(row.querySelector('.sandbox-bill-hours')))).toEqual(['1.67 core-hours', '0.33 core-hours']);
-    // Stopped, failed and deleted ones are All sandboxes', and the month's total is the figure above, not a row here.
-    for (const sandbox of [kept, failed, purged]) expect(billOf(sandbox)).toBeNull();
+    // Stopped, cancelled, failed and deleted ones are All sandboxes', and the month's total is the figure above, not a row here.
+    for (const sandbox of [kept, cancelled, failed, purged]) expect(billOf(sandbox)).toBeNull();
     expect(container.querySelector('.sandbox-bill-total')).toBeNull();
   });
 
@@ -211,7 +212,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
   });
 
   it('says so when nothing is running or starting', async () => {
-    mockAccountPages([kept, failed, purged]);
+    mockAccountPages([kept, cancelled, failed, purged]);
     await mount();
     expect(container.querySelector('.sandbox-bill-row')).toBeNull();
     expect(text(container.querySelector('.settings-empty'))).toBe('No sandbox is running or starting.');
@@ -328,15 +329,16 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
 });
 
 describe('Settings → Sandboxes: All sandboxes', () => {
-  it('is folded until opened, then lists every sandbox: running, stopped, failed, deleted last', async () => {
+  it('is folded until opened, then lists every sandbox: running, stopped and cancelled, failed, deleted last', async () => {
     await mount();
-    expect(text(fold('All sandboxes'))).toBe('All sandboxes5');
+    expect(text(fold('All sandboxes'))).toBe('All sandboxes6');
     expect(text(fold('All sandboxes')!.closest('.settings-section')?.querySelector('.settings-section-title') ?? null)).toBe('History');
     expect(container.querySelector('.sandbox-trouble-row')).toBeNull();
     await openAllSandboxes();
     expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
       other.purpose,
       live.purpose,
+      cancelled.purpose,
       kept.purpose,
       failed.purpose,
       purged.purpose,
@@ -353,9 +355,11 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     };
     expect(facts(live)).toMatch(/^Running · \dh \d+m left · 1\.2 GB of 20 GB · orbit-sandbox @[0-9a-f]{12}$/);
     expect(facts(other)).toMatch(/ · web-builder:2 @[0-9a-f]{12}$/);
+    expect(facts(cancelled)).toBe(`Cancelled: stopped by an agent · 10 GB disk · ${image(cancelled)}`);
+    expect(rowOf(cancelled).querySelector('.sandbox-account-failure')).toBeNull();
     expect(facts(kept)).toBe(`Stopped: its time ran out · Disk kept until ${day(kept.purgeAt!)} · 50 MB of 5 GB · ${image(kept)}`);
-    expect(facts(failed)).toBe(`Failed: stopped (AGENT) before it first ran · ${image(failed)}`);
-    expect(text(rowOf(failed).querySelector('.sandbox-account-failure'))).toBe('Failed: stopped (AGENT) before it first ran');
+    expect(facts(failed)).toBe(`Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB · ${image(failed)}`);
+    expect(text(rowOf(failed).querySelector('.sandbox-account-failure'))).toBe("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB");
     expect(facts(purged)).toBe(`Deleted on ${day(purged.purgedAt!)}: 30 days after its last stop · 10 GB disk · postgres:17 @${purged.imageDigest!.slice(7, 19)}`);
   });
 
@@ -370,6 +374,7 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     const hours = (sandbox: AccountSandboxView) => text(rowOf(sandbox).querySelector('.sandbox-bill-hours'));
     expect(hours(other)).toBe('0.33 core-hours');
     expect(hours(live)).toBe('4.25 core-hours');
+    expect(hours(cancelled)).toBe('0 core-hours');
     expect(hours(kept)).toBe('1.5 core-hours');
     expect(hours(failed)).toBe('0 core-hours');
     expect(hours(purged)).toBe('2.5 core-hours');
@@ -384,7 +389,7 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     await mount();
     // Before expanding All sandboxes, only the active-scope poll has run.
     expect(vi.mocked(listAccountSandboxesPage).mock.calls).toEqual([[{ scope: 'active' }]]);
-    expect(text(fold('All sandboxes'))).toBe('All sandboxes5');
+    expect(text(fold('All sandboxes'))).toBe('All sandboxes6');
 
     await openAllSandboxes();
     expect(vi.mocked(listAccountSandboxesPage)).toHaveBeenCalledWith({ cursor: null, limit: 50 });
@@ -392,23 +397,24 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       other.purpose,
       live.purpose,
     ]);
-    expect(text(container.querySelector('.sandbox-history-more-count'))).toBe('Showing 2 of 5');
+    expect(text(container.querySelector('.sandbox-history-more-count'))).toBe('Showing 2 of 6');
 
     await click(button(container, 'Show more'));
     expect(vi.mocked(listAccountSandboxesPage)).toHaveBeenCalledWith({ cursor: '2', limit: 50 });
     expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
       other.purpose,
       live.purpose,
+      cancelled.purpose,
       kept.purpose,
-      failed.purpose,
     ]);
-    expect(text(container.querySelector('.sandbox-history-more-count'))).toBe('Showing 4 of 5');
+    expect(text(container.querySelector('.sandbox-history-more-count'))).toBe('Showing 4 of 6');
 
     await click(button(container, 'Show more'));
     expect(vi.mocked(listAccountSandboxesPage)).toHaveBeenCalledWith({ cursor: '4', limit: 50 });
     expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
       other.purpose,
       live.purpose,
+      cancelled.purpose,
       kept.purpose,
       failed.purpose,
       purged.purpose,
@@ -463,13 +469,13 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     expect(container.querySelectorAll('.sandbox-trouble-row')).toHaveLength(4);
     expect(observers).toHaveLength(2);
 
-    // Second intersection loads the final page (row 5) and tears down the observer.
+    // Second intersection loads the final page (rows 5-6) and tears down the observer.
     await act(async () => {
       observers[1].cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
     });
     await settle();
     expect(observers[1].disconnected).toBe(true);
-    expect(container.querySelectorAll('.sandbox-trouble-row')).toHaveLength(5);
+    expect(container.querySelectorAll('.sandbox-trouble-row')).toHaveLength(6);
     expect(container.querySelector('.sandbox-history-more')).toBeNull();
   });
 });
@@ -609,7 +615,7 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
     await mount();
     await openAllSandboxes();
     const order = [...container.querySelectorAll<HTMLElement>('.sandbox-trouble-row')].map((row) => row.dataset.sandboxState);
-    expect(order).toEqual(['QUEUED', 'QUEUED', 'FAILED', 'FAILED', 'FAILED']);
+    expect(order).toEqual(['QUEUED', 'QUEUED', 'CANCELLED', 'FAILED', 'FAILED']);
     for (const sandbox of [wake, create]) {
       const { image, digest } = imageLine(sandbox);
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toBe(
@@ -736,6 +742,14 @@ describe('Windows sandboxes in Settings', () => {
     expect(text(popup())).not.toMatch(/30 days|woken/);
     await click(button(popup()!, 'Stop'));
     expect(stopSandbox).toHaveBeenCalledWith(live.id);
+  });
+
+  it('lists the queued win11-dev machine under Running and pending with no share yet and no Stop', async () => {
+    const rows = await show('runningAndQueued');
+    const row = billOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11'));
+    expect(text(row.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Queued · position 2 · for /);
+    expect(text(row.querySelector('.sandbox-bill-hours'))).toBe('0 core-hours');
+    expect(offered(row)).toEqual([]);
   });
 
   it('asks before turning sandboxes off that Windows sandboxes are discarded, not kept', async () => {

@@ -54,6 +54,10 @@ import AppKit
 // orbitBatchLabel  a Batches row's label (macOS only)               —                     12.5 mono
 // orbitCountFigure the menu bar card's waiting count (macOS only)    —                     22 bold
 // orbitTooltipText(Mono) the hover tooltip's text (macOS only)       —                     OrbitTooltipMetrics 14 / 12.5 mono
+// orbitViewer*Glyph the Drive viewer's fixed-button glyphs (macOS)   —                     44/15 semi/16 semi/15 (static)
+// orbitSchedule*   the Scheduled page and run column (macOS only)   —                     12–19 at the web's sizes (static)
+// orbitMachines*   Settings › workspace machines (macOS only)       —                     11.2/14/14 bold/14 mono (static)
+// orbitMachineBadge, orbitSignInNote  Settings badge, sign-in note  —                     12/12 (static)
 // orbitPip … orbitChipLabel  micro marks and chips (both, static)    8/9/9.5/10/10.5/11/11.5 on both platforms
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
@@ -253,6 +257,46 @@ extension Font {
     /// (`OrbitTooltipMetrics`), which also measures the bubble, so the two can't drift apart.
     static let orbitTooltipText: Font = .system(size: OrbitTooltipMetrics.fontSize)
     static let orbitTooltipTextMono: Font = .system(size: OrbitTooltipMetrics.monoFontSize, design: .monospaced)
+    /// The Drive file viewer's glyphs in their fixed buttons (`DriveViews`): the play mark over a video's poster 44,
+    /// the close ✕ 15 semibold, the previous/next chevrons 16 semibold, a pill button's icon 15. Fixed-container
+    /// glyphs, so they stay put under the text size like `orbitControlGlyph`.
+    static let orbitViewerPlayGlyph: Font = .system(size: 44)
+    static let orbitViewerCloseGlyph: Font = .system(size: 15, weight: .semibold)
+    static let orbitViewerStepGlyph: Font = .system(size: 16, weight: .semibold)
+    static let orbitViewerPillGlyph: Font = .system(size: 15)
+    /// The Scheduled page and its run column, at the web's Scheduled.css sizes (`ScheduledPage`,
+    /// `ScheduledMacColumn`): fixed sizes, as those pages drew them.
+    /// The run column's title (`.sched-run-pane-head`): 17 bold.
+    static let orbitScheduleColumnTitle: Font = .system(size: 17, weight: .bold)
+    /// The run column's head links: 13 medium.
+    static let orbitScheduleColumnLink: Font = .system(size: 13, weight: .medium)
+    /// The detail panel's title: 19 bold.
+    static let orbitScheduleDetailTitle: Font = .system(size: 19, weight: .bold)
+    /// A big figure in the detail panel: 18 bold.
+    static let orbitScheduleBig: Font = .system(size: 18, weight: .bold)
+    /// A run's title in the column: 15 semibold.
+    static let orbitScheduleRunTitle: Font = .system(size: 15, weight: .semibold)
+    /// A small door's title, a run's reason: 14.
+    static let orbitScheduleProse: Font = .system(size: 14)
+    /// A block's body, the last line, the not-started tail: 13.5.
+    static let orbitScheduleBody: Font = .system(size: 13.5)
+    /// An error line, the ⋯ glyph: 13.
+    static let orbitScheduleSmall: Font = .system(size: 13)
+    /// The meta line under a title: 12.5.
+    static let orbitScheduleMeta: Font = .system(size: 12.5)
+    /// A block's label: 12; a section head: 12 semibold.
+    static let orbitScheduleLabel: Font = .system(size: 12)
+    static let orbitScheduleSection: Font = .system(size: 12, weight: .semibold)
+    /// Settings › a workspace's machines (`SettingsMacWorkspaceMachines`), at the web's WorkspaceMachines.css sizes:
+    /// the `<small>` hint 11.2, the reorder handle 14, the summary and a machine's name 14 bold, its folder 14 mono.
+    static let orbitMachinesSmall: Font = .system(size: 11.2)
+    static let orbitMachinesHandle: Font = .system(size: 14)
+    static let orbitMachinesStrong: Font = .system(size: 14, weight: .bold)
+    static let orbitMachinesPath: Font = .system(size: 14, design: .monospaced)
+    /// The web's `Badge` in Settings (`SettingsMacMachineBadge`): 12.
+    static let orbitMachineBadge: Font = .system(size: 12)
+    /// The note under a Profile sign-in method row (`SettingsMacCorePages`): 12.
+    static let orbitSignInNote: Font = .system(size: 12)
 
     static func orbitHeading(_ level: Int) -> Font {
         // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
@@ -360,7 +404,7 @@ extension Font {
     /// fixed-container glyph like the jump disc's.
     static let orbitTileGlyph: Font = .system(size: 26)
 
-    /// The arrow in the composer's 32pt send disc (macOS; web `.composer-send`), a fixed-container glyph like the
+    /// The arrow in the composer's 32pt send disc (macOS and iOS; web `.composer-send`), a fixed-container glyph like the
     /// jump disc's.
     static let orbitSendGlyph: Font = .system(size: 15, weight: .semibold)
 
