@@ -4387,15 +4387,15 @@ export function WorkspaceView({
   const selectedTaskOpen =
     !!selected?.taskId && taskOverPage != null && routeId(taskOverPage) === routeId(selected.taskId);
   // A task's own run conversation opens its task beside it (docs/task-run-sidebar-design.md, D2 = B): while
-  // the window has room for the column, nothing else is open over the page or in the column's slot, and the
+  // the window has room for the column, nothing is open over the page or in the column's slot, and the
   // task was not closed in this conversation before (lib/taskRunSidebar). Below that width it stays closed
-  // until asked for: the overlay would cover the conversation it was opened for.
+  // until asked for: the overlay would cover the conversation it was opened for. An open project column
+  // stays: a run picked from it switches only the conversation (docs/mocks/project-column-member-switch).
   const ownRunSessionId: string | null = selected?.taskId && !selectedTrashed ? selected.id : null;
   const ownRunTaskId: string | null = ownRunSessionId ? selected!.taskId! : null;
-  // Before paint, so a run switched to never draws the project column for a frame in the task's slot.
   useLayoutEffect(() => {
     if (!ownRunSessionId || !ownRunTaskId || !taskColumnRoomy || settingsOpen || taskOverPage != null) return;
-    if (slot.top && slot.top.id !== 'project') return;
+    if (slot.top) return;
     if (taskRunSidebarClosed(ownRunSessionId)) return;
     showTaskOverPage(encodeId(ownRunTaskId));
   }, [ownRunSessionId, ownRunTaskId, taskColumnRoomy, settingsOpen, taskOverPage, slot.top?.id, showTaskOverPage]);

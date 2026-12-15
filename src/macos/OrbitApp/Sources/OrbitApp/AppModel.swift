@@ -5671,10 +5671,15 @@ final class AppModel {
     ///   conversation and auto-open the new conversation's own task when roomy and not remembered closed.
     /// - When the conversation stays the same (`sessionChanged == false`, e.g. `taskId` arrived or the
     ///   window became roomy), auto-open only while nothing else is open in the slot.
+    /// On the Mac an open project column stays: a run picked from it switches only the conversation
+    /// (`docs/mocks/project-column-member-switch`).
     func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {
         let resolved = sessionID.flatMap { session(id: $0) }
         let trashed = resolved?.effectiveLifecycleState == .trash
-        let closed = sessionID.map { TaskRunSidebarMemory.isClosed(sessionID: $0) } ?? false
+        var closed = sessionID.map { TaskRunSidebarMemory.isClosed(sessionID: $0) } ?? false
+        #if os(macOS)
+        if macProjectColumnAddress != nil { closed = true }
+        #endif
         let autoTask = TaskRunSidebarLogic.autoOpenTaskID(
             sessionID: sessionID,
             taskID: resolved?.taskId,
