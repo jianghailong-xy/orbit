@@ -3731,11 +3731,30 @@ struct AgentFormContent: View {
         agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.recommendedRunnerID)
     }
 
-    var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+    /// Machines in place of a single path: attached machines, or a GitHub workspace opened to add its first.
+    private var showsMachines: Bool { agent.machines != nil || (opensAddMachine && agent.source == "GITHUB") }
 
+    var body: some View {
+        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
+        // Machines, General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        Form {
+            if showsMachines {
+                Section("Machines") {
+                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
+                }
+            }
+
+            Section("General") {
+                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+                if !showsMachines {
+                    TextField("Working directory", text: $workDir,
+                              prompt: Text("/path/to/project on the runner (optional)"))
+                }
+            }
+
+            WorkspaceLandingSection(agent: agent)
+
+            Section("Sessions") {
                 // A new session with this agent seeds its reasoning effort from here; "Default"
                 // (the empty value) leaves it to the model's default.
                 Picker("Effort", selection: $effort) {
@@ -3743,62 +3762,53 @@ struct AgentFormContent: View {
                         Text($0.label).tag($0)
                     }
                 }
-
-                Toggle("Enabled", isOn: $enabled)
                 // Takes effect at once (board 04), apart from Done: it asks first when the main checkout
                 // holds what new sessions would no longer see.
                 WorktreeIsolationSwitch(workspace: agent)
             }
 
-            WorkspaceLandingSection(agent: agent)
-
-            Section("Instructions") {
-                TextEditor(text: $instructions)
-                    .frame(minHeight: 90)
-                    .font(.body)
-                    #if os(macOS)
-                    .focused($instructionsFocused)
-                    #endif
-                Text("Added to every run's runtime instructions (optional).")
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-            }
-
-            #if os(macOS)
-            // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
-            // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
-            // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
-            Section {
-                Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
-            } footer: {
-                Text(AgentToolsCopy.workspaceRow)
-            }
-            #endif
-
-            if agent.machines != nil || (opensAddMachine && agent.source == "GITHUB") {
-                Section("Machines") {
-                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
-                }
-            } else {
-                Section("Working directory") {
-                    TextField("Path", text: $workDir,
-                              prompt: Text("/path/to/project on the runner (optional)"))
-                }
-            }
-
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
                                     workflowsEnabled: $workflowsEnabled)
 
-            if let env = agent.env, !env.isEmpty {
-                Section("Environment") {
+            Section("Agent environment") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Instructions")
+                    TextEditor(text: $instructions)
+                        .frame(minHeight: 90)
+                        .font(.body)
+                        #if os(macOS)
+                        .focused($instructionsFocused)
+                        #endif
+                    Text("Added to every run's runtime instructions (optional).")
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                if let env = agent.env, !env.isEmpty {
                     ForEach(env.sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
                         LabeledContent(k, value: v)
                     }
                     Text("Env editing is coming in a follow-up.")
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
+                #if os(macOS)
+                // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
+                // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
+                // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
+                    Text(AgentToolsCopy.workspaceRow).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                #endif
             }
 
             Section {
+                // The working copy's Enabled, read the other way round as the web's Danger zone switch.
+                Toggle(isOn: Binding(get: { !enabled }, set: { enabled = !$0 })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Disable workspace")
+                        Text("Park it: no new sessions start here until you turn it back on.")
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                    }
+                }
                 Button("Delete workspace", role: .destructive) { confirmingDelete = true }
                     // Delete is destructive and drops the agent from the list, so gate it behind an
                     // explicit confirmation — on the button that asks, so the panel opens against it
@@ -3814,6 +3824,8 @@ struct AgentFormContent: View {
                     } message: {
                         Text(agent.deleteMessage)
                     }
+            } header: {
+                Text("Danger zone").foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)

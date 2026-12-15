@@ -241,10 +241,12 @@ public enum SubagentSettings {
 
     public static let groupTitle = "SubAgents"
     public static let enabledTitle = "SubAgents"
-    public static let enabledDetail = "Let this agent hand work to other providers in the same folder"
+    public static let enabledDetail = "Let this agent hand work to other providers in the same folder."
     /// Board docs/mocks/subagent-workflow part 5 (docs/subagent-workflow-design.md §6).
     public static let workflowsTitle = "Workflows"
-    public static let workflowsDetail = "Let this agent run a script that starts many SubAgents and wakes it once"
+    public static let workflowsDetail = "Let this agent run a script that starts many SubAgents and wakes it once."
+    /// Workflows' line while SubAgents is off (board docs/mocks/workspace-settings-redesign).
+    public static let workflowsNeedsSubagents = "Needs SubAgents."
     public static let providers = "Providers"
     public static let providersDetail = "All enabled providers. Block one to keep SubAgents off it."
     public static let edit = "Edit"
@@ -292,9 +294,11 @@ public enum SubagentSettings {
         return providers.filter { !set.contains($0.slug) }.count
     }
 
-    /// The Providers row's button: "5 of 6 · Edit".
-    public static func providersButton(_ providers: [ProviderTierRow], blocked: [String]) -> String {
-        "\(allowedCount(providers, blocked: blocked)) of \(providers.count) · \(edit)"
+    /// The Providers row's line (board docs/mocks/workspace-settings-redesign): "5 of 6 enabled providers. Block one to
+    /// keep SubAgents off it.", or the general line until the providers are read. Its button says Edit.
+    public static func providersLine(_ providers: [ProviderTierRow]?, blocked: [String]) -> String {
+        guard let providers else { return providersDetail }
+        return "\(allowedCount(providers, blocked: blocked)) of \(providers.count) enabled providers. Block one to keep SubAgents off it."
     }
 
     /// The blocked list after one provider's switch moves: on removes it, off adds it (once).
