@@ -61,6 +61,7 @@ describe('sandbox-runner-page', () => {
     assert.deepEqual(parseRunnerSandboxPageQuery({ state: 'ACTIVE' }).state, { kind: 'active' });
     assert.deepEqual(parseRunnerSandboxPageQuery({ state: 'wakeable' }).state, { kind: 'wakeable' });
     assert.deepEqual(parseRunnerSandboxPageQuery({ state: 'stopped' }).state, { kind: 'state', state: 'STOPPED' });
+    assert.deepEqual(parseRunnerSandboxPageQuery({ state: 'cancelled' }).state, { kind: 'state', state: 'CANCELLED' });
     assert.equal(parseRunnerSandboxPageQuery({ mine: 'true' }).mine, true);
     assert.equal(parseRunnerSandboxPageQuery({ mine: 'false' }).mine, false);
 
@@ -101,10 +102,13 @@ describe('sandbox-runner-page', () => {
     assert.equal(runnerSandboxBucketWhere(2, sess1, false, { kind: 'active' }), null);
     assert.equal(runnerSandboxBucketWhere(3, sess1, false, { kind: 'active' }), null);
 
-    // Wakeable filter skips active (1) and includes stopped (2) + ran failed (3).
+    // Wakeable filter skips active (1) and includes stopped (2) + ran failed (3), never CANCELLED.
     assert.equal(runnerSandboxBucketWhere(1, sess1, false, { kind: 'wakeable' }), null);
     assert.ok(runnerSandboxBucketWhere(2, sess1, false, { kind: 'wakeable' }));
     assert.ok(runnerSandboxBucketWhere(3, sess1, false, { kind: 'wakeable' }));
+    assert.equal(runnerSandboxBucketWhere(1, sess1, false, { kind: 'state', state: 'CANCELLED' }), null);
+    assert.equal(runnerSandboxBucketWhere(2, sess1, false, { kind: 'state', state: 'CANCELLED' }), null);
+    assert.ok(runnerSandboxBucketWhere(3, sess1, false, { kind: 'state', state: 'CANCELLED' }));
 
     // Query predicate includes exact id when decoded.
     assert.equal(runnerSandboxQueryWhere(null, null), null);
@@ -166,5 +170,7 @@ describe('sandbox-runner-page', () => {
 
     assert.equal(pages, 4);
     assert.deepEqual(visited, [idC, idB, idE, idD, idF, idG, idA]);
+    assert.equal(runnerSandboxRowBucket({ state: 'CANCELLED', runsForSessionId: sess2 }, sess1, false), 3);
+    assert.equal(runnerSandboxRowBucket({ state: 'CANCELLED', runsForSessionId: sess1 }, sess1, false), 0);
   });
 });

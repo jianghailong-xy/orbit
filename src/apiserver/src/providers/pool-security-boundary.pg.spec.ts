@@ -461,6 +461,13 @@ async function openGateway(
   const recorder: Server = createServer((req, res) => {
     req.resume();
     req.on('end', () => {
+      // The gateway's own background read of an account's models (readModels, migration 2297: no user-agent)
+      // is no request of codex's: answered 404 and not counted, whenever it lands.
+      if ((req.url ?? '').startsWith('/backend-api/codex/models') && req.headers['user-agent'] === undefined) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end('{"detail":"Not Found"}');
+        return;
+      }
       seen.push({
         path: req.url ?? '',
         authorization: headerOf(req.headers, 'authorization'),

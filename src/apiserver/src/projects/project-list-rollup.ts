@@ -1,10 +1,11 @@
 import { Prisma } from '@prisma/client';
 import type { ProjectStatus } from '@prisma/client';
-import type { ProjectSidebarTaskCounts } from '@orbit/shared';
+import { PROJECT_LANDING_CANDIDATE_TERMINAL_STATES, type ProjectSidebarTaskCounts } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionCarriesTaskSql } from '../sessions/task-work-carrier';
 import { everyPrerequisiteDoneOrRetiredSql } from '../tasks/task-dependencies';
 import type { ProjectPanoramaBuckets } from './project-panorama';
+import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 import { projectTaskWorkStateSql } from './project-task-work-state';
 
 /** One project-index row's exhaustive task lanes and most recent task activity. */
@@ -260,6 +261,9 @@ interface SidebarRollupRow {
 export async function readProjectSidebarRollups(
   prisma: PrismaService,
   ownerId: string,
+  /** Closed projects the rail still lists because their landing is in flight
+   *  ({@link readClosedProjectsLanding}); empty leaves the statement as it was. */
+  alsoProjectIds: readonly string[] = [],
 ): Promise<Map<string, ProjectSidebarRollup>> {
   // No `readyCandidates`: that option narrows the READY arm, which this count never reads, and
   // the plain expression is the one every other surface reads.
@@ -304,7 +308,9 @@ export async function readProjectSidebarRollups(
           AND t."project_id" = proj."id"
      ) activity
      WHERE proj."owner_id" = ${ownerId}::uuid
-       AND proj."status" = 'OPEN'::"project_status"`);
+       AND ${alsoProjectIds.length === 0
+         ? Prisma.sql`proj."status" = 'OPEN'::"project_status"`
+         : Prisma.sql`(proj."status" = 'OPEN'::"project_status" OR proj."id" = ANY(${[...alsoProjectIds]}::uuid[]))`}`);
 
   return new Map(rows.map((row) => [
     row.projectId,
@@ -314,4 +320,38 @@ export async function readProjectSidebarRollups(
       lastActivityAt: row.lastActivityAt,
     },
   ]));
+}
+
+/**
+ * The reader's projects that are no longer OPEN (recorded done, cancelled) while a landing of theirs
+ * is still in flight: a landing candidate in a non-terminal state, or an integration job queued,
+ * running or waiting on its pull request (an observation is not one, as `readProjectListBindings`
+ * counts). The rail lists them beside the OPEN projects so a project recorded done while its work is
+ * still landing keeps its landing line instead of reading as a bare DONE.
+ *
+ * Starts from the work in flight, which is a handful of rows, never from the owner's closed
+ * projects, which only grow: this runs on the rail's 15-second poll.
+ */
+export async function readClosedProjectsLanding(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  ownerId: string,
+): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT proj."id"
+      FROM "project" proj
+     WHERE proj."owner_id" = ${ownerId}::uuid
+       AND proj."status" <> 'OPEN'::"project_status"
+       AND proj."id" IN (
+         SELECT j."project_id"
+           FROM "project_integration_job" j
+          WHERE j."owner_id" = ${ownerId}::uuid
+            AND j."state" IN (${Prisma.join([...IN_FLIGHT_JOB_STATES])})
+            AND j."kind" <> 'OBSERVE_LANDING'
+         UNION
+         SELECT c."project_id"
+           FROM "project_landing_candidate" c
+          WHERE c."owner_id" = ${ownerId}::uuid
+            AND c."state" NOT IN (${Prisma.join([...PROJECT_LANDING_CANDIDATE_TERMINAL_STATES])})
+       )`);
+  return rows.map((row) => row.id);
 }

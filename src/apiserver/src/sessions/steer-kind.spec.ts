@@ -19,6 +19,8 @@ interface HarnessOptions {
   provider?: string;
   capabilities?: string[];
   earlierExecutable?: boolean;
+  /** A message or `!` command already waits for the next turn (`nextTurnWaiting`). */
+  nextTurnWaiting?: boolean;
   existingTurn?: Record<string, unknown> | null;
   startingTurn?: Record<string, unknown> | null;
   /** Somebody already pressed Stop on the live turn (`stopOvertookTarget`). */
@@ -76,10 +78,12 @@ function harness(options: HarnessOptions = {}) {
         created.push(data);
         return { id: 'turn-new', seq: 2, ...data };
       },
-      count: async ({ where }: { where: { kind?: unknown } }) =>
+      count: async ({ where }: { where: { kind?: unknown; status?: unknown } }) =>
         typeof where.kind === 'string'
           ? (options.expiredLease ? 1 : 0)
-          : (options.earlierExecutable === false ? 0 : 1),
+          : where.status === 'PENDING'
+            ? (options.nextTurnWaiting ? 1 : 0)
+            : (options.earlierExecutable === false ? 0 : 1),
     },
     attachment: {
       findMany: async () => [],
@@ -125,6 +129,14 @@ test('legacy omission retains N-1 auto-routing and its nullable protocol row', a
   assert.equal(result.placement, 'steer');
   assert.equal(h.created[0].sendIntent, undefined);
   assert.equal(h.created[0].targetTurnId, undefined);
+});
+
+test('legacy omission waits behind a message already waiting for the next turn, rather than steering past it', async () => {
+  const h = harness({ nextTurnWaiting: true });
+  const result = await send(h);
+  assert.equal(result.kind, 'message');
+  assert.equal(result.placement, 'queued');
+  assert.equal(h.created[0].sendIntent, undefined);
 });
 
 test('explicit NEXT_TURN is accepted when it is the first executable', async () => {

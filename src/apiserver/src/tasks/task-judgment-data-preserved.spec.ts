@@ -3999,7 +3999,21 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // relation, preserved trigger or function, or DONE fence is named.
       '2303_managed_volume_pool',
       // 2304 adds a nullable session placement record. No existing rows, judgment tables, triggers or DONE fence change.
-      '2304_session_skipped_machines'],
+      '2304_session_skipped_machines',
+      // 2305 adds CANCELLED to the `managed_sandbox_state` enum. No rows or task tables are touched.
+      '2305_managed_sandbox_cancelled_state',
+      // 2306 backfills deliberate pre-run stops from `managed_sandbox` / `managed_sandbox_event` to CANCELLED.
+      '2306_managed_sandbox_cancelled_backfill',
+      // 2307 restates `project_landing_plan_step_status_chk` with PREEXISTING and AMENDED added and every other
+      // spelling kept, and adds nullable or defaulted, CHECK-constrained columns to `project_landing_plan_step`,
+      // `project_landing_plan` and `project_landing_candidate`. No row is written, and no task, preserved relation,
+      // trigger, function, or DONE fence is named. Written as 2294, renumbered above main's 2306 when the project
+      // line synced main in.
+      '2307_landing_agent_first_settle',
+      // 2308 creates `project_landing_candidate_ref_cleanup` (one row per settled, unlanded candidate whose holding
+      // ref a runner reported gone) and a partial index on `project_landing_candidate`. No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named. Written as 2295, renumbered with 2307.
+      '2308_landing_candidate_ref_cleanup'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

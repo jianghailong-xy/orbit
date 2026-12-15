@@ -4703,7 +4703,9 @@ export function WorkspaceView({
     ? titleBarOpenQ.isSuccess && titleBarCompletedQ.isSuccess
     : projectSessionsQ.isSuccess && completedProjectSessionsQ.isSuccess);
   const pageMenuCoordinator = pageCoordinator;
-  const pageProject = projectsQ.data?.find((p) => p.id === openProjectId);
+  // OPEN only: the sidebar also lists a closed project while its landing runs, and a DONE project's page
+  // reads its own document (`pageSettledDoc`) whatever the sidebar holds.
+  const pageProject = projectsQ.data?.find((p) => p.id === openProjectId && p.status === 'OPEN');
   const pageProjectDetailsQ = useQuery({
     ...projectDetailsQuery(openProjectId ?? ''),
     // It is also what a DONE project's ending card is drawn from (`pageSettledDoc`): the Open-only
@@ -7682,7 +7684,8 @@ export function WorkspaceView({
       clientTurnId: string;
     }> => {
       const { content, images: imgs, shell } = vars;
-      const intent: SessionTurnIntent = shell ? 'NEXT_TURN' : (vars.intent ?? 'NEXT_TURN');
+      // Undefined: the server places the message (a `!` command always waits for the next turn).
+      const intent: SessionTurnIntent | undefined = shell ? 'NEXT_TURN' : vars.intent;
       if (selectedTrashed)
         throw new Error('Restore this session to Open before sending a message');
       if (selectedMissing) throw new Error('Session not found');
@@ -9651,7 +9654,9 @@ export function WorkspaceView({
   );
 
   const onSend = (intentOverride?: SessionTurnIntent): void => {
-    const intent = intentOverride ?? defaultSendIntent;
+    // Only "queue for next turn" (⌥Enter, a held Send) names an intent: otherwise the server places
+    // the message — into the running turn, behind what waits, or into the turn that is starting.
+    const intent = intentOverride;
     const c = text.trim();
     if (send.isPending) return;
     const commandName = slashCommandName(c);
@@ -10063,8 +10068,9 @@ export function WorkspaceView({
     },
     onError: (e: Error) => message.error('Could not start a new coordinator', e.message),
   });
+  // OPEN only: a closed project the sidebar still lists while it lands keeps whatever pause it closed with.
   const coordinatedProject = coordinatedProjectId
-    ? (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId) ?? null
+    ? (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId && p.status === 'OPEN') ?? null
     : null;
   const coordinatorWaitingMode: CoordinatorWaitingMode | null = useMemo(() => {
     if (!selectedId || !coordinatedProjectId || selectedTrashed || coordinatorHandedOver) return null;
@@ -13558,7 +13564,7 @@ export function WorkspaceView({
 
         {followOpen && selectedId && (
           <WatchEditorModal
-            mode={{ kind: 'create', targets: [{ kind: 'SESSION', id: selectedId }] }}
+            targets={[{ kind: 'SESSION', id: selectedId }]}
             onClose={() => setFollowOpen(false)}
           />
         )}
@@ -15186,7 +15192,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     if (refToken === null) return [];
     const q = refToken.trim().toLowerCase();
     const own = projectFolder ?? null;
-    const projects = [...(refProjectsQ.data ?? [])]
+    // The sidebar read also lists a closed project whose landing is still running; `#` offers open ones.
+    const projects = (refProjectsQ.data ?? []).filter((p) => p.status === 'OPEN')
       .sort((a, b) =>
         (a.id === own?.id ? -1 : 0) - (b.id === own?.id ? -1 : 0) ||
         (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt),

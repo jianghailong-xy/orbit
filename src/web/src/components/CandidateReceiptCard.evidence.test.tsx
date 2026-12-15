@@ -60,7 +60,7 @@ async function mount(
   variant: 'inline' | 'window' = 'inline',
   { coordinator = true }: { coordinator?: boolean } = {},
 ): Promise<void> {
-  const project = { name: 'Autonomous Agent-First Wiki Maintenance', coordinatorSessionId: coordinator ? 'coord' : null };
+  const project = { title: 'Autonomous Agent-First Wiki Maintenance', coordinatorSessionId: coordinator ? 'coord' : null };
   const openItems = { needsYou: [], withCoordinator: [] };
   apiMock.mockImplementation(async (path: string) => {
     if (path === '/projects/P/open-items') return openItems;

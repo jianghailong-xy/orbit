@@ -55,9 +55,8 @@ class OrbitNavigationTest {
             .push(OrbitRoute(Destination.TASK, uuid, origin = Origin.LINK))
             .push(OrbitRoute(Destination.PROJECT, uuid, origin = Origin.LINK))
             .push(OrbitRoute(Destination.WIKI_ENTRY, uuid, origin = Origin.LINK))
-            .push(OrbitRoute(Destination.WATCH, uuid, origin = Origin.LINK))
         var nav = path
-        repeat(5) { nav = nav.back() }
+        repeat(4) { nav = nav.back() }
         assertEquals(search, nav.current)
         assertEquals(folder, nav.back().current)
         val tasks = path.select("Tasks", OrbitRoute(Destination.TASKS))

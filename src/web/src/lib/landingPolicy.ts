@@ -6,6 +6,7 @@ import {
   type LandingAuthority,
   type LandingPolicyChangePayload,
   type ProjectIntegrationView,
+  type LandingCandidateOwnerActions,
   type ProjectLandingCandidateDto,
   type ProjectLandingCandidateState,
   type ProjectLandingPlanStepDto,
@@ -196,10 +197,9 @@ export const INLINE_LANDING_COPY = {
 
 /**
  * The landing card's words for a NEEDS_OWNER review and a decline (board
- * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Shared now: NO_RESULT,
- * NO_RESULT_YET, NO_RESULT_COORDINATOR_HANDLES, VERIFIER_NOTE and NEEDS_A_DECISION are locked verbatim
- * across Web, OrbitKit and Android by `landingPolicy.parity.test.ts`. The rest (frames C–G) is on Android
- * only for now and follows on Apple in step 2.
+ * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Kept apart from
+ * `INLINE_LANDING_COPY`; `landingPolicy.parity.test.ts` locks every literal across OrbitKit and Android,
+ * which port these states with their own boards (`docs/mocks/landing-card-needs-owner-native`).
  */
 export const OWNER_REVIEW_LANDING_COPY = {
   COORDINATOR_SORTING: 'Coordinator is sorting out one check',
@@ -228,7 +228,7 @@ export const OWNER_REVIEW_LANDING_COPY = {
   ANSWER: 'Answer',
   YOUR_ANSWER_STAGE: 'Your answer',
   YOUR_DECISION_STAGE: 'Your decision',
-  REVIEW_YOURSELF: 'Review this landing yourself',
+  UNTRUSTED_TITLE: 'The diff tried to steer the reviewer',
   UNTRUSTED_LEAD: 'The diff tried to steer the reviewer.',
   UNTRUSTED_TAIL: "Agents don't handle this one; only you decide.",
   DECLINE_ELLIPSIS: 'Decline…',
@@ -252,6 +252,37 @@ export const OWNER_REVIEW_LANDING_COPY = {
   SHOW_CHECKS: 'Show checks',
   HIDE_CHECKS: 'Hide checks',
   TREE_NOTHING_PUSHED: (sha7: string, branch: string = DEFAULT_MAIN_BRANCH): string => `tree ${sha7} · nothing pushed to ${branch}`,
+  // docs/landing-agent-first-design.md §3.4 (board docs/mocks/landing-agent-first).
+  WHAT_CHANGES_FOR_YOU: 'What changes for you',
+  ON_MAIN_BADGE: 'On main',
+  ALREADY_FAILING_ON_MAIN: 'Already failing on main',
+  FAILS_SAME_ON_MAIN: (sha7: string | null, detail: string | null): string =>
+    `Fails the same way on main${sha7 ? ` (${sha7})` : ''}${detail ? `: ${detail}` : ''} · not caused by this change`,
+  CHECKING_MAIN: (exitCode: number | null): string =>
+    `${exitCode != null ? `Exit ${exitCode} on this tree` : 'Failed on this tree'} · checking whether main fails the same way…`,
+  CHECKS_DONE: (count: number, sha7: string): string => `${count} ${count === 1 ? 'check' : 'checks'} done on tree ${sha7}`,
+  ALREADY_ON_MAIN: (count: number): string => `${count} already failing on main`,
+  CHECKS_DIDNT_RUN: (count: number): string => `${count} ${count === 1 ? "check didn't" : "checks didn't"} run`,
+  CANT_MERGE_YET: "so this tree can't be merged yet.",
+  DIDNT_RUN: "Didn't run",
+  DIDNT_RUN_YET: "Didn't run yet · runs on the fixed landing",
+  LET_AGENTS_CONTINUE: "It's safe · let agents continue",
+  AGENTS_FIXING_TITLE: 'Agents are fixing a check before this can land',
+  AGENTS_FIXING: 'Agents fixing',
+  AGENTS: 'Agents',
+  AGENTS_FIXING_LINE: (stepName: string | null, toRun: number): string =>
+    [
+      stepName ? `Fixing “${stepName}”, then submits a new landing` : 'Fixing the checks, then submits a new landing',
+      toRun > 0 ? `${toRun} ${toRun === 1 ? 'check' : 'checks'} still to run` : null,
+    ].filter(Boolean).join(' · '),
+  NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU: 'Nothing for you to do · not in Needs you',
+  // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+  APPROVED_WAITS_FOR_LINE: 'Approved · lands after the landing ahead',
+  MOVED_ON: 'This landing moved on',
+  MOVED_ON_LINE: 'A newer landing of this work took its place.',
+  NEWER_LANDING: 'Newer landing',
+  REPLACED_BY_REVIEWER: 'Replaced by the reviewer',
+  REPLACED_BY_STEP: (stepName: string): string => `Replaced by the reviewer with “${stepName}”`,
 } as const;
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────────────────────
@@ -416,17 +447,75 @@ export interface CandidateStagePill {
 }
 
 /**
- * Who an `AWAITING_OWNER` candidate is in front of, as the card draws it (board
- * `docs/mocks/landing-card-needs-owner`, "Who handles what"):
+ * Who an `AWAITING_OWNER` candidate is in front of, as the card draws it (boards
+ * `docs/mocks/landing-card-needs-owner` and `docs/mocks/landing-agent-first`):
  *
  *   * `coordinator` (C) — the server's `reviewHolder` is COORDINATOR and it has asked nothing yet;
  *   * `question` (D) — the coordinator holds it and a question bound to it (`landingApproval`) is open;
- *   * `untrusted` (E) — the owner holds it because the gate saw untrusted content (`PROMPT_INJECTION`);
- *   * `owner-review` — the owner holds a NEEDS_OWNER verdict for any other reason (the coordinator's
- *     hold ran out, or the gate named no reason): E's doors without its red banner;
- *   * null — anything else, including a PASS that waits on the owner's approval as before.
+ *   * `untrusted` (E1/E2) — the owner holds it because the gate saw untrusted content (`PROMPT_INJECTION`);
+ *     `ownerActions.clearInjection` tells E2 (checks unfinished, no Merge) from E1;
+ *   * `decision` (N1) — the owner holds a mergeable candidate: a NEEDS_OWNER verdict for any other
+ *     reason, or a PASS that carries a brief for the owner ("What changes for you");
+ *   * null — anything else, including a PASS with no brief that waits on the owner's approval as before.
  */
-export type OwnerReviewMode = 'coordinator' | 'question' | 'untrusted' | 'owner-review';
+export type OwnerReviewMode = 'coordinator' | 'question' | 'untrusted' | 'decision';
+
+/** What an older server's missing `ownerActions` reads as on a waiting candidate (design §8.3). */
+const LEGACY_OWNER_ACTIONS: LandingCandidateOwnerActions = { merge: true, decline: true, clearInjection: false };
+
+/** The buttons the owner may press on this candidate, as the server computed them; null when none. */
+export function candidateOwnerActions(candidate: ProjectLandingCandidateDto): LandingCandidateOwnerActions | null {
+  if (candidate.state !== 'AWAITING_OWNER') return null;
+  const actions = candidate.ownerActions === undefined ? LEGACY_OWNER_ACTIONS : candidate.ownerActions;
+  // An approval already queued behind the landing ahead (§3.6) is not pressed twice.
+  return actions && candidate.approvalQueued ? { ...actions, merge: false } : actions;
+}
+
+/** A landing that a newer one took over (superseded, or re-gated under a new policy revision): "This landing moved on". */
+export function isLandingMovedOn(candidate: Pick<ProjectLandingCandidateDto, 'state'>): boolean {
+  return candidate.state === 'SUPERSEDED';
+}
+
+/**
+ * The steps the reviewer replaced (`AMENDED`), each with the name of the step that replaced it; null
+ * when the amendment dropped it. They stay in the reviewer's fold as history and are never counted.
+ */
+export function amendedPlanSteps(
+  candidate: ProjectLandingCandidateDto,
+): Array<{ step: ProjectLandingPlanStepDto; replacedBy: string | null }> {
+  const all = candidate.plan?.steps ?? [];
+  const byId = new Map(all.map((s) => [s.id, s]));
+  const fromAmendments = new Map<string, string | null>();
+  for (const round of candidate.plan?.amendments ?? []) {
+    for (const r of round.replaced) fromAmendments.set(r.stepId, r.byStepId);
+  }
+  return all
+    .filter((s) => s.status === 'AMENDED')
+    .map((step) => {
+      const byStepId = step.amendedByStepId ?? fromAmendments.get(step.id) ?? null;
+      return { step, replacedBy: byStepId ? (byId.get(byStepId)?.name ?? null) : null };
+    });
+}
+
+/** "What changes for you": the reviewer's brief for the owner, falling back to the plan's owner note. */
+export function candidateOwnerBrief(candidate: ProjectLandingCandidateDto): string | null {
+  return candidate.ownerBrief?.trim() || candidate.plan?.requiresOwnerNote?.trim() || null;
+}
+
+/** Frame F: agents are fixing a check before this can land (`FAILED` with `VERIFICATION_INCOMPLETE`). */
+export function isAgentsFixing(candidate: Pick<ProjectLandingCandidateDto, 'state' | 'failureCode'>): boolean {
+  return candidate.state === 'FAILED' && candidate.failureCode === 'VERIFICATION_INCOMPLETE';
+}
+
+/** The plan's current steps: an `AMENDED` step was replaced by the reviewer and is history only. */
+export function currentPlanSteps(candidate: ProjectLandingCandidateDto): ProjectLandingPlanStepDto[] {
+  return (candidate.plan?.steps ?? []).filter((s) => s.status !== 'AMENDED');
+}
+
+/** A step that never ran: skipped behind a red, still pending, or cancelled. */
+export function stepNeverRan(step: Pick<ProjectLandingPlanStepDto, 'status'>): boolean {
+  return step.status === 'SKIPPED_UPSTREAM_FAIL' || step.status === 'PENDING' || step.status === 'CANCELLED';
+}
 
 export function ownerReviewMode(
   candidate: ProjectLandingCandidateDto,
@@ -435,7 +524,10 @@ export function ownerReviewMode(
   if (candidate.state !== 'AWAITING_OWNER') return null;
   if (candidate.reviewHolder === 'COORDINATOR') return boundQuestion ? 'question' : 'coordinator';
   if (candidate.needsOwnerReason === 'PROMPT_INJECTION') return 'untrusted';
-  if (candidate.gateVerdict === 'NEEDS_OWNER') return 'owner-review';
+  // A queued approval keeps its decision frame: the card then says it lands after the landing ahead.
+  if (!candidateOwnerActions(candidate)?.merge && !candidate.approvalQueued) return null;
+  if (candidate.gateVerdict === 'NEEDS_OWNER') return 'decision';
+  if (candidate.gateVerdict === 'PASS' && candidateOwnerBrief(candidate)) return 'decision';
   return null;
 }
 
@@ -476,6 +568,8 @@ export function stepWaitsUpstream(step: Pick<ProjectLandingPlanStepDto, 'status'
  */
 export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mode: OwnerReviewMode): CandidateStagePill[] {
   const pills = candidateStagePills(candidate);
+  // A signed PASS that waits on the owner's approval (N1) keeps "✓ Judge PASS → ◆ Approve".
+  if (mode === 'decision' && candidate.gateVerdict === 'PASS') return pills;
   return pills.map((pill) => {
     if (pill.key === 'judge') return { ...pill, label: INLINE_LANDING_COPY.STAGES.JUDGE, state: 'decision' };
     if (pill.key !== 'land') return pill;
@@ -486,24 +580,24 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
         return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_ANSWER_STAGE, state: 'decision' };
       case 'untrusted':
         return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_DECISION_STAGE, state: 'decision-urgent' };
-      case 'owner-review':
+      case 'decision':
         return { ...pill, label: OWNER_REVIEW_LANDING_COPY.YOUR_DECISION_STAGE, state: 'decision' };
     }
   });
 }
 
 /** Copy of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup) that only the
- *  cards with a coordinator question carry (Web and Android, not yet Mac), so it stays outside the three-client
- *  INLINE_LANDING_COPY lock; the Web–Android owner-review lock checks it. */
+ *  cards with a coordinator question carry, so it stays outside the INLINE_LANDING_COPY lock; the owner-review
+ *  lock checks it across Web, OrbitKit and Android. */
 export const COMPACT_LANDING_COPY = {
   ANSWER: 'Answer',
 } as const;
 
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */
 export function candidateStagePills(candidate: ProjectLandingCandidateDto): CandidateStagePill[] {
-  const steps = candidate.plan?.steps ?? [];
+  const steps = currentPlanSteps(candidate);
   const totalSteps = steps.length;
-  const doneSteps = steps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED').length;
+  const doneSteps = steps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'PREEXISTING').length;
   const verifyLabel = totalSteps > 0
     ? `${INLINE_LANDING_COPY.STAGES.VERIFY} ${doneSteps}/${totalSteps}`
     : INLINE_LANDING_COPY.STAGES.VERIFY;
@@ -857,12 +951,23 @@ export function activeLandingsPollInterval(
   return integrationActive || hasLiveCandidate ? 4_000 : false;
 }
 
+/** What the approve door answers (`LandingCandidateService.approveCandidate`): a receipt, not the candidate. */
+export interface ApproveLandingCandidateReceipt {
+  candidateId: string;
+  state: 'LANDING' | 'AWAITING_OWNER';
+  landJobId: string | null;
+  candidateTreeSha: string;
+  policyRevision: number;
+  /** Set when another landing holds the line (J1): the approval is recorded and lands when it frees. */
+  approvalQueued?: true;
+}
+
 export function approveLandingCandidate(
   projectId: string,
   candidateId: string,
   body: ApproveLandingCandidateBody,
-): Promise<ProjectLandingCandidateDto> {
-  return api<ProjectLandingCandidateDto>(
+): Promise<ApproveLandingCandidateReceipt> {
+  return api<ApproveLandingCandidateReceipt>(
     `/projects/${encodeURIComponent(projectId)}/landings/${encodeURIComponent(candidateId)}/approve`,
     { method: 'POST', body },
   );
@@ -876,6 +981,14 @@ export function declineLandingCandidate(
   return api<ProjectLandingCandidateDto>(
     `/projects/${encodeURIComponent(projectId)}/landings/${encodeURIComponent(candidateId)}/decline`,
     { method: 'POST', body },
+  );
+}
+
+/** "It's safe · let agents continue" (design §3.4): clears an injection flag and hands the work back to agents. */
+export function clearInjectionLandingCandidate(projectId: string, candidateId: string): Promise<ProjectLandingCandidateDto> {
+  return api<ProjectLandingCandidateDto>(
+    `/projects/${encodeURIComponent(projectId)}/landings/${encodeURIComponent(candidateId)}/clear-injection`,
+    { method: 'POST' },
   );
 }
 

@@ -1,6 +1,7 @@
 import type { ManagedSandbox, ManagedSandboxState, Prisma } from '@prisma/client';
 
 import { KubeApiError, type Pod } from './kube-client';
+import { quantityUnits } from './managed-runner-capacity';
 import { spokenDuration } from './sandbox-deadlines';
 
 /**
@@ -69,6 +70,52 @@ export function schedulerMessage(pod: Pod): string {
 /** The namespace's ResourceQuota refused the object: 403 Forbidden, "exceeded quota: …" (Kubernetes' quota admission). */
 export function quotaRefused(error: unknown): error is KubeApiError {
   return error instanceof KubeApiError && error.status === 403 && /exceeded quota/.test(error.message);
+}
+
+/**
+ * How far over the namespace's quota a refused volume is (§16.13): bytes of `requests.storage` and a count of
+ * `persistentvolumeclaims`, each present only when the refusal names it.
+ */
+export interface VolumeShortfall {
+  storageBytes?: number;
+  claims?: number;
+}
+
+/** A refusal's `requested`, `used` or `limited` list: `persistentvolumeclaims=1,requests.storage=10Gi`. */
+function quotaFigures(list: string): Map<string, number> | null {
+  const figures = new Map<string, number>();
+  for (const pair of list.split(',')) {
+    const [name, quantity, ...rest] = pair.split('=');
+    const units = quantity === undefined || rest.length ? null : quantityUnits(quantity);
+    if (!name || units === null) return null;
+    figures.set(name, units);
+  }
+  return figures;
+}
+
+/**
+ * What a quota refusal of a sandbox's volume says it is short of (§16.13), read from Kubernetes' own words:
+ * `… exceeded quota: sandbox-budget, requested: requests.storage=10Gi, used: requests.storage=1023Gi, limited:
+ * requests.storage=1Ti`. For each resource named, used + requested − limited. Null when the words cannot be read, or
+ * name a resource other than `requests.storage` and `persistentvolumeclaims`: deleting a stopped sandbox's volume
+ * gives back only those two. The figures stay in the manager: no Orbit surface shows them (§5).
+ */
+export function volumeShortfall(error: KubeApiError): VolumeShortfall | null {
+  const match = /exceeded quota: [^,]+, requested: (\S+), used: (\S+), limited: (\S+)/.exec(error.message);
+  if (!match) return null;
+  const [requested, used, limited] = [match[1], match[2], match[3].replace(/[.;]$/, '')].map(quotaFigures);
+  if (!requested || !used || !limited || requested.size === 0) return null;
+  const short: VolumeShortfall = {};
+  for (const [name, asked] of requested) {
+    const now = used.get(name);
+    const hard = limited.get(name);
+    if (now === undefined || hard === undefined) return null;
+    const over = Math.max(0, now + asked - hard);
+    if (name === 'requests.storage') short.storageBytes = over;
+    else if (name === 'persistentvolumeclaims') short.claims = over;
+    else return null;
+  }
+  return short;
 }
 
 /** The two kinds of room the quota bounds for a sandbox: its volume's storage, and a Pod's CPU and memory. */

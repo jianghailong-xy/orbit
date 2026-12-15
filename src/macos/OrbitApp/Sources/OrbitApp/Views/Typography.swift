@@ -360,7 +360,7 @@ extension Font {
     /// fixed-container glyph like the jump disc's.
     static let orbitTileGlyph: Font = .system(size: 26)
 
-    /// The arrow in the composer's 32pt send disc (macOS; web `.composer-send`), a fixed-container glyph like the
+    /// The arrow in the composer's 32pt send disc (macOS and iOS; web `.composer-send`), a fixed-container glyph like the
     /// jump disc's.
     static let orbitSendGlyph: Font = .system(size: 15, weight: .semibold)
 

@@ -1541,6 +1541,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                     onOpenSession = { sessionId -> openLink("orbit-session:$sessionId") },
                                     onApprove = landingCandidateHost.onApprove,
                                     onDecline = landingCandidateHost.onDecline,
+                                    onClearInjection = landingCandidateHost.onClearInjection,
                                     onCancel = landingCandidateHost.onCancel,
                                     hasCoordinator = landingCandidateHost.hasCoordinator,
                                     loadEvidence = landingCandidateHost.loadEvidence,

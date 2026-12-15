@@ -133,7 +133,6 @@ final class WatchWakeTests: XCTestCase {
         let expired = try XCTUnwrap(WatchWakeText.parse(F.expiryWake()))
         XCTAssertEqual(WatchWakeCard.meta(expired), "Queued by a watch, not typed by you")
         XCTAssertEqual(WatchWakeCard.rawSummary, "What the agent received")
-        XCTAssertEqual(WatchWakeCard.viewWatch, "View watch")
         XCTAssertEqual(WatchWakeCard.undelivered, "The session has not confirmed it received this.")
     }
 
@@ -228,6 +227,5 @@ final class WatchWakeTests: XCTestCase {
         XCTAssertEqual(WatchProjection.targetTitle(kind: .session, id: F.wakeTaskID, name: ""),
                        "Session 0195c0de")
         XCTAssertEqual(WatchProjection.targetTitle(kind: .unknown, id: "x", name: nil), "x")
-        XCTAssertEqual(WatchProjection.shownTargets, 3)
     }
 }

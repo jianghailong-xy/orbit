@@ -1098,3 +1098,64 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── Agent-first landing (board docs/mocks/landing-agent-first): the owner brief, PREEXISTING rows, frame F ── */
+.candidate-owner-brief {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #93c5fd;
+  background: color-mix(in srgb, var(--surface, #fff) 94%, #3b82f6);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.candidate-owner-brief-head {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.candidate-step-row.is-preexisting {
+  background: rgba(100, 116, 139, 0.07);
+}
+
+.candidate-step-glyph.is-preexisting {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #64748b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.candidate-on-main-badge {
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+}
+
+.candidate-receipt-card.is-agents-fixing {
+  border-color: #cbd5e1;
+  background: var(--surface-2, #fbfcfd);
+}
+
+.candidate-status-pill.is-agents-fixing {
+  color: #334155;
+  background: #e2e8f0;
+}
+
+[data-theme='dark'] .candidate-owner-brief-head { color: #93c5fd; }
+[data-theme='dark'] .candidate-on-main-badge,
+[data-theme='dark'] .candidate-status-pill.is-agents-fixing { color: #cbd5e1; background: rgba(148, 163, 184, 0.18); border-color: rgba(148, 163, 184, 0.35); }

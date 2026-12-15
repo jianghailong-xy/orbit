@@ -73,10 +73,10 @@ func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{
 
 // sandboxInstructionLine is §7.4's line in the agent instructions, for every session whose tools include the sandbox
 // ones (the sandbox.check unit of the instruction registry, guarded by I10-sandbox-check).
-const sandboxInstructionLine = "When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there " +
-	"with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was, " +
-	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
-	"Run services as root or on high ports: file capabilities are not kept."
+const sandboxInstructionLine = "An Orbit Cloud sandbox gives you cloud computing resources on demand: an isolated machine with its own CPU, memory and disk, " +
+	"apart from this machine and production. Use one to run untrusted code, a check that needs root, another OS or a service such as Postgres, or a heavy " +
+	"check (a full test suite, a large build): create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` " +
+	"brings it back as it was, but you must start its services again. Run services as root or on high ports: file capabilities are not kept."
 
 // sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
 // per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
@@ -117,7 +117,7 @@ const (
 var sandboxNonPurgedStates = map[string]bool{
 	"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true,
 	"SEEDING": true, "RUNNING": true, "STOPPING": true, "STOPPED": true,
-	"WAKING": true, "QUEUED": true, "FAILED": true,
+	"WAKING": true, "QUEUED": true, "CANCELLED": true, "FAILED": true,
 }
 
 var sandboxActiveStates = map[string]bool{
@@ -224,14 +224,14 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	view := map[string]interface{}{
 		"id":            str,
 		"purpose":       map[string]interface{}{"type": []string{"string", "null"}, "description": "What the sandbox is for, as whoever created it said; null on one made before create asked."},
-		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, QUEUED, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, FAILED, LOST or DELETING. QUEUED: Orbit Cloud has no room for it yet."},
+		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, PROVISIONING, UNPACKING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, QUEUED, CANCELLED, FAILED or PURGED. QUEUED: Orbit Cloud has no room for it yet. CANCELLED: stopped on purpose before its first run; nothing is kept and it cannot be woken."},
 		"stopsAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
 		"purgeAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
 		"failure":       map[string]interface{}{"type": []string{"string", "null"}},
 		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
-		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, and its position."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
 	}
 	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID", "WINDOWS"}}
 	view["profile"] = map[string]any{"type": []string{"string", "null"}}
@@ -243,7 +243,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": "sandbox_create",
 			"description": "Create an Android emulator for APK testing, a Windows 11 machine for Windows tests, native builds and desktop apps, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
-				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
+				"disk, for a check that needs root, another OS or a service, untrusted code, or a heavy check. Returns at once with state RESOLVING and its id; this " +
 				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux and Windows, run commands with bg_run {sandbox: id}, which records " +
 				"the job you cite as evidence. " + sandboxWindowsAdvice + " purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
@@ -281,7 +281,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		{
 			"name": "sandbox_list",
-			"description": fmt.Sprintf("List this account's non-purged sandboxes (this session's first, then active/queued, then stopped/wakeable, then failed), "+
+			"description": fmt.Sprintf("List this account's non-purged sandboxes (this session's first, then active/queued, then stopped/wakeable, then failed or cancelled), "+
 				"newest first within each group: each with its purpose, state, disk used, the date its storage is purged and the session it runs for. "+
 				"Its mount shows the mounting session, mode, start time, unwatched directories, memory budget and use, and the reason a mount ended. "+
 				"Filter with query (matches purpose, image, or exact sandbox id), state (active, wakeable, or a specific state), or mine (only this session's sandboxes), "+
@@ -296,7 +296,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				},
 				"state": map[string]interface{}{
 					"type":        "string",
-					"description": "Filter by state: active, wakeable (stopped or ran-then-failed with disk kept), or a specific state (RUNNING, STOPPED, QUEUED, STARTING, WAKING, SEEDING, STOPPING, FAILED).",
+					"description": "Filter by state: active, wakeable (stopped or ran-then-failed with disk kept), or a specific state (RUNNING, STOPPED, QUEUED, STARTING, WAKING, SEEDING, STOPPING, CANCELLED, FAILED).",
 				},
 				"mine": map[string]interface{}{
 					"type":        "boolean",
@@ -344,7 +344,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": "sandbox_stop",
 			"description": "Stopping Android discards its apps and data, and stopping Windows its files and installed programs. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
-				"(30 days). sandbox_wake brings it back. Stop a sandbox when you are done with it.",
+				"(30 days). sandbox_wake brings it back. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Stop a sandbox when you are done with it.",
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": sandboxOut,
 			"annotations":  map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
@@ -815,7 +815,7 @@ func sandboxRowBucket(row map[string]any, sessionID string) int {
 	switch getString(row, "state") {
 	case "STOPPED":
 		return 2
-	case "FAILED":
+	case "FAILED", "CANCELLED":
 		return 3
 	default:
 		return 1

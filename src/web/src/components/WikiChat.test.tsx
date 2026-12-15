@@ -166,7 +166,8 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
     if (path.endsWith('/turns/current-work-routing')) {
       const turnId = `T${writes.length + 1}`;
       // While a turn runs, the server writes a message sent into it as a steer, and queues one for the next turn.
-      const placement = session.runState === 'RUNNING' ? (body.intent === 'CURRENT_WORK' ? 'steer' : 'queued') : 'accepted';
+      // As the server places it: no intent goes into a running turn; NEXT_TURN waits for the next one.
+      const placement = session.runState === 'RUNNING' ? (body.intent === 'NEXT_TURN' ? 'queued' : 'steer') : 'accepted';
       return reply(201, { turnId, seq: writes.length + 1, kind: placement === 'steer' ? 'steer' : 'message', placement, ...(placement === 'steer' ? { targetTurnId: 'T1' } : {}) });
     }
     return reply(200, { ok: true });
@@ -692,7 +693,6 @@ describe('the attachments (design §4.2, board 42 ①)', () => {
     expect(sent.body).toEqual({
       clientTurnId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       content: 'Why three?',
-      intent: 'NEXT_TURN',
       wikiContext: { selection: { docSlug: 'session-runtime', sectionKey: 's7', sentenceIds: ['s7-0-1'] } },
     });
     // The next message starts with the page in view again and no quote; what went stays as it went.
@@ -918,7 +918,9 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
     await act(async () => { into.focus(); await new Promise((resolve) => setTimeout(resolve, 150)); });
     expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(/^Send into the current turn · .*Enter, or hold, to queue it for the next turn$/u);
     await press(into);
-    expect(turns()[0]!.body).toMatchObject({ content: 'Read the lease from the config, not the constant.', intent: 'CURRENT_WORK' });
+    // The composer names no intent: the server puts it into the running turn.
+    expect(turns()[0]!.body).toMatchObject({ content: 'Read the lease from the config, not the constant.' });
+    expect(turns()[0]!.body).not.toHaveProperty('intent');
     // ⌥Enter queues it for the next turn instead.
     await type('Then run the spec again.');
     await act(async () => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true, cancelable: true })));
@@ -978,7 +980,8 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
         { scope: 'sessionId=S1chat', name: 'heartbeats.png', type: 'image/png', id: 'ATT3' },
         { scope: 'sessionId=S1chat', name: 'heartbeats.csv', type: 'text/csv', id: 'ATT4' },
       ]);
-      expect(turns().at(-1)!.body).toMatchObject({ content: 'And the heartbeats.', intent: 'NEXT_TURN', attachmentIds: ['ATT3', 'ATT4'] });
+      expect(turns().at(-1)!.body).toMatchObject({ content: 'And the heartbeats.', attachmentIds: ['ATT3', 'ATT4'] });
+      expect(turns().at(-1)!.body).not.toHaveProperty('intent');
       expect(composer()!.querySelector('.composer-attachments > :not(.wk-chat-chip)')).toBeNull();
     } finally {
       URL.createObjectURL = own.create;

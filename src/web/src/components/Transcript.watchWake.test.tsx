@@ -139,8 +139,7 @@ describe('a turn a watch queued', () => {
     expect(text(fold, '.watch-wake-changed')).toBe(`Task ${uuidToBase62(TASK)} is now FAILED`);
     // Who queued it, said in the fold: when is on the line.
     expect(text(fold, '.bgwake-meta')).toBe('Queued by a watch, not typed by you · generation 1');
-    const view = [...fold.querySelectorAll('a')].find((a) => a.textContent === 'View watch');
-    expect(view?.getAttribute('href')).toBe(`/following?watch=${uuidToBase62(WATCH)}`);
+    expect([...fold.querySelectorAll('a')].some((a) => a.textContent === 'View watch')).toBe(false);
     // What the agent read is kept, whole, one more disclosure away.
     const raw = fold.querySelector('details.bgwake-raw')!;
     expect(raw.hasAttribute('open')).toBe(false);

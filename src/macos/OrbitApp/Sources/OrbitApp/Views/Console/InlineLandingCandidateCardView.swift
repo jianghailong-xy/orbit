@@ -4,8 +4,9 @@ import OrbitKit
 /// Inline Live Landing Card in the Coordinator Session Dialog (docs/design/agent-first-landing.md §11.3,
 /// mockup 05): renders directly under `landing_submit_candidate` tool calls with a 5-stage strip
 /// (`Prepare -> Plan -> Verify -> Judge -> Land`), Policy Agent Turn 1/Turn 2 notes + `Transcript ›`,
-/// live `SHELL`/`AGENT` step rows (`Log ›`/`Watch ›`), inline `Not now` / `Merge into main`,
-/// and an automatically collapsed compact settled receipt once `LANDED`.
+/// live `SHELL`/`AGENT` step rows (`Log ›`/`Watch ›`), inline `Decline…` / `Merge into main`,
+/// and an automatically collapsed compact settled receipt once `LANDED`. A NEEDS_OWNER review reads the
+/// coordinator question bound to it and the project's coordinator; a decline reads its resubmission (frames C–G).
 struct InlineLandingCandidateCardView: View {
     let call: LandingCandidateCall
 
@@ -15,6 +16,10 @@ struct InlineLandingCandidateCardView: View {
     #endif
     @State private var candidate: ProjectLandingCandidate?
     @State private var hasCoordinator = false
+    @State private var boundQuestion: ProjectOpenItemRow?
+    @State private var projectName: String?
+    @State private var coordinatorSessionId: String?
+    @State private var newLandingSessionId: String?
     @State private var expandedWhenSettled = false
     @State private var acting = false
     @State private var actionError: String?
@@ -58,9 +63,18 @@ struct InlineLandingCandidateCardView: View {
                         hasCoordinator: hasCoordinator,
                         showStageStrip: true,
                         chatCard: true,
-                        onApprove: candidate.state == .awaitingOwner ? { approve(candidate) } : nil,
-                        onDecline: candidate.state == .awaitingOwner ? { decline(candidate) } : nil,
-                        onCancel: candidate.state.isCancellable ? { cancel(candidate) } : nil)
+                        boundQuestion: boundQuestion,
+                        projectName: projectName,
+                        coordinatorSessionId: coordinatorSessionId,
+                        newLandingSessionId: newLandingSessionId,
+                        onApprove: candidate.state == .awaitingOwner && candidate.ownerMayMerge
+                            ? { approve(candidate) } : nil,
+                        onDecline: candidate.state == .awaitingOwner ? { kind, reason in
+                            decline(candidate, kind: kind, reason: reason)
+                        } : nil,
+                        onCancel: candidate.state.isCancellable ? { cancel(candidate) } : nil,
+                        onAnswer: { option in answer(option) },
+                        onClearInjection: candidate.ownerMayClearInjection ? { clearInjection(candidate) } : nil)
                     if isCompactPhone && candidate.state == .landed {
                         Button("\(InlineLandingCopy.collapse) ⌃") {
                             withAnimation(.easeInOut(duration: 0.15)) { expandedWhenSettled = false }
@@ -168,18 +182,41 @@ struct InlineLandingCandidateCardView: View {
             if let resp = try? await api.projectLandingCandidates(call.projectId, candidateId: call.candidateId) {
                 if let match = call.candidateId.flatMap({ id in resp.candidates.first(where: { $0.id == id }) })
                     ?? resp.candidates.first {
-                    if !loadedCoordinator, !match.state.isTerminal, match.state != .awaitingOwner,
-                       match.plan?.steps.contains(where: InlineLandingCopy.stepLeftWithoutResult) == true,
+                    let verifyingWithoutResult = !match.state.isTerminal && match.state != .awaitingOwner
+                        && match.plan?.steps.contains(where: InlineLandingCopy.stepLeftWithoutResult) == true
+                    let coordinatorHeld = match.state == .awaitingOwner && match.reviewHolder == .coordinator
+                    if !loadedCoordinator, verifyingWithoutResult || coordinatorHeld || match.isAgentsFixing,
                        let project = try? await api.projectCriteria(projectID: call.projectId) {
                         hasCoordinator = project.coordinatorSessionId?.isEmpty == false
+                        coordinatorSessionId = project.coordinatorSessionId?.isEmpty == false ? project.coordinatorSessionId : nil
+                        let title = project.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        projectName = title.isEmpty ? nil : title
                         loadedCoordinator = true
+                    }
+                    // Frame D: the coordinator's question bound to this candidate is one of the owner's open items.
+                    if coordinatorHeld {
+                        if let items = try? await api.projectOpenItems(projectID: call.projectId) {
+                            boundQuestion = OwnerReviewLanding.boundQuestion(in: items.needsYou, candidateId: match.id)
+                        }
+                    } else {
+                        boundQuestion = nil
+                    }
+                    // Frame G: "New landing ›" opens the coordinator's resubmission; a moved-on landing's "Newer landing ›" too.
+                    if match.state == .declined || match.isMovedOn, let replacement = match.replacedByCandidateId, !replacement.isEmpty,
+                       newLandingSessionId == nil,
+                       let next = try? await api.projectLandingCandidates(call.projectId, candidateId: replacement) {
+                        newLandingSessionId = (next.candidates.first { $0.id == replacement } ?? next.candidates.first)?
+                            .landingSessionId
                     }
                     guard !Task.isCancelled else { return }
                     candidate = match
-                    if match.state.isTerminal { return }
+                    // A decline that lets the coordinator revise keeps reading until its resubmission appears.
+                    let awaitingResubmission = match.state == .declined && match.declineReasonKind != .doNotLand
+                        && newLandingSessionId == nil
+                    if match.state.isTerminal && !awaitingResubmission { return }
                 }
             }
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(nanoseconds: candidate?.state == .declined ? 15_000_000_000 : 4_000_000_000)
         }
     }
 
@@ -204,7 +241,24 @@ struct InlineLandingCandidateCardView: View {
         }
     }
 
-    private func decline(_ candidate: ProjectLandingCandidate) {
+    /// E2: "It's safe · let agents continue" clears the flag and hands the work back to agents (no Merge on this tree).
+    private func clearInjection(_ candidate: ProjectLandingCandidate) {
+        guard let api, !acting else { return }
+        acting = true
+        actionError = nil
+        Task {
+            do {
+                self.candidate = try await api.clearInjectionLandingCandidate(
+                    projectID: candidate.projectId.isEmpty ? call.projectId : candidate.projectId,
+                    candidateID: candidate.id)
+            } catch {
+                actionError = APIClient.failureReason(error)
+            }
+            acting = false
+        }
+    }
+
+    private func decline(_ candidate: ProjectLandingCandidate, kind: LandingDeclineReasonKind, reason: String) {
         guard let api, !acting else { return }
         acting = true
         actionError = nil
@@ -212,8 +266,29 @@ struct InlineLandingCandidateCardView: View {
             do {
                 _ = try await api.declineLandingCandidate(
                     projectID: candidate.projectId.isEmpty ? call.projectId : candidate.projectId,
-                    candidateID: candidate.id)
+                    candidateID: candidate.id, reason: reason, reasonKind: kind)
                 if let resp = try? await api.projectLandingCandidates(call.projectId, candidateId: candidate.id),
+                   let updated = resp.candidates.first {
+                    self.candidate = updated
+                }
+            } catch {
+                actionError = APIClient.failureReason(error)
+            }
+            acting = false
+        }
+    }
+
+    /// Frame D's Answer: the option goes to the question as on every question card; the server applies the binding.
+    private func answer(_ option: Int) {
+        guard let api, let row = boundQuestion, !acting else { return }
+        acting = true
+        actionError = nil
+        Task {
+            do {
+                _ = try await api.answerOpenItem(projectID: call.projectId, itemID: row.itemId,
+                                                 OwnerAnswerRequest(option: option))
+                boundQuestion = nil
+                if let resp = try? await api.projectLandingCandidates(call.projectId, candidateId: row.landingApproval?.candidateId),
                    let updated = resp.candidates.first {
                     self.candidate = updated
                 }

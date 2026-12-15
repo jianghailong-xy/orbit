@@ -95,12 +95,21 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
     }
   });
 
-  it('locks the owner-review card literals across Web and Android', () => {
+  it('locks the owner-review card literals across Web, OrbitKit, and Android', () => {
     for (const [key, value] of [
       ...collectStringValues(OWNER_REVIEW_LANDING_COPY, 'OWNER_REVIEW_LANDING_COPY'),
       ...collectStringValues(COMPACT_LANDING_COPY, 'COMPACT_LANDING_COPY'),
     ]) {
+      expect(swiftSource, `OrbitKit missing ${key} = "${value}"`).toContain(`"${value}"`);
       expect(kotlinSource, `Android missing ${key} = "${value}"`).toContain(`"${value}"`);
+    }
+    expect(OWNER_REVIEW_LANDING_COPY.SHELL_CHECKS_PASSED(6)).toBe('6 shell checks passed');
+    expect(OWNER_REVIEW_LANDING_COPY.ONE_QUESTION_BEFORE_LANDING('main')).toBe('One question before landing into main');
+    expect(OWNER_REVIEW_LANDING_COPY.APPLIES_TO_TREE('01e76c4')).toBe('Applies to tree 01e76c4 only');
+    expect(OWNER_REVIEW_LANDING_COPY.DECLINE_LEAD('main')).toBe('Nothing is pushed to main. The coordinator is told your reason.');
+    expect(OWNER_REVIEW_LANDING_COPY.TREE_NOTHING_PUSHED('01e76c4', 'main')).toBe('tree 01e76c4 · nothing pushed to main');
+    for (const fn of ['shellChecksPassed', 'oneQuestionBeforeLanding', 'appliesToTree', 'declineLead', 'treeNothingPushed']) {
+      expect(swiftSource, `OrbitKit missing OwnerReviewLandingCopy.${fn}`).toContain(`static func ${fn}(`);
     }
   });
 

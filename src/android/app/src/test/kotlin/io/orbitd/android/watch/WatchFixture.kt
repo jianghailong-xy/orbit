@@ -190,8 +190,7 @@ internal class FakeWatchServer {
     val lines: List<String> get() = calls.map { it.line }
 
     /** The four list reads answered from one list of watch rows, filtered as the server filters them. */
-    fun serve(rows: () -> List<JsonObject>, single: (String) -> Pair<Int, String>? = { null },
-        control: (String, String) -> Pair<Int, String>? = { _, _ -> null }) {
+    fun serve(rows: () -> List<JsonObject>) {
         respond = { call ->
             val parts = call.path.removePrefix("/api/").split('/')
             when {
@@ -203,9 +202,6 @@ internal class FakeWatchServer {
                         else -> true
                     }
                 }).toString()
-                parts.size == 2 && parts[0] == "watches" && call.method == "GET" -> single(parts[1])
-                    ?: rows().firstOrNull { it["id"]?.jsonPrimitive?.content == parts[1] }?.let { 200 to it.toString() } ?: (404 to """{"message":"Watch not found"}""")
-                parts.size == 3 && parts[0] == "watches" && call.method == "POST" -> control(parts[1], parts[2]) ?: (404 to "{}")
                 else -> 404 to "{}"
             }
         }

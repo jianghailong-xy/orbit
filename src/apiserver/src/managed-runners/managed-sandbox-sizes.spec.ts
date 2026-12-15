@@ -32,10 +32,10 @@ test('Pod requests and limits follow the profile: CPU request = requestFactor x 
     return { ...rest, ...(sizes === undefined ? {} : { sizes }) };
   };
   for (const [sandbox, requestCpu, limitCpu] of [
-    [withFactors(), '1125m', '3'],
+    [withFactors(), '750m', '3'],
     [withFactors({ cpuRequestFactor: 1 }), '1500m', '3'],
-    [withFactors({ cpuRequestFactor: 0.5, cpuLimitFactor: 3 }), '750m', '4500m'],
-    [withFactors({ cpuLimitFactor: 1 }), '1125m', '1500m'],
+    [withFactors({ cpuRequestFactor: 0.25, cpuLimitFactor: 3 }), '375m', '4500m'],
+    [withFactors({ cpuLimitFactor: 1 }), '750m', '1500m'],
   ] as const) {
     for (const pod of [buildSandboxRunPod(row, sandbox), buildSandboxUnpackPod(row, sandbox)]) {
       const { requests, limits } = resourcesOf(pod);
@@ -53,7 +53,7 @@ test('absent sizes are today\'s figures: 1 core, 4 GiB of memory and 10 GiB of d
     memoryGiBPerCore: 4,
     diskGiBPerCore: 10,
     ephemeralMiB: 1024,
-    cpuRequestFactor: 0.75,
+    cpuRequestFactor: 0.5,
     cpuLimitFactor: 2,
   });
 });
@@ -95,7 +95,7 @@ test('the profile holds no CPU, memory or disk ceiling: one that names any is to
     parseSandboxSizes(sizes, problems);
     return problems;
   };
-  assert.deepEqual(problemsOf({ cpuMillis: { default: 2000 }, memoryGiBPerCore: 4, diskGiBPerCore: 10, ephemeralMiB: 1024, cpuRequestFactor: 0.75, cpuLimitFactor: 2 }), []);
+  assert.deepEqual(problemsOf({ cpuMillis: { default: 2000 }, memoryGiBPerCore: 4, diskGiBPerCore: 10, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2 }), []);
   assert.deepEqual(problemsOf({ cpuRequestFactor: 0 }), ['sandbox.sizes.cpuRequestFactor must be a number greater than 0 and at most 1']);
   assert.deepEqual(problemsOf({ cpuRequestFactor: 1.5 }), ['sandbox.sizes.cpuRequestFactor must be a number greater than 0 and at most 1']);
   // No default CPU is too large for the profile: nothing in it or in the code is a ceiling to hold it to.
@@ -114,7 +114,7 @@ test('the profile holds no CPU, memory or disk ceiling: one that names any is to
 test('the example profile and the code name no CPU, memory or disk ceiling', () => {
   const repo = path.resolve(__dirname, '..', '..', '..', '..');
   const example = JSON.parse(readFileSync(path.join(repo, 'deploy/managed-runner/manager-profile-sandbox.example.json'), 'utf8')) as { sizes: Record<string, unknown> };
-  assert.deepEqual(example.sizes, { cpuMillis: { default: 1000 }, memoryGiBPerCore: 4, diskGiBPerCore: 10, ephemeralMiB: 1024, cpuRequestFactor: 0.75, cpuLimitFactor: 2 });
+  assert.deepEqual(example.sizes, { cpuMillis: { default: 1000 }, memoryGiBPerCore: 4, diskGiBPerCore: 10, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2 });
   const problems: string[] = [];
   parseSandboxSizes(example.sizes, problems);
   assert.deepEqual(problems, []);

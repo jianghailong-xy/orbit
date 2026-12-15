@@ -273,6 +273,7 @@ var catalogCLIExemptions = map[string]string{
 	"integration_observe":             "asks for an observation as the project's coordinator session: a terminal outside one is refused by the server",
 	"policy_gate_submit_plan":         "submits a Turn 1 InspectionPlan as the system POLICY_GATE session: a terminal is no such session",
 	"policy_gate_record_verdict":      "records a Turn 2 GateVerdict as the system POLICY_GATE session: a terminal is no such session",
+	"policy_gate_amend_plan":          "amends the plan in Turn 2 as the system POLICY_GATE session: a terminal is no such session",
 	"verifier_report_step_result":     "reports a runtime AGENT_CHECK result as the system LANDING_VERIFIER session: a terminal is no such session",
 	"session_turns":                   "reads another session's conversation as the calling session, which the server's door requires: a terminal outside one is refused",
 }
@@ -294,6 +295,7 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"integration_retry":               true,
 	"policy_gate_submit_plan":         true,
 	"policy_gate_record_verdict":      true,
+	"policy_gate_amend_plan":          true,
 	"verifier_report_step_result":     true,
 	"open_item_hand_over":             true,
 	"project_ruling_record":           true,
@@ -5327,6 +5329,10 @@ var catalogMetadata = map[string]operationMeta{
 		Object: objectProject,
 		Intent: "Sign a candidate's Turn 2 GateVerdict from a POLICY_GATE session.",
 	},
+	"policy_gate_amend_plan": {
+		Object: objectProject,
+		Intent: "Replace, drop or add steps of a candidate's own InspectionPlan in Turn 2 from a POLICY_GATE session.",
+	},
 	"verifier_report_step_result": {
 		Object: objectProject,
 		Intent: "Report a runtime AGENT_CHECK verification result from a LANDING_VERIFIER session.",
@@ -5809,9 +5815,9 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_stop": {
 		Object:          objectSandbox,
-		Intent:          "Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded.",
-		SuccessEvidence: "A receipt naming the purge date (purgeAt).",
-		Returns:         "The sandbox (JSON): id, state, purgeAt.",
+		Intent:          "Stop a sandbox (cancelling one that has not run yet with nothing kept). Otherwise Linux storage is kept until the purge date, and Android apps and data are discarded.",
+		SuccessEvidence: "A receipt naming the purge date (purgeAt) or CANCELLED with a cancellation message.",
+		Returns:         "The sandbox (JSON): id, state, stopReason, purgeAt, message.",
 	},
 	"sandbox_delete": {
 		Object:          objectSandbox,

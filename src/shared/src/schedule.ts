@@ -1743,6 +1743,14 @@ export function scheduleNeedsCount(
   return schedules + (list.waitingTasks ?? []).filter((t) => cantRead(t.condition)).length;
 }
 
+/**
+ * Whether a scheduled run is running now: the running dot on Scheduled in the drawer, as a workspace's row wears one.
+ * A queued run waits for a slot and an AWAITING_APPROVAL one waits on you, so neither lights it.
+ */
+export function scheduleRunning(list: Pick<ScheduleListResponse, 'runs'> | null | undefined): boolean {
+  return (list?.runs ?? []).some((run) => run.state === 'RUNNING');
+}
+
 /** A schedule's row circle on the page: its Failed tag stays off while a run of it is under way. */
 export function scheduleRowCircle(
   schedule: Pick<ScheduleView, 'id' | 'state' | 'consecutiveFailures'>,

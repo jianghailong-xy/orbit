@@ -184,6 +184,8 @@ type integrationResult struct {
 	ChangedPaths       []string
 	DiffStat           string
 	DiffExcerpt        string
+	// RetiredCandidateRefsDeleted is a PREPARE_CANDIDATE's answer about its RetiredCandidateRefs.
+	RetiredCandidateRefsDeleted []string
 	Checks             []IntegrationCheckResult
 	Conflicts          []string
 	ErrorCode          string
@@ -353,7 +355,7 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 			rounds = 0
 		}
 	case "PREPARE_CANDIDATE":
-		one = prepareCandidateOnce
+		one = prepareCandidateAndRetireRefs
 		rounds = 0
 	case "LANDING_STEP_SHELL":
 		one = landingStepShellOnce
@@ -3137,6 +3139,7 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		ChangedPaths:         result.ChangedPaths,
 		DiffStat:             result.DiffStat,
 		DiffExcerpt:          result.DiffExcerpt,
+		RetiredCandidateRefsDeleted: result.RetiredCandidateRefsDeleted,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,
 		Conflicts:            result.Conflicts,

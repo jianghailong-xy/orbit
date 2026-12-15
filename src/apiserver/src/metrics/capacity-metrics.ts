@@ -287,7 +287,7 @@ async function readSandboxes(db: GaugeReader): Promise<KeptSandboxGauges> {
            COALESCE(sum(reserved_attachments) FILTER (WHERE "state" <> 'QUEUED'), 0)::int AS attachments,
            COALESCE(sum(reserved_disk_gib), 0)::float8 AS disk_gib,
            (SELECT count(*) FROM (
-              SELECT 1 FROM managed_sandbox WHERE reserved_disk_gib > 0 AND NOT ("state" = 'FAILED' AND NOT has_run) AND "state" <> 'PURGED'
+              SELECT 1 FROM managed_sandbox WHERE reserved_disk_gib > 0 AND NOT ("state" = 'FAILED' AND NOT has_run) AND "state" NOT IN ('PURGED', 'CANCELLED')
                GROUP BY account_id HAVING count(*) >= ${SANDBOX_KEPT_CAP}) a)::int AS accounts_kept
       FROM managed_sandbox`);
   // The requests that left the queue, from their QUEUE_ENDED lines: how each ended, and for those that ran, how long

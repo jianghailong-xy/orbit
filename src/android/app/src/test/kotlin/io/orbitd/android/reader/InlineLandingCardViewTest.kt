@@ -230,6 +230,43 @@ class InlineLandingCardViewTest {
         assertTrue(approved)
     }
 
+    @Test fun awaitingOwnerCardHidesMergeWhenOwnerActionsMergeIsFalse() {
+        val refused = sampleCandidate(state = LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "NEEDS_OWNER")
+            .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = false))
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(candidate = refused, onApprove = { null }, onDecline = { _, _, _ -> null }, now = now)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
+    @Test fun ownerActionsDecodeAndAMissingFieldKeepsMerge() {
+        val withField = ProjectLandingCandidate.decode(buildJsonObject {
+            put("id", "c1")
+            put("state", LandingCandidateStates.AWAITING_OWNER)
+            put("ownerActions", buildJsonObject { put("merge", false); put("decline", true); put("clearInjection", true) })
+        })!!
+        assertEquals(LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = true), withField.ownerActions)
+        assertFalse(withField.ownerMayMerge)
+
+        val olderServer = ProjectLandingCandidate.decode(buildJsonObject {
+            put("id", "c2")
+            put("state", LandingCandidateStates.AWAITING_OWNER)
+        })!!
+        assertNull(olderServer.ownerActions)
+        assertTrue(olderServer.ownerMayMerge)
+    }
+
     @Test fun settledLandedCardCollapsesCompactlyAndExpandsInPlace() {
         val candidate = sampleCandidate(
             state = LandingCandidateStates.LANDED,
@@ -537,9 +574,20 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
     }
 
+    @Test fun compactChatCardHidesMergeWhenOwnerActionsMergeIsFalse() {
+        showCompact(
+            sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "NEEDS_OWNER")
+                .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = false)),
+            onApprove = { null },
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
     // Frames C–G on the compact card: the web's compact card (CandidateReceiptCard `compact`) state by state.
 
-    private val reviewProject = Json.parseToJsonElement("""{"name":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
+    private val reviewProject = Json.parseToJsonElement("""{"title":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
 
     private fun heldCandidate(holder: String, reason: String) = sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true).copy(
         reviewHolder = holder,
@@ -575,6 +623,7 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:details").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("$tag:details-sheet").assertExists()
+        compose.onNode(hasText("Coordinator · Acme Notes") and hasAnyAncestor(hasTestTag("$tag:details-sheet")), useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("$tag:decide-myself").assertTextEquals("Decide myself ›").performClick()
         compose.waitForIdle()
         compose.onNode(hasTestTag("$tag:decline") and hasAnyAncestor(hasTestTag("$tag:details-sheet"))).assertTextEquals("Decline…")
@@ -601,11 +650,23 @@ class InlineLandingCardViewTest {
     @Test fun compactUntrustedReviewLeadsWithTheWarningAndKeepsTheOwnersButtons() {
         showCompact(heldCandidate(LandingReviewHolders.OWNER, "PROMPT_INJECTION"))
         val tag = "inline-landing:cand-ui-1"
-        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ Review this landing yourself")
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ The diff tried to steer the reviewer")
         compose.onNodeWithTag("$tag:status", useUnmergedTree = true).assertTextEquals("Needs you")
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("The diff tried to steer the reviewer.")
         compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
         compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main")
+    }
+
+    @Test fun compactUntrustedReviewHidesMergeWhenOwnerActionsMergeIsFalse() {
+        showCompact(
+            heldCandidate(LandingReviewHolders.OWNER, "PROMPT_INJECTION")
+                .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = true)),
+            onApprove = { null },
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ The diff tried to steer the reviewer")
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
     }
 
     @Test fun compactDeclinedReceiptSaysWhoDeclinedAndThatNothingWasPushed() {

@@ -3,31 +3,22 @@ import XCTest
 @testable import OrbitKit
 
 /// Where a watch's notification takes you. The server's push for a NOTIFY_USER match names the watch
-/// (`watchID`, its UUID) and no session (apiserver `PushService.notifyWatchMatched`); before this, the
-/// tap resolved to nothing because `Notifications.intent` only read `sessionID`.
+/// (`watchID`, its UUID) and no session (apiserver `PushService.notifyWatchMatched`); a watch has no
+/// page of its own, so the tap opens the app's home.
 final class WatchDeepLinkTests: XCTestCase {
     private typealias F = WatchFixture
 
-    func testWatchRouteRoundTripsThroughTheURLScheme() {
-        XCTAssertEqual(DeepLink.parse(DeepLink.url(for: .watch("4ZcDj8QnWm0KxO4hQ2Hn9V"))),
-                       .watch("4ZcDj8QnWm0KxO4hQ2Hn9V"))
-        XCTAssertEqual(DeepLink.parse(URL(string: "orbit://watch/4ZcDj8QnWm0KxO4hQ2Hn9V")!),
-                       .watch("4ZcDj8QnWm0KxO4hQ2Hn9V"))
-        XCTAssertEqual(DeepLink.url(for: .watch("W1")).absoluteString, "orbit://watch/W1")
-        XCTAssertNil(DeepLink.parse(URL(string: "orbit://watch")!))   // a watch link names one
-    }
-
-    func testAWatchRouteLandsOnFollowing() {
-        XCTAssertEqual(AppSection.forRoute(.watch("W1")), .following)
+    func testAWatchHasNoLinkOfItsOwn() {
+        XCTAssertNil(DeepLink.parse(URL(string: "orbit://watch/4ZcDj8QnWm0KxO4hQ2Hn9V")!))
     }
 
     /// The push as `NotificationManager` hands it over: string values only, so `generation` is gone.
-    func testTappingTheServersWatchPushOpensTheWatch() {
+    func testTappingTheServersWatchPushOpensHome() {
         let uuid = "0191f0a4-6c2e-7d3a-9b1e-2f4a5c6d7e8f"
         let userInfo = [Notifications.keyWatch: uuid, "kind": "watch-matched"]
         XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
                                             userInfo: userInfo),
-                       .open(.watch(uuid)))
+                       .open(.active))
     }
 
     func testASessionAlertStillOpensItsSession() {
@@ -39,7 +30,7 @@ final class WatchDeepLinkTests: XCTestCase {
     }
 
     /// Keyed like the server's push (`watch-<uuid>-<generation>`), so a device that gets both shows one.
-    func testTheLocalMatchAlertCollapsesWithTheServersPushAndOpensTheWatch() throws {
+    func testTheLocalMatchAlertCollapsesWithTheServersPushAndOpensHome() throws {
         let publicID = PublicID.newToken()
         let uuid = try XCTUnwrap(PublicID.toUUID(publicID))
         let content = Notifications.content(for: .watchMatched(watchID: publicID, generation: 1,
@@ -49,10 +40,10 @@ final class WatchDeepLinkTests: XCTestCase {
         XCTAssertEqual(content.title, "Watch matched")
         XCTAssertEqual(content.body, "All tasks finish")
         XCTAssertEqual(content.categoryIdentifier, "")
-        XCTAssertEqual(content.route, .watch(publicID))
+        XCTAssertEqual(content.route, .active)
         XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
                                             userInfo: content.userInfo),
-                       .open(.watch(publicID)))
+                       .open(.active))
     }
 
     func testOnlyANotifyWatchSeenLiveIsAnnouncedWhenItMatches() {

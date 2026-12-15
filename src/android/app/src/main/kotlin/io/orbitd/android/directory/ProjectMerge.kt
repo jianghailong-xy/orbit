@@ -212,6 +212,11 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
         api.declineLandingCandidate(projectId, candidate.id, reason, kind)
     }
 
+    /** E2's "It's safe · let agents continue": clears the injection flag and hands the work back to agents. */
+    suspend fun clearInjectionCandidate(candidate: ProjectLandingCandidate): String? = pressCandidate {
+        api.clearInjectionLandingCandidate(projectId, candidate.id)
+    }
+
     /** Agent-First Landing owner cancel of an in-flight candidate. */
     suspend fun cancelCandidate(candidate: ProjectLandingCandidate): String? = pressCandidate {
         api.cancelLandingCandidate(projectId, candidate.id)

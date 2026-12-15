@@ -87,6 +87,16 @@ class ScheduleAppTest {
             ScheduledStore.State(schedules = schedules, listRuns = listOf(run.copy(state = "FAILED"))).needsYouCount)
     }
 
+    @Test fun theDrawerMarksARunRunningNowNotOneQueuedOrWaitingOnYou() {
+        val run = ScheduleRunView(id = "r-c", scheduleId = "c", plannedAt = "2026-11-19T02:00:00.000Z", state = "RUNNING")
+        val schedules = listOf(view("c"))
+        assertEquals(false, ScheduledStore.State(schedules = schedules).running)
+        for (state in listOf("QUEUED", "AWAITING_APPROVAL", "CHANGED", "FAILED")) {
+            assertEquals(state, false, ScheduledStore.State(schedules = schedules, listRuns = listOf(run.copy(state = state))).running)
+        }
+        assertEquals(true, ScheduledStore.State(schedules = schedules, listRuns = listOf(run.copy(state = "QUEUED"), run)).running)
+    }
+
     @Test fun aConversationsCardsAndChangesGoWhereTheyHappenedAndARunGetsItsStripAndReport() {
         val card = ScheduleCard(id = "c1", kind = "CREATE", createdAt = "2026-11-14T10:00:30.000Z")
         val record = ScheduleChangeRecord(scheduleId = schedule, title = "Codex stable check", revision = 2, changedBy = "SESSION",

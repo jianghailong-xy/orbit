@@ -299,7 +299,7 @@ class CardIncrementsDeviceTest : IncrementDeviceTest() {
         verify("the task's run session folds into the task's row", !exists(hasTestTag("watch-strip-target:$watch:$run")))
         verify("the task row is the task's, by its title", says("watch-strip-target:$watch:$task", "Ship it"))
         verify("the running session's pill spins", exists(hasTestTag("pill-spinner") and hasAnyAncestor(hasTestTag("watch-strip-target:$watch:$child")), unmerged = true))
-        verify("the Watching card has no footer links", listOf(WatchProjection.STRIP_MANAGE, WatchProjection.STRIP_OPEN_TASK, WatchProjection.STRIP_OPEN_SESSION)
+        verify("the Watching card has no footer links", listOf(WatchProjection.STRIP_OPEN_TASK, WatchProjection.STRIP_OPEN_SESSION)
             .none { exists(hasText(it), unmerged = true) })
         capture("02-watching-open")
         if (exists(hasTestTag("session-tasks"))) {

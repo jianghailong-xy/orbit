@@ -366,6 +366,10 @@ public enum InlineLandingCopy {
         case pending
         case failed
         case awaitingOwner
+        /// The amber ◆ of a stage that needs a person's judgment, never a failure (web `decision`).
+        case decision
+        /// The red ◆ of untrusted content only the owner may review (frame E, web `decision-urgent`).
+        case decisionUrgent
     }
 
     public struct StagePill: Equatable, Sendable, Identifiable {
@@ -382,8 +386,8 @@ public enum InlineLandingCopy {
 
     /// Computes the 5-stage strip (`Prepare -> Plan -> Verify -> Judge -> Land`/`Approve`) for a candidate.
     public static func stages(for candidate: ProjectLandingCandidate) -> [StagePill] {
-        let steps = candidate.plan?.steps ?? []
-        let passedCount = steps.filter { $0.status.isGreen }.count
+        let steps = candidate.currentSteps
+        let passedCount = steps.filter { $0.status.isGreen || $0.status == .preexisting }.count
         let totalSteps = steps.count
         let verifyLabel = totalSteps > 0 ? "\(stageVerify) \(passedCount)/\(totalSteps)" : stageVerify
         let judgeLabel: String = {
@@ -502,10 +506,12 @@ public enum InlineLandingCopy {
         case verified(String)
         case failed(String)
         case plain(String)
+        /// A bold lead and the sentence after it: "Why it stopped: …", "Coordinator asks …".
+        case lead(String, String)
     }
 
     public static func chatLine(for candidate: ProjectLandingCandidate, now: Date = Date()) -> ChatLine {
-        let steps = candidate.plan?.steps ?? []
+        let steps = candidate.currentSteps
         let branch = shortBranch(candidate.upstreamRef)
         let tree = candidate.candidateTreeSha.map(shortSha)
         switch candidate.state {
@@ -514,7 +520,7 @@ public enum InlineLandingCopy {
             if !summary.isEmpty { return .plain(summary) }
             return candidate.candidateTreeSha.map { .verified(verifiedEqualsLanded($0)) } ?? .plain(gatePassed)
         case .awaitingOwner:
-            return candidate.candidateTreeSha.map { .verified(verifiedTree($0)) } ?? .plain(awaitingYourApproval)
+            return OwnerReviewLanding.treeSeal(candidate).map { .verified($0) } ?? .plain(awaitingYourApproval)
         case .failed, .conflict:
             if let step = steps.first(where: { $0.status.isRed }) {
                 let summary = step.summary?.split(separator: "\n").first.map(String.init)
@@ -534,7 +540,7 @@ public enum InlineLandingCopy {
 
     /// Compact settled summary: `2 Shell ✓ · 1 Agent ✓ (2 screenshots) · Policy Agent signed PASS`.
     public static func settledSummaryLine(for candidate: ProjectLandingCandidate) -> String {
-        let steps = candidate.plan?.steps ?? []
+        let steps = candidate.currentSteps
         let shellCount = steps.filter { $0.kind == .shell }.count
         let agentCount = steps.filter { $0.kind == .agentCheck }.count
         let screenshots = steps.flatMap(\.evidenceFileIds).count
@@ -548,6 +554,357 @@ public enum InlineLandingCopy {
             parts.append("Policy Agent signed \(verdict.rawValue)")
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Owner review of a NEEDS_OWNER landing and its decline (board landing-card-needs-owner-native, frames C–G)
+
+/// Web `OWNER_REVIEW_LANDING_COPY`, word for word (`landingPolicy.parity.test.ts` locks it across the three clients;
+/// the few words step 1 already drew stay in `InlineLandingCopy`).
+public enum OwnerReviewLandingCopy {
+    public static let coordinatorSorting = "Coordinator is sorting out one check"
+    public static let coordinatorHandling = "Coordinator handling"
+    public static let whyItStopped = "Why it stopped:"
+    public static let coordinator = "Coordinator"
+    public static let coordinatorWorking = "Reading the reviewer's report · will fix the plan or ask you one question"
+    public static let openConversation = "Open conversation"
+    public static let nothingToDoYet = "Nothing for you to do yet"
+    public static let decideMyself = "Decide myself"
+    // NEEDS_A_DECISION, NO_RESULT, NO_RESULT_YET, NO_RESULT_COORDINATOR_HANDLES and VERIFIER_NOTE are InlineLandingCopy's.
+    public static let waitsForCheckAbove = "Waits for the check above"
+    public static func shellChecksPassed(_ count: Int) -> String { "\(count) shell \(count == 1 ? "check" : "checks") passed" }
+    public static let show = "Show"
+    public static let hide = "Hide"
+    public static let reviewerPlanAndSignOff = "Reviewer's plan and sign-off"
+    public static func oneQuestionBeforeLanding(_ branch: String) -> String { "One question before landing into \(branch)" }
+    public static let needsYou = "Needs you"
+    public static let coordinatorAsks = "Coordinator asks"
+    public static let recommended = "Recommended"
+    public static func appliesToTree(_ sha7: String) -> String { "Applies to tree \(sha7) only" }
+    public static let answer = "Answer"
+    public static let yourAnswerStage = "Your answer"
+    public static let yourDecisionStage = "Your decision"
+    public static let untrustedTitle = "The diff tried to steer the reviewer"
+    public static let untrustedLead = "The diff tried to steer the reviewer."
+    public static let untrustedTail = "Agents don't handle this one; only you decide."
+    public static let declineEllipsis = "Decline…"
+    public static let declineTitle = "Decline this landing?"
+    public static func declineLead(_ branch: String) -> String { "Nothing is pushed to \(branch). The coordinator is told your reason." }
+    public static let declineNeedsChanges = "Needs changes"
+    public static let declineNeedsChangesHint = "The coordinator revises it and submits a new landing."
+    public static let declineDoNotLand = "Don't land this work"
+    public static let declineDoNotLandHint = "The coordinator stops and won't resubmit."
+    public static let declineNote = "Add a note (optional)"
+    public static let decline = "Decline"
+    public static let youDeclined = "You declined this landing"
+    public static let declined = "Declined"
+    public static let coordinatorStopped = "Coordinator stopped."
+    public static let coordinatorStoppedTail = "It won't resubmit this work."
+    public static let coordinatorRevising = "Coordinator is revising"
+    public static let coordinatorRevisingTail = "the plan after your “Needs changes”."
+    public static let newLanding = "New landing"
+    public static let coordinatorNotified = "Coordinator notified."
+    public static let coordinatorNotifiedTail = "It has your reason and decides what to do next."
+    public static let showChecks = "Show checks"
+    public static let hideChecks = "Hide checks"
+    public static func treeNothingPushed(_ sha7: String, _ branch: String) -> String { "tree \(sha7) · nothing pushed to \(branch)" }
+    // docs/landing-agent-first-design.md §3.4 (board docs/mocks/landing-agent-first).
+    public static let whatChangesForYou = "What changes for you"
+    public static let onMainBadge = "On main"
+    public static let alreadyFailingOnMain = "Already failing on main"
+    public static func failsSameOnMain(_ sha7: String?, _ detail: String?) -> String {
+        "Fails the same way on main\(sha7.map { " (\($0))" } ?? "")\(detail.map { ": \($0)" } ?? "") · not caused by this change"
+    }
+    public static func checkingMain(_ exitCode: Int?) -> String {
+        "\(exitCode.map { "Exit \($0) on this tree" } ?? "Failed on this tree") · checking whether main fails the same way…"
+    }
+    public static func checksDone(_ count: Int, _ sha7: String) -> String { "\(count) \(count == 1 ? "check" : "checks") done on tree \(sha7)" }
+    public static func alreadyOnMain(_ count: Int) -> String { "\(count) already failing on main" }
+    public static func checksDidntRun(_ count: Int) -> String { "\(count) \(count == 1 ? "check didn't" : "checks didn't") run" }
+    public static let cantMergeYet = "so this tree can't be merged yet."
+    public static let didntRun = "Didn't run"
+    public static let didntRunYet = "Didn't run yet · runs on the fixed landing"
+    public static let letAgentsContinue = "It's safe · let agents continue"
+    public static let agentsFixingTitle = "Agents are fixing a check before this can land"
+    public static let agentsFixing = "Agents fixing"
+    public static let agents = "Agents"
+    public static func agentsFixingLine(_ stepName: String?, _ toRun: Int) -> String {
+        [stepName.map { "Fixing “\($0)”, then submits a new landing" } ?? "Fixing the checks, then submits a new landing",
+         toRun > 0 ? "\(toRun) \(toRun == 1 ? "check" : "checks") still to run" : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+    public static let nothingForYouNotInNeedsYou = "Nothing for you to do · not in Needs you"
+    // design §3.6 / §10: a queued approval, a landing that moved on, and a step the reviewer replaced.
+    public static let approvedWaitsForLine = "Approved · lands after the landing ahead"
+    public static let movedOn = "This landing moved on"
+    public static let movedOnLine = "A newer landing of this work took its place."
+    public static let newerLanding = "Newer landing"
+    public static let replacedByReviewer = "Replaced by the reviewer"
+    public static func replacedByStep(_ stepName: String) -> String { "Replaced by the reviewer with “\(stepName)”" }
+}
+
+/// Web `COMPACT_LANDING_COPY`: the compact chat card's own words (board landing-card-compact-popup).
+public enum CompactLandingCopy {
+    public static let answer = "Answer"
+}
+
+/// Who an `AWAITING_OWNER` candidate is in front of, as the card draws it (web `OwnerReviewMode`):
+/// `coordinator` (C) — the coordinator holds it and has asked nothing yet; `question` (D) — it holds it and a
+/// question bound to it is open; `untrusted` (E1/E2) — the owner holds it because the gate saw untrusted content;
+/// `ownerReview` (N1, web `decision`) — the owner holds a mergeable candidate: a NEEDS_OWNER verdict for any other
+/// reason, or a PASS that carries a brief for the owner ("What changes for you").
+public enum OwnerReviewMode: Equatable, Sendable {
+    case coordinator
+    case question
+    case untrusted
+    case ownerReview
+}
+
+/// One owner button on an `AWAITING_OWNER` candidate, in the order the card draws them (design §2.4).
+public enum OwnerLandingButton: Equatable, Sendable {
+    case decline
+    /// E2's "It's safe · let agents continue".
+    case clearInjection
+    case merge
+}
+
+/// What the coordinator did with a decline (frame G), from the server's own fields.
+public enum LandingDeclinedNext: Equatable, Sendable {
+    case stopped
+    case revising
+    case notified
+}
+
+public enum OwnerReviewLanding {
+    /// Web `ownerReviewMode`: null for anything else, including a PASS with no brief that waits on the owner's approval.
+    public static func mode(for candidate: ProjectLandingCandidate, boundQuestion: ProjectOpenItemRow?) -> OwnerReviewMode? {
+        guard candidate.state == .awaitingOwner else { return nil }
+        if candidate.reviewHolder == .coordinator { return boundQuestion != nil ? .question : .coordinator }
+        if candidate.needsOwnerReason == .promptInjection { return .untrusted }
+        // A queued approval keeps its decision frame: the card then says it lands after the landing ahead.
+        if !candidate.ownerMayMerge && !candidate.approvalQueued { return nil }
+        if candidate.gateVerdict == .needsOwner { return .ownerReview }
+        if candidate.gateVerdict == .pass && candidate.ownerBriefText != nil { return .ownerReview }
+        return nil
+    }
+
+    /// The owner buttons the server's `ownerActions` allows (web `candidateOwnerActions`): a drawn button is never
+    /// refused, so there is no Merge when `ownerActions.merge` is false or an approval is already queued.
+    public static func ownerButtons(for candidate: ProjectLandingCandidate) -> [OwnerLandingButton] {
+        guard candidate.state == .awaitingOwner else { return [] }
+        var buttons: [OwnerLandingButton] = []
+        if candidate.ownerMayDecline { buttons.append(.decline) }
+        if candidate.ownerMayClearInjection { buttons.append(.clearInjection) }
+        if candidate.ownerMayMerge { buttons.append(.merge) }
+        return buttons
+    }
+
+    /// The tree seal (web `treeSeal`, design §3.4), without its ✓: only once every check is done, naming the reds
+    /// already on main; nil with no tree or unfinished checks. An older server sends no verification: "verified tree".
+    public static func treeSeal(_ candidate: ProjectLandingCandidate) -> String? {
+        guard let tree = candidate.candidateTreeSha.map(InlineLandingCopy.shortSha) else { return nil }
+        guard let verification = candidate.verification else { return InlineLandingCopy.verifiedTree(tree) }
+        guard verification == .complete else { return nil }
+        let steps = candidate.currentSteps
+        if steps.isEmpty { return InlineLandingCopy.verifiedTree(tree) }
+        let preexisting = steps.filter { $0.status == .preexisting }.count
+        return OwnerReviewLandingCopy.checksDone(steps.count, tree)
+            + (preexisting > 0 ? " · \(OwnerReviewLandingCopy.alreadyOnMain(preexisting))" : "")
+    }
+
+    /// E2: the checks an untrusted landing never ran (its verification INCOMPLETE), 0 otherwise.
+    public static func unfinishedInjectionCount(_ candidate: ProjectLandingCandidate, mode: OwnerReviewMode?) -> Int {
+        guard mode == .untrusted, candidate.verification == .incomplete else { return 0 }
+        return candidate.currentSteps.filter(\.status.neverRan).count
+    }
+
+    /// E2's banner tail: "2 checks didn't run, so this tree can't be merged yet."; nil on E1 and every other frame.
+    public static func unfinishedInjectionLine(_ candidate: ProjectLandingCandidate, mode: OwnerReviewMode?) -> String? {
+        let unrun = unfinishedInjectionCount(candidate, mode: mode)
+        return unrun > 0 ? "\(OwnerReviewLandingCopy.checksDidntRun(unrun)), \(OwnerReviewLandingCopy.cantMergeYet)" : nil
+    }
+
+    /// The line under a check that never ran: behind the red above, unrun on an incomplete tree, or to run on the
+    /// agents' fixed landing (frame F); nil for a step that ran. `folded` is whether the card draws the board's folds.
+    public static func waitLine(for step: ProjectLandingPlanStep, candidate: ProjectLandingCandidate, folded: Bool) -> String? {
+        let incomplete = candidate.verification == .incomplete
+        if candidate.isAgentsFixing, step.status.neverRan { return OwnerReviewLandingCopy.didntRunYet }
+        if incomplete, step.status.neverRan, folded { return OwnerReviewLandingCopy.didntRun }
+        if folded, step.status == .skippedUpstreamFail { return OwnerReviewLandingCopy.waitsForCheckAbove }
+        return nil
+    }
+
+    /// A PREEXISTING step's line ("Fails the same way on main (30a0a6c): … · not caused by this change"), or the
+    /// line of a failing shell step while main is being checked; nil otherwise.
+    public static func baselineLine(for step: ProjectLandingPlanStep) -> String? {
+        if step.status == .preexisting {
+            let base = step.baseline?.baseSha7.isEmpty == false ? step.baseline?.baseSha7 : nil
+            let detail = [step.baseline?.summary, step.summary]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+            return OwnerReviewLandingCopy.failsSameOnMain(base, detail)
+        }
+        if step.baseline?.outcome == "RUNNING" { return OwnerReviewLandingCopy.checkingMain(step.exitCode) }
+        return nil
+    }
+
+    /// Frame F's coordinator row: who fixes it and what is left to run.
+    public static func agentsFixingDetail(_ candidate: ProjectLandingCandidate) -> String {
+        let steps = candidate.currentSteps
+        return OwnerReviewLandingCopy.agentsFixingLine(steps.first { $0.status.isRed }?.name,
+                                                       steps.filter(\.status.neverRan).count)
+    }
+
+    /// Frame F's and the moved-on card's foot line: the tree and that nothing was pushed.
+    public static func nothingPushedLine(_ candidate: ProjectLandingCandidate) -> String {
+        let branch = InlineLandingCopy.shortBranch(candidate.upstreamRef)
+        return candidate.candidateTreeSha.map { OwnerReviewLandingCopy.treeNothingPushed(InlineLandingCopy.shortSha($0), branch) }
+            ?? "\(InlineLandingCopy.nothingPushedPrefix) \(branch)"
+    }
+
+    /// Web `boundLandingQuestion`: the open coordinator question bound to this candidate, if any.
+    public static func boundQuestion(in rows: [ProjectOpenItemRow], candidateId: String) -> ProjectOpenItemRow? {
+        rows.first { $0.kind == .coordinatorQuestion && $0.question != nil && $0.landingApproval?.candidateId == candidateId }
+    }
+
+    /// Web `stepNeedsDecision`: a step that stopped for a person's judgment rather than failing.
+    public static func stepNeedsDecision(_ step: ProjectLandingPlanStep) -> Bool {
+        step.status == .needsOwner || step.status == .inconclusive
+    }
+
+    /// Web `stepWaitsUpstream`: a step that never ran because one before it stopped.
+    public static func stepWaitsUpstream(_ step: ProjectLandingPlanStep) -> Bool {
+        step.status == .skippedUpstreamFail
+    }
+
+    /// Web `ownerReviewStagePills`: Judge is the amber ◆ that stopped it, and the last stage says what it waits on.
+    public static func stages(for candidate: ProjectLandingCandidate, mode: OwnerReviewMode) -> [InlineLandingCopy.StagePill] {
+        // A signed PASS that waits on the owner's approval (N1) keeps "✓ Judge PASS → Approve".
+        if mode == .ownerReview && candidate.gateVerdict == .pass { return InlineLandingCopy.stages(for: candidate) }
+        return InlineLandingCopy.stages(for: candidate).map { pill in
+            switch pill.id {
+            case "judge":
+                return .init(id: pill.id, label: InlineLandingCopy.stageJudge, state: .decision)
+            case "land":
+                switch mode {
+                case .coordinator: return .init(id: pill.id, label: InlineLandingCopy.stageLand, state: .pending)
+                case .question: return .init(id: pill.id, label: OwnerReviewLandingCopy.yourAnswerStage, state: .decision)
+                case .untrusted: return .init(id: pill.id, label: OwnerReviewLandingCopy.yourDecisionStage, state: .decisionUrgent)
+                case .ownerReview: return .init(id: pill.id, label: OwnerReviewLandingCopy.yourDecisionStage, state: .decision)
+                }
+            default:
+                return pill
+            }
+        }
+    }
+
+    /// The card's title in a review mode (web `reviewTitle`): N1 is "Ready to merge into main · 11 tasks".
+    public static func title(_ mode: OwnerReviewMode, branch: String, taskCount: Int = 0) -> String {
+        switch mode {
+        case .coordinator: return OwnerReviewLandingCopy.coordinatorSorting
+        case .question: return OwnerReviewLandingCopy.oneQuestionBeforeLanding(branch)
+        case .untrusted: return OwnerReviewLandingCopy.untrustedTitle
+        case .ownerReview: return InlineLandingCopy.readyToMergeTitle(branch, taskCount: taskCount)
+        }
+    }
+
+    /// The status pill in a review mode.
+    public static func pill(_ mode: OwnerReviewMode) -> String {
+        mode == .coordinator ? OwnerReviewLandingCopy.coordinatorHandling : OwnerReviewLandingCopy.needsYou
+    }
+
+    /// Web `firstSentence`: the text up to its first sentence end, without the stop.
+    public static func firstSentence(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        var sentence = trimmed
+        var index = trimmed.startIndex
+        while index < trimmed.endIndex {
+            let next = trimmed.index(after: index)
+            if ".!?".contains(trimmed[index]), index > trimmed.startIndex,
+               next == trimmed.endIndex || trimmed[next].isWhitespace {
+                sentence = String(trimmed[...index])
+                break
+            }
+            index = next
+        }
+        if let last = sentence.last, ".!?".contains(last) { sentence.removeLast() }
+        return sentence
+    }
+
+    /// "Why it stopped": the gate's summary, else the deciding step's note — its first sentence when the
+    /// coordinator handles that step (web `why`).
+    public static func why(_ candidate: ProjectLandingCandidate, hasCoordinator: Bool = false) -> String? {
+        if let summary = candidate.gateSummary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+            return summary
+        }
+        guard let step = candidate.plan?.steps.first(where: stepNeedsDecision) else { return nil }
+        if InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator) != nil {
+            return firstSentence(step.summary)
+        }
+        let note = step.summary?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return note?.isEmpty == false ? note : nil
+    }
+
+    /// The compact card's one line in a review mode or after a decline (web `compact`), nil when it has none.
+    public static func chatLine(for candidate: ProjectLandingCandidate, mode: OwnerReviewMode?,
+                                question: String?) -> InlineLandingCopy.ChatLine? {
+        if candidate.state == .declined { return .plain(nothingPushedLine(candidate)) }
+        if candidate.isAgentsFixing { return .plain(OwnerReviewLandingCopy.nothingForYouNotInNeedsYou) }
+        guard let mode else { return nil }
+        if mode == .untrusted { return .failed(OwnerReviewLandingCopy.untrustedLead) }
+        if mode == .question, let question { return .lead(OwnerReviewLandingCopy.coordinatorAsks, question) }
+        if mode == .ownerReview {
+            if let brief = candidate.ownerBriefText { return .lead("\(OwnerReviewLandingCopy.whatChangesForYou):", brief) }
+            return treeSeal(candidate).map { .verified($0) }
+        }
+        return why(candidate).map { .lead(OwnerReviewLandingCopy.whyItStopped, $0) }
+    }
+
+    /// The decline's `reason`: the kind's own words, then the owner's note (web `DeclineLandingDialog`).
+    public static func declineReason(kind: LandingDeclineReasonKind, note: String) -> String {
+        let label = kind == .doNotLand ? OwnerReviewLandingCopy.declineDoNotLand : OwnerReviewLandingCopy.declineNeedsChanges
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? label : "\(label): \(trimmed)"
+    }
+
+    /// "You declined this landing · 10:23".
+    public static func declinedTitle(_ candidate: ProjectLandingCandidate, now: Date = Date()) -> String {
+        guard let at = candidate.settledAt.flatMap({ OwnerConfirmations.receiptTime($0, now: now) }) else {
+            return OwnerReviewLandingCopy.youDeclined
+        }
+        return "\(OwnerReviewLandingCopy.youDeclined) · \(at)"
+    }
+
+    public static func declinedNext(_ candidate: ProjectLandingCandidate) -> LandingDeclinedNext {
+        if candidate.declineReasonKind == .doNotLand { return .stopped }
+        if candidate.replacedByCandidateId?.isEmpty == false { return .revising }
+        return .notified
+    }
+
+    /// Web Q4: every passed shell check folds into one row once there are two or more of them; one that fails the
+    /// same way on main stays on its own row.
+    public static func foldedShellSteps(_ steps: [ProjectLandingPlanStep]) -> [ProjectLandingPlanStep]? {
+        let shell = steps.filter { $0.kind == .shell }
+        let passed = shell.filter(\.status.isGreen)
+        guard passed.count >= 2, shell.allSatisfy({ $0.status.isGreen || $0.status == .preexisting }) else { return nil }
+        return passed
+    }
+
+    /// The folded shell row's total time, as web `formatDurationSeconds` writes it; nil with none recorded.
+    public static func totalDuration(_ steps: [ProjectLandingPlanStep]) -> String? {
+        let seconds = steps.reduce(0.0) { sum, step in
+            guard let start = step.startedAt.flatMap(RelativeTime.parse),
+                  let end = step.finishedAt.flatMap(RelativeTime.parse) else { return sum }
+            return sum + end.timeIntervalSince(start)
+        }
+        guard seconds > 0 else { return nil }
+        let safe = Int(seconds.rounded())
+        if safe < 60 { return "\(safe)s" }
+        return safe % 60 == 0 ? "\(safe / 60)m" : "\(safe / 60)m \(safe % 60)s"
+    }
+
+    /// The folded reviewer row's one-line summary: the plan's first sentence and the verdict.
+    public static func reviewerSummary(_ candidate: ProjectLandingCandidate) -> String {
+        [firstSentence(candidate.plan?.rationale),
+         candidate.gateVerdict.map { "verdict \($0.rawValue)" }].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
