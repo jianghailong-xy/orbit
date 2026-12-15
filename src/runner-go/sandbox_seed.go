@@ -109,12 +109,21 @@ func (s *bgJobService) startSandboxSeed(args map[string]interface{}) bgSocketRes
 	return bgSocketResponse{OK: true, Result: map[string]string{"seed": "starts when the sandbox takes commands"}}
 }
 
+// sandboxSeedFallback is what a failed seed tells the session to do instead. A Linux sandbox can mount the worktree,
+// which fetches only what is read, rather than copy the whole checkout over the link the seed used; Windows has no mount.
+func sandboxSeedFallback(kind string) string {
+	if kind == sandboxKindWindows {
+		return "copy what you need in with orbit sandbox cp"
+	}
+	return "mount this session's worktree with sandbox_mount, which reads files as they are needed (not from a Mac), or copy what you need in with orbit sandbox cp"
+}
+
 // requestSandboxSeed is the tool's and the in-session CLI's side: after sandbox_create {seed: checkout}, it asks this
 // session's runner to seed the sandbox. The result says what came of the request.
-func requestSandboxSeed(id string) string {
+func requestSandboxSeed(id, kind string) string {
 	_, err := bgSocketCall(os.Getenv(envBgSocket), os.Getenv(envBgToken), sandboxSeedOp, map[string]interface{}{"sandbox": id})
 	if err != nil {
-		return "not started: " + err.Error() + ". The seed fails after 120 s and the sandbox runs on; copy files in with orbit sandbox cp."
+		return "not started: " + err.Error() + ". The seed fails after 120 s and the sandbox runs on; " + sandboxSeedFallback(kind) + "."
 	}
 	return "the runner copies this session's checkout into /work once the sandbox takes commands"
 }
@@ -198,11 +207,11 @@ func (sd *sandboxSeeder) seed(ctx context.Context) string {
 	defer os.RemoveAll(work)
 	material, err := buildSandboxSeed(ctx, sd.checkout, work)
 	if err != nil {
-		return err.Error()
+		return err.Error() + "; " + sandboxSeedFallback(sd.kind)
 	}
 	if material.bytes > sandboxtar.MaxBytes {
-		return fmt.Sprintf("the checkout is %s as a seed (its HEAD as one commit, %s, and %d changed or untracked files), over the 4 GiB a seed copies; copy what you need with orbit sandbox cp",
-			humanBytes(material.bytes), humanBytes(material.bundleBytes), len(material.files))
+		return fmt.Sprintf("the checkout is %s as a seed (its HEAD as one commit, %s, and %d changed or untracked files), over the 4 GiB a seed copies; %s",
+			humanBytes(material.bytes), humanBytes(material.bundleBytes), len(material.files), sandboxSeedFallback(sd.kind))
 	}
 	sd.progress()
 	var stderr bytes.Buffer
@@ -332,12 +341,12 @@ type sandboxSeedMaterial struct {
 func buildSandboxSeed(ctx context.Context, checkout, work string) (*sandboxSeedMaterial, error) {
 	top, err := seedGit(ctx, checkout, nil, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return nil, errors.New("the session's checkout is not a git repository, so there is no checkout to seed; copy files in with orbit sandbox cp")
+		return nil, errors.New("the session's checkout is not a git repository, so there is no checkout to seed")
 	}
 	top = strings.TrimSpace(top)
 	head, err := seedGit(ctx, top, nil, "rev-parse", "--verify", "-q", "HEAD^{commit}")
 	if err != nil {
-		return nil, errors.New("the session's checkout has no commit yet; copy files in with orbit sandbox cp")
+		return nil, errors.New("the session's checkout has no commit yet")
 	}
 	head = strings.TrimSpace(head)
 	branch, _ := seedGit(ctx, top, nil, "symbolic-ref", "-q", "--short", "HEAD")

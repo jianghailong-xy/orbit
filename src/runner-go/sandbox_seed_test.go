@@ -444,7 +444,8 @@ func TestSandboxSeederReportsItsFailure(t *testing.T) {
 	t.Run("not a repository", func(t *testing.T) {
 		f := newFakeSandbox(t)
 		newTestSeeder(t, f, t.TempDir(), "SEEDING").run(context.Background())
-		if len(f.ends) != 1 || !strings.Contains(f.ends[0]["failure"].(string), "not a git repository") {
+		if len(f.ends) != 1 || !strings.Contains(f.ends[0]["failure"].(string), "not a git repository") ||
+			!strings.Contains(f.ends[0]["failure"].(string), "sandbox_mount") {
 			t.Fatalf("ends = %+v", f.ends)
 		}
 		if len(f.ops) != 0 {
@@ -608,7 +609,7 @@ func TestSandboxCreateWithSeedCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed, _ := data.(map[string]interface{})["seed"].(string)
-	if !strings.HasPrefix(seed, "not started: ") || !strings.Contains(seed, "orbit sandbox cp") {
+	if !strings.HasPrefix(seed, "not started: ") || !strings.Contains(seed, "orbit sandbox cp") || !strings.Contains(seed, "sandbox_mount") {
 		t.Errorf("seed = %q", seed)
 	}
 	data, _ = runSandboxTool(tr, "sess-1", "sandbox_create", map[string]interface{}{"purpose": "Seed nothing", "seed": "none"})
