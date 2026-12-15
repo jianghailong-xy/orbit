@@ -222,10 +222,10 @@ PENDING: numbers. The commands:
 
 | Gate | Command (run from HPC unless it says .3) |
 | --- | --- |
-| 1 Host memory | `probes/mem-sample.sh` on .3 (Pod cgroup, containers, daemon unit; RSS and PSS); `probes/guest-reclaim.sh` in the guest |
-| 2 Builds, fsync | `spike.sh ab spike-clh STEP REPS`: `bench.sh` STEP in runc and in the VM, alternating which goes first |
-| 3 32 checkouts | `spike.sh ab spike-clh checkouts 2` (`checkouts.test`: the runner's own `setupWorktree`, 32 times) |
-| 4 Wake | `probes/wake.sh clh …` and `probes/wake.sh runc …`, five each, alternating |
+| 1 Host memory | `window.sh idle`, `window.sh build …` and `window.sh after`: `probes/mem-sample.sh` on .3 (the Pod's cgroup and each container's, the daemon's unit, RSS and PSS; for runc, its rbd-nbd process), and `probes/guest-reclaim.sh` in the guest |
+| 2 Builds, fsync | `window.sh build STEP REPS`, which runs `spike.sh ab spike-clh STEP REPS`: `bench.sh` STEP in runc and in the VM, alternating which goes first |
+| 3 32 checkouts | `window.sh build checkouts 2` (`checkouts.test`: the runner's own `setupWorktree`, 32 times) |
+| 4 Wake | `window.sh wake 5`: `probes/wake.sh clh …` and `probes/wake.sh runc …`, alternating |
 | 5 No tenant storage on the host | `probes/host-exposure.sh` on .3 while the guest runs |
 | 6 Ceph refused, no key in the guest | `probes/ceph-refusal.sh` in the guest and in runc |
 | 7 Daemon kill | `probes/kill-prep.sh` (guest), `probes/kill-qsd.sh` (.3), `probes/xfs-replay.sh` (guest, next boot) |
@@ -312,3 +312,15 @@ PENDING: numbers. The commands:
     - So a guest can share a core with another tenant's guest, exposed to cross-thread side channels.
     - The isolation the design claims needs either microcode plus core scheduling (a newer kernel, which also allows
       Cloud Hypervisor v55) or SMT off, which halves .3's threads.
+12. **On a Pod stop, passt goes first, and the VM must outlive it.**
+    - Kubernetes sends SIGTERM to every container of a stopping Pod at once, and passt exits at once.
+    - Until 2026-12-15 05:17Z the spike's launcher treated any vhost-user disconnect as a dead backend and killed
+      Cloud Hypervisor. passt's socket closed 2 ms before the launcher's own SIGTERM handler could ask the guest to
+      shut down (bgj_8d4495a522cb). The guest lost what it had not yet written back: a file written just before
+      the stop came back with 0 bytes, and XFS replayed its log on the next boot.
+    - Now only the volume's socket is fatal. With that, the same file survived and the next mount was clean
+      (bgj_1c4e4f09ac17). Every gate 1–4 number comes from after the fix.
+    - Production should not depend on signal timing. Either run passt as a native sidecar, which Kubernetes stops
+      only after the main container has exited, or have the launcher own passt.
+    - A passt crash while the VM runs leaves the guest without network while Cloud Hypervisor retries the socket.
+      Production needs a rule for that too.
