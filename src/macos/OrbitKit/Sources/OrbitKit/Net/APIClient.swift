@@ -1646,12 +1646,13 @@ public final class APIClient: @unchecked Sendable {
         try await post("projects/\(projectID)/landings/\(candidateID)/approve", body: body)
     }
 
-    /// Owner interactive decline of an `AWAITING_OWNER` landing candidate.
+    /// Owner interactive decline of an `AWAITING_OWNER` landing candidate, with what it means for the work.
     public func declineLandingCandidate(projectID: String,
                                         candidateID: String,
-                                        reason: String? = nil) async throws -> DeclineLandingCandidateResponse {
+                                        reason: String? = nil,
+                                        reasonKind: LandingDeclineReasonKind? = nil) async throws -> DeclineLandingCandidateResponse {
         try await post("projects/\(projectID)/landings/\(candidateID)/decline",
-                       body: DeclineOrCancelLandingCandidateBody(reason: reason))
+                       body: DeclineOrCancelLandingCandidateBody(reason: reason, reasonKind: reasonKind))
     }
 
     /// Owner interactive cancel of a non-terminal landing candidate before the synchronous `PUSH` boundary.

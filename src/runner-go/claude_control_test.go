@@ -270,9 +270,19 @@ func TestControlRequestFailsWhenItsFrameCannotBeWritten(t *testing.T) {
 func TestControlRequestIsRefusedWhenTheQueueIsFull(t *testing.T) {
 	rt := newUnreadPipeRuntime(t)
 	filler := textFrame(strings.Repeat("x", 128*1024))
-	for i := 0; i < claudeWriteQueueDepth+1; i++ {
+	// The writer parks on the first frame. Wait until it has taken it: a writer that started only
+	// after the queue was full would free a place, and the interrupt would rightly be accepted.
+	if err := rt.send(filler); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(fakeClaudeTimeout); len(rt.slots) != claudeWriteQueueDepth; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the writer never took the first frame")
+		}
+	}
+	for i := 0; i < claudeWriteQueueDepth; i++ {
 		if err := rt.send(filler); err != nil {
-			break
+			t.Fatalf("filling place %d of the queue: %v", i, err)
 		}
 	}
 	if _, err := rt.requestControl(ctrlInterrupt); !errors.Is(err, errWriteQueueFull) {
