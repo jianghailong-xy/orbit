@@ -258,3 +258,86 @@ phase 0's numbers.
 2. Whether the spike may use a lab pool on the home Ceph cluster, or must bring its own Ceph.
 3. Whether a host-side `qemu-storage-daemon` per runner (holding the CephX key, outside the VM) is acceptable as
    "not through the host". It is the only design that satisfies the 2026-12-15 ruling.
+
+## 8. Fable's recommended design (2026-12-15), which supersedes §7 if the owner agrees
+
+A review by `claude-fable-5-2` (Orbit run 35EqX0PDjzOcePGWaFoUH) designed this from the scenario up. Its repo
+citations were spot-checked and hold.
+
+**Shape.** Keep Kubernetes, the manager and a hardened **runc** runner Pod, and run **Cloud Hypervisor inside it**.
+This is the shape the Android and Windows sandboxes already use:
+- KVM reaches the Pod through the device plugin and a group id, as uid 10001 (`managed-sandbox-pods.ts:390-406`);
+- networking is passt under a Localhost seccomp profile (`managed-sandbox-pods.ts:445-447`);
+- no Kata, no containerd change, no k3s restart;
+- a VMM escape lands as uid 10001 in a container with no capabilities, not as root on the node.
+
+**Volume.**
+- A `blk.orbit.dev` inline CSI driver, built like the Drive plugin. It verifies the Pod's runner, generation and
+  PVC UID, then starts one `qemu-storage-daemon` per runner as a transient systemd unit: an rbd blockdev exported as
+  vhost-user-blk.
+- The Pod gets only the socket, and the kubelet never stages the PVC.
+- Ceph-CSI keeps provisioning images.
+- The daemon holds a pool-scoped key and runs confined: unprivileged, `NoNewPrivileges`, a syscall filter,
+  `MemoryMax`, and IP access to the Ceph addresses only.
+
+**Guest.**
+- A pinned kernel (6.12 LTS) with user namespaces, so bwrap and Antigravity Auto work.
+- Trusted init runs `mkfs.xfs -m reflink=1` only on the pool-init Pod's format flag.
+- `/tmp` is a bind mount inside the guest.
+- The rootfs is a read-only erofs image.
+- The bootstrap credential reaches the guest on a read-only config disk.
+- **The Drive FUSE runs inside the guest.** This needs the owner's decision: it moves the mount credential to the
+  runner's side, which today's design forbids (`managed-runner-resources.ts:97`).
+
+**Memory.**
+- Balloon with free-page reporting, plus proactive `memory.reclaim` in the guest when idle.
+- Estimate: **20–24 awake runners on .3**, or about 8 if reclaim fails. Today the figure is 32, overcommitted.
+
+**Fencing.**
+- Unchanged in kind. The kubelet's terminal report now also proves the VMM and the daemon are gone.
+- A daemon crash kills the VM, so the Pod goes terminal.
+- An unreachable node keeps the operator's non-expiring blocklist receipt.
+- The manager gains no Ceph authority.
+
+**Manager.**
+- One profile switch.
+- A second runner Pod shape, with its admission shape.
+- The format flag.
+- Reservation overhead.
+- Rollback is a wake under the old shape, on the same PVC.
+
+**Rejected families.**
+- Kata fights rule 1: subPath, mkfs and propagation all assume a host mount, and vhost-user-blk is QEMU-only in
+  its Go runtime.
+- An own Firecracker orchestrator discards the stop report, admission and NetworkPolicy.
+- KubeVirt and gVisor need a host-mapped disk or host mount.
+- Userns containers share the kernel.
+
+**Topology.**
+- Move the Ceph monitor off .3, so a node compromise yields only the pool-scoped key.
+- *Check first:* Fable assumed two monitors; a note in this repo's agent memory says the home cluster has three
+  (.12, .4, .11).
+- More RAM is the cheapest density gain.
+- A second worker comes later, for blast radius.
+
+**Sandboxes.** Keep gVisor for v1, and converge on the same launcher with v2.
+
+**First two weeks: a spike on .3 itself.** It needs no runtime change: one Pod in a scratch namespace and a
+hand-run daemon. The gate requires all of:
+- host RSS ≤ 0.9 GiB per runner 30 minutes after a build;
+- builds ≤ 1.15× runc and fsync p99 ≤ 1.5×;
+- 32 reflink checkouts ≤ 4m30s;
+- wake ≤ today + 2 s;
+- no nbd device or XFS mount on the host;
+- after `kill -9` of the daemon, the Pod is terminal in ≤ 10 s;
+- bwrap works.
+
+**Risks to settle cheaply:**
+- CLH and the daemon on vhost-user-blk flush and discard;
+- whether reclaim returns cache;
+- passt with CLH;
+- seccomp defaults;
+- Drive in the guest;
+- idle CPU burn;
+- erofs DAX;
+- the burden of owning a guest kernel.
