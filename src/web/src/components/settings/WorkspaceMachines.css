@@ -22,6 +22,16 @@
 .wm-status-busy::before { background: var(--warning-solid); }
 .wm-status-error { color: var(--error); }
 .wm-status-error::before { background: var(--error-solid); }
+/* Add a machine's picker: each option a Machines row in small, as the board's open routing select draws options. */
+.wm-machine-select { width: 100%; }
+.wm-choice { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.wm-choice-info { flex: 1; min-width: 0; display: grid; }
+.wm-choice .wm-name { font-size: inherit; }
+.wm-choice-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orbit-select-option .wm-choice-name { font-weight: 600; }
+.wm-choice-detail, .wm-choice .wm-os, .wm-choice .wm-status { font-weight: 400; }
+.wm-choice-detail { margin-top: 2px; font-size: 12.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-choice .wm-status { min-width: 0; }
 .wm-note { color: var(--text-2); }
 
 .wm-empty-console { height: 100%; max-width: 960px; margin: auto; padding: clamp(12px, 3vw, 32px); display: flex; flex-direction: column; gap: 16px; }

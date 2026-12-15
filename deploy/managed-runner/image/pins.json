@@ -1,5 +1,5 @@
 {
-  "metadataVerifiedOn": "2026-12-15",
+  "metadataVerifiedOn": "2026-12-16",
   "supportedPlatforms": [
     "linux/amd64",
     "linux/arm64"
@@ -9,20 +9,20 @@
   "nodeImage": "node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1",
   "debianSnapshot": "20260928T000000Z",
   "codexPackage": "@openai/codex@0.177.4",
-  "claudeCodePackage": "@anthropic-ai/claude-code@2.1.347",
+  "claudeCodePackage": "@anthropic-ai/claude-code@2.1.348",
   "openCodePackage": "@opencode/cli-linux-x64-baseline@2.5.1 (amd64), @opencode/cli-linux-arm64@2.5.1 (arm64)",
   "kimiCode": {
-    "version": "2.10.0",
+    "version": "2.10.1",
     "sha256": {
-      "linux/amd64": "065a41113b5d7f917e3a9d67314d0ba3620f79fcfd9b2ed29071293918083b14",
-      "linux/arm64": "e45cd5ef7ca02a773ca5314763520d1d55f02744cbb959f4e6322bf53f1aa8d9"
+      "linux/amd64": "00bd19fe50514544e392026b84ce493c67f79f8100a24377eaa41026b58baec5",
+      "linux/arm64": "9826b348efd7ad0085b1cf3e9a9f1fffffd22bcc298e58fda9fa803621dc6ae3"
     }
   },
   "antigravityCli": {
-    "version": "1.5.30",
+    "version": "1.5.31",
     "sha512": {
-      "linux/amd64": "de52a594377781005cf96e28736e15f9e198abec6c473a366ada3c96072798d37a6327c8af4e6297e9bada5f3a1419c686588d85d09ac59a38335525d99dc868",
-      "linux/arm64": "9d8cd240217558b6bfd78d1128f61972266e2da8461f1c0a099e211042847863c50bc9873232f3927b123901585faa8513375b614cd4318817452b41562f0e83"
+      "linux/amd64": "b9ac5518d117a83a2e785a9d8e82f923a3b90fc2babf412fce90d374d82627a1b40e3b54896420e70b2cb2ecbdd92ba83f14b1400ca543d377da1ade3437bb9b",
+      "linux/arm64": "1d9356f01104f43ad851009ad0afd28edf909fe8e3d217469714841a44e38f788617468fa46990b95a53d3e56b7fe3602b76dc8781364215ddd6d498cd1527b9"
     }
   },
   "cursorCli": {
@@ -58,13 +58,13 @@
     "node": "https://hub.docker.com/v2/repositories/library/node/tags/26.10.0-trixie-slim",
     "dockerfileFrontend": "https://hub.docker.com/v2/repositories/docker/dockerfile/tags/1.7.1",
     "codex": "https://registry.npmjs.org/@openai/codex/0.177.4",
-    "claudeCode": "https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.347",
+    "claudeCode": "https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.348",
     "codexLayout": "https://github.com/openai/codex/blob/rust-v0.176.0/scripts/codex_package/README.md",
     "debian": "https://snapshot.debian.org/archive/debian/20260928T000000Z/dists/trixie/Release",
     "debianSecurity": "https://snapshot.debian.org/archive/debian-security/20260928T000000Z/dists/trixie-security/Release",
     "playwrightMcp": "https://registry.npmjs.org/@playwright/mcp/0.0.85",
     "openCode": "https://registry.npmjs.org/@opencode/cli/2.5.1",
-    "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.10.0/manifest.json",
+    "kimiCode": "https://code.kimi.com/kimi-code/binaries/2.10.1/manifest.json",
     "antigravityCli": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
     "cursorCli": "https://downloads.cursor.com/lab/2026.10.14-941492e/linux/x64/agent-cli-package.tar.gz"
   }

@@ -480,6 +480,19 @@ export async function newestToolCallEventId(db: ToolCallReader, sessionId: strin
 }
 
 /**
+ * The distinct names of the tools a session called: what asks a rule about tool names (the wiki's web taint) once per
+ * tool. A long regular expression over every call costs 15-25 us a call, which a long session pays in full whenever
+ * none of its calls match.
+ */
+export async function toolNamesOfSession(db: ToolCallReader, sessionId: string): Promise<string[]> {
+  const rows = await db.$queryRaw<Array<{ name: string }>>(Prisma.sql`
+    SELECT DISTINCT coalesce(u."payload"->>'name', 'unknown') AS "name"
+      FROM "run_event" u
+     WHERE u."type" = 'tool_use' AND u."session_id" = ${sessionId}::uuid`);
+  return rows.map((row) => row.name);
+}
+
+/**
  * How many calls each of these sessions made that meet the filter; a session with none is 0. The attempt budget (no
  * filter), coordinator convergence (a name, `isError: false` and a window over `startedAt`, the tool_use's created_at).
  *

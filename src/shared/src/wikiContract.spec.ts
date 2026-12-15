@@ -1553,6 +1553,10 @@ describe('wiki contract', () => {
     expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'triage']);
     expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
     expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
+    expect(challenge.triage.method).toBe(WIKI_CHALLENGE_TRIAGE.method);
+    expect(challenge.triage.asksMax).toBe(WIKI_CHALLENGE_TRIAGE.asksMax);
+    expect(challenge.triage.failuresMax).toBe(WIKI_CHALLENGE_TRIAGE.failuresMax);
+    expect(challenge.triage.evidenceMaxChars).toBe(WIKI_CHALLENGE_TRIAGE.evidenceMaxChars);
     expect(challenge.answeredBy).toEqual([...WIKI_ANSWERED_BY]);
     expect(challenge.answersChallenge).toMatch(/refused WIKI_SCHEMA/u);
     expect(challenge.answer).toMatch(/an amend that names none leaves it pending/u);
