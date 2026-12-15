@@ -646,7 +646,7 @@ describe('Antigravity defaults', () => {
 
   it('is an engine of its own', () => {
     expect(providerIdentityResolved('antigravity')).toBe(true);
-    // agy runs Auto as --dangerously-skip-permissions on any model, so it is not a per-model question.
+    // agy runs Auto as accept-edits plus Orbit's own review on any model, so it is not a per-model question.
     expect(supportsAuto('gemini-3.1-pro', ANTIGRAVITY, 'antigravity')).toBe(true);
   });
 

@@ -420,11 +420,13 @@ test('a session cannot start a session wider than itself', {
     assert.equal(same.status, 201, same.text);
     // What it may start is still its stored mode's.
     assertRefused(await spawn(codex, { permissionMode: 'bypassPermissions' }), /"dontAsk"/);
-    // Kimi, OpenCode and Antigravity run Auto as their own allow-everything mode.
-    for (const engine of ['kimi', 'opencode', 'antigravity']) {
+    // Kimi and OpenCode run Auto as their own allow-everything mode.
+    for (const engine of ['kimi', 'opencode']) {
       const parent = await sessionIn('dontAsk');
       assertRefused(await spawn(parent, { engine, permissionMode: 'auto' }), /runs as bypassPermissions/);
     }
+    // Antigravity's Auto is agy accept-edits plus Orbit's own review: it is Auto, which Don't Ask may start.
+    assert.equal((await spawn(await sessionIn('dontAsk'), { engine: 'antigravity', permissionMode: 'auto' })).status, 201);
     // Elsewhere Don't Ask starts Auto, as the table says.
     const parent = await sessionIn('dontAsk');
     assert.equal((await spawn(parent, { engine: 'claude', permissionMode: 'auto' })).status, 201);
