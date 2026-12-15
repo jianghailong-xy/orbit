@@ -180,8 +180,6 @@ final class CreatedTasksWiringTests: XCTestCase {
         XCTAssertTrue(agents.contains("case .taskDetail(let taskID):       TaskDetailPage(taskID: taskID)"))
         XCTAssertTrue(agents.contains("case .projectDetail(let projectID, _): ProjectDetailView(projectID: projectID)"))
         XCTAssertTrue(agents.contains("case .createdTasks(let sessionID):  CreatedTasksPage(sessionID: sessionID)"))
-        XCTAssertTrue(agents.contains("case .watches:                      FollowingListView(rowNavigation: .push)"))
-        XCTAssertTrue(agents.contains("case .watchDetail(let watchID):     WatchDetailView(watchID: watchID)"))
 
         // The View all page reads every task the session created, fifty at a time, and a row opens
         // its task on the same stack.

@@ -752,60 +752,6 @@ test.describe('P4.4 public pages', () => {
   });
 });
 
-test.describe('P4.4 Following', () => {
-  test('its tabs, pause, resume and stop, loading and a failed read', async ({ evidence }, testInfo) => {
-    const { page, capture } = evidence;
-    const fixtures = await installP44Fixtures(page);
-    const trace = [];
-    const hold = gate();
-    fixtures.state.holdWatches = hold;
-    await page.goto(P44_PATHS.following);
-    const spinner = page.locator('.following-empty [aria-busy="true"], .following-empty .ant-spin, .following-empty .orbit-spinner').first();
-    await expect(spinner).toBeVisible();
-    await capture('p44-following-loading', { spinner });
-    fixtures.state.holdWatches = null;
-    hold.release();
-    await expect(page.locator('[data-watch-id]').first()).toBeVisible();
-    trace.push({ ...(await observe(page, [fixtures], 'active')), cards: await page.locator('[data-watch-id]').count() });
-    await capture('p44-following', { list: '.watch-list' });
-
-    const first = page.locator('[data-watch-id]').first();
-    await button(first, 'Stop').click();
-    const stop = question(page, 'Stop this watch?');
-    await expect(stop).toBeVisible();
-    await settled(page);
-    trace.push(await observe(page, [fixtures], 'stop question'));
-    await capture('p44-following-stop', { question: stop });
-    await button(stop, 'Keep watching').click();
-    await expect(page.locator('[role="tooltip"], [role="dialog"]').filter({ hasText: 'Stop this watch?' }).filter({ visible: true })).toHaveCount(0);
-    await button(first, 'Pause').click();
-    await expect(notifications(page).getByText(/./).first()).toBeVisible();
-    trace.push(await observe(page, [fixtures], 'paused'));
-    await toastsGone(page);
-
-    for (const tab of ['Needs attention', 'Triggered history']) {
-      await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
-      await expect(page.locator('[data-watch-id]').first()).toBeVisible();
-      trace.push(await observe(page, [fixtures], tab));
-      await capture(`p44-following-${tab.toLowerCase().replace(/ /g, '-')}`, { list: '.watch-list' });
-    }
-    fixtures.state.watchesError = 'Fixture watches read failed';
-    await page.reload();
-    await expect(page.locator('.following-empty')).toContainText('Couldn’t load watches');
-    trace.push(await observe(page, [fixtures], 'failed read'));
-    await capture('p44-following-failed', { empty: '.following-empty' });
-    // The page also reads again once a minute, which a loaded host can reach before the press: the read fails until the
-    // focus is on Retry. With no list read yet the page shows its spinner again as soon as a read starts, so the press
-    // goes by the keyboard: a pointer click would look for the button after it has gone.
-    await button(page.locator('.following-empty'), 'Retry').focus();
-    fixtures.state.watchesError = null;
-    await page.keyboard.press('Enter');
-    await expect(page.locator('[data-watch-id]').first()).toBeVisible();
-    trace.push(await observe(page, [fixtures], 'retried'));
-    await attachTrace(testInfo, trace);
-  });
-});
-
 test.describe('P4.4 watches', () => {
   test('the editor on a task and a conversation’s chips', async ({ evidence }, testInfo) => {
     const { page, capture } = evidence;

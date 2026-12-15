@@ -91,6 +91,9 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
         /** The drawer's number: held, failing with no run under way, or a condition that cannot be read; nothing at zero. */
         val needsYouCount get() = ScheduleDisplay.needsYouCount(schedules, waitingTasks, pageRuns)
 
+        /** A scheduled run is running now: the drawer's running mark on Scheduled. */
+        val running get() = ScheduleDisplay.running(pageRuns)
+
         /** The runs the page knows of: the list's, or, from a server that sends none, each schedule's last and its detail's recent. */
         val pageRuns: List<ScheduleRunView> get() = listRuns ?: schedules.flatMap { s ->
             listOfNotNull(s.lastRun) + detail(s.id)?.recentRuns.orEmpty()

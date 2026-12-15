@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import io.orbitd.android.toast.OrbitToasts
 
-/** The Wiki and Watch pages inside the real shell over the controlled server ([WikiShell]): a write that outlives its
+/** The Wiki pages inside the real shell over the controlled server ([WikiShell]): a write that outlives its
  * page, a stale op the server applied nothing for, what a page shows when it is opened again, which account events
  * re-read what, and a read that answers after a newer one. */
 @RunWith(RobolectricTestRunner::class)
@@ -150,47 +150,6 @@ class WikiShellTest {
         assertTrue("no other space's home stands in for it", compose.onAllNodesWithTag("wiki-home-list").fetchSemanticsNodes().isEmpty())
     }
 
-    @Test fun aWatchsRefusedControlIsNotShownWhenTheWatchIsOpenedAgain() {
-        shell.pauseRefusal = "a MATCHED watch cannot be paused"
-        signIn()
-        open("orbit://watch/${WikiShell.WATCH}")
-        awaitTag("watch-detail:${WikiShell.WATCH}")
-        compose.onNodeWithTag("watch:${WikiShell.WATCH}:WATCH_PAUSE").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodesWithTag("watch-error").fetchSemanticsNodes().isNotEmpty() }
-        back()
-        awaitTag("following")
-        open("orbit://watch/${WikiShell.WATCH}")
-        awaitTag("watch-detail:${WikiShell.WATCH}")
-        compose.waitForIdle()
-        assertTrue("an old refusal is not this visit's", compose.onAllNodesWithTag("watch-error").fetchSemanticsNodes().isEmpty())
-    }
-
-    /** MainActivity drops a Settings or Runner page's saved state once its route has left every stack (A13), and a Wiki
-     * or Watch page's likewise (A12): two effects over one holder, each over its own routes. A Settings page pushed over
-     * a watch and popped takes only its own state with it; the watch's goes when the watch itself is left. */
-    @Test fun aSettingsPagePoppedOffAWatchLeavesTheWatchsStateAlone() {
-        shell.pauseRefusal = "a MATCHED watch cannot be paused"
-        signIn()
-        open("orbit://watch/${WikiShell.WATCH}")
-        awaitTag("watch-detail:${WikiShell.WATCH}")
-        compose.onNodeWithTag("watch:${WikiShell.WATCH}:WATCH_PAUSE").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodesWithTag("watch-error").fetchSemanticsNodes().isNotEmpty() }
-        // Settings pushed over the watch (via a link — pushed pages reserve edge swipes for Back, not the drawer).
-        open("orbit://settings/providers")
-        awaitThat("Settings over the watch") { compose.onAllNodesWithTag("watch-detail:${WikiShell.WATCH}").fetchSemanticsNodes().isEmpty() }
-        back()
-        awaitTag("watch-detail:${WikiShell.WATCH}")
-        compose.waitForIdle()
-        assertTrue("the watch never left its stack: its refusal is still this visit's",
-            compose.onAllNodesWithTag("watch-error").fetchSemanticsNodes().isNotEmpty())
-        back()
-        awaitTag("following")
-        open("orbit://watch/${WikiShell.WATCH}")
-        awaitTag("watch-detail:${WikiShell.WATCH}")
-        compose.waitForIdle()
-        assertTrue("left, the watch took its state with it", compose.onAllNodesWithTag("watch-error").fetchSemanticsNodes().isEmpty())
-    }
-
     // MARK: refresh — by event type, and never an older read over a newer one
 
     @Test fun theWikiReReadsOnWikiChangedAndNotOnOtherAccountEvents() {
@@ -206,20 +165,6 @@ class WikiShellTest {
         shell.event("wiki.changed")
         settle(2_000)
         settleUntil("wiki.changed to re-read what the Wiki shows") { shell.count(entries) > before }
-    }
-
-    @Test fun watchesReReadOnTaskAndSessionEventsAndNotOnWikiChanged() {
-        signIn()
-        open("orbit://watch/${WikiShell.WATCH}")
-        awaitTag("watch-detail:${WikiShell.WATCH}")
-        settle(5_000)
-        val before = shell.count("GET watches")
-        shell.event("wiki.changed")
-        settle(6_000)
-        assertEquals("a wiki event does not re-read watches; ${shell.calls.takeLast(30)}", before, shell.count("GET watches"))
-        shell.event("task.changed")
-        settle(5_000)
-        settleUntil("a task event to re-read the live watches") { shell.count("GET watches") > before }
     }
 
     @Test fun aReviewReadThatAnswersLateNeverBringsBackAnAnsweredCard() {

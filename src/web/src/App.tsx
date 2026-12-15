@@ -61,7 +61,6 @@ import { SharedSessionPage } from './pages/SharedSessionPage';
 import { GuestLinkRedirect } from './pages/GuestSessionPage';
 import { SharedWikiDocRoute } from './pages/SharedWikiPage';
 import { TaskRoute } from './pages/TaskRoute';
-import { FollowingPage } from './pages/FollowingPage';
 import { OwnerRequestRedirect } from './pages/OwnerRequestRedirect';
 import { DrivePage } from './pages/DrivePage';
 import { ScheduleChangePage } from './pages/ScheduleChangePage';
@@ -478,16 +477,8 @@ export function App() {
             <Route path="files/*" element={<FilesRedirect />} />
             {/* The Waiting on you inbox is gone; its old address opens the session that filed the request. */}
             <Route path="waiting" element={<OwnerRequestRedirect />} />
-            {/* Everything this account follows: watches, filed Active / Needs attention / Triggered
-                history. `?watch=<id>` opens one watch's card. */}
-            <Route
-              path="following"
-              element={
-                <DocView>
-                  <FollowingPage />
-                </DocView>
-              }
-            />
+            {/* The Following page is gone; its old address opens home. */}
+            <Route path="following" element={<Navigate to="/" replace />} />
             <Route
               path="projects"
               element={

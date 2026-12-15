@@ -1,13 +1,5 @@
 package io.orbitd.android.watch
 
-import io.orbitd.android.core.auth.SessionChanged
-import io.orbitd.android.core.net.ApiError
-import io.orbitd.android.core.net.NetworkException
-import io.orbitd.android.core.protocol.ProtocolException
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 
 // How a watch reads on a Following row, its detail and the session's Watching strip: who is being watched, for
@@ -62,60 +54,7 @@ internal enum class WatchFreshness {
     }
 }
 
-/** Why a watch belongs under Needs attention. */
-internal sealed interface WatchAttention {
-    val text: String
-
-    /** A delivery gave up, with the error it kept. */
-    data class DeliveryFailed(val error: String?) : WatchAttention {
-        override val text get() = if (error.isNullOrEmpty()) "Delivery failed" else "Delivery failed: $error"
-    }
-    /** A delivery failed and is being retried; how many attempts have failed so far. */
-    data class DeliveryRetrying(val failedAttempts: Int) : WatchAttention {
-        override val text get() = "Delivery retrying · $failedAttempts of ${WatchLimits.MAX_DELIVERY_ATTEMPTS} attempts failed"
-    }
-    data object Revoked : WatchAttention { override val text get() = "Stopped: access to its targets was revoked" }
-    data object Unresolvable : WatchAttention { override val text get() = "Stopped: every target was deleted" }
-    data object ExpiredUnheard : WatchAttention { override val text get() = "Expired before its condition held: no notification was sent" }
-    data object Stale : WatchAttention { override val text get() = "Not evaluated recently" }
-}
-
-/** The Following page's sections, in display order. */
-internal enum class WatchGroup(val title: String) { NEEDS_ATTENTION("Needs attention"), ACTIVE("Active"), HISTORY("History") }
-
-/** One non-empty section of the Following page. */
-internal data class WatchSection(val group: WatchGroup, val watches: List<Watch>)
-
 internal object WatchProjection {
-    // MARK: grouping
-
-    /** Every delivery the watch caused: its Matches', then its end's. */
-    fun deliveries(watch: Watch): List<WatchDelivery> = watch.matches.flatMap { it.deliveries } + watch.expiryDeliveries.map { it.delivery }
-
-    /** Why this watch is somebody's to look at, in the order the row says it. */
-    fun attention(watch: Watch, now: Instant): List<WatchAttention> = buildList {
-        val all = deliveries(watch)
-        all.lastOrNull(WatchDeadLetter::needsAttention)?.let { add(WatchAttention.DeliveryFailed(it.lastError)) }
-        all.lastOrNull { (it.state == WatchDeliveryState.PENDING || it.state == WatchDeliveryState.IN_FLIGHT) && it.attempts > 0 }
-            ?.let { add(WatchAttention.DeliveryRetrying(it.attempts)) }
-        if (watch.state == WatchState.REVOKED) add(WatchAttention.Revoked)
-        if (watch.state == WatchState.UNRESOLVABLE) add(WatchAttention.Unresolvable)
-        if (watch.state == WatchState.EXPIRED && watch.action in WatchAttentionRule.expiredActions) add(WatchAttention.ExpiredUnheard)
-        if (WatchFreshness.of(watch, now) == WatchFreshness.STALE) add(WatchAttention.Stale)
-    }
-
-    fun group(watch: Watch, now: Instant): WatchGroup = when {
-        attention(watch, now).isNotEmpty() -> WatchGroup.NEEDS_ATTENTION
-        WatchStateMachine.isLive(watch.state) -> WatchGroup.ACTIVE
-        else -> WatchGroup.HISTORY
-    }
-
-    /** The non-empty sections in display order, each keeping the order `watches` came in. */
-    fun sections(watches: List<Watch>, now: Instant): List<WatchSection> {
-        val grouped = watches.groupBy { group(it, now) }
-        return WatchGroup.entries.mapNotNull { g -> grouped[g]?.takeIf { it.isNotEmpty() }?.let { WatchSection(g, it) } }
-    }
-
     // MARK: copy
 
     /** "Watching 7 targets" — what a session waiting on a watch reads as. */
@@ -150,21 +89,6 @@ internal object WatchProjection {
         if (needed == of) return "all $of $noun"
         if (needed == 1) return "any 1 of $of $noun"
         return "$needed of $of $noun"
-    }
-
-    /** The row's and the detail's first line. */
-    fun headline(watch: Watch): String {
-        val live = WatchProgress.of(watch.targets).live
-        return when (watch.state) {
-            WatchState.ACTIVE -> watchingLabel(live)
-            WatchState.PAUSED -> "Paused · ${targetCount(live)}"
-            WatchState.MATCHED -> "Matched"
-            WatchState.EXPIRED -> "Expired"
-            WatchState.CANCELLED -> "Stopped"
-            WatchState.REVOKED -> "Access revoked"
-            WatchState.UNRESOLVABLE -> "Every target is gone"
-            WatchState.UNKNOWN -> "Unknown state"
-        }
     }
 
     /** "3 of 7 finished", plus " · 1 gone" when a target was deleted. The denominator is the threshold the
@@ -248,21 +172,6 @@ internal object WatchProjection {
         WatchAction.UNKNOWN -> "An action this version of Orbit can't show"
     }
 
-    /** "Last evaluated 4m ago", from the watch's own last look — never the last turn. */
-    fun lastEvaluated(watch: Watch, now: Instant): String =
-        WatchTime.format(watch.lastEvaluatedAt, now)?.let { "Last evaluated $it" } ?: "Not evaluated yet"
-
-    /** "Expires in 23h" while the watch is live, "Expired 2h ago" once it did, null otherwise. */
-    fun deadline(watch: Watch, now: Instant): String? {
-        val expiresAt = WatchTime.parse(watch.expiresAt) ?: return null
-        if (WatchStateMachine.isLive(watch.state)) {
-            val left = WatchTime.seconds(now, expiresAt)
-            return if (left > 0) "Expires in ${duration(left)}" else "Expiring now"
-        }
-        if (watch.state == WatchState.EXPIRED) WatchTime.format(watch.expiresAt, now)?.let { return "Expired $it" }
-        return null
-    }
-
     /** A span short enough for a row: "45s", "12m", "3h 20m", "23h", "2d 4h", "12d" (the browser's `formatSpan`). */
     fun duration(seconds: Double): String {
         val s = maxOf(0.0, seconds).toInt()
@@ -278,39 +187,9 @@ internal object WatchProjection {
         return if (d < 3 && h > 0) "${d}d ${h}h" else "${d}d"
     }
 
-    /** The watch's latest delivery in words; null until there is one. */
-    fun deliveryStatus(watch: Watch): String? = deliveries(watch).lastOrNull()?.let(::deliveryStatus)
-
-    /** One delivery in words. A RESUME_SESSION delivery is done once its turn is queued (§6). */
-    fun deliveryStatus(delivery: WatchDelivery): String? = when (delivery.state) {
-        WatchDeliveryState.PENDING, WatchDeliveryState.IN_FLIGHT ->
-            if (delivery.attempts > 0) WatchAttention.DeliveryRetrying(delivery.attempts).text else "Delivering"
-        WatchDeliveryState.DELIVERED -> if (delivery.action == WatchAction.NOTIFY_USER) "Notification sent" else "Resume queued"
-        // Taken back on purpose before it ran, which is no failure.
-        WatchDeliveryState.DEAD_LETTER -> if (!WatchDeadLetter.needsAttention(delivery)) "Wake withdrawn"
-            else WatchAttention.DeliveryFailed(delivery.lastError).text
-        WatchDeliveryState.UNKNOWN -> null
-    }
-
-    /** How a RESUME_SESSION watch that never matched ended, as its history names it. */
-    fun endTitle(kind: WatchEndDelivery.Kind): String = when (kind) {
-        WatchEndDelivery.Kind.EXPIRY -> "Expired before it matched"
-        WatchEndDelivery.Kind.REVOKED -> "Stopped: access to its targets was revoked"
-        WatchEndDelivery.Kind.UNRESOLVABLE -> "Stopped: every target was deleted"
-        WatchEndDelivery.Kind.UNKNOWN -> "Ended"
-    }
-
-    /** What Stop costs, said before it happens: CANCELLED is the one end nobody is told about (§3). */
-    fun stopWarning(watch: Watch): String = when (watch.action) {
-        WatchAction.RESUME_SESSION -> "The waiting session won't be resumed, and it isn't told the watch stopped."
-        WatchAction.NOTIFY_USER, WatchAction.UNKNOWN -> "You won't be notified when the condition holds."
-    }
-
     // MARK: the console strip's words (the browser's `STRIP_*`, held by `watch-strip.fixture.json`)
 
     const val STRIP_LABEL = "Watching"
-    /** The strip's old way to the Following page; iOS dropped the footer that said it, and so does this client. */
-    const val STRIP_MANAGE = "Manage in Watches ›"
     const val STRIP_OPEN_TASK = "Open task ›"
     const val STRIP_OPEN_SESSION = "Open session ›"
     const val STRIP_OPEN_COORDINATOR = "Open coordinator ›"
@@ -456,45 +335,12 @@ internal object WatchProjection {
             WatchTargetKind.UNKNOWN -> id
         }
     }
-
-    /** A target's own state word. */
-    fun targetStateWord(state: WatchTargetState): String = when (state) {
-        WatchTargetState.OBSERVED -> "Waiting"
-        WatchTargetState.SATISFIED -> "Met"
-        WatchTargetState.GONE -> "Deleted"
-        WatchTargetState.UNKNOWN -> "Unknown"
-    }
-
-    /** A control or a Follow that didn't go through, as one sentence. `verb` is the control's own ("pause",
-     * "stop", "follow"). A 404 is this surface's own reading — a watch that is gone is gone. */
-    fun failureMessage(error: Throwable, verb: String): String {
-        val reason = if (error is ApiError && error.status == 404) "it no longer exists" else failureReason(error)
-        return "Couldn't $verb the watch — $reason."
-    }
-
-    /** OrbitKit `APIClient.failureReason`: what the server said, else what went wrong in this client's words. */
-    fun failureReason(error: Throwable): String = when (error) {
-        is ApiError -> if (error.status == 401) "you're signed out" else serverMessage(error) ?: "the server returned ${error.status}"
-        is SessionChanged -> "you're signed out"
-        is NetworkException -> "the connection dropped"
-        is ProtocolException -> "the server's reply couldn't be read"
-        else -> error.message ?: error.toString()
-    }
-
-    /** OrbitKit `ComposerLogic.serverMessage`: the body's `message` (or its lines), else its `error`, else the body. */
-    private fun serverMessage(error: ApiError): String? {
-        if (error.messages.any(String::isNotEmpty)) return error.messages.joinToString("\n")
-        val body: JsonElement = error.body ?: return null
-        ((body as? JsonObject)?.get("error") as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.let { return it.content }
-        return if (body is JsonObject || body is JsonArray) body.toString() else null
-    }
 }
 
 /** The target as the cards above the composer and the session's watching words count it (OrbitKit `WatchTarget.waitedOn`, the
  * browser's `waitedOn`): a session that runs a task ([WatchTarget.targetTask]) is a target on that task — its id, its title, where it
  * stands — so a task and its run session are one target, drawn on the task's row. Any other target is itself, and so is every target
- * from a server older than the field. The watch's own page and its condition say the watch as it was made, and read targets as they
- * are. */
+ * from a server older than the field. */
 internal val WatchTarget.waitedOn: WatchTarget get() = targetTask?.let { task ->
     copy(targetKind = WatchTargetKind.TASK, targetResourceId = task.id, targetTitle = task.title, targetStatus = task.status, targetTask = null)
 } ?: this
@@ -579,13 +425,6 @@ internal data class WatchSessionSummary(
         .filter { watch -> watch.targets.none { it.state != WatchTargetState.GONE && it.waitedOn.targetKind != WatchTargetKind.TASK } }
         .mapNotNull { WatchProjection.stripStaleLine(it, now) }.distinct()
 
-    /** The oldest last look among the ACTIVE watches; null while they're all paused. */
-    fun lastEvaluated(now: Instant): String? {
-        if (active.isEmpty()) return null
-        val oldest = active.minBy { WatchTime.parse(it.lastEvaluatedAt) ?: Instant.MIN }
-        return WatchProjection.lastEvaluated(oldest, now)
-    }
-
     companion object {
         /** Null when nothing live will resume the session. */
         fun of(sessionId: String, watches: List<Watch>): WatchSessionSummary? =
@@ -626,13 +465,5 @@ internal object WatchIndex {
         val seen = mutableSetOf<String>()
         return lists.flatten().filter { seen.add(watchKey(it.id)) }
             .sortedByDescending { WatchTime.parse(it.createdAt) ?: Instant.MIN }
-    }
-
-    /** `watches` with `updated` in place of its older copy, or added at the front if it wasn't there. */
-    fun replacing(updated: Watch, watches: List<Watch>): List<Watch> {
-        val key = watchKey(updated.id)
-        val index = watches.indexOfFirst { watchKey(it.id) == key }
-        if (index < 0) return listOf(updated) + watches
-        return watches.toMutableList().also { it[index] = updated }
     }
 }

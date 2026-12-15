@@ -85,28 +85,8 @@ public enum WatchAttention: Equatable, Sendable {
     }
 }
 
-/// The Following page's sections, in display order.
-public enum WatchGroup: String, CaseIterable, Sendable {
-    case needsAttention, active, history
-
-    public var title: String {
-        switch self {
-        case .needsAttention: return "Needs attention"
-        case .active: return "Active"
-        case .history: return "History"
-        }
-    }
-}
-
-/// One non-empty section of the Following page.
-public struct WatchSection: Equatable, Sendable, Identifiable {
-    public let group: WatchGroup
-    public let watches: [Watch]
-    public var id: WatchGroup { group }
-}
-
 public enum WatchProjection {
-    // MARK: grouping
+    // MARK: attention
 
     /// Every delivery the watch caused: its Matches', then its end's.
     public static func deliveries(of watch: Watch) -> [WatchDelivery] {
@@ -116,7 +96,7 @@ public enum WatchProjection {
     /// Why this watch is somebody's to look at, in the order the card says it. An ended watch is filed by the
     /// contract's `attention` rule (`WatchAttentionRule`, `WatchDeadLetter.needsAttention`) — the same rule
     /// `GET /watches?needsAttention=true` reads by, so a watch the server hands back under that read is one this
-    /// puts under Needs attention. `.stale` is this client's own reading of a watch that is still live.
+    /// needs attention. `.stale` is this client's own reading of a watch that is still live.
     public static func attention(for watch: Watch, now: Date = Date()) -> [WatchAttention] {
         let all = deliveries(of: watch)
         var reasons: [WatchAttention] = []
@@ -133,20 +113,6 @@ public enum WatchProjection {
         }
         if WatchFreshness.of(watch, now: now) == .stale { reasons.append(.stale) }
         return reasons
-    }
-
-    public static func group(of watch: Watch, now: Date = Date()) -> WatchGroup {
-        if !attention(for: watch, now: now).isEmpty { return .needsAttention }
-        return WatchStateMachine.isLive(watch.state) ? .active : .history
-    }
-
-    /// The non-empty sections in display order, each keeping the order `watches` came in.
-    public static func sections(_ watches: [Watch], now: Date = Date()) -> [WatchSection] {
-        let grouped = Dictionary(grouping: watches) { group(of: $0, now: now) }
-        return WatchGroup.allCases.compactMap { g in
-            guard let members = grouped[g], !members.isEmpty else { return nil }
-            return WatchSection(group: g, watches: members)
-        }
     }
 
     // MARK: copy
@@ -431,32 +397,11 @@ public enum WatchProjection {
         }
     }
 
-    /// How a RESUME_SESSION watch that never matched ended, as its history names it.
-    public static func endTitle(_ kind: WatchEndDelivery.Kind) -> String {
-        switch kind {
-        case .expiry: return "Expired before it matched"
-        case .revoked: return "Stopped: access to its targets was revoked"
-        case .unresolvable: return "Stopped: every target was deleted"
-        case .unknown: return "Ended"
-        }
-    }
-
-    /// What Stop costs, said before it happens: CANCELLED is the one end nobody is told about (§3).
-    public static func stopWarning(for watch: Watch) -> String {
-        switch watch.action {
-        case .resumeSession: return "The waiting session won't be resumed, and it isn't told the watch stopped."
-        case .notifyUser, .unknown: return "You won't be notified when the condition holds."
-        }
-    }
-
     /// The console strip's words, in the web's (`STRIP_*` in lib/watches.ts, held to these by
     /// `WatchStripCopyParityTests`; the sentences both ends build from them are proved against
     /// `src/shared/src/watch-strip.fixture.json`). "Watching" alone is the line's fixed label — what
     /// is watched is named beside it, where the header's word counts it.
     public static let stripLabel = "Watching"
-
-    /// The strip's way to the Following page, where Pause and Stop live.
-    public static let stripManage = "Manage in Watches ›"
 
     /// The opened strip's way to the one target its line names.
     public static let stripOpenTask = "Open task ›"
@@ -637,10 +582,6 @@ public enum WatchProjection {
         return (running, failed, done, targets.count)
     }
 
-    /// How many targets a card names before it stops counting them out, and that line. Web's
-    /// `SHOWN_TARGETS` and the `+N more` beside it; the wake card counts its own changes the same way.
-    public static let shownTargets = 3
-
     public static func moreTargets(_ hidden: Int) -> String { "+\(hidden) more" }
 
     /// A target by the name this client holds for it, and by kind and short id when it holds none.
@@ -655,18 +596,7 @@ public enum WatchProjection {
         }
     }
 
-    /// A target's own state word.
-    public static func targetStateWord(_ state: WatchTargetState) -> String {
-        switch state {
-        case .observed: return "Waiting"
-        case .satisfied: return "Met"
-        case .gone: return "Deleted"
-        case .unknown: return "Unknown"
-        }
-    }
-
-    /// A control or an edit that didn't go through, as one sentence. `verb` is the control's own
-    /// ("pause", "stop", "save").
+    /// A write that didn't go through, as one sentence. `verb` is the write's own ("follow").
     public static func failureMessage(_ error: Error, verb: String) -> String {
         // A 404 is this surface's own reading of a refusal — a watch that is gone is gone, whatever
         // the body says. Everything else is the shared prose.
@@ -678,18 +608,6 @@ public enum WatchProjection {
         }
         return "Couldn't \(verb) the watch — \(reason)."
     }
-}
-
-/// One labelled row on a watch's card, in the words the browser labels the same row with
-/// (`WatchCard.tsx`'s `<dl>`, and the strip's rows in `WatchRelations.tsx`). Only the live spellings
-/// are here: the console's strip holds nothing else, so a watch never reads "Result" or "Expired"
-/// there.
-public enum WatchRowLabel {
-    public static let watching = "Watching"
-    public static let progress = "Progress"
-    public static let updated = "Updated"
-    public static let then = "Then"
-    public static let expires = "Expires"
 }
 
 /// A session as an observer: the live watches that resume it when they match. What its header,

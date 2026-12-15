@@ -271,8 +271,7 @@ public enum WatchWakeCard {
     /// The runner never confirmed the engine received the turn.
     public static let undelivered = "The session has not confirmed it received this."
 
-    /// The way to the watch itself, and the fold the original text stays behind.
-    public static let viewWatch = "View watch"
+    /// The fold the original text stays behind.
     public static let rawSummary = "What the agent received"
 }
 

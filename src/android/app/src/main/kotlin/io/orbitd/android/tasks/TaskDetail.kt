@@ -509,13 +509,11 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
             if (followers.isNotEmpty() || endedWatches > 0) item(key = "followed") {
                 TaskSectionHeader(TaskDetailCopy.followedByHeading, "${followers.size}")
                 if (followers.isEmpty()) Text(TaskDetailCopy.nothingWatching, color = muted)
-                else followers.forEach { watch -> Column(Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                    watch.text("id")?.let { open(OrbitRoute(Destination.WATCH, it)) } }.padding(vertical = 6.dp)) {
+                else followers.forEach { watch -> Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(TaskFollow.condition(watch.obj("predicate")))
                     Text(listOf(if (watch.text("state") == "PAUSED") "Paused" else "Watching", "Notify you").joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = muted)
                 } }
-                if (endedWatches > 0) Text(TaskDetailCopy.endedWatches(endedWatches), style = MaterialTheme.typography.labelMedium, color = muted)
                 TextButton(onClick = { sheet = "follow" }, enabled = enabled) { Text("👁 ${TaskDetailCopy.followTask}") }
             }
             // One timeline: when the task was filed, its runs, its evidence and decisions, and the comments — oldest first, so the

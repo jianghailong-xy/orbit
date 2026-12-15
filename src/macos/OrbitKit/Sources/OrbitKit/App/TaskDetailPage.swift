@@ -168,7 +168,6 @@ public enum TaskDetailCopy {
     public static let loadingWatches = "Loading watches…"
     public static let watchesUnavailable = "Couldn’t load watches."
     public static let nothingWatching = "Nothing is watching this task."
-    public static func endedWatches(_ n: Int) -> String { "\(n) ended \(n == 1 ? "watch" : "watches")" }
     public static let follow = "Follow"
     public static let watchingLabel = "Watching"
     public static let waitUntilTheTask = "Wait until the task…"

@@ -1,7 +1,7 @@
-import { memo, useRef, useState, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
+import { memo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from './ui/Menu';
-import { actionWidths, restingOffset, swipeActionsOnScreen, type SwipeSide } from '../lib/sessionSwipe';
+import { actionWidths, restingOffset, swipeActionsOnScreen, swipeReveal, type SwipeSide } from '../lib/sessionSwipe';
 
 // One row of the session list, for a plain session and a project alike: a project's row is its
 // coordinator's session row with the project's content and actions passed in
@@ -248,11 +248,16 @@ export const SessionListRow = memo(function SessionListRow({
             className={`session-swipe-actions ${side}${swiping ? ' dragging' : ''}${side === 'leading' && armed ? ' armed' : ''}`}
             style={{ width: Math.max(0, side === 'leading' ? offset : -offset) }}
           >
-            {swipeActionsOnScreen(side, swipe[side]).map((button) => (
+            {swipeActionsOnScreen(side, swipe[side]).map((button) => {
+              // Grown in as far as the slide allows: a whole button at a smaller size, as on iOS,
+              // not one squeezed into a share of the gap and clipped.
+              const reveal = swipeReveal(swipe[side].indexOf(button), offset);
+              return (
               <button
                 key={button.action}
                 type="button"
                 className={`session-swipe-action ${button.action}`}
+                style={{ '--swipe-reveal': reveal } as CSSProperties}
                 aria-label={button.label}
                 aria-disabled={button.disabled}
                 tabIndex={-1}
@@ -264,11 +269,12 @@ export const SessionListRow = memo(function SessionListRow({
                 <span className="session-swipe-glyph">{button.icon}</span>
                 <span className="session-swipe-title" aria-hidden="true">{button.label}</span>
               </button>
-            ))}
+              );
+            })}
           </div>
         ))}
       <div
-        className={`session-swipe${swiping ? ' dragging' : ''}`}
+        className={`session-swipe${swiping ? ' dragging' : ''}${offset ? ' slid' : ''}`}
         style={offset ? { transform: `translateX(${offset}px)` } : undefined}
       >
         {children}
