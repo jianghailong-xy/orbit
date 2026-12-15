@@ -3838,17 +3838,17 @@ func measureWorktreePressure(floorMb int64, storage *checkoutStorage) worktreeGC
 // cap alone still admits any number of directories inside its window, since nothing limits how
 // fast sessions finish, and it is the directory and inode count — not the age — that runs away.
 //
-// 32 is two per concurrent slot at the control plane's default max-concurrent of 16. That is
-// deliberately generous: what these checkouts are being kept FOR is their .gitignored contents
-// (node_modules, generated clients), which the finalize commit does not preserve because `add -A`
-// honours .gitignore, and which the next session on the same repository would otherwise rebuild.
-// A cap this size keeps that reuse available across a normal working day while leaving the worst
-// case a bounded, inspectable number of directories.
+// What these checkouts are kept FOR is their .gitignored contents (node_modules, generated clients),
+// which the finalize commit does not preserve because `add -A` honours .gitignore, and which a
+// completed session that is reopened would otherwise rebuild. 128 is the owner's choice (2026-12-15,
+// up from 32): about a day of sessions on the busiest runner, 136 a day that week. It knows nothing
+// of their size, commonly 1 to 4 GB each, so on most disks it is the machine's free-space floor that
+// stops them first, and a machine with no floor set keeps all 128.
 //
 // It is a bound on RECLAIMABLE checkouts, not on directories outright: one still holding work no
 // branch has is refused by removeWorktree whatever this says, because that work has nowhere else
 // to exist. Such a checkout is carried past the cap and retried every sweep.
-const maxRetainedEligibleCheckouts = 32
+const maxRetainedEligibleCheckouts = 128
 
 // gcWorktrees is the ONLY thing that removes a session checkout, with gcResumableCheckouts behind it
 // under disk pressure. Finalization no longer does:
