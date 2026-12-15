@@ -3292,6 +3292,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion; nothing was admitted, woken or released.',
   },
   {
+    at: 'managed-runners/managed-sandbox-capacity.ts#inSandboxRoom',
+    shape: 'TX_RETRIED',
+    locks: 'pg_advisory_xact_lock(4002021, hash of the deployment id) — the per-deployment room maker (docs/sandbox-design.md §16.13), a key rather than a row, which only this unit takes — then, for each stopped sandbox it deletes to make room, oldest last stop first, pg_advisory_xact_lock(4002020, hash of its account id) (lockSandboxAccount), the same account lock inSandboxAccount takes first, then that sandbox\'s managed_sandbox row (one UPDATE by id and state, PURGED with RECYCLED) and its history line (an INSERT into managed_sandbox_event, whose foreign keys take the sandbox row FOR KEY SHARE). A stopped sandbox holds no compute, so no queue row is written. Always deployment, then account, then the sandbox row: nothing that holds an account lock waits for the deployment lock, so the order closes no cycle; two account locks are taken only one after the other under the deployment lock.',
+    identity: 'The deployment and the refused sandbox: a choice made once per refusal by the attempt that commits. Each sandbox it deletes is re-read under its account lock and moved only from the state it was read in, so one woken, deleted or recycled in the meantime is passed over, and none is purged twice.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt purged nothing. The re-run takes the deployment lock again and re-reads the refused row, the queued requests ahead of it, the volumes still going and the stopped candidates.',
+    effects: 'None inside. The purged sandboxes\' claims are deleted by the manager after the commit, outside this transaction.',
+    answer: 'No request waits on it: a failure is logged, nothing is purged, and the refused sandbox waits in the queue as before.',
+  },
+  {
     at: 'managed-runners/managed-runner-manager.ts#fallAsleep',
     shape: 'TX_RETRIED',
     locks: 'managed_runner by id (a compare-and-set on revision, lease holder, generation, the recorded Pod UID and DRAINING: generation + 1, SLEEPING, compute share cleared), then runner by id (its credential hash replaced), then managed_runner_capacity by id (the compute share given back). The order of advance, with the pool row last, as in admitted and commitReleasingCompute.',
@@ -4367,6 +4378,10 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // UPDATE by its id and the state it was read in, run only inside the account's unit, so a step, a stop and a delete
   // of one account never interleave; a re-run re-reads the state and matches nothing once another moved it. A stop's
   // commands still recorded as running end in the same unit, by one UPDATE of that sandbox's managed_sandbox_exec rows.
+  // A volume the quota refused (§16.13): under the deployment's room lock, each stopped sandbox deleted to make room is
+  // locked by its account (lockSandboxAccount) and purged by the same transition a delete makes (sandbox-lifecycle.ts
+  // #purgeIn: this.move and its history line).
+  { at: 'managed-runners/managed-sandbox-capacity.ts#lockSandboxAccount', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxRoom' },
   { at: 'managed-runners/sandbox-lifecycle.ts#move', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'managed-runners/sandbox-lifecycle.ts#endExecs', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   // A sandbox's history and runs (docs/sandbox-design.md §9, §10, migration 2200): one INSERT of a history line, one
