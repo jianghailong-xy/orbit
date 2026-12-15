@@ -97,6 +97,7 @@ interface Hit {
 interface FakeModel {
   base: string;
   hits: Hit[];
+  override?: (prompt: string) => string | undefined;
   close: () => Promise<void>;
 }
 
@@ -144,7 +145,7 @@ async function fakeModel(): Promise<FakeModel> {
       const body = JSON.parse(raw) as { messages?: Array<{ content?: string }> };
       const prompt = body.messages?.[0]?.content ?? '';
       model.hits.push({ prompt });
-      const text = writerAnswer(prompt);
+      const text = model.override?.(prompt) ?? writerAnswer(prompt);
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
       response.write(event('message_start', { type: 'message_start', message: { model: MODEL, usage: { input_tokens: 100, output_tokens: 1 } } }));
@@ -1090,4 +1091,59 @@ test('a verdict\'s withdrawal and a follow job\'s write of the same section, in 
   assert.deepEqual(said.filter((line) => /40P01|deadlock/iu.test(line)), [], 'no transaction met a deadlock');
   await delay(1_200);
   assert.equal(await deadlocks(), deadlocksBefore, 'PostgreSQL detected no deadlock in this database');
+});
+
+// ── 7. phase 4 · automatic stricter-grounding rewrite pass before needs_review ──────────────────────
+
+test('phase 4 · docs exceeding 5% unsourced/unverified run ONE automatic stricter-grounding rewrite pass before needs_review', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  const { s, keys, w } = await built(h, 'stricter-grounding');
+  const entryId = await cardEntry(h, s);
+  const talk = await chat(h, s, 'Chat about grounding retry', CHAT_WORDS);
+
+  // Case 1: first draft includes an unsourced factual claim (>5% threshold -> needs_review);
+  // the single automatic stricter-grounding rewrite pass drops the unverified claim and recovers to `ok`.
+  let groundingPrompts: string[] = [];
+  h.model.override = (prompt) => {
+    if (!prompt.includes('# Task: write the document')) return undefined;
+    if (prompt.includes('## Stricter grounding required')) {
+      groundingPrompts.push(prompt);
+      return writerAnswer(prompt);
+    }
+    const base = writerAnswer(prompt);
+    return base.replace('\n\nQuotes:\n', ' UnverifiedWidget999 uses legacy secret timeout 42s.\n\nQuotes:\n');
+  };
+  try {
+    const recovered = await press(h, s, { chatId: talk.id, sections: [{ doc: SLUG, key: keys.delivery }], entryIds: [entryId] });
+    const ended = await runToEnd(h, w, recovered.jobId);
+    assert.equal(ended.state, 'succeeded', ended.error ?? '');
+    assert.equal(groundingPrompts.length, 1, 'ran exactly one stricter-grounding rewrite pass');
+    assert.ok(groundingPrompts[0].includes('UnverifiedWidget999'), 'rewrite prompt names the offending unsourced sentence');
+    const docAfterRecover = await h.prisma.wikiDoc.findFirstOrThrow({ where: { spaceId: s.spaceId, slug: SLUG } });
+    assert.equal(docAfterRecover.status, 'ok', 'recovered document lands in ok without surfacing needs_review');
+  } finally {
+    h.model.override = undefined;
+  }
+
+  // Case 2: even if the stricter-grounding rewrite STILL leaves >5% unsourced sentences,
+  // it runs strictly ONE rewrite pass (never loops) and surfaces `needs_review` to the owner.
+  groundingPrompts = [];
+  h.model.override = (prompt) => {
+    if (!prompt.includes('# Task: write the document')) return undefined;
+    if (prompt.includes('## Stricter grounding required')) {
+      groundingPrompts.push(prompt);
+      return writerAnswer(prompt).replace('\n\nQuotes:\n', ' StillUngroundedClaim777 fails check 99ms.\n\nQuotes:\n');
+    }
+    return writerAnswer(prompt).replace('\n\nQuotes:\n', ' FirstUngroundedClaim888 fails check 88ms.\n\nQuotes:\n');
+  };
+  try {
+    const stillBad = await press(h, s, { chatId: talk.id, sections: [{ doc: SLUG, key: keys.delivery }], entryIds: [entryId] });
+    const ended = await runToEnd(h, w, stillBad.jobId);
+    assert.equal(ended.state, 'succeeded', ended.error ?? '');
+    assert.equal(groundingPrompts.length, 1, 'strictly one stricter-grounding rewrite pass even when still above 5%');
+    const docStillNeedsReview = await h.prisma.wikiDoc.findFirstOrThrow({ where: { spaceId: s.spaceId, slug: SLUG } });
+    assert.equal(docStillNeedsReview.status, 'needs_review', 'surfaces needs_review when rewrite remains above 5%');
+  } finally {
+    h.model.override = undefined;
+  }
 });
