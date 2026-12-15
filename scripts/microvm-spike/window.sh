@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# The timed window's phases, run from HPC, one background job each so each phase's output can be cited:
+#
+#   window.sh wake REPS           REPS wakes of each runner, alternating which goes first; both are left up
+#   window.sh idle [SETTLE_S]     after SETTLE_S (default 600): both runners' memory, then their CPU over 300 s
+#   window.sh build STEP REPS     spike.sh ab spike-clh STEP REPS, with both runners' memory sampled every 10 s
+#   window.sh after [WAIT_S]      memory every minute for WAIT_S (default 1800) after the builds; then the guest's
+#                                 proactive reclaim and memory again
+#   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
+#
+# Memory lines are mem-sample.sh's (MiB); the runc runner's include its rbd-nbd process (nbd_rss, nbd_pss).
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+S=$HERE/spike.sh P=$HERE/probes
+export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:90a6e965c378}
+CLH=spike-clh QSD=r1 IMAGE=runner-1 MEM=4G
+s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 root@10.66.0.3 "$@"; }
+runc_image() { s3 'kubectl get pv "$(kubectl -n orbit-microvm-spike get pvc spike-runc-home -o jsonpath={.spec.volumeName})" \
+  -o jsonpath={.spec.csi.volumeAttributes.imageName}'; }
+mem() { # LABEL clh|runc [INTERVAL COUNT]
+  case $2 in
+  clh) s3 "bash -s -- $1 $CLH orbit-microvm-spike-qsd-$QSD ${3:-10} ${4:-1}" < "$P/mem-sample.sh" ;;
+  runc) s3 "NBD_IMAGE=$RUNC_IMAGE bash -s -- $1 spike-runc '' ${3:-10} ${4:-1}" < "$P/mem-sample.sh" ;;
+  esac
+}
+cpu() { # LABEL SECONDS clh|runc
+  case $3 in
+  clh) s3 "bash -s -- $1 $2 $CLH orbit-microvm-spike-qsd-$QSD" < "$P/cpu-sample.sh" ;;
+  runc) s3 "NBD_IMAGE=$RUNC_IMAGE bash -s -- $1 $2 spike-runc" < "$P/cpu-sample.sh" ;;
+  esac
+}
+"$S" check-host
+RUNC_IMAGE=$(runc_image)
+echo "runc volume: $RUNC_IMAGE; clh volume: kubernetes/microvm-spike/$IMAGE (daemon $QSD)"
+
+phase=${1:?wake|idle|build|after|idle8}; shift
+case $phase in
+wake)
+  reps=${1:?REPS}
+  for rep in $(seq 1 "$reps"); do
+    if [ $((rep % 2)) = 1 ]; then order="runc clh"; else order="clh runc"; fi
+    for env in $order; do
+      if [ "$env" = runc ]; then "$P/wake.sh" runc "$rep"; else "$P/wake.sh" clh "$CLH" "$QSD" "$IMAGE" pmem "$MEM" "$rep"; fi \
+        | grep -a '^WAKE'
+    done
+  done ;;
+idle)
+  settle=${1:-600}
+  echo "settling ${settle} s from $(date -u +%T)"; sleep "$settle"
+  mem idle clh; mem idle runc
+  cpu idle-cpu 300 clh & cpu idle-cpu 300 runc & wait ;;
+build)
+  step=${1:?STEP} reps=${2:?REPS}
+  samples=$(mktemp)
+  (while :; do mem "build-$step" clh; mem "build-$step" runc; sleep 10; done >>"$samples" 2>&1) &
+  sampler=$!
+  "$S" ab "$CLH" "$step" "$reps" || echo "ab exited $?"
+  kill "$sampler"; wait "$sampler" 2>/dev/null || true
+  # Per sample, the runner's host memory: the Pod's cgroup plus its storage process (the daemon's unit for Cloud
+  # Hypervisor, rbd-nbd's RSS for runc). Then the highest of that and of every other figure.
+  echo "memory while building ($(grep -ac ' pod=' "$samples") samples), the highest of each figure:"
+  awk '/ pod=/ { env = ($0 ~ /qsd_units=/) ? "clh" : "runc"; delete v
+         for (i = 3; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2]
+           if (kv[2] + 0 > max[env, kv[1]] + 0) max[env, kv[1]] = kv[2]; seen[env, kv[1]] = 1 }
+         t = v["pod"] + (env == "clh" ? v["qsd"] : v["nbd_rss"]); if (t > max[env, "host_total"] + 0) max[env, "host_total"] = t
+         seen[env, "host_total"] = 1 }
+       END { for (k in seen) { split(k, p, SUBSEP); printf "  %s %s=%s\n", p[1], p[2], max[k] + 0 } }' "$samples" | sort
+  rm -f "$samples" ;;
+after)
+  wait_s=${1:-1800}
+  for i in $(seq 1 $((wait_s / 60))); do
+    mem "after+${i}m" clh; mem "after+${i}m" runc
+    sleep 60
+  done
+  echo "### proactive reclaim in the guest"
+  "$S" guest "$CLH" < "$P/guest-reclaim.sh"
+  sleep 20
+  mem after-reclaim clh; mem after-reclaim runc ;;
+idle8)
+  "$S" down "$CLH"
+  for i in $(seq 1 8); do "$S" qsd "i$i" "idle-$i" | head -1; done
+  "$S" idle-up 8 pmem "$MEM" orbit.format=1
+  timeout 600 bash -c "until [ \"\$($S k logs spike-idle -c vmm 2>/dev/null | grep -ac 'online -> ')\" -ge 8 ]; do sleep 5; done"
+  echo "eight runners online at $(date -u +%T); settling 300 s"; sleep 300
+  units=$(for i in $(seq 1 8); do printf 'orbit-microvm-spike-qsd-i%s ' "$i"; done)
+  s3 "bash -s -- idle8-cpu 300 spike-idle $units" < "$P/cpu-sample.sh" & cpu idle-cpu 300 runc & wait
+  s3 "bash -s -- idle8 spike-idle $(echo $units | tr ' ' ,) 10 1" < "$P/mem-sample.sh"
+  mem idle runc
+  "$S" down spike-idle
+  for i in $(seq 1 8); do "$S" qsd-stop "i$i" >/dev/null; done
+  echo "eight idle VMs down, daemons stopped" ;;
+*) echo "unknown phase $phase" >&2; exit 2 ;;
+esac

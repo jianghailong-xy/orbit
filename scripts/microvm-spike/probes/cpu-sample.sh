@@ -20,12 +20,25 @@ while read -r name id; do
 done < <(jq -r '.status.containerStatuses[] | "\(.name) \(.containerID | sub("^containerd://"; ""))"' <<<"$json")
 for u in "$@"; do cg[$u]=/sys/fs/cgroup/system.slice/$u.service; done
 usage() { awk '$1 == "usage_usec" { print $2 }' "$1/cpu.stat"; }
+# NBD_IMAGE=<rbd image name>: also the CPU of the rbd-nbd process serving it (a runc runner's storage process), from
+# its utime + stime, since it has no cgroup of its own.
+nbd_pid=
+if [ -n "${NBD_IMAGE:-}" ]; then
+  for f in /sys/block/nbd*/pid; do
+    p=$(cat "$f" 2>/dev/null) || continue
+    tr '\0' ' ' < /proc/"$p"/cmdline 2>/dev/null | grep -q -- "$NBD_IMAGE" && { nbd_pid=$p; break; }
+  done
+fi
+nbd_ticks() { awk '{ print $14 + $15 }' /proc/"$nbd_pid"/stat; }
 declare -A before
 for k in "${!cg[@]}"; do before[$k]=$(usage "${cg[$k]}"); done
+[ -z "$nbd_pid" ] || nbd_before=$(nbd_ticks)
 start=$(date +%s.%N)
 sleep "$SECONDS_"
 end=$(date +%s.%N)
 line="$(date -u +%FT%TZ) $LABEL window_s=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }')"
+[ -z "$nbd_pid" ] || line+=" rbd-nbd=$(awk -v a="$nbd_before" -v b="$(nbd_ticks)" -v hz="$(getconf CLK_TCK)" -v s="$start" -v e="$end" \
+  'BEGIN { printf "%.2f", (b - a) / hz / (e - s) * 100 }')%"
 total_units=0
 for k in $(printf '%s\n' "${!cg[@]}" | sort); do
   after=$(usage "${cg[$k]}")

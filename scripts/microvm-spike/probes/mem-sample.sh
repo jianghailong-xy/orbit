@@ -9,8 +9,18 @@
 # what the host really holds for the runner: a guest page is charged once, to whoever touched it first (with
 # init_on_alloc=1, the VMM), while RSS counts a page in every process that maps it (the VMM, the daemon and passt all
 # map guest memory), so RSS sums overstate and PSS splits shared pages.
+#
+# NBD_IMAGE=<rbd image name> adds the RSS and PSS of the rbd-nbd process serving that image: a runc runner's host-side
+# storage process, the counterpart of the daemon unit. It lives in ceph-csi's plugin container, so no cgroup of its own.
 LABEL=${1:?LABEL} POD=${2:?POD} UNIT=${3:-} INTERVAL=${4:-10} COUNT=${5:-1}
 NS=${NS:-orbit-microvm-spike}   # NS=orbit-cloud reads a live runner Pod the same way
+nbd_pid() { # the rbd-nbd process whose command line names $NBD_IMAGE
+  local f p
+  for f in /sys/block/nbd*/pid; do
+    p=$(cat "$f" 2>/dev/null) || continue
+    tr '\0' ' ' < /proc/"$p"/cmdline 2>/dev/null | grep -q -- "$NBD_IMAGE" && { echo "$p"; return; }
+  done
+}
 mib() { awk -v b="${1:-0}" 'BEGIN { printf "%.0f", b / 1048576 }'; }
 stat_of() { awk -v k="$2" '$1 == k { print $2 }' "$1/memory.stat"; }
 procs_rss_pss() { # CGROUP -> "rss pss" in MiB, summed over its processes
@@ -47,6 +57,15 @@ for ((i = 0; i < COUNT; i++)); do
       cur=$((cur + $(cat "$ucg/memory.current"))) shm=$((shm + $(stat_of "$ucg" shmem))) rss=$((rss + r)) pss=$((pss + s)) n=$((n + 1))
     done
     line+=" qsd_units=$n qsd=$(mib "$cur") qsd_shmem=$(mib "$shm") qsd_rss=$rss qsd_pss=$pss"
+  fi
+  if [ -n "${NBD_IMAGE:-}" ]; then
+    p=$(nbd_pid)
+    if [ -n "$p" ]; then
+      read -r r s < <(awk '/^Rss:/ { r = $2 } /^Pss:/ { s = $2 } END { print r + 0, s + 0 }' /proc/"$p"/smaps_rollup)
+      line+=" nbd_rss=$((r / 1024)) nbd_pss=$((s / 1024))"
+    else
+      line+=" nbd=none"
+    fi
   fi
   echo "$line"
   if [ $((i + 1)) -lt "$COUNT" ]; then sleep "$INTERVAL"; fi
