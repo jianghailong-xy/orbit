@@ -814,8 +814,8 @@ describe('project members outside the coordinator’s workspace, the arrow keys 
     await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${TASK.id}`));
     expect(new URLSearchParams(shown().split('?')[1]).get('project')).toBe(encodeId(PROJECT_ID));
     expect(titles()).toEqual(THREE);
-    // ✕ folds the column; the address keeps the project so the title bar's button can bring it back.
-    await click(column()!.querySelector('.session-folder-back'), 'the column ✕');
+    // The title bar's button folds the column; the address keeps the project so it can bring it back.
+    await click(mounted().querySelector('.workspace-header button[aria-label="Project sessions"]'), 'the Project sessions button');
     await until(() => expect(column()).toBeNull());
     expect(new URLSearchParams(shown().split('?')[1]).get('project')).toBe(encodeId(PROJECT_ID));
     await until(() => expect(titles()).toEqual(THREE));
