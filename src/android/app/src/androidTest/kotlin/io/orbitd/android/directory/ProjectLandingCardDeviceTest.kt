@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 
 /**
  * The landing card on both project pages, over a controlled HTTP fixture (board docs/mocks/landing-card-project-page): the compact
- * card under a "Landing · N tasks" heading, its Details sheet, the merge's buttons, and the card leaving once nothing is landing.
+ * card under a "Landing · N tasks" heading below the coordinator, its Details sheet, the merge's buttons, and the card leaving once nothing is landing.
  * Screenshots go to files/project-landing-shots, taken out with `run-as`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -96,6 +96,7 @@ class ProjectLandingCardDeviceTest {
     private fun assertCompactUnderItsHeading() {
         assertTrue(exists(hasTestTag("$card:compact")))
         assertTrue(exists(hasText("Landing · 3 tasks")))
+        assertTrue("the landing is below the coordinator (owner 2026-12-15)", top("Coordinator") < top("Landing · 3 tasks"))
         assertFalse("the tool's name is the conversation's", exists(hasText("landing_submit_candidate", substring = true)))
         assertFalse("the full card is in the Details sheet", exists(hasTestTag("$card:steps:unit:kind")))
     }
@@ -150,6 +151,8 @@ class ProjectLandingCardDeviceTest {
                     "acceptanceCriteriaItems":[{"id":"c1","ordinal":1,"text":"The badge shows when a note last synced."}]}"""
                 parts == listOf("projects", project, "landings") -> """{"projectId":"$project","candidates":[${landing?.let(::candidate).orEmpty()}]}"""
                 parts == listOf("projects", project, "open-items") -> """{"needsYou":[],"withCoordinator":[]}"""
+                parts == listOf("projects", project, "coordinator", "status") -> """{"state":"LIVE","coordination":{"workspaceId":"$workspace",
+                    "workspaceName":"Acme Notes","session":${session(coord)}}}"""
                 parts[0] == "projects" -> "{}"
                 parts[0] == "wiki" -> return MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json")
                     .setBody("""{"code":"WIKI_DISABLED","message":"The wiki is off."}""")
@@ -161,6 +164,8 @@ class ProjectLandingCardDeviceTest {
         }
     }
 
+    /** The top of the first text reading [text], which on both pages is the section's heading. */
+    private fun top(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().minOf { it.positionInRoot.y }
     private fun exists(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
     private fun await(condition: () -> Boolean) = compose.waitUntil(30_000, condition)
     private fun settle() {
