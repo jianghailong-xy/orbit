@@ -66,7 +66,11 @@ class WorkspaceMachinesDeviceTest : IncrementDeviceTest() {
         verify("the row's menu", listOf("New session", "Add machine…", "Settings").all {
             exists(hasText(it) and hasAnyAncestor(hasTestTag("workspace-row-menu")), unmerged = true) })
         capture(shot)
-        back(); back(); settle()
+        // The menu is a popup window: a real Back key reaches it, the activity's dispatcher would close the drawer under it.
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("input keyevent KEYCODE_BACK").close()
+        await("the row's menu closed") { !exists(hasTestTag("workspace-row-menu"), unmerged = true) }
+        back(); settle()
     }
 
     @Test fun theMachinePillAndTheMachinesPanel() = journey {

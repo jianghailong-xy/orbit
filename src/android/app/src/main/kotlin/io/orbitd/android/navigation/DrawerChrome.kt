@@ -396,7 +396,9 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
             } else if (!namesNone && !runner.isNullOrEmpty()) Text(" · $runner", Modifier.weight(1f, fill = false), color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    OrbitDropdownMenu(menuOpen, { menuOpen = false }, Modifier.testTag("workspace-row-menu")) {
+    // Under the row, lined up with its pill rather than the drawer's edge.
+    OrbitDropdownMenu(menuOpen, { menuOpen = false }, Modifier.testTag("workspace-row-menu"),
+        offset = androidx.compose.ui.unit.DpOffset(DrawerMetrics.hInset, 4.dp)) {
         menu.forEach { item ->
             val label = item.label
             if (label == null) OrbitMenuDivider()
