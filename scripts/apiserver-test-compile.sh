@@ -14,6 +14,7 @@
 # descriptors when TypeScript 7's launcher replaces itself with the native compiler, so exec'ing tsc
 # would drop the lock as the compile starts. However this script dies, the kernel frees the lock, and
 # setpriv has the compiler killed with it, so no compile runs on without the lock.
+# The file keeps the name run-pg-spec.sh's own earlier lock had, so older checkouts still take turns.
 # Without flock (macOS) it compiles unserialized.
 #
 # While it waits it prints a line a minute: the landing gate kills a step that is silent for 30
@@ -29,7 +30,7 @@ set -uo pipefail
 tsc=$1; shift
 
 if command -v flock >/dev/null 2>&1; then
-  lock=${TEST_COMPILE_LOCK:-/tmp/orbit-apiserver-test-compile.lock}
+  lock=${TEST_COMPILE_LOCK:-/tmp/orbit-run-pg-spec-tsc.lock}
   every=${TEST_COMPILE_PROGRESS_SECONDS:-60}
   limit=${TEST_COMPILE_WAIT_SECONDS:-3600}
   # Opened for reading, which is all flock needs, so another user's lock file serves too.
