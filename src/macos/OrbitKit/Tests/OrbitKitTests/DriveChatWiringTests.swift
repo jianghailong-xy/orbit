@@ -204,7 +204,7 @@ final class DriveChatWiringTests: XCTestCase {
         assertOrder(viewer, ["DriveLogic.viewerFiles(model.rows)", "Button { model.viewing = nil }",
                              ".keyboardShortcut(.cancelAction)",
                              "if !DriveLogic.hasPreview(entry.name) {",
-                             "DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }",
+                             "DriveNoPreviewPage(model: model, entry: entry) { sharing = ShareRequest(entry: entry) }",
                              "DriveVideoBox(model: model, entry: entry)",
                              "DriveViewerPage(model: model, entry: entry)",
                              "DriveLogic.viewerCounter(", "pill(entry)"], "the viewer")
