@@ -2445,7 +2445,7 @@ export const KIMI_LOGIN_REGION_V1 = 'kimi-login-region/v1';
  *  OpenCode, which are installed without one — the relay needs an install command, not a way in.
  *  Cursor CLI's (`cursor`, the same request for Install and Reinstall) goes only to a runner that knows
  *  Cursor CLI: it declares `provider:cursor` or reports the engine. */
-export type InstallEngine = LoginEngine | 'opencode' | 'dsh';
+export type InstallEngine = LoginEngine | 'opencode' | 'dsh' | 'pi';
 
 /**
  * Every engine CLI a runner reports on, which is a wider set than the ones it can sign into:
@@ -2453,7 +2453,7 @@ export type InstallEngine = LoginEngine | 'opencode' | 'dsh';
  * is installed on the machine, updated by the same periodic pass, and its version drifts like any
  * other. Which of these a given page offers to sign in is that page's question.
  */
-export type ReportedEngine = LoginEngine | 'opencode' | 'dsh';
+export type ReportedEngine = LoginEngine | 'opencode' | 'dsh' | 'pi';
 
 /** The credential a runner's built-in Antigravity runs on: its Google sign-in, or the
  *  `GEMINI_API_KEY` in its own environment. A Google sign-in wins when both exist. */

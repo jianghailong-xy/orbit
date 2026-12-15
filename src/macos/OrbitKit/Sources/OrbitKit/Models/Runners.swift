@@ -140,11 +140,13 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     /// Auto is `default`, and each other model carries its effort as `reasoningLevels`.
     public let cursor: [RunnerModelInfo]?
     public let grok: [RunnerModelInfo]?
+    public let pi: [RunnerModelInfo]?
 
     public init(claude: [RunnerModelInfo]? = nil, codex: [RunnerModelInfo]? = nil,
                 kimi: [RunnerModelInfo]? = nil, opencode: [RunnerModelInfo]? = nil,
                 antigravity: [RunnerModelInfo]? = nil, dsh: [RunnerModelInfo]? = nil,
-                cursor: [RunnerModelInfo]? = nil, grok: [RunnerModelInfo]? = nil) {
+                cursor: [RunnerModelInfo]? = nil, grok: [RunnerModelInfo]? = nil,
+                pi: [RunnerModelInfo]? = nil) {
         self.claude = claude
         self.codex = codex
         self.kimi = kimi
@@ -153,6 +155,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         self.dsh = dsh
         self.cursor = cursor
         self.grok = grok
+        self.pi = pi
     }
 
     public func models(for provider: String) -> [ModelOption]? {
@@ -165,6 +168,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "dsh":      rows = dsh
         case "cursor":   rows = cursor
         case "grok":     rows = grok
+        case "pi":       rows = pi
         default:         rows = claude
         }
         guard let rows, !rows.isEmpty else { return nil }
@@ -174,7 +178,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     public func contextWindow(for id: String) -> Int? {
         // A list rather than one `(rows ?? []) + …` chain: at five runtimes that expression is past
         // what the Swift type-checker resolves in reasonable time, and it fails the build outright.
-        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor, grok]
+        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor, grok, pi]
         let all = runtimes.flatMap { $0 ?? [] }
         return all.first { $0.value == id }?.contextWindow
     }
@@ -192,6 +196,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "dsh": rows = dsh
         case "cursor": rows = cursor
         case "grok": rows = grok
+        case "pi": rows = pi
         default: rows = claude
         }
         if let row = rows?.first(where: { $0.value == model }) { return row }
@@ -207,7 +212,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     /// levels agy lists per Gemini model (3.1 Pro has low/high only).
     public func reasoningLevels(for provider: String, model: String) -> [String]? {
         guard provider == "codex" || provider == "opencode" || provider == "kimi"
-                || provider == "antigravity" else { return nil }
+                || provider == "antigravity" || provider == "pi" else { return nil }
         return modelInfo(for: provider, model: model)?.reasoningLevels
     }
 

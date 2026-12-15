@@ -152,6 +152,15 @@ var providerRuntimes = map[string]providerRuntime{
 		transport: transportJSONRPC,
 		run:       runGrokSessionProcess,
 	},
+	providerPi: {
+		// One resident `pi --mode rpc` per session (pi_session.go). Its `steer` command queues a message PI
+		// reads into the running turn after its tool batch, and orbit-gate.ts's claim receipt says when it did
+		// (pi_steer.go).
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionPiSteerV1,
+		run:             runPiSessionProcess,
+	},
 }
 
 // providerRuntimeFor answers how the named provider is driven. The name must already be

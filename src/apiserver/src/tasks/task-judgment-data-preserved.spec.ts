@@ -3999,7 +3999,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // relation, preserved trigger or function, or DONE fence is named.
       '2303_managed_volume_pool',
       // 2304 adds a nullable session placement record. No existing rows, judgment tables, triggers or DONE fence change.
-      '2304_session_skipped_machines'],
+      '2304_session_skipped_machines',
+      // 2305 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
+      // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
+      // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
+      '2305_pi_engine'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
