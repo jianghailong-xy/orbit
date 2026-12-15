@@ -28,6 +28,8 @@ struct SessionFolderRowView: View {
     private let preview: SessionFolderPreview?
     /// How many sessions a full runner holds in it while nothing in it runs (0: no clock).
     private let waiting: Int
+    /// A session in it has a queued turn (any reason) while nothing in it runs: the same clock, saying Queued.
+    private let queued: Bool
 
     init(row: SessionFolderRow) {
         name = row.folder.name
@@ -36,6 +38,7 @@ struct SessionFolderRowView: View {
         isPinned = row.folder.isPinned
         preview = row.preview
         waiting = row.waiting
+        queued = row.queued
     }
 
     var body: some View {
@@ -66,9 +69,9 @@ struct SessionFolderRowView: View {
                         .frame(width: 6, height: 6)
                         .background(Circle().fill(ring).frame(width: 9, height: 9))
                         .offset(x: 7, y: 6)
-                } else if waiting > 0 {
-                    // A full runner holds a session here and nothing runs: web's `.session-folder-waiting`
-                    // clock, in the running dot's corner (board queue-on-folder-and-workspace).
+                } else if waiting > 0 || queued {
+                    // A full runner holds a session here, or any other turn is queued, and nothing runs: web's
+                    // `.session-folder-waiting` clock, in the running dot's corner (board queue-on-folder-and-workspace).
                     let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
                     Image(systemName: "clock")
                         .font(.orbitMicroLabel.weight(.semibold))
@@ -77,7 +80,7 @@ struct SessionFolderRowView: View {
                         .frame(width: 11, height: 11)
                         .background(Circle().fill(ring))
                         .offset(x: 8, y: 7)
-                        .help(QueuedCapacity.waitingMarkHint(waiting, machine: nil))
+                        .help(clockHint)
                 }
             }
             .frame(width: 16, height: 16)
@@ -126,8 +129,8 @@ struct SessionFolderRowView: View {
             }
             // A session runs here: the blue dot in the icon's corner, as on the web and the Mac (board
             // docs/mocks/ios-folder-row-trailing, 10pt on the 30pt glyph). Else a full runner holds a
-            // session here and nothing runs: the grey clock in the same corner (board
-            // docs/mocks/queue-on-folder-and-workspace ③).
+            // session here, or any other turn is queued, and nothing runs: the grey clock in the same corner
+            // (board docs/mocks/queue-on-folder-and-workspace ③).
             .overlay(alignment: .bottomTrailing) {
                 if status == .running {
                     Circle()
@@ -135,7 +138,7 @@ struct SessionFolderRowView: View {
                         .frame(width: 10, height: 10)
                         .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
                         .offset(x: 3, y: 3)
-                } else if waiting > 0 {
+                } else if waiting > 0 || queued {
                     Image(systemName: "clock")
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -231,8 +234,13 @@ struct SessionFolderRowView: View {
     }
     #endif
 
+    /// What the clock says: the full-runner wait when that gate names it, else plain Queued (web's tip).
+    private var clockHint: String {
+        waiting > 0 ? QueuedCapacity.waitingMarkHint(waiting, machine: nil) : SessionDisplayState.queued.word
+    }
+
     private var waitingWords: String {
-        waiting > 0 ? ", \(QueuedCapacity.waitingMarkHint(waiting, machine: nil))" : ""
+        waiting > 0 || queued ? ", \(clockHint)" : ""
     }
 
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows

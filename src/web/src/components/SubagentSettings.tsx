@@ -7,6 +7,7 @@ import { useToast } from '../lib/toast';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Switch } from './ui/Switch';
+import { SettingsCard, SettingsRow, SettingsSection } from './settings/SettingsBlocks';
 
 /**
  * The Agent settings' SubAgents group (docs/subagent-design.md §7, board docs/mocks/subagent/05.png, and its
@@ -33,36 +34,33 @@ export function SubagentSettings({
   const blocked = me.data?.preferences?.subagentBlockedProviders ?? [];
   const providers = tiers.data?.providers ?? [];
   return (
-    <div className="subagents-group">
-      <div className="rd-form-section">SubAgents</div>
-      <div className="subagents-row">
-        <div className="rd-set-main">
-          <div className="rd-set-label">SubAgents</div>
-          <div className="rd-set-desc">Let this agent hand work to other providers in the same folder</div>
-        </div>
-        <Switch checked={enabled} onCheckedChange={onEnabledChange} aria-label="SubAgents" />
-      </div>
-      <div className="subagents-row">
-        <div className="rd-set-main">
-          <div className="rd-set-label">Workflows</div>
-          <div className="rd-set-desc">Let this agent run a script that starts many SubAgents and wakes it once</div>
-        </div>
-        <Switch
-          checked={enabled && workflowsEnabled}
-          disabled={!enabled}
-          onCheckedChange={onWorkflowsEnabledChange}
-          aria-label="Workflows"
+    <SettingsSection title="SubAgents" className="workspace-section-subagents">
+      <SettingsCard>
+        <SettingsRow
+          title="SubAgents"
+          description="Let this agent hand work to other providers in the same folder."
+          control={<Switch checked={enabled} onCheckedChange={onEnabledChange} aria-label="SubAgents" />}
         />
-      </div>
-      <div className="subagents-row">
-        <div className="rd-set-main">
-          <div className="rd-set-label">Providers</div>
-          <div className="rd-set-desc">All enabled providers. Block one to keep SubAgents off it.</div>
+        <div className="subagents-nested" data-off={!enabled || undefined}>
+          <SettingsRow
+            title="Workflows"
+            description={enabled ? 'Let this agent run a script that starts many SubAgents and wakes it once.' : 'Needs SubAgents.'}
+            control={
+              <Switch
+                checked={enabled && workflowsEnabled}
+                disabled={!enabled}
+                onCheckedChange={onWorkflowsEnabledChange}
+                aria-label="Workflows"
+              />
+            }
+          />
         </div>
-        <Button onClick={() => setEditing(true)} disabled={!tiers.isSuccess}>
-          {providersCountText(providers, blocked)}
-        </Button>
-      </div>
+        <SettingsRow
+          title="Providers"
+          description={`${tiers.isSuccess ? `${providersCountText(providers, blocked)} enabled providers` : 'All enabled providers'}. Block one to keep SubAgents off it.`}
+          control={<Button onClick={() => setEditing(true)} disabled={!tiers.isSuccess}>Edit</Button>}
+        />
+      </SettingsCard>
       {editing && (
         <BlockedProviders
           providers={providers}
@@ -70,7 +68,7 @@ export function SubagentSettings({
           onClose={() => setEditing(false)}
         />
       )}
-    </div>
+    </SettingsSection>
   );
 }
 

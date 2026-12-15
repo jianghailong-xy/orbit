@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -40,11 +41,12 @@ internal object Ink {
 /** A grouped form section: header (and its trailing note), the card, and the footer under it — words, or [footerContent]. */
 @Composable
 internal fun FormSection(header: String? = null, trailing: String? = null, footer: String? = null,
-                         footerContent: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+                         footerContent: (@Composable ColumnScope.() -> Unit)? = null, headerColor: Color = Color.Unspecified,
+                         content: @Composable ColumnScope.() -> Unit) {
     if (header != null) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
         verticalAlignment = Alignment.Bottom) {
         Text(header, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = headerColor.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant })
         trailing?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
     } else Spacer(Modifier.height(16.dp))
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {

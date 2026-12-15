@@ -548,8 +548,9 @@ struct SessionProjectPage: View {
     /// Set while the page is that sheet: closes it, then runs what a press of the page opens, so
     /// the page it opens lands on the conversation's stack rather than under the sheet.
     var leaveSheet: ((@escaping () -> Void) -> Void)? = nil
-    /// Set on macOS while the page stands as the right-hand column beside a conversation: folds the
-    /// column (`✕`, web `Hide project sessions`).
+    /// Set on macOS while the right-hand column floats over a narrow conversation, where it covers the
+    /// title bar's button: folds the column (`✕`, web `Hide project sessions`). The docked column has
+    /// no ✕ (owner 2026-12-15).
     var onClose: (() -> Void)? = nil
 
     #if os(iOS)
@@ -707,7 +708,7 @@ struct SessionProjectPage: View {
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let onClose { macColumnHeader(onClose: onClose) }
+            macColumnHeader
         }
         #endif
         #if os(iOS)
@@ -1098,10 +1099,11 @@ struct SessionProjectPage: View {
 
     #if os(macOS)
     /// The right-hand column's own header (web `.session-project-page-header`, owner 2026-11-27):
-    /// project title and session count on the left, Open project and ✕ (Hide project sessions) at
-    /// the top-right. Drawn inline at the same 20pt top inset and pane gutter as the session list
-    /// and conversation headers, with no bottom divider line, matching the web column.
-    private func macColumnHeader(onClose: @escaping () -> Void) -> some View {
+    /// project title and session count on the left, Open project at the top-right, then ✕ (Hide
+    /// project sessions) when the column floats. Drawn inline at the same 20pt top inset and pane
+    /// gutter as the session list and conversation headers, with no bottom divider line, matching
+    /// the web column.
+    private var macColumnHeader: some View {
         HStack(spacing: OrbitTextScale.points(4)) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(titleText)
@@ -1123,12 +1125,14 @@ struct SessionProjectPage: View {
                 font: .orbitGlyph,
                 label: SessionProjectCopy.openProject,
                 action: { openProject() })
-            MacProjectColumnHeaderIconButton(
-                systemImage: "xmark",
-                font: .orbitMeta.weight(.semibold),
-                label: "Hide project sessions",
-                action: onClose)
-                .padding(.trailing, -6)
+            if let onClose {
+                MacProjectColumnHeaderIconButton(
+                    systemImage: "xmark",
+                    font: .orbitMeta.weight(.semibold),
+                    label: "Hide project sessions",
+                    action: onClose)
+                    .padding(.trailing, -6)
+            }
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.horizontal, OrbitTokens.Space.sessionColGutter)

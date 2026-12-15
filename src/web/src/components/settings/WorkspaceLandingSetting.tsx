@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import type { WorkspaceLandingMode, WorkspaceLandingView } from '@orbit/shared';
-import { Badge } from '../ui/Badge';
-import { SettingsCard, SettingsSection } from './SettingsBlocks';
+import { Segmented } from '../ui/Segmented';
+import { SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
 
 /**
  * The workspace's landing setting (docs/mocks/protected-branch-landing, option A, owner 2026-11-23): a
- * "Landing" section with both choices visible, so "faster" and "needs the right to push" sit side by side.
+ * "Landing" section with both choices side by side in one row (docs/mocks/workspace-settings-redesign), the
+ * chosen one's words under it.
  * `landing` is the `landing` block of `GET /workspaces/:id`.
  */
 export const LANDING_WORDS = {
@@ -67,35 +68,40 @@ export function WorkspaceLandingSetting({
     <SettingsSection title={LANDING_WORDS.SECTION} className="workspace-section-landing">
       <SettingsCard>
         <div ref={section} id="landing" />
-        <p className="landing-setting-lead">{LANDING_WORDS.LEAD}</p>
-        <div role="radiogroup" aria-label={LANDING_WORDS.SECTION} className="landing-setting-choices">
-          <label className="landing-setting-choice" data-checked={landing.mode === 'PUSH_AS_ME'}
-            data-disabled={pushDisabled || undefined}>
-            <input type="radio" name="landing-mode" value="PUSH_AS_ME" checked={landing.mode === 'PUSH_AS_ME'}
-              disabled={saving || pushDisabled} onChange={() => onChoose('PUSH_AS_ME')} />
-            <span>
-              <span className="landing-setting-name">
-                {LANDING_WORDS.PUSH_AS_ME} <Badge tone="blue">Default</Badge>
-              </span>
-              <span className="landing-setting-body">{LANDING_WORDS.PUSH_AS_ME_BODY}</span>
+        <SettingsRow
+          title={LANDING_WORDS.LEAD.replace(/\.$/, '')}
+          description={
+            <>
+              {landing.mode === 'PUSH_AS_ME' ? LANDING_WORDS.PUSH_AS_ME_BODY : LANDING_WORDS.PULL_REQUEST_BODY}
               {landing.pushAsMe.reason === 'GITHUB_NOT_CONNECTED' ? (
-                <span className="landing-setting-body">
+                <span className="landing-setting-connect">
                   {LANDING_WORDS.NOT_CONNECTED} <a href={connectHref}>{LANDING_WORDS.CONNECT}</a>
                 </span>
               ) : null}
-            </span>
-          </label>
-          <label className="landing-setting-choice" data-checked={landing.mode === 'PULL_REQUEST'}>
-            <input type="radio" name="landing-mode" value="PULL_REQUEST" checked={landing.mode === 'PULL_REQUEST'}
-              disabled={saving} onChange={() => onChoose('PULL_REQUEST')} />
-            <span>
-              <span className="landing-setting-name">
-                {LANDING_WORDS.PULL_REQUEST}
-              </span>
-              <span className="landing-setting-body">{LANDING_WORDS.PULL_REQUEST_BODY}</span>
-            </span>
-          </label>
-        </div>
+            </>
+          }
+          control={
+            <Segmented
+              aria-label={LANDING_WORDS.SECTION}
+              className="landing-setting-modes"
+              value={landing.mode}
+              disabled={saving}
+              onValueChange={onChoose}
+              options={[
+                {
+                  value: 'PUSH_AS_ME',
+                  disabled: pushDisabled,
+                  label: (
+                    <>
+                      {LANDING_WORDS.PUSH_AS_ME} <span className="landing-setting-default">Default</span>
+                    </>
+                  ),
+                },
+                { value: 'PULL_REQUEST', label: LANDING_WORDS.PULL_REQUEST },
+              ]}
+            />
+          }
+        />
         {landing.permissionsPending ? (
           <p className="landing-setting-notice" role="status" data-landing-state="permissions-pending">
             {permissionsText(landing.permissionsPending.account)}{' '}

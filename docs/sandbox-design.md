@@ -724,7 +724,8 @@ from their own terminal (S17) runs for no session.
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - the session it runs for, if any, also counts while it has a turn running or a job;
   - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
-    15 minutes rather than holding the cluster's room for 8 hours.
+    15 minutes rather than holding the cluster's room for 8 hours;
+  - each run's idle time is counted from that run's start, so a woken sandbox gets its own 15 minutes.
 - **Notices.** Five minutes before a TTL or idle stop, the session is told, in the way a `bg_run` job reports. A
   sandbox that becomes `RUNNING` or `FAILED` after `sandbox_create` or `sandbox_wake` wakes its session with the
   result, and so does one that ran out of memory, or a wake there was no room for. S29 adds one notice, for a
