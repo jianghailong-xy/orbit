@@ -358,9 +358,9 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         load(refreshGraph = state.graph == null || !ProjectPage.landingInFlight(state.integration))
     }
     // Poll GET /projects/:id/landings?state=active at 4s only while an active candidate or integration job is in flight.
+    // It reads once at first: asked before any read, the cadence finds no candidate and waits out the minute's safety read.
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS, id,
-        inFlightMs = { if (ProjectMergeTakeover.shouldFastPoll(state.integration, state.activeCandidate)) 4_000L else null },
-        initialRead = false) {
+        inFlightMs = { if (ProjectMergeTakeover.shouldFastPoll(state.integration, state.activeCandidate)) 4_000L else null }) {
         try {
             val res = api.landings(id, state = "active")
             state.activeCandidate = res.activeCandidate
