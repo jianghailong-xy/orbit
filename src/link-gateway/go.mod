@@ -3,7 +3,7 @@ module orbit/link-gateway
 go 1.27.0
 
 require (
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/nats-io/nats.go v1.56.0
 	github.com/nats-io/nkeys v0.5.1
 	golang.org/x/crypto v0.61.0
