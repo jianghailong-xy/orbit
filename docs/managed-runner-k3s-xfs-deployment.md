@@ -628,6 +628,29 @@ needed, and running managed runners and Linux and Android sandboxes carried on.
   re-read first, and each went to `PURGED` with its PVC removed by the sweep. That left `565Gi` across 35 PVCs, and
   the queued 20 GiB Linux sandbox started. The quota's `requests.storage` hard limit was later found at `10Ti`, set
   outside this rollout.
+- **Canaries.** They started once there was room. On 2026-12-15 the phone, `win11-dev` and tablet canaries were first
+  ready at 02:01:56Z, 02:02:24Z and 02:03:14Z. After another release (`43c43565e1`, about 04:35Z) recreated the
+  apiserver, all three were ready again by 04:53:25Z.
+- **Live matrix (2026-12-15).** A first machine ran from 02:15Z to 02:28Z, then two agreed windows followed: 03:32Z to
+  04:03Z on `9777a6795f`, and 05:55Z to 07:21Z on `43c43565e1`.
+  - Passed: create with a checkout seeded; a wait in the queue with its events and session messages; the security
+    matrix (50 of 50, with untampered templates admitted and tampered ones refused by the deployed webhook);
+    isolation from inside the guest (34 blocked targets refused, public internet reached); wrong-kind, `win2025-dev`
+    and other refusals; a screenshot; an apiserver recreation during three running commands, which went on without
+    losing a line; a reset that kept `stopsAt`; the account cap; metering; no Pod, object or log directory left by
+    any of the five machines checked afterwards. 79 of the agreed 129 root tests of `src/runner-go` passed, in two
+    parts.
+  - Failed: three of the six machines were lost, two to `DISK_FULL` and one to `AGENT_OFFLINE` during its seed.
+    `TestMountWriteBehindWindowGrown` fails in the guest every time, and a full TRIM has never succeeded. Two follow-up
+    tasks cover these, and the rollout is not signed off until an image with the fix has passed.
+  - Not run yet: all 129 tests in one command, the purge at the end of a sandbox's TTL, the reset's removal of an
+    installed program, and the Linux and Android checks beyond their canaries.
+- **What the machines use.** Working, a machine stays at its 8 GiB memory limit: about 6 GiB is the guest's RAM and
+  most of the rest is page cache the kernel can take back. No out-of-memory kill was recorded. The disk is the
+  tighter limit: scratch grew by up to 3.5 GiB a minute, and where the guest's writes were counted the
+  overlay grew about as much as they did.
+- **Cost to others.** In the second window three Linux sandboxes of other sessions waited for room, for 2 min 45 s,
+  about 30 min and 21 min. The last was cancelled by its own session while it waited.
 
 ## Incident 2026-12-02: a k3s restart under a new host name
 

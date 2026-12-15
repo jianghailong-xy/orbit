@@ -727,6 +727,20 @@ Before the machine was first ready the row fails with the reason; afterwards it 
 detail. `RESTORE_FAILED` on every create after a node change (QEMU, kernel or CPU) means the image has to be baked
 again on the node.
 
+### What limits a Windows sandbox in v1
+
+- **The account cap counts every kind.** A Windows or Android create is refused with `SANDBOX_RUNNING_LIMIT` (409)
+  once the account holds two compute reservations, and two running Linux sandboxes are enough. It is refused, not
+  queued. A create that only lacks room in the namespace quota does queue, and its session is told when it starts.
+- **The disk fills before Windows says so.** The supervisor ends a machine with `DISK_FULL` when its overlay, the file
+  on the node that holds everything the guest has written since its restore, reaches 14 GiB. Space that Windows has
+  freed or rewritten still counts, so `C:` can show 10 GiB free when it happens. On the first image on `.3`
+  (`sha256:24c57c4c…`), ordinary Go work reached it twice, and a full `Optimize-Volume -ReTrim` failed each time it
+  was tried ([the rollout record](managed-runner-k3s-xfs-deployment.md)).
+- **A lost machine takes its files with it.** `LOST` (`DISK_FULL`, `AGENT_OFFLINE` and the rest) discards the disk.
+  Copy results out as they are made.
+- **A Windows machine can make Linux sandboxes wait.** It holds 2 of the namespace's 4 CPUs for as long as it runs.
+
 ### The monthly rebuild and the evaluation clock
 
 The evaluation runs 90 days from the image's install, not from each restore. The canary refuses Windows creates once
