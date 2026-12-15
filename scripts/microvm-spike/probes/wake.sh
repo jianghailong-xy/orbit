@@ -9,7 +9,12 @@
 # Prints: WAKE <env> <rep> <from create s> <from daemon start s> <online timestamp>
 set -euo pipefail
 S=$(cd "$(dirname "$0")/.." && pwd)/spike.sh
-s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 root@10.66.0.3 "$@"; }
+# On .3 itself (on3.sh runs the window's phases there), commands run locally; anywhere else, over ssh.
+if [ "$(hostname)" = gateway ] && ip -4 -o addr show wg1 2>/dev/null | grep -q ' 10\.66\.0\.3/'; then
+  s3() { bash -c "$*"; }
+else
+  s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 root@10.66.0.3 "$@"; }
+fi
 secs() { date -u -d "$1" +%s.%N; }
 runc_image() { s3 'kubectl get pv "$(kubectl -n orbit-microvm-spike get pvc spike-runc-home -o jsonpath={.spec.volumeName})" \
   -o jsonpath={.spec.csi.volumeAttributes.imageName}'; }

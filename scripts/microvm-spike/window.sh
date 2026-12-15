@@ -16,7 +16,12 @@ export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:90a6e965c378}
 # The guest gets 4.5 GiB, not the runc runner's 4 GiB: a 4 GiB guest (MemTotal 3929 MiB) OOM-killed the Go compiler
 # building runner-go's root package (3.6 GB anon) on 2026-12-15, a build the 4 GiB runc Pod completes.
 CLH=spike-clh QSD=r1 IMAGE=runner-1 MEM=4608M
-s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 root@10.66.0.3 "$@"; }
+# On .3 itself (on3.sh runs the window's phases there), commands run locally; anywhere else, over ssh.
+if [ "$(hostname)" = gateway ] && ip -4 -o addr show wg1 2>/dev/null | grep -q ' 10\.66\.0\.3/'; then
+  s3() { bash -c "$*"; }
+else
+  s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 root@10.66.0.3 "$@"; }
+fi
 runc_image() { s3 'kubectl get pv "$(kubectl -n orbit-microvm-spike get pvc spike-runc-home -o jsonpath={.spec.volumeName})" \
   -o jsonpath={.spec.csi.volumeAttributes.imageName}'; }
 mem() { # LABEL clh|runc [INTERVAL COUNT]

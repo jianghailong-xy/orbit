@@ -28,18 +28,22 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 NS=orbit-microvm-spike
 RUNNER_IMAGE=10.66.0.3:30500/orbit-cloud-runner@sha256:e8cfc001999dec7e2db46e7a9ec698a576faf75ba7f9274ca7cc4b9a42e3c10b
 REMOTE=/root/orbit-microvm-spike
-s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 root@10.66.0.3 "$@"; }
+# On .3 itself (on3.sh runs the window's phases there), commands run locally; anywhere else, over ssh.
+if [ "$(hostname)" = gateway ] && ip -4 -o addr show wg1 2>/dev/null | grep -q ' 10\.66\.0\.3/'; then
+  s3() { bash -c "$*"; }
+else
+  s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 root@10.66.0.3 "$@"; }
+fi
 k() { s3 kubectl -n "$NS" "$@"; }
 # Creates a Pod from stdin on .3 and prints .3's own clock (ms) just before and after: the wake time's start.
 CREATE='echo "create-start $(date -u +%FT%T.%3NZ)"; kubectl create -f - -o name; echo "create-returned $(date -u +%FT%T.%3NZ)"'
 
 # Checked before every KVM Pod (the agreement with the Windows sandbox coordinator): no other session's window open
-# (HOLD, created by hand on its "window start" and removed on its "window end"), no yield by the KVM-yield watcher in
-# the last 10 minutes, and nothing the watcher's own check says the slot is owed to (probes/kvm-yield.sh).
-HOLD=${SPIKE_HOLD:-/mnt/tmp/microvm-spike/HOLD}
+# (HOLD on .3, created by hand on its "window start" and removed on its "window end"), no yield by the KVM-yield
+# watcher in the last 10 minutes, and nothing the watcher's own check says the slot is owed to (probes/kvm-yield.sh).
 kvm_ok() {
-  if [ -e "$HOLD" ]; then echo "on hold: $(cat "$HOLD")" >&2; return 1; fi
-  s3 "f=$REMOTE/YIELDED; if [ -e \$f ] && [ \$(( \$(date +%s) - \$(stat -c %Y \$f) )) -lt 600 ]; then
+  s3 "if [ -e $REMOTE/HOLD ]; then echo \"on hold: \$(cat $REMOTE/HOLD)\"; exit 1; fi
+      f=$REMOTE/YIELDED; if [ -e \$f ] && [ \$(( \$(date +%s) - \$(stat -c %Y \$f) )) -lt 600 ]; then
         echo 'the spike yielded in the last 10 minutes:'; tail -1 \$f; exit 1; fi" >&2 || return 1
   s3 "bash -s -- --check" < "$HERE/probes/kvm-yield.sh" >&2 || { echo "a KVM slot is owed elsewhere (above)" >&2; return 1; }
 }

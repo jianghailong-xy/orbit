@@ -220,6 +220,10 @@ ran fstrim. The volume is mounted with `discard`, as runner-data-xfs mounts it. 
 
 PENDING: numbers. The commands:
 
+The window's phases run on .3 itself, detached: `on3.sh start NAME ./window.sh PHASE …` copies the scripts there and
+starts the phase, and a job on HPC waits and prints its log. On 2026-12-15 two OOMs on HPC (05:34Z and 05:58Z) killed
+HPC's background jobs first, and a phase's driver would have died with them.
+
 | Gate | Command (run from HPC unless it says .3) |
 | --- | --- |
 | 1 Host memory | `window.sh idle`, `window.sh build …` and `window.sh after`: `probes/mem-sample.sh` on .3 (the Pod's cgroup and each container's, the daemon's unit, RSS and PSS; for runc, its rbd-nbd process), and `probes/guest-reclaim.sh` in the guest |
