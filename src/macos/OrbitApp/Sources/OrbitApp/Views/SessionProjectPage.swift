@@ -393,12 +393,24 @@ struct SessionProjectListRow: View {
 
     /// A phone opens the coordinator's conversation, not the project's sessions page, which is the
     /// button in that conversation's navigation bar (owner 2026-11-11, board 5). The iPad's column
-    /// keeps the page. A row whose line says a member is waiting on you opens that member instead, at
-    /// its card, on both (owner 2026-11-14).
+    /// follows the Mac's and web desktop's rule for what opens (`desktopRowTap`) in the detail pane,
+    /// with the project's page in the session column standing in for their right-hand column. A row
+    /// whose line says a session is waiting on you opens that session instead, at its card, on both
+    /// (owner 2026-11-14).
     private var onTap: () -> Void {
         {
-            switch SessionProjectSheet.rowTap(row, held: held, push: navigation == .push) {
-            case .waitingMember(let member): app.openWaitingMember(member, project: address, push: navigation == .push)
+            if navigation == .selection {
+                switch SessionProjectSheet.desktopRowTap(row, held: held) {
+                case .waiting(let session): app.openWaitingMember(session, project: address, push: false)
+                case .coordinator(let coordinator):
+                    app.openProjectSessions(address)
+                    app.openProjectMember(coordinator, push: false)
+                case .columnOnly: app.openProjectSessions(address)
+                }
+                return
+            }
+            switch SessionProjectSheet.rowTap(row, held: held) {
+            case .waitingMember(let member): app.openWaitingMember(member, project: address, push: true)
             case .coordinator(let coordinator): app.openProjectMember(coordinator, push: true)
             case .sessions: app.openProjectSessions(address)
             }

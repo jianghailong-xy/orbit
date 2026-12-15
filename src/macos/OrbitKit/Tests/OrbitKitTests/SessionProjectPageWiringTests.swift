@@ -146,7 +146,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
     }
 
     /// A phone's tap opens the coordinator's conversation (owner 2026-11-11, board 5); the iPad's
-    /// column keeps the sessions page, and the menu's Sessions still opens it on both.
+    /// column follows the desktop rule, opening the conversation beside the project's page, and the
+    /// menu's Sessions still opens the page on both.
     func testTheRowOpensTheCoordinatorOnAPhoneAndItsMenuUsesTheGroupingTarget() throws {
         // One project row for both lists, inside the shared shell: the list only supplies its
         // Move callback.
@@ -156,10 +157,13 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("private var onOpenTarget: () -> Void {"))
         XCTAssertTrue(row.contains("content: { SessionProjectRowView(row: row).equatable() }"))
         let tap = try slice(row, from: "private var onTap: () -> Void {", to: "private var onOpenTarget")
-        XCTAssertTrue(tap.contains("switch SessionProjectSheet.rowTap(row, held: held"),
-                      "the tap is OrbitKit's rule, read against the sessions the app holds")
-        XCTAssertTrue(tap.contains(", push: navigation == .push) {"),
-                      "a phone's tap reads the row's coordinator; the iPad's column opens the page")
+        XCTAssertTrue(tap.contains("switch SessionProjectSheet.rowTap(row, held: held)"),
+                      "a phone's tap is OrbitKit's rule, read against the sessions the app holds")
+        XCTAssertTrue(tap.contains("switch SessionProjectSheet.desktopRowTap(row, held: held)"),
+                      "the iPad's column follows the Mac's and web desktop's rule")
+        XCTAssertTrue(tap.contains("case .waiting(let session): app.openWaitingMember(session, project: address, push: false)"))
+        XCTAssertTrue(tap.contains("app.openProjectMember(coordinator, push: false)"),
+                      "the iPad's column opens the coordinator in the detail pane, not only the page")
         XCTAssertTrue(tap.contains("case .waitingMember(let member): app.openWaitingMember(member, project: "),
                       "a member waiting on you is opened at its card (owner 2026-11-14)")
         XCTAssertTrue(tap.contains("case .coordinator(let coordinator): app.openProjectMember(coordinator, push: true)"),
