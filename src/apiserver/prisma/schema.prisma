@@ -12018,7 +12018,9 @@ enum ManagedSandboxPurgeReason {
   OWNER
   ACCOUNT_DELETED
   /// A create found its account at the limit of kept sandboxes and made room: this one was the account's oldest
-  /// stopped sandbox, purged in the create's transaction (docs/sandbox-design.md §5; migration 2201).
+  /// stopped sandbox, purged in the create's transaction (docs/sandbox-design.md §5; migration 2201). Since
+  /// 2026-12-15 also one of the deployment's oldest stopped sandboxes, deleted because the namespace's quota refused a
+  /// new sandbox's volume (§16.13).
   RECYCLED
 
   @@map("managed_sandbox_purge_reason")

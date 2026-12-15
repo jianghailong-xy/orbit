@@ -42,7 +42,8 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  * ResourceQuota is full. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
  * of 2026-12-04): a create at it recycles the account's oldest stopped sandbox, in the create's own transaction
  * (`recycleAtKeptLimit`), and refuses `SANDBOX_KEPT_LIMIT` only when every kept sandbox holds compute. A wake takes no
- * new volume, so it is not held to the kept limit and recycles nothing.
+ * new volume, so it is not held to the kept limit and recycles nothing. Since 2026-12-15 a volume the quota refuses
+ * also recycles, across the deployment (`inSandboxRoom`; sandbox-lifecycle.ts `makeRoom`, §16.13).
  *
  * The account's own switch (Settings → Sandboxes, the preference `sandboxesEnabled`; §3) is read here too, inside
  * that lock: while it is off a create and a wake are refused 403 SANDBOXES_TURNED_OFF and nothing is written. Turning
@@ -136,6 +137,34 @@ export async function inSandboxAccount<T>(
     },
     loggedRetry(logger, 'sandboxes.account'),
   );
+}
+
+/** pg_advisory_xact_lock namespace for the per-deployment room maker (docs/sandbox-design.md §16.13). */
+export const SANDBOX_ROOM_LOCK_NAMESPACE = 4002021;
+
+/**
+ * Run `work` as the only choice of sandboxes to delete for room in this deployment (§16.13). It takes the deployment's
+ * lock first; `work` takes each account's lock (`lockSandboxAccount`) before it writes that account's rows. Nothing
+ * that holds an account's lock waits for the deployment's, so that order closes no cycle.
+ */
+export async function inSandboxRoom<T>(
+  prisma: TransactionRunner<Prisma.TransactionClient>,
+  deploymentId: string,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return withTransactionRetry(
+    prisma,
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SANDBOX_ROOM_LOCK_NAMESPACE}::int, hashtext(${deploymentId}))`;
+      return work(tx);
+    },
+    loggedRetry(logger, 'sandboxes.room'),
+  );
+}
+
+/** The account's sandbox lock, in a transaction `inSandboxRoom` opened: what `inSandboxAccount` takes first. */
+export async function lockSandboxAccount(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SANDBOX_LOCK_NAMESPACE}::int, hashtext(${accountId}))`;
 }
 
 /** What a sandbox of this size holds while it has compute. */

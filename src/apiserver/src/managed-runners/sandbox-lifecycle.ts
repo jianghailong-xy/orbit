@@ -19,8 +19,10 @@ import { sandboxSizes } from './sandbox-sizes';
 import {
   createSandbox,
   inSandboxAccount,
+  inSandboxRoom,
   isEphemeralSandbox,
   isSandboxUnkept,
+  lockSandboxAccount,
   releaseSandboxCompute,
   releaseSandboxDisk,
   SANDBOX_KEPT_CAP,
@@ -68,8 +70,10 @@ import {
   sandboxQueuePosition,
   schedulerMessage,
   unschedulableAt,
+  volumeShortfall,
   type SandboxAsk,
   type SandboxRoom,
+  type VolumeShortfall,
 } from './sandbox-queue';
 import { eventClause, quoteKubernetes, readStuckPod, type StuckReasonContext } from './sandbox-stuck-reason';
 
@@ -80,8 +84,9 @@ export { quotaRefused };
  *
  *   create: RESOLVING → PROVISIONING → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
  *   wake:                                                 STOPPED → WAKING → RUNNING
- *   STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED;  any state before RUNNING may
- *   go to FAILED (fault) or CANCELLED (deliberate stop before first run)
+ *   STOPPED ─(30 days, a delete, or recycled: by a create at the kept limit, or for a volume the quota refused,
+ *   §16.13)─▶ PURGED;  any state before RUNNING may go to FAILED (fault) or
+ *   CANCELLED (deliberate stop before first run)
  *   PROVISIONING, UNPACKING, STARTING or WAKING ─(the quota has no room)─▶ QUEUED ─(room)─▶ the state it left;
  *   UNPACKING, STARTING or WAKING ─(its Pod Unschedulable for 30 s, S33)─▶ QUEUED, the Pod deleted;
  *   a create or a wake behind an earlier queued request ─▶ QUEUED at the call;
@@ -121,7 +126,9 @@ export { quotaRefused };
  *     for 30 seconds (S33, §16.11), the Pod deleted first. It waits there until room frees or it is cancelled (S35):
  *     only a request the quota refuses alone in the namespace twice, 30 s apart, ends as SANDBOX_NO_CAPACITY: a
  *     create is FAILED before its first run, so its volume goes; a wake is STOPPED again with its volume kept (§5,
- *     §16.4). Orbit keeps no total of its own to check first, and reads no node;
+ *     §16.4). Orbit keeps no total of its own to check first, and reads no node. A volume refused on storage or the
+ *     count of claims alone deletes the deployment's oldest stopped sandboxes until it fits, by the refusal's own
+ *     figures, and never one that runs, is on its way or is queued (§16.13, `makeRoom`);
  *   - the queue's order is the order of asking, kept by the gate and the skip (sandbox-queue.ts): a sandbox about to
  *     ask for a volume or a Pod joins the queue without asking when an earlier, no larger request waits for the same
  *     kind of room, and only the apiserver holding the pass lease asks for queued sandboxes;
@@ -154,6 +161,12 @@ export const SANDBOX_TTL_OVER_MAX = 'SANDBOX_TTL_OVER_MAX';
 export const SANDBOXES_OFF = 'SANDBOXES_OFF';
 
 const DAY_MS = 86_400_000;
+const GIB = 2 ** 30;
+/**
+ * A volume purged this recently may still be counted by the namespace's quota, which takes a moment to count a deleted
+ * claim out (§16.13): room made for a volume is not made again within it.
+ */
+export const SANDBOX_ROOM_SETTLE_MS = 30_000;
 /** How long the manager waits for the supervisor's `ctl status`; unanswered, it asks again on the next step. */
 const STATUS_TIMEOUT_MS = 15_000;
 
@@ -759,6 +772,7 @@ export class SandboxLifecycle {
         claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
         if (!claim && quotaRefused(error)) {
           await this.refusedRoom(row, `its volume ${row.pvcName}`, error, false);
+          await this.makeRoom(row, error);
           return false;
         }
       }
@@ -1070,24 +1084,7 @@ export class SandboxLifecycle {
       const kept = found.state === 'STOPPED' || (found.state === 'FAILED' && found.hasRun);
       // The clock takes only what is still kept and due: a sandbox woken in the meantime is not purged (§6).
       if (reason === 'EXPIRED' && !(kept && found.purgeAt && found.purgeAt <= now)) return found;
-      const running = found.reservedPods > 0;
-      const queued = found.state === 'QUEUED';
-      const moved = await this.move(tx, found, {
-        state: 'PURGED',
-        purgeReason: reason,
-        purgedAt: now,
-        stateDeadlineAt: null,
-        ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
-        ...(queued ? { ...NOT_QUEUED, queuedMs: waitedMs(found, now) } : {}),
-      });
-      // A delete takes a queued sandbox out of the queue (§16.4).
-      if (moved && queued) await this.queueEndedIn(tx, found, 'CANCELLED', now);
-      if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
-      if (moved && running) {
-        await releaseSandboxCompute(tx, found.id, now);
-        await this.endExecs(tx, found.id, 'KILLED', now);
-        await closeSandboxRun(tx, found.id, now);
-      }
+      await this.purgeIn(tx, found, reason, now);
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
     if (row.state === 'STOPPING') this.onChange(row.id);
@@ -1098,6 +1095,130 @@ export class SandboxLifecycle {
       this.onChange(row.id);
     }
     return row;
+  }
+
+  /**
+   * PURGED, in the account's transaction, as read there: compute given back if it held some, a queued one taken out
+   * of the queue, and its line of history. True when this moved it. Its Pods and volume go once it has committed.
+   */
+  private async purgeIn(tx: Prisma.TransactionClient, found: ManagedSandbox, reason: ManagedSandboxPurgeReason, now: Date): Promise<boolean> {
+    const running = found.reservedPods > 0;
+    const queued = found.state === 'QUEUED';
+    const moved = await this.move(tx, found, {
+      state: 'PURGED',
+      purgeReason: reason,
+      purgedAt: now,
+      stateDeadlineAt: null,
+      ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
+      ...(queued ? { ...NOT_QUEUED, queuedMs: waitedMs(found, now) } : {}),
+    });
+    // A delete takes a queued sandbox out of the queue (§16.4).
+    if (moved && queued) await this.queueEndedIn(tx, found, 'CANCELLED', now);
+    if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
+    if (moved && running) {
+      await releaseSandboxCompute(tx, found.id, now);
+      await this.endExecs(tx, found.id, 'KILLED', now);
+      await closeSandboxRun(tx, found.id, now);
+    }
+    return moved;
+  }
+
+  /**
+   * The namespace's quota refused `row`'s volume (§16.13, the owner's decision of 2026-12-15): the deployment's oldest
+   * stopped sandboxes, of any account, are deleted until it fits, as `sandbox_delete` deletes one (`purgeIn`, then
+   * `settle`), with the purge reason RECYCLED. Nothing is deleted when the refusal names anything a volume does not
+   * give back, or when even every stopped sandbox would not be enough. Never throws: the row is queued either way.
+   */
+  private async makeRoom(row: ManagedSandbox, error: KubeApiError): Promise<void> {
+    const short = volumeShortfall(error);
+    if (!short) return;
+    const now = this.now();
+    let evicted: ManagedSandbox[];
+    try {
+      evicted = await inSandboxRoom(this.prisma, this.deploymentId, (tx) => this.evictIn(tx, row, short, now));
+    } catch (failure) {
+      this.log.error(`sandbox ${row.id}: no room could be made for its volume, and it waits in the queue: ${(failure as Error).message}`);
+      return;
+    }
+    for (const gone of evicted) {
+      this.log.warn(
+        `sandbox ${gone.id} of account ${gone.accountId} (${gone.diskGiB} GiB, last stopped ${gone.stoppedAt?.toISOString() ?? 'never'}) was deleted to make room for sandbox ${row.id}: the namespace's ResourceQuota refused its volume`,
+      );
+      this.waiting.delete(gone.id);
+      try {
+        await this.settle(gone);
+      } catch (failure) {
+        this.log.error(`sandbox ${gone.id}: its volume was not deleted after it was deleted to make room, and is tried again: ${(failure as Error).message}`);
+      }
+      this.onChange(gone.id);
+    }
+  }
+
+  /**
+   * The choice of `makeRoom`, under the deployment's room lock: what is needed is the refusal's shortfall, plus the
+   * volumes of the queued requests ahead of `row` that wait for theirs (when they fit together), less the volumes
+   * Kubernetes may still count (purged in the last 30 s, or whose claim deletion Orbit has not seen through). The
+   * oldest kept sandboxes that hold no compute and name no Pod are purged until it is covered, each re-read under its
+   * account's lock. The rows purged here.
+   */
+  private async evictIn(tx: Prisma.TransactionClient, row: ManagedSandbox, short: VolumeShortfall, now: Date): Promise<ManagedSandbox[]> {
+    const asking = await tx.managedSandbox.findFirst({ where: { id: row.id, deploymentId: this.deploymentId, state: 'QUEUED', queuedFrom: 'PROVISIONING' } });
+    if (!asking) return [];
+    const going = await tx.managedSandbox.findMany({
+      where: {
+        deploymentId: this.deploymentId,
+        state: 'PURGED',
+        pvcName: { not: null },
+        diskGiB: { gt: 0 },
+        OR: [{ reservedDiskGiB: { gt: 0 } }, { purgedAt: { gte: new Date(now.getTime() - SANDBOX_ROOM_SETTLE_MS) } }],
+      },
+      select: { diskGiB: true },
+    });
+    const ahead = await tx.managedSandbox.findMany({
+      where: {
+        deploymentId: this.deploymentId,
+        state: 'QUEUED',
+        queuedFrom: 'PROVISIONING',
+        OR: [{ requestedAt: { lt: asking.requestedAt } }, { requestedAt: asking.requestedAt, id: { lt: asking.id } }],
+      },
+      select: { diskGiB: true },
+    });
+    const evictable = { deploymentId: this.deploymentId, kind: 'LINUX', reservedDiskGiB: { gt: 0 }, reservedPods: 0, podName: null, OR: [{ state: 'STOPPED' }, { state: 'FAILED', hasRun: true }] } satisfies Prisma.ManagedSandboxWhereInput;
+    const candidates = await tx.managedSandbox.findMany({
+      where: evictable,
+      orderBy: [{ stoppedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, accountId: true, diskGiB: true },
+    });
+    const sum = (rows: Array<{ diskGiB: number }>) => rows.reduce((total, r) => total + r.diskGiB * GIB, 0);
+    /**
+     * The oldest candidates that cover what `waiting` needs beside `row`; null when all of them would not. Whether it
+     * can fit is judged as if the volumes still going were already counted out, and how much to delete as if they
+     * were not yet: either way, the doubt deletes less, never more.
+     */
+    const covering = (waiting: Array<{ diskGiB: number }>) => {
+      const rawBytes = short.storageBytes === undefined ? 0 : short.storageBytes + sum(waiting);
+      const rawClaims = short.claims === undefined ? 0 : short.claims + waiting.length;
+      if (rawBytes > sum(candidates) || rawClaims > candidates.length) return null;
+      const [needBytes, needClaims] = [rawBytes - sum(going), rawClaims - going.length];
+      const chosen: typeof candidates = [];
+      let [bytes, claims] = [0, 0];
+      for (const candidate of candidates) {
+        if (bytes >= needBytes && claims >= needClaims) break;
+        chosen.push(candidate);
+        bytes += candidate.diskGiB * GIB;
+        claims += 1;
+      }
+      return chosen;
+    };
+    const chosen = (ahead.length ? covering(ahead) : null) ?? covering([]) ?? [];
+    const evicted: ManagedSandbox[] = [];
+    for (const { id, accountId } of chosen) {
+      await lockSandboxAccount(tx, accountId);
+      // Read again under its account's lock: one woken or deleted since is passed over.
+      const found = await tx.managedSandbox.findFirst({ where: { ...evictable, id } });
+      if (found && (await this.purgeIn(tx, found, 'RECYCLED', now))) evicted.push(await tx.managedSandbox.findFirstOrThrow({ where: { id } }));
+    }
+    return evicted;
   }
 
   /**
@@ -1213,7 +1334,8 @@ export class SandboxLifecycle {
 
   /**
    * The namespace's ResourceQuota refused the sandbox's volume or a Pod: there is no room for it now, and Orbit stops
-   * nothing to make some (§5). It joins the queue from the state it is in (§16.1). Kubernetes' own words, which carry
+   * nothing to make some (§5); for a volume, the caller then deletes stopped sandboxes for it (`makeRoom`, §16.13). It
+   * joins the queue from the state it is in (§16.1). Kubernetes' own words, which carry
    * the quota's figures, go to the operator's log only. A refused Pod with no other Pod of the deployment in the
    * namespace is the first of the two refusals that say it cannot fit (§16.4).
    */
@@ -1452,6 +1574,7 @@ export class SandboxLifecycle {
         } catch (error) {
           if (quotaRefused(error)) {
             if (row.queueCause !== 'QUOTA') await this.transition(row, { queueCause: 'QUOTA' });
+            await this.makeRoom(row, error);
             return 'none';
           }
           if (!(error instanceof KubeApiError && error.status === 409)) throw error;

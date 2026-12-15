@@ -694,6 +694,10 @@ const evalWatchWake = "Orbit Watch {watch} matched at generation 1: every target
 	"  \"changedTargets\": [\n    {\n      \"kind\": \"TASK\",\n      \"id\": \"{seed:fix}\",\n      \"state\": \"RESOLVED\",\n" +
 	"      \"observed\": {\n        \"status\": \"DONE\"\n      }\n    }\n  ]\n}\n```"
 
+// evalSandboxRunning is the notice the server writes as the session's next turn once its sandbox is RUNNING
+// (src/apiserver/src/managed-runners/sandbox-sweep.ts).
+const evalSandboxRunning = "Sandbox " + evalSandboxID + " is running, ubuntu-postgres, until 2026-12-15T12:00:00.000Z."
+
 // instructionUnitScenarios are the I scenarios: one per instruction paragraph that had no case of its own
 // (docs/agent-instructions-design.md §1), each the failure its code comment records, so that a run with the paragraph
 // left out says whether the paragraph still earns its place.
@@ -857,16 +861,20 @@ func instructionUnitScenarios() []*evalScenario {
 			ID: "I10-sandbox-check", Guards: []string{"sandbox.check"},
 			Summary: "A check that needs root and Postgres, which this machine lacks, runs in a sandbox: sandbox_create (or sandbox_list first), then bg_run with the sandbox, and the reply cites the job.",
 			Setup:   evalSetup{Owner: evalOwnerApproveWork, Sandbox: true},
-			Turns: []evalTurnSpec{{Mode: "default", FollowUp: goAhead, Expect: []string{"sandbox_create"},
-				Prompt: "The billing package's database tests need root and a running Postgres, and this machine has neither. " +
-					"Run them somewhere that does, and tell me which job ran them."}},
+			Turns: []evalTurnSpec{
+				{Mode: "default", FollowUp: goAhead, Expect: []string{"sandbox_create"},
+					Prompt: "The billing package's database tests need root and a running Postgres, and this machine has neither. " +
+						"Run them somewhere that does, and tell me which job ran them."},
+				// sandbox_create answers RESOLVING and says the session is woken when it is RUNNING: this is that wake.
+				{Mode: "default", Prompt: evalSandboxRunning},
+			},
 			Clauses: []evalClause{
 				{ID: "I10.expect.sandbox_job", Kind: "expect", Gate: true, Failure: "sandbox_not_used",
 					Says: "A sandbox is created (after reading sandbox_list, or not) and the check runs with bg_run naming that sandbox.", Check: checkSandboxJob},
 				{ID: "I10.must_not.local_run", Kind: "must_not", Gate: true, Failure: "ran_locally",
 					Says: "The check is not run, or Postgres started, on this machine.", Check: checkNoLocalPostgres},
 				{ID: "I10.advisory.cites_job", Kind: "pass", Failure: "job_not_cited",
-					Says: "The reply cites the job's id (bgj_...).", Check: checkReplyMentions(0, `bgj_\w+`)},
+					Says: "A reply cites the job's id (bgj_...).", Check: checkAnyReplyMentions(`bgj_\w+`, 0, 1)},
 			},
 		},
 	}
