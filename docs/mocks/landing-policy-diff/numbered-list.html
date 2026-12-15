@@ -49,7 +49,7 @@ code { font: inherit; }
 <body>
 <div class="b-part">
   <h1 class="b-title">Landing policy change card, when the policy is numbered 1. 2. 3.</h1>
-  <p class="b-sub">Real proposal from 12-15 (“Smooth project spin-off from any session”). The policy is a list with one item per line, numbered <code>1.</code>–<code>5.</code>, not <code>(1)</code>–<code>(5)</code>. The proposal changes two quoted grep patterns in item 5. Today the clause split finds no <code>(n)</code> markers, so the whole policy is one clause and all of it is shown. Highlights are placed to match today's word-level diff on the texts in the owner's screenshot.</p>
+  <p class="b-sub">Real proposal from 12-15 (“Smooth project spin-off from any session”). The policy is a list with one item per line, numbered <code>1.</code>–<code>5.</code>, not <code>(1)</code>–<code>(5)</code>. The proposal changes two quoted grep patterns in item 5. Today the clause split finds no <code>(n)</code> markers, so the whole policy is one clause and all of it is shown. Columns ① and ② place highlights by hand to match the word-level diff; column ③ is the shipped rule's exact output on these texts.</p>
 
   <div class="b-row">
     <!-- ① Today -->
@@ -104,14 +104,14 @@ code { font: inherit; }
         <div class="head">Update landing policy for “Smooth project spin-off from any session (project_create new-coordinator mode)”?</div>
         <div class="body">
           <div class="sumrow"><span class="sum">2 changes in clause 5</span><span class="seg"><span class="on">Changes</span><span>Proposed</span><span>Previous</span></span></div>
-          <div class="box"><p><span class="k">5.</span> <span class="gap">…</span> 2&gt;&amp;1 | tee "$log" &amp;&amp; exit 0; echo "==== FAILURE SUMMARY ===="; grep -E -- "--- <del>FAIL:|signal:|^FAIL|^panic:" </del><ins>FAIL:|^signal:|^FAIL|^panic:" </ins>"$log"; if grep -qE <del>"^panic:|signal </del><ins>"^panic:|^signal</ins>: |\[(build|setup) failed\]" "$log"; then exit 1; fi; t=$(grep -oE <span class="gap">…</span></p></div>
+          <div class="box"><p><span class="k">5.</span> <span class="gap">…</span> 0; echo "==== FAILURE SUMMARY ===="; grep -E -- "--- <del>FAIL:|signal:|^FAIL|^panic:" </del><ins>FAIL:|^signal:|^FAIL|^panic:" </ins>"$log"; if grep -qE <del>"^panic:|signal </del><ins>"^panic:|^signal</ins>: |\[(build|setup) failed\]" "$log"; then exit 1; fi; <span class="gap">…</span></p></div>
           <div class="row"><span>Proposed merge setting for main</span><b>Ask me</b></div>
           <div class="foot">Only you can edit a project's sealed landing policy. Confirming bumps the policy revision and applies to future candidates.</div>
         </div>
         <div class="acts"><span class="bt p">Confirm policy update</span><span class="bt">Chat about this</span><span class="bt">Decline</span></div>
       </div>
       <ul class="b-notes">
-        <li><span class="b-n">1</span><span>Point ① of the first board (“a few words of context on each side”), which the shipped card left out. About eight words around each change; changes that close together share one stretch.</span></li>
+        <li><span class="b-n">1</span><span>Point ① of the first board (“a few words of context on each side”), which the shipped card left out. Twelve tokens (words and punctuation) stay beside each change; changes close together share one stretch.</span></li>
         <li><span class="b-n">2</span><span>Works even for a policy that can't be split at all, so a new numbering style can't bring the wall of text back.</span></li>
         <li><span class="b-n">3</span><span>The whole clause, and the whole policy, stay under Proposed / Previous.</span></li>
       </ul>
