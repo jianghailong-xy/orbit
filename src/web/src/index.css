@@ -1343,7 +1343,12 @@ button.toast--pill:focus-visible {
 .tp-workspace-sortable.dragging .tp-item {
   background: var(--bg-raised);
   box-shadow: 0 8px 24px rgba(31, 35, 41, 0.16), 0 0 0 1px var(--brand-border);
+  color: var(--text-1);
   cursor: grabbing;
+}
+/* The lifted row drops the open workspace's blue with its tint, as on the board. */
+.tp-workspace-sortable.dragging .tp-item .tp-count {
+  color: var(--text-3);
 }
 .tp-add {
   color: var(--text-3);

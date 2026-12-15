@@ -693,6 +693,13 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-handle\s*\{\s*left:\s*9px;\s*opacity:\s*1;/);
   });
 
+  it('collapses needs-you counts into ⌘N and drops the selected blue while a workspace is dragged', () => {
+    expect(source).toContain('onDragStart={() => setWorkspaceDragging(true)}');
+    expect(source).toContain('needsYou={workspaceDragging ? 0 : (workspaceNeedsYou.get(a.id) ?? 0)}');
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-item\s*\{[^}]*color:\s*var\(--text-1\);/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-item \.tp-count\s*\{\s*color:\s*var\(--text-3\);/);
+  });
+
   it('makes every openable row draggable by default and saves drops through the reorder endpoint', () => {
     expect(source).not.toContain('editingWorkspaces');
     expect(source).toContain('return workspaceIsOpenable(a) ? (');
