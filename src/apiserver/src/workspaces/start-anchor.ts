@@ -23,6 +23,7 @@ export const ANCHOR_ROLE = {
   coordinator: "the project's coordinator session",
   previousCoordinator: "the project's previous coordinator session",
   parent: 'the parent session',
+  origin: 'the calling session',
 } as const;
 
 const ANCHOR_SESSION_SELECT = {
@@ -60,9 +61,10 @@ export async function sessionAnchor(
   ownerId: string,
   sessionId: string,
   role: string,
+  inheritModel = false,
 ): Promise<AnchorSeed | null> {
   const row = await db.session.findFirst({ where: { id: sessionId, ownerId }, select: ANCHOR_SESSION_SELECT });
-  return row ? anchorOf(db, row, role) : null;
+  return row ? anchorOf(db, row, role, inheritModel) : null;
 }
 
 /**
