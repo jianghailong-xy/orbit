@@ -116,4 +116,6 @@ internal object DrawerCopy {
     fun waitingOnYou(count: Int) = "$count waiting on you"
     const val running = "Running"
     const val projects = "Projects"
+    /** A multi-machine workspace row's long press: its machines by name. */
+    const val SHOW_MACHINES = "Show machines"
 }

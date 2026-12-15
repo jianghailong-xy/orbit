@@ -32,8 +32,19 @@ class WorkspaceMachinesModelTest {
             workspace("""{"id":"w","name":"api","runnerId":"r1","source":"MACHINE","machines":[${machine("m1", "r1")}]}""").machineBadge())
     }
 
+    @Test fun theMachinesAreNamedInPriorityOrder() {
+        val w = github(machine("m1", "cloud"), machine("m2", "r2"), machine("m3", "r3"))
+        val runners = listOf(DirectoryRunner("cloud", "orbit-cloud-1", managed = true), DirectoryRunner("r2", "mac-studio"))
+        // Orbit Cloud by its label; a runner the account list lacks by the machine's own runner.
+        assertEquals(listOf("Orbit Cloud", "mac-studio", "r3"), w.machineNames(runners))
+        assertEquals(emptyList<String>(), workspace("""{"id":"w","name":"api","runnerId":"r1","source":"MACHINE","machines":[${machine("m1", "r1")}]}""").machineNames(runners))
+    }
+
     @Test fun theBadgeCountsMachinesAndWarnsWhenNoneCanTakeAuto() {
-        assertEquals(MachineBadge("2 machines", null), github(machine("m1", "r1"), machine("m2", "r2", online = false)).machineBadge())
+        assertNull("several healthy machines are listed on a long press, not counted",
+            github(machine("m1", "r1"), machine("m2", "r2", online = false)).machineBadge())
+        assertEquals(MachineBadge("2 machines", WorkspaceMachinesCopy.NO_AUTO_MACHINE),
+            github(machine("m1", "r1", online = false), machine("m2", "r2", mode = "MANUAL")).machineBadge())
         assertNull("one healthy machine is named, not counted", github(machine("m1", "r1")).machineBadge())
         assertEquals(MachineBadge("1 machine", WorkspaceMachinesCopy.NO_AUTO_MACHINE), github(machine("m1", "r1", mode = "MANUAL")).machineBadge())
         assertEquals("a failed clone takes nothing", WorkspaceMachinesCopy.NO_AUTO_MACHINE,
