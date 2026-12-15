@@ -8,17 +8,6 @@ struct WorkspaceMachinePicker: View {
     @Environment(AppModel.self) private var app
     @State private var adding = false
 
-    // The design tokens are the Mac's only; the iPhone compiles this file too and keeps the system's colours.
-    #if os(macOS)
-    private static let warningInk = OrbitTokens.Palette.warning
-    private static let quietInk = OrbitTokens.Palette.text3
-    private static let nameInk = OrbitTokens.Palette.text1
-    #else
-    private static let warningInk = Color.orange
-    private static let quietInk = Color.secondary
-    private static let nameInk = Color.primary
-    #endif
-
     private struct Query: Equatable {
         let workspace: Agent
         let parameters: [String: String]
@@ -45,13 +34,13 @@ struct WorkspaceMachinePicker: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
-                            .foregroundStyle(noMachineReady ? Self.warningInk : Self.quietInk)
+                            .foregroundStyle(noMachineReady ? pillWarning : pillQuiet)
                         Text(pillLabel)
-                            .foregroundStyle(noMachineReady ? Self.warningInk : Self.nameInk)
+                            .foregroundStyle(noMachineReady ? pillWarning : pillText)
                         if console.explicitMachine != nil {
                             Image(systemName: "pin.fill")
                                 .font(.orbitMicroLabel)
-                                .foregroundStyle(Self.quietInk)
+                                .foregroundStyle(pillQuiet)
                         }
                     }
                 }
@@ -78,6 +67,17 @@ struct WorkspaceMachinePicker: View {
             }
         }
     }
+
+    // OrbitTokens is the Mac's alone; the iPhone compiles this file too and keeps the system's colours.
+    #if os(macOS)
+    private var pillWarning: Color { OrbitTokens.Palette.warning }
+    private var pillText: Color { OrbitTokens.Palette.text1 }
+    private var pillQuiet: Color { OrbitTokens.Palette.text3 }
+    #else
+    private var pillWarning: Color { .orange }
+    private var pillText: Color { .primary }
+    private var pillQuiet: Color { .secondary }
+    #endif
 
     private func choose(_ id: String?) {
         console.selectMachine(id, runners: agents.runnerRows)
