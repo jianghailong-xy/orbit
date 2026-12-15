@@ -52,7 +52,7 @@ export const SANDBOX_DISK_GIB_PER_CORE = 10;
 /** The ephemeral storage a sandbox Pod requests for its base root (§4.3). */
 export const SANDBOX_EPHEMERAL_MIB = 1024;
 /** The CPU request as a fraction of the sandbox's CPU, allowing CPU overcommitment on the node. */
-export const SANDBOX_CPU_REQUEST_FACTOR = 0.75;
+export const SANDBOX_CPU_REQUEST_FACTOR = 0.5;
 /** The CPU limit above the request keeps the Pod out of the Guaranteed class. */
 export const SANDBOX_CPU_LIMIT_FACTOR = 2;
 

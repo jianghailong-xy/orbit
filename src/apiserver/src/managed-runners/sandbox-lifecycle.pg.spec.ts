@@ -1128,33 +1128,33 @@ Module._load = function (request) {
 
     await s.test('a create of 4 cores: every Pod requests cpuRequestFactor x 4 CPU and 16 GiB, memory request = limit, CPU limit = cpuLimitFactor x 4', async () => {
       const w = await environment();
-      assert.equal(sandboxSizes(w.sandbox).cpuRequestFactor, 0.75);
+      assert.equal(sandboxSizes(w.sandbox).cpuRequestFactor, 0.5);
       assert.equal(sandboxSizes(w.sandbox).cpuLimitFactor, 2);
       const four = await made(w, { cpuMillis: 4000 });
       assert.deepEqual([four.live.cpu, four.live.memoryMiB, four.live.reservedCpu, four.live.reservedMemoryMiB], [4000, 16_384, 4000, 16_384]);
-      assert.deepEqual(four.pods, [sizedAs('3', '16Gi', '8'), sizedAs('3', '16Gi', '8'), sizedAs('3', '16Gi', '8')], 'the init container, the copier and the run Pod');
+      assert.deepEqual(four.pods, [sizedAs('2', '16Gi', '8'), sizedAs('2', '16Gi', '8'), sizedAs('2', '16Gi', '8')], 'the init container, the copier and the run Pod');
       // The default create is 1 core and 4 GiB.
       const one = await made(w);
       assert.deepEqual([one.live.cpu, one.live.memoryMiB], [1000, 4096]);
-      assert.deepEqual(one.pods, [sizedAs('750m', '4Gi', '2'), sizedAs('750m', '4Gi', '2'), sizedAs('750m', '4Gi', '2')]);
+      assert.deepEqual(one.pods, [sizedAs('500m', '4Gi', '2'), sizedAs('500m', '4Gi', '2'), sizedAs('500m', '4Gi', '2')]);
       // Half cores too.
-      assert.deepEqual((await made(w, { cpuMillis: 2500 })).pods[2], sizedAs('1875m', '10Gi', '5'));
+      assert.deepEqual((await made(w, { cpuMillis: 2500 })).pods[2], sizedAs('1250m', '10Gi', '5'));
     });
 
     await s.test('the profile\'s memoryGiBPerCore, cpuRequestFactor and cpuLimitFactor are what the Pods get', async () => {
       const w = await environment();
-      w.sandbox.sizes = { ...w.sandbox.sizes, memoryGiBPerCore: 2, cpuRequestFactor: 0.5, cpuLimitFactor: 3 };
+      w.sandbox.sizes = { ...w.sandbox.sizes, memoryGiBPerCore: 2, cpuRequestFactor: 0.25, cpuLimitFactor: 3 };
       const four = await made(w, { cpuMillis: 4000 });
       assert.deepEqual([four.live.cpu, four.live.memoryMiB], [4000, 8192]);
-      assert.deepEqual(four.pods, [sizedAs('2', '8Gi', '12'), sizedAs('2', '8Gi', '12'), sizedAs('2', '8Gi', '12')]);
-      assert.deepEqual((await made(w)).pods[2], sizedAs('500m', '2Gi', '3'), 'and the default sandbox follows it');
+      assert.deepEqual(four.pods, [sizedAs('1', '8Gi', '12'), sizedAs('1', '8Gi', '12'), sizedAs('1', '8Gi', '12')]);
+      assert.deepEqual((await made(w)).pods[2], sizedAs('250m', '2Gi', '3'), 'and the default sandbox follows it');
     });
 
     await s.test('a wake with a new cpu runs a Pod of the new size, its memory with it', async () => {
       const w = await environment();
       const { accountId, live } = await made(w);
       const runPod = () => (resourcesOf(w.cluster.object<Pod>('pods', sandboxRunPodName(live.id))!) as Resources[])[0];
-      for (const [cpuMillis, memoryMiB, sized] of [[4000, 16_384, sizedAs('3', '16Gi', '8')], [500, 2048, sizedAs('375m', '2Gi', '1')]] as const) {
+      for (const [cpuMillis, memoryMiB, sized] of [[4000, 16_384, sizedAs('2', '16Gi', '8')], [500, 2048, sizedAs('250m', '2Gi', '1')]] as const) {
         await w.lifecycle.stop(accountId, live.id, 'AGENT');
         await w.drive(live.id, 'STOPPED');
         const waking = await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null, cpuMillis });
@@ -1167,7 +1167,7 @@ Module._load = function (request) {
       await w.drive(live.id, 'STOPPED');
       await w.lifecycle.wake({ accountId, sandboxId: live.id, runsForSessionId: null });
       await w.drive(live.id, 'RUNNING');
-      assert.deepEqual(runPod(), sizedAs('375m', '2Gi', '1'));
+      assert.deepEqual(runPod(), sizedAs('250m', '2Gi', '1'));
     });
 
     await s.test('with the largest cleared, a create Orbit does not refuse is the quota\'s to refuse: it cannot fit, SANDBOX_NO_CAPACITY', async () => {

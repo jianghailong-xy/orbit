@@ -260,8 +260,8 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Run the runner-go tests on Windows").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Windows · win11-dev · Running", substring = true).assertExists()
-        // The queued one has no core-hours this month, so Running and pending leaves it to History (web `activeRows`).
-        compose.onNodeWithText("Queued · position 2", substring = true).assertDoesNotExist()
+        // Queued sandboxes appear in Running and pending even without core-hours this month.
+        compose.onNodeWithText("Queued · position 2", substring = true).assertExists()
         compose.onAllNodesWithText("Disk").assertCountEquals(0)
 
         // Turning off: both are Windows, so no Linux disk is promised.

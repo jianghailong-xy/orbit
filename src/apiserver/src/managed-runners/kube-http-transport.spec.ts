@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Agent } from 'node:https';
+import { Agent, createServer as createHttpsServer } from 'node:https';
 import { createServer as createTcpServer, type AddressInfo, type Server as TcpServer, type Socket } from 'node:net';
 import { test } from 'node:test';
 import { createServer as createTlsServer, type TLSSocket } from 'node:tls';
@@ -172,5 +172,38 @@ test('a kept connection the server hung up: a GET is sent again on a new one; a 
   } finally {
     agent.destroy();
     await server.close();
+  }
+});
+
+test("a DELETE's body goes with its length: the server reads its DeleteOptions, and the next request on the kept connection is answered", async () => {
+  // node:http's parser on the server side, as strict as the API server's: a body with neither a length nor chunks is
+  // no body to it, and whatever is left on the connection is the start of the next request. 016e8060c0's transport sent
+  // a DELETE's that way, so production's API server applied no DeleteOptions and refused the next request on that kept
+  // connection with HTTP 400 "400 Bad Request".
+  const received: string[] = [];
+  let connections = 0;
+  const server = createHttpsServer(
+    { pskCallback: (_socket, identity) => (identity === 'orbit-transport-test' ? KEY : null), ciphers: 'PSK-AES128-GCM-SHA256', minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2' },
+    (req, res) => {
+      const parts: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => parts.push(chunk));
+      req.on('end', () => {
+        received.push(`${req.method} ${Buffer.concat(parts).toString('utf8')}`);
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+      });
+    },
+  );
+  server.on('secureConnection', () => (connections += 1));
+  const handle = await listening(server);
+  const { transport, agent } = keptTransport();
+  try {
+    const options = JSON.stringify({ apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid: 'pod-uid-1' }, gracePeriodSeconds: 0 });
+    assert.deepEqual(await transport.request({ ...request(handle.port), method: 'DELETE', body: options }), { status: 200, body: '{}' });
+    assert.deepEqual(await transport.request(request(handle.port)), { status: 200, body: '{}' }, 'the GET after the DELETE is answered');
+    assert.deepEqual(received, [`DELETE ${options}`, 'GET '], 'the DELETE carried its options, and the GET nothing');
+    assert.equal(connections, 1, 'both went over one kept connection');
+  } finally {
+    agent.destroy();
+    await handle.close();
   }
 });

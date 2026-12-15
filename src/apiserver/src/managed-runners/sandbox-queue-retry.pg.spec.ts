@@ -120,7 +120,7 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
   await t.test('(2) the 30-second pass finds room no event announced', async () => {
     const w = await queueWorld(db);
     const [x, a] = [await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     await w.made(x);
     const queued = await w.made(a);
     assert.equal(queued.state, 'QUEUED');
@@ -135,7 +135,7 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
     assert.deepEqual([(await w.queueRow())?.passLeaseUntil, (await w.queueRow())?.passBy], [null, null], 'the lease is cleared when the pass ends');
 
     // The operator raises the quota. Nothing in Orbit says so; the next pass finds it.
-    w.quota({ 'requests.cpu': '2' });
+    w.quota({ 'requests.cpu': '1333m' });
     w.later(29 * SECOND);
     assert.equal((await w.lifecycle.queuePass()).outcome, 'not-due');
     assert.equal((await w.row(queued.id)).state, 'QUEUED');
@@ -149,7 +149,7 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
     const w = await queueWorld(db);
     const second = await queueWorld(db, { sameDeploymentAs: w });
     const [x, a, b, c] = [await w.account(), await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '2250m' });
+    w.quota({ 'requests.cpu': '1500m' });
     const holder = await w.made(x, { cpuMillis: 3000 });
     const ids: string[] = [];
     for (const accountId of [a, b, c]) {
@@ -190,7 +190,7 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
     const w = await queueWorld(db);
     const second = await queueWorld(db, { sameDeploymentAs: w });
     const [x, a] = [await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const holder = await w.made(x);
     const queued = await w.made(a);
     await w.stopped(x, holder.id);
@@ -247,7 +247,7 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
   await t.test('(5) the webhook admits the Pod a queued row expects and no other, and the sweep keeps it', async () => {
     const w = await queueWorld(db);
     const [x, a, b] = [await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const holder = await w.made(x);
     const queued = await w.made(a);
     w.later(SECOND);
