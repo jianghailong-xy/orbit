@@ -131,14 +131,10 @@ class WatchCodableTest {
         assertEquals(WatchEndDelivery.Kind.UNKNOWN, watch.expiryDeliveries.first().kind)
         assertNull(watch.expiryDeliveries.first().expirySnapshot)
         // Every surface still reads it without failing.
-        assertEquals("Unknown state", WatchProjection.headline(watch))
         assertEquals("An action this version of Orbit can't show", WatchProjection.action(watch, null))
         // Each operand it can't read says so, as OrbitKit's sentence does.
         assertEquals("A condition this version of Orbit can't show, or a condition this version of Orbit can't show",
             WatchProjection.condition(watch.predicate, 1))
-        // A delivery state this build can't name says nothing; the end's pending one, after it, still reads.
-        assertNull(WatchProjection.deliveryStatus(watch.matches.first().deliveries.first()))
-        assertEquals("Delivering", WatchProjection.deliveryStatus(watch))
     }
 
     /** v1 has one selector; an aggregation over any other set is a term this build can't read. */
@@ -177,7 +173,6 @@ class WatchCodableTest {
         assertEquals("", bare.targets.single().targetResourceId)
         assertNull("a standing with no status is no standing", bare.targets.single().targetStatus)
         assertNull("a target with no id opens nothing", watchTargetRoute(bare.targets.single()))
-        assertEquals("Paused · 1 target", WatchProjection.headline(bare))
     }
 
     /** A session target names the task its session runs (`targetTask`, its id with a `publicId` twin beside it), null when it

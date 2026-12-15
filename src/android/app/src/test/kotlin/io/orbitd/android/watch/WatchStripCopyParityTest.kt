@@ -18,7 +18,6 @@ class WatchStripCopyParityTest {
     /** The strip's fixed words: OrbitKit's declarations, which its parity test holds to the browser's `STRIP_*`. */
     @Test fun theStripsWordsAreOrbitKitsDeclarations() {
         assertEquals("Watching", WatchProjection.STRIP_LABEL)
-        assertEquals("Manage in Watches ›", WatchProjection.STRIP_MANAGE)
         assertEquals("Open task ›", WatchProjection.STRIP_OPEN_TASK)
         assertEquals("Open session ›", WatchProjection.STRIP_OPEN_SESSION)
         assertEquals("Open coordinator ›", WatchProjection.STRIP_OPEN_COORDINATOR)

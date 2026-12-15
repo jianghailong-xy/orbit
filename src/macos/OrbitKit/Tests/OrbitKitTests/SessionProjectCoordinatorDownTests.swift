@@ -42,10 +42,10 @@ final class SessionProjectCoordinatorDownTests: XCTestCase {
 
     private func row(_ coordinator: Session?, pausedAt: String? = nil, pausedReason: String? = nil,
                      fuse: ProjectSidebarFuse = .notPaused, held: Bool = false, landings: Int = 0,
-                     approvals: Int = 0) throws -> SessionProjectRow {
+                     approvals: Int = 0, status: ProjectStatus = .open) throws -> SessionProjectRow {
         let items = ProjectListCoordinatorItems(count: 1, leadKind: .taskFailed, oldestWaitingSince: ago(18))
         let summary = ProjectSummary(
-            id: "p1", title: "P", status: .open, buckets: ProjectBuckets(running: 0),
+            id: "p1", title: "P", status: status, buckets: ProjectBuckets(running: 0),
             attention: ProjectListAttention(coordinatorItems: held ? items : nil),
             integration: landings > 0 ? ProjectListIntegration(line: .projectBranch, ref: "project/p", activeJobCount: landings) : nil,
             startedAt: ago(500), startedAtRead: true, pausedAt: pausedAt, pausedReason: pausedReason, fuse: fuse)
@@ -57,6 +57,21 @@ final class SessionProjectCoordinatorDownTests: XCTestCase {
     private func endedPause(_ coordinator: Session?, fuse: ProjectSidebarFuse = .notPaused,
                             held: Bool = false) throws -> SessionProjectRow {
         try row(coordinator, pausedAt: ago(120), pausedReason: "COORDINATOR_ENDED", fuse: fuse, held: held)
+    }
+
+    /// `GET /projects/sidebar` also lists a project recorded done while its landing is in flight, with the
+    /// pause it closed with: the row says the landing, reads no pause and asks nothing (web: the same case in
+    /// `sessionProjectLanding.test.ts`).
+    func testAClosedProjectStillLandingSaysTheLandingAndNoPause() throws {
+        let done = try row(ended, pausedAt: ago(120), pausedReason: "COORDINATOR_ENDED", landings: 1, status: .done)
+        XCTAssertEqual(done.status, .done)
+        XCTAssertNil(done.pause)
+        XCTAssertFalse(done.needsYou)
+        XCTAssertEqual(done.line.text, SessionProjectCopy.landingLine(
+            ProjectListIntegration(line: .projectBranch, ref: "project/p", activeJobCount: 1), now: now, main: "main")?.text)
+        let summary = ProjectSummary(id: "p1", title: "P", status: .done, buckets: ProjectBuckets(running: 0),
+                                     pausedAt: ago(120), pausedReason: "COORDINATOR_ENDED")
+        XCTAssertNil(CoordinatorWaiting.mode(session: ended, project: summary))
     }
 
     func testTheThreeStatesAndAHealthyRow() throws {

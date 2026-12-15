@@ -42,6 +42,7 @@ struct CollapsedSidebarRail: View {
             wikiWaiting: model.wiki?.waiting ?? 0,
             scheduled: model.scheduled.map { !$0.unsupported } ?? false,
             scheduledNeedsYou: model.scheduled?.needsYouCount ?? 0,
+            scheduledRunning: model.scheduled?.running ?? false,
             drive: model.drive?.shown == true
         )
         let workspaces = agents?.orderedItems ?? []
@@ -211,6 +212,18 @@ struct CollapsedRailSectionItem: View {
                     CollapsedRailNeedsYouBadge(count: row.waiting)
                         .padding(.top, 1)
                         .padding(.trailing, 1)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                // A scheduled run running: a workspace avatar's running dot, in the same corner.
+                if row.running {
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: OrbitTextScale.points(6), height: OrbitTextScale.points(6))
+                        .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
+                        .padding(.trailing, OrbitTextScale.points(4))
+                        .padding(.bottom, OrbitTextScale.points(4))
+                        .accessibilityLabel("A scheduled run is running")
                 }
             }
             .contentShape(Rectangle())

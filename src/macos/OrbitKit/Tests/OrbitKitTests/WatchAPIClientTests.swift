@@ -66,32 +66,25 @@ final class WatchAPIClientTests: XCTestCase {
      "targets":[],"matches":[],"expiryDeliveries":[]}
     """
 
-    func testEveryControlHitsItsRoute() async throws {
+    func testEveryWriteAndReadHitsItsRoute() async throws {
         let log = WatchRequestLog()
         let body = Self.watchJSON
         WatchAPIURLProtocol.handler = { request in
             log.record(request)
-            return (status: 200, body: request.url?.path == "/api/watches" ? "[\(body)]" : body)
+            return (status: 200, body: request.httpMethod == "GET" ? "[\(body)]" : body)
         }
         let api = client()
         let listed = try await api.watches()
         _ = try await api.watches(state: .active)
-        _ = try await api.watch("W1")
-        let paused = try await api.pauseWatch("W1")
-        _ = try await api.resumeWatch("W1")
-        _ = try await api.cancelWatch("W1")
-        _ = try await api.updateWatch("W1", UpdateWatchRequest(ttlSeconds: 3_600))
+        let created = try await api.createWatch(CreateWatchRequest(taskID: "T1", predicate: .all(.taskDone),
+                                                                  ttlSeconds: 3_600, idempotencyKey: "k1"))
 
         XCTAssertEqual(listed.map(\.id), ["W1"])
-        XCTAssertEqual(paused.state, .paused)
+        XCTAssertEqual(created.id, "W1")
         XCTAssertEqual(log.all, [
             "GET /api/watches",
             "GET /api/watches?state=ACTIVE",
-            "GET /api/watches/W1",
-            "POST /api/watches/W1/pause",
-            "POST /api/watches/W1/resume",
-            "POST /api/watches/W1/cancel",
-            "PATCH /api/watches/W1",
+            "POST /api/watches",
         ])
     }
 
@@ -122,8 +115,7 @@ final class WatchAPIClientTests: XCTestCase {
     }
 
     /// What the app's list is built from. A hundred watches ended after the two that need attention, so the newest
-    /// list holds neither of them: only the read of its own keeps them on Needs attention, and what it does not
-    /// answer with — a wake withdrawn before it ran — stays in history where the newest list found it.
+    /// list holds neither of them: only the read of its own keeps them in the list.
     func testTheFollowedListReadsTheLiveStatesTheNewestAndWhatNeedsAttention() async throws {
         let log = WatchRequestLog()
         let newest = (0..<99).map { Self.row("E\($0)", state: "MATCHED", createdAt: "2026-09-14T09:00:00.000Z") }
@@ -151,10 +143,8 @@ final class WatchAPIClientTests: XCTestCase {
             "GET /api/watches",
             "GET /api/watches?needsAttention=true",
         ])
-        let sections = WatchProjection.sections(watches)
-        XCTAssertEqual(sections.first { $0.group == .needsAttention }?.watches.map(\.id), ["R_OLD", "D_OLD"])
-        XCTAssertEqual(sections.first { $0.group == .history }?.watches.count, 100)
-        XCTAssertNil(sections.first { $0.group == .active })
+        XCTAssertEqual(watches.count, 102)
+        XCTAssertEqual(Array(watches.map(\.id).suffix(2)), ["R_OLD", "D_OLD"])
     }
 
     func testARefusalSurfacesTheServersSentence() async {
@@ -162,11 +152,12 @@ final class WatchAPIClientTests: XCTestCase {
             (status: 400, body: #"{"code":"TTL_OUT_OF_RANGE","kind":"REFUSAL","message":"ttlSeconds is between 60 and 2592000"}"#)
         }
         do {
-            _ = try await client().updateWatch("W1", UpdateWatchRequest(ttlSeconds: 1))
-            XCTFail("a refused edit has to throw")
+            _ = try await client().createWatch(CreateWatchRequest(taskID: "T1", predicate: .all(.taskDone),
+                                                                  ttlSeconds: 1, idempotencyKey: "k1"))
+            XCTFail("a refused Follow has to throw")
         } catch {
-            XCTAssertEqual(WatchProjection.failureMessage(error, verb: "save"),
-                           "Couldn't save the watch — ttlSeconds is between 60 and 2592000.")
+            XCTAssertEqual(WatchProjection.failureMessage(error, verb: "follow"),
+                           "Couldn't follow the watch — ttlSeconds is between 60 and 2592000.")
         }
     }
 }

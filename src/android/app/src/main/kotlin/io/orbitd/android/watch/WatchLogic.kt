@@ -27,47 +27,6 @@ internal object WatchStateMachine {
 
     /** Still watching, so still pausable, resumable and stoppable — the server's `LIVE_STATES`. */
     fun isLive(state: WatchState) = state == WatchState.ACTIVE || state == WatchState.PAUSED
-
-    /** The controls a watch in this state offers, in display order. View is always there: an ended watch is
-     * still its own audit record. */
-    fun controls(state: WatchState): List<WatchControl> = when (state) {
-        WatchState.ACTIVE -> listOf(WatchControl.VIEW, WatchControl.EDIT, WatchControl.PAUSE, WatchControl.STOP)
-        WatchState.PAUSED -> listOf(WatchControl.VIEW, WatchControl.EDIT, WatchControl.RESUME, WatchControl.STOP)
-        else -> listOf(WatchControl.VIEW)
-    }
-}
-
-/** One thing the owner can do to a watch. `raw` is the verb a refusal names ("Couldn't stop the watch — …"). */
-internal enum class WatchControl(val raw: String, val title: String) {
-    VIEW("view", "View"), EDIT("edit", "Edit"), PAUSE("pause", "Pause"), RESUME("resume", "Resume"), STOP("stop", "Stop");
-
-    /** Where the server's machine moves the watch, or null for the controls that don't move it. Stop is the
-     * contract's CANCELLED: the one unmatched end that wakes nobody (§3). */
-    val resultingState: WatchState? get() = when (this) {
-        PAUSE -> WatchState.PAUSED
-        RESUME -> WatchState.ACTIVE
-        STOP -> WatchState.CANCELLED
-        VIEW, EDIT -> null
-    }
-}
-
-/** Why a delivery is a dead letter: the code heading its `lastError` (contract `deliveryGuards.deadLetterCodes`). */
-internal object WatchDeadLetter {
-    /** The codes whose dead letter nobody has to act on (`needsAttention: false`). */
-    val quietCodes = setOf("WAKE_WITHDRAWN")
-
-    /** Whether `delivery` is a dead letter somebody has to look at: every one but a quiet one. */
-    fun needsAttention(delivery: WatchDelivery): Boolean {
-        if (delivery.state != WatchDeliveryState.DEAD_LETTER) return false
-        val error = delivery.lastError.orEmpty()
-        return quietCodes.none { error.startsWith("$it:") }
-    }
-}
-
-/** The ends a watch needs attention for by its state alone (contract `attention`). */
-internal object WatchAttentionRule {
-    val states = setOf(WatchState.REVOKED, WatchState.UNRESOLVABLE)
-    val expiredActions = setOf(WatchAction.NOTIFY_USER)
 }
 
 /** OrbitKit `RelativeTime`, the parts the watch pages read: ISO-8601 instants and the transcript's "4m ago". */

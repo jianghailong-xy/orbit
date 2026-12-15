@@ -43,6 +43,8 @@ data class DirectoryWorkspace(val id: String, val name: String, val runnerId: St
             !viable -> WorkspaceMachinesCopy.NO_AUTO_MACHINE
             else -> null
         }
+        // One healthy machine is said by its name, as on a local-folder workspace (and the Apple sidebars).
+        if (attached.size == 1 && warning == null) return null
         return MachineBadge(WorkspaceMachinesCopy.machineCount(attached.size), warning)
     }
 }

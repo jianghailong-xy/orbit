@@ -325,6 +325,8 @@ struct UserBubbleView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Copy message")
+                // A click leaves the button key-focused; without this macOS rings it in the accent blue.
+                .focusEffectDisabled()
                 .opacity(copyShown ? 1 : 0)
                 .allowsHitTesting(copyShown)
             }
@@ -940,6 +942,7 @@ struct TurnFootView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .focusEffectDisabled()
             .help(copied ? "Copied" : "Copy reply")
             .accessibilityLabel(copied ? "Copied" : "Copy reply")
             Text(Self.clock(endedAt))

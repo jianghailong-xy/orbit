@@ -4,7 +4,7 @@ import Foundation
 /// Symbol names are just strings — so it lives in OrbitKit and is unit-tested; every client's rail
 /// renders `workSections`.
 public enum AppSection: String, CaseIterable, Sendable, Identifiable {
-    case tasks, following, agents, skills, runners, settings, projects, wiki
+    case tasks, agents, skills, runners, settings, projects, wiki
     /// Scheduled tasks (docs/scheduled-tasks-design.md §9.2): account-wide, in the drawer only — never a row of a
     /// workspace's session list. The phone's drawer adds it (`DrawerWorkLogic.rows(scheduled:)`).
     case scheduled
@@ -18,7 +18,6 @@ public enum AppSection: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .projects: return "Projects"
         case .tasks:    return "Tasks"
-        case .following: return "Following"
         case .agents:   return "Workspaces"
         case .skills:   return "Skills"
         // Where the agents run and whose quota they spend — the machines, the account pools and the API
@@ -36,7 +35,6 @@ public enum AppSection: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .projects: return "square.grid.2x2"
         case .tasks:    return "checklist"
-        case .following: return "eye"
         case .agents:   return "person.2"
         case .skills:   return "wand.and.stars"
         case .runners:  return "desktopcomputer"
@@ -53,10 +51,7 @@ public enum AppSection: String, CaseIterable, Sendable, Identifiable {
     /// list (docs/mocks/macos-sidebar, 01) — leads with,
     /// ABOVE the Workspaces and set apart from them: the work itself — its projects and its tasks —
     /// and the Wiki, the other thing a codebase has (Projects is the work in it, the Wiki is what the
-    /// work learned). The web sidebar puts Wiki right under Projects for the same reason. Following
-    /// is not among them: its watches are the waits agents keep for their own sessions, already drawn
-    /// on each session's row, header and Watching strip, and that strip, a watch's link and its alert
-    /// are what open it. The drawer has no row for it.
+    /// work learned). The web sidebar puts Wiki right under Projects for the same reason.
     public static let workSections: [AppSection] = [.projects, .tasks, .wiki]
 
     /// The section a deep-link / notification `Route` lands in. There's no aggregate Open view
@@ -67,7 +62,6 @@ public enum AppSection: String, CaseIterable, Sendable, Identifiable {
         case .active, .session: return .agents
         case .task, .list:      return .tasks
         case .runner:           return .runners
-        case .watch:            return .following
         }
     }
 }

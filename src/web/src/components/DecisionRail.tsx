@@ -459,10 +459,13 @@ export function revealCard(
     ? card as HTMLButtonElement
     : card.querySelector<HTMLButtonElement>('.review-card-preview');
   const target = preview?.closest<HTMLElement>('.review-card') ?? card;
-  // Finish positioning before the dialog locks scrolling. Its return focus stays at this preview.
-  if (preview) target.dispatchEvent(new Event(REVIEW_CARD_REVEALED, { bubbles: true }));
+  // The transcript stops following its tail first, for every card: a scroll no hand made, in a
+  // conversation still growing, otherwise reads as still pinned and is pulled back down mid-way.
+  // With a preview, positioning also finishes before the dialog locks scrolling; its return focus
+  // stays at this preview.
+  target.dispatchEvent(new Event(REVIEW_CARD_REVEALED, { bubbles: true }));
   target.scrollIntoView({ block, behavior: preview ? 'instant' : behavior });
-  if (highlight) markReached(target);
+  if (highlight) markReached(target, block);
   if (preview?.getAttribute('aria-expanded') === 'false') preview.click();
   return true;
 }
@@ -487,8 +490,20 @@ const MAX_REST_WAIT_FRAMES = 300;
  * It is an animation of its own rather than a class, so it touches nothing React renders and starts
  * over cleanly when the same card is reached again.
  */
-function markReached(card: HTMLElement): void {
+function markReached(card: HTMLElement, block: ScrollLogicalPosition = 'center'): void {
   if (typeof card.animate !== 'function') return;
+  // Rows that grew above the card while the scroll ran (a card's read landing, a translation) leave
+  // a smooth scroll short of it, so where it comes to rest it is put in place once more — unless the
+  // reader's own hand has taken the page meanwhile.
+  let readerMoved = false;
+  const onReader = () => { readerMoved = true; };
+  const readerEvents = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+  for (const type of readerEvents) window.addEventListener(type, onReader, { capture: true, passive: true });
+  const settle = () => {
+    for (const type of readerEvents) window.removeEventListener(type, onReader, { capture: true });
+    if (!readerMoved && card.getBoundingClientRect().height > 0) card.scrollIntoView({ block, behavior: 'instant' });
+    ring.play();
+  };
   const accent = getComputedStyle(card).getPropertyValue('--accent').trim() || '#3b82f6';
   const ring = card.animate(
     [{ boxShadow: `0 0 0 2px ${accent}` }, { boxShadow: '0 0 0 2px transparent' }],
@@ -512,7 +527,7 @@ function markReached(card: HTMLElement): void {
     lastTop = top;
     frames += 1;
     const arrived = still >= (moved ? REST_FRAMES : UNMOVED_FRAMES);
-    if (arrived || frames >= MAX_REST_WAIT_FRAMES) ring.play();
+    if (arrived || frames >= MAX_REST_WAIT_FRAMES) settle();
     else requestAnimationFrame(waitForRest);
   };
   requestAnimationFrame(waitForRest);

@@ -220,6 +220,17 @@ describe('TasksSidePanel workspace navigation', () => {
     expect(badge('cloud')).not.toContain('No machine available for Auto routing');
   });
 
+  it('names a single healthy machine instead of counting it', () => {
+    const row = (online: boolean) => renderToStaticMarkup(<WorkspaceRow workspace={{ ...workspace, source: 'GITHUB',
+      machines: [{ runnerId: 'cloud', schedulingMode: 'AUTO', runner: { online } }] }}
+      runnerLabel="Orbit Cloud" active={false} offline={false} running={false} needsYou={0} onOpen={() => undefined} />);
+    expect(row(true)).not.toContain('1 machine');
+    expect(row(true)).toContain('Orbit Cloud');
+    // Its warning still needs the badge.
+    expect(row(false)).toContain('1 machine');
+    expect(row(false)).toContain('No machine available for Auto routing');
+  });
+
   it('only calls a Runner offline after an explicit resolved false', () => {
     expect(workspaceRunnerIsOffline('runner-1', false)).toBe(true);
     expect(workspaceRunnerIsOffline('runner-1', true)).toBe(false);

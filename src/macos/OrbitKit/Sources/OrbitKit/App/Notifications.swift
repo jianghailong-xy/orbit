@@ -279,7 +279,8 @@ public enum Notifications {
                 userInfo: [keySession: sid, keyKind: failed ? "failed" : "finished"])
         case let .watchMatched(wid, generation, condition):
             // Keyed the way the server collapses its push (`watch-<uuid>-<generation>`), so one Match
-            // can't stack two alerts on a device that got both. No category: its only action is a tap.
+            // can't stack two alerts on a device that got both. No category: its only action is a tap,
+            // which opens the app — a watch has no page of its own.
             let key = PublicID.storageKey(wid)
             return NotificationContent(
                 identifier: "watch-\(key)-\(generation)",
@@ -287,7 +288,7 @@ public enum Notifications {
                 body: condition,
                 categoryIdentifier: "",
                 threadIdentifier: "watch-\(key)",
-                route: .watch(wid),
+                route: .active,
                 userInfo: [keyWatch: wid, keyKind: "watch-matched"])
         }
     }
@@ -337,8 +338,9 @@ public enum Notifications {
             }
             // A key or a pool login has no runner: its row is on Providers.
             if userInfo[keyKind] == AccountHealth.pushKind { return .openProviders }
-            // A watch's alert names no session and carries no actions: tapping it opens the watch.
-            return userInfo[keyWatch].map { .open(.watch($0)) }
+            // A watch's alert names no session and carries no actions; a watch has no page of its
+            // own, so tapping it opens the app's home.
+            return userInfo[keyWatch].map { _ in .open(.active) }
         }
         switch actionId {
         case actionAllow: return .approve(sessionID: sid, behavior: .allow)

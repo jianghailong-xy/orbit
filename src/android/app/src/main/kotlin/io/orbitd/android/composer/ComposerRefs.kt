@@ -191,7 +191,8 @@ object ComposerRefs {
     fun projectRows(projects: List<JsonObject>, ownProjectId: String?, query: String, tasks: List<JsonObject>, now: Long): List<Row> {
         val q = query.trim().lowercase()
         val own = { p: JsonObject -> ownProjectId != null && ObjectId.same(p.text("id"), ownProjectId) }
-        val listed = projects.filter { it.text("id") != null && it.text("title") != null }
+        // The sidebar read also lists a closed project whose landing is still running; `#` offers open ones.
+        val listed = projects.filter { it.text("id") != null && it.text("title") != null && it.text("status").let { s -> s == null || s == "OPEN" } }
             .sortedWith(compareBy<JsonObject> { if (own(it)) 0 else 1 }.thenByDescending { it.text("lastActivityAt") ?: it.text("createdAt").orEmpty() })
             .filter { it.text("title")!!.lowercase().contains(q) }
             .take(6)
