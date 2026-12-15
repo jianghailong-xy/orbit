@@ -520,6 +520,9 @@ Validate with the `parseManagedRunnerProfile` command under [Before switching on
   Expect `api36-phone Android canary is ready` and `api36-tablet Android canary is ready` alongside the three Linux
   checks. When the namespace quota is temporarily full, the apiserver logs `is waiting for room in the namespace` and
   retries on the next sweep without disrupting running devices.
+- **An Android or Windows canary gives way** to any other sandbox that is starting, or is queued and has not been tried
+  against the room there is now; only queued sandboxes of its own profile wait for it (`docs/sandbox-design.md` §16.6).
+  On a busy pool its checks can therefore be more than `intervalSeconds` apart. That is waiting, not a failure.
 - **One Android device end to end** (from any Linux, macOS, or Windows runner with `adb` on `PATH`):
 
   ```bash

@@ -8,7 +8,7 @@ import type { Pod, SandboxKubeClient } from '../managed-runners/kube-client';
 import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
 import type { PodAdmissionRequest } from '../managed-runners/managed-runner-admission';
 import { reviewSandboxPodAdmission } from '../managed-runners/managed-runner-admission.controller';
-import { buildWindowsCanaryPod, sandboxPodOfName, sandboxRunPodName, sandboxUnpackPodName } from '../managed-runners/managed-sandbox-pods';
+import { buildWindowsCanaryPod, sandboxPodOfName, sandboxRunPodName, sandboxUnpackPodName, WINDOWS_INIT } from '../managed-runners/managed-sandbox-pods';
 import { SandboxLifecycle } from '../managed-runners/sandbox-lifecycle';
 import { SandboxReadiness } from '../managed-runners/sandbox-readiness';
 import type { ResolvedSandboxImage, SandboxImageResolver } from '../managed-runners/sandbox-registry';
@@ -16,8 +16,10 @@ import { SandboxSweep, type SandboxNotifier } from '../managed-runners/sandbox-s
 import type { PrismaService } from '../prisma/prisma.service';
 import { decideSessionSource } from '../projects/session-source';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { testAndroidProfile } from './android-sandbox-profile.fixture';
 import { FakeKubeCluster } from './fake-kube-client';
 import { testManagedRunnerProfile } from './managed-runner-profile.fixture';
+import { testWindowsProfile } from './windows-sandbox-profile.fixture';
 
 /**
  * One deployment's sandboxes for a pg spec: its profile and namespace (a fake API server sending every Pod through
@@ -85,6 +87,8 @@ export interface FakeSupervisorStatus {
 export interface SandboxWorldOptions {
   /** The switch. Default on. */
   enabled?: boolean;
+  /** Android and Windows on, over a KVM Node that is ready. Default off. */
+  kvm?: boolean;
   /** Another apiserver of an existing world's deployment: same profile, cluster and clock. */
   sameDeploymentAs?: SharedDeployment;
 }
@@ -96,7 +100,12 @@ export interface SharedDeployment {
   clock: { now: Date };
   supervisors: Map<string, Partial<FakeSupervisorStatus>>;
   /** How the next canary Pod ends: Succeeded ('pass'), or Failed with that termination message; every canary Pod made. */
-  canary: { outcome: string; pods: string[] };
+  canary: {
+    outcome: string;
+    pods: string[];
+    /** KVM canaries hold their Pods until `endCanary`, as a boot does. Default: they end at once, as Linux's does. */
+    kvmHolds?: boolean;
+  };
 }
 
 export type SandboxWorld = Awaited<ReturnType<typeof sandboxWorld>>;
@@ -129,6 +138,10 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const profile: ManagedRunnerProfile = shared?.profile ?? testManagedRunnerProfile({ clusterKey: `sandbox-sweep-${randomUUID()}`, sandbox: true });
   if (!shared) profile.environmentId = `sbx-${randomUUID().slice(0, 8)}`;
   const sandbox = profile.sandbox!;
+  if (options.kvm) {
+    sandbox.android = testAndroidProfile();
+    sandbox.windows = testWindowsProfile();
+  }
   const enabled = options.enabled ?? true;
   const cluster = shared?.cluster ?? new FakeKubeCluster(sandbox.context.namespace);
   if (!shared) {
@@ -155,6 +168,11 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         played.mounts = played.mounts.filter((m) => m.id !== mountId);
         return exec.exit(0);
       }
+      if (exec.command[0] === WINDOWS_INIT) {
+        assert.deepEqual(exec.command.slice(1), ['ctl', 'status']);
+        exec.stdout(JSON.stringify({ phase: 'ready', ready: true, profile: 'win11-dev' }));
+        return exec.exit(0);
+      }
       assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status and unmount");
       const { exitCode, unmountExitCode: _unmountExitCode, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
       if (exitCode !== undefined) return exec.exit(exitCode);
@@ -164,9 +182,25 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   }
   /** How the next canary Pod ends: Succeeded, or Failed with this termination message. */
   const canary: SharedDeployment['canary'] = shared?.canary ?? { outcome: 'pass', pods: [] };
+  /** A canary Pod ends as `canary.outcome` says. */
+  const endCanary = (name: string) => {
+    const failed = canary.outcome !== 'pass';
+    cluster.mutate<Pod>('pods', name, (p) => {
+      p.status = {
+        phase: failed ? 'Failed' : 'Succeeded',
+        containerStatuses: [{ name: 'canary', state: { terminated: { exitCode: failed ? 3 : 0, reason: failed ? 'Error' : 'Completed', ...(failed ? { message: canary.outcome } : {}) } } }],
+      } as Pod['status'];
+    });
+  };
   const base = cluster.sandboxClient({ username: sandbox.context.username });
   const kube: SandboxKubeClient = {
     ...base,
+    ...(options.kvm && {
+      getNode: async (name: string) => ({
+        metadata: { name, labels: { 'kubernetes.io/hostname': name, 'kubernetes.io/os': 'linux', 'kubernetes.io/arch': 'amd64' } },
+        status: { conditions: [{ type: 'Ready', status: 'True' }], allocatable: { 'devices.kubevirt.io/kvm': '8' } },
+      }),
+    }),
     pods: {
       ...base.pods,
       create: async (pod, createOptions) => {
@@ -174,13 +208,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         // A canary Pod the scheduler left unplaced (`cluster.scheduler`) runs nothing, so it does not end (§16.11).
         if (sandboxPodOfName(pod.metadata.name)?.kind === 'canary' && made.spec.nodeName) {
           canary.pods.push(pod.metadata.name);
-          const failed = canary.outcome !== 'pass';
-          cluster.mutate<Pod>('pods', pod.metadata.name, (p) => {
-            p.status = {
-              phase: failed ? 'Failed' : 'Succeeded',
-              containerStatuses: [{ name: 'canary', state: { terminated: { exitCode: failed ? 3 : 0, reason: failed ? 'Error' : 'Completed', ...(failed ? { message: canary.outcome } : {}) } } }],
-            } as Pod['status'];
-          });
+          if (!canary.kvmHolds || pod.metadata.name.startsWith('sandbox-canary-')) endCanary(pod.metadata.name);
         }
         return made;
       },
@@ -195,7 +223,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const told: Array<{ accountId: string; sessionId: string; key: string; text: string }> = [];
   const notifier: SandboxNotifier = { tell: async (accountId, sessionId, key, text) => void told.push({ accountId, sessionId, key, text }) };
   const now = () => clock.now;
-  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: async () => undefined, windowsCanaryPod: buildWindowsCanaryPod }) : null;
+  const readiness = enabled ? new SandboxReadiness(db, kube, sandbox, profile.environmentId, { now, log, sleep: () => new Promise((resolve) => setImmediate(resolve)), windowsCanaryPod: buildWindowsCanaryPod }) : null;
   const images: SandboxImageResolver = { resolve: async () => POSTGRES };
   const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now, log, enabled, ...(readiness ? { readiness } : {}) });
   const sweep = new SandboxSweep(db, kube, lifecycle, readiness, { now, log, notifier });
@@ -236,7 +264,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     return report;
   };
   return {
-    db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, logs, told, readiness, lifecycle, sweep,
+    db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, readiness, lifecycle, sweep,
     account, session, row, drive, running, later, runPodOf, sweepNow,
   };
 }

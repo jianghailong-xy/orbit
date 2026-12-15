@@ -263,7 +263,7 @@ The Pod stays within Pod Security "restricted". Both profiles are node files (§
 - set `activeDeadlineSeconds` from `canary.deadlineSeconds`.
 
 It uses the profile's real image, selector, resources and security profiles. PID 1 performs §5's proofs and exits. There is no row, relay or billing.
-Delete it after success, failure or a no-room retry. The canary holds 2 CPU of quota and a KVM slot for about a minute. Run it after any due Android canary.
+Delete it after success, failure or a no-room retry. The canary holds 2 CPU of quota and a KVM slot for about a minute. It never runs beside an Android canary, and it goes first only ahead of queued `win11-dev` sandboxes: any other sandbox that fits has the room before it (`docs/sandbox-design.md` §16.6).
 
 **Admission.** Extend the existing fail-closed sandbox Pod and exec webhooks. The manager and the webhook both build the
 template from the same row and the trusted deployment profile.

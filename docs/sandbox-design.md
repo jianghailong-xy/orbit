@@ -1496,13 +1496,13 @@ Orbit retries by asking again, on two triggers, both kept in the database.
   release was counted late.
 - **A pass.** Every apiserver's worker (§6; it polls every 5 seconds) looks at the row when it has queued sandboxes.
   If a pass is due and no lease is live, it takes the lease with one conditional UPDATE, and then:
-  1. asks its own readiness (§16.6): a real refusal ends the pass, and a canary that is due runs first;
+  1. asks its own readiness (§16.6): a real refusal ends the pass, and a Linux canary that is due runs first;
   2. reads the queue in order and, for each request the skip rule allows, asks Kubernetes for the object the request
      waits for, under the name its row expects;
   3. given the object (or finding it already there and its own), moves the row from `QUEUED` to `queuedFrom` by
      compare-and-set, adds this wait to its total, and goes on to the next request. Refused, it leaves the row
      queued and notes the size for the skip rule;
-  4. clears the lease.
+  4. clears the lease, and asks for the Android and Windows canaries that are due (§16.6).
 
   The lease is 60 seconds, renewed before each request.
 - **Two apiservers.** Only the lease holder asks for queued sandboxes, so two replicas never try the queue in two
@@ -1690,7 +1690,7 @@ everything else in this section stands.
 The canary Pod (0.1 CPU, 128 MiB, §3) counts in the quota like any Pod (§15). Before S29 a full pool refused it,
 readiness then said `SANDBOX_NETWORK_UNPROVEN`, and every create and wake was refused until room appeared. With a
 queue that would be worse: requests refused that should have been queued, and queued sandboxes taking each bit of
-freed room so the canary never ran. Three rules:
+freed room so the canary never ran. Four rules:
 
 - **A canary the quota refuses is waiting, not failed.** When its Pod's create is `quotaRefused`, readiness records
   "waiting for room" and stays due. It does not record a failure, and logs nothing a failure logs.
@@ -1700,7 +1700,8 @@ freed room so the canary never ran. Three rules:
   no room and writes the request `QUEUED` at the call (§16.1). `SANDBOX_NETWORK_UNPROVEN` is kept for what it
   means: a canary that ran and failed, or a breach (§4.3). Those refuse new requests at once, as now, and so do
   `SANDBOX_RUNTIME_MISSING` and `SANDBOX_STORAGE_MISSING`.
-- **The canary goes first.** A queue pass (§16.3) starts with this apiserver's readiness:
+- **The Linux canary goes first,** for every sandbox its proof gates: all the Linux ones. A queue pass (§16.3) with
+  a Linux sandbox queued starts with this apiserver's readiness:
   - a canary is due (waiting for room, the 10 minutes up, a start, a breach): it is run before any queued sandbox is
     tried. Refused by the quota again, the pass ends there: the canary is smaller than any sandbox, so nothing
     queued would fit either. Given its Pod, it runs (120 seconds at most), its Pod is deleted, and the pass goes on
@@ -1709,9 +1710,35 @@ freed room so the canary never ran. Three rules:
     readiness holds can pass.
   - *Why first:* §11's rule is that no sandbox starts on an unproven network. Run first, the canary takes a tenth of
     a core for two minutes and gives it back; run after, it may never find room.
+- **An Android or Windows canary goes first only ahead of queued sandboxes of its own kind and profile** (since
+  2026-12-15). Those wait for it. Any other queued sandbox that fits is tried before it, wherever the canary is
+  started from: the sweep, a queue pass, or the end of the KVM canary before it. Just before its Pod is asked for, it
+  gives way to every sandbox of another kind or profile that is
+  - on its way (`RESOLVING`, `PROVISIONING`, `UNPACKING`, `STARTING`, `WAKING`): between its volume, its unpack Pod
+    and its run Pod a sandbox may have no Pod, and the room it was given is still its own; or
+  - queued, while a pass is being made or is due within the 3 seconds of a release (§16.3): room has been freed and
+    the queue has not been tried against it. Linux sandboxes held by a real Linux refusal (below) are not counted,
+    since no pass of this apiserver would try them.
 
-So `SANDBOX_NETWORK_UNPROVEN` cannot hold the queue for want of room: a canary that lacks room waits with the queue
-and runs ahead of it. After a deploy onto a full pool, the new apiserver's first canary is in that position.
+  When a pass has tried the queue and cleared its lease, the KVM canaries that are due are asked for, those that gate
+  queued sandboxes first. What room is left then fits nothing the pass was allowed to try, so a large sandbox that
+  cannot start does not hold them back for good.
+  - *Why not first, as the Linux one is:* the two reasons above do not hold for it. Its proof gates one profile and
+    no Linux sandbox, so §11 asks nothing of it here. And it takes a whole sandbox's room (2 CPU, 8 GiB) for one to
+    two minutes, not a tenth of a core. On 2026-12-15 on `.3`, the room a Windows sandbox gave back went to the
+    Windows canary and then to two Android ones, one after another, for five minutes, while a 2-core Linux sandbox
+    that depended on none of them stayed queued: the minute sweep started them without looking at the queue.
+  - **Giving way is waiting for room, not a failure.** It logs nothing a failure logs, what the profile was found to
+    be stands, and the canary stays due: the next sweep and the next pass ask again, however often it loses the room.
+    A profile not tested since this apiserver started queues its own creates meanwhile, as when the quota refuses its
+    canary; a proven one goes on accepting them; one whose canary failed goes on refusing them. No other kind or
+    profile is affected.
+  - *The cost:* while other sandboxes keep taking the room, a profile's proof grows older than its 10 minutes, and a
+    queued Android or Windows sandbox whose canary is due waits longer. Breaches are still found in running sandboxes
+    (§4.3), and refuse at once.
+
+So `SANDBOX_NETWORK_UNPROVEN` cannot hold the queue for want of room: a Linux canary that lacks room waits with the
+queue and runs ahead of it. After a deploy onto a full pool, the new apiserver's first canary is in that position.
 
 - **A queued sandbox's time runs while a real refusal holds the queue.** If it reaches its limit then, its `failure`
   and its notice carry the readiness refusal's own code and sentence (as read on the apiserver that ends it), not
@@ -1866,6 +1893,7 @@ whose quota refuses by size, as `sandbox-lifecycle.pg.spec.ts` refuses today.
 | `sandbox-queue-limit.pg.spec.ts` | §16.4: at 30 minutes in all a create is `FAILED` `SANDBOX_NO_CAPACITY` with no PVC and its reservation released, and a wake is `STOPPED` `NO_CAPACITY` with its PVC; the clock does not start again on a second entry; deliberate stops (agent/owner stop, session end, account disabled, switches) end a queued create as `CANCELLED` with `stopReason`, a `STOPPED` history line, `QUEUE_ENDED (CANCELLED)`, and released PVC/reservations, while a queued wake ends `STOPPED` (`delete` still `PURGED`); cannot-fit ends on the second lone refusal and not on the first; one running and one queued refuse a third create and a wake with `SANDBOX_RUNNING_LIMIT`; twenty concurrent creates against a full quota leave at most 2 queued or running; a queued sandbox is not recycled |
 | `sandbox-queue-wire.pg.spec.ts` | §16.5: the receipt at both doors when queued at the call and when not; the list fields; each notice's words, sent once; the cap refusal's words; no figure of the quota in any body or notice |
 | `sandbox-queue-canary.pg.spec.ts` | §16.6: a canary the quota refuses leaves readiness "waiting for room" and creates queued, not refused; when room frees the canary's Pod is asked for before any sandbox's, and the queue starts after it passes; a failed canary and a breach refuse at once and hold the queue; a new apiserver on a full pool does not refuse `SANDBOX_NETWORK_UNPROVEN`; a limit reached under a real refusal ends with that refusal's code |
+| `sandbox-queue-kvm-canary.pg.spec.ts` | §16.6: freed room with a Linux sandbox queued and every canary due goes to the Linux canary, then the queued sandbox, and the Android and Windows canaries wait without a failure or a refusal and pass once there is room; a queued Windows sandbox waits for its own canary and no Android one; a new apiserver queues the creates of profiles not yet tested; a sandbox that does not fit, or Linux ones held by a real refusal, hold back no KVM canary |
 | `capacity-metrics.spec.ts` and its pg spec | §16.7: every series, the histogram's buckets, and `orbit_sandbox_reserved` without queued compute |
 | `sandboxRows.test.ts` and the Settings page's tests, on payloads captured from a real apiserver | §16.8's web rows |
 | runner-go: `sandbox_cli_test.go` and the tool contract tests | §16.5's CLI lines, help and schema |

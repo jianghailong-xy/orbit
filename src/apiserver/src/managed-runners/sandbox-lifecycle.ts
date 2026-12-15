@@ -56,7 +56,7 @@ import {
   type ResolvedSandboxImage,
   type SandboxImageResolver,
 } from './sandbox-registry';
-import type { AndroidRefusal, SandboxRefusal, WindowsRefusal } from './sandbox-readiness';
+import type { AndroidRefusal, KvmProfile, SandboxRefusal, WindowsRefusal } from './sandbox-readiness';
 import {
   noSmaller,
   queuedAheadNoLarger,
@@ -302,6 +302,7 @@ export interface SandboxLifecycleReadiness {
   windowsCanaryPending?(profile: 'win11-dev'): boolean;
   windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
   windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
+  afterQueuePass?(gating: KvmProfile[]): Promise<void>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
   canaryIsDueForQueue?(): boolean;
@@ -1487,7 +1488,9 @@ export class SandboxLifecycle {
    *      row expects;
    *   3. given the object, or finding it already there, the row goes back to the state it left; refused, it stays and
    *      its size is noted for the skip rule;
-   *   4. the lease is cleared.
+   *   4. the lease is cleared;
+   *   5. the KVM canaries that are due are asked for, in what room is left, and not waited for: each gates only its
+   *      own profile's queued sandboxes, which step 2 passed over.
    *
    * Nothing but the order rests on the lease: the names are the rows', every move is a compare-and-set, and the cap is
    * counted under the account's lock. A holder that is killed leaves its lease to run out, and the next pass finds
@@ -1505,6 +1508,8 @@ export class SandboxLifecycle {
     if (!hasAndroid && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
     if (!(await this.takePassLease())) return { ...pass, outcome: 'not-due' };
     let retryNow = false;
+    /** The KVM profiles with a queued sandbox held back by their canary, in the queue's order. */
+    const gating: KvmProfile[] = [];
     try {
       const canary = canaryDue() ? this.readiness!.startCanary?.() : hasLinux && this.readiness?.canaryRun?.();
       if (canary) await this.holdingPassLease(canary);
@@ -1525,13 +1530,21 @@ export class SandboxLifecycle {
       for (const row of queued) {
         if (row.kind === 'ANDROID') {
           const profile = row.androidProfile;
-          if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal
-              || this.readiness.androidCanaryPending?.(profile) || await this.readiness.androidRefusal(profile) || this.readiness.androidWaitingForRoom?.(profile)) continue;
+          if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal) continue;
+          if (this.readiness.androidCanaryPending?.(profile)) {
+            gating.push({ kind: 'ANDROID', profile });
+            continue;
+          }
+          if (await this.readiness.androidRefusal(profile) || this.readiness.androidWaitingForRoom?.(profile)) continue;
         } else if (row.kind === 'WINDOWS') {
           // A queued Windows Pod may start only after a successful proof of its profile.
           const profile = windowsProfiles.find(known => known === row.windowsProfile);
-          if (!profile || !this.readiness?.windowsRefusal
-              || this.readiness.windowsCanaryPending?.(profile) || await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
+          if (!profile || !this.readiness?.windowsRefusal) continue;
+          if (this.readiness.windowsCanaryPending?.(profile)) {
+            gating.push({ kind: 'WINDOWS', profile });
+            continue;
+          }
+          if (await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
         } else if (linuxWaiting || linuxRefused) continue;
         const room = roomQueuedFor(row.queuedFrom);
         // The node's KVM slots are shared by Android and Windows: one refused by the scheduler holds back the other.
@@ -1555,6 +1568,7 @@ export class SandboxLifecycle {
       return pass;
     } finally {
       await this.clearPassLease(retryNow);
+      void this.readiness?.afterQueuePass?.(gating);
     }
   }
 

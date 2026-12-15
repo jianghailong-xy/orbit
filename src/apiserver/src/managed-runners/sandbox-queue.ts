@@ -219,6 +219,42 @@ export async function sandboxQueueWakeAfterPodRelease(
   });
 }
 
+/** On their way to a Pod: what a pass gave room, or a new request, holds no Pod at every moment until it runs. */
+const ON_THE_WAY: ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'WAKING'];
+
+/**
+ * Whether the due canary of the KVM profile `own` gives way now (§16.6). Its proof gates its own profile's sandboxes
+ * and no others, and its Pod takes a sandbox's room, so it gives way to any other sandbox
+ *
+ *   on its way     it was given room, or asks for it next, and may have no Pod at this moment;
+ *   queued         while a pass is being made or is due within a release's 3 seconds: room has just been freed, or is
+ *                  being given out, and the queue has not been tried against it. Once a pass has tried the queue,
+ *                  what is left fits nothing it was allowed to try, and the canary may have it.
+ *
+ * `linuxHeld`: this apiserver's Linux readiness refuses, so its passes try no Linux sandbox, and none is waited for.
+ */
+export async function kvmCanaryGivesWay(
+  db: Pick<Prisma.TransactionClient, 'managedSandbox' | 'managedSandboxQueue'>,
+  deploymentId: string,
+  own: { kind: 'ANDROID' | 'WINDOWS'; profile: string },
+  at: Date,
+  linuxHeld: () => Promise<boolean>,
+): Promise<boolean> {
+  const rows = await db.managedSandbox.groupBy({
+    by: ['state', 'kind'],
+    where: {
+      deploymentId,
+      state: { in: [...ON_THE_WAY, 'QUEUED'] },
+      NOT: own.kind === 'ANDROID' ? { kind: 'ANDROID', androidProfile: own.profile } : { kind: 'WINDOWS', windowsProfile: own.profile },
+    },
+  });
+  if (rows.some((row) => row.state !== 'QUEUED')) return true;
+  if (rows.length === 0 || (rows.every((row) => row.kind === 'LINUX') && (await linuxHeld()))) return false;
+  const queue = await db.managedSandboxQueue.findUnique({ where: { deploymentId } });
+  if (!queue) return false;
+  return (queue.passLeaseUntil !== null && queue.passLeaseUntil > at) || queue.retryAt.getTime() <= at.getTime() + SANDBOX_QUEUE_RELEASE_RETRY_MS;
+}
+
 // ---- words (§16.5): English, with no figure of the quota and no time the waiting stops ------------------------------------------
 
 export const SANDBOX_QUEUE_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
