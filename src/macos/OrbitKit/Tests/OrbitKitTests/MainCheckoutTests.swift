@@ -60,6 +60,18 @@ final class MainCheckoutTests: XCTestCase {
     }
 
     /// The variants the contract names but the fixture leaves out.
+    func testAskBannersNameWhatTheSendIsAbout() {
+        XCTAssertEqual(MainCheckoutCopy.askAboutChangesBanner(root: "/home/orbit/orbit", fileCount: 200, truncated: true),
+                       "About: at least 200 files changed in the main checkout /home/orbit/orbit")
+        XCTAssertEqual(MainCheckoutCopy.askAboutChangesBanner(root: "/root/orbit", fileCount: 1),
+                       "About: 1 file changed in the main checkout /root/orbit")
+        XCTAssertEqual(MainCheckoutCopy.combineBanner(paths: ["src/api/client.ts"]),
+                       "About: the refused move of src/api/client.ts from the main checkout")
+        XCTAssertEqual(MainCheckoutCopy.rebasePushBanner(branch: "main", upstream: "origin/main"),
+                       "About: the rejected push of main to origin/main")
+        XCTAssertEqual(MainCheckoutCopy.askPlaceholder, "Add anything, or send to ask as it is…")
+    }
+
     func testLineVariants() {
         var move = MainCheckoutActionResult(requestId: "r", kind: .move, root: "/root/orbit", status: "done",
                                             finishedAt: "2026-11-12T08:00:00Z")
