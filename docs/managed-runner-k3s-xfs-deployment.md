@@ -588,6 +588,47 @@ runner or Linux gVisor sandbox was disrupted.
   - Linux gVisor non-regression check passed (egress isolation intact, Android-only `screenshot`/`reset` refused,
     clean delete to `PURGED`).
 
+### Windows sandboxes (2026-12-13 to 2026-12-15, with the owner's approval)
+
+The owner approved the rollout on 2026-12-13 ("Start W9 now", 09:04Z), including the ephemeral-storage patch below. v1
+ships one profile, `win11-dev`, which is also the default. A Windows sandbox is a QEMU/KVM machine in a hardened runc
+Pod on `workstation`, on the same KVM device plugin as Android. It has no PVC: its disk is `emptyDir` scratch counted
+against the namespace's ephemeral-storage quota, and it is discarded at stop. No k3s or containerd restart was
+needed, and running managed runners and Linux and Android sandboxes carried on.
+
+- **Ephemeral-storage quota (2026-12-13).** A Windows Pod requests 16 GiB of ephemeral storage, which the old `8Gi`
+  total refused. `sandbox-budget` `requests.ephemeral-storage` and `limits.ephemeral-storage` were patched from `8Gi` to
+  `40Gi`, with CPU, memory, Pods and PVCs unchanged. The `orbit.dev/totals` annotation was updated, and the values
+  were read back.
+- **Image pre-pull (2026-12-13).** `10.66.0.3:30500/orbit-windows-win11-dev@sha256:24c57c4c26a83fa47f66c54bdd1303921b9c41d5725bee0c3eec19ea9c590d04`
+  (tag `0f3abf7e1e`) was pre-pulled on `workstation` before any profile named it. The only other `win11-dev` revision
+  in the registry, kept for rollback, is `sha256:f5a0cf2be7f4516c8b04c3d3ff3d37759a102ddd2137da0822cfa73f3d795037`
+  (tag `6affde5c30`).
+- **Registry prune.** The hourly prune keeps the three newest tags of a repository, plus what production pulled in the
+  last 7 days. It cannot see what the node pulls by digest, so it does not protect the profile's pin. The documented
+  route was chosen: the monthly rebuild moves the profile's pin before the third newer tag is pushed
+  ([sandbox operations](sandbox-operations.md)).
+- **Release.** The project landed on `main` as `b49cee5742`. `v0.2.2-beta.22` was tagged at `3562f7968d` and its runner
+  and sandbox images were published (`orbit-cloud-runner:0.2.2-beta.22` = `sha256:e8cfc001…`) and pre-pulled on
+  `workstation`. The additive migrations `2261`/`2262` (the `WINDOWS` sandbox kind and `windows_profile`) went live with
+  `13e09b00ea` on 2026-12-14 at 19:55Z, while Windows was still off. On 2026-12-15 at 00:56Z, `ecb050c1c3` was deployed
+  through the two-stage release without a gap: rollback target `13e09b00ea`, no new migrations, hosted runners' image
+  `0.2.2-beta.21` → `0.2.2-beta.22`, pinned stable image kept. `/dl` serves the `v0.2.2-beta.22` runner.
+- **Profile on `orbit-prod`.** The profile was backed up to `profile.json.bak-20261215T005953Z-before-w9-windows`, under
+  the upgrade lock. `sandbox.windows` was added (`enabled: true`, `kvmGid: 105`,
+  `kvmResourceName: "devices.kubevirt.io/kvm"`, the `workstation` nodeSelector, the digest-pinned `win11-dev`, canary
+  `600/180/60`) and checked with the deployed `parseManagedRunnerProfile` (`ok`, no `error` on `sandbox.windows`). The
+  apiserver was recreated with `--force-recreate`; a plain `up -d` keeps the container for a profile-only change. At
+  01:00:25Z the readiness log showed `RuntimeClass gvisor` and `StorageClass sandbox-data-xfs` ready. The sandbox
+  network was ready at 01:00:33Z. The `win11-dev` Windows canary and both Android canaries were waiting for room: a
+  4-CPU Linux sandbox held 3 of the namespace's 4 CPUs.
+- **Persistent-volume pool (2026-12-15).** Before the rollout, `sandbox-budget` `requests.storage` stood at `1023Gi`
+  of `1Ti`, across 70 PVCs, all of them stopped sandboxes. With the owner's approval of an explicit list (00:10:12Z),
+  the 37 sandboxes idle for 7 days or more (558 GiB) were deleted through Orbit's own delete, one at a time. Each was
+  re-read first, and each went to `PURGED` with its PVC removed by the sweep. That left `565Gi` across 35 PVCs, and
+  the queued 20 GiB Linux sandbox started. The quota's `requests.storage` hard limit was later found at `10Ti`, set
+  outside this rollout.
+
 ## Incident 2026-12-02: a k3s restart under a new host name
 
 At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when
