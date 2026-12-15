@@ -1397,10 +1397,17 @@ private struct SidebarRowChrome: ViewModifier {
 }
 
 private extension View {
-    /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view.
+    /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view. What the scroll finds reaches one
+    /// group head above the row, so a row brought in from above lands under its group's held head, not beneath it,
+    /// as the web's list allows for the head (`TasksSidePanel`'s scroll into view).
     func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>) -> some View {
         modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
-            .id(tag)
+            .background(
+                Color.clear
+                    .id(tag)
+                    .padding(.top, -OrbitTokens.Sidebar.groupHeadHeight)
+                    .allowsHitTesting(false)
+            )
     }
 }
 
