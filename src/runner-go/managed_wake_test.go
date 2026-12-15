@@ -213,6 +213,11 @@ func startManagedRunner(t *testing.T, v wakeVolume, hold string) *runnerProcess 
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			<-p.exited
 		}
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		deadline := time.Now().Add(5 * time.Second)
+		for syscall.Kill(-cmd.Process.Pid, 0) == nil && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
 	})
 	return p
 }
