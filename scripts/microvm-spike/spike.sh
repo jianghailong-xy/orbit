@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Drive the microVM spike on .3 from HPC: every kubectl runs on .3 over ssh (docs/cloud-runner-microvm-spike.md).
+#
+#   spike.sh check-host                      prove the ssh target is .3 (10.66.0.3, hostname gateway)
+#   spike.sh ship-image TAG                  docker save | zstd | ssh .3 k3s ctr import
+#   spike.sh setup                           namespace, a verbatim copy of orbit-cloud/runner-egress, the scripts
+#   spike.sh scripts                         refresh the spike-scripts ConfigMap from pod/
+#   spike.sh qsd NAME IMAGE                  start a confined qemu-storage-daemon for kubernetes/microvm-spike/IMAGE
+#   spike.sh qsd-stop NAME
+#   spike.sh clh-up NAME QSD ROOT MEM [GUEST_ARGS]   create a Cloud Hypervisor Pod (ROOT blk|pmem, MEM e.g. 4G)
+#   spike.sh runc-init                       the baseline's PVC and its one-time root init Pod
+#   spike.sh runc-up                         create the runc baseline Pod
+#   spike.sh guest NAME < script             run a script as root in the Pod's guest
+#   spike.sh put NAME PORT < file            stream a file to a listener the guest opened on PORT
+#   spike.sh runc < script                   run a script as uid 10001 in the baseline's runner container
+#   spike.sh down NAME                       delete a Pod and wait until it is gone
+#   spike.sh k ARGS...                       kubectl ARGS on .3
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+NS=orbit-microvm-spike
+RUNNER_IMAGE=10.66.0.3:30500/orbit-cloud-runner@sha256:e8cfc001999dec7e2db46e7a9ec698a576faf75ba7f9274ca7cc4b9a42e3c10b
+REMOTE=/root/orbit-microvm-spike
+s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 root@10.66.0.3 "$@"; }
+k() { s3 kubectl -n "$NS" "$@"; }
+ts() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+render() { # FILE KEY=VALUE...
+  local file=$1; shift
+  local text; text=$(cat "$HERE/k8s/$file")
+  for kv in "$@"; do text=${text//@${kv%%=*}@/${kv#*=}}; done
+  if grep -q '@[A-Z_]*@' <<<"$text"; then echo "unfilled placeholder in $file" >&2; exit 1; fi
+  printf '%s\n' "$text"
+}
+
+cmd=${1:?usage: see the header of spike.sh}; shift
+case "$cmd" in
+check-host)
+  s3 'echo "hostname=$(hostname) wg1=$(ip -4 -o addr show wg1 | awk "{print \$4}") node=$(kubectl get nodes -o name)"' ;;
+ship-image)
+  tag=${1:?TAG}
+  docker save "$tag" | zstd -q -T4 -3 | s3 'zstd -q -d | k3s ctr -n k8s.io images import - && k3s ctr -n k8s.io images ls -q | grep -F '"docker.io/library/$tag"'' ;;
+setup)
+  render namespace.yaml | s3 kubectl apply -f -
+  # runner-egress exactly as orbit-cloud has it, renamed into the spike namespace.
+  s3 "kubectl -n orbit-cloud get networkpolicy runner-egress -o json \
+      | jq '{apiVersion, kind, metadata: {name: .metadata.name, namespace: \"$NS\"}, spec}' > $REMOTE/runner-egress.json \
+      && kubectl apply --dry-run=server -f $REMOTE/runner-egress.json && kubectl apply -f $REMOTE/runner-egress.json \
+      && diff <(kubectl -n orbit-cloud get networkpolicy runner-egress -o json | jq -S .spec) \
+              <(kubectl -n $NS get networkpolicy runner-egress -o json | jq -S .spec) && echo 'runner-egress spec identical'"
+  "$0" scripts ;;
+scripts)
+  s3 "mkdir -p $REMOTE/pod"
+  scp -q -P 1522 -o BatchMode=yes "$HERE/pod/launcher.sh" "$HERE/pod/guest-exec" "$HERE/host/qsd-start.sh" root@10.66.0.3:"$REMOTE/pod/"
+  s3 "mv $REMOTE/pod/qsd-start.sh $REMOTE/qsd-start.sh && kubectl -n $NS create configmap spike-scripts \
+      --from-file=launcher.sh=$REMOTE/pod/launcher.sh --from-file=guest-exec=$REMOTE/pod/guest-exec \
+      --dry-run=client -o yaml | kubectl apply -f -" ;;
+qsd)
+  s3 "$REMOTE/qsd-start.sh ${1:?NAME} ${2:?IMAGE}" ;;
+qsd-stop)
+  s3 "systemctl stop orbit-microvm-spike-qsd-${1:?NAME}; systemctl is-active orbit-microvm-spike-qsd-$1 || true" ;;
+clh-up)
+  name=${1:?NAME} qsd=${2:?QSD} root=${3:?ROOT} mem=${4:?MEM} args=${5:-}
+  image=$(s3 "k3s ctr -n k8s.io images ls -q | grep -m1 '^docker.io/library/orbit-microvm-spike:'" | sed 's|^docker.io/library/||')
+  # The guest's memory, plus 512 MiB for Cloud Hypervisor and the root file's page cache charged to the container.
+  vmm_memory=$(( ${mem%G} * 1024 + 512 ))Mi
+  render clh-pod.yaml NAME="$name" IMAGE="$image" QSD="$qsd" ROOT="$root" MEM="$mem" VMM_MEMORY="$vmm_memory" \
+    GUEST_ARGS="$args" | s3 kubectl create -f - -o jsonpath='{.metadata.creationTimestamp}{" created "}{.metadata.name}{"\n"}'
+  echo "client: $(ts) create returned" ;;
+runc-init)
+  render runc-pvc.yaml | s3 kubectl apply -f -
+  render runc-init-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" | s3 kubectl apply -f -
+  s3 "kubectl -n $NS wait --for=jsonpath='{.status.phase}'=Succeeded pod/spike-runc-init --timeout=600s \
+      && kubectl -n $NS logs spike-runc-init && kubectl -n $NS delete pod spike-runc-init --wait" ;;
+runc-up)
+  render runc-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" \
+    | s3 kubectl create -f - -o jsonpath='{.metadata.creationTimestamp}{" created "}{.metadata.name}{"\n"}'
+  echo "client: $(ts) create returned" ;;
+guest)
+  k exec -i "${1:?NAME}" -c vmm -- python3 /opt/spike-scripts/guest-exec ;;
+put)
+  k exec -i "${1:?NAME}" -c vmm -- python3 /opt/spike-scripts/guest-exec --put "${2:?PORT}" ;;
+runc)
+  k exec -i spike-runc -c runner -- bash -s ;;
+down)
+  k delete pod "${1:?NAME}" --ignore-not-found --wait=true --timeout=300s ;;
+k)
+  k "$@" ;;
+*)
+  echo "unknown command $cmd" >&2; exit 2 ;;
+esac
