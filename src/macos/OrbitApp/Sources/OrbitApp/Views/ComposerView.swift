@@ -1399,6 +1399,7 @@ struct ComposerView: View {
                 }
             }
             .help(queueOffered ? "Send into the current turn — right-click to queue it for the next turn" : "Send")
+            .accessibilityLabel("Send")
         }
     }
 
