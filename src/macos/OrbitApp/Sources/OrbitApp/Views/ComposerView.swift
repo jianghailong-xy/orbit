@@ -1248,8 +1248,9 @@ struct ComposerView: View {
             })
     }
 
-    /// Send's mark. On the Mac the web's 32pt disc (`.composer-send`): `--border` grey until there is something to send,
-    /// then the brand, with a white arrow. On iOS the filled arrow glyph.
+    /// Send's mark: a 32pt disc with a white arrow, grey until there is something to send. On the Mac the web's
+    /// (`.composer-send`, `--border` then the brand); on iOS the card board's (docs/mocks/composer-card-ios.html,
+    /// systemGray4 then the tint; board docs/mocks/composer-send-size B), not the ~28pt arrow.up.circle.fill symbol.
     @ViewBuilder private var sendGlyph: some View {
         #if os(macOS)
         Image(systemName: "arrow.up")
@@ -1258,15 +1259,16 @@ struct ComposerView: View {
             .frame(width: 32, height: 32)
             .background(Circle().fill(console.canSend ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border))
         #else
-        Image(systemName: "arrow.up.circle.fill")
-            .font(sendGlyphFont)
-            .foregroundStyle(console.canSend ? Color.accentColor : Color.secondary)
+        Image(systemName: "arrow.up")
+            .font(.orbitSendGlyph)
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(console.canSend ? Color.accentColor : Color(uiColor: .systemGray4)))
         #endif
     }
 
-    /// Stop's mark — what Send turns into while a turn runs. On the Mac the same 32pt brand disc as
-    /// Send (web `.composer-send` with `StopSquareIcon`), with a white rounded square; on iOS the
-    /// filled stop-circle glyph.
+    /// Stop's mark — what Send turns into while a turn runs: the same 32pt disc as Send with a white
+    /// rounded square (web `.composer-send` with `StopSquareIcon`), in the brand on the Mac, the tint on iOS.
     @ViewBuilder private var stopGlyph: some View {
         #if os(macOS)
         RoundedRectangle(cornerRadius: 2.4, style: .continuous)
@@ -1275,14 +1277,16 @@ struct ComposerView: View {
             .frame(width: 32, height: 32)
             .background(Circle().fill(OrbitTokens.Palette.brand))
         #else
-        Image(systemName: "stop.circle.fill")
-            .font(sendGlyphFont)
-            .foregroundStyle(Color.accentColor)
+        RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+            .fill(.white)
+            .frame(width: 10, height: 10)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(Color.accentColor))
         #endif
     }
 
-    /// Send, or Stop while a turn runs — the toolbar's right end, in a 32pt frame so its centre sits
-    /// on the card's corner centre whatever size the glyph is on this platform.
+    /// Send, or Stop while a turn runs — the toolbar's right end, a 32pt disc whose centre sits on the
+    /// card's corner centre. On iOS its tap area reaches 44pt around that disc without moving it.
     @ViewBuilder
     private var sendControls: some View {
         // One primary button that morphs between Send and Stop, mirroring the web composer
@@ -1297,9 +1301,15 @@ struct ComposerView: View {
             Button { Task { await console.interrupt() } } label: {
                 stopGlyph
                     .frame(width: 32, height: 32)
+                    #if !os(macOS)
+                    .frame(width: 44, height: 44)
+                    #endif
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            #if !os(macOS)
+            .padding(-6)   // a 44pt target that lays out at the disc's 32pt, so the row does not move
+            #endif
             .help("Stop the current turn")
             .accessibilityLabel("Stop")
         } else {
@@ -1364,11 +1374,16 @@ struct ComposerView: View {
                     .overlay {
                         if console.waitingForUploads { ProgressView().controlSize(.small) }
                     }
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                 #endif
             }
             .buttonStyle(.plain)
+            #if !os(macOS)
+            // A 44pt target (HIG minimum) that lays out at the disc's 32pt, so nothing in the row moves; Send is
+            // the toolbar's last view, so it is hit-tested above ✦ Optimize where the two meet.
+            .padding(-6)
+            #endif
             .disabled(!console.canSend)
             // Held on a phone, right-clicked on a Mac: the other way to send it while a turn runs —
             // queued for the next turn instead of into this one (decided 2026-10-16,
@@ -4496,15 +4511,9 @@ private struct UsageRing: View {
     }
 }
 
-#if !os(macOS)
-// The send/stop glyph is the composer's primary action, so on iOS it's sized up to read as the CTA
-// against the smaller, secondary `+`. On macOS both states draw the web's 32pt disc directly.
-private let sendGlyphFont: Font = .title
-#endif
-
 // The `+` add-menu glyph. On iOS it's bumped up from the 15pt row-scale `.orbitGlyph` to `.title3`
 // (20pt) so it reads as a clearly tappable control rather than a faint hairline — but kept a clear step
-// below the 28pt send CTA so the primary-action hierarchy holds, and stays a semantic style so it tracks
+// below the 32pt send disc so the primary-action hierarchy holds, and stays a semantic style so it tracks
 // Dynamic Type (a bare fixed-size font would also fail the font-tokens CI audit). macOS keeps the tight
 // `.orbitGlyph` for its pointer-precise bar.
 #if os(iOS)
