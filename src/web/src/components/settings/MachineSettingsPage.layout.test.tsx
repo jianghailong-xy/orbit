@@ -648,7 +648,7 @@ describe('a runner’s page, laid out as web.png', () => {
     // A row opens that workspace's own Settings page.
     await click($('.machine-workspace-row'));
     expect(text($('.settings-header-title'))).toBe('orbit');
-    expect($$('.settings-section-title').map(text)).toEqual(['Location', 'Sessions', 'Agent environment', 'Danger zone']);
+    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger zone']);
   });
 
   it('the Mac mini, offline: when it was last seen, how to wake it, and the command that updates it', async () => {
