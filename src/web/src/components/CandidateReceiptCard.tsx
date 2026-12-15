@@ -470,7 +470,7 @@ function BoundQuestionBlock({
 
 /** The part of the project document the coordinator row reads (`GET /projects/:id`). */
 interface CandidateProjectView {
-  name?: string | null;
+  title?: string | null;
   coordinatorSessionId?: string | null;
 }
 
@@ -1230,7 +1230,7 @@ export function CandidateReceiptCard({
 
   // ── C / D / E / owner review of a NEEDS_OWNER verdict ─────────────────────────────────────────
   if (mode !== null) {
-    const projectName = project.data?.name?.trim() || null;
+    const projectName = project.data?.title?.trim() || null;
     return (
       <section
         className={`candidate-receipt-card ${urgent ? 'is-review-urgent' : 'is-review'}`}
