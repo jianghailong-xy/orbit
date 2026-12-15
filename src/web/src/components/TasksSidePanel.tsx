@@ -198,7 +198,7 @@ const TOP: TopNavItem[] = [
   // shortcut: nothing in Files waits on the owner. Its Trash and earlier versions are reached from inside it.
   { key: 'drive', icon: <SidebarNavIcon name="files" />, label: 'Drive' },
   // No Following here: its watches are the waits agents keep for their own sessions, already shown
-  // in each session's header and Watching strip, and those are what link to /following.
+  // in each session's header and Watching strip.
   // No Machines & models either (docs/mocks/machines-and-models, 02): where agents run and whose quota
   // they spend is set up once and fixed when something says so — every card that needs it fixed links
   // there — so it is reached as the phone reaches it, from Settings.

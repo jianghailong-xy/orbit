@@ -7,7 +7,6 @@ import { watchesQuery } from '../lib/queries';
 import {
   SESSION_TARGET_WORDS,
   STRIP_LABEL,
-  STRIP_MANAGE,
   STRIP_OPEN_COORDINATOR,
   STRIP_OPEN_SESSION,
   STRIP_OPEN_TASK,
@@ -26,8 +25,6 @@ import {
   targetName,
   waitedOn,
   waitsBeyondTasks,
-  watchBucket,
-  watchHref,
   watchProblem,
   watchesFollowedBy,
   watchesFollowing,
@@ -71,9 +68,6 @@ export function WatchRow({ watch }: { watch: WatchView }) {
           {expiry ? ` · expires ${expiry.text}` : ''}
         </div>
       </div>
-      <Link className="watch-row-open" to={watchHref(watch.id)}>
-        Open
-      </Link>
     </div>
   );
 }
@@ -89,8 +83,8 @@ function WatchRowList({ watches }: { watches: readonly WatchView[] }) {
 }
 
 /**
- * A task's Followed by: the live watches that name it, and the way to follow it. Ended ones are only
- * counted here; their history is read on the Following page.
+ * A task's Followed by: the live watches that name it, and the way to follow it. Ended ones are not
+ * listed.
  */
 export function TaskFollowedBy({ taskId, hideWhenEmpty = false }: { taskId: string; hideWhenEmpty?: boolean }) {
   const watchesQ = useQuery(watchesQuery());
@@ -100,8 +94,6 @@ export function TaskFollowedBy({ taskId, hideWhenEmpty = false }: { taskId: stri
     [watchesQ.data, taskId],
   );
   const live = related.filter(isLiveWatch);
-  const ended = related.filter((w) => !isLiveWatch(w));
-  const endedTab = ended.some((w) => watchBucket(w) === 'attention') ? 'attention' : 'history';
   // The task page asks for nothing when nothing follows the task: it offers Follow task in its own
   // menu, and an empty block saying so is noise there.
   if (hideWhenEmpty && !following && (watchesQ.isPending || watchesQ.isError || related.length === 0)) return null;
@@ -121,11 +113,6 @@ export function TaskFollowedBy({ taskId, hideWhenEmpty = false }: { taskId: stri
         <div className="tdp-muted">Nothing is watching this task.</div>
       ) : (
         <WatchRowList watches={live} />
-      )}
-      {ended.length > 0 && (
-        <Link className="watch-relations-more" to={`/following?tab=${endedTab}`}>
-          {ended.length} ended {ended.length === 1 ? 'watch' : 'watches'}
-        </Link>
       )}
       {following && (
         <WatchEditorModal
@@ -190,7 +177,7 @@ export function SessionWatchBadges({ sessionId, follow = true }: { sessionId: st
  * its own list's pill; several by what the wait needs, with Tasks created here's sentence over where
  * they stand. Opened, each watch lists its targets and only adds a freshness reminder when needed; a
  * lone target is already on the line, so it gets a way to it instead. Read-only: a wait is changed
- * by talking to the agent, and Pause/Stop live on the Following page. Its own card on purpose — a watch is not a
+ * by talking to the agent. Its own card on purpose — a watch is not a
  * process, and contract §9.2 keeps it out of the Background processes tray beside it.
  */
 export function SessionWatchStrip({ sessionId }: { sessionId: string }) {
@@ -247,16 +234,15 @@ export function SessionWatchStrip({ sessionId }: { sessionId: string }) {
               <StripWatch key={w.id} watch={w} now={now} listsTargets={!single} />
             ))}
           </div>
-          <div className="ct-foot">
-            {single && (
+          {single && (
+            <div className="ct-foot">
               <Link to={stripTargetHref(single)}>
                 {single.targetLanding?.coordinatorSessionId
                   ? STRIP_OPEN_COORDINATOR
                   : single.targetKind === 'SESSION' ? STRIP_OPEN_SESSION : STRIP_OPEN_TASK}
               </Link>
-            )}
-            <Link to="/following">{STRIP_MANAGE}</Link>
-          </div>
+            </div>
+          )}
         </>
       )}
     </div>

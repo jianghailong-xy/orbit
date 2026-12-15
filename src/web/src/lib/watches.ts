@@ -27,14 +27,11 @@ import { routeId } from './idCodec';
  * A Watch is the control plane waiting on a frozen set of sessions or tasks
  * (docs/watch-contract.md). Nothing runs while it waits, so none of this reads — or borrows the
  * words of — the Background processes tray: contract §9.2 keeps the two apart on screen as well as
- * in the data. Everything here is a pure reading of `GET /api/watches` rows, so the Following page,
- * the cards and the session/task relations say the same thing about one watch.
+ * in the data. Everything here is a pure reading of `GET /api/watches` rows, so the session/task
+ * relations and the transcript say the same thing about one watch.
  */
 
 export type { WatchView };
-
-/** Where the Following page files a watch. Exactly one per watch; a problem outranks the rest. */
-export type WatchBucket = 'active' | 'attention' | 'history';
 
 /** The two states a watch can still be paused, resumed, edited or stopped from. */
 export const isLiveWatch = (w: Pick<WatchView, 'state'>): boolean =>
@@ -71,10 +68,6 @@ export const sameResourceId = (a: string, b: string): boolean => normId(a) === n
 
 /** An id as the app's links spell it — base62 — or as it came when it is no id at all. */
 export const linkId = (id: string): string => routeId(id) ?? id;
-
-/** Where one watch is shown whole: its card on the Following page, opened. */
-export const watchHref = (watchId: string): string =>
-  `/following?watch=${encodeURIComponent(linkId(watchId))}`;
 
 /** A watch target's own page. */
 export const targetHref = (kind: string, id: string): string =>
@@ -297,7 +290,6 @@ export const SHOWN_TARGETS = 3;
  * one set of sentences, `src/shared/src/watch-strip.fixture.json`.
  */
 export const STRIP_LABEL = 'Watching';
-export const STRIP_MANAGE = 'Manage in Watches ›';
 export const STRIP_OPEN_TASK = 'Open task ›';
 export const STRIP_OPEN_SESSION = 'Open session ›';
 export const STRIP_OPEN_COORDINATOR = 'Open coordinator ›';
@@ -526,8 +518,7 @@ export const targetName = (t: WatchTargetView): string => t.targetTitle ?? linkI
  * A target as the cards above the composer and the session's watching words count it: a session that
  * runs a task (`targetTask`) is a target on that task — its id, its title, where it stands — so a task
  * and its run session are one target, drawn on the task's row. Any other target is itself, and so is
- * every target from a server older than the field. The Following page, a watch's detail and the
- * Followed by relations say the watch as it was made, and read targets as they are.
+ * every target from a server older than the field. The Followed by relations say the watch as it was made, and read targets as they are.
  */
 export const waitedOn = (t: WatchTargetView): WatchTargetView =>
   t.targetTask
@@ -851,24 +842,6 @@ export function watchProblem(w: WatchView): WatchProblem | null {
   return null;
 }
 
-export function watchBucket(w: WatchView): WatchBucket {
-  if (watchProblem(w)) return 'attention';
-  return isLiveWatch(w) ? 'active' : 'history';
-}
-
-/** When a watch stopped being live, for ordering its history. */
-export function endedAt(w: WatchView): string {
-  if (w.state === 'MATCHED' && w.matches.length > 0) return w.matches[w.matches.length - 1].matchedAt;
-  if (w.state === 'EXPIRED') return w.expiresAt;
-  return w.updatedAt;
-}
-
-export function groupWatches(watches: readonly WatchView[]): Record<WatchBucket, WatchView[]> {
-  const groups: Record<WatchBucket, WatchView[]> = { active: [], attention: [], history: [] };
-  for (const w of watches) groups[watchBucket(w)].push(w);
-  groups.history.sort((a, b) => Date.parse(endedAt(b)) - Date.parse(endedAt(a)));
-  return groups;
-}
 
 export type WatchTone = 'live' | 'paused' | 'met' | 'ended' | 'failed';
 
