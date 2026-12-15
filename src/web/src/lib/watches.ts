@@ -7,7 +7,6 @@ import {
   watchDeadLetterNeedsAttention,
   type CreateWatchRequest,
   type SessionWatchedTask,
-  type UpdateWatchRequest,
   type WatchAction,
   type WatchDeliveryView,
   type WatchLeaf,
@@ -734,28 +733,6 @@ export function describeProgress(
   return parts.join(' · ');
 }
 
-/**
- * When what this watch sees last changed. The evaluator writes a target's `lastEvaluatedAt` only when
- * that target's observed state moves (`land` in watch-evaluator.service.ts updates the changed
- * targets alone) and at create, and a Match is the last change a one-shot watch records — so the
- * latest of those is the last change. The watch's own `lastEvaluatedAt` is the other half: when it
- * last looked, whether or not anything had moved.
- */
-export function lastChangedAt(w: Pick<WatchView, 'createdAt' | 'targets' | 'matches'>): string {
-  let iso = w.createdAt;
-  let best = Date.parse(iso);
-  const consider = (candidate: string | null | undefined) => {
-    const at = candidate ? Date.parse(candidate) : Number.NaN;
-    if (Number.isFinite(at) && !(at <= best)) {
-      best = at;
-      iso = candidate!;
-    }
-  };
-  for (const t of w.targets) consider(t.lastEvaluatedAt);
-  for (const m of w.matches) consider(m.matchedAt);
-  return iso;
-}
-
 /** Every delivery the watch caused: its Matches', then the one its unmatched end owed. */
 export const deliveriesOf = (w: Pick<WatchView, 'matches' | 'expiryDeliveries'>): WatchDeliveryView[] => [
   ...w.matches.flatMap((m) => m.deliveries ?? []),
@@ -775,16 +752,11 @@ const errorProse = (lastError: string | null): string | undefined => {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : undefined;
 };
 
-/** A dead letter nobody has to act on: the wake was withdrawn before it ran (contract `deliveryGuards.attention`). */
-export const wakeWithdrawn = (d: WatchDeliveryView): boolean =>
-  d.state === 'DEAD_LETTER' && !watchDeadLetterNeedsAttention(d);
-
 /**
  * Why a watch needs somebody to look at it, or null. These are the ends nobody would otherwise
  * hear about: a watch that stopped because it lost access or every target (contract §3 — "stopping
  * quietly is the failure mode being designed out"), a delivery that dead-lettered or keeps failing
- * (§3: dead letters must be visible — all but a wake withdrawn before it ran, which the card names
- * instead), a notify watch that expired with nobody told (§3 delivers an end only to a waiting
+ * (§3: dead letters must be visible — all but a wake withdrawn before it ran), a notify watch that expired with nobody told (§3 delivers an end only to a waiting
  * session), and a live watch that is losing its targets.
  */
 export function watchProblem(w: WatchView): WatchProblem | null {
@@ -889,27 +861,6 @@ export function predicateFor(choice: ConditionChoice): WatchPredicate {
   return { kind: 'ANY_OF', operands: [base, { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'TASK_FAILED' }] };
 }
 
-/** The editor's reading of a stored condition, or null when it says more than the editor can. */
-export function choiceOf(p: WatchPredicate): ConditionChoice | null {
-  if (!p || typeof p !== 'object') return null;
-  // A quorum, or a leaf of a later grammar and its parameters, says more than the editor can.
-  if ('leaf' in p) return p.kind !== 'AT_LEAST' && editorLeaf(p.leaf) ? { leaf: p.leaf, aggregation: p.kind } : null;
-  if (p.kind !== 'ANY_OF' || p.operands?.length !== 2) return null;
-  const [first, second] = p.operands;
-  if (
-    'leaf' in first &&
-    first.kind === 'ALL' &&
-    WATCH_LEAVES[first.leaf] === 'TASK' &&
-    editorLeaf(first.leaf) &&
-    'leaf' in second &&
-    second.kind === 'ANY' &&
-    second.leaf === 'TASK_FAILED'
-  ) {
-    return { leaf: first.leaf, aggregation: 'ALL', orAnyFails: true };
-  }
-  return null;
-}
-
 export const TTL_CHOICES: readonly { seconds: number; label: string }[] = [
   { seconds: HOUR / SECOND, label: '1 hour' },
   { seconds: (6 * HOUR) / SECOND, label: '6 hours' },
@@ -975,18 +926,6 @@ export function watchErrorMessage(err: unknown): string {
 
 export const createWatch = (body: CreateWatchRequest) =>
   api<WatchView>('/watches', { method: 'POST', body });
-
-export const updateWatch = (id: string, body: UpdateWatchRequest) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}`, { method: 'PATCH', body });
-
-export const pauseWatch = (id: string) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}/pause`, { method: 'POST' });
-
-export const resumeWatch = (id: string) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}/resume`, { method: 'POST' });
-
-export const cancelWatch = (id: string) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 
 // ── The turn a watch queues ───────────────────────────────────────────────────────────────────
 

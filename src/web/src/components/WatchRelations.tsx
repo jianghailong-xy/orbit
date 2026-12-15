@@ -116,7 +116,7 @@ export function TaskFollowedBy({ taskId, hideWhenEmpty = false }: { taskId: stri
       )}
       {following && (
         <WatchEditorModal
-          mode={{ kind: 'create', targets: [{ kind: 'TASK', id: taskId }] }}
+          targets={[{ kind: 'TASK', id: taskId }]}
           onClose={() => setFollowing(false)}
         />
       )}
@@ -161,7 +161,7 @@ export function SessionWatchBadges({ sessionId, follow = true }: { sessionId: st
       </button></Tooltip>}
       {following && (
         <WatchEditorModal
-          mode={{ kind: 'create', targets: [{ kind: 'SESSION', id: sessionId }] }}
+          targets={[{ kind: 'SESSION', id: sessionId }]}
           onClose={() => setFollowing(false)}
         />
       )}

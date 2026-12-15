@@ -13561,7 +13561,7 @@ export function WorkspaceView({
 
         {followOpen && selectedId && (
           <WatchEditorModal
-            mode={{ kind: 'create', targets: [{ kind: 'SESSION', id: selectedId }] }}
+            targets={[{ kind: 'SESSION', id: selectedId }]}
             onClose={() => setFollowOpen(false)}
           />
         )}

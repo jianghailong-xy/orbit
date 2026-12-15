@@ -23,8 +23,6 @@ import {
   landingTargetWord,
   TTL_CHOICES,
   ago,
-  cancelWatch,
-  choiceOf,
   createWatch,
   createWatchBody,
   describeCondition,
@@ -33,21 +31,16 @@ import {
   expiryLabel,
   formatSpan,
   isLiveWatch,
-  lastChangedAt,
   parseWatchWake,
-  pauseWatch,
   predicateFor,
   progressOf,
-  resumeWatch,
   sessionWatching,
   stripCounts,
   stripSentence,
   stripStaleLine,
   taskStaleLines,
   thresholdOf,
-  updateWatch,
   waitsBeyondTasks,
-  wakeWithdrawn,
   watchErrorMessage,
   watchProblem,
   watchStateCopy,
@@ -212,21 +205,6 @@ describe('how stale, and for how long', () => {
     expect(expiryLabel(watch(matched([delivery()])), NOW)).toBeNull();
   });
 
-  it('takes the last change from the targets and the Match, never from the last look', () => {
-    const w = watch({
-      createdAt: at(-5 * HOUR),
-      lastEvaluatedAt: at(-10 * SECOND),
-      targets: [
-        target('a', { lastEvaluatedAt: at(-5 * HOUR) }),
-        target('b', { state: 'SATISFIED', lastEvaluatedAt: at(-42 * MINUTE) }),
-        target('c', { lastEvaluatedAt: null }),
-      ],
-    });
-    expect(lastChangedAt(w)).toBe(at(-42 * MINUTE));
-    expect(lastChangedAt({ ...w, ...matched([], at(-5 * MINUTE)) })).toBe(at(-5 * MINUTE));
-    expect(lastChangedAt(watch({ createdAt: at(-HOUR), targets: [] }))).toBe(at(-HOUR));
-  });
-
   it('summarises the current snapshot', () => {
     const p = progressOf(
       watch({
@@ -370,13 +348,11 @@ describe('what needs attention', () => {
     // As a real server wrote it: the wake left the observer's queue unrun because it was withdrawn.
     const withdrawn = dead("WAKE_WITHDRAWN: the wake was withdrawn from the observer session's queue before a runner took it");
     expect(watchProblem(withdrawn)).toBeNull();
-    expect(wakeWithdrawn(withdrawn.matches[0].deliveries[0])).toBe(true);
     // An interrupt drops the wake with everything queued behind the turn it stops, so its answer reached nobody.
     const interrupted = dead(
       'OBSERVER_TURN_INTERRUPTED: the observer session was interrupted before a runner took its queued wake',
     );
     expect(watchProblem(interrupted)).toMatchObject({ tone: 'error', title: 'The session was not woken' });
-    expect(wakeWithdrawn(interrupted.matches[0].deliveries[0])).toBe(false);
   });
 
   it('raises an ended watch exactly where the contract says it needs attention', () => {
@@ -501,23 +477,14 @@ describe('the word for a session parked on a watch', () => {
 });
 
 describe('the editor', () => {
-  it('round-trips the conditions it offers and refuses to flatten one it does not', () => {
-    for (const choice of [
-      { leaf: 'TASK_DONE', aggregation: 'ALL' },
-      { leaf: 'SESSION_NEEDS_ATTENTION', aggregation: 'ANY' },
-      { leaf: 'TASK_TERMINAL', aggregation: 'ALL', orAnyFails: true },
-    ] as const) {
-      expect(choiceOf(predicateFor(choice))).toEqual(choice);
-    }
-    expect(
-      choiceOf({
-        kind: 'ALL_OF',
-        operands: [
-          { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_DONE' },
-          { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'SESSION_NEEDS_ATTENTION' },
-        ],
-      }),
-    ).toBeNull();
+  it('writes "or as soon as any fails" as a second operand', () => {
+    expect(predicateFor({ leaf: 'TASK_TERMINAL', aggregation: 'ALL', orAnyFails: true })).toEqual({
+      kind: 'ANY_OF',
+      operands: [
+        { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_TERMINAL' },
+        { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'TASK_FAILED' },
+      ],
+    });
   });
 
   it('offers only deadlines the server accepts, the default among them', () => {
@@ -559,19 +526,11 @@ describe('the editor', () => {
     expect(watchErrorMessage(undefined)).toBe('The request failed.');
   });
 
-  it('sends each control to its own route', async () => {
+  it('sends a new watch to its route', async () => {
     const calls = vi.mocked(api);
     calls.mockClear();
-    await pauseWatch('w1');
-    await resumeWatch('w1');
-    await cancelWatch('w1');
-    await updateWatch('w1', { ttlSeconds: 3600 });
     await createWatch({ predicateVersion: 1, predicate: predicateFor({ leaf: 'TASK_DONE', aggregation: 'ALL' }), targets: [], action: 'NOTIFY_USER' });
     expect(calls.mock.calls.map(([path, init]) => `${(init as { method: string }).method} ${path}`)).toEqual([
-      'POST /watches/w1/pause',
-      'POST /watches/w1/resume',
-      'POST /watches/w1/cancel',
-      'PATCH /watches/w1',
       'POST /watches',
     ]);
   });
