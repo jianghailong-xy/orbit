@@ -130,12 +130,13 @@ class SessionSandboxTest {
         assertTrue(waiting.transitioning)
         assertEquals(listOf(2, 3), queued("listQueued").mapNotNull { it.queuePosition }.sorted())
         // Listed with the running one.
-        assertEquals(listOf("RUNNING", "QUEUED", "FAILED"),
+        assertEquals(listOf("RUNNING", "QUEUED", "CANCELLED"),
             SessionSandbox.ordered(queued("listRunningAndQueued"), waiting.runsForSessionId!!).take(3).map { it.state })
-        // A create stopped while it waited is failed, with no place and no time.
+        // A create stopped while it waited is cancelled, with no place and no time.
         val stopped = SessionSandbox.of(queue["stopWaitingReply"]!!.jsonObject)
-        assertEquals("Failed", stopped.stateLine(capturedNow))
+        assertEquals("Cancelled: stopped by you", stopped.stateLine(capturedNow))
         assertNull(stopped.timeLine(capturedNow))
+        assertFalse(stopped.transitioning)
     }
 
     @Test fun theFoldCountsAQueuedOneApartFromTheRunning() {

@@ -271,7 +271,7 @@ test('the label space is capped by the code: rows of any shape add no series and
   const db = database({ sandboxRow: { ...SANDBOX_ROW, states: { ...strange, RUNNING: 3 } } });
   const samples = samplesOf(await renderCapacityMetrics(asReader(db), EVERYTHING));
   assert.equal(samples.length, MAX_SERIES, 'exactly the series the closed sets allow');
-  assert.equal(MAX_SERIES, 79);
+  assert.equal(MAX_SERIES, 80);
   const series = /^orbit_[a-z0-9_]+(?:\{([^}]*)\})? [0-9.e+]+$/;
   const label = /^(resource|state|kind|cause|percent|le|outcome)="([A-Za-z0-9_+]+)"$/;
   const allowed: Record<string, readonly string[]> = {

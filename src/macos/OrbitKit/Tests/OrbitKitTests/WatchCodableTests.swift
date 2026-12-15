@@ -198,7 +198,6 @@ final class WatchCodableTests: XCTestCase {
         for known in [WatchPredicate.atLeast(2, .taskDone), .anyOf([.all(.taskProgressAtLeast), .any(.taskNoProgressFor)]),
                       .any(.sessionJobNoOutputFor), .all(.sessionQuiescent)] {
             XCTAssertTrue(known.isKnown, "\(known)")
-            XCTAssertFalse(known.isWritable, "\(known) is not of the grammar this build writes")
         }
         // A quorum over another selector, like any aggregation over one, is a term this build can't read.
         XCTAssertEqual(try predicate(#"{"kind":"AT_LEAST","leaf":"TASK_DONE","over":"FIRST_TARGET","count":2}"#),
@@ -227,18 +226,4 @@ final class WatchCodableTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(WatchPredicate.self, from: data), predicate)
     }
 
-    /// PATCH leaves out what it doesn't change — an absent `ttlSeconds` keeps the deadline — and a new
-    /// condition always travels with its grammar version, which the server requires.
-    func testUpdateRequestLeavesOutWhatItDoesNotChange() throws {
-        func keys(_ request: UpdateWatchRequest) throws -> [String: Any] {
-            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
-        }
-        let deadline = try keys(UpdateWatchRequest(ttlSeconds: 3_600))
-        XCTAssertEqual(Set(deadline.keys), ["ttlSeconds"])
-        XCTAssertEqual(deadline["ttlSeconds"] as? Int, 3_600)
-
-        let condition = try keys(UpdateWatchRequest(predicate: .all(.taskDone)))
-        XCTAssertEqual(Set(condition.keys), ["predicate", "predicateVersion"])
-        XCTAssertEqual(condition["predicateVersion"] as? Int, 1)
-    }
 }

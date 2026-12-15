@@ -109,7 +109,9 @@ public enum CoordinatorWaiting {
         if session.deletedAt != nil { return nil }
         if let role = session.projectMembership?.role, role != .coordinator { return nil }
         if session.coordinatorHandoff?.state == .completed { return nil }
-        if project?.pausedAt != nil && project?.pausedReason == "COORDINATOR_ENDED" {
+        // A pause is an open project's: a closed one the sidebar still lists while it lands keeps whatever
+        // pause it closed with.
+        if project?.status == .open && project?.pausedAt != nil && project?.pausedReason == "COORDINATOR_ENDED" {
             return .ended
         }
         if SessionDisplay.releasedByFailure(session.displayFacts) && session.retryAt == nil {

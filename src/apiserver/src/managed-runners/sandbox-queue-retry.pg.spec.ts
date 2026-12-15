@@ -54,12 +54,13 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
     await w.drive(one.id, 'STOPPED');
     assert.equal(await retryAt(w), at(w, 3 * SECOND), 'a stop reaching STOPPED');
 
-    // A failure before the first run gives back its compute at once, and its disk when its volume is deleted.
+    // A failure before the first run gives back its compute at once, and its disk when its volume is deleted. A fault
+    // reason fails it; a deliberate one (AGENT) would cancel it instead (S37).
     await putOff();
     w.later(MINUTE);
     const two = await w.ask(a);
     await w.drive(two.id, 'UNPACKING');
-    await w.lifecycle.stop(a, two.id, 'AGENT');
+    await w.lifecycle.stop(a, two.id, 'NETWORK_UNCONFINED');
     assert.equal((await w.row(two.id)).state, 'FAILED');
     assert.equal(await retryAt(w), at(w, 3 * SECOND), 'a failure');
     await putOff();

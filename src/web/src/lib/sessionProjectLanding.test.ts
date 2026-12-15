@@ -279,3 +279,41 @@ describe('Agent-First Landing activeCandidate stages, quiet warning, and uncoord
     expect(row.target).toEqual({ kind: 'project', id: 'p1' });
   });
 });
+
+// A project recorded done while its work is still landing: `GET /projects/sidebar` lists it, under its
+// own status, until the landing settles, so the row says the landing instead of a bare DONE.
+describe('a project recorded done while its landing is in flight', () => {
+  const verifying = integration({
+    inFlight: undefined,
+    activeCandidate: {
+      candidateId: 'cand-1', state: 'VERIFYING', upstreamRef: 'main', taskCount: 17, startedAt: ago(109),
+      stepProgress: { completed: 6, total: 9 }, quiet: false, quietSeconds: null,
+    },
+  });
+  const done = (over: Partial<SidebarProject> = {}) => project({
+    status: 'DONE', taskCounts: { done: 17, failed: 0, total: 17 }, integration: verifying, ...over,
+  });
+  const ended = coordinator({
+    projectMembership: { ...membership('COORDINATOR'), projectStatus: 'DONE' },
+    line: { text: 'Gate re-run on new main: static, wiki DB', tone: 'preview' },
+  });
+
+  it('says the landing over the coordinator’s last words, with the project’s progress', () => {
+    const row = lineOf([ended], done());
+    expect(row.status).toBe('DONE');
+    expect(row.line).toEqual({ text: 'Merge check · verifying (6/9) · 1h', tone: 'running' });
+    expect(row.taskCounts).toEqual({ done: 17, failed: 0, total: 17 });
+    expect(row.target).toEqual({ kind: 'session', id: 'coordinator' });
+  });
+
+  it('reads no pause and asks nothing of a closed project, whatever its row still holds', () => {
+    const row = lineOf([ended], done({
+      pausedAt: ago(30), pausedReason: 'COORDINATOR_ENDED',
+      fuse: { paused: true, episodeId: 'ep-1', observed: 6, limit: 6, dimension: 'SELF_STARTED_TURNS' } as never,
+      attention: { ownerItems: [{ kind: 'COORDINATOR_QUESTION', count: 1, oldestWaitingSince: ago(4) }], startRequest: null },
+    }));
+    expect(row.pause).toBeNull();
+    expect(row.needsYou).toBe(false);
+    expect(row.line).toEqual({ text: 'Merge check · verifying (6/9) · 1h', tone: 'running' });
+  });
+});

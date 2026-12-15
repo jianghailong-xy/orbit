@@ -11982,6 +11982,9 @@ enum ManagedSandboxState {
   STOPPING
   STOPPED
   WAKING
+  /// Deliberately stopped before its first run (AGENT, OWNER, ADMIN, SESSION_ENDED, ACCOUNT_DISABLED,
+  /// SWITCHED_OFF, TURNED_OFF_IN_SETTINGS): storage is deleted at once, not counted toward kept, and cannot be woken.
+  CANCELLED
   FAILED
   PURGED
   /// Waiting for room: the namespace's ResourceQuota refused its volume or a Pod, or an earlier request it may not pass

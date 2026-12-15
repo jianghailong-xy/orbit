@@ -214,25 +214,6 @@ class WikiWatchTalkBackTest {
         readBack("plan", "double tap on Confirm plan -> one POST …/plan/versions/2/confirm", since)
     }
 
-    /** A watch from its link: Pause, by double tap, is written and the record then offers Resume; Back lands on
-     * Following, whose row opens the record again by double tap. */
-    @Test fun watchAndFollowing() = journey("watch", { "orbit://watch/${it.string("watch")}" }) { ids ->
-        val watch = ids.string("watch")
-        awaitTag("watch-detail:$watch")
-        page("watch", steps = 25)
-        touch("watch", "watch:$watch:WATCH_CANCEL", "Stop")
-        val since = activate("watch", "watch:$watch:WATCH_PAUSE", "Pause")
-        compose.waitUntil(15_000) { http("/__stats").getValue("watch").jsonObject.string("state") == "PAUSED" }
-        awaitTag("watch:$watch:WATCH_RESUME")
-        readBack("watch", "double tap on Pause -> POST /api/watches/…/pause; the record offers Resume", since)
-        back()
-        awaitTag("following-list")
-        page("following", steps = 15)
-        activate("following", "following-row:$watch", null)
-        awaitTag("watch-detail:$watch")
-        log("double tap on the watch's row -> its record opened")
-    }
-
     /** A session's wait on a task, which since A08-6 is a row of its Tasks card (a wait on tasks alone draws no Watching strip):
      * the card's line, by double tap, opens its rows; the task's row, by double tap, opens the task's page over the session. The
      * rest of the session page is not this check's: only the card is judged. */

@@ -36,12 +36,15 @@ public struct SidebarSectionRow: Equatable, Sendable, Identifiable {
     public let section: AppSection
     /// What waits on the reader there — the drawer's amber count.
     public let waiting: Int
+    /// Work running there now — Scheduled's running mark while a scheduled run runs.
+    public let running: Bool
 
     public var id: String { "section:\(section.rawValue)" }
 
-    public init(_ section: AppSection, waiting: Int = 0) {
+    public init(_ section: AppSection, waiting: Int = 0, running: Bool = false) {
         self.section = section
         self.waiting = waiting
+        self.running = running
     }
 }
 
@@ -159,6 +162,7 @@ public enum AgentListLogic {
     public static func sidebarSections(_ sections: [AppSection], wiki: Bool,
                                        projectsWaiting: Int, wikiWaiting: Int,
                                        scheduled: Bool = false, scheduledNeedsYou: Int = 0,
+                                       scheduledRunning: Bool = false,
                                        drive: Bool = false) -> [SidebarSectionRow] {
         let shown = sections.contains(.wiki) && drive && !sections.contains(.drive)
             ? sections.flatMap { $0 == .wiki ? [$0, .drive] : [$0] }
@@ -171,7 +175,7 @@ public enum AgentListLogic {
             default:        waiting = 0
             }
             let row = SidebarSectionRow(section, waiting: waiting)
-            if section == .tasks && scheduled { return [row, SidebarSectionRow(.scheduled, waiting: scheduledNeedsYou)] }
+            if section == .tasks && scheduled { return [row, SidebarSectionRow(.scheduled, waiting: scheduledNeedsYou, running: scheduledRunning)] }
             return [row]
         }
     }

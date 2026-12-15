@@ -55,9 +55,22 @@ class WorkspaceMachinesDeviceTest : IncrementDeviceTest() {
         back(); settle()
     }
 
+    /** The drawer's row for a workspace on several healthy machines names none; a long press lists them in priority order. */
+    private fun drawerMachineNames(shot: String) {
+        compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick(); settle()
+        await("the drawer's workspace row") { exists(hasText("orbit-web"), unmerged = true) }
+        verify("no count in the row", !exists(hasTestTag("workspace-machines"), unmerged = true))
+        compose.onAllNodesWithText("orbit-web").onFirst().performTouchInput { longClick() }; settle()
+        awaitTag("workspace-machine-names")
+        verify("the machines by name", listOf("mac-studio", "Fixture runner", "gpu-box").all {
+            exists(hasText(it) and hasAnyAncestor(hasTestTag("workspace-machine-names")), unmerged = true) })
+        capture(shot)
+        back(); back(); settle()
+    }
+
     @Test fun theMachinePillAndTheMachinesPanel() = journey {
         signIn()
-        drawer("3 machines", "wm-drawer-badge")
+        drawerMachineNames("wm-drawer-machine-names")
         open("orbit-workspace:$workspace")
         compose.startNewSession()
         awaitTag("new-session-machine")

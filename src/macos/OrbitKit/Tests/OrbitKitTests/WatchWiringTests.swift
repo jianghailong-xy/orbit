@@ -112,36 +112,18 @@ final class WatchWiringTests: XCTestCase {
                        "every status word the row speaks is handed the watch")
     }
 
-    func testFollowingIsASectionWithAListAndADetailOnEveryShell() throws {
-        let main = try source("Views/MainView.swift")
-        let content = try slice(main, from: "struct SectionContent: View {", to: "struct SectionDetail: View {")
-        XCTAssertTrue(content.contains("case .following:\n            FollowingListView()"))
-        let detail = try slice(main, from: "struct SectionDetail: View {", to: "struct ComingSoon: View {")
-        XCTAssertTrue(detail.contains("case .following:\n            WatchDetailView()"))
-        // Compact: the same list and the same record, on the section's own stack — the row carries
-        // the watch it opens and the record renders the frame it was pushed with. The list is still
-        // Following's list and the detail is still its detail; only the container moved.
-        let compact = try slice(source("Views/CompactShell.swift"), from: "case .following:", to: "case .skills:")
-        XCTAssertTrue(compact.contains("FollowingListView(rowNavigation: .push)"))
-        XCTAssertTrue(compact.contains("NavigationStack(path: $model.nav.path)"))
-        XCTAssertTrue(compact.contains("case .watchDetail(let watchID): WatchDetailView(watchID: watchID)"))
-    }
-
     /// The model reads through OrbitKit's `followedWatches` — the live states, the newest of every state and the
     /// watches that need attention — instead of keeping its own list of requests that could fall behind it.
     func testTheWatchesModelReadsThroughTheOrbitKitRead() throws {
         let load = try slice(source("WatchesModel.swift"),
-                             from: "func load() async {", to: "/// One watch the list doesn't hold")
+                             from: "func load() async {", to: "/// A session or task moved")
         XCTAssertTrue(code(load).contains("api.followedWatches()"), load)
         XCTAssertFalse(code(load).contains("api.watches("),
                        "the model reads every list through followedWatches, not one request at a time")
     }
 
-    func testAWatchRouteOpensTheWatchAndEventsNudgeTheList() throws {
+    func testEventsNudgeTheWatchList() throws {
         let app = try source("AppModel.swift")
-        let route = try slice(app, from: "func route(to route: Route) {", to: "private func openSession(")
-        XCTAssertTrue(route.contains("case .watch(let id):"))
-        XCTAssertTrue(route.contains("selectedWatchID"))
         let apply = try slice(app, from: "private func apply(_ ev: ControlEvent) {", to: "private func mergeSessionSummary(")
         XCTAssertTrue(apply.contains("watches?.nudge()"))
         let configure = try slice(app, from: "private func configure(_ url: URL) {", to: "// MARK: settings")

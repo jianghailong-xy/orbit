@@ -497,7 +497,7 @@ final class SettingsStackWiringTests: XCTestCase {
                       "a pool's row pushes its page the same way")
 
         let shell = code(try slice(try appSource("Views/CompactShell.swift"), from: "case .runners:",
-                                   to: "// FOLLOWING"))
+                                   to: "// SKILLS"))
         for frame in ["case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)",
                       "RunnerEnginePage(runnerID: runnerID, engine: engine)", "RunnerNamePage(runnerID: runnerID)",
                       "case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)",
@@ -542,7 +542,7 @@ final class SettingsStackWiringTests: XCTestCase {
 
         let app = try appSource("AppModel.swift")
         let root = code(try slice(app, from: "var sectionAtRoot: Bool {", to: "/// ⌘D: complete the open"))
-        XCTAssertTrue(root.contains("case .skills, .runners, .following, .settings: return nav.sectionAtRoot"),
+        XCTAssertTrue(root.contains("case .skills, .runners, .settings: return nav.sectionAtRoot"),
                       "at root is an empty stack for Settings too")
         XCTAssertFalse(root.contains("case .settings:"),
                        "Settings no longer answers from a flag of its own")

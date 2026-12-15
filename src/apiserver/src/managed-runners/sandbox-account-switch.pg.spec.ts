@@ -158,12 +158,10 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
     const [run] = await db.managedSandboxRun.findMany({ where: { sandboxId: live.id } });
     assert.equal(run.endedAt?.getTime(), w.clock.now.getTime(), 'its run ends when the stop is recorded');
 
-    // One that had not run yet is never kept (§6): FAILED, its volume gone.
+    // One that had not run yet is never kept (§6): CANCELLED with its stopReason, its volume gone.
     await w.lifecycle.advance(onItsWay.id);
-    const failed = await w.row(onItsWay.id);
-    assert.equal(failed.state, 'FAILED');
-    assert.match(failed.failure ?? '', /stopped \(TURNED_OFF_IN_SETTINGS\) before it first ran/);
-    assert.equal(failed.reservedDiskGiB, 0, 'nothing of it is kept');
+    const cancelled = await w.row(onItsWay.id);
+    assert.deepEqual([cancelled.state, cancelled.stopReason, cancelled.failure, cancelled.reservedDiskGiB], ['CANCELLED', 'TURNED_OFF_IN_SETTINGS', null, 0], 'nothing of it is kept');
 
     const untouched = await w.row(earlier.id);
     assert.deepEqual([untouched.state, untouched.stopReason, untouched.purgeAt?.getTime()], ['STOPPED', 'AGENT', stoppedEarlier.purgeAt?.getTime()], 'one stopped earlier keeps its reason and its date');
@@ -261,8 +259,9 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
         assert.equal(((create.reason as { getResponse(): { code: string } }).getResponse()).code, SANDBOXES_TURNED_OFF);
         assert.equal(rows.length, 0);
       } else {
-        assert.deepEqual(rows.map((row) => row.state), ['FAILED'], `round ${round}: admitted before the switch was written, so the turn-off found it and stopped it`);
-        assert.match(rows[0].failure ?? '', /TURNED_OFF_IN_SETTINGS/);
+        assert.deepEqual(rows.map((row) => row.state), ['CANCELLED'], `round ${round}: admitted before the switch was written, so the turn-off found it and cancelled it`);
+        assert.equal(rows[0].stopReason, REASON);
+        assert.equal(rows[0].failure, null);
       }
     }
   });

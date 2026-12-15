@@ -28,7 +28,7 @@ import { progressRefusal } from './integration-job-relay';
 export const LANDING_STEP_SANDBOX_TTL_MINUTES = 210;
 
 /** States a sandbox no command can run in again: a claim's sandbox in one is replaced, not answered. */
-const GONE_STATES = new Set(['STOPPING', 'STOPPED', 'PURGED']);
+const GONE_STATES = new Set(['STOPPING', 'STOPPED', 'CANCELLED', 'PURGED']);
 
 export async function landingStepSandboxForClaim(
   prisma: PrismaService,

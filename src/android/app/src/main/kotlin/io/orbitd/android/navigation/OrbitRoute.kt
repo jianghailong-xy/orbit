@@ -5,7 +5,7 @@ import java.net.URI
 import java.net.URLDecoder
 import kotlinx.serialization.Serializable
 
-enum class Destination { WORKSPACES, WORKSPACE, FOLDER, SEARCH, SESSION, DRAFT, PROJECTS, PROJECT, TASKS, TASK, LIST, WIKI, WIKI_ENTRY, WATCH, RUNNER, SETTINGS, BUILD,
+enum class Destination { WORKSPACES, WORKSPACE, FOLDER, SEARCH, SESSION, DRAFT, PROJECTS, PROJECT, TASKS, TASK, LIST, WIKI, WIKI_ENTRY, RUNNER, SETTINGS, BUILD,
     /** A project's sessions page (A05-7): `id` the project, `workspaceId` the workspace it was entered over. */
     PROJECT_SESSIONS,
     WIKI_BROWSE, WIKI_INDEX, WIKI_ARTICLE, WIKI_DOC, WIKI_REVIEW, WIKI_SETTINGS, WIKI_RUN, WIKI_JOB, WIKI_PLAN, WIKI_PLAN_DOC, WIKI_PLAN_SECTION,
@@ -165,11 +165,11 @@ fun newWorkspaceRoute(runnerId: String, hasWorkspace: Boolean, origin: Origin) =
 /** The page [newWorkspaceRoute] opens on a machine that has a workspace. */
 val OrbitRoute.addsWorkspace get() = destination == Destination.DRAFT && workspaceId == null && recordId == NEW_WORKSPACE_RECORD
 
-/** The Wiki and Watch pages, whose state is the frame's own (MainActivity drops it once the frame left every stack). */
-val OrbitRoute.isWikiOrWatch get() = destination == Destination.WATCH || destination.name.startsWith("WIKI")
+/** The Wiki pages, whose state is the frame's own (MainActivity drops it once the frame left every stack). */
+val OrbitRoute.isWiki get() = destination.name.startsWith("WIKI")
 
-/** A link to a Wiki or Watch page arrives as a page of its own ([OrbitRoute.entry]); any other route as it is. */
-internal fun OrbitRoute.arrived(): OrbitRoute = if (isWikiOrWatch) copy(entry = OrbitArrivals.next()) else this
+/** A link to a Wiki page arrives as a page of its own ([OrbitRoute.entry]); any other route as it is. */
+internal fun OrbitRoute.arrived(): OrbitRoute = if (isWiki) copy(entry = OrbitArrivals.next()) else this
 
 internal object OrbitArrivals {
     /** Distinct across process restarts too: a restored stack's entries are never handed out again. */
@@ -224,7 +224,7 @@ object OrbitLinks {
         "workspace" to Destination.WORKSPACE, "machine" to Destination.RUNNER)
     // `orbit://project/<id>` is a merge push's (A11-9): the project's sessions page. Like `orbit://wiki/<space>`, no iOS DeepLink host.
     private val deepLinks = references.filterKeys { it !in setOf("project", "wiki", "workspace", "machine") } +
-        mapOf("watch" to Destination.WATCH, "runner" to Destination.RUNNER, "wiki" to Destination.WIKI, "project" to Destination.PROJECT_SESSIONS,
+        mapOf("runner" to Destination.RUNNER, "wiki" to Destination.WIKI, "project" to Destination.PROJECT_SESSIONS,
             // `orbit://schedule/<id>`: a scheduled task's push that names no run session opens the Scheduled page, its detail sheet open.
             "schedule" to Destination.SCHEDULED)
 
@@ -286,7 +286,6 @@ object OrbitLinks {
                 else -> null
             }
             "scheduled" -> to(Destination.SCHEDULED, param("id")).takeIf { parts.size == 1 }
-            "following" -> to(Destination.WATCH, param("watch")).takeIf { parts.size == 1 }
             "drive" -> to(Destination.DRIVE).takeIf { parts.size == 1 }
             "infrastructure" -> to(Destination.RUNNER).takeIf { parts.size == 1 }
             "runners" -> when {

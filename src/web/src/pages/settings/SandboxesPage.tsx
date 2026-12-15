@@ -41,7 +41,7 @@ import { DailyChart, ShareBar } from './SandboxUsageCharts';
 
 /** The session panel's Sandboxes row reads under the same first key, so a Stop or Delete on either refreshes both. */
 const QUERY_KEY = 'sandboxes';
-const SETTLED = new Set(['RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
+const SETTLED = new Set(['RUNNING', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
 /** The states the meter counts (§9: a run is recorded from RUNNING or SEEDING): these are adding core-hours now. */
 const METERED = new Set(['RUNNING', 'SEEDING']);
 /** Starting/waking rows list their requested size inline on their facts line. */

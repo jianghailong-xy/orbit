@@ -126,15 +126,13 @@ final class WatchFirstGrammarCopyTests: XCTestCase {
         XCTAssertEqual(strip(F.watch(predicate: wire, targets: F.tasks(1))), "it finishes")
         XCTAssertEqual(WatchWakeCard.describeReason("ANY_OF(ALL TASK_TERMINAL 2/3, ANY TASK_FAILED 1/3)"),
                        "2 of 3 finished · 1 of 3 failed")
-        // The line's threshold, and what the Edit sheet offers and sends.
+        // The line's threshold, and what Follow offers.
         XCTAssertEqual(WatchProjection.thresholdLabel(.all(.taskTerminal), targets: watch.targets, watches: [watch]),
                        "all 3 tasks")
         XCTAssertEqual(WatchProjection.thresholdLabel(.any(.taskFailed), targets: watch.targets, watches: [watch]),
                        "any 1 of 3 tasks")
         XCTAssertEqual(WatchProjection.thresholdLabel(orAnyFails, targets: watch.targets, watches: [watch]), "all 3 tasks")
-        XCTAssertEqual(WatchEditing.conditions(for: watch).first, orAnyFails)
-        XCTAssertEqual(WatchEditing.request(for: watch, condition: .all(.taskDone), ttlSeconds: nil),
-                       UpdateWatchRequest(predicate: .all(.taskDone)))
+        XCTAssertTrue(WatchEditing.conditions(for: .task).contains(orAnyFails))
         // A term no grammar this build reads has is still said to be unreadable.
         XCTAssertEqual(WatchProjection.condition(.unknown("NONE_OF"), targetCount: 2),
                        "A condition this version of Orbit can't show")

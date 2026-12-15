@@ -49,7 +49,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     public var isEphemeral: Bool { kind == "ANDROID" || kind == "WINDOWS" }
     private var rank: Int {
         if deleted { return 2 }
-        return state == "STOPPED" || state == "FAILED" ? 1 : 0
+        return state == "STOPPED" || state == "CANCELLED" || state == "FAILED" ? 1 : 0
     }
     public var transitioning: Bool { rank == 0 && state != "RUNNING" }
 
@@ -182,7 +182,9 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
         // (docs/windows-sandbox-design.md §D2).
         if isEphemeral, state == "STOPPING", stopReason == nil { return "Resetting" }
-        if state == "STOPPED", let reason = stopReason { return "Stopped: " + (Self.stopWords[reason] ?? reason) }
+        if (state == "STOPPED" || state == "CANCELLED"), let reason = stopReason {
+            return "\(Self.stateWords[state] ?? state): \(Self.stopWords[reason] ?? reason)"
+        }
         return Self.stateWords[state] ?? state
     }
 
@@ -205,6 +207,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         "RUNNING": "Running",
         "STOPPING": "Stopping",
         "STOPPED": "Stopped",
+        "CANCELLED": "Cancelled",
         "WAKING": "Waking",
         "FAILED": "Failed",
         "PURGED": "Deleted",
