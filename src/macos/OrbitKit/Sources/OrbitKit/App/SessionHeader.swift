@@ -28,9 +28,12 @@ extension Session {
         return effectiveRunState
     }
 
-    /// A held queued turn says On hold — or Account paused, where the server says its paused account holds it.
+    /// A held queued turn says On hold — or Account paused, where the server says its paused account holds it. One its
+    /// Cloud Runner's memory holds says so (`QueuedMemoryLow`).
     var queueWord: String {
-        guard waitingOn == .hold else { return "Queued" }
+        guard waitingOn == .hold else {
+            return queuedReason == QueuedMemoryLow.reason ? QueuedMemoryLow.title : "Queued"
+        }
         return holdReason == .accountPaused ? SessionMark.accountPaused.word : "On hold"
     }
 }
