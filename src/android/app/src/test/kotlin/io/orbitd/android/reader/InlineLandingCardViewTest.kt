@@ -539,7 +539,7 @@ class InlineLandingCardViewTest {
 
     // Frames C–G on the compact card: the web's compact card (CandidateReceiptCard `compact`) state by state.
 
-    private val reviewProject = Json.parseToJsonElement("""{"name":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
+    private val reviewProject = Json.parseToJsonElement("""{"title":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
 
     private fun heldCandidate(holder: String, reason: String) = sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true).copy(
         reviewHolder = holder,
@@ -565,6 +565,7 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:stages:land", useUnmergedTree = true).assertTextEquals("○ Land")
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true)
             .assertTextEquals("Why it stopped: Check 7 needs uploaded screenshots to pass, but the policy forbids uploads.")
+        compose.onNodeWithText("Coordinator · Acme Notes", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
         compose.onNodeWithTag("$tag:decline").assertDoesNotExist()
         compose.onNodeWithTag("$tag:open-conversation").assertTextEquals("Open conversation ›").performClick()
