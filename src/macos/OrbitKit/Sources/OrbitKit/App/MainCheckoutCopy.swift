@@ -417,6 +417,27 @@ public enum MainCheckoutCopy {
         laterResults.contains { $0.kind == .setIdentity && $0.status == "done" && $0.root == refusal.root }
     }
 
+    // "Ask the agent" arms the composer's reply bar (web `MAIN_CHECKOUT_ASK_PREFIX` and friends): the
+    // bar names what the send is about, and the prompt rides in front of whatever is typed.
+
+    /// What the armed composer's bar says, ahead of what it is about.
+    public static let askPrefix = "About: "
+    /// What the empty composer asks for while armed: the prompt alone is a whole request.
+    public static let askPlaceholder = "Add anything, or send to ask as it is…"
+
+    public static func askAboutChangesBanner(root: String, fileCount: Int, truncated: Bool = false) -> String {
+        let count = "\(truncated ? "at least " : "")\(fileCount) \(fileCount == 1 ? "file" : "files")"
+        return askPrefix + "\(count) changed in the main checkout \(root)"
+    }
+
+    public static func combineBanner(paths: [String]) -> String {
+        askPrefix + "the refused move of \(namePaths(paths)) from the main checkout"
+    }
+
+    public static func rebasePushBanner(branch: String, upstream: String) -> String {
+        askPrefix + "the rejected push of \(branch) to \(upstream)"
+    }
+
     public static func askAboutChangesPrompt(root: String, paths: [String]) -> String {
         "These files changed in the main checkout \(root) during your last turn, outside this session's worktree: "
             + "\(namePaths(paths)). Look at them and tell me whether they belong to this session's work. "

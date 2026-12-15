@@ -23,7 +23,7 @@ vi.mock('../api', async (importOriginal) => ({
 vi.mock('../lib/theme', () => ({ useThemeMode: () => ({ mode: 'system', setMode: () => {} }) }));
 const { api, getSession } = await import('../api');
 
-const WORKSPACE = { id: 'ws-apiserver', name: 'apiserver', runnerId: null, createdAt: '2025-11-01T00:00:00.000Z' };
+const WORKSPACE = { id: '0193d6a0-0000-7000-8000-0000000000a1', name: 'apiserver', runnerId: null, createdAt: '2025-11-01T00:00:00.000Z' };
 
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;

@@ -724,7 +724,12 @@ import {
 import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStateGlyph } from './SessionStateDisplay';
 import { deliveryFailureExplanation, offersSteerWithdraw, steerDeliveryState } from '../lib/steerDelivery';
 import { backgroundWorkIsActive, isSessionTurnActive, outlivingSessionWork } from '../lib/sessionActivity';
-import { MainCheckoutCtx, type MainCheckoutTarget } from '../lib/mainCheckout';
+import {
+  MAIN_CHECKOUT_ASK_PLACEHOLDER,
+  MainCheckoutCtx,
+  type MainCheckoutAsk,
+  type MainCheckoutTarget,
+} from '../lib/mainCheckout';
 import { useMainCheckoutController } from './MainCheckoutDrawer';
 import type { MainCheckoutRepoHealth } from '@orbit/shared';
 import type { OutlivingWork } from '../lib/sessionActivity';
@@ -3711,7 +3716,10 @@ export function WorkspaceView({
       | { kind: 'coordinatorChat'; projectId: string; about: ChatAbout }
       // A request this session filed for the owner (`OwnerRequestCard`), talked about rather than
       // answered: an ordinary turn with the request named in front, through no door.
-      | { kind: 'ownerRequest'; requestId: string };
+      | { kind: 'ownerRequest'; requestId: string }
+      // The main checkout's "Ask the agent" (`MainCheckout`): an ordinary turn with its prompt in
+      // front, through no door. The prompt is a whole request, so a send with nothing typed goes too.
+      | { kind: 'mainCheckout' };
     /** What the reply bar says it is about to answer, whole — built by whoever armed it. */
     banner: string;
     /** What the empty composer asks for while this is armed. */
@@ -7280,6 +7288,17 @@ export function WorkspaceView({
     });
     setTimeout(() => taRef.current?.focus(), 0);
   }, []);
+  // The main checkout's "Ask the agent" arms the composer the same way: its prompt rides in front of
+  // whatever is typed, and its card keeps its own buttons.
+  const startMainCheckoutAsk = useCallback((ask: MainCheckoutAsk): void => {
+    setReplyTo({
+      target: { kind: 'mainCheckout' },
+      banner: ask.banner,
+      placeholder: MAIN_CHECKOUT_ASK_PLACEHOLDER,
+      context: ask.prompt,
+    });
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, []);
   const ownerRequestCards = useSessionOwnerRequestInserts(
     selectedTrashed ? null : selectedId,
     transcriptEvents,
@@ -7635,6 +7654,7 @@ export function WorkspaceView({
       replyTo.target.kind === 'planChange'
       || replyTo.target.kind === 'coordinatorChat'
       || replyTo.target.kind === 'ownerRequest'
+      || replyTo.target.kind === 'mainCheckout'
     ) return;
     // An evidence version: the row leaving the pending read is what says it was answered elsewhere
     // or displaced by a newer revision — the two refusals the door gives. Read off the same queue
@@ -9741,8 +9761,12 @@ export function WorkspaceView({
       // primary action is still the other way out. A request talked about is the same turn, with
       // the request named in front instead of a plan. A request may ask for a screenshot, and no
       // door waits on a note, so an image alone goes there too; a plan change still needs words.
-      if (replyTo.target.kind === 'planChange' || replyTo.target.kind === 'ownerRequest') {
-        if (!c && (replyTo.target.kind === 'planChange' || readyImages.length === 0)) return;
+      if (
+        replyTo.target.kind === 'planChange'
+        || replyTo.target.kind === 'ownerRequest'
+        || replyTo.target.kind === 'mainCheckout'
+      ) {
+        if (!c && (replyTo.target.kind === 'planChange' || (replyTo.target.kind === 'ownerRequest' && readyImages.length === 0))) return;
         pinToBottom();
         const carried = replyTo.context;
         setReplyTo(null);
@@ -9866,7 +9890,8 @@ export function WorkspaceView({
   const localSlashReady = pendingSlashCommand !== null && isLocalSlashCommand(pendingSlashCommand);
   const canSend = localSlashReady
     ? !send.isPending
-    : (!!text.trim() || images.length > 0) &&
+    : // The main checkout's ask is a whole request on its own, so it sends with nothing typed.
+      (!!text.trim() || images.length > 0 || replyTo?.target.kind === 'mainCheckout') &&
       !send.isPending &&
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
@@ -10658,7 +10683,7 @@ export function WorkspaceView({
     actionsSupported: consoleWorkspace?.mainCheckoutActions === true,
     health: (consoleWorkspace?.repoHealth as MainCheckoutRepoHealth | null | undefined) ?? null,
     targets: mainCheckoutTargets,
-    askAgent: restoreUndelivered ?? undefined,
+    askAgent: selectedTrashed || selectedMissing ? undefined : startMainCheckoutAsk,
     openNewSession: openMainCheckoutSession,
     cleanUp: mainCheckoutCleanUp,
     viewChanges: viewSessionChanges,
@@ -12471,11 +12496,11 @@ export function WorkspaceView({
   };
 
   // The project's sessions page: in the list's place at phone width, and wider in the column at the
-  // conversation's right edge (owner 2026-11-11), where its back chevron is a ✕ that closes the column.
-  // A back chevron leads the title; a ✕ ends the bar, top-right, as every other panel's does
-  // (owner 2026-11-27).
-  const projectPageHead = (onClose: () => void, closeLabel: string, closeIcon: ReactNode, closeAtEnd = false): ReactNode => {
-    const close = (
+  // conversation's right edge (owner 2026-11-11). A back chevron leads the title; a ✕ ends the bar,
+  // top-right, as every other panel's does (owner 2026-11-27). The docked column has no ✕ (owner
+  // 2026-12-15); over a narrow conversation it keeps one, since it covers the title bar's button there.
+  const projectPageHead = (onClose: (() => void) | null, closeLabel: string, closeIcon: ReactNode, closeAtEnd = false): ReactNode => {
+    const close = onClose && (
       <Tooltip side="bottom" align={closeAtEnd ? 'end' : 'start'} content={closeLabel}>
         <button type="button" className={`session-folder-back${closeAtEnd ? ' session-project-page-close' : ''}`}
           aria-label={closeLabel} onClick={onClose}>
@@ -14617,7 +14642,7 @@ export function WorkspaceView({
           canHostTask: taskColumnRoomy,
           setSlotHost,
           label: PROJECT_COLUMN_COPY.label,
-          renderHead: () => projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
+          renderHead: () => projectPageHead(projectColumnOnDemand ? () => foldProjectColumn(true) : null, PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
           renderItems: () => (columnProjectId ? projectPageItems(columnProjectId) : null),
           loading: loadingProjectSessions,
         }}

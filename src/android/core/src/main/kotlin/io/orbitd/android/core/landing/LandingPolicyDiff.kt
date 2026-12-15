@@ -16,14 +16,16 @@ sealed interface LandingPolicyDiff {
 
     enum class Op(val symbol: String) { KEPT("="), INSERTED("+"), REMOVED("-") }
     data class Run(val op: Op, val text: String)
-    /** One clause holding a change: its marker (`(2)`), or null for the text before the first marker. */
+    /** One clause holding a change: its marker (`(2)`, or `2` for a line numbered `2.`), or null for the opening or a line of a policy without markers. */
     data class Clause(val label: String?, val runs: List<Run>)
 
     companion object {
         const val LCS_CELL_LIMIT = 1_000_000L
+        const val CONTEXT_TOKENS = 12
         private const val PEEL = ",;:.!?)"
+        private const val GAP = "\u2026 "
 
-        private class Token(val text: String, val key: String)
+        private class Token(val text: String, val key: String, val lineStart: Boolean)
         private class Step(val op: Op, val token: Token)
 
         private fun isBlank(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\r'
@@ -38,10 +40,12 @@ sealed interface LandingPolicyDiff {
             val n = text.length
             if (i < n && isBlank(text[i])) {
                 while (i < n && isBlank(text[i])) i++
-                out += Token(text.substring(0, i), "")
+                out += Token(text.substring(0, i), "", false)
             }
+            var blanksFrom = -1 // where the blanks before this word begin; -1 before the first word
             while (i < n) {
                 val start = i
+                val lineStart = blanksFrom < 0 || (blanksFrom until start).any { text[it] == '\n' || text[it] == '\r' }
                 while (i < n && !isBlank(text[i])) i++
                 val wordEnd = i
                 while (i < n && isBlank(text[i])) i++
@@ -51,15 +55,19 @@ sealed interface LandingPolicyDiff {
                 for (k in core until wordEnd) pieces += k until k + 1
                 pieces.forEachIndexed { index, piece ->
                     val shownEnd = if (index == pieces.lastIndex) i else piece.last + 1
-                    out += Token(text.substring(piece.first, shownEnd), text.substring(piece.first, piece.last + 1))
+                    out += Token(text.substring(piece.first, shownEnd), text.substring(piece.first, piece.last + 1), lineStart && index == 0)
                 }
+                blanksFrom = wordEnd
             }
             return out
         }
 
         /** A kept token as shown: the proposed word with its blanks, or the previous blanks if it has none. */
-        private fun kept(previous: Token, proposed: Token): Token =
-            if (proposed.text.length > proposed.key.length) proposed else Token(previous.text, proposed.key)
+        private fun kept(previous: Token, proposed: Token): Token {
+            val lineStart = previous.lineStart || proposed.lineStart
+            return if (proposed.text.length > proposed.key.length) Token(proposed.text, proposed.key, lineStart)
+            else Token(previous.text, proposed.key, lineStart)
+        }
 
         private fun script(a: List<Token>, b: List<Token>): List<Step> {
             var head = 0
@@ -119,14 +127,21 @@ sealed interface LandingPolicyDiff {
             if (previous.all(::isBlank)) return First
             val steps = script(tokenize(previous), tokenize(proposed))
 
-            val clauses = mutableListOf<Pair<String?, MutableList<Step>>>(null to mutableListOf())
-            var hasMarkers = false
-            for (step in steps) {
-                if (isMarker(step.token.key)) {
-                    hasMarkers = true
-                    clauses += step.token.key to mutableListOf()
-                }
-                clauses.last().second += step
+            // Clauses, cut at markers from either side; with none, at every line.
+            fun markerAt(k: Int): Int {
+                val token = steps[k].token
+                if (isMarker(token.key)) return 1
+                val next = steps.getOrNull(k + 1)?.token?.key
+                val digits = token.key.isNotEmpty() && token.key.all { it in '0'..'9' }
+                return if (token.lineStart && digits && (next == "." || next == ")")) 2 else 0
+            }
+            val hasMarkers = steps.indices.any { markerAt(it) > 0 }
+            val clauses = mutableListOf(ClauseSteps(null, 0))
+            steps.forEachIndexed { k, step ->
+                val lead = if (hasMarkers) markerAt(k) else 0
+                if (lead > 0) clauses += ClauseSteps(step.token.key, lead)
+                else if (!hasMarkers && step.token.lineStart && clauses.last().steps.isNotEmpty()) clauses += ClauseSteps(null, 0)
+                clauses.last().steps += step
             }
 
             val hunks = mutableListOf<MutableList<Op>>()
@@ -138,10 +153,10 @@ sealed interface LandingPolicyDiff {
             }
             if (hunks.isEmpty()) return Unchanged
 
-            val changed = clauses.filter { (_, s) -> s.any { it.op != Op.KEPT } }
-            val shown = changed.map { (label, s) ->
+            val changed = clauses.filter { clause -> clause.steps.any { it.op != Op.KEPT } }
+            val shown = changed.map { clause ->
                 val runs = mutableListOf<Pair<Op, StringBuilder>>()
-                for (step in s) {
+                for (step in shorten(clause.steps, clause.lead)) {
                     val last = runs.lastOrNull()
                     if (last != null && last.first == step.op) last.second.append(step.token.text)
                     else runs += step.op to StringBuilder(step.token.text)
@@ -152,9 +167,39 @@ sealed interface LandingPolicyDiff {
                 val tailText = runs.last().second
                 while (tailText.isNotEmpty() && isBlank(tailText.last())) tailText.setLength(tailText.length - 1)
                 if (tailText.isEmpty()) runs.removeAt(runs.lastIndex)
-                Clause(label, runs.map { (op, text) -> Run(op, text.toString()) })
+                Clause(clause.label, runs.map { (op, text) -> Run(op, text.toString()) })
             }
-            return Changed(summary(hunks, changed.map { it.first }, hasMarkers), shown)
+            return Changed(summary(hunks, changed.map { it.label }, hasMarkers), shown)
+        }
+
+        private class ClauseSteps(val label: String?, val lead: Int) { val steps = mutableListOf<Step>() }
+
+        /** A clause's steps with each long stretch of kept tokens cut down to the context beside its changes. */
+        private fun shorten(steps: List<Step>, lead: Int): List<Step> {
+            val out = steps.subList(0, lead).toMutableList()
+            fun gap() {
+                val before = out.lastOrNull()?.token?.text ?: ""
+                val text = if (before.isEmpty() || isBlank(before.last())) GAP else " $GAP"
+                out += Step(Op.KEPT, Token(text, GAP, false))
+            }
+            var k = lead
+            while (k < steps.size) {
+                if (steps[k].op != Op.KEPT) { out += steps[k]; k++; continue }
+                var end = k
+                while (end < steps.size && steps[end].op == Op.KEPT) end++
+                val stretch = steps.subList(k, end)
+                val head = if (k == lead) 0 else CONTEXT_TOKENS
+                val tail = if (end == steps.size) 0 else CONTEXT_TOKENS
+                if (stretch.size - head - tail >= CONTEXT_TOKENS) {
+                    out += stretch.subList(0, head)
+                    gap()
+                    out += stretch.subList(stretch.size - tail, stretch.size)
+                } else {
+                    out += stretch
+                }
+                k = end
+            }
+            return out
         }
     }
 }

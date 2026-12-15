@@ -456,7 +456,7 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 200,
       observe: async () => db.projectLandingPolicy.findUnique({ where: { projectId: anyProject } }),
     },
-    // Agent-First Landing §7.1, §9.3: owner-interactive landing candidate approve/decline/cancel doors.
+    // Agent-First Landing §7.1, §9.3: owner-interactive landing candidate approve/decline/clear-injection/cancel doors.
     {
       route: 'POST /projects/:id/landings/:candidateId/approve',
       path: `/projects/${anyProject}/landings/${nobody()}/approve`,
@@ -466,6 +466,11 @@ test('the owner channel refuses a personal access token door by door and field b
     {
       route: 'POST /projects/:id/landings/:candidateId/decline',
       path: `/projects/${anyProject}/landings/${nobody()}/decline`,
+      login: 404,
+    },
+    {
+      route: 'POST /projects/:id/landings/:candidateId/clear-injection',
+      path: `/projects/${anyProject}/landings/${nobody()}/clear-injection`,
       login: 404,
     },
     {

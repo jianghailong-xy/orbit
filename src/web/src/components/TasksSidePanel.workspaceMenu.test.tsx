@@ -10,10 +10,10 @@ import { encodeId } from '../lib/idCodec';
 import { TasksSidePanel } from './TasksSidePanel';
 
 /**
- * A Workspace row's own actions in the sidebar (docs/mocks/workspace-delete-web): a ⋯ on the row, and a
- * right-click anywhere on it, open Configure — the workspace's editor on its machine's page — and
- * Delete workspace…, the machine page's Delete with the same confirmation. Before this the only way to
- * delete a workspace on the web was Infrastructure → the machine's Details → its row's ⋯.
+ * A Workspace row's own actions in the sidebar (docs/mocks/workspace-row-menu): a ⋯ on the row, and a
+ * right-click anywhere on it, open things you do with the workspace — Wake machine (an asleep Orbit
+ * Cloud machine), New session, Add machine… (GitHub workspaces) — and Settings, last. Deleting and
+ * disabling live on the workspace's Settings page, not here.
  */
 
 vi.mock('../api', async (importOriginal) => ({
@@ -29,12 +29,18 @@ const B = encodeId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
 const SHARED = encodeId('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
 const RUNNER = encodeId('0000000f-0000-4000-8000-00000000000f');
 
-const REFUSAL =
-  'This agent still coordinates 1 project(s) and cannot be deleted — point those projects at another coordinator first';
+const fixture = JSON.parse(
+  readFileSync(
+    [resolve(process.cwd(), '../shared/src/managed-runner-states.fixture.json'), resolve(process.cwd(), 'src/shared/src/managed-runner-states.fixture.json')].find(existsSync)!,
+    'utf8',
+  ),
+) as { capabilities: { name: string; body: unknown }[]; states: { name: string; status: { runnerId: string } }[] };
+const SLEEPING = fixture.states.find((c) => c.name === 'sleeping')!.status;
+const SWITCHED_ON = fixture.capabilities.find((c) => c.name === 'switched on')!.body;
 
 let workspaces: Array<Record<string, unknown>> = [];
-let deletes: string[] = [];
-let refuse = false;
+let posts: string[] = [];
+let managed = false;
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 let location = '';
@@ -47,13 +53,20 @@ function RouterProbe() {
 
 function serve() {
   vi.mocked(api).mockImplementation((async (path: string, options?: { method?: string }) => {
-    if (options?.method === 'DELETE') {
-      deletes.push(path);
-      if (refuse) throw new Error(REFUSAL);
-      workspaces = workspaces.filter((w) => path !== `/workspaces/${w.id}`);
-      return { ok: true };
+    if (options?.method === 'POST') {
+      posts.push(path);
+      return SLEEPING;
     }
-    if (path === '/runners') return [{ id: RUNNER, name: 'wikova', online: true }];
+    if (path === '/auth/capabilities') {
+      if (managed) return SWITCHED_ON;
+      throw new Error('unstubbed /auth/capabilities');
+    }
+    if (path === '/managed-runner') return SLEEPING;
+    if (path === '/runners')
+      return [
+        { id: RUNNER, name: 'wikova', online: true },
+        ...(managed ? [{ id: SLEEPING.runnerId, name: 'cloud', online: false, managed: true }] : []),
+      ];
     if (path === '/workspaces') return workspaces;
     if (path === '/projects/sidebar') return [];
     if (path === '/sessions/counts') return [];
@@ -99,10 +112,6 @@ const row = (name: string) =>
     .find((label) => label.textContent === name)!.closest<HTMLElement>('.tp-item')!;
 const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')];
 const menuItem = (label: string) => menuItems().find((item) => text(item) === label)!;
-const dialog = () => document.body.querySelector<HTMLElement>('[role="alertdialog"]');
-const nameOf = (el: Element) => text(document.getElementById(el.getAttribute('aria-labelledby') ?? ''));
-const button = (label: string, within: ParentNode) =>
-  [...within.querySelectorAll<HTMLElement>('button')].find((b) => text(b) === label)!;
 
 async function click(element: HTMLElement): Promise<void> {
   await act(async () => element.click());
@@ -132,8 +141,8 @@ beforeEach(() => {
     { id: A, name: 'alpha', createdAt: '2026-09-01T00:00:00.000Z', position: 0, runnerId: RUNNER },
     { id: B, name: 'bravo', createdAt: '2026-09-02T00:00:00.000Z', position: 1, runnerId: RUNNER },
   ];
-  deletes = [];
-  refuse = false;
+  posts = [];
+  managed = false;
 });
 
 afterEach(async () => {
@@ -151,10 +160,10 @@ afterEach(async () => {
 });
 
 describe('a sidebar Workspace row’s menu', () => {
-  it('offers Configure and Delete workspace… from the row’s ⋯, without opening the workspace', async () => {
+  it('offers New session and Settings, last, from the row’s ⋯, without opening the workspace', async () => {
     await visit(`/workspaces/${A}`);
-    expect(await openMenu('bravo')).toEqual(['Configure', 'Delete workspace…']);
-    expect(menuItem('Delete workspace…').getAttribute('data-danger')).not.toBeNull();
+    expect(await openMenu('bravo')).toEqual(['New session', 'Settings']);
+    expect(menuItems().some((item) => item.getAttribute('data-danger') !== null)).toBe(false);
     expect(location).toBe(`/workspaces/${A}`);
   });
 
@@ -166,71 +175,58 @@ describe('a sidebar Workspace row’s menu', () => {
     });
     await settle();
     expect(event.defaultPrevented).toBe(true);
-    expect(menuItems().map((item) => text(item))).toEqual(['Configure', 'Delete workspace…']);
+    expect(menuItems().map((item) => text(item))).toEqual(['New session', 'Settings']);
     expect(row('bravo').classList.contains('menu-open')).toBe(true);
     expect(location).toBe(`/workspaces/${A}`);
   });
 
-  it('Configure opens the workspace’s Settings page', async () => {
+  it('New session opens the workspace’s new-session composer', async () => {
     await visit(`/workspaces/${A}`);
     await openMenu('bravo');
-    await click(menuItem('Configure'));
+    await click(menuItem('New session'));
+    expect(location).toBe(`/workspaces/${B}/new`);
+  });
+
+  it('Settings opens the workspace’s Settings page', async () => {
+    await visit(`/workspaces/${A}`);
+    await openMenu('bravo');
+    await click(menuItem('Settings'));
     expect(location).toBe(`/settings/workspaces/${B}`);
   });
 
-  it('a workspace with no machine has no page to configure it on, so only Delete', async () => {
+  it('a GitHub workspace adds Add machine…, which opens Settings with its Add machine dialog', async () => {
+    workspaces.push({
+      id: SHARED, name: 'repo', createdAt: '2026-09-03T00:00:00.000Z', position: 2, source: 'GITHUB', runnerId: null,
+      machines: [{ runnerId: RUNNER, schedulingMode: 'AUTO', cloneState: 'READY' }],
+    });
+    await visit(`/workspaces/${A}`);
+    expect(await openMenu('repo')).toEqual(['New session', 'Add machine…', 'Settings']);
+    await click(menuItem('Add machine…'));
+    expect(location).toBe(`/settings/workspaces/${SHARED}?addMachine=1`);
+  });
+
+  it('a GitHub workspace with no machine yet leads with Add machine…, and has no New session', async () => {
+    workspaces.push({ id: SHARED, name: 'repo', createdAt: '2026-09-03T00:00:00.000Z', position: 2, source: 'GITHUB', runnerId: null, machines: [] });
+    await visit(`/workspaces/${A}`);
+    expect(await openMenu('repo')).toEqual(['Add machine…', 'Settings']);
+  });
+
+  it('a workspace with no machine has only Settings, where it can be deleted', async () => {
     workspaces.push({ id: SHARED, name: 'shared', createdAt: '2026-09-03T00:00:00.000Z', position: 2, runnerId: null });
     await visit(`/workspaces/${A}`);
-    expect(await openMenu('shared')).toEqual(['Delete workspace…']);
+    expect(await openMenu('shared')).toEqual(['Settings']);
+    await click(menuItem('Settings'));
+    expect(location).toBe(`/settings/workspaces/${SHARED}`);
   });
 
-  it('Delete asks first, then deletes the workspace and drops its row', async () => {
+  it('an asleep Orbit Cloud machine leads with Wake machine, which asks the server to wake it', async () => {
+    managed = true;
+    workspaces.push({ id: SHARED, name: 'cloud-ws', createdAt: '2026-09-03T00:00:00.000Z', position: 2, runnerId: SLEEPING.runnerId });
     await visit(`/workspaces/${A}`);
-    await openMenu('bravo');
-    await click(menuItem('Delete workspace…'));
-    const confirm = dialog()!;
-    expect(nameOf(confirm)).toBe('Delete workspace “bravo”?');
-    expect(text(document.getElementById(confirm.getAttribute('aria-describedby') ?? ''))).toBe(
-      'The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.',
-    );
-    expect(deletes).toEqual([]);
-
-    await click(button('Delete', confirm));
-    expect(deletes).toEqual([`/workspaces/${B}`]);
-    expect(dialog()).toBeNull();
-    expect(rowNames()).toEqual(['alpha']);
-    // Another workspace's list stays where it was.
+    expect(await openMenu('cloud-ws')).toEqual(['Wake machine', 'New session', 'Settings']);
+    await click(menuItem('Wake machine'));
+    expect(posts).toEqual(['/managed-runner/wake']);
     expect(location).toBe(`/workspaces/${A}`);
-  });
-
-  it('Cancel deletes nothing', async () => {
-    await visit(`/workspaces/${A}`);
-    await openMenu('bravo');
-    await click(menuItem('Delete workspace…'));
-    await click(button('Cancel', dialog()!));
-    expect(dialog()).toBeNull();
-    expect(deletes).toEqual([]);
-    expect(rowNames()).toEqual(['alpha', 'bravo']);
-  });
-
-  it('deleting the workspace on screen leaves its page', async () => {
-    await visit(`/workspaces/${B}`);
-    await openMenu('bravo');
-    await click(menuItem('Delete workspace…'));
-    await click(button('Delete', dialog()!));
-    expect(deletes).toEqual([`/workspaces/${B}`]);
-    expect(location).toBe('/');
-  });
-
-  it('a refusal (a project it still coordinates) is said in the dialog, which stays open', async () => {
-    refuse = true;
-    await visit(`/workspaces/${B}`);
-    await openMenu('bravo');
-    await click(menuItem('Delete workspace…'));
-    await click(button('Delete', dialog()!));
-    expect(text(dialog()!.querySelector('[role="alert"]'))).toBe(REFUSAL);
-    expect(rowNames()).toEqual(['alpha', 'bravo']);
-    expect(location).toBe(`/workspaces/${B}`);
   });
 
   it('keeps ⋯ actions available on every draggable workspace row with no Edit mode', async () => {

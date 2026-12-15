@@ -192,6 +192,11 @@ class AccountSandboxesTest {
 
         val rows = AccountSandboxes.decodeSandboxes(capture()["sandboxes"]!!)
         assertEquals(AccountSandboxes.HomeRowValue("2 running", true), AccountSandboxes.homeRowValue(true, rows))
+        // Cancelled and stopped rows are settled: only the running one and the queued one count.
+        val mixed = listOf("RUNNING", "QUEUED", "CANCELLED", "CANCELLED", "STOPPED").mapIndexed { i, state ->
+            AccountSandbox(id = "s$i", state = state, createdAt = "2026-12-15T00:00:00Z", imageRef = "orbit")
+        }
+        assertEquals(AccountSandboxes.HomeRowValue("1 running · 1 queued", true), AccountSandboxes.homeRowValue(true, mixed))
     }
 
     /** Windows sandboxes as a real apiserver answered them (sandboxWindowsPayloads.json), read as web `sandboxRows.ts`

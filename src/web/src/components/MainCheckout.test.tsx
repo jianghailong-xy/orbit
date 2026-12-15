@@ -178,7 +178,9 @@ describe('the main checkout card (board 01 B)', () => {
     expect(ask.textContent).toContain('Puts a prompt in the composer; nothing changes until you send it.');
     await click(ask);
     expect(host.askAgent).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(host.askAgent!).mock.calls[0][0]).toContain('src/api/client.ts, src/api/retry.ts and src/api/retry.test.ts');
+    expect(vi.mocked(host.askAgent!).mock.calls[0][0].prompt).toContain('src/api/client.ts, src/api/retry.ts and src/api/retry.test.ts');
+    // It arms the composer's reply bar, as Chat about this does, rather than writing into the box.
+    expect(vi.mocked(host.askAgent!).mock.calls[0][0].banner).toMatch(/^About: \d+ files? changed in the main checkout \/root\/orbit/);
     expect(host.move).not.toHaveBeenCalled();
 
     await click(button(view, 'More actions'));
@@ -451,7 +453,7 @@ describe('result lines (board 03)', () => {
     expect(link?.textContent).toBe('ask the agent to combine them');
     expect(link?.nextSibling?.textContent).toBe('.');
     await click(link);
-    expect(vi.mocked(host.askAgent!).mock.calls[0][0]).toContain('src/api/client.ts');
+    expect(vi.mocked(host.askAgent!).mock.calls[0][0].prompt).toContain('src/api/client.ts');
   });
 
   it('Push rejected: Ask the agent to rebase and push fills the composer', async () => {
@@ -460,7 +462,7 @@ describe('result lines (board 03)', () => {
     });
     expect(line.textContent).toContain("Push rejected: origin/main has 2 commits the main checkout doesn't.");
     await click(link);
-    expect(vi.mocked(host.askAgent!).mock.calls[0][0]).toContain('Never force-push');
+    expect(vi.mocked(host.askAgent!).mock.calls[0][0].prompt).toContain('Never force-push');
   });
 
   it('Push failed: git’s reason, no link', async () => {

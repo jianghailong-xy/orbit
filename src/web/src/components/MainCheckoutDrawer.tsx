@@ -26,7 +26,7 @@ import { cancelMainCheckoutAction, getMainCheckout, postMainCheckoutAction } fro
 import type { SessionChangedFile, SessionFilePatch } from '../api';
 import type { BranchCommit } from '@orbit/shared';
 import { commitChangedFiles } from './SessionCommits';
-import { type MainCheckoutHost, type MainCheckoutTarget } from '../lib/mainCheckout';
+import { type MainCheckoutAsk, type MainCheckoutHost, type MainCheckoutTarget } from '../lib/mainCheckout';
 import { useToast } from '../lib/toast';
 import { MainCheckoutResultRow } from './MainCheckout';
 import { WorktreeDiffDrawer } from './SessionOutputs';
@@ -75,7 +75,7 @@ export interface MainCheckoutControllerOptions {
   health: MainCheckoutRepoHealth | null;
   /** Worktree sessions of this workspace a Move can target (the console's own first). */
   targets: MainCheckoutTarget[];
-  askAgent?: (text: string) => void;
+  askAgent?: (ask: MainCheckoutAsk) => void;
   openNewSession?: (text: string) => void;
   cleanUp?: () => void;
   viewChanges?: () => void;

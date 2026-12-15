@@ -246,7 +246,13 @@ two releases moves no hosted runner. Where that image is not in the registry, a 
 deploy or plan before it changes anything, naming the command that publishes it. A commit without
 `deploy/managed-runner/image`, with no release tag behind it, or whose newest tag predates release-built images (its
 Dockerfile takes no `ORBIT_RELEASE_VERSION`) names none: the deploy says so and leaves the hosted runners' profile as it
-is. Beside a beta, the deploy also pins the image of the newest stable `vX.Y.Z` tag at or behind the commit as
+is. Each image the deploy writes into that profile — `runner.image`, and `runner.stableImage` when the deploy changes
+it — is pulled onto the k3s node first, before the deploy stage starts and the profile changes: this host is that
+node, and release.sh runs `deploy/managed-runner/prepull-runner-image.sh` for it, so no hosted runner's start waits
+for the pull (a runner's Pod pulls with `IfNotPresent`). Where the pull fails or the node cannot be reached,
+`runner.image`'s stops the deploy before anything changes, and the stable image's leaves `runner.stableImage` as it
+is; a plan only says whether each image is on the node, a pinned stable image the deploy keeps is not pulled, and a
+target without managed runners is not asked. Beside a beta, the deploy also pins the image of the newest stable `vX.Y.Z` tag at or behind the commit as
 `runner.stableImage` (with its revision and version), which accounts without Beta updates have their hosted runners made
 from; none while no stable tag has a release-built image, or when the release is that stable tag itself. A stable image
 that is not in the registry stops nothing: the deploy warns, names the command that publishes it, and leaves

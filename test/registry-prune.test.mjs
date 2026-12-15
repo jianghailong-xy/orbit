@@ -5,7 +5,8 @@
 //
 //   npm run test:registry-prune
 //
-// kubectl reaches the registry's container instead of the cluster. ssh stands in for the live profile's pin reader.
+// kubectl reaches the registry's container instead of the cluster, and lists the Pods a test names (PODS). ssh stands in
+// for the live profile's pin reader.
 //
 // A pruned tag goes whole: its index, its platform manifests and its attestation manifests, and after the collection its
 // layers. What a kept tag lists stays, whichever tag is pruned over it: a platform manifest two releases share. A tag stays
@@ -58,7 +59,9 @@ before(async () => {
   writeFileSync(path.join(root, 'prune.sh'), block('deploy/registry/prune.yaml', 'prune.sh'));
   mkdirSync(path.join(root, 'bin'));
   writeFileSync(path.join(root, 'bin/kubectl'), `#!/bin/bash
-# kubectl -n orbit-registry <what prune.sh asks of the cluster>, answered by the registry's container.
+# kubectl -n orbit-registry <what prune.sh asks of the cluster>, answered by the registry's container; and the cluster's
+# Pods, from PODS, which fails empty.
+if [ "$*" = "get pods -A -o json" ]; then [ -n "$PODS" ] || exit 1; printf "%s\\n" "$PODS"; exit 0; fi
 shift 2
 case "$1 $2" in
   "logs deploy/registry") docker logs ${name} 2>&1 ;;
@@ -148,10 +151,13 @@ const aged = (image) => readdirSync(revisionsDir(image)).forEach((hex) => {
   if (existsSync(link)) utimesSync(link, Date.now() / 1000 - 7200, Date.now() / 1000 - 7200);
 });
 
+// The cluster's Pods as kubectl lists them, one per image.
+const podList = (...images) => JSON.stringify({ items: images.map((image) => ({ spec: { containers: [{ image }] }, status: {} })) });
+
 const prune = (env = {}) => {
   const run = spawnSync('bash', [path.join(root, 'prune.sh')], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, REGISTRY_URL: url, REGISTRY_DATA: data, ...env },
+    env: { ...process.env, PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, REGISTRY_URL: url, REGISTRY_DATA: data, PODS: podList('docker.io/library/registry:3'), ...env },
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   return run.stdout;
@@ -238,28 +244,33 @@ test('a pruned Docker manifest list goes whole, and the tag with it', { timeout:
   for (const tag of ['l2', 'l3', 'l4']) await resolved('legacy', tag);
 });
 
-test('prune keeps all three live runner pins outside the newest tags, but deletes an unpinned old release', { timeout: 600_000 }, async () => {
+test('prune keeps the live runner pins and what a Pod runs outside the newest tags, but deletes an unpinned old release', { timeout: 600_000 }, async () => {
   const image = 'orbit-cloud-runner';
   const pinned = ['current', 'previous', 'stable'];
+  const running = ['by-digest', 'by-tag'];
   const newest = ['new1', 'new2', 'new3'];
-  const tags = ['old', ...pinned, ...newest];
+  const tags = ['old', ...pinned, ...running, ...newest];
   for (const tag of tags) push(image, tag);
   pushedInOrder(image, tags);
-  const profile = { runner: {} };
-  for (const [i, field] of ['image', 'previousImage', 'stableImage'].entries()) {
-    profile.runner[field] = `10.66.0.3:30500/${image}@${(await manifest(image, pinned[i])).digest}`;
-  }
-  const pinResponse = JSON.stringify([profile.runner.image, profile.runner.previousImage, profile.runner.stableImage]);
+  const byDigest = async (tag) => `10.66.0.3:30500/${image}@${(await manifest(image, tag)).digest}`;
+  // What deploy/registry/profile-pins prints, for a profile that pins no sandbox image.
+  const pinResponse = JSON.stringify({ runner: await Promise.all(pinned.map(byDigest)), sandbox: [null, null] });
+  const pods = podList(await byDigest('by-digest'), `10.66.0.3:30500/${image}:by-tag`);
   for (const env of [{}, { RUNNER_PINS: '[]' }]) {
-    assert.match(prune({ ...env, SWEEP: '1' }), /could not read the live hosted runner pins; skip orbit-cloud-runner/);
+    assert.match(prune({ ...env, PODS: pods, SWEEP: '1' }), /could not read the live profile pins; skipping orbit-cloud-runner orbit-sandbox orbit-sandbox-base/);
     assert.deepEqual(readdirSync(tagsDir(image)).sort(), tags.toSorted());
   }
+  // Pods it could not list may run anything: nothing is deleted.
+  const unlisted = prune({ RUNNER_PINS: pinResponse, PODS: '', SWEEP: '1' });
+  assert.match(unlisted, /could not list the cluster's Pods; skip/);
+  assert.deepEqual(named(unlisted, 'deleted'), []);
+  assert.deepEqual(readdirSync(tagsDir(image)).sort(), tags.toSorted());
 
   const going = await resolved(image, 'old');
-  const log = prune({ RUNNER_PINS: pinResponse, SWEEP: '1' });
+  const log = prune({ RUNNER_PINS: pinResponse, PODS: pods, SWEEP: '1' });
   assert.deepEqual(named(log, 'deleted'), going.map((digest, i) => `${image}@${digest} (${i ? 'under old' : 'old'})`).sort());
   assert.equal(await manifest(image, 'old'), null);
-  for (const tag of [...pinned, ...newest]) await resolved(image, tag);
+  for (const tag of [...pinned, ...running, ...newest]) await resolved(image, tag);
 });
 
 test('a sweep deletes what no kept manifest reaches, once it is old enough and nothing is being pushed', { timeout: 600_000 }, async () => {
