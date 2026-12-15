@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Landing policy change: a policy numbered 1. 2. 3.</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #ECEDF0; font: 15px/1.55 Inter, "Noto Sans SC", sans-serif; color: #1D1D1F; }
+.b-part { padding: 36px 40px 44px; width: 1900px; }
+.b-title { font-size: 26px; font-weight: 700; margin: 0 0 4px; }
+.b-sub { color: #6E6E73; margin: 0 0 24px; max-width: 1400px; }
+.b-row { display: flex; gap: 28px; align-items: flex-start; }
+.b-col { width: 590px; flex: none; }
+.b-cap { font-weight: 700; font-size: 17px; margin: 0 0 10px; display: flex; gap: 10px; align-items: center; }
+.b-pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #D9E7FF; color: #0A55C9; }
+.b-pill.grey { background: #E2E2E6; color: #555; }
+.b-notes { margin: 14px 0 0; padding: 0; list-style: none; }
+.b-notes li { display: flex; gap: 10px; margin: 0 0 8px; color: #333; font-size: 14px; }
+.b-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #E5484D; color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+.b-h { font-size: 13px; color: #6E6E73; margin-top: 8px; }
+
+/* ---- web card, as shipped (LandingPolicyChangeCard.tsx) ---- */
+.card { background: #EEF4FE; border: 1.5px solid #4F86F7; border-radius: 12px; overflow: hidden; font-size: 13px; line-height: 1.5; }
+.head { padding: 12px 16px; font-weight: 700; font-size: 14px; border-bottom: 1px solid #C9DAF8; }
+.body { padding: 12px 16px; }
+.sumrow { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.sum { font-weight: 700; }
+.seg { display: flex; background: #E4E8EF; border-radius: 6px; padding: 2px; font-size: 12px; }
+.seg span { padding: 2px 8px; color: #6E6E73; border-radius: 5px; }
+.seg span.on { background: #fff; color: #2563EB; }
+.box { border: 1px solid rgba(37,99,235,.28); background: rgba(37,99,235,.04); border-radius: 8px; padding: 8px 10px; }
+.box p { margin: 0; white-space: pre-wrap; }
+.box p + p { margin-top: 6px; }
+.k { color: #8A8A8E; font-weight: 700; }
+.gap { color: #8A8A8E; }
+.row { display: flex; justify-content: space-between; margin-top: 12px; }
+.row b { font-weight: 700; }
+.foot { color: #8A8A8E; font-size: 12px; margin-top: 10px; }
+.acts { display: flex; gap: 10px; padding: 12px 16px; border-top: 1px solid #C9DAF8; }
+.bt { padding: 6px 14px; border-radius: 7px; border: 1px solid #D0D5DD; background: #fff; }
+.bt.p { background: #2563EB; border-color: #2563EB; color: #fff; }
+.clip { max-height: 1240px; overflow: hidden; position: relative; }
+.clip::after { content: "… the card goes on below the fold"; position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 16px 12px; text-align: center; color: #A1262B; font-weight: 600; background: linear-gradient(transparent, #EEF4FE 60%); }
+ins { text-decoration: none; color: #0E6B2A; background: rgba(52,199,89,.2); box-shadow: inset 0 -1.5px 0 rgba(52,199,89,.7); border-radius: 3px; }
+del { text-decoration: line-through; text-decoration-color: rgba(229,72,77,.8); background: rgba(229,72,77,.12); color: #A1262B; border-radius: 3px; }
+code { font: inherit; }
+</style>
+</head>
+<body>
+<div class="b-part">
+  <h1 class="b-title">Landing policy change card, when the policy is numbered 1. 2. 3.</h1>
+  <p class="b-sub">Real proposal from 12-15 (“Smooth project spin-off from any session”). The policy is a list with one item per line, numbered <code>1.</code>–<code>5.</code>, not <code>(1)</code>–<code>(5)</code>. The proposal changes two quoted grep patterns in item 5. Today the clause split finds no <code>(n)</code> markers, so the whole policy is one clause and all of it is shown. Highlights are placed to match today's word-level diff on the texts in the owner's screenshot.</p>
+
+  <div class="b-row">
+    <!-- ① Today -->
+    <div class="b-col">
+      <div class="b-cap">① Today <span class="b-pill grey">web, as shipped</span></div>
+      <div class="card clip">
+        <div class="head">Update landing policy for “Smooth project spin-off from any session (project_create new-coordinator mode)”?</div>
+        <div class="body">
+          <div class="sumrow"><span class="sum">2 changes</span><span class="seg"><span class="on">Changes</span><span>Proposed</span><span>Previous</span></span></div>
+          <div class="box"><p>Verify every subsystem touched by this project cleanly with zero candidate regressions. Orbit lands a candidate only when every step exits 0, so run the commands given here verbatim. Stage order: item 1; item 2; item 4; item 5; item 3 last.
+1. Fast static &amp; eval checks: `scripts/local-ci.sh audit client-audits agent-eval` must exit 0. `src/link-gateway/` and `src/ios/` are untouched; skip `scripts/local-ci.sh gateway` and `scripts/local-ci.sh swift`. The only `src/macos/` change is font tokens in 7 OrbitApp files; this Linux gate cannot build Swift, so a project task builds them with `swift build` on the Mac workspace orbit-ws05 before submission. Do not add a custom font-token step.
+2. Build, docs, shared, and targeted unit checks (all must exit 0): `prisma generate`, full workspace build (`@orbit/shared`, `@orbit/apiserver`, `@orbit/web`), `already-coordinating-eval.test.mjs`, `npm run test:docs`, `npm run docs:check`, full `@orbit/shared` unit suite, targeted `@orbit/web` Vitest (`ApprovalPanel*.test.tsx`, `queryEntityMeta.test.ts`, `copyLanguage.test.ts` — all copy must stay English), and candidate-touched `@orbit/apiserver` unit specs (`db-write-inventory`, `public-id-coverage`, `project-spinoff-approval`, `coordinator-opening`, `projects`, `runner-projects`, `feishu-cards`, `create-request-receipts`, and `after 0246, no migration number is used twice` in `task-judgment-data-preserved`). Do NOT include whole-repo census specs (`tenant-isolation-census.spec.js`, `api-reference.spec.js`) in this targeted stage — run those only in the full-repo sweep under item 4.
+3. Affected PostgreSQL integration checks (must exit 0): all PostgreSQL integration specs in `runner-api`, `projects`, `approvals` and `feishu`, in ONE call, never a loop over files (each call recompiles the whole test tree): `RUN_PG_SPEC_TSC_FLAGS=--singleThreaded bash scripts/run-pg-spec.sh $(git ls-files 'src/apiserver/src/runner-api/*.pg.spec.ts' 'src/apiserver/src/projects/*.pg.spec.ts' 'src/apiserver/src/approvals/*.pg.spec.ts' 'src/apiserver/src/feishu/*.pg.spec.ts')`. Run it in its own stage with a 3-hour limit.
+4. Full-repo regression sweeps (`@orbit/apiserver` full unit suite, `@orbit/web` full Vitest suite with `--maxWorkers=2 --testTimeout=60000`, and `scripts/local-ci.sh pg` 24-spec sample): zero candidate regressions. For `@orbit/apiserver`, compile tests with `npx tsc --singleThreaded -p tsconfig.test.json` (avoiding multi-threaded tsgo OOM exit 137) before running `node --test --test-timeout=300000 $(ls build/*/*.spec.js | grep -v '\.pg\.spec\.js$')`. A failure confined to a file, route, spec or symbol this candidate does not touch, and verified to exist identically on `baseSha`, is not a candidate regression: name it and its base commit in the verdict so the coordinator can pick up main's fix and resubmit.
+5. `src/runner-go` and `docs/recovery-contract.md`: run the full `src/runner-go` Go test suite in its own dedicated stage (not concurrently with any other stage), from `src/runner-go`, with a 3-hour limit and EXACTLY this command, verbatim: `env -i PATH="$PATH" HOME="$HOME" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" bash -c 'set -o pipefail; log=$(mktemp); go test -p 1 -count=1 -v -timeout 60m -skip "^TestAntigravityGoogleContractAuthorizationLinkThenCancel$" ./... 2&gt;&amp;1 | tee "$log" &amp;&amp; exit 0; echo "==== FAILURE SUMMARY ===="; grep -E -- "--- <del>FAIL:|signal:|^FAIL|^panic:" </del><ins>FAIL:|^signal:|^FAIL|^panic:" </ins>"$log"; if grep -qE <del>"^panic:|signal </del><ins>"^panic:|^signal</ins>: |\[(build|setup) failed\]" "$log"; then exit 1; fi; t=$(grep -oE "^--- FAIL: [A-Za-z0-9_]+" "$log" | cut -d" " -f3 | sort -u | paste -sd "|" -); [ -n "$t" ] || exit 1; echo "==== RETRY ALONE ONCE: $t"; go test -p 1 -count=1 -v -timeout 60m -run "^($t)$" ./...'`. Its output must stream to stdout: the step watchdog kills any step that is silent for 30 minutes, and the `orbit` package alone runs about 40 minutes. The skipped test drives the host's real agy login and depends on that tool's version, not on this repository. A test that fails in the full run must pass when retried once by itself; a second failure, a panic, a timeout, a signal or a build failure blocks landing. List every retried test in the verdict.</p></div>
+          <div class="row"><span>Proposed merge setting for main</span><b>Ask me</b></div>
+          <div class="foot">Only you can edit a project's sealed landing policy. Confirming bumps the policy revision and applies to future candidates.</div>
+        </div>
+        <div class="acts"><span class="bt p">Confirm policy update</span><span class="bt">Chat about this</span><span class="bt">Decline</span></div>
+      </div>
+      <ul class="b-notes">
+        <li><span class="b-n">1</span><span>No <code>(n)</code> markers, so the whole policy is one clause and “Changes” shows all of it. The summary can't say where: “2 changes”.</span></li>
+        <li><span class="b-n">2</span><span>The two edits are a few characters inside item 5, about 45 lines down.</span></li>
+        <li><span class="b-n">3</span><span>The buttons are below the fold; “Go to card” lands on the top of the card.</span></li>
+      </ul>
+    </div>
+
+    <!-- ② Fix 1 -->
+    <div class="b-col">
+      <div class="b-cap">② Fix 1: line numbers are clause markers <span class="b-pill">Root fix</span></div>
+      <div class="card">
+        <div class="head">Update landing policy for “Smooth project spin-off from any session (project_create new-coordinator mode)”?</div>
+        <div class="body">
+          <div class="sumrow"><span class="sum">2 changes in clause 5</span><span class="seg"><span class="on">Changes</span><span>Proposed</span><span>Previous</span></span></div>
+          <div class="box"><p>5. `src/runner-go` and `docs/recovery-contract.md`: run the full `src/runner-go` Go test suite in its own dedicated stage (not concurrently with any other stage), from `src/runner-go`, with a 3-hour limit and EXACTLY this command, verbatim: `env -i PATH="$PATH" HOME="$HOME" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" bash -c 'set -o pipefail; log=$(mktemp); go test -p 1 -count=1 -v -timeout 60m -skip "^TestAntigravityGoogleContractAuthorizationLinkThenCancel$" ./... 2&gt;&amp;1 | tee "$log" &amp;&amp; exit 0; echo "==== FAILURE SUMMARY ===="; grep -E -- "--- <del>FAIL:|signal:|^FAIL|^panic:" </del><ins>FAIL:|^signal:|^FAIL|^panic:" </ins>"$log"; if grep -qE <del>"^panic:|signal </del><ins>"^panic:|^signal</ins>: |\[(build|setup) failed\]" "$log"; then exit 1; fi; t=$(grep -oE "^--- FAIL: [A-Za-z0-9_]+" "$log" | cut -d" " -f3 | sort -u | paste -sd "|" -); [ -n "$t" ] || exit 1; echo "==== RETRY ALONE ONCE: $t"; go test -p 1 -count=1 -v -timeout 60m -run "^($t)$" ./...'`. Its output must stream to stdout: the step watchdog kills any step that is silent for 30 minutes, and the `orbit` package alone runs about 40 minutes. The skipped test drives the host's real agy login and depends on that tool's version, not on this repository. A test that fails in the full run must pass when retried once by itself; a second failure, a panic, a timeout, a signal or a build failure blocks landing. List every retried test in the verdict.</p></div>
+          <div class="row"><span>Proposed merge setting for main</span><b>Ask me</b></div>
+          <div class="foot">Only you can edit a project's sealed landing policy. Confirming bumps the policy revision and applies to future candidates.</div>
+        </div>
+        <div class="acts"><span class="bt p">Confirm policy update</span><span class="bt">Chat about this</span><span class="bt">Decline</span></div>
+      </div>
+      <ul class="b-notes">
+        <li><span class="b-n">1</span><span>A line that starts <code>1.</code> or <code>1)</code> starts a clause, like <code>(1)</code> does. A policy with no markers at all splits by line.</span></li>
+        <li><span class="b-n">2</span><span>Only item 5 is shown, and the summary names it. The opening and items 1–4 stay one click away under Proposed / Previous.</span></li>
+        <li><span class="b-n">3</span><span>One rule on three clients: web, OrbitKit and Android <code>LandingPolicyDiff</code> plus the shared fixture change together.</span></li>
+      </ul>
+    </div>
+
+    <!-- ③ Fix 1 + 2 -->
+    <div class="b-col">
+      <div class="b-cap">③ Fix 1 + 2: long clauses show only the changed stretch</div>
+      <div class="card">
+        <div class="head">Update landing policy for “Smooth project spin-off from any session (project_create new-coordinator mode)”?</div>
+        <div class="body">
+          <div class="sumrow"><span class="sum">2 changes in clause 5</span><span class="seg"><span class="on">Changes</span><span>Proposed</span><span>Previous</span></span></div>
+          <div class="box"><p><span class="k">5.</span> <span class="gap">…</span> 2&gt;&amp;1 | tee "$log" &amp;&amp; exit 0; echo "==== FAILURE SUMMARY ===="; grep -E -- "--- <del>FAIL:|signal:|^FAIL|^panic:" </del><ins>FAIL:|^signal:|^FAIL|^panic:" </ins>"$log"; if grep -qE <del>"^panic:|signal </del><ins>"^panic:|^signal</ins>: |\[(build|setup) failed\]" "$log"; then exit 1; fi; t=$(grep -oE <span class="gap">…</span></p></div>
+          <div class="row"><span>Proposed merge setting for main</span><b>Ask me</b></div>
+          <div class="foot">Only you can edit a project's sealed landing policy. Confirming bumps the policy revision and applies to future candidates.</div>
+        </div>
+        <div class="acts"><span class="bt p">Confirm policy update</span><span class="bt">Chat about this</span><span class="bt">Decline</span></div>
+      </div>
+      <ul class="b-notes">
+        <li><span class="b-n">1</span><span>Point ① of the first board (“a few words of context on each side”), which the shipped card left out. About eight words around each change; changes that close together share one stretch.</span></li>
+        <li><span class="b-n">2</span><span>Works even for a policy that can't be split at all, so a new numbering style can't bring the wall of text back.</span></li>
+        <li><span class="b-n">3</span><span>The whole clause, and the whole policy, stay under Proposed / Previous.</span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>
