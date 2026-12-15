@@ -251,6 +251,24 @@ test('a verdict that does not go with what either reading says of the title sett
   assert.equal(silent.prompts.length, 1 + WIKI_CHALLENGE_TRIAGE.asksMax);
 });
 
+test('a keep or an amend that leaves something untrue in the entry, or takes something true out of it, settles nothing', async () => {
+  const about = { title: 'queueMerge queues a merge at once', summary: 'queueMerge does not wait for the turn of the session.' };
+  const doubted = await settled({ verdict: 'keep', rationale: 'src/queue.ts queues a merge at once, but the entry is partially outdated.' }, about);
+  assert.match(doubted.rationale, /something in the entry does not hold any more/u);
+
+  // The panel still says it, in a file of another name: an entry that names the old one is not true as it stands.
+  const panel = { evidence: [{ path: 'src/settings/BalancePanel.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
+    rationale: 'src/settings/BalancePanel.tsx says why a failed balance query has no number.', verdict: 'keep' };
+  const moved = { title: 'A failed balance query never draws a zero', summary: 'A failed balance query says why and offers a retry.', paths: ['src/pages/BalancePage.tsx'],
+    state: 'missing', reason: 'None of its code anchors exist in this repository' };
+  assert.equal((await settled(panel, moved)).verdict, 'keep');
+  assert.match((await settled(panel, { ...moved, summary: 'A failed balance query on BalancePage says why and offers a retry.' })).rationale, /would still name BalancePage, which is gone/u);
+
+  const amended = (summary: string) => settled({ verdict: 'amend', summary });
+  assert.match((await amended('A merge is queued at once, beside a running turn.')).rationale, /leaves out queueMerge, which is still in the repository/u);
+  assert.match((await amended('queueMerge hands the merge to mergeLater at once.')).rationale, /names mergeLater, which no file it was shown has now/u);
+});
+
 test('what else an answer puts beside its quotes is passed over', async () => {
   const quote = { path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' };
   const found = await settled({ evidence: [quote, { path: 'src/queue.ts', quote: null }, null, 'src/queue.ts'] });

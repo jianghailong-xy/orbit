@@ -292,10 +292,25 @@ function quotesOf(value: Record<string, unknown>, shown: readonly ShownText[]): 
 /** A rationale that rests on something not being in a file. */
 const ABSENCE = /\b(?:no|not|never|without|nothing|lacks?|absent|missing|neither)\b[^.;]{0,60}\b(?:mention|contain|reference|refer|include|appear|exist|found|present|define|show|describe|trace)/iu;
 
+/** A rationale that itself says the entry does not hold as it stands. */
+const DOUBT = /\b(?:partially|partly|outdated|out of date|no longer (?:true|accurate|valid|correct|current)|needs? (?:to be )?(?:updat|amend|correct|revis)\w*)/iu;
+
+/** What a text still calls a path that is gone: the path, its file's name, or a migration's number, unless where its content went has that name too. */
+function goneName(text: string, missing: ChallengeEvidence['missing']): string | null {
+  for (const { path, movedTo } of missing) {
+    const base = path.replace(/\/+$/u, '').split('/').pop()!.replace(/\..*$/u, '');
+    const number = /^\d{4}(?=_)/u.exec(base)?.[0];
+    const name = [path, ...(base.length >= 5 ? [base] : []), ...(number ? [number] : [])].find((one) =>
+      new RegExp(`(?<![\\w/])${one.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?!\\w)`, 'u').test(text) && !movedTo.some((to) => to.includes(one)));
+    if (name) return name;
+  }
+  return null;
+}
+
 /**
  * Why an answer's evidence does not bear its verdict out, or null when it does. What can be held in code is: only quotes
  * that are in the evidence word for word count; one is about what the entry says; a keep rests on a file as it is now and meets the reason;
- * a retire rests on more than a file's silence; and the verdict goes with what the answer says of the title.
+ * neither a keep nor an amend leaves the entry naming something gone; a retire rests on more than a file's silence; and the verdict goes with what the answer says of the title.
  */
 export function unsupported(value: Record<string, unknown>, question: Pick<Question, 'entry' | 'reason'>, evidence: ChallengeEvidence, repo: ChallengeRepo): string | null {
   const { verdict } = value;
@@ -333,8 +348,20 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
         return 'it does not answer the reason: none of its quotes is about what the reason names';
       }
     }
+    if (DOUBT.test(rationale) && verdict === 'keep') return 'its rationale says that something in the entry does not hold any more';
+    const stands = [question.entry.title, verdict === 'amend' ? summary : question.entry.summary, ...strings(question.entry.fields)].join('\n');
+    const gone = goneName(stands, evidence.missing);
+    if (gone !== null) return `the entry would still name ${gone}, which is gone`;
   }
-  if (verdict === 'amend' && flat(summary) === flat(question.entry.summary)) return 'its corrected summary is the one the entry has';
+  if (verdict === 'amend') {
+    if (flat(summary) === flat(question.entry.summary)) return 'its corrected summary is the one the entry has';
+    const now = evidence.shown.filter((one) => one.kind === 'current');
+    const [old, fresh] = [termsOf(question.entry.summary).strong, termsOf(summary).strong];
+    const dropped = old.find((name) => !summary.includes(name) && (repo.knows(name) || now.some((one) => one.text.includes(name))));
+    if (dropped) return `its corrected summary leaves out ${dropped}, which is still in the repository`;
+    const added = fresh.find((name) => !old.includes(name) && !now.some((one) => one.text.includes(name) || one.path.includes(name)));
+    if (added) return `its corrected summary names ${added}, which no file it was shown has now`;
+  }
   if (verdict === 'retire') {
     // Lines taken out show what was there; a file as it is now shows only what it says.
     const positive = places.filter((place) => place.kind !== 'before' && about(place));
