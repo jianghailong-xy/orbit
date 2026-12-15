@@ -1,0 +1,92 @@
+{
+  "probe": "google-probe-check-ends",
+  "agy_version": "1.5.31",
+  "measured": "2026-12-15, Linux amd64, official agy 1.5.31; the usage probe's argv and private environment, stdin a pipe at EOF, the placeholder token of google-session-auth-failures.json. stdout, stderr and exit code are byte for byte the same in every case; only agy's log differs",
+  "argv": [
+    "<TMP>/agy",
+    "--gemini_dir=<TMP>/google",
+    "--log-file=<TMP>/agy.log",
+    "--print=/usage",
+    "--output-format",
+    "stream-json"
+  ],
+  "exit_code": 1,
+  "stdout": "{\"event\":\"result\",\"result\":{\"conversation_id\":\"\",\"status\":\"ERROR\",\"response\":\"\",\"error\":\"authentication failed or timed out\",\"duration_seconds\":0,\"num_turns\":0,\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"thinking_tokens\":0,\"cache_read_tokens\":0,\"total_tokens\":0},\"finished_reason\":\"error\"}}\n",
+  "stderr": "Error: authentication required. Run 'agy' to log in, then retry.\nerror: authentication failed or timed out\n",
+  "note": "agy writes \"due to network error\" only when the error's text does not contain 407 — the port number counts — and the proxy did not answer with an HTTP error; otherwise it calls the saved token invalid, though nothing reached Google. Repeated over ports: 40754, 40755, 34071, 37407, 45407 and 1407 always read so, 40655, 45406, 40000, 40100, 40300, 40400, 42900, 50000, 50200, 50300, 50400 and 39999 never.",
+  "cases": {
+    "refused": {
+      "network": "direct; Google answers the placeholder refresh token",
+      "log_lines": [
+        "I1215 16:34:46.534226       1 printmode.go:444] Print mode: not authenticated, trying silent auth",
+        "I1215 16:34:46.534756     327 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 16:34:46.585566     327 browser.go:404] token refresh failed: oauth2: \"invalid_grant\" \"Bad Request\"",
+        "I1215 16:34:46.585614     327 keyring.go:73] keyringAuth: saved token invalid: oauth2: \"invalid_grant\" \"Bad Request\"",
+        "I1215 16:34:46.585625       1 printmode.go:450] Print mode: silent auth failed",
+        "W1215 16:34:46.585642       1 printmode.go:462] Print mode: not logged in and no controlling terminal; cannot complete interactive login"
+      ]
+    },
+    "no_token": {
+      "network": "direct; no token file at all",
+      "log_lines": [
+        "I1215 16:34:46.983373       1 printmode.go:444] Print mode: not authenticated, trying silent auth",
+        "I1215 16:34:46.983479       1 printmode.go:450] Print mode: silent auth failed",
+        "W1215 16:34:46.983489       1 printmode.go:462] Print mode: not logged in and no controlling terminal; cannot complete interactive login"
+      ]
+    },
+    "network_proxy_refused": {
+      "network": "HTTPS_PROXY=http://127.0.0.1:39100 (connection refused)",
+      "log_lines": [
+        "I1215 16:32:04.746704       1 printmode.go:444] Print mode: not authenticated, trying silent auth",
+        "I1215 16:32:04.747217     371 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 16:32:04.747474     371 browser.go:402] token refresh failed due to network error: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:39100: connect: connection refused",
+        "W1215 16:32:04.747495     371 keyring.go:71] keyringAuth: token validation failed due to network error (token may still be valid): Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:39100: connect: connection refused",
+        "I1215 16:32:04.747501       1 printmode.go:450] Print mode: silent auth failed",
+        "W1215 16:32:04.747512       1 printmode.go:462] Print mode: not logged in and no controlling terminal; cannot complete interactive login"
+      ]
+    },
+    "network_proxy_refused_port_with_407": {
+      "network": "HTTPS_PROXY=http://127.0.0.1:40755 (connection refused): the same failure, on a port whose digits contain 407",
+      "log_lines": [
+        "I1215 16:33:04.947731       1 printmode.go:444] Print mode: not authenticated, trying silent auth",
+        "I1215 16:33:04.948294     288 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 16:33:04.948524     288 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:40755: connect: connection refused",
+        "I1215 16:33:04.948546     288 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:40755: connect: connection refused",
+        "I1215 16:33:04.948554       1 printmode.go:450] Print mode: silent auth failed",
+        "W1215 16:33:04.948568       1 printmode.go:462] Print mode: not logged in and no controlling terminal; cannot complete interactive login"
+      ]
+    },
+    "network_proxy_answers_407": {
+      "network": "a proxy answering CONNECT with 407 Proxy Authentication Required",
+      "log_lines": [
+        "I1215 16:34:43.439075       1 printmode.go:444] Print mode: not authenticated, trying silent auth",
+        "I1215 16:34:43.439600     424 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 16:34:43.440318     424 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": Proxy Authentication Required",
+        "I1215 16:34:43.440338     424 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": Proxy Authentication Required",
+        "I1215 16:34:43.440345       1 printmode.go:450] Print mode: silent auth failed",
+        "W1215 16:34:43.440357       1 printmode.go:462] Print mode: not logged in and no controlling terminal; cannot complete interactive login"
+      ]
+    },
+    "network_proxy_answers_502": {
+      "network": "a proxy answering CONNECT with 502 Bad Gateway",
+      "log_lines": [
+        "I1215 16:34:44.579896       1 printmode.go:444] Print mode: not authenticated, trying silent auth",
+        "I1215 16:34:44.580351     352 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 16:34:44.580918     352 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": Bad Gateway",
+        "I1215 16:34:44.580938     352 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": Bad Gateway",
+        "I1215 16:34:44.580945       1 printmode.go:450] Print mode: silent auth failed",
+        "W1215 16:34:44.580959       1 printmode.go:462] Print mode: not logged in and no controlling terminal; cannot complete interactive login"
+      ]
+    },
+    "network_no_answer": {
+      "network": "a proxy that accepts the connection and never answers: agy gives up after its own 15 s",
+      "log_lines": [
+        "I1215 16:32:04.911576       1 printmode.go:444] Print mode: not authenticated, trying silent auth",
+        "I1215 16:32:04.911965     392 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 16:32:19.912436       1 keyring.go:117] keyringAuth: timed out after 15s, skipping keyring auth",
+        "I1215 16:32:19.912493       1 printmode.go:450] Print mode: silent auth failed",
+        "W1215 16:32:19.912515       1 printmode.go:462] Print mode: not logged in and no controlling terminal; cannot complete interactive login"
+      ]
+    }
+  }
+}

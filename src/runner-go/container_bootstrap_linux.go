@@ -799,28 +799,43 @@ func (b *containerBootstrap) defaultRunRegister(argv []string, env map[string]st
 	cmd.Stdin = nil // /dev/null
 	cmd.Stdout = b.stdout
 	cmd.Stderr = b.stderr
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, unix.SIGTERM, unix.SIGINT)
+	defer signal.Stop(sigCh)
+	var stopped unix.Signal
+	handleSignal := func(sig os.Signal) {
+		s, ok := sig.(syscall.Signal)
+		if !ok {
+			return
+		}
+		if stopped == 0 {
+			stopped = unix.Signal(s)
+		}
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(s)
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, unix.SIGTERM, unix.SIGINT)
+	for {
+		select {
+		case sig := <-sigCh:
+			handleSignal(sig)
+			continue
+		default:
+		}
+		break
+	}
 	waitCh := make(chan error, 1)
 	go func() {
 		waitCh <- cmd.Wait()
 	}()
-	var stopped unix.Signal
-	var waitErr error
 	for {
 		select {
 		case sig := <-sigCh:
-			if s, ok := sig.(syscall.Signal); ok {
-				if stopped == 0 {
-					stopped = unix.Signal(s)
-				}
-				_ = cmd.Process.Signal(s)
-			}
-		case waitErr = <-waitCh:
-			signal.Stop(sigCh)
+			handleSignal(sig)
+		case waitErr := <-waitCh:
 			if stopped != 0 {
 				return &containerExitError{code: 128 + int(stopped)}
 			}
