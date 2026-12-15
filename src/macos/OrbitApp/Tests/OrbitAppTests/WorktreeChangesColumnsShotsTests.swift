@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import XCTest
 import OrbitKit
-@testable import OrbitApp
+@testable import Orbit
 
 /// Answers the session detail and the diff behind Worktree changes: three commits and uncommitted work. Every other
 /// request is a 404.
