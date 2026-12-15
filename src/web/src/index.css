@@ -1311,9 +1311,13 @@ button.toast--pill:focus-visible {
   transition: opacity 0.15s ease;
 }
 .tp-workspace-sortable:hover .tp-workspace-handle,
-.tp-workspace-sortable.dragging .tp-workspace-handle,
 .tp-workspace-handle:focus-visible {
   opacity: 1;
+}
+/* While a row is dragged, the grip disappears so only the lifted row shows. */
+.tp-workspace-sortable.dragging .tp-workspace-handle {
+  opacity: 0;
+  transition: none;
 }
 .tp-workspace-handle:hover,
 .tp-workspace-handle:focus-visible {
