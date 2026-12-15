@@ -106,6 +106,7 @@ import {
 } from './wiki-neighbours';
 import { checkWikiMaintenanceInput, setWikiMaintenance, type WikiMaintenanceInput } from './wiki-maintenance-settings';
 import { requestWikiPlanJob, resumeWikiPlanJobs } from './wiki-plan-job';
+import { wikiMachineTier, wikiMaintenanceChallenges, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
 import { wikiPlanWaitingOfSpaces } from './wiki-plan-waiting';
 import { isOrbitAuthoredTurn } from '../sessions/orbit-authored-turn';
 import { resultLanded, type MergeReceiptResult } from '../sessions/merge-receipt';
@@ -1164,7 +1165,8 @@ export class WikiService {
   /**
    * The owner's spaces, each with what the contract's `space.list` adds to a row: the ops waiting in
    * Review (`pendingOps`) and the things of its plan that wait on the owner (`planWaiting`) — the two the
-   * drawer's and the sidebar's number adds up over the spaces (design §12.3.3) — the live workspaces in it
+   * drawer's and the sidebar's number adds up over the spaces (design §12.3.3) — the open challenges that
+   * are maintenance's instead (`maintenanceChallenges`, in no count of what waits), the live workspaces in it
    * (`workspaceIds`), and its confirmed plan's documents, written of how many — the directory's
    * `docs`, null while it has no confirmed plan.
    */
@@ -1183,12 +1185,20 @@ export class WikiService {
         updatedAt: true,
       },
     });
-    const pending = await this.prisma.wikiChangesetOp.findMany({
-      where: { ownerId, decision: 'pending' },
-      select: { changeset: { select: { spaceId: true } } },
-    });
+    const [pending, handled] = await Promise.all([
+      this.prisma.wikiChangesetOp.findMany({
+        where: { ownerId, decision: 'pending' },
+        select: { id: true, changeset: { select: { spaceId: true } } },
+      }),
+      wikiMaintenanceChallenges(this.prisma, ownerId),
+    ]);
     const counts = new Map<string, number>();
+    const handledCounts = new Map<string, number>();
     for (const op of pending) {
+      if (handled.has(op.id)) {
+        handledCounts.set(op.changeset.spaceId, (handledCounts.get(op.changeset.spaceId) ?? 0) + 1);
+        continue;
+      }
       counts.set(op.changeset.spaceId, (counts.get(op.changeset.spaceId) ?? 0) + 1);
     }
     const ids = spaces.map((space) => space.id);
@@ -1215,6 +1225,7 @@ export class WikiService {
       createdAt: space.createdAt.toISOString(),
       updatedAt: space.updatedAt.toISOString(),
       pendingOps: counts.get(space.id) ?? 0,
+      maintenanceChallenges: handledCounts.get(space.id) ?? 0,
       planWaiting: waiting.get(space.id) ?? 0,
       workspaceIds: workspaces.get(space.id) ?? [],
       docs: docs.get(space.id) ?? null,
@@ -3943,7 +3954,7 @@ export class WikiService {
         if (entry.currentRevision !== result.revision || entry.status !== 'active'
           || JSON.stringify(entry.anchors) !== result.anchorFingerprint) continue;
         const trust = await this.reviewTarget(tx, ownerId, entry);
-        const machine = trust.machineWritten && !trust.ownerVouched && entry.kind !== 'principle';
+        const machine = wikiMachineTier(trust);
         const rebaseline = rebaselinedAnchors(storedAnchors(entry.anchors));
         const changes: WikiEntryChanges = {};
         if (result.verdict === 'amend' && result.summary) changes.summary = result.summary;
@@ -4052,7 +4063,7 @@ export class WikiService {
         if (!entry || entry.currentRevision !== result.revision || entry.challenged
           || JSON.stringify(entry.anchors) !== result.anchorFingerprint) continue;
         const trust = await this.reviewTarget(tx, ownerId, entry);
-        const machine = trust.machineWritten && !trust.ownerVouched && entry.kind !== 'principle';
+        const machine = wikiMachineTier(trust);
         if (!machine) continue;
         if (result.failed) continue;
         if (result.verdict === 'keep') {
@@ -6374,22 +6385,9 @@ export class WikiService {
     await this.insertSources(tx, ownerId, revision.id, sources.filter((source) => !held.has(key(source))));
   }
 
-  /**
-   * What the review mode's floor needs to know of an amend's entry (contract
-   * `reviewModes.floors.ownerVouchedWaits`): whether the owner wrote or confirmed it — its trust, or
-   * any revision of it the owner authored — and whether it is live with the machine's trust, which is
-   * all a mode ever amends.
-   */
-  private async reviewTarget(
-    tx: Tx,
-    ownerId: string,
-    target: EntryRow,
-  ): Promise<{ ownerVouched: boolean; machineWritten: boolean }> {
-    if (target.kind === 'principle') return { ownerVouched: true, machineWritten: false };
-    const machineWritten = target.status === 'active' && WIKI_MACHINE_TRUST.includes(target.trust as WikiTrust);
-    if (target.trust === 'owner' || target.trust === 'confirmed') return { ownerVouched: true, machineWritten };
-    const ownerRevisions = await tx.wikiEntryRevision.count({ where: { entryId: target.id, ownerId, authorKind: 'owner' } });
-    return { ownerVouched: ownerRevisions > 0, machineWritten };
+  /** What the review mode's floor needs to know of one entry ({@link wikiReviewTargets}). */
+  private async reviewTarget(tx: Tx, ownerId: string, target: EntryRow): Promise<WikiReviewTarget> {
+    return (await wikiReviewTargets(tx, ownerId, [target])).get(target.id)!;
   }
 
   /** One of the owner's entries in this space, or a plain 404 (§10.1). */
@@ -6541,6 +6539,10 @@ export class WikiService {
    * card of the owner's (contract `states.changeset.note`), so only a changeset holding an op that
    * waits for the owner is listed.
    *
+   * A challenge that is maintenance's is not the owner's to-do (`wikiMaintenanceChallenges`): its op is left
+   * out, and a changeset that holds nothing else is not listed. `handled` asks for those instead, and for
+   * them alone.
+   *
    * EVERY OP CARRIES ITS ENTRY'S TITLE (`entryTitle`). An op names its entry by id alone, and the
    * pages' own entry reads are windows — the home's is the 200 newest — so a challenge or a retire of
    * an entry older than that window was a card that said "An entry".
@@ -6548,7 +6550,7 @@ export class WikiService {
   async listReview(
     ownerId: string,
     spaceId?: string,
-    options?: { limit?: number; offset?: number; cursor?: string },
+    options?: { limit?: number; offset?: number; cursor?: string; handled?: boolean },
   ): Promise<Array<Record<string, unknown>>> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200);
     const offset = options?.offset !== undefined && options.offset > 0 ? Math.trunc(options.offset) : 0;
@@ -6567,11 +6569,12 @@ export class WikiService {
       });
       if (!anchor) return [];
     }
-    const rows = await this.prisma.wikiChangeset.findMany({
+    const handled = await wikiMaintenanceChallenges(this.prisma, ownerId, { spaceId });
+    const listed = await this.prisma.wikiChangeset.findMany({
       where: {
         ownerId,
         status: 'pending',
-        ops: { some: { decision: 'pending' } },
+        ops: { some: { decision: 'pending', id: options?.handled ? { in: [...handled] } : { notIn: [...handled] } } },
         // A wiki in Trash waits for nobody (contract `space.trash`): named or not, its changesets are not listed.
         space: { deletedAt: null },
         ...(spaceId ? { spaceId } : {}),
@@ -6589,6 +6592,7 @@ export class WikiService {
       take: limit,
       select: CHANGESET_SELECT,
     });
+    const rows = listed.map((row) => ({ ...row, ops: row.ops.filter((op) => handled.has(op.id) === (options?.handled === true)) }));
     const named = [...new Set(rows.flatMap((row) => row.ops.flatMap((op) => (op.entryId ? [op.entryId] : []))))];
     const entries = named.length === 0
       ? []

@@ -318,7 +318,10 @@ export class WikiController {
     return this.wiki.confirmEntry(user.userId, user.userId, id, actingSession(request.headers));
   }
 
-  /** What waits for the owner, newest first, across every space or one of them. Supports cursor/offset pagination. */
+  /**
+   * What waits for the owner, newest first, across every space or one of them. Supports cursor/offset pagination.
+   * `handled=true` answers the open challenges that are maintenance's instead, which the list without it leaves out.
+   */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('review')
   review(
@@ -327,6 +330,7 @@ export class WikiController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
     @Query('cursor') cursor?: string,
+    @Query('handled') handled?: string,
   ) {
     const parsedLimit = limit !== undefined && limit.trim() !== '' ? Number(limit) : undefined;
     const parsedOffset = offset !== undefined && offset.trim() !== '' ? Number(offset) : undefined;
@@ -334,6 +338,7 @@ export class WikiController {
       limit: parsedLimit !== undefined && Number.isFinite(parsedLimit) ? Math.trunc(parsedLimit) : undefined,
       offset: parsedOffset !== undefined && Number.isFinite(parsedOffset) ? Math.trunc(parsedOffset) : undefined,
       cursor,
+      handled: handled === 'true',
     });
   }
 
