@@ -21,7 +21,8 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         public init(op: Op, text: String) { self.op = op; self.text = text }
     }
 
-    /// One clause holding a change: its marker (`(2)`), or nil for the text before the first marker.
+    /// One clause holding a change: its marker (`(2)`, or `2` for a line numbered `2.`), or nil for the opening
+    /// or a line of a policy without markers.
     public struct Clause: Equatable, Sendable {
         public let label: String?
         public let runs: [Run]
@@ -29,8 +30,10 @@ public enum LandingPolicyDiff: Equatable, Sendable {
     }
 
     public static let lcsCellLimit = 1_000_000
+    public static let contextTokens = 12
+    private static let gap: [UInt16] = Array("\u{2026} ".utf16)
 
-    private struct Token { let text: [UInt16]; let key: [UInt16] }
+    private struct Token { let text: [UInt16]; let key: [UInt16]; let lineStart: Bool }
     private struct Step { let op: Op; let token: Token }
 
     private static func isBlank(_ unit: UInt16) -> Bool { unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D }
@@ -49,10 +52,12 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         let n = text.count
         if i < n && isBlank(text[i]) {
             while i < n && isBlank(text[i]) { i += 1 }
-            out.append(Token(text: Array(text[0..<i]), key: []))
+            out.append(Token(text: Array(text[0..<i]), key: [], lineStart: false))
         }
+        var blanksFrom = -1 // where the blanks before this word begin; -1 before the first word
         while i < n {
             let start = i
+            let lineStart = blanksFrom < 0 || text[blanksFrom..<start].contains { $0 == 0x0A || $0 == 0x0D }
             while i < n && !isBlank(text[i]) { i += 1 }
             let wordEnd = i
             while i < n && isBlank(text[i]) { i += 1 }
@@ -62,15 +67,17 @@ public enum LandingPolicyDiff: Equatable, Sendable {
             for k in core..<wordEnd { pieces.append(k..<(k + 1)) }
             for (index, piece) in pieces.enumerated() {
                 let shown = index == pieces.count - 1 ? piece.lowerBound..<i : piece
-                out.append(Token(text: Array(text[shown]), key: Array(text[piece])))
+                out.append(Token(text: Array(text[shown]), key: Array(text[piece]), lineStart: lineStart && index == 0))
             }
+            blanksFrom = wordEnd
         }
         return out
     }
 
     /// A kept token as shown: the proposed word with its blanks, or the previous blanks if it has none.
     private static func kept(_ previous: Token, _ proposed: Token) -> Token {
-        proposed.text.count > proposed.key.count ? proposed : Token(text: previous.text, key: proposed.key)
+        Token(text: proposed.text.count > proposed.key.count ? proposed.text : previous.text,
+              key: proposed.key, lineStart: previous.lineStart || proposed.lineStart)
     }
 
     private static func script(_ a: [Token], _ b: [Token]) -> [Step] {
@@ -137,16 +144,54 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         return "\(what) in \(parts.joined(separator: " and "))"
     }
 
+    /// A clause's steps with each long stretch of kept tokens cut down to the context beside its changes.
+    private static func shorten(_ steps: [Step], lead: Int) -> [Step] {
+        var out = Array(steps[0..<lead])
+        func addGap() {
+            let before = out.last?.token.text ?? []
+            let text = before.isEmpty || isBlank(before[before.count - 1]) ? gap : [0x20] + gap
+            out.append(Step(op: .kept, token: Token(text: text, key: gap, lineStart: false)))
+        }
+        var k = lead
+        while k < steps.count {
+            if steps[k].op != .kept { out.append(steps[k]); k += 1; continue }
+            var end = k
+            while end < steps.count && steps[end].op == .kept { end += 1 }
+            let stretch = Array(steps[k..<end])
+            let head = k == lead ? 0 : contextTokens
+            let tail = end == steps.count ? 0 : contextTokens
+            if stretch.count - head - tail >= contextTokens {
+                out += stretch[0..<head]
+                addGap()
+                out += stretch[(stretch.count - tail)...]
+            } else {
+                out += stretch
+            }
+            k = end
+        }
+        return out
+    }
+
     public static func of(previous: String, proposed: String) -> LandingPolicyDiff {
         if previous.utf16.allSatisfy(isBlank) { return .first }
         let steps = script(tokenize(previous), tokenize(proposed))
 
-        var clauses: [(label: String?, steps: [Step])] = [(nil, [])]
-        var hasMarkers = false
-        for step in steps {
-            if isMarker(step.token.key[...]) {
-                hasMarkers = true
-                clauses.append((String(decoding: step.token.key, as: UTF16.self), []))
+        // Clauses, cut at markers from either side; with none, at every line.
+        func markerAt(_ k: Int) -> Int {
+            let token = steps[k].token
+            if isMarker(token.key[...]) { return 1 }
+            let next = k + 1 < steps.count ? steps[k + 1].token.key : []
+            let digits = !token.key.isEmpty && token.key.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
+            return token.lineStart && digits && (next == [0x2E] || next == [0x29]) ? 2 : 0
+        }
+        let hasMarkers = steps.indices.contains { markerAt($0) > 0 }
+        var clauses: [(label: String?, lead: Int, steps: [Step])] = [(nil, 0, [])]
+        for (k, step) in steps.enumerated() {
+            let lead = hasMarkers ? markerAt(k) : 0
+            if lead > 0 {
+                clauses.append((String(decoding: step.token.key, as: UTF16.self), lead, []))
+            } else if !hasMarkers && step.token.lineStart && !clauses[clauses.count - 1].steps.isEmpty {
+                clauses.append((nil, 0, []))
             }
             clauses[clauses.count - 1].steps.append(step)
         }
@@ -163,7 +208,7 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         let changed = clauses.filter { $0.steps.contains { $0.op != .kept } }
         let shown: [Clause] = changed.map { clause in
             var runs: [(op: Op, text: [UInt16])] = []
-            for step in clause.steps {
+            for step in shorten(clause.steps, lead: clause.lead) {
                 if let last = runs.last, last.op == step.op { runs[runs.count - 1].text += step.token.text }
                 else { runs.append((step.op, step.token.text)) }
             }

@@ -28,10 +28,10 @@ import {
   type MainCheckoutResultNotice,
 } from '@orbit/shared';
 import {
-  askAboutChangesPrompt,
-  askCombinePrompt,
+  askAboutChanges,
+  askCombine,
   rescueSessionPrompt,
-  askRebasePushPrompt,
+  askRebasePush,
   useMainCheckoutHost,
   useMainCheckoutResults,
   type MainCheckoutHost,
@@ -168,7 +168,7 @@ export function MainCheckoutCard({ notice, seq }: { notice: MainCheckoutChangedN
                         key: 'ask',
                         textValue: MAIN_CHECKOUT_COPY.askAgent,
                         label: <MenuRow label={MAIN_CHECKOUT_COPY.askAgent} hint={MAIN_CHECKOUT_COPY.askAgentHint} />,
-                        onSelect: () => host!.askAgent!(askAboutChangesPrompt(notice)),
+                        onSelect: () => host!.askAgent!(askAboutChanges(notice)),
                       },
                     ]
                   : []),
@@ -412,9 +412,9 @@ function linkHandler(
     case 'cancel':
       return () => host.cancel(r.requestId);
     case 'ask-agent-combine':
-      return host.askAgent ? () => host.askAgent!(askCombinePrompt(r)) : null;
+      return host.askAgent ? () => host.askAgent!(askCombine(r)) : null;
     case 'ask-agent-rebase-push':
-      return host.askAgent ? () => host.askAgent!(askRebasePushPrompt(r)) : null;
+      return host.askAgent ? () => host.askAgent!(askRebasePush(r)) : null;
     case 'open-in-new-session':
       return host.openNewSession && r.rescueBranch ? () => host.openNewSession!(rescueSessionPrompt(r)) : null;
     default:

@@ -174,6 +174,8 @@ describe('Profile · Sign-in methods', () => {
     expect(row('password')?.textContent).toContain('Set');
     expect(row('google')?.textContent).toContain('Not connected');
     await click(buttonIn(row('google'), CONNECT_GOOGLE), 'Connect Google');
+    // The challenge is hashed off the main thread, so a loaded machine can answer it after the click settles.
+    await act(() => vi.waitFor(() => expect(sentTo).toHaveLength(1)));
 
     const verifier = sessionStorage.getItem(GOOGLE_LINK_VERIFIER_KEY);
     expect(verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);

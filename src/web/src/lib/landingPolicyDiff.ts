@@ -6,20 +6,26 @@
  * are proved against. Change a step here only together with the other two and the fixture.
  *
  * 1. Each text becomes tokens: a word (a run of anything but space, tab, CR or LF) with the blanks after
- *    it; blanks before the first word are a token of their own. Each of `, ; : . ! ? )` ending a word is
+ *    it; blanks before the first word are a token of their own. A word starts a line when it is the
+ *    first word of the text or the blanks before it hold a CR or LF. Each of `, ; : . ! ? )` ending a word is
  *    peeled off as a token of its own (the blanks go with the last piece), keeping at least one
  *    character and leaving a clause marker like `(2)` whole. Tokens compare by their text without the
  *    blanks, so re-wrapping a policy changes nothing.
  * 2. The common head and tail are skipped; the middle is compared by longest common subsequence, or, if
  *    its two lengths multiply past `LCS_CELL_LIMIT`, counted as removed whole and inserted whole.
  * 3. A previous text of blanks only is no policy: there is nothing to compare.
- * 4. The token stream is cut into clauses at a token whose word is a marker like `(2)`; the text
- *    before the first marker is the opening. Only clauses holding a change are shown.
+ * 4. The token stream is cut into clauses at a marker: a word like `(2)`, or a word of digits that
+ *    starts a line and is followed by a `.` or `)` token, as in `2.` or `2)` (its label is the digits).
+ *    The text before the first marker is the opening. With no marker in either text, every word that
+ *    starts a line opens a clause, and no clause has a label. Only clauses holding a change are shown.
+ * 5. In a shown clause, a stretch of kept tokens is shortened only when that hides at least
+ *    `CONTEXT_TOKENS` of them: `CONTEXT_TOKENS` tokens stay beside each change and `… ` stands for the
+ *    rest. A clause's own marker tokens always stay.
  */
 
 export type PolicyDiffOp = '=' | '+' | '-';
 export interface PolicyDiffRun { op: PolicyDiffOp; text: string }
-/** One clause holding a change: its marker (`(2)`), or null for the text before the first marker. */
+/** One clause holding a change: its marker (`(2)`, or `2` for a line numbered `2.`), or null for the opening or a line of a policy without markers. */
 export interface PolicyDiffClause { label: string | null; runs: PolicyDiffRun[] }
 export type PolicyDiff =
   | { state: 'first' }
@@ -27,17 +33,23 @@ export type PolicyDiff =
   | { state: 'changed'; summary: string; clauses: PolicyDiffClause[] };
 
 export const LCS_CELL_LIMIT = 1_000_000;
+export const CONTEXT_TOKENS = 12;
+const GAP = '… ';
 
 const isBlank = (code: number): boolean => code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
 const MARKER = /^\(\d+\)$/;
+const DIGITS = /^\d+$/;
 const PEEL = ',;:.!?)';
 
-interface Token { text: string; key: string }
+interface Token { text: string; key: string; lineStart: boolean }
 interface Step { op: PolicyDiffOp; token: Token }
 
 /** A kept token as shown: the proposed word with its blanks, or the previous blanks if it has none. */
 function kept(previous: Token, proposed: Token): Token {
-  return proposed.text.length > proposed.key.length ? proposed : { text: previous.text, key: proposed.key };
+  const lineStart = previous.lineStart || proposed.lineStart;
+  return proposed.text.length > proposed.key.length
+    ? { ...proposed, lineStart }
+    : { text: previous.text, key: proposed.key, lineStart };
 }
 
 function tokenize(text: string): Token[] {
@@ -46,10 +58,12 @@ function tokenize(text: string): Token[] {
   const n = text.length;
   if (i < n && isBlank(text.charCodeAt(i))) {
     while (i < n && isBlank(text.charCodeAt(i))) i += 1;
-    out.push({ text: text.slice(0, i), key: '' });
+    out.push({ text: text.slice(0, i), key: '', lineStart: false });
   }
+  let blanksFrom = -1; // where the blanks before this word begin; -1 before the first word
   while (i < n) {
     const start = i;
+    const lineStart = blanksFrom < 0 || /[\r\n]/.test(text.slice(blanksFrom, start));
     while (i < n && !isBlank(text.charCodeAt(i))) i += 1;
     const wordEnd = i;
     while (i < n && isBlank(text.charCodeAt(i))) i += 1;
@@ -57,8 +71,13 @@ function tokenize(text: string): Token[] {
     while (core - start > 1 && PEEL.includes(text[core - 1]) && !MARKER.test(text.slice(start, core))) core -= 1;
     const pieces = [text.slice(start, core), ...text.slice(core, wordEnd)];
     pieces.forEach((piece, k) => {
-      out.push({ text: k === pieces.length - 1 ? text.slice(wordEnd - piece.length, i) : piece, key: piece });
+      out.push({
+        text: k === pieces.length - 1 ? text.slice(wordEnd - piece.length, i) : piece,
+        key: piece,
+        lineStart: lineStart && k === 0,
+      });
     });
+    blanksFrom = wordEnd;
   }
   return out;
 }
@@ -120,20 +139,55 @@ function summaryOf(hunks: PolicyDiffOp[][], labels: (string | null)[], hasMarker
   return `${what} in ${parts.join(' and ')}`;
 }
 
+/** A clause's steps with each long stretch of kept tokens cut down to the context beside its changes. */
+function shorten(steps: Step[], lead: number): Step[] {
+  const out = steps.slice(0, lead);
+  const gap = (): void => {
+    const before = out[out.length - 1]?.token.text ?? '';
+    const text = before === '' || isBlank(before.charCodeAt(before.length - 1)) ? GAP : ` ${GAP}`;
+    out.push({ op: '=', token: { text, key: GAP, lineStart: false } });
+  };
+  let k = lead;
+  while (k < steps.length) {
+    if (steps[k].op !== '=') { out.push(steps[k]); k += 1; continue; }
+    let end = k;
+    while (end < steps.length && steps[end].op === '=') end += 1;
+    const stretch = steps.slice(k, end);
+    const head = k === lead ? 0 : CONTEXT_TOKENS;
+    const tail = end === steps.length ? 0 : CONTEXT_TOKENS;
+    if (stretch.length - head - tail >= CONTEXT_TOKENS) {
+      out.push(...stretch.slice(0, head));
+      gap();
+      out.push(...stretch.slice(stretch.length - tail));
+    } else {
+      out.push(...stretch);
+    }
+    k = end;
+  }
+  return out;
+}
+
 export function landingPolicyDiff(previous: string, proposed: string): PolicyDiff {
   if (/^[ \t\r\n]*$/.test(previous)) return { state: 'first' };
   const steps = script(tokenize(previous), tokenize(proposed));
 
-  // Clauses, cut at markers from either side.
-  const clauses: { label: string | null; steps: Step[] }[] = [{ label: null, steps: [] }];
-  let hasMarkers = false;
-  for (const step of steps) {
-    if (MARKER.test(step.token.key)) {
-      hasMarkers = true;
-      clauses.push({ label: step.token.key, steps: [] });
+  // Clauses, cut at markers from either side; with none, at every line.
+  const markerAt = (k: number): number => {
+    const token = steps[k].token;
+    if (MARKER.test(token.key)) return 1;
+    const next = steps[k + 1]?.token.key;
+    return token.lineStart && DIGITS.test(token.key) && (next === '.' || next === ')') ? 2 : 0;
+  };
+  const hasMarkers = steps.some((_, k) => markerAt(k) > 0);
+  const clauses: { label: string | null; lead: number; steps: Step[] }[] = [{ label: null, lead: 0, steps: [] }];
+  steps.forEach((step, k) => {
+    const lead = hasMarkers ? markerAt(k) : 0;
+    if (lead > 0) clauses.push({ label: step.token.key, lead, steps: [] });
+    else if (!hasMarkers && step.token.lineStart && clauses[clauses.length - 1].steps.length > 0) {
+      clauses.push({ label: null, lead: 0, steps: [] });
     }
     clauses[clauses.length - 1].steps.push(step);
-  }
+  });
 
   // Hunks: maximal runs of non-'=' steps.
   const hunks: PolicyDiffOp[][] = [];
@@ -148,7 +202,7 @@ export function landingPolicyDiff(previous: string, proposed: string): PolicyDif
   const changed = clauses.filter((clause) => clause.steps.some((step) => step.op !== '='));
   const shown: PolicyDiffClause[] = changed.map((clause) => {
     const runs: PolicyDiffRun[] = [];
-    for (const step of clause.steps) {
+    for (const step of shorten(clause.steps, clause.lead)) {
       const last = runs[runs.length - 1];
       if (last && last.op === step.op) last.text += step.token.text;
       else runs.push({ op: step.op, text: step.token.text });

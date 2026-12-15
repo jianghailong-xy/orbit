@@ -446,7 +446,7 @@ describe('TasksSidePanel workspace rows', () => {
   });
 
   it('puts a grey clock in the corner while a full runner holds its sessions and nothing runs (board queue-on-folder-and-workspace)', () => {
-    const row = (props: { waiting: number; running?: boolean; offline?: boolean; diskHeld?: boolean }) =>
+    const row = (props: { waiting: number; queued?: number; running?: boolean; offline?: boolean; diskHeld?: boolean }) =>
       renderToStaticMarkup(
         <WorkspaceRow
           workspace={workspace}
@@ -456,6 +456,7 @@ describe('TasksSidePanel workspace rows', () => {
           running={props.running ?? false}
           diskHeld={props.diskHeld ?? false}
           waiting={props.waiting}
+          queued={props.queued ?? 0}
           needsYou={0}
           onOpen={() => undefined}
         />,
@@ -469,6 +470,33 @@ describe('TasksSidePanel workspace rows', () => {
     expect(row({ waiting: 2, diskHeld: true })).not.toContain('tp-workspace-icon-waiting');
     expect(row({ waiting: 2, offline: true })).not.toContain('tp-workspace-icon-waiting');
     expect(source).toContain('waiting={workspaceCapacityHeld.get(a.id) ?? 0}');
+  });
+
+  it('puts the same clock in the corner while a workspace has a queued turn with no capacity gate', () => {
+    const row = (props: { waiting?: number; queued: number; running?: boolean; offline?: boolean; diskHeld?: boolean }) =>
+      renderToStaticMarkup(
+        <WorkspaceRow
+          workspace={workspace}
+          runnerLabel="orbit-ws01"
+          active={false}
+          offline={props.offline ?? false}
+          running={props.running ?? false}
+          diskHeld={props.diskHeld ?? false}
+          waiting={props.waiting ?? 0}
+          queued={props.queued}
+          needsYou={0}
+          onOpen={() => undefined}
+        />,
+      );
+    expect(row({ queued: 2 })).toContain('tp-workspace-icon-waiting');
+    expect(row({ queued: 2 })).toContain('aria-label="Queued"');
+    expect(row({ queued: 0 })).not.toContain('tp-workspace-icon-waiting');
+    // A full runner's free-slot wait keeps its own words when both are present; a running workspace keeps its dot.
+    expect(row({ waiting: 1, queued: 2 })).toContain('aria-label="1 session waiting for a free slot · orbit-ws01 is full"');
+    expect(row({ queued: 2, running: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(row({ queued: 2, diskHeld: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(row({ queued: 2, offline: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(source).toContain('queued={workspaceQueued.get(a.id) ?? 0}');
   });
 
   it('gives the drawer the folder dot rather than a trailing spinner of its own', () => {
