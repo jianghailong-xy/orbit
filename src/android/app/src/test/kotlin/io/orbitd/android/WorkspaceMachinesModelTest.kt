@@ -34,12 +34,13 @@ class WorkspaceMachinesModelTest {
 
     @Test fun theBadgeCountsMachinesAndWarnsWhenNoneCanTakeAuto() {
         assertEquals(MachineBadge("2 machines", null), github(machine("m1", "r1"), machine("m2", "r2", online = false)).machineBadge())
+        assertNull("one healthy machine is named, not counted", github(machine("m1", "r1")).machineBadge())
         assertEquals(MachineBadge("1 machine", WorkspaceMachinesCopy.NO_AUTO_MACHINE), github(machine("m1", "r1", mode = "MANUAL")).machineBadge())
         assertEquals("a failed clone takes nothing", WorkspaceMachinesCopy.NO_AUTO_MACHINE,
             github(machine("m1", "r1", clone = "FAILED")).machineBadge()!!.warning)
         assertEquals("every Auto machine offline", WorkspaceMachinesCopy.NO_AUTO_MACHINE,
             github(machine("m1", "r1", online = false)).machineBadge()!!.warning)
-        assertNull("an asleep Orbit Cloud wakes for the session", github(machine("m1", "r1", online = false)).machineBadge("r1")!!.warning)
+        assertNull("an asleep Orbit Cloud wakes for the session", github(machine("m1", "r1", online = false)).machineBadge("r1"))
         assertEquals(MachineBadge("0 machines", WorkspaceMachinesCopy.NO_MACHINES_ATTACHED), github(runnerId = null).machineBadge())
     }
 
