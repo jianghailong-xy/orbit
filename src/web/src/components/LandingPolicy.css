@@ -759,6 +759,42 @@
   color: var(--text-2, #6b7280);
 }
 
+/* The conversation's compact card: the whole card opens its details popup. */
+.candidate-receipt-card.is-compact-card {
+  cursor: pointer;
+}
+
+.candidate-receipt-card.is-compact-card:hover {
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+}
+
+.candidate-compact-line {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-compact-line > .candidate-reused-badge {
+  margin-right: 8px;
+}
+
+.candidate-compact-line .is-error {
+  color: #b91c1c;
+}
+
+.candidate-compact-now {
+  color: var(--accent, #2563eb);
+}
+
+.candidate-details-dialog .candidate-receipt-card {
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
 /* LandingFixCard agent check screenshots */
 .landing-fix-agent-list {
   display: flex;

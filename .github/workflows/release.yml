@@ -484,7 +484,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -610,7 +610,7 @@ jobs:
         with:
           name: supply-chain-${{ github.run_id }}
           path: ${{ runner.temp }}/supply-chain
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Upload macOS payloads and appcast to Cloudflare R2
@@ -866,7 +866,7 @@ jobs:
           # The body is the release's own human-written notes; the identity job refused the tag without them.
           gh release create "$GITHUB_REF_NAME" --title "Orbit $ver" \
             --notes-file "release-notes/$ver.md" $prerelease "${assets[@]}"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       # The feed is merged now, at publish time, from gh-pages as it stands — not from the Pages site, which

@@ -72,7 +72,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const w = await queueWorld(db);
     const [x, a, k, c] = [await w.account(), await w.account(), await w.account(), await w.account()];
     const asleep = await kept(w, k);
-    w.quota({ 'requests.cpu': '750m' });
+    w.quota({ 'requests.cpu': '500m' });
     const holder = await w.made(x);
     const refused = await w.made(a);
     assert.deepEqual([refused.state, refused.queuedFrom, refused.queueCause], ['QUEUED', 'UNPACKING', 'QUOTA']);
@@ -103,7 +103,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
 
     // Room: the holder stops and the quota is raised by hand. Each starts, and its history says how long it waited.
     await w.stopped(x, holder.id);
-    w.quota({ 'requests.cpu': '3' });
+    w.quota({ 'requests.cpu': '2000m' });
     for (let i = 0; i < 20 && (await w.states(...ids)).some((state) => state !== 'RUNNING'); i += 1) {
       w.later(30 * SECOND);
       await poll(w);
@@ -127,7 +127,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
   await t.test('(1b) a row queued before migration 2223 loses its 30-minute deadline, and a profile that names the limit is refused', async () => {
     const w = await queueWorld(db);
     const [x, a] = [await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     await w.made(x);
     const queued = await w.made(a);
     // As 2215 left it: queued with the old limit, 30 minutes on, and no cause.
@@ -155,7 +155,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
   await t.test('(2) the wait is summed over every entry, and a second entry has no deadline either', async () => {
     const w = await queueWorld(db);
     const [x, a, z] = [await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const holder = await w.made(x);
     const queued = await w.made(a);
     assert.equal(queued.state, 'QUEUED');
@@ -194,7 +194,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const accounts = { stopCreate: await w.account(), stopWake: await w.account(), deleteCreate: await w.account(), deleteWake: await w.account(),
       session: await w.account(), disabled: await w.account(), settings: await w.account(), deployment: await w.account() };
     const asleep = { stopWake: await kept(w, accounts.stopWake), deleteWake: await kept(w, accounts.deleteWake) };
-    w.quota({ 'requests.cpu': '750m' });
+    w.quota({ 'requests.cpu': '500m' });
     await w.made(x);
 
     // Eight queued sandboxes: the first refused its Pod and holding its volume, the others queued at the call behind it.
@@ -273,7 +273,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const [y, a, k, d] = [await w.account(), await w.account(), await w.account(), await w.account()];
     const spare = await kept(w, d);
     const asleep = await kept(w, k);
-    w.quota({ 'requests.cpu': '2' });
+    w.quota({ 'requests.cpu': '1333m' });
     const other = await w.made(y);
     const large = await w.made(a, { cpuMillis: 4000 });
     assert.deepEqual([large.state, large.queuedFrom, large.queueEmptyRefusedAt], ['QUEUED', 'UNPACKING', null], 'refused beside another Pod: that says nothing about its size');
@@ -329,7 +329,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const [x, a, b] = [await w.account(), await w.account(), await w.account()];
     const asleep = await kept(w, a);
     const running = await w.made(a);
-    w.quota({ 'requests.cpu': '2' });
+    w.quota({ 'requests.cpu': '1333m' });
     await w.made(x);
     const queued = await w.made(a);
     assert.deepEqual([running.state, queued.state], ['RUNNING', 'QUEUED'], 'one running and one queued');
@@ -356,7 +356,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const create = (by: SandboxLifecycle, accountId: string) =>
       by.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
     const stoppedOne = await kept(w, a);
-    w.quota({ 'requests.cpu': '750m' });
+    w.quota({ 'requests.cpu': '500m' });
     await w.made(x);
     const queued = await w.made(a);
     assert.equal(queued.state, 'QUEUED');

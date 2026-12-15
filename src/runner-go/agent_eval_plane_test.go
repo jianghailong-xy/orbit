@@ -173,7 +173,9 @@ type evalPlane struct {
 	keys     map[string]string // caller key -> task id (or batch key -> first id)
 	batches  map[string][]string
 	watches  []*evalWatchRow
-	started  time.Time
+	// sandboxMade is whether the agent created the world's one sandbox, which the list then shows RUNNING.
+	sandboxMade bool
+	started     time.Time
 	// raw and contentType are the request being answered, for the one route that is not JSON (a file upload).
 	raw         []byte
 	contentType string

@@ -31,6 +31,9 @@ The problem it solves: on a self-hosted runner with Docker, an agent verifies it
 purpose, and so "run the integration tests" ends at "I could not start the database". A registered machine may lack
 Docker, run another OS, or be one the owner does not want an agent to install things on. The same sandbox serves it.
 
+Two more kinds build on this design: [Android sandboxes](android-sandbox-design.md) (an emulator under KVM) and
+[Windows sandboxes](windows-sandbox-design.md) (a Windows VM under KVM, with the Linux exec verbs).
+
 ## Owner decisions (2026-12-01)
 
 | # | Question | Decision |
@@ -47,7 +50,7 @@ Docker, run another OS, or be one the owner does not want an agent to install th
 | S10 | Commands across a deploy | An **in-sandbox supervisor** runs each command and records its pid, output and exit status. A client that loses its connection reattaches. `bg_kill` kills by command id. |
 | S11 | Owner surface in v1 | The session panel's **Sandboxes** row with **Stop** and **Delete**, on web, in v1. The terminal and the other clients come in v1.1. |
 | S12 | Idle | A sandbox is idle only when no command runs in it, no client is attached, **and** the session it runs for (if any) has no turn and no job. After 15 idle minutes it stops. |
-| S13 | Storage and wake | A stopped sandbox keeps its **whole filesystem** for **30 days** after its last stop. If no session wakes it in that time, it is deleted as it lies, without being started. **`sandbox_wake <id>`** starts it again on that filesystem. Processes do not survive a stop. `sandbox_delete` deletes at once. |
+| S13 | Storage and wake | A stopped sandbox keeps its **whole filesystem** for **30 days** after its last stop. Since the owner's decision of 2026-12-15 it may go sooner: when the namespace's storage budget is full, the oldest stopped sandboxes are deleted to make room for a new one (§16.13). If no session wakes it in that time, it is deleted as it lies, without being started. **`sandbox_wake <id>`** starts it again on that filesystem. Processes do not survive a stop. `sandbox_delete` deletes at once. |
 | S14 | Where storage lives | **On Ceph RBD.** Each sandbox's filesystem is one Ceph-CSI PVC. So v1 is the **Kubernetes backend** (production on .3). The Docker backend gets no sandboxes for now (§4.6). |
 | S15 | Self-registered runners | Sessions on a machine the account registered itself (`orbit` on its own Mac, Linux or Windows machine) use sandboxes exactly as Cloud sessions do: same tools, CLI, `bg_run {sandbox}`, quota and account boundary. The sandbox still runs on Orbit Cloud's cluster. |
 | S16 | Filesystem layout | **The whole volume, chrooted.** The image is copied onto the PVC once. Every run mounts the PVC whole, and the supervisor chroots into it, so every file and directory the agent makes is kept. To mount `/proc`, `/sys` and `/dev` inside it, the run container gets **`CAP_SYS_ADMIN`**, inside gVisor's own kernel. The supervisor drops it from every command it runs. |
@@ -386,16 +389,16 @@ with `IMAGE_TOO_LARGE`.
 - user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
   `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
 - `terminationGracePeriodSeconds: 30`;
-- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.75 by
+- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.5 by
   default) times its nominal CPU for node CPU overcommitment. **Memory request equals limit,** as the ephemeral limit
   does. gVisor charges file cache to the Pod's memory, and a 2 GiB sandbox sat pinned at its limit during the repo's
   `tsc`; the sandbox with no request was the first the node's OOM killer took. **The CPU limit is `cpuLimitFactor`
   (2) times the nominal CPU**, which keeps the Pod **Burstable, never Guaranteed**.
   - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. At the defaults, a sandbox
-    of 4 cores requests 3 CPU (`0.75 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
+    of 4 cores requests 2 CPU (`0.5 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
   - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
     (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 10, so 10 GiB of disk; ephemeral 1 GiB;
-    `cpuRequestFactor` 0.75; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
+    `cpuRequestFactor` 0.5; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
     names `cpuMillis.ceiling`, `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the
     administrator's setting (§5).
   - **What goes first when the node runs short of memory** follows from the requests. A sandbox holds its whole memory
@@ -582,8 +585,9 @@ start:
   - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
     concurrent calls never pass the kept limit, and never recycle one sandbox twice.
 - **Queued on no room, refused on size or switches.** A sandbox over the largest size or when a switch is off is refused
-  at once; one the quota has no room for is queued (§16). No runner or running sandbox is stopped to make room; the one
-  thing given up for a create is the account's own oldest stopped sandbox, at the kept limit.
+  at once; one the quota has no room for is queued (§16). No runner or running sandbox is stopped to make room; what
+  is given up for a create is the account's own oldest stopped sandbox, at the kept limit, and, when the storage
+  budget refuses its volume, the deployment's oldest stopped sandboxes (§16.13).
 - **A create says what the sandbox is for** (the owner's request, 2026-12-03). `purpose` is one short sentence from
   whoever creates it, saying what it will do there, for example "Run the apiserver pg specs for the canary fix". The
   owner reads it as the sandbox's title (§9), so they can see what each sandbox is doing.
@@ -610,7 +614,7 @@ start:
 ```
 create: RESOLVING → PROVISIONING (PVC) → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
 wake:                                                STOPPED → WAKING → RUNNING
-STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED
+STOPPED ─(30 days, a delete, or recycled by a create at the kept limit or for room in the storage budget, §16.13)─▶ PURGED
 any state before RUNNING may go to FAILED
 
 S29 (§16, not built yet):
@@ -680,7 +684,7 @@ from their own terminal (S17) runs for no session.
 | 30 days after its last stop, unless woken before. The PVC is deleted without any Pod being started | `EXPIRED` |
 | A session or the owner calls `sandbox_delete`, or the owner presses Delete | `AGENT` / `OWNER` |
 | The account is deleted | `ACCOUNT_DELETED` |
-| A create finds the account at 1000 kept, and this is its oldest stopped sandbox (§5) | `RECYCLED` |
+| A create finds the account at 1000 kept, and this is its oldest stopped sandbox (§5); or, since 2026-12-15, the namespace's storage budget refused a new sandbox's volume and this is among the deployment's oldest stopped sandboxes deleted to make room (§16.13) | `RECYCLED` |
 
 - **Deleting an account** (the purge of a closed account, or an administrator's delete) deletes its sandboxes first,
   whatever their state and whether the switch is on or off: each not yet purged becomes `PURGED` with
@@ -882,10 +886,14 @@ This is the verification path: the test run an agent cites happened in the sandb
 
 A `guide` topic, `sandbox`, and one line in the agent instructions, for every session while the switch is on:
 
-> When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there with
-> `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was,
-> but you must start its services again. On your own machine, its Docker is usually faster when it has one.
-> Run services as root or on high ports: file capabilities are not kept.
+> An Orbit Cloud sandbox gives you cloud computing resources on demand: an isolated machine with its own CPU, memory
+> and disk, apart from this machine and production. Use one to run untrusted code, a check that needs root, another OS or a service such as
+> Postgres, or a heavy check (a full test suite, a large build): create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was, but you must start its services again. Run services as
+> root or on high ports: file capabilities are not kept.
+
+The line says what a sandbox is for, not only what it can do: a session that ran a full runner-go suite on a shared
+host short on memory (2026-12-14) lost hours to out-of-memory kills, because nothing in the old line matched a heavy
+but ordinary check. The Docker-is-faster remark lives in the `sandbox` guide topic.
 
 The `sandbox` topic's rules, and one sentence of `sandbox_create`'s description, say the two limits of §5: at most 2
 running, a third refused `SANDBOX_RUNNING_LIMIT`; and at most 1000 kept, where a create is not refused and deletes the
@@ -2038,6 +2046,47 @@ cleaning below; a longer one is cut at the last space before it, and ends with "
   whole text goes to the operator's log, as the quota's does (§5).
 - *Why take them out though the failure is the account's own:* the cluster's addresses and names are the operator's,
   and §5 already keeps the quota's figures out of every Orbit surface for the same reason.
+
+### 16.13 A full storage budget deletes the oldest stopped sandboxes (2026-12-15)
+
+**Decided by the owner on 2026-12-15.** On 2026-12-14, 69 stopped sandboxes held 1023 GiB of the 1 TiB
+`requests.storage`, so every new sandbox's volume was refused and waited in the queue until its landing step gave up.
+Since this decision a full storage budget resolves itself: older stopped sandboxes are deleted instead of new ones
+waiting for room. So S13's 30 days is the most a stopped sandbox is kept, not a promise.
+
+- **When.** Only when the quota refuses a sandbox's **volume** (its PVC in `PROVISIONING`, at its step or in a queue
+  pass) and every resource the refusal names is `requests.storage` or `persistentvolumeclaims`. A refused Pod, or a
+  volume refused on anything else, deletes nothing: deleting a stopped sandbox's volume gives back neither.
+- **How much.** The refusal's own figures (`requested`, `used`, `limited` of each resource it names) say how far over
+  the volume is. The manager reads them from that answer only; it still never reads the quota (§5), and no figure
+  reaches any Orbit surface. Volumes Kubernetes may still count are taken off what is needed: those of the
+  deployment's sandboxes purged in the last 30 seconds (the quota takes a moment to count a deleted claim out), and
+  those of purged sandboxes whose claim deletion Orbit has not seen through. A request that is refused again while
+  the room made for it is on its way therefore deletes nothing more; one refused 30 seconds later (should the quota
+  still not have counted) may. The price is a wait, never a deletion: when another request has already used that
+  room, a request refused within those 30 seconds gets its room from the first queue pass after them.
+- **Which.** The deployment's kept sandboxes of any account that hold no compute and name no Pod (`STOPPED`, or
+  `FAILED` after it had run), oldest last stop first, until what they free covers what is needed in every resource
+  named. Running, waking, stopping, starting and queued sandboxes are never deleted (a queued wake keeps its volume),
+  and neither is a sandbox that names a Pod. When even all of them would not be enough, none is deleted, and the
+  request waits in the queue as before (§16.4). That is judged as if the volumes still going were already counted
+  out, so they never make a request that cannot fit look as if it could: where Orbit cannot tell, it deletes less.
+- **As a purge.** Each becomes `PURGED` with purge reason `RECYCLED`, its line of history saying "recycled to make
+  room for a new sandbox", in a transaction under its account's lock (the same transition `sandbox_delete` makes);
+  once that has committed its claim is deleted with no Pod started, and its RBD image with it, exactly as after a
+  delete (§6). Its session and its owner see it as any other purged sandbox (§5's recycled case). Each deletion is a
+  warning in the operator's log naming the sandbox, its account, its size, its last stop and the sandbox it made room
+  for.
+- **Concurrency.** The whole choice runs in one transaction holding a per-deployment advisory lock
+  (`SANDBOX_ROOM_LOCK_NAMESPACE`), taken before any account's lock, and nothing that holds an account's lock waits
+  for it. Two volumes refused at once are served one after the other: the second sees the first's deletions as room
+  on its way and deletes only what it still needs. A queued request ahead of the refused one waiting for its volume
+  is counted with it, when they fit together, so the room made is not taken by the request ahead.
+- **Then.** The refused sandbox is queued (`QUOTA`) as before. Giving back the deleted volumes' disk makes a queue
+  pass due 3 seconds on (§16.3), which gives it its volume.
+- *Why the refusal's figures and not one at a time:* deleting one sandbox and asking again cannot tell a request that
+  would fit after two deletions from one that never fits, and every refusal while the quota catches up would delete
+  another. *Why oldest last stop of any account:* the owner chose it; it is the order S13's purge already follows.
 ## S36: Worktree mount
 
 The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mount-plan.md#11-the-text-as-the-owner-confirmed-it)

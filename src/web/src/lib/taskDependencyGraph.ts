@@ -912,3 +912,12 @@ export function getTaskDependencyEdgeState(
 ): TaskDependencyVisualState {
   return getTaskDependencyVisualState(graph.nodeById.get(edge.sourceTaskId));
 }
+
+/**
+ * A fit padding as React Flow 12 read a bare number: a fraction of the canvas, `v - v / (1 + p)`
+ * split over both sides. React Flow 13 reads a bare number as pixels, so the graphs hand it the
+ * same per-side share as a percentage.
+ */
+export function fitPadding(fraction: number): `${number}%` {
+  return `${(fraction / (2 * (1 + fraction))) * 100}%`;
+}

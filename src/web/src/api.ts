@@ -771,7 +771,9 @@ export const sendTurn = (
   content: string,
   attachmentIds?: string[],
   kind?: 'message' | 'shell',
-  intent: SessionTurnIntent = 'NEXT_TURN',
+  /** Only "queue for next turn" (⌥Enter, a held Send) names one. Left out, the server places the
+   *  message: into the running turn, behind what waits, or into the turn that is starting. */
+  intent?: SessionTurnIntent,
   clientTurnId: string = uuid(),
   /** Prompt optimizer (D2): the text is still exactly what Use put in the box, so the server sends it
    *  as written or with the optimizer's own translation. Absent for anything else. */
@@ -792,7 +794,7 @@ export const sendTurn = (
     body: {
       clientTurnId,
       content,
-      intent,
+      ...(intent ? { intent } : {}),
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       ...(kind === 'shell' ? { kind } : {}),
       ...optimized,

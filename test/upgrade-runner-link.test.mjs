@@ -4,7 +4,7 @@
 // `docker` first on PATH that records every call and answers as a host would. The real Compose renders docker-compose.yml
 // in the last cases, where it is installed. The real installs and upgrades are the task's drills.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync,
 } from 'node:fs';
@@ -28,6 +28,7 @@ const LINK_ONLY_GUARD = 'RUNNER_LINK_SIGNING_KEY: "${RUNNER_LINK_SIGNING_KEY:?th
 // The fake host. FAKE_FAIL fails a call that matches it; the rest is what a host with this deployment on it answers.
 const FAKE_DOCKER = String.raw`#!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_DOCKER_LOG"
+if [ -n "${'$'}{FAKE_HOLD:-}" ] && [ -f "$ORBIT_UPGRADE_LOCK/pid" ]; then while [ -e "$FAKE_HOLD" ]; do sleep 0.1; done; fi
 if [ -n "${'$'}{FAKE_FAIL:-}" ] && [[ "$*" == $FAKE_FAIL ]]; then echo "fake docker: failing $*" >&2; exit 1; fi
 case "$*" in
   "compose version") echo "Docker Compose version v5.0.0" ;;
@@ -98,6 +99,7 @@ function makeFixture(t, { linkOnly = false } = {}) {
   const log = path.join(root, 'docker.log');
   const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORBIT_|COMPOSE_|GIT_|RUNNER_LINK_)/.test(name))),
+    ORBIT_UPGRADE_LOCK: path.join(root, 'upgrade.lock'),
     PATH: `${bin}:${process.env.PATH}`,
     FAKE_DOCKER_LOG: log,
     GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
@@ -157,6 +159,39 @@ function assertNoSecretShown(fixture, run) {
     assert.ok(!readFileSync(fixture.log, 'utf8').includes(secretValue(name)), `${name} was in a docker call's arguments`);
   }
 }
+
+test('upgrade copies keep the same lock implementation', () => {
+  const blocks = UPGRADES.map((script) => {
+    const source = readFileSync(path.join(repo, script), 'utf8');
+    return source.slice(source.indexOf('# Serialize upgrades'), source.indexOf('# The image is built'));
+  });
+  assert.equal(blocks[0], blocks[1]);
+});
+
+test('upgrade copies refuse each other while holding the shared lock', async (t) => {
+  const fixture = makeFixture(t);
+  for (const [holder, contender] of [UPGRADES, [...UPGRADES].reverse()]) {
+    const hold = path.join(fixture.root, 'hold');
+    writeFileSync(hold, '');
+    const child = spawn(path.join(fixture.checkout, holder), ['--no-pull'], {
+      cwd: fixture.checkout, env: { ...fixture.env, FAKE_HOLD: hold }, stdio: 'ignore',
+    });
+    try {
+      for (let i = 0; i < 200 && !existsSync(path.join(fixture.env.ORBIT_UPGRADE_LOCK, 'pid')); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.ok(existsSync(path.join(fixture.env.ORBIT_UPGRADE_LOCK, 'pid')), 'holder acquired lock');
+      const result = fixture.run(contender, ['--no-pull']);
+      assert.notEqual(result.status, 0);
+      assert.match(result.output, /another upgrade is already in progress/);
+    } finally {
+      rmSync(hold, { force: true });
+      child.kill('SIGTERM');
+      await new Promise((resolve) => child.once('exit', resolve));
+      rmSync(fixture.env.ORBIT_UPGRADE_LOCK, { recursive: true, force: true });
+    }
+  }
+});
 
 for (const upgrade of UPGRADES) {
   test(`${upgrade}: a deployment with no link gains its lines at the end of .env, every line before them as it was, and nothing secret is shown`, (t) => {

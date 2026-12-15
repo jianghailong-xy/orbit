@@ -16,9 +16,9 @@ import type {
 import { KubeApiError, sandboxPodState, type KubeEvent, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes } from './sandbox-sizes';
-import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_KEPT_CAP, wakeSandbox } from './managed-sandbox-capacity';
+import { createSandbox, inSandboxAccount, inSandboxRoom, isEphemeralSandbox, lockSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_KEPT_CAP, wakeSandbox } from './managed-sandbox-capacity';
 import {
-  buildSandboxRunPod, buildAndroidSandboxRunPod,
+  buildSandboxRunPod, buildAndroidSandboxRunPod, buildWindowsSandboxRunPod,
   buildSandboxUnpackPod,
   SANDBOX_APP_LABEL_VALUE,
   SANDBOX_DEPLOYMENT_LABEL,
@@ -29,7 +29,10 @@ import {
   sandboxPvcName,
   sandboxRunPodName,
   sandboxUnpackPodName,
+  WINDOWS_CONTAINER,
+  WINDOWS_INIT,
 } from './managed-sandbox-pods';
+import { WINDOWS_DEFAULT_PROFILE, windowsProfiles } from './windows-sandbox-profile';
 import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
@@ -41,7 +44,7 @@ import {
   type ResolvedSandboxImage,
   type SandboxImageResolver,
 } from './sandbox-registry';
-import type { AndroidRefusal, SandboxRefusal } from './sandbox-readiness';
+import type { AndroidRefusal, SandboxRefusal, WindowsRefusal } from './sandbox-readiness';
 import {
   noSmaller,
   queuedAheadNoLarger,
@@ -55,8 +58,10 @@ import {
   sandboxQueuePosition,
   schedulerMessage,
   unschedulableAt,
+  volumeShortfall,
   type SandboxAsk,
   type SandboxRoom,
+  type VolumeShortfall,
 } from './sandbox-queue';
 import { eventClause, quoteKubernetes, readStuckPod, type StuckReasonContext } from './sandbox-stuck-reason';
 
@@ -67,8 +72,8 @@ export { quotaRefused };
  *
  *   create: RESOLVING → PROVISIONING → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
  *   wake:                                                 STOPPED → WAKING → RUNNING
- *   STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED;  any state before RUNNING may
- *   go to FAILED
+ *   STOPPED ─(30 days, a delete, or recycled: by a create at the kept limit, or for a volume the quota refused,
+ *   §16.13)─▶ PURGED;  any state before RUNNING may go to FAILED
  *   PROVISIONING, UNPACKING, STARTING or WAKING ─(the quota has no room)─▶ QUEUED ─(room)─▶ the state it left;
  *   UNPACKING, STARTING or WAKING ─(its Pod Unschedulable for 30 s, S33)─▶ QUEUED, the Pod deleted;
  *   a create or a wake behind an earlier queued request ─▶ QUEUED at the call;
@@ -108,7 +113,9 @@ export { quotaRefused };
  *     for 30 seconds (S33, §16.11), the Pod deleted first. It waits there until room frees or it is cancelled (S35):
  *     only a request the quota refuses alone in the namespace twice, 30 s apart, ends as SANDBOX_NO_CAPACITY: a
  *     create is FAILED before its first run, so its volume goes; a wake is STOPPED again with its volume kept (§5,
- *     §16.4). Orbit keeps no total of its own to check first, and reads no node;
+ *     §16.4). Orbit keeps no total of its own to check first, and reads no node. A volume refused on storage or the
+ *     count of claims alone deletes the deployment's oldest stopped sandboxes until it fits, by the refusal's own
+ *     figures, and never one that runs, is on its way or is queued (§16.13, `makeRoom`);
  *   - the queue's order is the order of asking, kept by the gate and the skip (sandbox-queue.ts): a sandbox about to
  *     ask for a volume or a Pod joins the queue without asking when an earlier, no larger request waits for the same
  *     kind of room, and only the apiserver holding the pass lease asks for queued sandboxes;
@@ -141,6 +148,12 @@ export const SANDBOX_TTL_OVER_MAX = 'SANDBOX_TTL_OVER_MAX';
 export const SANDBOXES_OFF = 'SANDBOXES_OFF';
 
 const DAY_MS = 86_400_000;
+const GIB = 2 ** 30;
+/**
+ * A volume purged this recently may still be counted by the namespace's quota, which takes a moment to count a deleted
+ * claim out (§16.13): room made for a volume is not made again within it.
+ */
+export const SANDBOX_ROOM_SETTLE_MS = 30_000;
 /** How long the manager waits for the supervisor's `ctl status`; unanswered, it asks again on the next step. */
 const STATUS_TIMEOUT_MS = 15_000;
 
@@ -180,7 +193,7 @@ export function extractLandingStepIdFromPurpose(purpose: string | null | undefin
 
 /** What sandbox_create asks for (§7.1), once the route has settled who asks and for which session. */
 export interface SandboxCreateRequest {
-  kind?: 'LINUX' | 'ANDROID';
+  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
   profile?: string;
   accountId: string;
   createdBySessionId: string | null;
@@ -263,6 +276,9 @@ export interface SandboxLifecycleReadiness {
   androidCanaryPending?(profile: 'api36-phone' | 'api36-tablet'): boolean;
   androidWaitingForRoom?(profile: 'api36-phone' | 'api36-tablet'): boolean;
   androidRefusal?(profile?: string): Promise<AndroidRefusal | null>;
+  windowsCanaryPending?(profile: 'win11-dev'): boolean;
+  windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
+  windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
   canaryIsDueForQueue?(): boolean;
@@ -334,10 +350,13 @@ export class SandboxLifecycle {
    */
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
     const android = request.kind === 'ANDROID';
+    const windows = request.kind === 'WINDOWS';
     let imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     let noRoom: boolean;
-    const profile = request.profile ?? 'api36-phone';
-    if (android) {
+    const profile = request.profile ?? (windows ? WINDOWS_DEFAULT_PROFILE : 'api36-phone');
+    if (windows) {
+      ({ imageRef, noRoom } = await this.windowsGate(request, profile));
+    } else if (android) {
       if (request.seed) throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
       if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
         throw new BadRequestException({ code: 'ANDROID_PROFILE_FIXED', message: 'The Android profile fixes the image and size.' });
@@ -352,7 +371,7 @@ export class SandboxLifecycle {
       imageRef = this.sandbox.android.profiles[profile].image;
       noRoom = this.readiness?.androidWaitingForRoom?.(profile) ?? false;
     } else {
-      if (request.profile !== undefined) throw new BadRequestException('Only Android creates accept a profile.');
+      if (request.profile !== undefined) throw new BadRequestException('Only Android and Windows creates accept a profile.');
       noRoom = (await this.mayStart()).noRoom;
     }
     try {
@@ -377,8 +396,9 @@ export class SandboxLifecycle {
       purpose,
       imageRef,
       ...(android && { kind: 'ANDROID', androidProfile: profile, imageDigest: imageRef.split('@')[1], podName: sandboxRunPodName(id) }),
-      pvcName: android ? null : sandboxPvcName(id),
-      stateDeadlineAt: deadlineOf(this.deadlines, android ? 'STARTING' : 'RESOLVING', now),
+      ...(windows && { kind: 'WINDOWS', windowsProfile: profile, imageDigest: imageRef.split('@')[1], podName: sandboxRunPodName(id) }),
+      pvcName: android || windows ? null : sandboxPvcName(id),
+      stateDeadlineAt: deadlineOf(this.deadlines, android || windows ? 'STARTING' : 'RESOLVING', now),
       seedRequested: request.seed === true,
       ttlMinutes,
       cpuMillis: request.cpuMillis,
@@ -393,12 +413,34 @@ export class SandboxLifecycle {
   }
 
   /**
+   * A Windows create's gate (docs/windows-sandbox-design.md §5, §8): refused by the Windows gate alone, in its order,
+   * and never by Linux or Android readiness. Passed, its image is the profile's, pinned by digest, and it is queued at
+   * the call (BEHIND) while that profile's canary waits for room. A seed is accepted.
+   */
+  private async windowsGate(request: SandboxCreateRequest, profile: string): Promise<{ imageRef: string; noRoom: boolean }> {
+    if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
+      throw new BadRequestException({ code: 'WINDOWS_PROFILE_FIXED', message: "A Windows sandbox's image and size come from its profile." });
+    }
+    if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
+    const refusal = this.readiness?.windowsRefusal ? await this.readiness.windowsRefusal(request.profile)
+      : { code: 'WINDOWS_SANDBOX_DISABLED' as const, message: 'Windows sandboxes are turned off on this deployment.' };
+    if (refusal?.code === 'WINDOWS_SANDBOX_DISABLED') throw new ForbiddenException(refusal);
+    if (refusal?.code === 'WINDOWS_PROFILE_UNKNOWN') throw new BadRequestException(refusal);
+    if (refusal) throw new ServiceUnavailableException(refusal);
+    const name = windowsProfiles.find(known => known === profile);
+    const config = this.sandbox.windows;
+    if (!config?.enabled || !name) throw new BadRequestException({ code: 'WINDOWS_PROFILE_UNKNOWN', message: 'The Windows profile is win11-dev.' });
+    return { imageRef: config.profiles[name].image, noRoom: this.readiness?.windowsWaitingForRoom?.(name) ?? false };
+  }
+
+  /**
    * sandbox_wake: compute again, at the size it asks for, and WAKING; the worker starts the run Pod. Like a create, it
    * is QUEUED at the call instead when it may not pass an earlier queued request, or the canary waits for room (§16.1).
    */
   async wake(request: SandboxWakeRequest): Promise<ManagedSandbox> {
-    const device = await this.prisma.managedSandbox.findFirst({ where: { id: request.sandboxId, accountId: request.accountId, deploymentId: this.deploymentId, kind: 'ANDROID' }, select: { id: true } });
-    if (device) throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'wake', message: 'Android devices are discarded on stop. Create a new Android sandbox.' });
+    const device = await this.prisma.managedSandbox.findFirst({ where: { id: request.sandboxId, accountId: request.accountId, deploymentId: this.deploymentId, kind: { in: ['ANDROID', 'WINDOWS'] } }, select: { kind: true } });
+    if (device?.kind === 'ANDROID') throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'wake', message: 'Android devices are discarded on stop. Create a new Android sandbox.' });
+    if (device?.kind === 'WINDOWS') throw new BadRequestException({ code: 'SANDBOX_WINDOWS_ACTION_UNSUPPORTED', operation: 'wake', message: 'Windows sandboxes are discarded on stop. Create a new Windows sandbox.' });
     const { noRoom } = await this.mayStart();
     const now = this.now();
     const row = await wakeSandbox(this.prisma, {
@@ -427,7 +469,7 @@ export class SandboxLifecycle {
     const row = await inSandboxAccount(this.prisma, accountId, async (tx) => {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
-      if (WITH_RUN_POD.includes(found.state) || (found.kind === 'ANDROID' && (['QUEUED', 'STARTING'].includes(found.state) || (found.state === 'STOPPING' && !found.stopReason)))) {
+      if (WITH_RUN_POD.includes(found.state) || (isEphemeralSandbox(found.kind) && (['QUEUED', 'STARTING'].includes(found.state) || (found.state === 'STOPPING' && !found.stopReason)))) {
         await this.stopIn(tx, found, reason, now);
       } else if (BEFORE_RUN.includes(found.state) || (found.state === 'QUEUED' && found.queuedFrom !== 'WAKING')) {
         await this.failIn(tx, found, `${found.state}: stopped (${reason}) before it first ran.`, now);
@@ -643,7 +685,7 @@ export class SandboxLifecycle {
       case 'RUNNING':
         return this.watch(row);
       case 'STOPPING':
-        if (row.kind === 'ANDROID' && row.stopReason === null) return this.finishReset(row, now);
+        if (isEphemeralSandbox(row.kind) && row.stopReason === null) return this.finishReset(row, now);
         return this.finishStop(row, now);
       case 'FAILED':
       case 'PURGED':
@@ -701,6 +743,7 @@ export class SandboxLifecycle {
         claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
         if (!claim && quotaRefused(error)) {
           await this.refusedRoom(row, `its volume ${row.pvcName}`, error, false);
+          await this.makeRoom(row, error);
           return false;
         }
       }
@@ -774,12 +817,13 @@ export class SandboxLifecycle {
    * accepts commands, its egress proven (§4.3 step 2). A wake first waits out the volume's previous attachment (§4.2).
    */
   private runPod(row: ManagedSandbox): Pod {
+    if (row.kind === 'WINDOWS') return buildWindowsSandboxRunPod(row, this.sandbox);
     return row.kind === 'ANDROID' ? buildAndroidSandboxRunPod(row, this.sandbox) : buildSandboxRunPod(row, this.sandbox);
   }
 
   private async start(row: ManagedSandbox): Promise<boolean> {
     // The unpack Pod is done with the volume before the run Pod mounts it.
-    const unpackPod = row.kind === 'ANDROID' ? null : await this.kube.pods.get(sandboxUnpackPodName(row.id));
+    const unpackPod = isEphemeralSandbox(row.kind) ? null : await this.kube.pods.get(sandboxUnpackPodName(row.id));
     if (unpackPod) {
       await this.deletePod(unpackPod, 0);
       this.waiting.set(row.id, 'waiting for the unpack Pod to go');
@@ -817,8 +861,10 @@ export class SandboxLifecycle {
     }
     const seen = sandboxPodState(pod);
     if (seen.state === 'ENDED') {
-      const detail = podFailure(pod, "the sandbox's supervisor");
-      if (row.kind === 'ANDROID' && detail.includes('NETWORK_UNCONFINED')) await this.note(row, { networkBreachAt: this.now() });
+      // Before its first readiness a machine fails with its supervisor's reason (docs/windows-sandbox-design.md §6).
+      const detail = row.kind === 'WINDOWS' ? windowsFailure(pod) : podFailure(pod, "the sandbox's supervisor");
+      const breach = row.kind === 'WINDOWS' ? windowsReason(pod) === 'NETWORK_UNCONFINED' : row.kind === 'ANDROID' && detail.includes('NETWORK_UNCONFINED');
+      if (breach) await this.note(row, { networkBreachAt: this.now() });
       await this.fail(row, `${row.state}: ${detail}`);
       return true;
     }
@@ -831,7 +877,7 @@ export class SandboxLifecycle {
       this.waiting.set(row.id, `waiting for its supervisor to accept commands (${status})`);
       return true;
     }
-    if (row.kind === 'ANDROID' && (!pod.metadata.uid || (await this.kube.pods.get(runName))?.metadata.uid !== pod.metadata.uid)) return true;
+    if (isEphemeralSandbox(row.kind) && (!pod.metadata.uid || (await this.kube.pods.get(runName))?.metadata.uid !== pod.metadata.uid)) return true;
     const now = this.now();
     const seeding = row.state === 'STARTING' && row.seedRequested;
     const moved = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
@@ -860,8 +906,10 @@ export class SandboxLifecycle {
     if (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN') return row.state === 'SEEDING';
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
-    const detail = row.kind === 'ANDROID' && pod ? podFailure(pod, 'Android supervisor') : null;
-    const breach = detail?.includes('NETWORK_UNCONFINED');
+    // A Windows machine that was ready records its watchdog's reason as LOST, unless it is a proven network breach or a
+    // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6).
+    const detail = !pod ? null : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : null;
+    const breach = row.kind === 'WINDOWS' ? !!pod && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
     const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
     const moved = await inSandboxAccount(this.prisma, row.accountId, async tx => {
@@ -875,21 +923,33 @@ export class SandboxLifecycle {
     return true;
   }
 
-  async beginAndroidReset(accountId: string, sandboxId: string, sessionId: string | null, resetId: string) {
-    if (!/^[0-9a-f]{32}$/.test(resetId)) throw new BadRequestException('Invalid Android reset ID.');
+  /**
+   * A reset of an Android device or a Windows machine (docs/windows-sandbox-design.md §3): its ID recorded as a
+   * `reset-R` exec row, RUNNING → STOPPING with a null stop reason, under the account's lock. The same ID returns the
+   * same operation; another while one is pending is 409 ANDROID_RESET_IN_PROGRESS or WINDOWS_RESET_IN_PROGRESS. A
+   * Windows reset is bounded by its profile's canary deadline: a restore and §5's checks, as a canary proves them.
+   */
+  async beginReset(accountId: string, sandboxId: string, sessionId: string | null, resetId: string) {
+    if (!/^[0-9a-f]{32}$/.test(resetId)) throw new BadRequestException('Invalid reset ID.');
     const commandId = 'reset-' + resetId;
     const operation = await inSandboxAccount(this.prisma, accountId, async tx => {
       const row = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!row) throw new NotFoundException('sandbox not found');
-      if (row.kind !== 'ANDROID') throw new BadRequestException({ code: 'SANDBOX_ANDROID_REQUIRED', message: 'Reset requires an Android sandbox.' });
+      if (!isEphemeralSandbox(row.kind)) throw new BadRequestException({ code: 'SANDBOX_ANDROID_REQUIRED', message: 'This operation requires an Android or Windows sandbox.' });
+      const windows = row.kind === 'WINDOWS';
       const prior = await tx.managedSandboxExec.findUnique({ where: { sandboxId_commandId: { sandboxId, commandId } } });
       if (prior) {
         if (prior.sessionId !== sessionId) throw new NotFoundException('reset not found');
         return prior;
       }
-      if (row.state === 'STOPPING' && !row.stopReason) throw new ConflictException({ code: 'ANDROID_RESET_IN_PROGRESS', message: 'The device is already resetting.' });
-      if (row.state !== 'RUNNING') throw new ConflictException('Only a running Android device can reset.');
-      const seconds = this.sandbox.android?.enabled ? this.sandbox.android.canary.bootTimeoutSeconds : 120;
+      if (row.state === 'STOPPING' && !row.stopReason) {
+        throw new ConflictException(windows ? { code: 'WINDOWS_RESET_IN_PROGRESS', message: 'This Windows sandbox is already resetting.' }
+          : { code: 'ANDROID_RESET_IN_PROGRESS', message: 'The device is already resetting.' });
+      }
+      if (row.state !== 'RUNNING') throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: windows ? 'Only a running Windows sandbox can reset.' : 'Only a running Android device can reset.' });
+      const seconds = windows
+        ? (this.sandbox.windows?.enabled ? this.sandbox.windows.canary.deadlineSeconds : 180)
+        : (this.sandbox.android?.enabled ? this.sandbox.android.canary.bootTimeoutSeconds : 120);
       const now = this.now();
       await this.move(tx, row, { state: 'STOPPING', stopReason: null, stateDeadlineAt: new Date(now.getTime() + seconds * 1000) });
       return tx.managedSandboxExec.create({ data: { sandboxId, sessionId, commandId, startedAt: now } });
@@ -908,12 +968,14 @@ export class SandboxLifecycle {
     let ready = false;
     if (reset && /^[0-9a-f]{32}$/.test(reset) && pod?.metadata.uid && sandboxPodState(pod).state === 'RUNNING'
         && row.stateDeadlineAt && now < row.stateDeadlineAt) {
-      const exec = await this.kube.exec(pod.metadata.name, { container: 'emulator', command: ['/.orbit/orbit-emu-init', 'ctl', 'reset', reset] });
+      const exec = await this.kube.exec(pod.metadata.name, row.kind === 'WINDOWS'
+        ? { container: WINDOWS_CONTAINER, command: [WINDOWS_INIT, 'ctl', 'reset', reset] }
+        : { container: 'emulator', command: ['/.orbit/orbit-emu-init', 'ctl', 'reset', reset] });
       const timer = setTimeout(() => exec.close(), row.stateDeadlineAt.getTime() - now.getTime());
       timer.unref();
       try {
         const result = await exec.done;
-        ready = result.exitCode === 0 && await this.supervisorState(pod.metadata.name, 'ANDROID') === 'confined'
+        ready = result.exitCode === 0 && await this.supervisorState(pod.metadata.name, row.kind) === 'confined'
           && (await this.kube.pods.get(pod.metadata.name))?.metadata.uid === pod.metadata.uid;
       } finally { clearTimeout(timer); exec.close(); }
     }
@@ -938,17 +1000,18 @@ export class SandboxLifecycle {
       this.waiting.set(row.id, late ? 'waiting for its run Pod to go after a delete with no grace' : 'waiting for its run Pod to stop');
       return true;
     }
+    const ephemeral = isEphemeralSandbox(row.kind);
     const stopped = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
       const moved = await this.move(tx, row, {
-        state: row.kind === 'ANDROID' ? 'PURGED' : 'STOPPED',
-        ...(row.kind === 'ANDROID' && { purgedAt: now }),
+        state: ephemeral ? 'PURGED' : 'STOPPED',
+        ...(ephemeral && { purgedAt: now }),
         stoppedAt: now,
-        purgeAt: row.kind === 'ANDROID' ? null : new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS),
+        purgeAt: ephemeral ? null : new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS),
         podName: null,
         stateDeadlineAt: null,
       });
       if (!moved) return false;
-      if (row.kind === 'ANDROID') await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'PURGED', at: now, purgeReason: row.purgeReason ?? undefined });
+      if (ephemeral) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'PURGED', at: now, purgeReason: row.purgeReason ?? undefined });
       await releaseSandboxCompute(tx, row.id, now);
       await this.endExecs(tx, row.id, execEndOf(row.stopReason), now);
       return true;
@@ -985,31 +1048,14 @@ export class SandboxLifecycle {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
       if (found.state === 'PURGED') return found;
-      if (found.kind === 'ANDROID' && found.reservedPods > 0 && reason !== 'EXPIRED') {
+      if (isEphemeralSandbox(found.kind) && found.reservedPods > 0 && reason !== 'EXPIRED') {
         if (found.state !== 'STOPPING' || found.stopReason === null) await this.stopIn(tx, found, stopReasonOfPurge(reason), now);
         return tx.managedSandbox.update({ where: { id: found.id }, data: { purgeReason: reason } });
       }
       const kept = found.state === 'STOPPED' || (found.state === 'FAILED' && found.hasRun);
       // The clock takes only what is still kept and due: a sandbox woken in the meantime is not purged (§6).
       if (reason === 'EXPIRED' && !(kept && found.purgeAt && found.purgeAt <= now)) return found;
-      const running = found.reservedPods > 0;
-      const queued = found.state === 'QUEUED';
-      const moved = await this.move(tx, found, {
-        state: 'PURGED',
-        purgeReason: reason,
-        purgedAt: now,
-        stateDeadlineAt: null,
-        ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
-        ...(queued ? { ...NOT_QUEUED, queuedMs: waitedMs(found, now) } : {}),
-      });
-      // A delete takes a queued sandbox out of the queue (§16.4).
-      if (moved && queued) await this.queueEndedIn(tx, found, 'CANCELLED', now);
-      if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
-      if (moved && running) {
-        await releaseSandboxCompute(tx, found.id, now);
-        await this.endExecs(tx, found.id, 'KILLED', now);
-        await closeSandboxRun(tx, found.id, now);
-      }
+      await this.purgeIn(tx, found, reason, now);
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
     if (row.state === 'STOPPING') this.onChange(row.id);
@@ -1020,6 +1066,130 @@ export class SandboxLifecycle {
       this.onChange(row.id);
     }
     return row;
+  }
+
+  /**
+   * PURGED, in the account's transaction, as read there: compute given back if it held some, a queued one taken out
+   * of the queue, and its line of history. True when this moved it. Its Pods and volume go once it has committed.
+   */
+  private async purgeIn(tx: Prisma.TransactionClient, found: ManagedSandbox, reason: ManagedSandboxPurgeReason, now: Date): Promise<boolean> {
+    const running = found.reservedPods > 0;
+    const queued = found.state === 'QUEUED';
+    const moved = await this.move(tx, found, {
+      state: 'PURGED',
+      purgeReason: reason,
+      purgedAt: now,
+      stateDeadlineAt: null,
+      ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
+      ...(queued ? { ...NOT_QUEUED, queuedMs: waitedMs(found, now) } : {}),
+    });
+    // A delete takes a queued sandbox out of the queue (§16.4).
+    if (moved && queued) await this.queueEndedIn(tx, found, 'CANCELLED', now);
+    if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
+    if (moved && running) {
+      await releaseSandboxCompute(tx, found.id, now);
+      await this.endExecs(tx, found.id, 'KILLED', now);
+      await closeSandboxRun(tx, found.id, now);
+    }
+    return moved;
+  }
+
+  /**
+   * The namespace's quota refused `row`'s volume (§16.13, the owner's decision of 2026-12-15): the deployment's oldest
+   * stopped sandboxes, of any account, are deleted until it fits, as `sandbox_delete` deletes one (`purgeIn`, then
+   * `settle`), with the purge reason RECYCLED. Nothing is deleted when the refusal names anything a volume does not
+   * give back, or when even every stopped sandbox would not be enough. Never throws: the row is queued either way.
+   */
+  private async makeRoom(row: ManagedSandbox, error: KubeApiError): Promise<void> {
+    const short = volumeShortfall(error);
+    if (!short) return;
+    const now = this.now();
+    let evicted: ManagedSandbox[];
+    try {
+      evicted = await inSandboxRoom(this.prisma, this.deploymentId, (tx) => this.evictIn(tx, row, short, now));
+    } catch (failure) {
+      this.log.error(`sandbox ${row.id}: no room could be made for its volume, and it waits in the queue: ${(failure as Error).message}`);
+      return;
+    }
+    for (const gone of evicted) {
+      this.log.warn(
+        `sandbox ${gone.id} of account ${gone.accountId} (${gone.diskGiB} GiB, last stopped ${gone.stoppedAt?.toISOString() ?? 'never'}) was deleted to make room for sandbox ${row.id}: the namespace's ResourceQuota refused its volume`,
+      );
+      this.waiting.delete(gone.id);
+      try {
+        await this.settle(gone);
+      } catch (failure) {
+        this.log.error(`sandbox ${gone.id}: its volume was not deleted after it was deleted to make room, and is tried again: ${(failure as Error).message}`);
+      }
+      this.onChange(gone.id);
+    }
+  }
+
+  /**
+   * The choice of `makeRoom`, under the deployment's room lock: what is needed is the refusal's shortfall, plus the
+   * volumes of the queued requests ahead of `row` that wait for theirs (when they fit together), less the volumes
+   * Kubernetes may still count (purged in the last 30 s, or whose claim deletion Orbit has not seen through). The
+   * oldest kept sandboxes that hold no compute and name no Pod are purged until it is covered, each re-read under its
+   * account's lock. The rows purged here.
+   */
+  private async evictIn(tx: Prisma.TransactionClient, row: ManagedSandbox, short: VolumeShortfall, now: Date): Promise<ManagedSandbox[]> {
+    const asking = await tx.managedSandbox.findFirst({ where: { id: row.id, deploymentId: this.deploymentId, state: 'QUEUED', queuedFrom: 'PROVISIONING' } });
+    if (!asking) return [];
+    const going = await tx.managedSandbox.findMany({
+      where: {
+        deploymentId: this.deploymentId,
+        state: 'PURGED',
+        pvcName: { not: null },
+        diskGiB: { gt: 0 },
+        OR: [{ reservedDiskGiB: { gt: 0 } }, { purgedAt: { gte: new Date(now.getTime() - SANDBOX_ROOM_SETTLE_MS) } }],
+      },
+      select: { diskGiB: true },
+    });
+    const ahead = await tx.managedSandbox.findMany({
+      where: {
+        deploymentId: this.deploymentId,
+        state: 'QUEUED',
+        queuedFrom: 'PROVISIONING',
+        OR: [{ requestedAt: { lt: asking.requestedAt } }, { requestedAt: asking.requestedAt, id: { lt: asking.id } }],
+      },
+      select: { diskGiB: true },
+    });
+    const evictable = { deploymentId: this.deploymentId, kind: 'LINUX', reservedDiskGiB: { gt: 0 }, reservedPods: 0, podName: null, OR: [{ state: 'STOPPED' }, { state: 'FAILED', hasRun: true }] } satisfies Prisma.ManagedSandboxWhereInput;
+    const candidates = await tx.managedSandbox.findMany({
+      where: evictable,
+      orderBy: [{ stoppedAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, accountId: true, diskGiB: true },
+    });
+    const sum = (rows: Array<{ diskGiB: number }>) => rows.reduce((total, r) => total + r.diskGiB * GIB, 0);
+    /**
+     * The oldest candidates that cover what `waiting` needs beside `row`; null when all of them would not. Whether it
+     * can fit is judged as if the volumes still going were already counted out, and how much to delete as if they
+     * were not yet: either way, the doubt deletes less, never more.
+     */
+    const covering = (waiting: Array<{ diskGiB: number }>) => {
+      const rawBytes = short.storageBytes === undefined ? 0 : short.storageBytes + sum(waiting);
+      const rawClaims = short.claims === undefined ? 0 : short.claims + waiting.length;
+      if (rawBytes > sum(candidates) || rawClaims > candidates.length) return null;
+      const [needBytes, needClaims] = [rawBytes - sum(going), rawClaims - going.length];
+      const chosen: typeof candidates = [];
+      let [bytes, claims] = [0, 0];
+      for (const candidate of candidates) {
+        if (bytes >= needBytes && claims >= needClaims) break;
+        chosen.push(candidate);
+        bytes += candidate.diskGiB * GIB;
+        claims += 1;
+      }
+      return chosen;
+    };
+    const chosen = (ahead.length ? covering(ahead) : null) ?? covering([]) ?? [];
+    const evicted: ManagedSandbox[] = [];
+    for (const { id, accountId } of chosen) {
+      await lockSandboxAccount(tx, accountId);
+      // Read again under its account's lock: one woken or deleted since is passed over.
+      const found = await tx.managedSandbox.findFirst({ where: { ...evictable, id } });
+      if (found && (await this.purgeIn(tx, found, 'RECYCLED', now))) evicted.push(await tx.managedSandbox.findFirstOrThrow({ where: { id } }));
+    }
+    return evicted;
   }
 
   /**
@@ -1096,7 +1266,7 @@ export class SandboxLifecycle {
     // A queued wake that is stopped left the queue (§16.4); STOPPING then finds no run Pod, or deletes the one a pass made.
     if (queued) await this.queueEndedIn(tx, row, 'CANCELLED', now);
     await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: reason, at: now });
-    if (row.kind === 'ANDROID') await this.endExecs(tx, row.id, execEndOf(reason), now);
+    if (isEphemeralSandbox(row.kind)) await this.endExecs(tx, row.id, execEndOf(reason), now);
     await closeSandboxRun(tx, row.id, now);
     return true;
   }
@@ -1110,7 +1280,8 @@ export class SandboxLifecycle {
 
   /**
    * The namespace's ResourceQuota refused the sandbox's volume or a Pod: there is no room for it now, and Orbit stops
-   * nothing to make some (§5). It joins the queue from the state it is in (§16.1). Kubernetes' own words, which carry
+   * nothing to make some (§5); for a volume, the caller then deletes stopped sandboxes for it (`makeRoom`, §16.13). It
+   * joins the queue from the state it is in (§16.1). Kubernetes' own words, which carry
    * the quota's figures, go to the operator's log only. A refused Pod with no other Pod of the deployment in the
    * namespace is the first of the two refusals that say it cannot fit (§16.4).
    */
@@ -1273,7 +1444,8 @@ export class SandboxLifecycle {
     if (!this.enabled) return pass;
     const kinds = await this.prisma.managedSandbox.findMany({ distinct: ['kind'], select: { kind: true }, where: { deploymentId: this.deploymentId, state: 'QUEUED' } });
     if (!kinds.length) return pass;
-    const hasAndroid = kinds.some(row => row.kind === 'ANDROID');
+    // Android and Windows (KVM) requests are gated by their own readiness, never by Linux's (docs/windows-sandbox-design.md §5).
+    const hasAndroid = kinds.some(row => isEphemeralSandbox(row.kind));
     const hasLinux = kinds.some(row => row.kind === 'LINUX');
     const canaryDue = () => hasLinux && (this.readiness?.canaryIsDueForQueue?.() ?? false);
     if (!hasAndroid && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
@@ -1301,9 +1473,15 @@ export class SandboxLifecycle {
           const profile = row.androidProfile;
           if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal
               || this.readiness.androidCanaryPending?.(profile) || await this.readiness.androidRefusal(profile) || this.readiness.androidWaitingForRoom?.(profile)) continue;
+        } else if (row.kind === 'WINDOWS') {
+          // A queued Windows Pod may start only after a successful proof of its profile.
+          const profile = windowsProfiles.find(known => known === row.windowsProfile);
+          if (!profile || !this.readiness?.windowsRefusal
+              || this.readiness.windowsCanaryPending?.(profile) || await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
         } else if (linuxWaiting || linuxRefused) continue;
         const room = roomQueuedFor(row.queuedFrom);
-        if (row.kind === 'ANDROID' && waiting.kvm.length > 0) continue;
+        // The node's KVM slots are shared by Android and Windows: one refused by the scheduler holds back the other.
+        if (isEphemeralSandbox(row.kind) && waiting.kvm.length > 0) continue;
         if (waiting[room].some((earlier) => noSmaller(room, row, earlier))) continue;
         if (!(await this.renewPassLease())) break;
         pass.tried.push(row.id);
@@ -1318,7 +1496,7 @@ export class SandboxLifecycle {
         // One that was not given room is not passed by a later one that is no smaller; nor is one that went back to
         // RESOLVING, which holds its place and has not asked for its room yet; nor, in this pass, one the scheduler
         // refused before, which is presumed refused again once given its Pod: the scheduler answers 30 s later (§16.11).
-        if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[row.kind === 'ANDROID' && row.queueCause === 'SCHEDULER' ? 'kvm' : room].push(row);
+        if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[isEphemeralSandbox(row.kind) && row.queueCause === 'SCHEDULER' ? 'kvm' : room].push(row);
       }
       return pass;
     } finally {
@@ -1342,6 +1520,7 @@ export class SandboxLifecycle {
         } catch (error) {
           if (quotaRefused(error)) {
             if (row.queueCause !== 'QUOTA') await this.transition(row, { queueCause: 'QUOTA' });
+            await this.makeRoom(row, error);
             return 'none';
           }
           if (!(error instanceof KubeApiError && error.status === 409)) throw error;
@@ -1364,7 +1543,7 @@ export class SandboxLifecycle {
     if (!unpacking) {
       // As `start` does before it makes a run Pod: the unpack Pod is done with the volume, an earlier run Pod is gone,
       // and a wake's old attachment has been released. Until then there is nothing to ask for.
-      const unpackPod = row.kind === 'ANDROID' ? null : await this.kube.pods.get(sandboxUnpackPodName(row.id));
+      const unpackPod = isEphemeralSandbox(row.kind) ? null : await this.kube.pods.get(sandboxUnpackPodName(row.id));
       if (unpackPod) {
         await this.deletePod(unpackPod, 0);
         return 'none';
@@ -1624,7 +1803,8 @@ export class SandboxLifecycle {
     const out: Buffer[] = [];
     let exec: KubeExec;
     try {
-      exec = await this.kube.exec(podName, { ...(kind === 'ANDROID' && { container: 'emulator' }), command: [kind === 'ANDROID' ? '/.orbit/orbit-emu-init' : SANDBOX_INIT, 'ctl', 'status'], onStdout: (chunk) => out.push(chunk) });
+      const [container, init] = kind === 'ANDROID' ? ['emulator', '/.orbit/orbit-emu-init'] : kind === 'WINDOWS' ? [WINDOWS_CONTAINER, WINDOWS_INIT] : [undefined, SANDBOX_INIT];
+      exec = await this.kube.exec(podName, { ...(container && { container }), command: [init, 'ctl', 'status'], onStdout: (chunk) => out.push(chunk) });
     } catch (error) {
       return `ctl status could not be run: ${(error as Error).message}`;
     }
@@ -1634,7 +1814,7 @@ export class SandboxLifecycle {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return `ctl status exited ${exitCode}`;
       const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { ready?: unknown; state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
-      if (kind === 'ANDROID') status.state = status.ready === true ? 'confined' : 'booting';
+      if (isEphemeralSandbox(kind)) status.state = status.ready === true ? 'confined' : 'booting';
       if (typeof status.state !== 'string') return 'ctl status named no state';
       const breaches = Array.isArray(status.breaches)
         ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
@@ -1687,7 +1867,7 @@ export class SandboxLifecycle {
   private async deadlineClause(row: ManagedSandbox): Promise<string | null> {
     if (row.state !== 'UNPACKING' && row.state !== 'STARTING' && row.state !== 'WAKING') return null;
     const unpacking = row.state === 'UNPACKING';
-    if (!unpacking && row.kind !== 'ANDROID' && (await this.kube.pods.get(sandboxUnpackPodName(row.id)))) return 'it was waiting for the unpack Pod to go';
+    if (!unpacking && !isEphemeralSandbox(row.kind) && (await this.kube.pods.get(sandboxUnpackPodName(row.id)))) return 'it was waiting for the unpack Pod to go';
     const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : this.runPod(row);
     const pod = await this.kube.pods.get(expected.metadata.name);
     if (pod && (pod.metadata.deletionTimestamp || (!unpacking && !sameResources(pod, expected)))) {
@@ -1825,6 +2005,32 @@ function podFailure(pod: Pod, what: string): string {
   ].filter(Boolean);
   const message = (ended?.message ?? pod.status?.message ?? '').trim();
   return `${what} ended${parts.length ? ` (${parts.join(', ')})` : ''}${message ? `: ${message}` : '.'}`.replace(/([^.])$/, '$1.');
+}
+
+/**
+ * The Windows supervisor's own words (docs/windows-sandbox-design.md §6): one bounded `{"reason","message"}` in its
+ * termination log, read from the `vm` container. Null when it wrote none, as when the kubelet killed it.
+ */
+function windowsTermination(pod: Pod): { reason: string; message: string } | null {
+  const ended = pod.status?.containerStatuses?.find((c) => c.name === WINDOWS_CONTAINER)?.state?.terminated;
+  try {
+    const parsed = JSON.parse(ended?.message ?? '') as { reason?: unknown; message?: unknown };
+    if (typeof parsed.reason === 'string' && /^[A-Z_]{1,40}$/.test(parsed.reason)) {
+      return { reason: parsed.reason, message: typeof parsed.message === 'string' ? parsed.message.slice(0, 2000) : '' };
+    }
+  } catch { /* not the supervisor's record */ }
+  return null;
+}
+
+function windowsReason(pod: Pod): string | null {
+  return windowsTermination(pod)?.reason ?? null;
+}
+
+/** A Windows machine's end, in English: its watchdog's reason and message, or what Kubernetes said of the Pod. */
+function windowsFailure(pod: Pod): string {
+  const said = windowsTermination(pod);
+  if (!said) return podFailure(pod, 'The Windows supervisor');
+  return `The Windows supervisor ended: ${said.reason}${said.message ? `: ${said.message}` : '.'}`.replace(/([^.])$/, '$1.');
 }
 
 /** A Pod's phase and what its containers wait on, for a person reading why a state waited. */

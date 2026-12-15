@@ -131,6 +131,9 @@ export const INLINE_LANDING_COPY = {
   VIEW_DIFF: 'View diff',
   OPEN_TASK_SESSION: 'Open task session',
   CANCEL: 'Cancel',
+  DETAILS: 'Details',
+  LANDING_DETAILS: 'Landing details',
+  MORE_RUNNING: (n: number) => `+ ${n} more running`,
   CANCEL_LANDING: 'Cancel landing',
   NOT_NOW: 'Not now',
   MERGE_INTO: (branch: string = DEFAULT_MAIN_BRANCH): string => `Merge into ${branch}`,
@@ -193,9 +196,9 @@ export const INLINE_LANDING_COPY = {
 
 /**
  * The landing card's words for a NEEDS_OWNER review and a decline (board
- * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Web only for now (Q5):
- * kept apart from `INLINE_LANDING_COPY`, whose every literal `landingPolicy.parity.test.ts` locks across
- * OrbitKit and Android, until iPhone/Mac and Android port these states with their own boards.
+ * `docs/mocks/landing-card-needs-owner`, frames C–G; owner picks 2026-12-12). Kept apart from
+ * `INLINE_LANDING_COPY`; `landingPolicy.parity.test.ts` locks every literal across OrbitKit and Android,
+ * which port these states with their own boards (`docs/mocks/landing-card-needs-owner-native`).
  */
 export const OWNER_REVIEW_LANDING_COPY = {
   COORDINATOR_SORTING: 'Coordinator is sorting out one check',
@@ -487,6 +490,13 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
     }
   });
 }
+
+/** Copy of the conversation's compact landing card (board docs/mocks/landing-card-compact-popup) that only the
+ *  cards with a coordinator question carry, so it stays outside the INLINE_LANDING_COPY lock; the owner-review
+ *  lock checks it across Web, OrbitKit and Android. */
+export const COMPACT_LANDING_COPY = {
+  ANSWER: 'Answer',
+} as const;
 
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */
 export function candidateStagePills(candidate: ProjectLandingCandidateDto): CandidateStagePill[] {

@@ -348,7 +348,7 @@ test('the sandbox queue: an unschedulable Pod is no room', { skip: !URL, concurr
     // A lone quota refusal, then an unschedulable Pod, then a lone quota refusal 30 s later: not ended.
     const q = await queueWorld(db);
     const b = await q.account();
-    q.quota({ 'requests.cpu': '2' });
+    q.quota({ 'requests.cpu': '1333m' });
     const mixed = await q.made(b, { cpuMillis: 4000 });
     assert.equal(mixed.state, 'QUEUED');
     assert.ok(mixed.queueEmptyRefusedAt, 'a lone quota refusal');
@@ -360,7 +360,7 @@ test('the sandbox queue: an unschedulable Pod is no room', { skip: !URL, concurr
     await q.lifecycle.advance(mixed.id);
     assert.deepEqual([(await q.row(mixed.id)).state, (await q.row(mixed.id)).queueCause, (await q.row(mixed.id)).queueEmptyRefusedAt], ['QUEUED', 'SCHEDULER', null]);
     q.cluster.scheduler = null;
-    q.quota({ 'requests.cpu': '2' });
+    q.quota({ 'requests.cpu': '1333m' });
     q.later(PASS);
     await q.lifecycle.queuePass();
     const refused = await q.row(mixed.id);

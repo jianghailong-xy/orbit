@@ -1,6 +1,7 @@
 import { androidSandboxSize } from './android-sandbox-profile';
+import { windowsSandboxSize } from './windows-sandbox-profile';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
-import { Prisma, type ManagedSandbox } from '@prisma/client';
+import { Prisma, type ManagedSandbox, type ManagedSandboxKind } from '@prisma/client';
 import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
@@ -41,7 +42,8 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  * ResourceQuota is full. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
  * of 2026-12-04): a create at it recycles the account's oldest stopped sandbox, in the create's own transaction
  * (`recycleAtKeptLimit`), and refuses `SANDBOX_KEPT_LIMIT` only when every kept sandbox holds compute. A wake takes no
- * new volume, so it is not held to the kept limit and recycles nothing.
+ * new volume, so it is not held to the kept limit and recycles nothing. Since 2026-12-15 a volume the quota refuses
+ * also recycles, across the deployment (`inSandboxRoom`; sandbox-lifecycle.ts `makeRoom`, §16.13).
  *
  * The account's own switch (Settings → Sandboxes, the preference `sandboxesEnabled`; §3) is read here too, inside
  * that lock: while it is off a create and a wake are refused 403 SANDBOXES_TURNED_OFF and nothing is written. Turning
@@ -62,6 +64,14 @@ const logger = new Logger('Sandboxes');
 
 /** pg_advisory_xact_lock namespace for the per-account sandbox serializer. */
 export const SANDBOX_LOCK_NAMESPACE = 4002020;
+
+/**
+ * Android and Windows machines have no volume (docs/windows-sandbox-design.md §3): they are discarded on stop, and are
+ * never kept, recycled, woken or swept for a PVC.
+ */
+export function isEphemeralSandbox(kind: ManagedSandboxKind | undefined): boolean {
+  return kind === 'ANDROID' || kind === 'WINDOWS';
+}
 
 /** A create at the kept limit with no stopped sandbox to recycle: every kept one holds compute. */
 export const SANDBOX_KEPT_LIMIT = 'SANDBOX_KEPT_LIMIT';
@@ -111,6 +121,34 @@ export async function inSandboxAccount<T>(
     },
     loggedRetry(logger, 'sandboxes.account'),
   );
+}
+
+/** pg_advisory_xact_lock namespace for the per-deployment room maker (docs/sandbox-design.md §16.13). */
+export const SANDBOX_ROOM_LOCK_NAMESPACE = 4002021;
+
+/**
+ * Run `work` as the only choice of sandboxes to delete for room in this deployment (§16.13). It takes the deployment's
+ * lock first; `work` takes each account's lock (`lockSandboxAccount`) before it writes that account's rows. Nothing
+ * that holds an account's lock waits for the deployment's, so that order closes no cycle.
+ */
+export async function inSandboxRoom<T>(
+  prisma: TransactionRunner<Prisma.TransactionClient>,
+  deploymentId: string,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return withTransactionRetry(
+    prisma,
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SANDBOX_ROOM_LOCK_NAMESPACE}::int, hashtext(${deploymentId}))`;
+      return work(tx);
+    },
+    loggedRetry(logger, 'sandboxes.room'),
+  );
+}
+
+/** The account's sandbox lock, in a transaction `inSandboxRoom` opened: what `inSandboxAccount` takes first. */
+export async function lockSandboxAccount(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SANDBOX_LOCK_NAMESPACE}::int, hashtext(${accountId}))`;
 }
 
 /** What a sandbox of this size holds while it has compute. */
@@ -199,7 +237,7 @@ function diskOfCpu(cpuMillis: number, diskGiB: number | undefined, sizes: Sandbo
 export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
-  | 'kind' | 'imageDigest' | 'androidProfile' | 'podName' | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
+  | 'kind' | 'imageDigest' | 'androidProfile' | 'windowsProfile' | 'podName' | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
 > & Partial<Pick<SandboxSize, 'cpuMillis'>> & {
   /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
   memoryMiB?: number;
@@ -288,17 +326,18 @@ export async function createSandbox(
   const { cpuMillis, memoryMiB, diskGiB, at, queue, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
-    const android = row.kind === 'ANDROID';
-    if (android && await tx.managedSandbox.count({ where: { accountId: row.accountId, reservedPods: { gt: 0 } } }) >= 2) {
-      refuse('SANDBOX_RUNNING_LIMIT', 'Stop a sandbox before starting another Android device. The account already holds two compute reservations.');
+    // An Android or Windows machine: its profile's fixed size, no volume, no disk, nothing recycled for it.
+    const fixed = row.kind === 'ANDROID' ? androidSandboxSize : row.kind === 'WINDOWS' ? windowsSandboxSize : null;
+    if (fixed && await tx.managedSandbox.count({ where: { accountId: row.accountId, reservedPods: { gt: 0 } } }) >= 2) {
+      refuse('SANDBOX_RUNNING_LIMIT', `Stop a sandbox before starting another ${row.kind === 'ANDROID' ? 'Android device' : 'Windows sandbox'}. The account already holds two compute reservations.`);
     }
-    const compute = android ? androidSandboxSize : computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
-    const size: SandboxSize = { ...compute, diskGiB: android ? 0 : diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
+    const compute = fixed ?? computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
+    const size: SandboxSize = { ...compute, diskGiB: fixed ? 0 : diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
-    const recycled = android ? null : await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
-    const held = computeOfSize(size, android ? androidSandboxSize.ephemeralMiB : sizes.ephemeralMiB);
-    if (android) held.reservedAttachments = 0;
-    const state = android ? 'STARTING' : 'RESOLVING';
+    const recycled = fixed ? null : await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
+    const held = computeOfSize(size, fixed ? fixed.ephemeralMiB : sizes.ephemeralMiB);
+    if (fixed) held.reservedAttachments = 0;
+    const state = fixed ? 'STARTING' : 'RESOLVING';
     // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
     // waits for room, it is written QUEUED and has asked Kubernetes for nothing.
     const queued = queue !== undefined
