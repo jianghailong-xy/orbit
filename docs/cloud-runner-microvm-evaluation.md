@@ -57,12 +57,8 @@ The runner, not the sandbox, is the weaker boundary.
    130–160 MiB and 250m of fixed overhead per pod. With 32 runners overcommitted 4:1 on a 62 GiB node that also runs
    Ceph, the number of awake runners .3 can hold would likely fall, possibly a lot. This must be measured before
    anything else.
-2. **Storage path.**
-   - The PVC is XFS (reflink) over `rbd-nbd`, mounted on the host. Under Kata it reaches the guest through
-     virtio-fs, so every `git`, `npm` and `go` metadata call crosses the VM boundary. That is usually faster than
-     gVisor's gofer and slower than runc.
-   - The fast path is `volumeMode: Block`: the guest mounts XFS itself. That is a storage-template change and needs
-     re-proving the reflink and fencing work.
+2. **Storage path: attached directly to the VM** (requirement, 2026-12-15). The volume does not pass through the
+   host's kernel or filesystem. See §4a.
 3. **The Drive mount.** The runner sees the Drive through the `drive.orbit.dev` CSI FUSE mount with
    `mountPropagation: HostToContainer`, which is also how a remount after a plugin restart reaches it. Kata does not
    carry host mount propagation into the guest the way runc does. This is the most likely functional blocker for
@@ -72,6 +68,49 @@ The runner, not the sandbox, is the weaker boundary.
    - kata-deploy on k3s, to repeat on every k3s upgrade, like the gVisor shim and the local Ceph-CSI patch.
    - VM boot adds about a second to each start.
    - CPU contention with the two KVM slots Android and Windows share.
+
+## 4a. Storage attached directly to the VM
+
+**Today**, Ceph-CSI on .3 maps each RBD image with `rbd-nbd`, and the host kernel mounts its XFS filesystem. The
+kubelet then binds that filesystem into the Pod. So the host kernel parses a filesystem whose contents the tenant
+writes. That is host attack surface a microVM boundary would otherwise leave open.
+
+**Target**: the RBD image becomes the guest's own virtio block device. The guest kernel mounts XFS. The host never
+maps or mounts it.
+
+Ways to do it:
+
+| Option | How | Ceph credential and network | Verdict |
+|---|---|---|---|
+| **A. Userspace storage daemon to vhost-user-blk** | Per VM, a trusted `qemu-storage-daemon` (or SPDK) opens the image with **librbd** and serves it to the VMM over a vhost-user-blk socket. Cloud Hypervisor supports vhost-user-blk; Firecracker's support is newer (to verify). | Stay on the host side, in the daemon; the guest sees only a block device | **Recommended** |
+| B. VMM's built-in RBD driver | QEMU's `rbd:` block driver, same idea in one process | Same as A, but only with QEMU, the largest VMM | Acceptable fallback |
+| C. The guest maps RBD itself | Kernel RBD inside the guest | **The CephX key and a route to the OSDs inside the tenant's VM.** That breaks §11 of sandbox-design ("no Orbit credential enters", Ceph addresses refused). | Rejected |
+
+"Not through the host" therefore means not through the host's **kernel block layer or filesystem**. With A, the
+bytes still pass through a host userspace process and the host's NIC. Only C avoids that, and C hands the tenant
+the storage cluster.
+
+What this changes:
+
+- **Security.** The host kernel no longer parses tenant XFS and holds no `nbd` device per tenant. The CephX key
+  stays out of the guest.
+- **The `rbd-nbd` workaround goes.** librbd handles the `aes256k` CephX keys that .3's 6.1 kernel cannot map.
+- **The reflink CSI patch may go.** `mkfs.xfs -m reflink=1` runs at first attach inside the guest, or in a trusted
+  provisioning step, instead of in Ceph-CSI's host-side NodeStage.
+- **Memory.** There is one cache layer, the guest's, and no host page cache for the volume (librbd's cache is
+  small and bounded). This softens, but does not remove, §4.1's overcommit problem.
+- **Performance.** librbd over vhost-user-blk avoids nbd's kernel-to-userspace round trip. It should match or beat
+  today's path; the spike measures it.
+- **Fencing improves.** A generation's writer is one librbd client. Stopping it can be proven by blocklisting that
+  client (`ceph osd blocklist add`) and taking the image's exclusive lock. That is a mechanical receipt, where today
+  it rests on the Pod disappearing or on the operator's receipt (managed-runner-design "FENCING").
+- **Snapshots and backup.** A consistent snapshot needs the filesystem frozen inside the guest (`fsfreeze` through
+  the guest agent), no longer on the host.
+- **Kubernetes does not do this out of the box.** CSI hands the runtime a host path or a host block device.
+  Option A needs one of:
+  1. Kata's direct-assigned volumes. runtime-rs has a vhost-user/SPDK volume type; its maturity is to verify. Plus a
+     small CSI node plugin that starts the daemon in NodePublish and registers the socket with Kata.
+  2. Our own per-node VM manager outside Kubernetes Pods (see §5).
 
 ## 5. Kata or Firecracker
 
@@ -88,6 +127,12 @@ The runner, not the sandbox, is the weaker boundary.
   Kubernetes backend: scheduling, PVC attach, fencing, NetworkPolicy, `pods/exec` and the admission webhooks. Its
   advantage is fast cold start and dense, short-lived VMs at scale. Neither is Orbit's problem today: one node,
   tens of long-lived runners. Not worth it.
+- **The direct-attach requirement (§4a) narrows the gap.**
+  - Firecracker's "block devices only" limit no longer matters for the data volume, since it is a block device
+    either way.
+  - Kata loses some of its "just a RuntimeClass" advantage, since it needs the direct-volume plugin.
+  - The other Pod volumes still decide it: the bootstrap Secret and the Drive. Kata keeps them working with no new
+    code; Firecracker needs a replacement for each, which is still a new backend.
 
 ## 6. Recommendation
 
@@ -111,8 +156,10 @@ without the owner.
 1. Install kata-deploy with Cloud Hypervisor.
 2. Run one runner Pod under runc, Kata and gVisor, and measure:
    - idle and post-build host RSS, and whether guest page cache is returned;
-   - `npm ci`, web vitest, and runner-go `go test ./...` wall time on a reflink XFS PVC over virtio-fs, and on a
-     block PVC;
+   - `npm ci`, web vitest, and runner-go `go test ./...` wall time on the volume attached directly (librbd to
+     vhost-user-blk to guest XFS, §4a), against today's host `rbd-nbd` mount;
+   - whether Kata's direct-assigned volume carries a vhost-user-blk device through Pod start, stop and a new
+     generation, and whether blocklisting the old librbd client fences it;
    - whether the Drive CSI FUSE mount is visible, and whether it survives a plugin restart (remount);
    - whether Codex bwrap and Antigravity `set_mode auto` work with userns allowed in the guest;
    - time to start a Pod, and whether `pods/exec`, the NetworkPolicy and the egress probe still hold.
