@@ -1503,7 +1503,7 @@ interface ChatSession {
 interface ChatSendVars {
   content: string;
   images: ComposerImage[];
-  intent: SessionTurnIntent;
+  intent?: SessionTurnIntent;
   shell?: boolean;
   /** What rides beside the words: the origin's `turnContext` of the chips shown when it went. */
   context?: Record<string, unknown>;
@@ -1759,7 +1759,7 @@ export function WikiChatSession({
         if (disposition !== 'SEND') throw new Error(sessionSendBlockedMessage(sessionResumeBlockedReasonOf(fresh)));
       }
       return sendChatTurn(sessionId, vars.content, vars.shell ? undefined : vars.context, {
-        intent: vars.intent,
+        intent: vars.intent ?? null,
         attachmentIds,
         kind: vars.shell ? 'shell' : undefined,
       });
@@ -1818,7 +1818,8 @@ export function WikiChatSession({
   });
 
   const onSend = (intentOverride?: SessionTurnIntent): void => {
-    const intent = intentOverride ?? defaultSendIntent;
+    // As on the session page: only "queue for next turn" names an intent; the server places the rest.
+    const intent = intentOverride;
     const words = draft.text.trim();
     if (send.isPending) return;
     const command = slashCommandName(words);
