@@ -211,6 +211,13 @@ const SYSTEM = 'You check one entry of a repository\'s wiki against the reposito
   + '"commits" holds what each commit the reason names, or that took an anchored path out ("removed"), changed: "-" lines taken out and "+" lines put in.\n'
   + 'What you are asked to do comes after the evidence.';
 
+/** What both readings say of the title on its own, before their verdict: a verdict that does not go with it is not taken (`TITLE_FOR`). */
+const TITLE_NOW = '"titleNow" is about the entry\'s title alone, read word for word, whatever became of the summary: "true" when what it says is so in the '
+  + 'repository now, "false" when the evidence shows it is not so, or that the thing it is about was taken out, and "unknown" when the evidence does not show either.';
+
+/** An entry is retired for a title that is false, and kept or put right under one that is true. */
+const TITLE_FOR: Partial<Record<string, string>> = { keep: 'true', amend: 'true', retire: 'false' };
+
 const RESEARCH_TASK = 'Say what should become of the entry.\n'
   + 'That an anchored file is missing decides nothing by itself. Ask what became of what the entry says: did it go on in another file, was it '
   + 'replaced by something else, or was it taken out?\n'
@@ -225,10 +232,11 @@ const RESEARCH_TASK = 'Say what should become of the entry.\n'
   + '- escalate: anything else, or any doubt.\n'
   + 'Answer with one JSON object and nothing else:\n'
   + '{"evidence": [{"path": "<a path shown>", "quote": "<one or two lines copied exactly from it>"}], "rationale": "<what the quotes show of what the '
-  + 'entry says, naming their files, in two or three sentences>", "answersReason": "<how that answers the reason, in one sentence>", "verdict": "keep" | '
+  + 'entry says, naming their files, in two or three sentences>", "answersReason": "<how that answers the reason, in one sentence>", "titleNow": "true" | "false" | "unknown", "verdict": "keep" | '
   + '"retire" | "amend" | "escalate", "summary": "<only for amend>"}\n'
   + 'Give one to four quotes, copied character for character from the text of a file or a change, each about what the entry says. For what is gone, '
-  + 'quote what it said ("before") or the lines taken out, not null.';
+  + 'quote what it said ("before") or the lines taken out, not null.\n'
+  + TITLE_NOW;
 
 const CONFIRM_TASK = 'A reader proposes the above. Find what is wrong with the proposal. Their quotes are in the evidence word for word.\n'
   + 'Reject a keep unless the quotes show that each thing the title and the summary say is true now, and the reason for the challenge does not '
@@ -241,7 +249,8 @@ const CONFIRM_TASK = 'A reader proposes the above. Find what is wrong with the p
   + 'Reject an amend unless the new summary is shown to be true, says everything that is still true in the old one, and the title and the fields agree '
   + 'with it, down to each name and number: an amend changes neither.\n'
   + 'When in doubt, reject.\n'
-  + 'Answer with one JSON object and nothing else: {"rationale": "<one sentence>", "verdict": "confirm" | "reject"}';
+  + `${TITLE_NOW} Decide it yourself, not from the proposal.\n`
+  + 'Answer with one JSON object and nothing else: {"titleNow": "true" | "false" | "unknown", "rationale": "<one sentence>", "verdict": "confirm" | "reject"}';
 
 /** The one JSON object of a model's answer with a verdict, fenced or not (`lastJSONObject`), or why there is none. */
 function answerOf(text: string): { value: Record<string, unknown> } | { refusal: string } {
@@ -286,7 +295,7 @@ const ABSENCE = /\b(?:no|not|never|without|nothing|lacks?|absent|missing|neither
 /**
  * Why an answer's evidence does not bear its verdict out, or null when it does. What can be held in code is: only quotes
  * that are in the evidence word for word count; one is about what the entry says; a keep rests on a file as it is now and meets the reason;
- * a retire rests on more than a file's silence.
+ * a retire rests on more than a file's silence; and the verdict goes with what the answer says of the title.
  */
 export function unsupported(value: Record<string, unknown>, question: Pick<Question, 'entry' | 'reason'>, evidence: ChallengeEvidence, repo: ChallengeRepo): string | null {
   const { verdict } = value;
@@ -296,6 +305,10 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
   const rationale = String(value.rationale);
   if (!quotes.some(({ path }) => rationale.includes(path.split('/').pop()!))) return 'its rationale names none of the files it quotes';
   if (typeof value.answersReason !== 'string' || value.answersReason.trim() === '') return 'it does not say how its quotes answer the reason';
+
+  if (value.titleNow !== TITLE_FOR[String(verdict)]) {
+    return `a ${String(verdict)} is for an entry whose title is ${TITLE_FOR[String(verdict)]} now, and it says of the title: ${String(value.titleNow ?? 'nothing').slice(0, 20)}`;
+  }
 
   const summary = verdict === 'amend' && typeof value.summary === 'string' ? value.summary : '';
   const claim = termsOf([question.entry.title, question.entry.summary, summary, ...strings(question.entry.fields)].join('\n'));
@@ -389,14 +402,15 @@ async function research(question: Question, repo: ChallengeRepo, ask: Ask, clean
   let second = confirm;
   for (let asked = 0; asked < WIKI_CHALLENGE_TRIAGE.asksMax; asked += 1) {
     const answer = answerOf(await ask(question.id, SYSTEM, second, 400));
-    if ('value' in answer && answer.value.verdict === 'confirm') {
+    const title = 'value' in answer ? answer.value.titleNow : undefined;
+    if ('value' in answer && answer.value.verdict === 'confirm' && title === TITLE_FOR[String(proposal.verdict)]) {
       return done({ verdict: proposal.verdict as WikiChallengeVerdict, rationale, evidence: quotes, ...(summary ? { summary } : {}) });
     }
-    if ('value' in answer && answer.value.verdict === 'reject') {
+    if ('value' in answer && (answer.value.verdict === 'reject' || (answer.value.verdict === 'confirm' && title !== undefined))) {
       return done({ verdict: 'escalate', evidence: quotes,
         rationale: `Not settled: a second reading rejected the proposal to ${String(proposal.verdict)}. ${said(answer.value, clean)} The research said: ${rationale}`.slice(0, 1_500) });
     }
-    refusal = 'refusal' in answer ? answer.refusal : 'its verdict is neither confirm nor reject';
+    refusal = 'refusal' in answer ? answer.refusal : answer.value.verdict === 'confirm' ? 'it does not say whether the title is true' : 'its verdict is neither confirm nor reject';
     second = `${confirm}\n\nYour last answer was not taken: ${refusal}. Answer again with one JSON object and nothing else.`;
   }
   return unread(refusal);

@@ -5415,12 +5415,15 @@ test('the notes pass is replayed the same way: a session that wrote another note
 
 /** The second reading's question: the material the research was asked with, then what it proposed. */
 const secondReading = (hit: Hit): boolean => hit.prompt.includes('\n\n{"proposal":');
-const CONFIRMED = '{"verdict": "confirm", "rationale": "The quotes show it."}';
+/** What an answer says of the entry's title beside its verdict. */
+const titleNow = (verdict: string): string => (verdict === 'retire' ? 'false' : 'true');
+/** The second reading agrees with what is proposed to it. */
+const confirmed = (hit: Hit): string => JSON.stringify({ titleNow: titleNow(JSON.parse(hit.prompt.split('\n\n')[1]!).proposal.verdict), verdict: 'confirm', rationale: 'The quotes show it.' });
 /** What a research question holds of the repository, whether or not it says an answer was not taken. */
 const materialOf = (hit: Hit) => JSON.parse(hit.prompt.split('\n\n')[0]!);
 /** An answer its evidence bears out, about an entry of `pendingChallenges`. */
 const researched = (verdict: string, over: Record<string, unknown> = {}): string => JSON.stringify({
-  verdict, summary: 'The app starts here.', evidence: [{ path: 'src/app.go', quote: '// main starts the app.' }],
+  titleNow: titleNow(verdict), verdict, summary: 'The app starts here.', evidence: [{ path: 'src/app.go', quote: '// main starts the app.' }],
   answersReason: 'The file says where the app starts.', rationale: 'src/app.go says that main starts the app.', ...over,
 });
 
@@ -5462,7 +5465,7 @@ test('automatic challenge research applies one reversible batch and leaves vouch
     ref: 'src/app.go', sha: REPO.sha, lineStart: 1, lineEnd: 1, verdict: 'verified', quote: 'package main',
     checkedBy: 'runner', viaEntryId: ids[0] } });
   h.model.answer = hit => {
-    if (secondReading(hit)) return CONFIRMED;
+    if (secondReading(hit)) return confirmed(hit);
     const material = materialOf(hit);
     assert.equal(material.files['src/app.go'], FOLDER_APP);
     return researched(material.reason);
@@ -5521,7 +5524,7 @@ test('open challenges reserve half the breaker before adds', { skip }, async () 
   await pendingChallenges(h, fx, 5);
   const extract = extractor(fx, 6);
   h.model.answer = hit => hit.prompt.startsWith('{"reason"')
-    ? (secondReading(hit) ? CONFIRMED : researched('retire')) : extract(hit);
+    ? (secondReading(hit) ? confirmed(hit) : researched('retire')) : extract(hit);
   h.maintenance.dossierPage = (async () => ({ ...(pageOf(fx) as Record<string, unknown>), from: encodeCursorToken(fx.spaceId, null) })) as unknown as WikiMaintenance['dossierPage'];
   await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
     { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
@@ -5656,7 +5659,7 @@ test('what the breaker holds back of a run\'s research is taken up by the next',
   const fx = await fixture(h, { activeEntries: 100, wholeFile: true });
   noDossiers(h, fx);
   await pendingChallenges(h, fx, 14);
-  h.model.answer = (hit) => (secondReading(hit) ? CONFIRMED : researched('retire'));
+  h.model.answer = (hit) => (secondReading(hit) ? confirmed(hit) : researched('retire'));
   const run = async (which: { jobId: string }) => {
     await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, which.jobId)).state),
       { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
@@ -6023,15 +6026,15 @@ test('phase 4 · bounded proactive staleness sweep catches path-modified Machine
   const stalenessPrompts: string[] = [];
   h.model.answer = (hit) => {
     if (hit.prompt.includes('anchored_path_modified')) {
-      if (secondReading(hit)) return CONFIRMED;
+      if (secondReading(hit)) return confirmed(hit);
       stalenessPrompts.push(hit.prompt);
       const answersReason = 'The change is what the quote shows.';
       if (hit.prompt.includes('Client workflow runs macOS Swift tests')) {
         assert.match(materialOf(hit).commits[0].changes[CLIENT_YML], /^- .*macOS Swift tests/mu, 'what the change took out is in the question');
-        return JSON.stringify({ verdict: 'retire', evidence: [{ path: CLIENT_YML, quote: 'swift-tests: # macOS Swift tests' }], answersReason,
+        return JSON.stringify({ titleNow: 'false', verdict: 'retire', evidence: [{ path: CLIENT_YML, quote: 'swift-tests: # macOS Swift tests' }], answersReason,
           rationale: `${CLIENT_YML} had its macOS Swift tests taken out.` });
       }
-      return JSON.stringify({ verdict: 'keep', evidence: [{ path: CLIENT_YML, quote: 'font-tokens:\n    runs-on: ubuntu-latest' }], answersReason,
+      return JSON.stringify({ titleNow: 'true', verdict: 'keep', evidence: [{ path: CLIENT_YML, quote: 'font-tokens:\n    runs-on: ubuntu-latest' }], answersReason,
         rationale: `${CLIENT_YML} still runs font-tokens on ubuntu-latest.` });
     }
     return '{"verdict": "supported", "reason": "ok"}';
@@ -6167,8 +6170,8 @@ test('phase 4 · staleness sweep strictly respects 10% breaker and active extrac
 
   h.model.answer = (hit) => {
     if (hit.prompt.includes('anchored_path_modified')) {
-      if (secondReading(hit)) return CONFIRMED;
-      return JSON.stringify({ verdict: 'retire', evidence: [{ path: CLIENT_YML, quote: '    runs-on: ubuntu-latest # every Breaker rule is off' }],
+      if (secondReading(hit)) return confirmed(hit);
+      return JSON.stringify({ titleNow: 'false', verdict: 'retire', evidence: [{ path: CLIENT_YML, quote: '    runs-on: ubuntu-latest # every Breaker rule is off' }],
         answersReason: 'The change turned every rule off.', rationale: `${CLIENT_YML} turns every Breaker rule off.` });
     }
     return '{"offTopic": true}';

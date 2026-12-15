@@ -91,9 +91,10 @@ function model(...answers: string[]): { prompts: string[]; systems: string[]; as
   } };
 }
 
-const CONFIRM = '{"verdict": "confirm", "rationale": "The quotes show it."}';
+const confirming = (titleNow: string) => JSON.stringify({ titleNow, rationale: 'The quotes show it.', verdict: 'confirm' });
+const CONFIRM = confirming('false');
 const answer = (over: Record<string, unknown>) => JSON.stringify({
-  verdict: 'retire', evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }],
+  titleNow: over.verdict === undefined || over.verdict === 'retire' ? 'false' : 'true', verdict: 'retire', evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }],
   answersReason: 'queueMerge no longer looks at the turn.', rationale: 'src/queue.ts queues a merge at once whatever the turn.', ...over,
 });
 
@@ -188,7 +189,7 @@ test('the evidence stays within its bound, and a long file is shown where it men
 
 /** The research of an answer the second reading would confirm: what is left of its verdict is what the code holds it to. */
 async function settled(over: Record<string, unknown>, about: Parameters<typeof challenge>[0] = {}): Promise<{ verdict: string; rationale: string }> {
-  return researchWikiChallenge(challenge(about), snapshot(), [], async (_id, _system, prompt) => (prompt.includes('{"proposal":') ? CONFIRM : answer(over)));
+  return researchWikiChallenge(challenge(about), snapshot(), [], async (_id, _system, prompt) => (prompt.includes('{"proposal":') ? confirming((JSON.parse(answer(over)) as { titleNow: string }).titleNow) : answer(over)));
 }
 
 test('a keep that does not answer the challenge\'s reason, or shows nothing of the claim, settles nothing', async () => {
@@ -228,6 +229,26 @@ test('a retire that rests on a file not mentioning the subject, or only on a fil
   { title: 'BalancePage never draws a zero', summary: 'A failed balance query offers a retry.', paths: ['src/pages/BalancePage.tsx'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
   assert.equal(gone.verdict, 'escalate', 'its content moved');
   assert.equal((await settled({})).verdict, 'retire', 'the file says otherwise');
+});
+
+test('a verdict that does not go with what either reading says of the title settles nothing', async () => {
+  for (const titleNow of ['true', 'unknown', undefined]) {
+    const refused = await settled({ titleNow });
+    assert.equal(refused.verdict, 'escalate');
+    assert.match(refused.rationale, /a retire is for an entry whose title is false now/u);
+  }
+  const about = { title: 'queueMerge queues a merge at once', summary: 'queueMerge does not wait for the turn of the session.' };
+  assert.equal((await settled({ verdict: 'keep', titleNow: 'unknown' }, about)).verdict, 'escalate');
+
+  // The second reading confirms a retire and yet finds the title true: the entry stands.
+  const asked = model(answer({}), confirming('true'));
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], asked.ask);
+  assert.equal(found.verdict, 'escalate');
+  assert.equal(found.failed, undefined);
+  assert.match(found.rationale, /a second reading rejected the proposal to retire/u);
+  const silent = model(answer({}), '{"verdict": "confirm", "rationale": "The quotes show it."}');
+  assert.equal((await researchWikiChallenge(challenge(), snapshot(), [], silent.ask)).failed, true);
+  assert.equal(silent.prompts.length, 1 + WIKI_CHALLENGE_TRIAGE.asksMax);
 });
 
 test('what else an answer puts beside its quotes is passed over', async () => {
