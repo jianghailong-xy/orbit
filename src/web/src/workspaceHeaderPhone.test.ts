@@ -38,6 +38,11 @@ describe('the conversation title bar at phone width', () => {
     expect(block).toContain('.workspace-title-jump[hidden] {\n    display: none;');
   });
 
+  it('sizes the capsule to what it says rather than stretching it across the row', () => {
+    // Stretched, a short question left the ⌃⌃ beside it and an empty capsule after it.
+    expect(block).toMatch(/\.workspace-title-jump \.chat-older-pill\.chat-older-split \{\n    flex: 0 1 auto;\n    max-width: 100%;\n    min-width: 0;/);
+  });
+
   it('keeps a draft’s line — where it will run — while the session’s own line is gone', () => {
     expect(block).toMatch(/\.workspace-header-main > \.workspace-sub \{/);
   });

@@ -19786,8 +19786,10 @@ button.chat-jump-start:focus-visible {
   .workspace-title-jump[hidden] {
     display: none;
   }
+  /* As wide as what it says, like the iOS principal: stretched to the row, a short question left the
+     ⌃⌃ beside it and an empty capsule after. A long one still shrinks to the row and ellipsizes. */
   .workspace-title-jump .chat-older-pill.chat-older-split {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     max-width: 100%;
     min-width: 0;
   }
