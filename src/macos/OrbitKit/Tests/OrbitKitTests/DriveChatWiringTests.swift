@@ -231,7 +231,9 @@ final class DriveChatWiringTests: XCTestCase {
         let mac = code(try source("Views/DriveViews.swift"))
         XCTAssertEqual(mac.components(separatedBy: "DriveInspector(model: model)").count - 1, 1)
         let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
-        XCTAssertTrue(viewer.contains("DriveInspector(model: model)"))
+        XCTAssertFalse(viewer.contains("DriveInspector("), "no column beside the file")
+        let pill = try slice(mac, from: "private func pill(", to: "private func pillButton(")
+        assertOrder(pill, [".popover(isPresented: $details, arrowEdge: .top)", "DriveInspector(model: model)"], "a popover on its button")
         XCTAssertTrue(viewer.contains(".onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true)"),
                       "a file a link names waits for its folder to be read")
         let main = code(try source("Views/MainView.swift"))

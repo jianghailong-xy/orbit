@@ -1144,40 +1144,26 @@ struct DriveProgressRing: View {
 
 // MARK: - the inspector
 
-/// The viewer's Details: a file's facts and what can be done with it.
+/// The viewer's Details, in a popover on its button: a file's facts. Its name, Download and Share Link… are the viewer's.
 private struct DriveInspector: View {
     let model: DriveModel
-    @State private var sharing: (entry: DriveEntry, moveToCurrent: Bool)?
+    let shareThisVersion: (DriveEntry) -> Void
 
     var body: some View {
         Group {
             if let entry = model.inspected {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.name).font(.headline).textSelection(.enabled)
-                            Text(kindLine(entry)).font(.orbitLabel).foregroundStyle(.secondary)
-                        }
-                        facts(entry)
-                        actions(entry)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(kindLine(entry)).font(.orbitLabel).foregroundStyle(.secondary)
+                    facts(entry)
                 }
+                .padding(16)
+                .frame(width: 300, alignment: .leading)
                 .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(entry.seq)") { await model.inspect(entry) }
             }
         }
-        .sheet(item: Binding(get: { sharing.map { ShareRequest(entry: $0.entry, moveToCurrent: $0.moveToCurrent) } },
-                             set: { sharing = $0.map { ($0.entry, $0.moveToCurrent) } })) { request in
-            DriveShareSheet(model: model, entry: request.entry, moveToCurrent: request.moveToCurrent)
-        }
+        // The popover has its own ground: the viewer's white words stop at it.
+        .foregroundStyle(Color.primary)
         .accessibilityIdentifier("drive-inspector")
-    }
-
-    private struct ShareRequest: Identifiable {
-        let entry: DriveEntry
-        let moveToCurrent: Bool
-        var id: String { entry.id }
     }
 
     private func kindLine(_ entry: DriveEntry) -> String {
@@ -1217,7 +1203,7 @@ private struct DriveInspector: View {
                     HStack(spacing: 6) {
                         Text(DriveLogic.sharedLine(link))
                         if !link.root.pinnedIsCurrent {
-                            Button("Share This Version") { sharing = (entry, true) }.buttonStyle(.link)
+                            Button("Share This Version") { shareThisVersion(entry) }.buttonStyle(.link)
                         }
                     }
                 }
@@ -1248,16 +1234,6 @@ private struct DriveInspector: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
-    }
-
-    @ViewBuilder
-    private func actions(_ entry: DriveEntry) -> some View {
-        HStack {
-            Button("Download") { Task { await model.download(entry) } }
-            Button("Share Link…") { sharing = (entry, false) }
-                .buttonStyle(.borderedProminent)
-        }
-        .controlSize(.small)
     }
 }
 
@@ -1391,90 +1367,89 @@ final class DriveClickToPlay {
 struct DriveFileViewer: View {
     let model: DriveModel
     @State private var details = false
-    @State private var sharing: DriveEntry?
+    @State private var sharing: ShareRequest?
+
+    private struct ShareRequest: Identifiable {
+        let entry: DriveEntry
+        var moveToCurrent = false
+        var id: String { entry.id }
+    }
 
     var body: some View {
         let files = DriveLogic.viewerFiles(model.rows)
         let index = files.firstIndex { $0.id == model.viewing }
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button { model.viewing = nil } label: {
-                        Image(systemName: "xmark")
-                            .font(.orbitViewerCloseGlyph)
-                            .frame(width: 34, height: 34)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-                    .help("Close")
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("drive-viewer-close")
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button { model.viewing = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(.orbitViewerCloseGlyph)
+                        .frame(width: 34, height: 34)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
+                        .contentShape(Circle())
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                if let index {
-                    let entry = files[index]
-                    ZStack {
-                        Group {
-                            if !DriveLogic.hasPreview(entry.name) {
-                                DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }
-                            } else if DriveLogic.isVideo(entry.name) {
-                                DriveVideoBox(model: model, entry: entry)
-                            } else {
-                                DriveViewerPage(model: model, entry: entry)
-                            }
-                        }
-                        .id("\(entry.id):\(entry.currentVersionId ?? "")")
-                        .padding(.horizontal, 72)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        HStack {
-                            step(-1, from: index, in: files)
-                            Spacer()
-                            step(1, from: index, in: files)
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .padding(.top, 8)
-                    VStack(spacing: 4) {
-                        Text(DriveLogic.viewerCounter(index: index, total: files.count))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(entry.name)
-                            .font(.orbitListTitle.weight(.semibold))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(DriveLogic.viewerMeta(entry, writer: model.writerName(entry.lastWriter)))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .padding(.horizontal, 40)
-                    .padding(.top, 14)
-                    pill(entry)
-                        .padding(.top, 12)
-                        .padding(.bottom, 24)
-                } else {
-                    ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close")
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("drive-viewer-close")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(.white)
-            if details, index != nil {
-                DriveInspector(model: model)
-                    .frame(width: 300)
-                    .frame(maxHeight: .infinity)
-                    .background(Color.white)
-                    .environment(\.colorScheme, .light)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            if let index {
+                let entry = files[index]
+                ZStack {
+                    Group {
+                        if !DriveLogic.hasPreview(entry.name) {
+                            DriveNoPreviewPage(model: model, entry: entry) { sharing = ShareRequest(entry: entry) }
+                        } else if DriveLogic.isVideo(entry.name) {
+                            DriveVideoBox(model: model, entry: entry)
+                        } else {
+                            DriveViewerPage(model: model, entry: entry)
+                        }
+                    }
+                    .id("\(entry.id):\(entry.currentVersionId ?? "")")
+                    .padding(.horizontal, 72)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    HStack {
+                        step(-1, from: index, in: files)
+                        Spacer()
+                        step(1, from: index, in: files)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.top, 8)
+                VStack(spacing: 4) {
+                    Text(DriveLogic.viewerCounter(index: index, total: files.count))
+                        .font(.orbitLabel)
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text(entry.name)
+                        .font(.orbitListTitle.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(DriveLogic.viewerMeta(entry, writer: model.writerName(entry.lastWriter)))
+                        .font(.orbitLabel)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.horizontal, 40)
+                .padding(.top, 14)
+                pill(entry)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+            } else {
+                ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(.white)
         .background(Color(red: 17 / 255, green: 17 / 255, blue: 20 / 255).opacity(0.96))
         .contentShape(Rectangle())
         // The file left the list (moved, deleted, another folder opened): the viewer closes. One a link named waits for
         // its folder to be read.
         .onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true) { _, gone in if gone { model.viewing = nil } }
-        .sheet(item: $sharing) { entry in DriveShareSheet(model: model, entry: entry, moveToCurrent: false) }
+        .sheet(item: $sharing) { request in
+            DriveShareSheet(model: model, entry: request.entry, moveToCurrent: request.moveToCurrent)
+        }
         .accessibilityIdentifier("drive-viewer")
     }
 
@@ -1499,8 +1474,14 @@ struct DriveFileViewer: View {
     private func pill(_ entry: DriveEntry) -> some View {
         HStack(spacing: 4) {
             pillButton("arrow.down.to.line", "Download") { Task { await model.download(entry) } }
-            pillButton("link", "Share Link…") { sharing = entry }
+            pillButton("link", "Share Link…") { sharing = ShareRequest(entry: entry) }
             pillButton("info.circle", details ? "Hide Details" : "Details") { details.toggle() }
+                .popover(isPresented: $details, arrowEdge: .top) {
+                    DriveInspector(model: model) { entry in
+                        details = false
+                        sharing = ShareRequest(entry: entry, moveToCurrent: true)
+                    }
+                }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
