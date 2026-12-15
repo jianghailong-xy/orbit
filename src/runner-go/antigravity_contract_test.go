@@ -1076,7 +1076,7 @@ func TestAntigravityContractDefaultModeRefusesUnapproved(t *testing.T) {
 		if len(requests) != 1 && !(len(requests) == 2 && strings.Contains(requests[1], "denied permission")) || carriedOn && len(requests) != 2 {
 			t.Fatalf("the refused turn made %d model requests (carried on: %v), want the one that asked for the command and at most one that reports the refusal", len(requests), carriedOn)
 		}
-		// The session takes the next turn, on the same process or, where the cancel ended it, on a new one.
+		// The session takes the next turn, on the same process if the turn ended at the refusal, else on a new one.
 		c.send(RunInboxResponse{TurnID: "t2", Kind: "message", Content: "just talk\nmock:text Talking still works."})
 		if next := c.completion("t2"); next.Status != stSucceeded || strings.TrimSpace(next.Result) != "Talking still works." {
 			t.Fatalf("turn after the refusal = %s %q (%s)", next.Status, next.Result, next.Error)

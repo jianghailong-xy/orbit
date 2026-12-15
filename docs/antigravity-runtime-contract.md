@@ -422,7 +422,10 @@ runner 在 `result` 上识别：进程是为续会话启动的、还没有 `init
 | --- | --- | --- |
 | 模型再次回复之前（平时） | 如上：最后一步是被拒的工具 | `FAILED` / `permission_denied` |
 | 模型的下一段回复中间 | 回复步骤 `ERROR`、没有正文；`result` 是 `status:"ERROR"`、`response` 为空、`error:"context canceled by user"`，`denied_actions` 照常；stderr 一行 `error: context canceled by user` 和一行 `AGY_ERROR`，**随后进程退出**（样本 `denied-cancelled-mid-reply`） | 同上，文案相同；下一轮换新进程续会话 |
-| 模型说完之后 | 模型知道被拒并作了答，普通的一轮 | `SUCCEEDED`，工具结果是那条拒绝 |
+| 模型说完之后 | 模型知道被拒并作了答，普通的一轮 | `SUCCEEDED`，工具结果是那条拒绝；下一轮换新进程续会话 |
+
+最后一种要换进程，是因为取消还没落下：它会落在同一进程的下一轮上。实测 agy 在收到下一条消息后约 20 ms 才取消，那条消息就此丢了，
+两分钟后才来一个 `response` 为空、`error:"timeout waiting for cascade to start running"` 的 `result`，中间没有任何步骤。
 
 人按停止（SIGINT）时 `error` 是 `interrupted`（§4.1），不是 `context canceled by user`；Orbit 自己发过中断的轮次一律先判 `INTERRUPTED`（§2.4）。
 

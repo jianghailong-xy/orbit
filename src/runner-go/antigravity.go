@@ -1020,8 +1020,11 @@ func (d *agyDriver) handleEvent(event map[string]interface{}) {
 			d.restartWithoutConversation(d.proc.requested)
 			return
 		}
-		// agy exits once it has cancelled a turn as an error, so the next turn is for a new process.
-		if firstString(result, "error") == agyCancelledError && agySoftDenied(d.turn, result) != nil {
+		// The next turn needs a process of its own after a refusal whose cancel (agySoftDenied) did not
+		// simply end the turn there. agy exits on one that landed in the reply; one that has not landed
+		// by the time the model has answered cancels whatever runs next: agy drops the next message and
+		// says so two minutes later (1.5.31, §5.2).
+		if d.turn.denied != nil && (d.turn.answered || firstString(result, "error") == agyCancelledError) {
 			d.retire(agyStopGrace)
 		}
 		d.finishTurn(result, "")

@@ -337,6 +337,41 @@ func TestAntigravityStopAfterARefusalIsStillInterrupted(t *testing.T) {
 	}
 }
 
+// When the model answers before agy's cancel lands, the cancel is still to come and would take the next
+// message with it (1.5.31: agy dropped it and said so two minutes later), so that process gets no other
+// turn. A refusal that ended its turn leaves the process as it was.
+func TestAntigravityNextTurnAfterAnAnsweredRefusalGetsANewProcess(t *testing.T) {
+	stdinReader, stdin := io.Pipe()
+	defer stdinReader.Close()
+	d := &agyDriver{job: &ClaimedSession{SessionID: "s"}, proc: &agyProcess{initialized: true, stdin: stdin}, turn: newAgyTurn("t1"),
+		emit: func(string, map[string]interface{}) {}, setTurn: func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			if req.Status != stSucceeded || req.Result != "unreachable" {
+				t.Errorf("turn = %+v", req)
+			}
+			return nil
+		}}
+	for _, line := range []string{
+		`{"event":"step_update","step_update":{"conversation_id":"c","step_index":2,"state":"ERROR","step_type":"tool","tool_info":{"name":"run_command","error":{"type":"TOOL_ERROR","message":"permission check failed for command \"touch x\": user denied permission to run command:\ntouch x"}}}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"unreachable\n"}}`,
+		`{"event":"result","result":{"conversation_id":"c","status":"SUCCESS","response":"unreachable\n","denied_actions":[{"action":"command","display_name":"Bash"}]}}`,
+	} {
+		var event map[string]interface{}
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		d.handleEvent(event)
+	}
+	if d.turn != nil || !d.proc.retiring {
+		t.Fatalf("turn over = %v, process retired = %v", d.turn == nil, d.proc.retiring)
+	}
+	d.stopTimer.Stop()
+	agyReplay(t, "denied-default", func(replayed *agyDriver) { d = replayed })
+	if d.proc.retiring {
+		t.Fatal("an ordinary refusal retired its process")
+	}
+}
+
 // What else a turn with a refusal in it can look like once agy's cancel is on record. The steps are the
 // recorded ones', rearranged.
 func TestAntigravityCancelledRefusalNeedsAnUnfinishedTurn(t *testing.T) {
