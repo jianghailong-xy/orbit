@@ -4703,7 +4703,9 @@ export function WorkspaceView({
     ? titleBarOpenQ.isSuccess && titleBarCompletedQ.isSuccess
     : projectSessionsQ.isSuccess && completedProjectSessionsQ.isSuccess);
   const pageMenuCoordinator = pageCoordinator;
-  const pageProject = projectsQ.data?.find((p) => p.id === openProjectId);
+  // OPEN only: the sidebar also lists a closed project while its landing runs, and a DONE project's page
+  // reads its own document (`pageSettledDoc`) whatever the sidebar holds.
+  const pageProject = projectsQ.data?.find((p) => p.id === openProjectId && p.status === 'OPEN');
   const pageProjectDetailsQ = useQuery({
     ...projectDetailsQuery(openProjectId ?? ''),
     // It is also what a DONE project's ending card is drawn from (`pageSettledDoc`): the Open-only
@@ -10066,8 +10068,9 @@ export function WorkspaceView({
     },
     onError: (e: Error) => message.error('Could not start a new coordinator', e.message),
   });
+  // OPEN only: a closed project the sidebar still lists while it lands keeps whatever pause it closed with.
   const coordinatedProject = coordinatedProjectId
-    ? (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId) ?? null
+    ? (projectsQ.data ?? []).find((p) => p.id === coordinatedProjectId && p.status === 'OPEN') ?? null
     : null;
   const coordinatorWaitingMode: CoordinatorWaitingMode | null = useMemo(() => {
     if (!selectedId || !coordinatedProjectId || selectedTrashed || coordinatorHandedOver) return null;
@@ -15189,7 +15192,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
     if (refToken === null) return [];
     const q = refToken.trim().toLowerCase();
     const own = projectFolder ?? null;
-    const projects = [...(refProjectsQ.data ?? [])]
+    // The sidebar read also lists a closed project whose landing is still running; `#` offers open ones.
+    const projects = (refProjectsQ.data ?? []).filter((p) => p.status === 'OPEN')
       .sort((a, b) =>
         (a.id === own?.id ? -1 : 0) - (b.id === own?.id ? -1 : 0) ||
         (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt),
