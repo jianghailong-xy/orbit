@@ -42,34 +42,53 @@ final class WorktreeChangesColumnsShotsTests: XCTestCase {
     }
 
     func testWorktreeChanges() throws {
-        let cases: [(name: String, size: CGSize, sizeClass: UIUserInterfaceSizeClass)] = [
-            ("ipad-landscape", CGSize(width: 1376, height: 1032), .regular),
-            ("ipad-portrait", CGSize(width: 1032, height: 1376), .regular),
-            ("phone-sheet", CGSize(width: 402, height: 874), .compact),
+        // The iPad shots turn the Simulator's own scene, so the split view lays out at that orientation's size the
+        // way it does on a device; the phone's sheet is a compact-width view of fixed size.
+        let cases: [(name: String, orientation: UIInterfaceOrientationMask?)] = [
+            ("ipad-landscape", .landscapeRight),
+            ("ipad-portrait", .portrait),
+            ("phone-sheet", nil),
         ]
+        let phone = CGSize(width: 402, height: 874)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "The columns are an iPad layout.")
         for style in [UIUserInterfaceStyle.dark, .light] {
             for shot in cases {
                 let console = console()
                 Task { await console.worktree.loadDetail() }
                 for _ in 0..<50 where console.worktree.detail == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
                 XCTAssertEqual(console.worktree.detail?.branchCommits?.count, 3, shot.name)
-                XCTAssertEqual(WorktreeChangesColumns.fillsScreen(shot.sizeClass == .regular ? .regular : .compact),
-                               shot.sizeClass == .regular)
 
-                // The root takes the shot's size itself: the window can be laid out at the Simulator's own orientation.
-                let host = UIHostingController(rootView: DiffSheet(console: console).environment(AppModel())
-                    .frame(width: shot.size.width, height: shot.size.height))
-                host.traitOverrides.horizontalSizeClass = shot.sizeClass
+                let window: UIWindow
+                let host: UIHostingController<AnyView>
+                if let orientation = shot.orientation {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation)) { error in
+                        XCTFail("\(shot.name): \(error.localizedDescription)")
+                    }
+                    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+                    let wide = orientation == .portrait ? scene.coordinateSpace.bounds.width < scene.coordinateSpace.bounds.height
+                        : scene.coordinateSpace.bounds.width > scene.coordinateSpace.bounds.height
+                    XCTAssertTrue(wide, "\(shot.name): the scene did not turn")
+                    host = UIHostingController(rootView: AnyView(DiffSheet(console: console).environment(AppModel())))
+                    window = UIWindow(windowScene: scene)
+                    XCTAssertTrue(WorktreeChangesColumns.fillsScreen(.regular))
+                } else {
+                    host = UIHostingController(rootView: AnyView(DiffSheet(console: console).environment(AppModel())
+                        .frame(width: phone.width, height: phone.height)))
+                    host.traitOverrides.horizontalSizeClass = .compact
+                    window = UIWindow(frame: CGRect(origin: .zero, size: phone))
+                    XCTAssertFalse(WorktreeChangesColumns.fillsScreen(.compact))
+                }
                 host.overrideUserInterfaceStyle = style
-                let window = UIWindow(frame: CGRect(origin: .zero, size: shot.size))
                 window.overrideUserInterfaceStyle = style
                 window.rootViewController = host
                 window.isHidden = false
                 host.view.frame = window.bounds
                 host.view.layoutIfNeeded()
                 RunLoop.main.run(until: Date().addingTimeInterval(2.0))
-                let image = UIGraphicsImageRenderer(size: shot.size).image { _ in
-                    host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+                let size = shot.orientation == nil ? phone : window.bounds.size
+                let image = UIGraphicsImageRenderer(size: size).image { _ in
+                    host.view.drawHierarchy(in: CGRect(origin: .zero, size: size), afterScreenUpdates: true)
                 }
                 let name = "\(shot.name)-\(style == .dark ? "dark" : "light")"
                 let attachment = XCTAttachment(image: image)
