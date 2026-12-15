@@ -1137,6 +1137,18 @@ struct NavigationDrawer: View {
                     Image(systemName: AppSection.scheduled.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
+                        // A scheduled run running: a folder row's blue dot in the icon's corner (board
+                        // docs/mocks/ios-folder-row-trailing A, 10pt), beside any count.
+                        .overlay(alignment: .bottomTrailing) {
+                            if model.scheduled?.running == true {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: 10, height: 10)
+                                    .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
+                                    .offset(x: 3, y: 3)
+                                    .accessibilityLabel("A scheduled run is running")
+                            }
+                        }
                     Text(AppSection.scheduled.title)
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
@@ -1148,10 +1160,6 @@ struct NavigationDrawer: View {
                             .frame(minWidth: 18, minHeight: 18)
                             .background(Color.red, in: Circle())
                             .accessibilityLabel("\(needs) need you")
-                    } else if live && model.scheduled?.running == true {
-                        // A scheduled run running: a workspace row's spinner, as its own count would sit.
-                        SpinnerGlyph(color: .secondary)
-                            .accessibilityLabel("A scheduled run is running")
                     }
                 }
             }

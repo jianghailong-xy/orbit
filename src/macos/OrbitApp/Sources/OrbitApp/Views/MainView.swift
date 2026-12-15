@@ -753,6 +753,18 @@ struct SectionSidebar: View {
         let tag = SidebarSelection.section(row.section)
         return HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
             SidebarIcon(systemImage: row.section.systemImage, selected: selection == tag)
+                // A scheduled run running: the web's dot on the icon's corner (a folder's, board
+                // docs/mocks/ios-folder-row-trailing A), beside any count.
+                .overlay(alignment: .bottomTrailing) {
+                    if row.running {
+                        Circle()
+                            .fill(OrbitTokens.Palette.brand)
+                            .frame(width: 6, height: 6)
+                            .background(Circle().fill(OrbitTokens.Palette.canvas).frame(width: 9, height: 9))
+                            .offset(x: 3, y: 2)
+                            .accessibilityLabel("A scheduled run is running")
+                    }
+                }
             Text(row.section.title).lineLimit(1)
             Spacer(minLength: 6)
             Text("\(row.waiting)")
@@ -762,13 +774,6 @@ struct SectionSidebar: View {
                 .opacity(row.waiting > 0 ? 1 : 0)
                 .accessibilityHidden(row.waiting == 0)
                 .accessibilityLabel("\(row.waiting) waiting on you")
-                // A scheduled run running, in the count's place while nothing waits: a workspace row's spinner.
-                .overlay(alignment: .trailing) {
-                    if row.waiting == 0 && row.running {
-                        SpinnerGlyph(color: .secondary)
-                            .accessibilityLabel("A scheduled run is running")
-                    }
-                }
         }
         .sidebarRow(tag, selection: $selection)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
