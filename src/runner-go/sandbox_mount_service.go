@@ -23,6 +23,10 @@ const mountRO = "read-only"
 
 var runnerMountLimits = mountfs.NewRunnerLimits(nil)
 
+// mountSpace is the free-space reading every mount of this runner hands mountfs (Config.Space). It is
+// nil, so each mount reads its worktree's own file system; only this package's tests set it (TestMain).
+var mountSpace func() (total, free uint64, err error)
+
 type mountOptions struct {
 	Mode    string   `json:"mode,omitempty"`
 	Exclude []string `json:"exclude,omitempty"`
@@ -216,7 +220,7 @@ func (m *sessionMount) startLocked(opts mountOptions) error {
 	}
 	env, lastClaim := m.svc.claim()
 	cfg := mountfs.Config{Root: root, ReadOnly: opts.Mode == mountRO, Excludes: opts.Exclude, Locals: opts.Local,
-		RunnerID: registration.RunnerID, GitEnv: envWithAgent(env), Runner: runnerMountLimits,
+		RunnerID: registration.RunnerID, GitEnv: envWithAgent(env), Runner: runnerMountLimits, Space: mountSpace,
 		RefreshGitEnv: func() ([]string, bool) {
 			env, claim := m.svc.claim()
 			if claim == lastClaim {
