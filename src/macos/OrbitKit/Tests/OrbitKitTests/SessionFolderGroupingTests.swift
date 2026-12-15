@@ -239,6 +239,34 @@ final class SessionFolderGroupingTests: XCTestCase {
         XCTAssertEqual(row([queued("outside", "runner_at_capacity", folder: nil)])?.waiting, 0)
     }
 
+    /// The queued clock (web `SessionFolderRow.queued`): any queued turn inside sets it, plain Queued
+    /// included, but not an armed retry or a wake, which are PENDING in phase too. A runner known
+    /// offline takes it off; a running session inside keeps the folder's dot (the view draws it first).
+    func testAFolderRowIsQueuedForAnyQueuedTurnInside() {
+        let notes = [folder("f1", "Notes")]
+        func row(_ list: [Session], offline: Bool = false) -> SessionFolderRow? {
+            listing(list, folders: notes, runnerOffline: offline).folders.first
+        }
+        func pending(_ id: String, waitingOn: SessionWaitingOn? = nil, state: SessionRunState = .queued,
+                     folder: String? = "f1") -> Session {
+            var s = session(id, folder: folder, state: state)
+            s.phase = .pending
+            s.released = false
+            s.waitingOn = waitingOn
+            return s
+        }
+        XCTAssertEqual(row([pending("plain")])?.queued, true)
+        XCTAssertEqual(row([pending("plain")])?.status, .idle)
+        XCTAssertEqual(row([pending("plain")])?.waiting, 0)
+        // An older server's row, with no phase: its run state says it.
+        XCTAssertEqual(row([session("old", folder: "f1", state: .queued)])?.queued, true)
+        XCTAssertEqual(row([pending("wake", waitingOn: .wake, state: .awaitingInput)])?.queued, false)
+        XCTAssertEqual(row([session("idle", folder: "f1")])?.queued, false)
+        XCTAssertEqual(row([pending("plain")], offline: true)?.queued, false)
+        XCTAssertEqual(row([pending("plain"), session("running", folder: "f1", state: .running)])?.status, .running)
+        XCTAssertEqual(row([pending("outside", folder: nil)])?.queued, false)
+    }
+
     /// A project that is only ready to start is not counted as waiting on you — not by the
     /// Workspace row, and so not by a folder row either.
     func testAFolderRowCountsWhatTheWorkspaceRowCounts() {

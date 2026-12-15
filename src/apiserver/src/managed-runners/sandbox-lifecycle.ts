@@ -914,6 +914,8 @@ export class SandboxLifecycle {
         state: seeding ? 'SEEDING' : 'RUNNING',
         hasRun: true,
         runStartedAt: now,
+        // Each run counts its idle time from its own start, not from the last run's activity (S12).
+        lastActiveAt: now,
         stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
         stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
       });

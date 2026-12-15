@@ -2456,6 +2456,14 @@ struct NewSessionView: View {
                     VStack(spacing: 12) {
                         engineHeroButton
                         placePill
+                        #if os(iOS)
+                        // The machine sits under the place, so everything about where it runs is one group
+                        // (docs/mocks/ios-machine-picker, option A).
+                        if let agents = app.agents {
+                            WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents, inHero: true)
+                                .padding(.top, -4)
+                        }
+                        #endif
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -2581,7 +2589,7 @@ struct NewSessionView: View {
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
                 if let intent = app.coordinatorDraftIntent { coordinatorIntentStrip(intent) }
-                if let agents = app.agents {
+                if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
                 ComposerView(console: draft, autoFocus: focusesComposer)
@@ -2853,6 +2861,16 @@ struct NewSessionView: View {
         .padding(.bottom, 8)
     }
     #endif
+
+    /// On iOS the hero carries the machine picker under the place pill; when the hero gives way to the
+    /// pending bubble or status cards, the picker returns above the composer.
+    private var machineInHero: Bool {
+        #if os(iOS)
+        draft.draftPendingBubble == nil && draft.localStatusCards.isEmpty
+        #else
+        false
+        #endif
+    }
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
