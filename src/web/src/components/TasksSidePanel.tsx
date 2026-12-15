@@ -337,7 +337,7 @@ export interface Runner {
 interface Workspace {
   source?: string;
   recommendedMachineId?: string | null;
-  machines?: { runnerId: string; runner?: { online?: boolean }; schedulingMode?: string; cloneState?: string | null }[];
+  machines?: { runnerId: string; runner?: { id?: string; name?: string; displayName?: string | null; online?: boolean }; schedulingMode?: string; cloneState?: string | null }[];
   id: string;
   name: string;
   // ISO-8601 creation timestamp; the sidebar falls back to it (oldest-first) for
@@ -352,6 +352,14 @@ interface Workspace {
   runner?: { id: string; name?: string; displayName?: string | null } | null;
 }
 
+/** A GitHub workspace's machines by name, in priority order (`runnerLabels`: runner id → name). */
+function workspaceMachineNames(workspace: Workspace, runnerLabels: Map<string, string>, managedRunnerId?: string | null) {
+  if (workspace.source !== 'GITHUB') return [];
+  return (workspace.machines ?? [])
+    .map((m) => runnerLabels.get(m.runnerId) ?? (m.runner ? machineName(m.runner, managedRunnerId) : ''))
+    .filter(Boolean);
+}
+
 function machineBadge(workspace: Workspace, wakeableRunnerId?: string | null) {
   if (workspace.source !== 'GITHUB' || !workspace.machines) return null;
   const count = workspace.machines.length;
@@ -359,8 +367,8 @@ function machineBadge(workspace: Workspace, wakeableRunnerId?: string | null) {
     (m.runner?.online !== false || m.runnerId === wakeableRunnerId));
   const warning = !count ? 'No machines attached' : !viable || workspace.recommendedMachineId === null
     ? 'No machine available for Auto routing' : undefined;
-  // One healthy machine is said by its name, as on a local-folder workspace (and the Apple sidebars).
-  if (count === 1 && !warning) return null;
+  // Only a warning is drawn in the row: one machine is said by its name, several by a tooltip naming them.
+  if (!warning) return null;
   return { label: `${count} ${count === 1 ? 'machine' : 'machines'}`, warning };
 }
 
@@ -946,12 +954,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           const runnerId = workspaceRunnerId(a);
           const shortcutLabel = workspaceShortcutLabel(i);
           const badge = machineBadge(a, wakeableRunnerId);
+          const machineNames = workspaceMachineNames(a, runnerLabels, managedRunnerId);
           const runnerLabel =
             (runnerId ? runnerLabels.get(runnerId) : null) ??
             (a.runner ? machineName(a.runner, managedRunnerId) || null : null) ??
             'Shared';
           return (
-            <Tooltip key={a.id} content={`${a.name} · ${badge?.label ?? runnerLabel}${badge?.warning ? ' · ' + badge.warning : ''}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
+            <Tooltip key={a.id} content={`${a.name} · ${badge?.label ?? (machineNames.length > 1 ? machineNames.join(', ') : runnerLabel)}${badge?.warning ? ' · ' + badge.warning : ''}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
               <div
                 className={`tp-rail-item ${a.id === litWorkspaceId ? 'active' : ''}`}
                 onClick={() => openWorkspace(a)}
@@ -1077,6 +1086,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         workspace={a}
                         wakeableRunnerId={wakeableRunnerId}
                         runnerLabel={runnerLabel}
+                        machineNames={workspaceMachineNames(a, runnerLabels, managedRunnerId)}
                         cloud={onCloud}
                         active={a.id === litWorkspaceId}
                         managed={managedRowOf(accountManaged, runnerId)}
@@ -1565,6 +1575,7 @@ export function WorkspaceRow({
   workspace,
   wakeableRunnerId,
   runnerLabel,
+  machineNames = [],
   cloud = false,
   active,
   offline,
@@ -1580,6 +1591,8 @@ export function WorkspaceRow({
   workspace: Workspace;
   wakeableRunnerId?: string | null;
   runnerLabel: string;
+  /** A GitHub workspace's machines by name: with more than one, the row names none and a tooltip at its right lists them. */
+  machineNames?: string[];
   /** On Orbit Cloud: its cloud stands in the folder's place. */
   cloud?: boolean;
   active: boolean;
@@ -1598,7 +1611,13 @@ export function WorkspaceRow({
   menu?: MenuItem[];
 }) {
   const badge = machineBadge(workspace, wakeableRunnerId);
-  const label = (
+  // Several machines: the row names none, and a tooltip past the row's right edge lists them.
+  const machinesTip = !badge && machineNames.length > 1 ? machineNames.join('\n') : null;
+  const label = machinesTip ? (
+    <span className="tp-label tp-workspace-label">
+      <span className="tp-workspace-name">{workspace.name}</span>
+    </span>
+  ) : (
     <span className="tp-label tp-workspace-label">
       <span className="tp-workspace-name">{workspace.name}</span>
       <span className="tp-workspace-separator" aria-hidden="true">
@@ -1636,7 +1655,7 @@ export function WorkspaceRow({
   // running. Any other mark says more, and a running workspace is not stuck.
   const showWaiting = waiting > 0 && !running && !offline && !showDiskBadge && !managedRest(managed);
   const waitingTitle = waitingMarkHint(waiting, runnerLabel);
-  return (
+  const row = (
     <div
       className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}`}
       onClick={() => onOpen(workspace)}
@@ -1706,6 +1725,7 @@ export function WorkspaceRow({
       </span>
     </div>
   );
+  return machinesTip ? <Tooltip content={machinesTip} side="right">{row}</Tooltip> : row;
 }
 
 /** A Workspace row dragged directly with a pointer, or by its grip with touch or the keyboard
