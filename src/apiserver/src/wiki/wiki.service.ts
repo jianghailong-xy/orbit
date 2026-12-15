@@ -17,7 +17,6 @@ import {
   WIKI_SOURCE_REFS,
   WIKI_VERIFICATION_VERDICTS,
   WIKI_VOUCHED_TRUST,
-  WIKI_WEB_TAINT_TOOL_REGEX,
   validateWikiEntryChanges,
   validateWikiEntryDraft,
   validateWikiSources,
@@ -29,6 +28,7 @@ import {
   wikiReviewEffect,
   wikiSpaceSettings,
   wikiTieredBasis,
+  wikiToolTaintsSession,
   wikiVerdictEffect,
   type WikiNegativeGrounding,
   type WikiPromptedBy,
@@ -77,7 +77,7 @@ import type { AuthCredential } from '../common/current-user.decorator';
 import { sha256 } from '../common/crypto.util';
 import { redactSecrets } from '../common/secret-redaction';
 import { GENERATING_SESSION_FILTER } from '../common/session-generating';
-import { listToolCalls, sessionsWithToolUse, toolCallInSession, toolCallKeysOfEvents, type RunEventToolCall } from '../common/run-event-tool-calls';
+import { sessionsWithToolUse, toolCallInSession, toolCallKeysOfEvents, toolNamesOfSession, type RunEventToolCall } from '../common/run-event-tool-calls';
 import {
   anchorChallengeReason,
   anchorIdentityMatches,
@@ -6130,8 +6130,7 @@ export class WikiService {
 
   /** Was this session reading the web? A tool call that fetched, searched, or drove a browser is the mark (§4.1 step 9). */
   private async sessionWasTainted(tx: Tx, sessionId: string): Promise<boolean> {
-    const [call] = await listToolCalls(tx, [sessionId], { nameMatches: WIKI_WEB_TAINT_TOOL_REGEX, limit: 1 });
-    return call !== undefined;
+    return (await toolNamesOfSession(tx, sessionId)).some(wikiToolTaintsSession);
   }
 
   /**
