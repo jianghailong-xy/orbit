@@ -216,8 +216,23 @@ describe('TasksSidePanel workspace navigation', () => {
       wakeableRunnerId={wakeableRunnerId} runnerLabel="Cloud" active={false} offline={false} running={false}
       needsYou={0} onOpen={() => undefined} />);
     expect(badge()).toContain('No machine available for Auto routing');
-    expect(badge('cloud')).toContain('2 machines');
     expect(badge('cloud')).not.toContain('No machine available for Auto routing');
+    expect(badge('cloud')).not.toContain('orbit-badge');
+  });
+
+  it('lists several machines by name in a tooltip, not in the row', () => {
+    const w = { ...workspace, source: 'GITHUB', machines: [
+      { runnerId: 'r1', schedulingMode: 'AUTO', runner: { online: true } },
+      { runnerId: 'r2', schedulingMode: 'AUTO', runner: { online: true } },
+    ] };
+    const html = renderToStaticMarkup(<WorkspaceRow workspace={w} runnerLabel="orbit-ws01"
+      machineNames={['orbit-ws01', 'Mac mini']} active={false} offline={false} running={false}
+      needsYou={0} onOpen={() => undefined} />);
+    expect(html).toContain('data-tip="orbit-ws01\nMac mini"');
+    expect(html).not.toContain('tp-workspace-runner');
+    expect(html).not.toContain('2 machines');
+    expect(html).toMatch(/^<div[^>]*class="tp-item[^"]*"[^>]*data-tip="orbit-ws01\nMac mini"/);
+    expect(source).toContain('<Tooltip content={machinesTip} side="right">{row}</Tooltip>');
   });
 
   it('names a single healthy machine instead of counting it', () => {
