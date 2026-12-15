@@ -50,7 +50,9 @@ echo "nameserver 10.0.2.3" > /run/resolv.conf
 
 # The control agent: a root shell per vsock connection on port 1024, reached from the Pod through Cloud Hypervisor's
 # vsock socket (guest-exec). It runs under its own tini as a subreaper, so whatever it starts is reaped there.
-/usr/bin/tini -s -- socat VSOCK-LISTEN:1024,reuseaddr,fork SYSTEM:'/usr/local/sbin/orbit-spike-agent' &
+# -t: once the client has sent its script and shut its write side, wait for the script's output however long it runs
+# (socat's default closes the connection 0.5 s after the first EOF).
+/usr/bin/tini -s -- socat -t 86400 VSOCK-LISTEN:1024,reuseaddr,fork SYSTEM:'/usr/local/sbin/orbit-spike-agent' &
 log "control agent on vsock 1024"
 
 if [ -b "$VOLUME" ]; then

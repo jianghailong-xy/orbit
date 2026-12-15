@@ -37,6 +37,10 @@ docker run --rm -v "$OUT:/out" "$BUILDER" bash -euo pipefail -c '
   mkfs.erofs --version | head -1
   mkfs.erofs -b4096 /out/rootfs.erofs /out/tree >/dev/null
 '
+# Cloud Hypervisor maps a virtio-pmem file only in whole 2 MiB pages; erofs ignores what follows its last block.
+size=$(stat -c %s "$OUT/rootfs.erofs")
+truncate -s $(( (size + 2097151) / 2097152 * 2097152 )) "$OUT/rootfs.erofs"
 rm -rf "$OUT/tree"
 ls -l "$OUT/rootfs.erofs"
-sha256sum "$OUT/rootfs.erofs"
+# build-pod-image.sh names the image by this, so it need not hash 4 GiB again.
+(cd "$OUT" && sha256sum rootfs.erofs | tee rootfs.erofs.sha256)

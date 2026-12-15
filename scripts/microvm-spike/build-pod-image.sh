@@ -18,11 +18,12 @@ mkdir -p "$WORK/ch"
 [ -s "$WORK/ch/ch-remote-static" ] || curl -fsSL --retry 3 -o "$WORK/ch/ch-remote-static" "$CH_URL/ch-remote-static"
 printf '%s  %s\n' "$CH_SHA" "$WORK/ch/cloud-hypervisor-static" "$CHR_SHA" "$WORK/ch/ch-remote-static" | sha256sum -c -
 
-ctx=$(mktemp -d "$WORK/pod-context.XXXXXX")
-trap 'rm -rf "$ctx"' EXIT
-mkdir "$ctx/stage"
+# A fixed context path: BuildKit then compares the hard-linked root by its metadata and does not resend its 4 GiB.
+ctx=$WORK/pod-context
+rm -rf "$ctx"
+mkdir -p "$ctx/stage"
 cp "$HERE/pod.Dockerfile" "$ctx/Dockerfile"
-# Hard links: the 8 GiB root is not copied (same filesystem as WORK).
+# Hard links: the root is not copied (same filesystem as WORK).
 ln "$WORK/rootfs/rootfs.erofs" "$ctx/stage/rootfs.erofs"
 ln "$WORK/kernel/vmlinux" "$ctx/stage/vmlinux"
 cp "$WORK/ch/cloud-hypervisor-static" "$ctx/stage/cloud-hypervisor"

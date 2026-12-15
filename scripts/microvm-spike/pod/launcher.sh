@@ -8,6 +8,9 @@
 #   guest's I/O hangs. The launcher reads CH's log for its "disconnected" line, SIGKILLs CH and exits 75.
 # - SIGTERM (Pod deletion) asks the guest to stop its runner, unmount the volume and power off, through the control
 #   agent on vsock; CH is killed if the guest is not down within STOP_SECONDS.
+# - ROOT=blk (default) gives the guest its read-only erofs root as a virtio-blk disk, so each guest caches what it reads
+#   in its own memory. ROOT=pmem gives it the same file as virtio-pmem, mounted with DAX: every guest maps the host's
+#   one page-cache copy of the file instead (the design's "erofs DAX" question).
 set -eu
 RUN=${RUN:-/run/vm}
 SPIKE=${SPIKE:-/opt/spike}
@@ -18,12 +21,13 @@ BLK_SOCKET=${BLK_SOCKET:-/run/orbit-blk/blk.sock}
 NET_SOCKET=${NET_SOCKET:-$RUN/passt.sock}
 STOP_SECONDS=${STOP_SECONDS:-40}
 NAME=${VM_NAME:-vm}
+ROOT=${ROOT:-blk}
 GUEST_ARGS=${GUEST_ARGS:-}
 EXTRA_CH_ARGS=${EXTRA_CH_ARGS:-}
 
 log() { echo "launcher[$(date +%s.%N)] $NAME: $*"; }
 
-log "start (vcpus=$VCPUS mem=$MEM blk=$BLK_SOCKET net=$NET_SOCKET guest_args='$GUEST_ARGS')"
+log "start (vcpus=$VCPUS mem=$MEM root=$ROOT blk=$BLK_SOCKET net=$NET_SOCKET guest_args='$GUEST_ARGS')"
 mkdir -p "$RUN"
 for s in "$BLK_SOCKET" "$NET_SOCKET"; do
   i=0
@@ -35,7 +39,20 @@ for s in "$BLK_SOCKET" "$NET_SOCKET"; do
 done
 log "backend sockets present"
 
-CMDLINE="console=hvc0 quiet root=/dev/vda ro rootfstype=erofs ip=10.0.2.15::10.0.2.2:255.255.255.0:orbit-spike:eth0:off init=/usr/bin/tini $GUEST_ARGS -- -- /sbin/orbit-spike-init"
+VOLUME_DISK="vhost_user=on,socket=$BLK_SOCKET,num_queues=$VCPUS,queue_size=256,id=volume"
+case "$ROOT" in
+  blk)
+    ROOT_CMDLINE="root=/dev/vda ro rootfstype=erofs"
+    set -- --disk "path=$SPIKE/rootfs.erofs,readonly=on,image_type=raw,id=root" "$VOLUME_DISK" ;;
+  pmem)
+    # The volume is then the first virtio-blk disk. discard_writes maps the file private and opens it read-only.
+    ROOT_CMDLINE="root=/dev/pmem0 ro rootfstype=erofs rootflags=dax=always orbit.volume=/dev/vda"
+    set -- --pmem "file=$SPIKE/rootfs.erofs,discard_writes=on,id=root" --disk "$VOLUME_DISK" ;;
+  *) log "ROOT must be blk or pmem, not $ROOT"; exit 64 ;;
+esac
+# Everything after the kernel's "--" is init's argv, up to the next "--" (the kernel drops the rest): tini gets the init
+# script as its PROGRAM with no "--" of its own.
+CMDLINE="console=hvc0 quiet $ROOT_CMDLINE ip=10.0.2.15::10.0.2.2:255.255.255.0:orbit-spike:eth0:off init=/usr/bin/tini $GUEST_ARGS -- /sbin/orbit-spike-init"
 FIFO="$RUN/$NAME.ch-log"
 rm -f "$FIFO" "$RUN/$NAME.ch.sock" "$RUN/$NAME.vsock.sock"
 mkfifo "$FIFO"
@@ -45,8 +62,7 @@ mkfifo "$FIFO"
   --api-socket "path=$RUN/$NAME.ch.sock" \
   --kernel "$SPIKE/vmlinux" --cmdline "$CMDLINE" \
   --cpus "boot=$VCPUS" --memory "size=$MEM,shared=on" \
-  --disk "path=$SPIKE/rootfs.erofs,readonly=on,id=root" \
-         "vhost_user=on,socket=$BLK_SOCKET,num_queues=$VCPUS,queue_size=256,id=volume" \
+  "$@" \
   --net "vhost_user=on,socket=$NET_SOCKET,num_queues=2,id=net0" \
   --balloon "size=0,deflate_on_oom=on,free_page_reporting=on" \
   --vsock "cid=3,socket=$RUN/$NAME.vsock.sock" \
