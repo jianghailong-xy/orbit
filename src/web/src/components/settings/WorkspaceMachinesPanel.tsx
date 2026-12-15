@@ -6,7 +6,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities';
 import { api } from '../../api';
 import { OS_LABEL } from '../../lib/atMentions';
-import { homeShortPath, machineName } from '../../lib/machineSetup';
+import { homeShortPath, isManagedRunner, machineName } from '../../lib/machineSetup';
 import { managedRowOf, useManagedRunner } from '../../lib/managedRunner';
 import { useCloneHeard } from '../../lib/workspaceClone';
 import { reorderedWorkspaceIds } from '../../lib/workspaceOrder';
@@ -15,6 +15,7 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { Input } from '../ui/Input';
 import { Menu } from '../ui/Menu';
+import { Select } from '../ui/Select';
 import { SettingsCard, SettingsSection } from './SettingsBlocks';
 import './WorkspaceMachines.css';
 
@@ -100,6 +101,28 @@ function MachineRow({ machine, editable, rank, last, busy, progress, change }: {
   </div>;
 }
 
+const MANAGED_TONE: Readonly<Record<string, Tone>> = { ready: 'ready', progress: 'busy', idle: 'off', attention: 'error' };
+
+/** A machine in Add a machine's picker, drawn as the Machines rows are (docs/mocks/workspace-settings-redesign):
+ *  its name and OS, its providers under them in the open list, and its status dot and word at the end. */
+function MachineChoice({ runner, open }: { runner: Runner | undefined; open?: boolean }) {
+  const { managed } = useManagedRunner();
+  if (!runner) return null;
+  const row = managedRowOf(managed, runner.id);
+  const tone = row ? MANAGED_TONE[row.tone] : runner.online ? 'ready' : 'off';
+  const caps = runner.capabilities ?? [];
+  const os = caps.find(cap => cap.startsWith('os:'))?.slice(3);
+  const providers = caps.filter(cap => cap.startsWith('provider:')).map(cap => providerName(cap.slice(9)));
+  return <span className="wm-choice">
+    <span className="wm-choice-info">
+      <span className="wm-name"><span className="wm-choice-name">{machineName(runner, managed?.status.runnerId)}</span>
+        {os && <span className="wm-os">{OS_LABEL[os] ?? os}</span>}</span>
+      {open && providers.length > 0 && <span className="wm-choice-detail">{providers.join(', ')}</span>}
+    </span>
+    <span className={`wm-status wm-status-${tone}`}>{row?.label ?? (runner.online ? 'Online' : 'Offline')}</span>
+  </span>;
+}
+
 export function WorkspaceMachinesPanel({ id, name, machines, runners, editable, openAdd = false }: {
   id: string; name: string; machines: MachineAttachment[]; runners: Runner[]; editable: boolean; openAdd?: boolean;
 }) {
@@ -110,7 +133,9 @@ export function WorkspaceMachinesPanel({ id, name, machines, runners, editable, 
   const [selected, select] = useState('');
   const [existing, setExisting] = useState(false);
   const [folder, setFolder] = useState('');
-  const available = runners.filter(r => !machines.some(m => m.runnerId === r.id));
+  // Orbit Cloud leads when it can be added; the rest keep the order the machines list gives them.
+  const available = runners.filter(r => !machines.some(m => m.runnerId === r.id))
+    .sort((a, b) => Number(!isManagedRunner(a, managed?.status.runnerId)) - Number(!isManagedRunner(b, managed?.status.runnerId)));
   const target = available.find(r => r.id === selected) ?? available[0];
   const mutation = useMutation({
     mutationFn: ({ method, path, body }: Change) => api('/workspaces/' + id + '/machines' + path, { method, body }),
@@ -146,10 +171,12 @@ export function WorkspaceMachinesPanel({ id, name, machines, runners, editable, 
         <Button variant="primary" disabled={!target || (existing && !folder.trim())} loading={busy}
           onClick={() => target && mutation.mutate({ method: 'POST', path: '', body: { runnerId: target.id, ...(existing && { workDir: folder.trim() }) } })}>Add</Button></>}>
       <div className="wm-stack">
-        <label className="wm-stack">Machine <select value={target?.id ?? ''} disabled={busy || !target} onChange={e => select(e.target.value)}>
-          {!target && <option>No unattached machines</option>}
-          {available.map(r => <option key={r.id} value={r.id}>{machineName(r, managed?.status.runnerId)} · {managedRowOf(managed, r.id)?.label ?? (r.online ? 'Online' : 'Offline')}</option>)}
-        </select></label>
+        <div className="wm-stack"><span id="wm-machine-label">Machine</span>
+        <Select aria-labelledby="wm-machine-label" className="wm-machine-select" value={target?.id ?? null} disabled={busy || !target}
+          placeholder="No unattached machines" onValueChange={value => value && select(value)}
+          options={available.map(r => ({ value: r.id, label: machineName(r, managed?.status.runnerId) }))}
+          renderValue={value => <MachineChoice runner={available.find(r => r.id === value)} />}
+          renderOption={option => <MachineChoice open runner={available.find(r => r.id === option.value)} />} /></div>
         <label><input type="radio" name="wm-source" checked={!existing} onChange={() => setExisting(false)} /> Clone automatically</label>
         <label><input type="radio" name="wm-source" checked={existing} onChange={() => setExisting(true)} /> Use existing folder</label>
         {existing ? <label className="wm-stack">Folder<Input value={folder} onChange={e => setFolder(e.target.value)} /><small>Choose a folder under home or the repos root.</small></label>

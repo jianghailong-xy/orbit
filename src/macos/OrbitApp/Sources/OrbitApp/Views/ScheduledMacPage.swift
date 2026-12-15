@@ -37,7 +37,8 @@ struct ScheduledMacPage: View {
         let groups = scheduled.timeline(now: now)
         let empty = scheduled.loaded && scheduled.shownSchedules.isEmpty && scheduled.drafts.isEmpty
             && scheduled.shownWaitingTasks.isEmpty && scheduled.workspaceFilter == nil
-        return ScrollView {
+        return ScrollViewReader { proxy in
+        ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header(scheduled)
                 // A condition's items and a scheduled task's, whole, under the head: each answers at its own door. There is
@@ -73,10 +74,8 @@ struct ScheduledMacPage: View {
                         ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true,
                                                           openTask: { id in model.route(to: .task(id)) })) { row in
                             // A clicked past run is the tinted row, not its schedule's row further down.
-                            rowView(row, scheduled, selected: row.runID.map { $0 == scheduled.inspectedRunID }
-                                ?? (scheduled.inspectedRunID == nil && row.scheduleID.map {
-                                    PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
-                                } ?? false))
+                            rowView(row, scheduled, selected: isSelected(row, scheduled))
+                                .id(row.id)
                         }
                     }
                     quickAdd(scheduled).padding(.top, 23)
@@ -87,6 +86,16 @@ struct ScheduledMacPage: View {
             }
             .padding(.horizontal, 44)
             .padding(.bottom, 28)
+        }
+        // ↑ / ↓ move the selection to the row above or below, as a click on it would, and stop at the ends (the web's
+        // ScheduledPage keyboard). Typing, sheets and other tables keep the keys (`MacArrowKeyHandling`).
+        .onMacSessionListArrowStep(
+            isEnabled: {
+                model.selectedSection == .scheduled && !model.searchOpen && !model.settingsPresented
+                    && deleting == nil && stopping == nil
+            },
+            onStep: { step($0, scheduled, proxy: proxy) }
+        )
         }
         .task {
             await scheduled.load()
@@ -120,6 +129,42 @@ struct ScheduledMacPage: View {
             Text(SC.StopConfirm.body)
         }
         .accessibilityIdentifier("scheduled-mac-page")
+    }
+
+    /// The row the open panel is for: a clicked run's row, else the schedule's own row, or a draft's.
+    private func isSelected(_ row: ScheduleRowModel, _ scheduled: ScheduledModel) -> Bool {
+        if case .draft(let card) = row.kind {
+            return scheduled.inspectedID == nil
+                && scheduled.draftPanel?.sessionID == (card.askedBySessionId ?? card.id)
+        }
+        return row.runID.map { $0 == scheduled.inspectedRunID }
+            ?? (scheduled.inspectedRunID == nil && row.scheduleID.map {
+                PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
+            } ?? false)
+    }
+
+    /// One ↑ / ↓ press: opens the row above or below the selected one, top to bottom as drawn. A waiting task's row
+    /// opens the task page instead of selecting, so the cursor steps over it. A selected run whose row is no longer
+    /// drawn steps on from its schedule's row; nothing selected starts at the first (↓) or the last (↑) row.
+    private func step(_ direction: StepDirection, _ scheduled: ScheduledModel, proxy: ScrollViewProxy) -> Bool {
+        let now = Date()
+        let rows = scheduled.timeline(now: now)
+            .flatMap { ScheduleTimelineRows.rows($0, scheduled: scheduled, now: now, wide: true) }
+            .filter { if case .task = $0.kind { return false } else { return true } }
+        guard !rows.isEmpty else { return false }
+        let inspected = scheduled.inspectedID.map(PublicID.storageKey)
+        let at = rows.firstIndex { isSelected($0, scheduled) }
+            ?? rows.firstIndex { row in
+                scheduled.inspectedRunID != nil && inspected != nil
+                    && row.scheduleID.map(PublicID.storageKey) == inspected
+            }
+        let down = direction == .next
+        let next = at.map { $0 + (down ? 1 : -1) } ?? (down ? 0 : rows.count - 1)
+        // At an end the key is still ours: nothing else on the page should move.
+        guard rows.indices.contains(next) else { return true }
+        rows[next].open()
+        proxy.scrollTo(rows[next].id)
+        return true
     }
 
     /// "Scheduled" in the boards' blue and the count at the right (Reminders' head).

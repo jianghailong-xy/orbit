@@ -55,6 +55,7 @@ function asRouteReceivesIt(method: 'createWorkspace' | 'updateWorkspace', body: 
 function makeController() {
   const seen: {
     listOwner?: string;
+    folderOwner?: string;
     create?: Record<string, unknown>;
     update?: Record<string, unknown>;
     published?: [string, string, boolean];
@@ -126,6 +127,15 @@ function makeController() {
   const cards: Array<{ id: string; input: Record<string, string> }> = [];
   const prisma = {
     approval: { findMany: async () => cards, updateMany: async () => ({ count: 1 }) },
+    sessionFolder: {
+      findMany: async ({ where }: { where: { ownerId: string } }) => {
+        seen.folderOwner = where.ownerId;
+        return [
+          { id: 'f1', workspaceId: 'a1', name: 'Infrastructure' },
+          { id: 'f2', workspaceId: 'a2', name: 'Another workspace' },
+        ];
+      },
+    },
   } as never;
   const answered = (workspaceId: string | null, body: unknown) => {
     try {
@@ -166,10 +176,13 @@ test('list forwards the session credential to the orchestration authorizer', asy
       enableWorktree: true,
       defaultMergeTarget: 'main',
       runner: { id: 'r1', name: 'runner', displayName: 'Build host' },
+      // Its own folders only, so session_move can be given one.
+      folders: [{ id: 'f1', name: 'Infrastructure' }],
     },
   ]);
   assertSensitiveWorkspaceFieldsRedacted(result[0]);
   assert.equal(seen.listOwner, 'o1');
+  assert.equal(seen.folderOwner, 'o1');
   assert.deepEqual(seen.authorizations, [[RUNNER, 's1', ORCHESTRATION_TOKEN]]);
 });
 
