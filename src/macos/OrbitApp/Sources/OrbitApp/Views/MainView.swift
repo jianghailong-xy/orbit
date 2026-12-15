@@ -2566,7 +2566,7 @@ struct SectionContent: View {
             DriveContentColumn()
             #else
             // The iPad's column is the phone's pages, on the section's stack (documents board 01-ios).
-            NavigationStack(path: Bindable(model).nav.path) {
+            NavigationStack(path: Bindable(model).driveStack) {
                 DriveFolderPage(folderID: nil, name: DriveLogic.title)
                     .navigationDestination(for: NavNode.self) { node in DriveDestination(node: node) }
             }
