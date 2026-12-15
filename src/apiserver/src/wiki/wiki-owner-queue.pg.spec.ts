@@ -174,12 +174,14 @@ async function fixture(h: Harness, settings: { reviewMode: 'manual' | 'tiered' |
   return { owner, spaceId, set, changeset };
 }
 
-/** What research leaves in a challenge it could not settle: nothing about the entry has changed since. */
-const asked = { method: WIKI_CHALLENGE_TRIAGE.method, revision: 1, ref: SHA, state: challengeState([{ type: 'path', path: 'src/app.go' }], snapshot) };
+/** What research leaves in a challenge it could not settle: nothing about the entry has changed since. The anchor's keys stand as jsonb keeps them. */
+const asked = { method: WIKI_CHALLENGE_TRIAGE.method, revision: 1, ref: SHA, state: challengeState([{ path: 'src/app.go', type: 'path' }], snapshot) };
 const research = { research: { ...asked, verdict: 'escalate', rationale: 'The evidence does not settle it.', evidence: [], paths: [] } };
 const failure = { researchFailure: { ...asked, count: WIKI_CHALLENGE_TRIAGE.failuresMax } };
 
-const idsOf = (answer: Array<{ ops: Array<{ id: string }> }>): string[] => answer.flatMap((row) => row.ops.map((op) => toUuid(op.id))).sort();
+/** The ops a client shows of an answer: the pending ones, as a decided op rides along with its changeset. */
+const idsOf = (answer: Array<{ ops: Array<{ id: string; decision: string }> }>): string[] =>
+  answer.flatMap((row) => row.ops.filter((op) => op.decision === 'pending').map((op) => toUuid(op.id))).sort();
 
 test('a challenge maintenance has or will take up is not the owner\'s to-do, and every count says so', { skip, timeout: 300_000 }, async (t) => {
   const h = await boot();
