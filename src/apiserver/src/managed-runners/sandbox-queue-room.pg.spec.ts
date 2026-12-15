@@ -14,7 +14,10 @@
  *   (3) a request that would not fit even with every stopped sandbox gone deletes nothing, and stays queued, also
  *       when its pass comes while volumes deleted for another are still counted as going; one that fits behind it
  *       deletes only its own room;
- *   (4) two creates refused at once delete only the room both need, and both run;
+ *   (4) two creates refused at once delete only the room both need, and both run: when the second is refused while
+ *       the volume deleted for the first is still counted, it deletes one more at once; when it fits in that room
+ *       instead, the first, refused again within 30 s, deletes nothing, and the first pass after them deletes the
+ *       one more it needs. The fake answers the two volume creates in the order each case names;
  *   (5) refused again while the volumes deleted for it are still going, a request deletes nothing more.
  */
 import assert from 'node:assert/strict';
@@ -164,14 +167,64 @@ test('the sandbox queue: room made by deleting the oldest stopped sandboxes', { 
     assert.deepEqual(await w.states(huge.id, s2.id), ['QUEUED', 'STOPPED']);
   });
 
-  await t.test('(4) two creates refused at once delete only the room both need', async () => {
+  await t.test('(4) two creates refused at once delete only the room both need, and both run', async () => {
+    // Both creates pass the gate before either is queued (§16.2), and the fake answers their volumes in the order the
+    // case names, so which one is refused first, and what has happened to the room by then, is the case's choice.
     const w = await queueWorld(db);
     const [s1, s2, s3] = [await keptOne(w), await keptOne(w), await keptOne(w)];
     w.quota({ 'requests.storage': '30Gi' });
-    const [a, b] = await Promise.all([w.ask(await w.account()), w.ask(await w.account())]);
-    await Promise.all([w.settle(a.id), w.settle(b.id)]);
-    assert.deepEqual(await w.states(a.id, b.id), ['QUEUED', 'QUEUED']);
+    const hold = w.cluster.holdCreates('persistentvolumeclaims');
+    const a = await w.ask(await w.account());
+    // A second later: the first is the request ahead (§16.13), not whichever has the smaller id.
+    w.later(SECOND);
+    const b = await w.ask(await w.account());
+    const [settledA, settledB] = [w.settle(a.id), w.settle(b.id)];
+    await hold.holding(2);
+    // Kubernetes has not yet deleted the volume deleted for the first when the second is refused: it is room on its
+    // way, made for the request ahead, and the second deletes only its own.
+    w.cluster.inject({ op: 'delete', kind: 'persistentvolumeclaims', mode: 'status', status: 503, times: Infinity });
+    hold.let(`sandbox-${a.id}`);
+    assert.equal((await settledA).state, 'QUEUED');
+    assert.deepEqual(await w.states(s1.id, s2.id, s3.id), ['PURGED', 'STOPPED', 'STOPPED'], 'the first deletes its own room');
+    assert.ok(pvcOf(w, s1.id), 'and its claim is still counted');
+    hold.let(`sandbox-${b.id}`);
+    hold.free();
+    assert.equal((await settledB).state, 'QUEUED');
     assert.deepEqual(await w.states(s1.id, s2.id, s3.id), ['PURGED', 'PURGED', 'STOPPED'], 'two volumes for two creates, the oldest two');
+    w.cluster.clearFaults();
+    await untilRunning(w, a.id, b.id);
+    assert.deepEqual(await w.states(s3.id), ['STOPPED'], 'and no third');
+    assert.equal(evictions(w).length, 2);
+  });
+
+  await t.test('(4b) a create that takes the room made for another leaves it a wait, never a further deletion', async () => {
+    // The other order: the first's deleted volume is counted out before the second asks, so the second fits in it.
+    // The first, refused again within 30 s, cannot tell its room was taken from the quota not having counted it
+    // out yet, so it deletes nothing; the first pass after those 30 s deletes the next oldest for it (§16.13).
+    const w = await queueWorld(db);
+    const [s1, s2, s3] = [await keptOne(w), await keptOne(w), await keptOne(w)];
+    w.quota({ 'requests.storage': '30Gi' });
+    const hold = w.cluster.holdCreates('persistentvolumeclaims');
+    const a = await w.ask(await w.account());
+    w.later(SECOND);
+    const b = await w.ask(await w.account());
+    const [settledA, settledB] = [w.settle(a.id), w.settle(b.id)];
+    await hold.holding(2);
+    hold.let(`sandbox-${a.id}`);
+    assert.equal((await settledA).state, 'QUEUED');
+    assert.equal(pvcOf(w, s1.id), undefined, 'the volume deleted for the first is gone');
+    hold.let(`sandbox-${b.id}`);
+    hold.free();
+    assert.equal((await settledB).state, 'RUNNING', 'the second took its room');
+    assert.deepEqual(await w.states(s1.id, s2.id, s3.id), ['PURGED', 'STOPPED', 'STOPPED']);
+
+    w.later(5 * SECOND);
+    await poll(w);
+    assert.equal((await w.row(a.id)).state, 'QUEUED', 'refused again');
+    assert.deepEqual(await w.states(s2.id, s3.id), ['STOPPED', 'STOPPED'], 'within 30 s of the deletion, nothing more is deleted');
+    w.later(30 * SECOND);
+    await poll(w);
+    assert.deepEqual(await w.states(s2.id, s3.id), ['PURGED', 'STOPPED'], 'the first pass after them deletes one more for it');
     await untilRunning(w, a.id, b.id);
     assert.deepEqual(await w.states(s3.id), ['STOPPED'], 'and no third');
     assert.equal(evictions(w).length, 2);
