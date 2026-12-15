@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/coder/websocket"
@@ -97,9 +98,13 @@ func streamIntoSandbox(ctx context.Context, c *sandboxExecClient, dir string, wr
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sent := make(chan error, 1)
+	// Set before the stream's end goes out: the sandbox answers a whole copy once it has read that end, and the
+	// answer can be read here before the goroutine below has said it sent it.
+	var wrote atomic.Bool
 	go func() {
 		err := write(&sandboxMessageWriter{ctx: cctx, conn: conn})
 		if err == nil {
+			wrote.Store(true)
 			err = conn.Write(cctx, websocket.MessageBinary, []byte{sandboxKindStdin})
 		}
 		sent <- err
@@ -120,7 +125,7 @@ func streamIntoSandbox(ctx context.Context, c *sandboxExecClient, dir string, wr
 		}
 		return <-end
 	case err := <-end:
-		if err == nil {
+		if err == nil && !wrote.Load() {
 			err = errors.New("the sandbox ended the copy before it was all sent")
 		}
 		return err
