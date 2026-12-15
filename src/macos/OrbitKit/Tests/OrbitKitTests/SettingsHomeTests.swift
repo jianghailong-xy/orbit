@@ -44,9 +44,8 @@ final class SettingsHomeTests: XCTestCase {
         // Half of a landscape iPad, Slide Over: the system's sheet and one column.
         XCTAssertNil(SettingsHome.sheetSize(windowWidth: 694, windowHeight: 834))
         XCTAssertNil(SettingsHome.sheetSize(windowWidth: 375, windowHeight: 834))
-        XCTAssertEqual(SettingsHome.listColumnWidth(sheetWidth: 1000), 320)
-        XCTAssertEqual(SettingsHome.listColumnWidth(sheetWidth: 738), 295)
-        XCTAssertGreaterThanOrEqual(SettingsHome.twoColumnsFrom - SettingsHome.listColumnWidth(sheetWidth: SettingsHome.twoColumnsFrom), 400,
+        XCTAssertGreaterThanOrEqual(738, SettingsHome.twoColumnsFrom, "an upright 11-inch iPad still gets two columns")
+        XCTAssertGreaterThanOrEqual(SettingsHome.twoColumnsFrom - SettingsHome.listColumnWidth, 400,
                                     "the narrowest two-column sheet still leaves the page 400 pt")
     }
 

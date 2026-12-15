@@ -117,7 +117,7 @@ struct SettingsSheet: View {
                 SettingsHomeView()
                     .environment(\.settingsSelection, selection)
             }
-            .frame(width: SettingsHome.listColumnWidth(sheetWidth: width))
+            .frame(width: SettingsHome.listColumnWidth)
             Divider().ignoresSafeArea()
             NavigationStack(path: pushed) {
                 destination(shown)

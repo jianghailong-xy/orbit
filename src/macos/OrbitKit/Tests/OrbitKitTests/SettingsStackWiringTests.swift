@@ -200,7 +200,7 @@ final class SettingsStackWiringTests: XCTestCase {
                       "get: { Array(model.nav.settingsPath.dropFirst()) },",
                       "set: { model.nav.settingsPath = [shown] + $0 })",
                       ".environment(\\.settingsSelection, selection)",
-                      ".frame(width: SettingsHome.listColumnWidth(sheetWidth: width))",
+                      ".frame(width: SettingsHome.listColumnWidth)",
                       "NavigationStack(path: pushed) {", "destination(shown)",
                       "if model.nav.settingsPath.isEmpty { model.nav.settingsPath = [.settingsPage(.general)] }"] {
             XCTAssertTrue(sheet.contains(piece), "the two columns lost `\(piece)`")
