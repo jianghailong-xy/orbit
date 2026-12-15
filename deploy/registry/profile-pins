@@ -1,0 +1,22 @@
+#!/usr/bin/python3 -I
+# The forced command of production's orbit-registry-prune SSH account (docs/self-hosting.md, "Hosted runner pins"),
+# run as root through one sudoers rule, since profile.json is root's alone. It prints only the image pins of the
+# live hosted-runner profile, which the registry prune (deploy/registry/prune.yaml) keeps:
+#   {"runner": [image, previousImage, stableImage], "sandbox": [baseImage, defaultImage.image]}
+# A pin the profile does not have is null. Anything but a Kubernetes profile prints nothing and fails.
+# Installed as /usr/local/bin/orbit-registry-runner-pins, owned by root and writable by no one else.
+import json
+import sys
+
+PROFILE = "/root/orbit/data/managed-runners/profile.json"
+
+with open(PROFILE) as f:
+    profile = json.load(f)
+if profile.get("backend") != "kubernetes":
+    sys.exit(1)
+runner = profile.get("runner") or {}
+sandbox = profile.get("sandbox") or {}
+print(json.dumps({
+    "runner": [runner.get("image"), runner.get("previousImage"), runner.get("stableImage")],
+    "sandbox": [sandbox.get("baseImage"), (sandbox.get("defaultImage") or {}).get("image")],
+}))
