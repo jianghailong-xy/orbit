@@ -1,7 +1,7 @@
 /**
- * The Feishu module's clocks (docs/feishu-bot-design.md §4.4, §7.1). A spec speeds every one of them up at once with
- * ORBIT_TEST_FEISHU_TIME_SCALE (a divisor, e.g. 100), which nothing reads under NODE_ENV=production — what the
- * apiserver image sets — so a deployment always runs at these values.
+ * The Feishu module's clocks (docs/feishu-bot-design.md §4.4, §7.1). A spec speeds them up at once with
+ * ORBIT_TEST_FEISHU_TIME_SCALE (a divisor, e.g. 100; NOT_SCALED keeps its length), which nothing reads under
+ * NODE_ENV=production — what the apiserver image sets — so a deployment always runs at these values.
  */
 export const FEISHU_TEST_TIME_SCALE_ENV = 'ORBIT_TEST_FEISHU_TIME_SCALE';
 
@@ -22,7 +22,7 @@ const BASE = {
   staleMs: 90_000,
   /** How often the inbox worker looks for work it was not woken for. */
   inboxPollMs: 2_000,
-  /** How long a claimed inbox row is held by its worker. */
+  /** How long a claimed inbox row is held by its worker. Not scaled. */
   inboxLeaseMs: 60_000,
   /** How often the leader deletes inbox rows older than the retention. */
   inboxPurgeMs: 60 * 60_000,
@@ -46,13 +46,19 @@ const BASE = {
 
 export type FeishuTiming = typeof BASE;
 
+/**
+ * What a spec's time scale leaves alone. A lease is no wait to shorten: cut to about a second, it runs out under a worker
+ * a busy host has stalled, and the row is rightly claimed and routed a second time.
+ */
+const NOT_SCALED: readonly (keyof FeishuTiming)[] = ['inboxRetentionMs', 'inboxLeaseMs'];
+
 export function feishuTiming(): FeishuTiming {
   const raw = process.env.NODE_ENV === 'production' ? undefined : process.env[FEISHU_TEST_TIME_SCALE_ENV];
   const scale = raw ? Number(raw) : 1;
   if (!Number.isFinite(scale) || scale <= 1) return { ...BASE };
   const out = { ...BASE };
   for (const key of Object.keys(out) as (keyof FeishuTiming)[]) {
-    if (key !== 'inboxRetentionMs') out[key] = Math.max(10, Math.round(BASE[key] / scale));
+    if (!NOT_SCALED.includes(key)) out[key] = Math.max(10, Math.round(BASE[key] / scale));
   }
   return out;
 }

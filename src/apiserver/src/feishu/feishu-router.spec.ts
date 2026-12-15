@@ -156,6 +156,7 @@ test('the time scale is ignored in production', () => {
     process.env.NODE_ENV = 'test';
     assert.equal(feishuTiming().backoffBaseMs, 600);
     assert.equal(feishuTiming().inboxRetentionMs, 7 * 24 * 60 * 60_000);
+    assert.equal(feishuTiming().inboxLeaseMs, 60_000);
   } finally {
     if (before.env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = before.env;
     if (before.scale === undefined) delete process.env.ORBIT_TEST_FEISHU_TIME_SCALE; else process.env.ORBIT_TEST_FEISHU_TIME_SCALE = before.scale;
