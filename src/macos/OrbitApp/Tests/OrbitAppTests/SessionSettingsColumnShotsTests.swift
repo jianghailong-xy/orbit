@@ -39,7 +39,7 @@ private struct FixtureSettingsAPI: SessionSettingsAPI {
     func patchSessionSettings(_ id: String, _ patch: SessionSettingsPatch) async throws -> SessionSettingsValues { throw Unused() }
     func restartSession(_ id: String) async throws -> SessionRestartResponse { throw Unused() }
     func shareLink(_ kind: ShareRootKind, _ id: String) async throws -> ShareLinkRead { ShareLinkRead(link: nil) }
-    func putShareLink(_ kind: ShareRootKind, _ id: String, _ body: PutShareLinkRequest) async throws -> ShareLink { throw Unused() }
+    func putShareLink(_ kind: ShareRootKind, _ id: String, _ body: PutShareLinkRequest) async throws -> OrbitKit.ShareLink { throw Unused() }
     func turnOffShareLink(_ kind: ShareRootKind, _ id: String) async throws { throw Unused() }
 }
 
