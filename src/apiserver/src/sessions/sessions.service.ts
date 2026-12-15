@@ -3432,6 +3432,8 @@ export class SessionsService {
         archivedAt: true,
         deletedAt: true,
         workspaceId: true,
+        // The workspace folder it is filed in, so a caller can find a folder's sessions to move (session_move).
+        folder: { select: { id: true, name: true } },
         parentSessionId: true,
         lastAssistantText: true,
         lastTurnAt: true,
@@ -3527,6 +3529,8 @@ export class SessionsService {
         permissionMode: true,
         workspaceId: true,
         workspaceMachineId: true,
+        // The workspace folder it is filed in (session_move's folderId), null when it is in none.
+        folder: { select: { id: true, name: true } },
         skippedMachines: true,
         parentSessionId: true,
         taskId: true,
