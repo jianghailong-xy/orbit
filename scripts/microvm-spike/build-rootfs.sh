@@ -35,7 +35,8 @@ docker run --rm -v "$OUT:/out" "$BUILDER" bash -euo pipefail -c '
   export DEBIAN_FRONTEND=noninteractive
   apt-get -qq update && apt-get -qq install -y --no-install-recommends erofs-utils >/dev/null
   mkfs.erofs --version | head -1
-  mkfs.erofs -b4096 /out/rootfs.erofs /out/tree >/dev/null
+  # noinline_data: every file in whole blocks (no tail packed into its inode), which DAX needs; erofs maps only those.
+  mkfs.erofs -b4096 -E noinline_data /out/rootfs.erofs /out/tree >/dev/null
 '
 # Cloud Hypervisor maps a virtio-pmem file only in whole 2 MiB pages; erofs ignores what follows its last block.
 size=$(stat -c %s "$OUT/rootfs.erofs")

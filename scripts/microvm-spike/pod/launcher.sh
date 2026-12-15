@@ -29,6 +29,7 @@ log() { echo "launcher[$(date +%s.%N)] $NAME: $*"; }
 
 log "start (vcpus=$VCPUS mem=$MEM root=$ROOT blk=$BLK_SOCKET net=$NET_SOCKET guest_args='$GUEST_ARGS')"
 mkdir -p "$RUN"
+rm -f "$RUN/$NAME.backend-lost"
 for s in "$BLK_SOCKET" "$NET_SOCKET"; do
   i=0
   while [ ! -S "$s" ]; do
@@ -50,9 +51,13 @@ case "$ROOT" in
     set -- --pmem "file=$SPIKE/rootfs.erofs,discard_writes=on,id=root" --disk "$VOLUME_DISK" ;;
   *) log "ROOT must be blk or pmem, not $ROOT"; exit 64 ;;
 esac
+# init_on_alloc=1: the guest zeroes every page it allocates, so its own vCPU touches a page before a vhost-user backend
+# writes into it. Otherwise the cgroup v2 charge for a guest page that free-page reporting gave back goes to whichever
+# process faults it in first: the host storage daemon for disk reads (measured on HPC: 188 MiB of guest memory charged
+# to its unit after one 600 MB read), passt for received packets. .3 has no swap, so the daemon would hit its MemoryMax.
 # Everything after the kernel's "--" is init's argv, up to the next "--" (the kernel drops the rest): tini gets the init
 # script as its PROGRAM with no "--" of its own.
-CMDLINE="console=hvc0 quiet $ROOT_CMDLINE ip=10.0.2.15::10.0.2.2:255.255.255.0:orbit-spike:eth0:off init=/usr/bin/tini $GUEST_ARGS -- /sbin/orbit-spike-init"
+CMDLINE="console=hvc0 quiet init_on_alloc=1 $ROOT_CMDLINE ip=10.0.2.15::10.0.2.2:255.255.255.0:orbit-spike:eth0:off init=/usr/bin/tini $GUEST_ARGS -- /sbin/orbit-spike-init"
 FIFO="$RUN/$NAME.ch-log"
 rm -f "$FIFO" "$RUN/$NAME.ch.sock" "$RUN/$NAME.vsock.sock"
 mkfifo "$FIFO"

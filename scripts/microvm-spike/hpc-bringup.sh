@@ -20,6 +20,7 @@ up)
   chown 10001:10001 "$BASE/vm"
   [ -e "$VOL" ] || truncate -s 20G "$VOL"
   if ! systemctl is-active --quiet spike-hpc-qsd; then
+    rm -f "$BASE/blk/blk.sock"   # a killed daemon leaves its socket behind
     systemd-run --unit=spike-hpc-qsd --collect --quiet -p MemoryMax=1G \
       /usr/bin/qemu-storage-daemon \
         --object iothread,id=iot0 \
@@ -39,7 +40,7 @@ up)
   docker run -d --name spike-vmm --network container:spike-net --user 10001:10001 --group-add "$kvm_gid" \
     --read-only --cap-drop ALL --security-opt no-new-privileges --device /dev/kvm \
     -v "$BASE/vm:/run/vm" -v "$BASE/blk:/run/orbit-blk:ro" -v "$HERE/pod:/opt/spike-scripts:ro" \
-    -e VCPUS=2 -e MEM="${MEM:-1G}" -e GUEST_ARGS="$GUEST_ARGS" -e SCRIPTS=/opt/spike-scripts \
+    -e VCPUS=2 -e MEM="${MEM:-1G}" -e ROOT="${ROOT:-blk}" -e GUEST_ARGS="$GUEST_ARGS" -e SCRIPTS=/opt/spike-scripts \
     "$TAG" /opt/spike-scripts/launcher.sh >/dev/null
   echo "started; console: docker logs -f spike-vmm"
   ;;
