@@ -701,7 +701,9 @@ The [registry prune CronJob](../deploy/registry/prune.yaml) reads the live hoste
 production host (10.66.0.4) before pruning. It keeps the manifests reachable from `runner.image`,
 `runner.previousImage` and `runner.stableImage` in `orbit-cloud-runner`, and from `sandbox.baseImage` and
 `sandbox.defaultImage.image` in `orbit-sandbox-base` and `orbit-sandbox`, including their tags. If the profile
-cannot be read, it skips those three repositories and still prunes the others.
+cannot be read, it skips those three repositories and still prunes the others. Besides the profile, it keeps every
+image of the registry that a Pod of the cluster names, by tag or digest: a hosted runner started on an older release
+runs it after the profile has moved on. If it cannot list the cluster's Pods, it prunes nothing that run.
 
 To enable that read, give a dedicated `orbit-registry-prune` SSH account on the production host the image pins
 of `profile.json` and nothing else. The profile is readable only by root, so the account's forced command runs
