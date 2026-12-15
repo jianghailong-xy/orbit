@@ -14,6 +14,7 @@
 #   spike.sh runc-up                         create the runc baseline Pod
 #   spike.sh push NAME|runc PAYLOAD_TAR      unpack the payload (build-payload.sh) into the runner's /home/orbit/spike
 #   spike.sh bench NAME|runc STEP [REP]      one bench.sh step as uid 10001 in a guest or in the runc baseline
+#   spike.sh ab NAME STEP REPS               STEP REPS times in each runner, alternating which goes first
 #   spike.sh guest NAME < script             run a script as root in the Pod's guest
 #   spike.sh put NAME PORT < file            stream a file to a listener the guest opened on PORT
 #   spike.sh runc < script                   run a script as uid 10001 in the baseline's runner container
@@ -29,6 +30,11 @@ k() { s3 kubectl -n "$NS" "$@"; }
 # Creates a Pod from stdin on .3 and prints .3's own clock (ms) just before and after: the wake time's start.
 CREATE='echo "create-start $(date -u +%FT%T.%3NZ)"; kubectl create -f - -o name; echo "create-returned $(date -u +%FT%T.%3NZ)"'
 
+# No KVM Pod within 10 minutes of the KVM-yield watcher giving the slot back (probes/kvm-yield.sh).
+kvm_ok() {
+  s3 "f=$REMOTE/YIELDED; if [ -e \$f ] && [ \$(( \$(date +%s) - \$(stat -c %Y \$f) )) -lt 600 ]; then
+        echo 'the spike yielded in the last 10 minutes:'; tail -1 \$f; exit 1; fi" >&2
+}
 render() { # FILE KEY=VALUE...
   local file=$1; shift
   local text; text=$(cat "$HERE/k8s/$file")
@@ -66,12 +72,14 @@ qsd-stop)
 clh-up)
   name=${1:?NAME} qsd=${2:?QSD} root=${3:?ROOT} mem=${4:?MEM} args=${5:-}
   image=${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG, as imported}
+  kvm_ok || exit 1
   # The guest's memory, plus 512 MiB for Cloud Hypervisor and the root file's page cache charged to the container.
   vmm_memory=$(( ${mem%G} * 1024 + 512 ))Mi
   render clh-pod.yaml NAME="$name" IMAGE="$image" QSD="$qsd" ROOT="$root" MEM="$mem" VMM_MEMORY="$vmm_memory" \
     GUEST_ARGS="$args" | s3 "$CREATE" ;;
 idle-up)
   count=${1:?COUNT} root=${2:?ROOT} mem=${3:?MEM} args=${4:-}
+  kvm_ok || exit 1
   render idle-pod.yaml IMAGE="${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG}" COUNT="$count" ROOT="$root" MEM="$mem" \
     GUEST_ARGS="$args" | s3 "$CREATE" ;;
 runc-init)
@@ -103,6 +111,12 @@ bench)
     echo "setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all env -i HOME=/home/orbit \
       PATH=/usr/local/bin:/usr/bin:/bin bash /home/orbit/spike/bench.sh clh $step $rep" | "$0" guest "$target"
   fi ;;
+ab)
+  name=${1:?NAME} step=${2:?STEP} reps=${3:?REPS}
+  for rep in $(seq 1 "$reps"); do
+    if [ $((rep % 2)) = 1 ]; then order="runc $name"; else order="$name runc"; fi
+    for target in $order; do "$0" bench "$target" "$step" "$rep"; done
+  done ;;
 guest)
   k exec -i "${1:?NAME}" -c vmm -- python3 /opt/spike-scripts/guest-exec ;;
 put)
