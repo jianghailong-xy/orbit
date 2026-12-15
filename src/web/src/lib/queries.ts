@@ -1768,10 +1768,12 @@ export const WIKI_REVIEW_PAGE_SIZE = 100;
 /**
  * Fetch every pending changeset in Review, following `cursor` pagination until the queue ends so
  * badge counts (`pendingOps`) and Review items always match without silent 100-changeset truncation.
+ * `handled` asks for the challenges that are maintenance's instead, which the list without it leaves out.
  */
 export async function fetchWikiReview(
   spaceId?: string | null,
   pageSize = WIKI_REVIEW_PAGE_SIZE,
+  handled = false,
 ): Promise<WikiChangeset[]> {
   const items: WikiChangeset[] = [];
   const seen = new Set<string>();
@@ -1779,6 +1781,7 @@ export async function fetchWikiReview(
   for (;;) {
     const params = new URLSearchParams();
     if (spaceId) params.set('space', spaceId);
+    if (handled) params.set('handled', 'true');
     if (pageSize !== WIKI_REVIEW_PAGE_SIZE) params.set('limit', String(pageSize));
     if (cursor) params.set('cursor', cursor);
     const qs = params.toString();
@@ -1802,6 +1805,14 @@ export const wikiReviewQuery = (spaceId?: string | null) =>
     queryKey: ['wiki', 'review', spaceId ?? null] as const,
     meta: { entities: ['wiki'] },
     queryFn: () => fetchWikiReview(spaceId),
+  });
+
+/** The open challenges that are maintenance's, of every space or one: read when the owner opens them in Review. */
+export const wikiHandledChallengesQuery = (spaceId?: string | null) =>
+  queryOptions({
+    queryKey: ['wiki', 'review', spaceId ?? null, 'handled'] as const,
+    meta: { entities: ['wiki'] },
+    queryFn: () => fetchWikiReview(spaceId, WIKI_REVIEW_PAGE_SIZE, true),
   });
 
 /**

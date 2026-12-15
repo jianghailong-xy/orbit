@@ -121,6 +121,8 @@ export interface WikiSpaceWithUsage extends WikiSpace {
 /** A space as the list read answers it: the document, plus the proposals waiting in Review. */
 export interface WikiSpaceRow extends WikiSpace {
   pendingOps: number;
+  /** Its open challenges that are maintenance's and not in `pendingOps`; absent from an older server. */
+  maintenanceChallenges?: number;
 }
 
 /** One row of `GET /api/wiki/entries/:id?include=exposure`: a session an entry was shown to. */
@@ -466,6 +468,15 @@ export const WIKI_TAB_RETIRE = 'Retire';
 /** Empty states, and the two reads a phase-1 wiki cannot fill yet. */
 export const WIKI_NO_ENTRIES = 'Nothing has been recorded in this space yet.';
 export const WIKI_NO_REVIEW = 'Nothing is waiting for you.';
+/** The challenges that are maintenance's, under what waits for the owner: one line that opens them. */
+export const wikiHandledChallenges = (count: number): string =>
+  `${count} challenge${count === 1 ? '' : 's'} handled by maintenance`;
+export const WIKI_HANDLED_HINT = 'You don’t need to review these. You can still answer any of them.';
+export const WIKI_HANDLED_WAITS = 'Waits for the next maintenance run.';
+export const WIKI_HANDLED_NO_ANSWER = 'The last maintenance run got no answer about this one.';
+export const WIKI_HANDLED_UNSETTLED = 'Maintenance could not settle it';
+export const wikiHandledSuggests = (verdict: string): string => `Maintenance suggests ${verdict}`;
+export const WIKI_HANDLED_FAILED = 'These challenges could not be loaded.';
 export const WIKI_NO_CHANGES = 'Nothing has changed yet.';
 export const WIKI_NO_DECISIONS = 'No decision has been recorded yet.';
 export const WIKI_NO_AGENTS_YET = 'No session has used this wiki yet.';
