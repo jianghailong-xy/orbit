@@ -895,9 +895,18 @@ func (d *agyACPDriver) openSession(ctx context.Context, client *agyACPClient, go
 	return resp.SessionID, nil
 }
 
+// classifyGoogleACPError is what a failed session/new or session/resume says of the Google sign-in, nil
+// when it is not about it. agy answers a refused sign-in and one it could not check alike; its log tells
+// them apart (agySignInCheckUnanswered). When Google never answers, agy checks twice and gives up on
+// each after 15 s (1.5.31, google-acp-check-ends.json), which outlasts agyACPInitTimeout: no reply by
+// then is the network's doing too, if the log says the first check went unanswered.
 func (d *agyACPDriver) classifyGoogleACPError(err error, client *agyACPClient, google bool) error {
 	if !google {
 		return nil
+	}
+	unanswered := agySignInCheckUnanswered(readAgyLog(client.logFile))
+	if unanswered && errors.Is(err, context.DeadlineExceeded) {
+		return errAgySignInUnchecked
 	}
 	var callErr *agyACPCallError
 	if !errors.As(err, &callErr) {
@@ -906,7 +915,7 @@ func (d *agyACPDriver) classifyGoogleACPError(err error, client *agyACPClient, g
 	if callErr.Code != agyACPAuthRequiredErr && !strings.Contains(strings.ToLower(callErr.Message), "authentication required") {
 		return nil
 	}
-	if bytes.Contains(readAgyLog(client.logFile), []byte("due to network error")) {
+	if unanswered {
 		return errAgySignInUnchecked
 	}
 	return errAgySignInRefused

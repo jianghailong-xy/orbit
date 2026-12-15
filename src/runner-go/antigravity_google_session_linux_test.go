@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -126,6 +127,116 @@ func loadGoogleSessionFailures(t *testing.T) googleSessionFailures {
 		t.Fatal(err)
 	}
 	return measured
+}
+
+// googleCheckEnds is every way agy 1.5.31 was recorded ending its sign-in check, and whether each is a
+// refusal (or no sign-in at all) rather than a check Google never answered. The recordings are named by
+// the file: the print runs' (google-probe-check-ends.json) or the ACP server's (google-acp-check-ends.json).
+var googleCheckEnds = map[string]bool{
+	"refused":                             true,
+	"no_token":                            true,
+	"network_proxy_refused":               false,
+	"network_proxy_refused_port_with_407": false,
+	"network_proxy_answers_407":           false,
+	"network_proxy_answers_502":           false,
+	"network_no_answer":                   false,
+}
+
+func loadGoogleCheckEnds(t *testing.T, name string, into interface{}) {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("testdata", "antigravity", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, into); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A session reads each recorded ending as the probe does (TestAntigravityGoogleProbeReadsHowTheCheckEnded),
+// whether its own agy met it (Bypass), the approval gate's check (Default), or a SubAgent's.
+func TestAntigravityGoogleSessionReadsHowTheCheckEnded(t *testing.T) {
+	var measured googleSessionFailures
+	loadGoogleCheckEnds(t, "google-probe-check-ends.json", &measured)
+	for name, signedOut := range googleCheckEnds {
+		lines := measured.Cases[name].LogLines
+		if len(lines) == 0 {
+			t.Fatalf("no log lines recorded for %s", name)
+		}
+		prepare := func(t *testing.T, mode string) (*ClaimedSession, func(string), *atomic.Int32) {
+			t.Setenv("ORBIT_HOME", t.TempDir())
+			t.Setenv("GEMINI_API_KEY", "")
+			saveGoogleSignIn(t)
+			job := &ClaimedSession{SessionID: "s-check", Provider: providerAntigravity, Agent: AgentExecConfig{Provider: providerAntigravity, PermissionMode: mode}}
+			return job, googleAgyEnds(t, job, 1, measured.Stdout, measured.Stderr, measured.ExitCode, lines), countEngineSignOuts(t)
+		}
+		for _, mode := range []string{"bypassPermissions", "default"} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				job, end, signOuts := prepare(t, mode)
+				s := startGoogleAgySession(t, job, end)
+				if signedOut {
+					if status := s.wait(t); status != stFailed {
+						t.Fatalf("session ended %s", status)
+					}
+					if errs := s.eventsOf(evError); len(errs) != 1 || errs[0]["message"] != antigravityGoogleSignedOutMessage || signOuts.Load() != 1 {
+						t.Fatalf("errors = %v, re-probes = %d", errs, signOuts.Load())
+					}
+					return
+				}
+				s.start(t, 1)
+				s.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "hello"}
+				if got := s.completion(t, "t1"); got.Status != stFailed || got.Error != antigravityGoogleUnreachableMessage {
+					t.Fatalf("t1 = %+v", got)
+				}
+				s.inbox <- RunInboxResponse{TurnID: "e1", Kind: "end"}
+				if status := s.wait(t); status != stSucceeded || signOuts.Load() != 0 {
+					t.Fatalf("session ended %s, re-probes = %d", status, signOuts.Load())
+				}
+			})
+		}
+		t.Run(name+"/subagent", func(t *testing.T) {
+			job, end, signOuts := prepare(t, "bypassPermissions")
+			bin, fake := t.TempDir(), t.TempDir()
+			writeFakeBin(t, bin, agyExecutable, fakeGoogleAgy)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			job.Agent.Env["AGY_FAKE_DIR"] = fake
+			end(fake)
+			events := []agyRecorded{}
+			res, _, err := runAntigravityChild(context.Background(), subagentChild{
+				parent: job, exec: job.Agent, runID: "run1", cwd: t.TempDir(), scratch: t.TempDir(), stateDir: t.TempDir(), prompt: "hello",
+				emit: func(kind string, payload map[string]interface{}) { events = append(events, agyRecorded{kind, payload}) },
+			})
+			want, probes := antigravityGoogleUnreachableMessage, int32(0)
+			if signedOut {
+				want, probes = antigravityGoogleSignedOutMessage, 1
+			}
+			errs := agyKinds(events, evError)
+			if err != nil || res.Status != stFailed || len(errs) != 1 || errs[0]["message"] != want || signOuts.Load() != probes {
+				t.Fatalf("result = %+v, %v; errors = %v, re-probes = %d; want %q", res, err, errs, signOuts.Load(), want)
+			}
+		})
+	}
+}
+
+// When Google never answers, agy says so with a turn waiting and exits 5 s later (5.0 to 6.2 s measured,
+// 1.5.31): the exit is waited for, since what it was is known from nothing before it.
+func TestAntigravityGoogleSessionWaitsForASlowExitAfterTheCheck(t *testing.T) {
+	var measured googleSessionFailures
+	loadGoogleCheckEnds(t, "google-probe-check-ends.json", &measured)
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	t.Setenv("GEMINI_API_KEY", "")
+	saveGoogleSignIn(t)
+	signOuts := countEngineSignOuts(t)
+	job := &ClaimedSession{SessionID: "s-slow-exit", Provider: providerAntigravity, Agent: AgentExecConfig{
+		PermissionMode: "bypassPermissions", Env: map[string]string{"AGY_FAKE_END_AFTER": "1", "AGY_FAKE_EXIT_AFTER": "6"}}}
+	s := startGoogleAgySession(t, job, googleAgyEnds(t, job, 1, measured.Stdout, measured.Stderr, measured.ExitCode, measured.Cases["network_no_answer"].LogLines))
+	s.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "hello"}
+	if got := s.completion(t, "t1"); got.Status != stFailed || got.Error != antigravityGoogleUnreachableMessage {
+		t.Fatalf("t1 = %+v", got)
+	}
+	if n := signOuts.Load(); n != 0 {
+		t.Fatalf("re-probe asked %d times", n)
+	}
 }
 
 func TestAntigravityGoogleSessionClassifiesHowAgyEnded(t *testing.T) {
@@ -315,7 +426,8 @@ func TestAntigravityGoogleSessionLeftoverCopiesAreRemoved(t *testing.T) {
 // directory (mode and content), the credential and D-Bus variables it inherited — then speaks just
 // enough stream-json: an init, and a reply and a result for each stdin line, exiting when stdin
 // closes. From start number $AGY_FAKE_REFUSE_FROM on it instead ends as $AGY_FAKE_DIR/{stdout,stderr,
-// exit} say, having written $AGY_FAKE_DIR/agy.log, when there is one, to its --log-file.
+// exit} say, having written $AGY_FAKE_DIR/agy.log, when there is one, to its --log-file;
+// $AGY_FAKE_END_AFTER seconds in, and exiting $AGY_FAKE_EXIT_AFTER seconds after saying it.
 const fakeGoogleAgy = `gd=""; logfile=""
 for a in "$@"; do case "$a" in --gemini_dir=*) gd="${a#*=}" ;; --log-file=*) logfile="${a#*=}" ;; esac; done
 n=$(( $(cat "$AGY_FAKE_DIR/count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$AGY_FAKE_DIR/count"
@@ -332,9 +444,11 @@ pipe=no; [ -p /dev/stdin ] && pipe=yes
   printf 'end %s\n' "$n"
 } >> "$AGY_FAKE_DIR/starts"
 if [ "$n" -ge "${AGY_FAKE_REFUSE_FROM:-999}" ]; then
+  sleep "${AGY_FAKE_END_AFTER:-0}"
   if [ -n "$logfile" ] && [ -f "$AGY_FAKE_DIR/agy.log" ]; then cat "$AGY_FAKE_DIR/agy.log" > "$logfile"; fi
   cat "$AGY_FAKE_DIR/stdout"
   cat "$AGY_FAKE_DIR/stderr" >&2
+  sleep "${AGY_FAKE_EXIT_AFTER:-0}"
   exit "$(cat "$AGY_FAKE_DIR/exit")"
 fi
 echo '{"event":"init","conversation_id":"fake-conv","init":{"cwd":"x","tools":[],"permission_mode":"request-review"}}'
@@ -774,6 +888,72 @@ func TestAntigravityGoogleSessionApprovalCheckSignedOut(t *testing.T) {
 			t.Fatalf("an unchecked sign-in left the copy behind: %v", err)
 		}
 	})
+}
+
+// The ACP server answers session/new, and session/resume, the same whatever kept agy from its sign-in;
+// only its log tells a refusal from a check Google never answered. One it never answers in time for the
+// start is the same network failure.
+func TestAntigravityACPReadsHowTheSignInCheckEnded(t *testing.T) {
+	var measured struct {
+		Reply struct {
+			Error agyACPRPCError `json:"error"`
+		} `json:"reply"`
+		Cases map[string]struct {
+			ReplySeconds float64  `json:"reply_seconds"`
+			LogLines     []string `json:"log_lines"`
+		} `json:"cases"`
+	}
+	loadGoogleCheckEnds(t, "google-acp-check-ends.json", &measured)
+	if measured.Reply.Error.Code != agyACPAuthRequiredErr {
+		t.Fatalf("recorded reply = %+v", measured.Reply)
+	}
+	ends := map[string]bool{"network_dns": false}
+	for name, signedOut := range googleCheckEnds {
+		ends[name] = signedOut
+	}
+	for name, signedOut := range ends {
+		for _, conversation := range []string{"", "earlier-conversation"} {
+			t.Run(name+"/"+conversation, func(t *testing.T) {
+				recorded, ok := measured.Cases[name]
+				if !ok {
+					t.Fatal("not recorded")
+				}
+				late := recorded.ReplySeconds > agyACPInitTimeout.Seconds()
+				ctx, cancel := context.WithCancel(context.Background())
+				if late {
+					ctx, cancel = context.WithTimeout(context.Background(), 50*time.Millisecond)
+				}
+				defer cancel()
+				client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+					if late {
+						<-ctx.Done()
+						time.Sleep(50 * time.Millisecond)
+					}
+					return nil, &measured.Reply.Error
+				})
+				client.logFile = filepath.Join(t.TempDir(), "agy.log")
+				if err := os.WriteFile(client.logFile, []byte(strings.Join(recorded.LogLines, "\n")+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				d := &agyACPDriver{job: &ClaimedSession{SessionID: "s-acp-check", RuntimeSessionID: conversation},
+					emit: func(kind string, payload map[string]interface{}) { t.Errorf("event %s %v", kind, payload) }}
+				want := errAgySignInUnchecked
+				if signedOut {
+					want = errAgySignInRefused
+				}
+				if _, err := d.openSession(ctx, client, true); !errors.Is(err, want) {
+					t.Fatalf("openSession = %v, want %v", err, want)
+				}
+			})
+		}
+	}
+	// A start that runs out of time for another reason is not put down to the network.
+	ctx, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	client, _ := newMockAgyACPClient(t, nil)
+	if _, err := (&agyACPDriver{job: &ClaimedSession{}}).openSession(ctx, client, true); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("openSession = %v, want the deadline itself", err)
+	}
 }
 
 func TestAntigravityGoogleSessionPreflightLeavesTheCheckToAgy(t *testing.T) {

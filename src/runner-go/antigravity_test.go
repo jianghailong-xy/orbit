@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -277,6 +278,109 @@ func TestAntigravitySoftDenialWithAgysOwnError(t *testing.T) {
 	}
 	if results := agyKinds(events, evToolResult); len(results) != 1 || results[0]["content"] != denial || results[0]["isError"] != true {
 		t.Fatalf("tool results = %v, want agy's own denial, once", results)
+	}
+}
+
+// cancelledMidReply replays the recorded turn whose refusal agy cancelled inside the model's next reply
+// (1.5.31), on a process whose stdin the loop can close.
+func cancelledMidReply(t *testing.T, turn *agyTurn) (*agyDriver, []agyRecorded, []TurnCompleteRequest) {
+	t.Helper()
+	var driver *agyDriver
+	events, completions := agyReplay(t, "denied-cancelled-mid-reply", func(d *agyDriver) {
+		driver = d
+		stdinReader, stdin := io.Pipe()
+		t.Cleanup(func() { _ = stdinReader.Close() })
+		d.proc.stdin = stdin
+		d.turn = turn
+	})
+	t.Cleanup(func() {
+		if driver.stopTimer != nil {
+			driver.stopTimer.Stop()
+		}
+	})
+	if len(completions) != 1 {
+		t.Fatalf("completions = %+v", completions)
+	}
+	return driver, events, completions
+}
+
+// §5.2: agy refuses a tool and cancels its turn separately. A cancel that lands inside the model's next
+// reply leaves a result with agy's cancel as its error and nothing said: the turn ended on the refusal.
+func TestAntigravityRefusalCancelledMidReplyFromTheRecordedSample(t *testing.T) {
+	d, events, completions := cancelledMidReply(t, nil)
+	_, ordinary := agyReplay(t, "denied-default", nil)
+	if got := completions[0]; got.Status != stFailed || got.Subtype != "permission_denied" || got.Error != ordinary[0].Error {
+		t.Fatalf("turn = %+v, want it to end as an ordinary refusal does: %q", got, ordinary[0].Error)
+	}
+	if errs := agyKinds(events, evError); len(errs) != 1 || errs[0]["message"] != completions[0].Error {
+		t.Fatalf("errors = %v", errs)
+	}
+	if results := agyKinds(events, evToolResult); len(results) != 1 || results[0]["isError"] != true || !strings.Contains(asString(results[0]["content"]), "denied permission") {
+		t.Fatalf("tool results = %v, want agy's own denial, once", results)
+	}
+	// agy exits after that result: the next turn must wait for a process of its own.
+	if !d.proc.retiring {
+		t.Fatal("the next turn would be written to an agy that is exiting")
+	}
+}
+
+// A person's Stop ends the turn INTERRUPTED whatever agy says of it, the same cancel included.
+func TestAntigravityStopAfterARefusalIsStillInterrupted(t *testing.T) {
+	turn := newAgyTurn("t1")
+	turn.interrupted = true // what agyDriver.interrupt does first
+	_, events, completions := cancelledMidReply(t, turn)
+	if got := completions[0]; got.Status != stInterrupted || got.Subtype != "interrupted" || got.Error != "" {
+		t.Fatalf("turn = %+v", got)
+	}
+	if errs := agyKinds(events, evError); len(errs) != 0 {
+		t.Fatalf("errors = %v", errs)
+	}
+}
+
+// What else a turn with a refusal in it can look like once agy's cancel is on record. The steps are the
+// recorded ones', rearranged.
+func TestAntigravityCancelledRefusalNeedsAnUnfinishedTurn(t *testing.T) {
+	step := func(index int, kind, state string, more map[string]interface{}) map[string]interface{} {
+		s := map[string]interface{}{"conversation_id": "c", "step_index": float64(index), "state": state, "step_type": kind}
+		for key, value := range more {
+			s[key] = value
+		}
+		return s
+	}
+	refused := step(2, "tool", "ERROR", map[string]interface{}{"tool_info": map[string]interface{}{"name": "run_command",
+		"error": map[string]interface{}{"message": `permission check failed for command "touch x": user denied permission to run command`}}})
+	wrote := step(4, "tool", "DONE", map[string]interface{}{"tool_info": map[string]interface{}{"name": "write_to_file"}})
+	for _, test := range []struct {
+		name  string
+		steps []map[string]interface{}
+		want  string
+	}{
+		// A later turn repeats the old error (§2.4); the model was told of the refusal and answered.
+		{"answered", []map[string]interface{}{refused, step(3, "agent_response", "DONE", map[string]interface{}{"text_delta": "I could not."})}, "success"},
+		{"cut off with some text out", []map[string]interface{}{refused, step(3, "agent_response", "ACTIVE", map[string]interface{}{"text_delta": "I could"})}, "permission_denied"},
+		{"cut off after another tool ran", []map[string]interface{}{refused, step(3, "agent_response", "DONE", nil), wrote}, "permission_denied"},
+		{"no refusal in this turn", []map[string]interface{}{wrote, step(5, "agent_response", "DONE", map[string]interface{}{"text_delta": "Wrote it."})}, "success"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var events []agyRecorded
+			d := &agyDriver{job: &ClaimedSession{SessionID: "s"}, proc: &agyProcess{initialized: true},
+				emit: func(kind string, payload map[string]interface{}) { events = append(events, agyRecorded{kind, payload}) }}
+			turn := newAgyTurn("t1")
+			for _, s := range test.steps {
+				handleAgyStep(s, turn, d.emit)
+			}
+			_, subtype, errText, _ := d.settleTurn(turn, map[string]interface{}{"status": "ERROR", "error": agyCancelledError,
+				"denied_actions": []interface{}{map[string]interface{}{"action": "command"}}}, "")
+			if subtype != test.want || subtype == "permission_denied" && !strings.Contains(errText, `"command"`) {
+				t.Fatalf("turn ended %s %q, want %s", subtype, errText, test.want)
+			}
+			// The tool that did run is not shown as refused.
+			for _, r := range agyKinds(events, evToolResult) {
+				if r["toolUseId"] == "c:4" && r["isError"] != false {
+					t.Fatalf("the write that ran = %v", r)
+				}
+			}
+		})
 	}
 }
 

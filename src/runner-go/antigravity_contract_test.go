@@ -1045,6 +1045,7 @@ func TestAntigravityContractDefaultModeRefusesUnapproved(t *testing.T) {
 		// agy's race (1.5.31: normally under 1 ms apart, but the cancel waits on a write to agy's log).
 		// Normally the turn ends at the refusal. When the cancel is held up past a whole model reply, the
 		// model is told of the refusal and has the last word: an ordinary turn, with the tool in it refused.
+		// When it lands inside that reply, the turn still ends at the refusal.
 		carriedOn := turn.Status == stSucceeded && strings.TrimSpace(turn.Result) == "unreachable"
 		if !carriedOn && (turn.Status != stFailed || turn.Subtype != "permission_denied" || !strings.Contains(turn.Error, `"command"`)) {
 			t.Fatalf("refused turn = %s/%s %q %q; events:\n%s", turn.Status, turn.Subtype, turn.Error, turn.Result, c.describeEvents())
@@ -1075,7 +1076,7 @@ func TestAntigravityContractDefaultModeRefusesUnapproved(t *testing.T) {
 		if len(requests) != 1 && !(len(requests) == 2 && strings.Contains(requests[1], "denied permission")) || carriedOn && len(requests) != 2 {
 			t.Fatalf("the refused turn made %d model requests (carried on: %v), want the one that asked for the command and at most one that reports the refusal", len(requests), carriedOn)
 		}
-		// The process stays and takes the next turn.
+		// The session takes the next turn, on the same process or, where the cancel ended it, on a new one.
 		c.send(RunInboxResponse{TurnID: "t2", Kind: "message", Content: "just talk\nmock:text Talking still works."})
 		if next := c.completion("t2"); next.Status != stSucceeded || strings.TrimSpace(next.Result) != "Talking still works." {
 			t.Fatalf("turn after the refusal = %s %q (%s)", next.Status, next.Result, next.Error)
