@@ -12480,7 +12480,10 @@ export function WorkspaceView({
         onToggleTag: toggleTag,
         tagsSaving: setTagsMut.isPending,
         engineName: selectedSession?.engine ? engineTitle.name : null,
-        runnerName: runner ? runnerShownName : null,
+        // The machine the session itself runs on: a workspace with several machines may have put it on
+        // another than the one this page is for.
+        runnerName: (selectedSession?.assignedRunner ? machineName(selectedSession.assignedRunner, managedRunnerId) : '')
+          || (runner ? runnerShownName : null),
         accountLabel:
           // An engine's own sign-in by the account it is on, as the composer's Provider row names it.
           shownProviderRow?.kind === 'login'
