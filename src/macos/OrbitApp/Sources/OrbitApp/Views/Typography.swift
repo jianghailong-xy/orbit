@@ -257,10 +257,9 @@ extension Font {
     /// (`OrbitTooltipMetrics`), which also measures the bubble, so the two can't drift apart.
     static let orbitTooltipText: Font = .system(size: OrbitTooltipMetrics.fontSize)
     static let orbitTooltipTextMono: Font = .system(size: OrbitTooltipMetrics.monoFontSize, design: .monospaced)
-    /// The Drive file viewer's glyphs in their fixed buttons (`DriveViews`): the play mark over a video's poster 44,
+    /// The Drive file viewer's glyphs in their fixed buttons (`DriveViews`):
     /// the close ✕ 15 semibold, the previous/next chevrons 16 semibold, a pill button's icon 15. Fixed-container
     /// glyphs, so they stay put under the text size like `orbitControlGlyph`.
-    static let orbitViewerPlayGlyph: Font = .system(size: 44)
     static let orbitViewerCloseGlyph: Font = .system(size: 15, weight: .semibold)
     static let orbitViewerStepGlyph: Font = .system(size: 16, weight: .semibold)
     static let orbitViewerPillGlyph: Font = .system(size: 15)

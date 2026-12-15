@@ -189,7 +189,7 @@ struct MainView: View {
                         .transition(.opacity)
                 }
 
-                // A Drive video plays over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
+                // A Drive file opens over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
                 if model.selectedSection == .drive, let drive = model.drive, drive.viewing != nil {
                     DriveFileViewer(model: drive)
                         .ignoresSafeArea()
@@ -2046,23 +2046,11 @@ struct MacPagePanel: View {
                     WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
                         .accessibilityIdentifier("scheduled-chat-panel")
                 }
-            } else if driveRoot, let drive = model.drive {
-                if let chat = driveChatOpen, driveChatPlacement == .docked {
-                    if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)),
-                       drive.selection.count == 1 {
-                        MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
-                            DriveDetailColumn()
-                        }
-                    }
-                    MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),
-                                          radius: panelRadius) {
-                        WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
-                            .accessibilityIdentifier("drive-chat-panel")
-                    }
-                } else if driveChatOpen == nil, drive.selection.count == 1 {
-                    MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
-                        DriveDetailColumn()
-                    }
+            } else if driveRoot, let chat = driveChatOpen, driveChatPlacement == .docked {
+                MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),
+                                      radius: panelRadius) {
+                    WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
+                        .accessibilityIdentifier("drive-chat-panel")
                 }
             }
         }
@@ -2535,9 +2523,8 @@ struct SectionDetail: View {
         case .wiki:
             WikiDetailPane().wikiChatHost()   // the chat's third column beside the page (wiki-chat design §9)
         case .drive:
-            // The Drive chat's third column, open by default (board drive-chat 02 ① ②); folded away, the inspector
-            // beside the list on a Mac (board 03-mac ①), Trash's summary or Storage's rankings, and the iPad's empty
-            // Drive, each with the round button.
+            // The Drive chat's third column, open by default (board drive-chat 02 ① ②); folded away, the
+            // iPad's empty Drive with the round button. A Mac's files page has no column but the chat.
             DriveChatColumn()
         case .scheduled:
             #if os(iOS)

@@ -221,8 +221,8 @@ public enum DriveLogic {
     }
 
     /// The folder tree's width in a Drive pane this wide: the web's 220 pane, its 196 where the window is 1500 or
-    /// narrower, and none where the list would fall under its own minimum (the web drops the tree at 960). A file's
-    /// details at 1100 leave the pane about 530, too narrow for a tree and the list's Name, Size, Modified and buttons.
+    /// narrower, and none where the list would fall under its own minimum (the web drops the tree at 960). A
+    /// pane of about 530 is too narrow for a tree and the list's Name, Size, Modified and buttons.
     public static func treeWidth(paneWidth: Double) -> Double {
         if paneWidth >= 760 { return 220 }
         if paneWidth >= 600 { return 196 }
@@ -233,10 +233,10 @@ public enum DriveLogic {
     /// the Mac table's gaps between columns (about 17 each): at 688 it left Name at its minimum.
     public static let writerColumnMinListWidth: Double = 780
 
-    /// Whether the list shows Last written by: not in a search (its Folder column stands there), not while a file's
-    /// details are on screen (the web's `no-writer`; the details say it), and not in a list too narrow for it.
-    public static func showsWriterColumn(listWidth: Double, detailsShown: Bool, searching: Bool) -> Bool {
-        !searching && !detailsShown && listWidth >= writerColumnMinListWidth
+    /// Whether the list shows Last written by: not in a search (its Folder column stands there),
+    /// and not in a list too narrow for it.
+    public static func showsWriterColumn(listWidth: Double, searching: Bool) -> Bool {
+        !searching && listWidth >= writerColumnMinListWidth
     }
 
     /// What the Modified column reads, as the web's: when it was last written, else the entry's mtime.
@@ -266,7 +266,7 @@ public enum DriveLogic {
         case pdf
         /// A video, streamed from a play link (board drive-video-player 02); one Apple's player can't open says so.
         case video
-        /// Nothing to draw: the inspector shows the file's icon.
+        /// Nothing to draw: the file's icon stands in.
         case none
     }
 
@@ -297,16 +297,18 @@ public enum DriveLogic {
     /// Whether this file is a video: a click opens it in the full-window viewer (board drive-mac-video-play, Q2 A).
     public static func isVideo(_ name: String) -> Bool { videos.contains(ext(name)) }
 
-    /// The viewer's run, as the web's (`isViewableDriveEntry`): the folder's files Drive can show — pictures, videos,
-    /// Markdown, PDFs, web pages, text and code — in the list's order, which the counter counts and ‹ › step through.
-    /// Size doesn't take a file out: one too large to draw says so in the viewer, as on the web.
+    /// The viewer's run, as the web's: the folder's files in the list's order, which the counter counts and ‹ › step
+    /// through. One with no preview, or too large to draw, says so in the viewer.
     public static func viewerFiles(_ rows: [DriveEntry]) -> [DriveEntry] {
-        rows.filter(isViewable)
+        rows.filter(\.isFile)
     }
 
-    /// A file the viewer can show, as the web's `isViewableDriveEntry`: a plain click or Open shows it there.
-    public static func isViewable(_ entry: DriveEntry) -> Bool {
-        entry.isFile && preview(name: entry.name, size: 0) != .none
+    /// Whether Drive can show this kind of file at all, whatever its size, as the web's `hasPreview`.
+    public static func hasPreview(_ name: String) -> Bool { preview(name: name, size: 0) != .none }
+
+    /// What the viewer says of a file with no preview, as the web's `NoPreviewPage`.
+    public static func noPreviewLine(_ entry: DriveEntry) -> String {
+        "\(formatSize(entry.sizeBytes)) · No preview for this kind of file"
     }
 
     /// The viewer's counter, as the web's: "3 / 6".

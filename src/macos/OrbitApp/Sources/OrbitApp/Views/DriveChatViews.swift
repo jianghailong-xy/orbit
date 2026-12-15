@@ -152,9 +152,8 @@ private struct DriveChatButton: View {
 
 // MARK: - the third column (iPad regular width, Mac; frames 1-4)
 
-/// Drive's detail column: the chat while it is open, else what the column showed before — the Mac's inspector (or
-/// Trash's summary, Storage's rankings), the iPad's empty Drive — with the round button at its bottom right. On a Mac
-/// at 1760 or wider, a selected file's details stand beside the chat (four columns); narrower, they overlay the list.
+/// Drive's detail column: the chat while it is open, else the iPad's empty Drive with the round button
+/// at its bottom right, or nothing on a Mac, whose files open in the full-window viewer.
 struct DriveChatColumn: View {
     @Environment(AppModel.self) private var app
 
@@ -163,19 +162,7 @@ struct DriveChatColumn: View {
             let shown = shown(drive)
             Group {
                 if shown && chat.presented {
-                    #if os(macOS)
-                    if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)), drive.selection.count == 1 {
-                        HStack(spacing: 0) {
-                            DriveDetailColumn().frame(width: 280)
-                            Divider()
-                            panel(chat)
-                        }
-                    } else {
-                        panel(chat)
-                    }
-                    #else
                     panel(chat)
-                    #endif
                 } else {
                     // The whole column, so the button sits at its bottom right whatever the column draws (board ④).
                     base
@@ -189,7 +176,7 @@ struct DriveChatColumn: View {
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
             #if os(macOS)
-            // The detail column's right edge is the window's: what decides whether details stand beside the chat.
+            // The detail column's right edge is the window's.
             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { chat.windowWidth = $0 }
             #endif
             .driveChatLive(chat, sheet: false, shown: shown)
@@ -217,7 +204,7 @@ struct DriveChatColumn: View {
     @ViewBuilder
     private var base: some View {
         #if os(macOS)
-        DriveDetailColumn()
+        Color.clear
         #else
         ContentUnavailableView(DriveLogic.title, systemImage: AppSection.drive.systemImage)
         #endif

@@ -9,7 +9,7 @@ import UIKit
 #endif
 
 /// Drive, the account's drive (docs/drive-product-design.md; board docs/mocks/drive, 03-mac): the folder on
-/// screen, its inspector's reads, Trash, Storage, the share links, the agents' directory syncs and the owner's uploads.
+/// screen, the viewer's reads, Trash, Storage, the share links, the agents' directory syncs and the owner's uploads.
 /// Owned by `AppModel` and rebuilt per instance, like the other section stores; the uploads outlive the page, so leaving
 /// Drive does not stop them. What the server answered is what is drawn; every press reads its answer back. The words
 /// and the rules are OrbitKit's (`DriveLogic`, `DriveUploadQueue`).
@@ -59,7 +59,7 @@ final class DriveModel {
     private(set) var folderCounts: [String: Int] = [:]
     /// Sessions' titles by id, for "Agent in <session>".
     private(set) var sessionTitles: [String: String] = [:]
-    /// The entry the inspector last read on its own (its `path`), by id.
+    /// The entry the viewer's details last read on their own (its `path`), by id.
     private(set) var entryDetails: [String: DriveEntry] = [:]
     /// Each file's versions, by file id.
     private(set) var versions: [String: [DriveVersion]] = [:]
@@ -243,7 +243,7 @@ final class DriveModel {
         folderPath(of: folderID) ?? folderID.flatMap { entryDetails[$0]?.path }
     }
 
-    /// The one entry the inspector shows.
+    /// The one entry the viewer's details show.
     var inspected: DriveEntry? {
         guard selection.count == 1, let id = selection.first else { return nil }
         return rows.first { $0.id == id }
@@ -282,10 +282,11 @@ final class DriveModel {
         reveal(entry)
     }
 
-    /// Open a file where it lives, selected (a search result, a file a sync wrote).
+    /// Open a file a link names: its folder, with it in the viewer, as the web's `?file=` does. A folder is selected.
     func reveal(_ entry: DriveEntry) {
         open(folder: entry.parentId)
         selection = [entry.id]
+        if entry.isFile { viewing = entry.id }
     }
 
     private func go(to id: String?) {
@@ -329,9 +330,9 @@ final class DriveModel {
         DriveLogic.writerText(writer, sessionTitle: writer.sessionId.flatMap { sessionTitles[$0] })
     }
 
-    // MARK: the inspector
+    // MARK: the viewer's details
 
-    /// What the inspector needs of a file: its path, its versions and its preview.
+    /// What the details need of a file: its path, its versions and its preview.
     func inspect(_ entry: DriveEntry) async {
         if let detail = try? await api.driveEntry(entry.id) { entryDetails[entry.id] = detail }
         guard entry.isFile else { return }
@@ -1041,7 +1042,7 @@ final class DriveModel {
         }
     }
 
-    /// After a write: the page that is up, and what the inspector shows.
+    /// After a write: the page that is up, and what the viewer's details show.
     private func refreshAfterWrite() async {
         changes += 1
         folderCounts = [:]
