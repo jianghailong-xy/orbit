@@ -18,9 +18,9 @@ final class ManagedRunnerModel {
     private(set) var updated: ManagedRunnerUpdated?
     /// An Update Now the server took and the runner has not finished.
     private(set) var pending: ManagedRunnerPendingUpdate?
-    /// A Retry or Set up is in flight.
+    /// A managed runner action is in flight.
     private(set) var acting = false
-    /// Why the last Retry or Set up did not go through, in the server's words.
+    /// Why the last action did not go through, in the server's words.
     var errorText: String?
     /// A Set up was accepted: the mapping brings its runner with it.
     @ObservationIgnored var onEnsured: () -> Void = {}
@@ -77,6 +77,13 @@ final class ManagedRunnerModel {
     func retry() async {
         guard let status, display?.retry == true, !acting else { return }
         await act { try await self.api.retryManagedRunner(revision: status.revision) }
+    }
+
+    func wake(for workspace: Agent) async {
+        guard !acting, WorkspaceRowMenuItem.items(for: workspace, managedStatus: status).contains(.wakeMachine) else { return }
+        if await act({ try await self.api.wakeManagedRunner() }) {
+            await load()
+        }
     }
 
     /// Ask for a managed runner where the server offers one. `open` gets the runner the answer names,

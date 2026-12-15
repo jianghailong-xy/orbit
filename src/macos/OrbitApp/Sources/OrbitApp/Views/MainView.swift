@@ -530,6 +530,7 @@ struct SectionSidebar: View {
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
     /// The workspace whose settings its row's menu opened.
     @State private var editingWorkspace: Agent?
+    @State private var opensAddMachine = false
     /// The Shared with me row whose Leave… is asking first, and why the last leave failed.
     @State private var leavingShared: GuestSessionSummary?
     @State private var leaveFailure: String?
@@ -616,7 +617,9 @@ struct SectionSidebar: View {
                 .padding(.vertical, OrbitTokens.Space.sidebarDividerV)
                 .padding(.horizontal, OrbitTokens.Space.sidebarDividerH)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                // Each group's head is held at the top while its rows pass under it, as the web's sticky
+                // `.tp-group-head` is (docs/mocks/sidebar-projects-scroll, 03).
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
                     // head's trailing edge, a menu of machines or the one machine's page.
                     SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
@@ -681,7 +684,9 @@ struct SectionSidebar: View {
             .background(OrbitTokens.Palette.canvas)
         }
         .sheet(item: $editingWorkspace) { agent in
-            if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
+            if let agents = model.agents {
+                AgentSettingsSheet(agents: agents, agent: agent, opensAddMachine: opensAddMachine)
+            }
         }
         // Leave… asks first: it cannot be undone, only its owner inviting you again brings it back.
         .alert(leavingShared.map(SharedWithMe.leaveTitle) ?? "", isPresented: Binding(
@@ -864,22 +869,31 @@ struct SectionSidebar: View {
         }
     }
 
-    /// A workspace row's right-click menu (docs/mocks/macos-sidebar, 01, owner 2026-11-12): a session in
-    /// it, its list, its settings, its folder's path, and the machine it runs on.
-    @ViewBuilder
+    /// A workspace row's right-click menu (docs/mocks/workspace-row-menu).
     private func workspaceMenu(_ agent: Agent) -> some View {
-        Button("New Session") {
-            openWorkspace(agent.id)
-            model.newSessionInCurrentAgent()
-        }
-        Button("Open Sessions") { openWorkspace(agent.id) }
-        Divider()
-        Button("Workspace Settings…") { editingWorkspace = agent }
-        if let path = agent.workDir {
-            Button("Copy Path") { PlatformPasteboard.copyString(path) }
-        }
-        if let runnerID = agent.runnerId {
-            Button("Show Machine") { model.route(to: .runner(runnerID)) }
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+            switch item {
+            case .wakeMachine:
+                Button("Wake Machine") { Task { await model.managedRunner?.wake(for: agent) } }
+                    .disabled(model.managedRunner?.acting == true)
+            case .newSession:
+                Button("New Session") {
+                    openWorkspace(agent.id)
+                    model.newSessionInCurrentAgent()
+                }
+            case .divider:
+                Divider()
+            case .addMachine:
+                Button("Add Machine…") {
+                    opensAddMachine = true
+                    editingWorkspace = agent
+                }
+            case .settings:
+                Button("Settings…") {
+                    opensAddMachine = false
+                    editingWorkspace = agent
+                }
+            }
         }
     }
 
@@ -1317,7 +1331,8 @@ private struct MacPulsingDotView: NSViewRepresentable {
 
 /// A sidebar group (`.tp-group`): its head — the name, how many, a caret on hover — and its rows, folded by a
 /// click on the head as the web's are. The first group sits right under the fixed rows' line; each later one is set
-/// off from the group above by the web's transparent `.tp-divider` (8 + 1 + 8 pt).
+/// off from the group above by the web's transparent `.tp-divider` (8 + 1 + 8 pt). The head is a section header, so
+/// the rail's pinned stack holds it at the top while the group's rows scroll under it; the gap stays outside it.
 private struct SidebarGroup<Rows: View, Trailing: View>: View {
     let title: String
     let count: Int?
@@ -1328,7 +1343,15 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
     @State private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        if !first {
+            Color.clear.frame(height: OrbitTokens.Space.sidebarDividerV * 2 + 1)
+        }
+        Section {
+            if expanded {
+                VStack(spacing: 0) { rows }
+                    .padding(.horizontal, OrbitTokens.Space.sidebarInset)
+            }
+        } header: {
             HStack(spacing: OrbitTextScale.points(8)) {
                 Text(title)
                     .font(.orbitSidebarGroup)
@@ -1353,12 +1376,10 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
             .onTapGesture { expanded.toggle() }
             .onHover { hovering = $0 }
             .accessibilityAddTraits(.isHeader)
-            if expanded {
-                VStack(spacing: 0) { rows }
-            }
+            // The canvas under a held head, so the rows passing beneath it do not show through (`.tp-group-head`).
+            .background(OrbitTokens.Palette.canvas)
+            .padding(.horizontal, OrbitTokens.Space.sidebarInset)
         }
-        .padding(.horizontal, OrbitTokens.Space.sidebarInset)
-        .padding(.top, first ? 0 : OrbitTokens.Space.sidebarDividerV * 2 + 1)
     }
 }
 
@@ -1388,10 +1409,17 @@ private struct SidebarRowChrome: ViewModifier {
 }
 
 private extension View {
-    /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view.
+    /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view. What the scroll finds reaches one
+    /// group head above the row, so a row brought in from above lands under its group's held head, not beneath it,
+    /// as the web's list allows for the head (`TasksSidePanel`'s scroll into view).
     func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>) -> some View {
         modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
-            .id(tag)
+            .background(
+                Color.clear
+                    .id(tag)
+                    .padding(.top, -OrbitTokens.Sidebar.groupHeadHeight)
+                    .allowsHitTesting(false)
+            )
     }
 }
 
@@ -2032,8 +2060,7 @@ struct MacPagePanel: View {
             } else if openFilePreview == nil, let address = dockedProjectAddress {
                 MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange),
                                       radius: panelRadius) {
-                    SessionProjectPage(address: address, rowNavigation: .selection,
-                                       onClose: { model.setMacProjectColumnFolded(true) })
+                    SessionProjectPage(address: address, rowNavigation: .selection)
                 }
             } else if let open = wikiChatOpen, wikiChatPlacement == .docked {
                 MacRightSidebarDocked(sizing: .resizable(width: wikiChatWidthBinding, range: wikiChatRange),

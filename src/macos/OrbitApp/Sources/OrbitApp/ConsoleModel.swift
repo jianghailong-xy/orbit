@@ -64,6 +64,10 @@ struct QuestionReply: Equatable, Sendable {
         /// is the conversation this card is drawn in. A request this session filed for the owner
         /// (`OwnerRequestCard`), talked about rather than answered, goes the same way to this session.
         case ownerItem(context: String)
+        /// The main checkout's "Ask the agent" (`MainCheckoutCard`): an ordinary turn with its prompt
+        /// in front, through no door. The prompt is a whole request, so it goes with nothing typed
+        /// (web: `replyTo.target.kind === 'mainCheckout'`).
+        case mainCheckoutAsk(context: String)
 
         /// Whether the typed sentence IS the message: a plan change carries nothing but text (an
         /// attachment cannot say what should change), so an empty composer leaves the bar armed
@@ -71,7 +75,7 @@ struct QuestionReply: Equatable, Sendable {
         var needsText: Bool {
             switch self {
             case .planChange: return true
-            case .ownerItem, .approval, .ownerConfirmation, .evidenceDecision: return false
+            case .ownerItem, .mainCheckoutAsk, .approval, .ownerConfirmation, .evidenceDecision: return false
             }
         }
 
@@ -80,6 +84,14 @@ struct QuestionReply: Equatable, Sendable {
         /// (web: `if (!c && readyImages.length === 0) return`).
         var sendsAttachmentsAlone: Bool {
             if case .ownerItem = self { return true }
+            if case .mainCheckoutAsk = self { return true }
+            return false
+        }
+
+        /// Whether the armed context is a whole message on its own, so Send goes with nothing typed
+        /// or staged: only the main checkout's ask, whose prompt already says what to do.
+        var sendsAlone: Bool {
+            if case .mainCheckoutAsk = self { return true }
             return false
         }
     }
@@ -97,7 +109,8 @@ struct QuestionReply: Equatable, Sendable {
     var optimizerContext: String {
         if let about, !about.isEmpty { return about }
         switch target {
-        case .planChange(let context), .ownerItem(let context): return banner + "\n\n" + context
+        case .planChange(let context), .ownerItem(let context), .mainCheckoutAsk(let context):
+            return banner + "\n\n" + context
         case .approval, .ownerConfirmation, .evidenceDecision: return banner
         }
     }
@@ -2293,7 +2306,7 @@ final class ConsoleModel {
             // one failed poll.
             let standing = evidenceStanding(row.taskId, row.evidenceRevision)
             if !EvidenceDecisions.holdsReply(standing) { replyContext = nil }
-        case .planChange, .ownerItem:
+        case .planChange, .ownerItem, .mainCheckoutAsk:
             // Nothing answers either of these another way: no call is pending on them, so there is
             // no question that can go out from under the reader mid-sentence — and a sentence about
             // an item that has since moved is still one the coordinator can act on. They stay armed
@@ -2821,7 +2834,7 @@ final class ConsoleModel {
         // One first message at a time: one that reads Not sent is retried or put back first.
         guard draftPending == nil else { return false }
         guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || canSendAttachmentsAlone else { return false }
+                || canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }
         if replyContext != nil { return true }   // a question reply always sends (deny+message)
         return availability != .blocked
     }
@@ -3959,7 +3972,7 @@ final class ConsoleModel {
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
-        guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
+        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || replyContext?.target.sendsAlone == true)) else {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
@@ -4023,6 +4036,12 @@ final class ConsoleModel {
             // The chips staged with the sentence go with it, as on the web: they were picked for
             // this message, and left behind they would sit in the composer looking unsent.
             case .ownerItem(let context):
+                await send(authoritative: authoritative,
+                           overrideText: text.isEmpty ? context : "\(context)\n\n\(text)",
+                           takesStagedAttachments: true)
+            // The main checkout's ask is the same ordinary turn, its prompt in front of whatever
+            // was typed; with nothing typed the prompt goes alone.
+            case .mainCheckoutAsk(let context):
                 await send(authoritative: authoritative,
                            overrideText: text.isEmpty ? context : "\(context)\n\n\(text)",
                            takesStagedAttachments: true)
@@ -5797,6 +5816,14 @@ final class ConsoleModel {
             target: .ownerItem(context: OwnerRequests.chatContext(request)),
             banner: OwnerRequests.chatPrefix + request.title,
             placeholder: OwnerRequests.chatPlaceholder)
+    }
+
+    /// The main checkout card's "Ask the agent" and its result lines' asks: the next composer send
+    /// is an ordinary turn with the prompt in front of whatever is typed, and the card keeps its own
+    /// buttons. The same bar every other card's Chat about this arms (web: `startMainCheckoutAsk`).
+    func startMainCheckoutAsk(banner: String, prompt: String) {
+        replyContext = QuestionReply(target: .mainCheckoutAsk(context: prompt), banner: banner,
+                                     placeholder: MainCheckoutCopy.askPlaceholder)
     }
 
     func cancelChatReply() { replyContext = nil }

@@ -10227,7 +10227,12 @@ export class SessionsService {
     }, loggedRetry(this.logger, 'sessions.cancelQueuedTurn'));
     this.realtime.notifyInbox(id);
     this.realtime.publishQueuedTurnsChanged(id);
-    if (withdrawal) return this.awaitSteerWithdrawal(id, withdrawal.withdrawTurnId);
+    if (withdrawal) {
+      const answer = await this.awaitSteerWithdrawal(id, withdrawal.withdrawTurnId);
+      // The steer went only now, and the row's preview with it: the lists read the row again.
+      this.realtime.publishQueuedTurnsChanged(id);
+      return answer;
+    }
     return { ok: true };
   }
 

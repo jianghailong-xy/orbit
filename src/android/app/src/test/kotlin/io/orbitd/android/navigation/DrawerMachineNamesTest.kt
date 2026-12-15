@@ -17,7 +17,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** A drawer workspace row on several machines names none of them; a long press lists them, one a line, as the web's tooltip does. */
+/** A drawer workspace row on several machines names none of them (they are in its Settings › Machines); a long press on any workspace
+ * row opens its menu (board docs/mocks/workspace-row-menu). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = ManagementShellApplication::class, qualifiers = "w393dp-h800dp-xhdpi")
 class DrawerMachineNamesTest {
@@ -29,37 +30,42 @@ class DrawerMachineNamesTest {
     }
     @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun row(names: List<String>, badge: MachineBadge? = null, runner: String? = "orbit-ws01") = compose.setContent {
-        OrbitTheme {
-            DrawerWorkspaceRow(name = "orbit-api", runner = runner, disabled = false, stateLabel = null, waiting = 0, running = 0,
-                live = false, selected = false, onClick = {}, machines = badge, machineNames = names)
+    private val picked = mutableListOf<WorkspaceRowItem>()
+    private fun row(names: List<String>, badge: MachineBadge? = null, runner: String? = "orbit-ws01",
+        menu: List<WorkspaceRowItem> = listOf(WorkspaceRowItem.NEW_SESSION, WorkspaceRowItem.DIVIDER, WorkspaceRowItem.ADD_MACHINE, WorkspaceRowItem.SETTINGS)) =
+        compose.setContent {
+            OrbitTheme {
+                DrawerWorkspaceRow(name = "orbit-api", runner = runner, disabled = false, stateLabel = null, waiting = 0, running = 0,
+                    live = false, selected = false, onClick = {}, machines = badge, machineNames = names, menu = menu, onMenu = { picked += it })
+            }
         }
-    }
 
-    @Test fun aLongPressListsSeveralMachinesByName() {
+    @Test fun severalMachinesAreNotNamedAndALongPressOpensTheMenu() {
         row(listOf("orbit-ws01", "Mac mini"))
         compose.onNodeWithText(" · orbit-ws01").assertDoesNotExist()
-        compose.onNodeWithTag("workspace-machine-names").assertDoesNotExist()
+        compose.onNodeWithTag("workspace-row-menu").assertDoesNotExist()
         compose.onNodeWithText("orbit-api").performTouchInput { longClick() }
         compose.waitForIdle()
-        compose.onNodeWithTag("workspace-machine-names").assertExists()
-        compose.onNodeWithText("orbit-ws01").assertExists()
-        compose.onNodeWithText("Mac mini").assertExists()
+        compose.onNodeWithTag("workspace-row-menu").assertExists()
+        listOf("New session", "Add machine…", "Settings").forEach { compose.onNodeWithText(it).assertExists() }
+        compose.onNodeWithText("Mac mini").assertDoesNotExist()
+        compose.onNodeWithText("Add machine…").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(listOf(WorkspaceRowItem.ADD_MACHINE), picked)
+        compose.onNodeWithTag("workspace-row-menu").assertDoesNotExist()
     }
 
-    @Test fun oneMachineIsNamedInTheRowAndALongPressDoesNothing() {
-        row(listOf("Orbit Cloud"), runner = "Orbit Cloud")
+    @Test fun theLongPressIsSaidAsWorkspaceActions() {
+        row(listOf("Orbit Cloud"), runner = "Orbit Cloud", menu = listOf(WorkspaceRowItem.SETTINGS))
         compose.onNodeWithText(" · Orbit Cloud").assertExists()
-        compose.onNodeWithText("orbit-api").performTouchInput { longClick() }
-        compose.waitForIdle()
-        compose.onNodeWithTag("workspace-machine-names").assertDoesNotExist()
+        compose.onNode(hasText("orbit-api", substring = true) and SemanticsMatcher("long click labelled") {
+            val longClick = androidx.compose.ui.semantics.SemanticsActions.OnLongClick
+            longClick in it.config && it.config[longClick].label == WORKSPACE_ROW_ACTIONS
+        }, useUnmergedTree = false).assertExists()
     }
 
     @Test fun aWarningKeepsItsBadgeInTheRow() {
         row(listOf("orbit-ws01", "Mac mini"), MachineBadge("2 machines", WorkspaceMachinesCopy.NO_AUTO_MACHINE))
         compose.onNodeWithTag("workspace-machines", useUnmergedTree = true).assertTextEquals("2 machines")
-        compose.onNodeWithText("orbit-api").performTouchInput { longClick() }
-        compose.waitForIdle()
-        compose.onNodeWithTag("workspace-machine-names").assertDoesNotExist()
     }
 }

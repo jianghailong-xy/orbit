@@ -6,9 +6,15 @@ struct WorkspaceMachinesSection: View {
     @Environment(AppModel.self) private var app
     let agents: AgentsModel
     let workspace: Agent
-    @State private var adding = false
+    @State private var adding: Bool
     @State private var busy = false
     @State private var failure: String?
+
+    init(agents: AgentsModel, workspace: Agent, opensAddMachine: Bool = false) {
+        self.agents = agents
+        self.workspace = workspace
+        _adding = State(initialValue: opensAddMachine && workspace.source == "GITHUB")
+    }
 
     private var machines: [WorkspaceMachine] { workspace.machines ?? [] }
     private var editable: Bool { workspace.source == "GITHUB" }

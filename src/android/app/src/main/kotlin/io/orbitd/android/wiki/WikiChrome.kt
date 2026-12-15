@@ -27,17 +27,20 @@ import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 
 /** The top bar's title (or a page's own middle), actions and whether it shows at all, for the Wiki and Watch pages and
- * the session reader: iOS puts them in the navigation bar, which on Android is the shell's TopAppBar. A page binds what
- * its bar says while it is the route on screen. */
+ * the session reader: iOS puts them in the navigation bar, which on Android is the shell's TopAppBar. Each composed page
+ * binds its own entry by route so exiting and entering pages keep their own chrome during transitions. */
 object PageBar {
-    private var owner by mutableStateOf<OrbitRoute?>(null)
-    private var title by mutableStateOf<String?>(null)
-    private var subtitle by mutableStateOf<String?>(null)
-    private var center by mutableStateOf<(@Composable () -> Unit)?>(null)
-    private var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
-    private var folded by mutableStateOf(false)
-    private var floating by mutableStateOf(false)
-    private var fullScreen by mutableStateOf(false)
+    private class Entry(val token: Any) {
+        var title by mutableStateOf<String?>(null)
+        var subtitle by mutableStateOf<String?>(null)
+        var center by mutableStateOf<(@Composable () -> Unit)?>(null)
+        var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
+        var folded by mutableStateOf(false)
+        var floating by mutableStateOf(false)
+        var fullScreen by mutableStateOf(false)
+    }
+
+    private val entries = mutableStateMapOf<OrbitRoute, Entry>()
 
     /** [subtitle] is the second line iOS draws under a page's title in the bar (a `.principal` title block).
      *  [center] is a page's own content in the bar's middle in place of any title (iOS's `.principal` item), between back and
@@ -52,37 +55,45 @@ object PageBar {
     internal fun Bind(route: OrbitRoute, title: String?, subtitle: String? = null, folds: Boolean = false,
         floats: Boolean = false, fullscreen: Boolean = false,
         center: (@Composable () -> Unit)? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
-        DisposableEffect(route) {
-            owner = route
-            // Identity, not equality: a page pushed again with the same values (Back, then the same link) is a new bind,
-            // and the old page's disposal must not clear the bar the new one has already set.
-            onDispose { if (owner === route) { owner = null; this@PageBar.title = null; this@PageBar.subtitle = null
-                this@PageBar.center = null; this@PageBar.actions = null; this@PageBar.folded = false
-                this@PageBar.floating = false; this@PageBar.fullScreen = false } }
+        // Identity, not equality: a page pushed again with the same values (Back, then the same link) gets a fresh token,
+        // so the old page's disposal must not clear the bar the new one has already bound.
+        val token = remember(route) { Any() }
+        DisposableEffect(route, token) {
+            if (entries[route]?.token !== token) entries[route] = Entry(token)
+            onDispose { if (entries[route]?.token === token) entries.remove(route) }
         }
-        SideEffect { if (owner == route) { this.title = title; this.subtitle = subtitle; this.center = center; this.actions = actions
-            this.folded = folds; this.floating = floats; this.fullScreen = fullscreen } }
+        SideEffect {
+            val entry = entries[route]?.takeIf { it.token === token } ?: Entry(token).also { entries[route] = it }
+            entry.title = title
+            entry.subtitle = subtitle
+            entry.center = center
+            entry.actions = actions
+            entry.folded = folds
+            entry.floating = floats
+            entry.fullScreen = fullscreen
+        }
     }
 
     /** The bar's title for a Wiki/Watch route, or null to keep the shell's own. */
-    fun title(route: OrbitRoute): String? = if (owner == route) title else null
+    fun title(route: OrbitRoute): String? = entries[route]?.title
 
     /** Whether the page on screen has folded the bar away — a phone's composer holding the keyboard
      *  (iOS `ConsoleView.foldsChrome`). */
-    fun folds(route: OrbitRoute): Boolean = owner == route && folded
+    fun folds(route: OrbitRoute): Boolean = entries[route]?.folded == true
 
     /** Whether the page on screen uses a floating header bar overlaid on top of its content instead of an opaque TopAppBar. */
-    fun floats(route: OrbitRoute): Boolean = owner == route && floating
+    fun floats(route: OrbitRoute): Boolean = entries[route]?.floating == true
 
     /** Whether the page on screen fills the entire window edge-to-edge (a fullscreen video). */
-    fun fullscreen(route: OrbitRoute): Boolean = owner == route && fullScreen
+    fun fullscreen(route: OrbitRoute): Boolean = entries[route]?.fullScreen == true
 
     /** The bar's middle as the page bound it — its own content, or its title with the second line when it has one — else [fallback]. */
     @Composable
     fun Title(route: OrbitRoute, fallback: @Composable () -> Unit) {
-        if (owner == route) center?.let { return it() }
-        val text = title(route) ?: return fallback()
-        val second = subtitle
+        val entry = entries[route]
+        entry?.center?.let { return it() }
+        val text = entry?.title ?: return fallback()
+        val second = entry.subtitle
         // One line, cut with an ellipsis when the bar's buttons leave too little, as iOS's navigation title is.
         if (second == null) Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
         else Column(Modifier.semantics(mergeDescendants = true) {}) {
@@ -93,7 +104,7 @@ object PageBar {
     }
 
     @Composable
-    fun Actions(route: OrbitRoute, scope: RowScope) { if (owner == route) actions?.invoke(scope) }
+    fun Actions(route: OrbitRoute, scope: RowScope) { entries[route]?.actions?.invoke(scope) }
 }
 
 /** A Wiki sheet that holds while its write is on its way: no swipe, scrim tap or Back closes it until the answer

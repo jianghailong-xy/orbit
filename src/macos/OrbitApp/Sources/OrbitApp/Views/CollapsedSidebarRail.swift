@@ -15,6 +15,7 @@ struct CollapsedSidebarRail: View {
     var onToggleSidebar: () -> Void = {}
     /// The workspace whose settings its avatar's right-click menu opened.
     @State private var editingWorkspace: Agent?
+    @State private var opensAddMachine = false
 
     private var selectedProjectID: String? {
         guard model.selectedSection == .agents, let address = model.projectSessionsColumnDestination else { return nil }
@@ -126,7 +127,9 @@ struct CollapsedSidebarRail: View {
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $editingWorkspace) { agent in
-            if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
+            if let agents = model.agents {
+                AgentSettingsSheet(agents: agents, agent: agent, opensAddMachine: opensAddMachine)
+            }
         }
         // If the app launches with the sidebar already collapsed, `SectionSidebar` may not mount
         // until expanded — ensure the rail's own data loads immediately (including over a launch snapshot).
@@ -143,20 +146,31 @@ struct CollapsedSidebarRail: View {
         model.openAgent(id)
     }
 
-    @ViewBuilder
+    /// A workspace row's right-click menu (docs/mocks/workspace-row-menu).
     private func workspaceMenu(_ agent: Agent) -> some View {
-        Button("New Session") {
-            openWorkspace(agent.id)
-            model.newSessionInCurrentAgent()
-        }
-        Button("Open Sessions") { openWorkspace(agent.id) }
-        Divider()
-        Button("Workspace Settings…") { editingWorkspace = agent }
-        if let path = agent.workDir {
-            Button("Copy Path") { PlatformPasteboard.copyString(path) }
-        }
-        if let runnerID = agent.runnerId {
-            Button("Show Machine") { model.route(to: .runner(runnerID)) }
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+            switch item {
+            case .wakeMachine:
+                Button("Wake Machine") { Task { await model.managedRunner?.wake(for: agent) } }
+                    .disabled(model.managedRunner?.acting == true)
+            case .newSession:
+                Button("New Session") {
+                    openWorkspace(agent.id)
+                    model.newSessionInCurrentAgent()
+                }
+            case .divider:
+                Divider()
+            case .addMachine:
+                Button("Add Machine…") {
+                    opensAddMachine = true
+                    editingWorkspace = agent
+                }
+            case .settings:
+                Button("Settings…") {
+                    opensAddMachine = false
+                    editingWorkspace = agent
+                }
+            }
         }
     }
 }

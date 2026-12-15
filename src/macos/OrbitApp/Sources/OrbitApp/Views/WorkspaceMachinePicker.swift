@@ -50,7 +50,7 @@ struct WorkspaceMachinePicker: View {
                             .foregroundStyle(noMachineReady ? Self.warningInk : Self.nameInk)
                         if console.explicitMachine != nil {
                             Image(systemName: "pin.fill")
-                                .font(.system(size: 10))
+                                .font(.orbitMicroLabel)
                                 .foregroundStyle(Self.quietInk)
                         }
                     }
