@@ -1,0 +1,345 @@
+<!doctype html>
+<!-- Design board: iPad Settings as a two-column sheet (list beside the page) instead of the phone list
+     in a form sheet. Hand-drawn, self-contained; rows and copy from SettingsHome.swift / SettingsCopy;
+     account, machines and counts are sample data. Not shipped code.
+     Render: chromium --headless --screenshot (see README.md). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iPad Settings · two columns</title>
+<style>
+  :root {
+    --bg: #000; --sheet: #1c1c1e; --cell: #2c2c2e; --sep: #3a3a3c; --sel: #3a3a3c;
+    --t1: #fff; --t2: #8e8e93; --t3: #636366; --blue: #0a84ff; --green: #30d158; --red: #ff453a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111214; color: #e8e8ea;
+         font: 14px/1.5 -apple-system, "SF Pro Text", Inter, "Helvetica Neue", Arial, sans-serif; }
+  .board { width: 2140px; padding: 48px 56px 64px; }
+  h1 { margin: 0 0 6px; font-size: 30px; letter-spacing: -.01em; }
+  .lede { margin: 0 0 40px; color: #a1a1a6; font-size: 15px; max-width: 1200px; }
+  .stage { display: flex; gap: 44px; align-items: flex-start; margin-bottom: 64px; }
+  .stage h2 { margin: 0 0 14px; font-size: 19px; display: flex; gap: 10px; align-items: center; }
+  .tag { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff;
+         font-size: 14px; align-items: center; justify-content: center; font-weight: 700; }
+  .notes { width: 560px; flex: none; }
+  .notes ul { margin: 0; padding-left: 18px; color: #c7c7cc; font-size: 14px; line-height: 1.7; }
+  .notes li + li { margin-top: 8px; }
+  .notes b { color: #fff; }
+  .notes code { font: 12.5px ui-monospace, Menlo, monospace; background: #2a2a2e; padding: 1px 5px; border-radius: 4px; color: #fff; }
+  .notes .q { margin-top: 18px; padding: 14px 16px; border: 1px solid #3a3a3c; border-radius: 10px; background: #1a1a1c; }
+  .notes .q h3 { margin: 0 0 6px; font-size: 14px; color: #ffd60a; }
+
+  /* ---------- device ---------- */
+  .ipad { position: relative; flex: none; border-radius: 34px; padding: 14px; background: #2a2a2c;
+          box-shadow: 0 0 0 1px #48484a, 0 30px 60px rgba(0,0,0,.5); }
+  .screen { position: relative; overflow: hidden; border-radius: 22px; background: var(--bg); }
+  .land .screen { width: 1194px; height: 834px; }
+  .port .screen { width: 834px; height: 1194px; }
+  .status { position: absolute; top: 0; left: 0; right: 0; height: 24px; padding: 0 22px; display: flex; justify-content: space-between;
+            align-items: center; font-size: 13px; font-weight: 600; color: #fff; z-index: 5; }
+  /* the app behind, dimmed */
+  .behind { position: absolute; inset: 0; display: flex; }
+  .behind .side { width: 300px; background: #141416; padding: 40px 14px 0; }
+  .behind .side .r { height: 36px; border-radius: 8px; margin-bottom: 6px; background: #1d1d20; }
+  .behind .main { flex: 1; padding: 60px 40px; }
+  .behind .main .r { height: 58px; border-radius: 12px; margin-bottom: 12px; background: #161618; }
+  .dim { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+
+  /* ---------- the sheet ---------- */
+  .sheet { position: absolute; left: 50%; transform: translateX(-50%); background: var(--sheet); border-radius: 22px;
+           overflow: hidden; display: flex; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+  .land .sheet { top: 40px; width: 1000px; height: 764px; }
+  .port .sheet { top: 52px; width: 760px; height: 1100px; }
+  .col-list { width: 320px; flex: none; background: #161618; border-right: 1px solid #2a2a2d; display: flex; flex-direction: column; }
+  .port .col-list { width: 290px; }
+  .col-page { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  .bar { height: 56px; flex: none; display: flex; align-items: center; padding: 0 14px 0 18px; position: relative; }
+  .bar .title { position: absolute; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 600; pointer-events: none; }
+  .bar .lt { font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
+  .bar .sp { flex: 1; }
+  .circle { width: 36px; height: 36px; border-radius: 50%; background: #3a3a3c; display: flex; align-items: center; justify-content: center; color: #fff; position: relative; z-index: 1; }
+  .circle svg { width: 16px; height: 16px; }
+  .back { display: flex; align-items: center; gap: 2px; color: #fff; position: relative; z-index: 1; }
+  .back .circle { margin-right: 0; }
+
+  .scroll { flex: 1; overflow: hidden; padding: 0 14px 20px; }
+  .col-page .scroll { padding: 0 28px 24px; }
+
+  /* account row */
+  .me { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--cell); margin: 4px 0 18px; }
+  .av { width: 44px; height: 44px; border-radius: 50%; flex: none; background: linear-gradient(150deg,#e8b48c,#a8674a 60%,#5b3b30);
+        display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 600; font-size: 19px; }
+  .me .nm { font-size: 16px; font-weight: 600; line-height: 1.2; }
+  .me .em { font-size: 13px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .me > div:nth-child(2) { min-width: 0; }
+  .me .chev { margin-left: auto; }
+
+  .gh { font-size: 13px; font-weight: 600; color: var(--t2); padding: 0 12px 6px; text-transform: none; }
+  .nav { margin-bottom: 18px; }
+  .nr { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 10px; font-size: 15.5px; color: var(--t1); }
+  .nr svg.i { width: 20px; height: 20px; flex: none; color: #d1d1d6; }
+  .nr .v { margin-left: auto; color: var(--t2); font-size: 14.5px; white-space: nowrap; }
+  .nr.on { background: var(--blue); }
+  .nr.on svg.i, .nr.on .v { color: #fff; }
+  .nr .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-left: auto; }
+  .nr .dot.off { background: var(--t3); }
+  .nr.add { color: var(--blue); }
+  .nr.add svg.i { color: var(--blue); }
+  .updn { width: 11px; height: 14px; margin-left: 4px; }
+
+  /* page content: inset-grouped */
+  .pt { font-size: 30px; font-weight: 700; margin: 2px 4px 14px; letter-spacing: -.01em; }
+  .grp { background: var(--cell); border-radius: 14px; overflow: hidden; }
+  .row { display: flex; align-items: center; min-height: 50px; padding: 0 16px; gap: 12px; font-size: 16px; position: relative; }
+  .row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--sep); }
+  .row .v { margin-left: auto; color: var(--t2); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .row .sub { font-size: 13px; color: var(--t2); }
+  .foot { font-size: 13px; color: var(--t2); padding: 7px 16px 0; line-height: 1.45; }
+  .sh { font-size: 13px; color: var(--t2); padding: 0 16px 7px; font-weight: 600; }
+  .gap { height: 26px; }
+  .tog { width: 51px; height: 31px; border-radius: 16px; background: var(--green); position: relative; flex: none; margin-left: auto; }
+  .tog::after { content: ""; position: absolute; top: 2px; right: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
+  .tog.off { background: #39393d; }
+  .tog.off::after { right: auto; left: 2px; }
+  .chev { width: 8px; height: 13px; color: var(--t3); flex: none; }
+
+  /* shared links table */
+  .search { height: 38px; border-radius: 10px; background: #2c2c2e; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--t2); margin-bottom: 14px; }
+  .search svg { width: 16px; height: 16px; }
+  .lr { display: grid; grid-template-columns: minmax(0,1fr) 120px 110px 70px 22px; align-items: center; min-height: 58px; padding: 0 16px; gap: 12px; position: relative; }
+  .lr + .lr::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--sep); }
+  .lr .a { font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lr .b { font-size: 12.5px; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lr .c { font-size: 13.5px; color: var(--t2); white-space: nowrap; }
+  .lr.h { min-height: 30px; font-size: 12px; color: var(--t3); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .lr.h::before { display: none; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #1f3a26; color: var(--green); justify-self: start; }
+  .pill.x { background: #3a2a1a; color: #ff9f0a; }
+
+  /* machine page */
+  .mhead { display: flex; gap: 16px; align-items: center; margin: 4px 4px 22px; }
+  .micon { width: 58px; height: 58px; border-radius: 14px; background: #2c2c2e; display: flex; align-items: center; justify-content: center; }
+  .micon svg { width: 30px; height: 30px; color: #d1d1d6; }
+  .mhead .n { font-size: 24px; font-weight: 700; }
+  .mhead .s { font-size: 14px; color: var(--t2); display: flex; gap: 6px; align-items: center; }
+  .mhead .s i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
+  .btn-red { color: var(--red); }
+
+  /* callouts */
+  .co { position: absolute; z-index: 10; display: flex; align-items: center; gap: 8px; }
+  .co .n { width: 26px; height: 26px; border-radius: 50%; background: #ffd60a; color: #000; font-weight: 800; font-size: 14px;
+           display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.6"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="person" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.8-6 7.5-6s6.7 2 7.5 6z"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
+    <symbol id="key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="12" r="3.5"/><path d="M13.5 12H2.5v3M6.5 12v2.5"/></symbol>
+    <symbol id="pie" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/></symbol>
+    <symbol id="rack" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="4" width="17" height="6.5" rx="1.5"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.5"/><path d="M7 7.2h.01M7 16.7h.01"/></symbol>
+    <symbol id="desk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="1.8"/><path d="M9 20h6M12 16v4"/></symbol>
+    <symbol id="cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 18.5h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 18.5z"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 5l-3 14"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="chev" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 1.5 6.5 6.5l-5 5"/></symbol>
+    <symbol id="updn" viewBox="0 0 11 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5l3.5-3.5L9 5M2 9l3.5 3.5L9 9"/></symbol>
+    <symbol id="mag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
+  </defs>
+</svg>
+
+<template id="behind">
+  <div class="status"><span>11:58 PM&nbsp;&nbsp;Tue 15 Dec</span><span>94%</span></div>
+  <div class="behind">
+    <div class="side"><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r" style="margin-top:28px"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div></div>
+    <div class="main"><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div><div class="r"></div></div>
+  </div>
+  <div class="dim"></div>
+</template>
+
+<template id="list">
+  <div class="bar"><span class="lt">Settings</span></div>
+  <div class="scroll">
+    <div class="me">
+      <div class="av">J</div>
+      <div><div class="nm">jianghailong.rd</div><div class="em">Profile, photo and password</div></div>
+      <svg class="chev"><use href="#chev"/></svg>
+    </div>
+    <div class="gh">Personal</div>
+    <div class="nav">
+      <div class="nr" data-k="general"><svg class="i"><use href="#gear"/></svg>General</div>
+      <div class="nr" data-k="notifications"><svg class="i"><use href="#bell"/></svg>Notifications<span class="v">On</span></div>
+      <div class="nr" data-k="appearance"><svg class="i"><use href="#sun"/></svg>Appearance<span class="v">System<svg class="updn"><use href="#updn"/></svg></span></div>
+      <div class="nr" data-k="links"><svg class="i"><use href="#link"/></svg>Shared links<span class="v">47 active</span></div>
+      <div class="nr" data-k="tokens"><svg class="i"><use href="#key"/></svg>Access tokens<span class="v">5 active</span></div>
+    </div>
+    <div class="gh">Resources</div>
+    <div class="nav">
+      <div class="nr" data-k="storage"><svg class="i"><use href="#pie"/></svg>Storage<span class="v">2.7 TiB</span></div>
+      <div class="nr" data-k="sandboxes"><svg class="i"><use href="#rack"/></svg>Sandboxes<span class="v">2 running</span></div>
+    </div>
+    <div class="gh">Machines</div>
+    <div class="nav">
+      <div class="nr" data-k="cloud"><svg class="i"><use href="#cloud"/></svg>Orbit Cloud<span class="dot"></span></div>
+      <div class="nr" data-k="mac"><svg class="i"><use href="#desk"/></svg>longdeMac-mini<span class="dot"></span></div>
+      <div class="nr" data-k="hpc"><svg class="i"><use href="#rack"/></svg>HPC<span class="dot"></span></div>
+      <div class="nr" data-k="ws"><svg class="i"><use href="#desk"/></svg>workstation<span class="dot off"></span></div>
+      <div class="nr add"><svg class="i"><use href="#plus"/></svg>Add machine</div>
+    </div>
+    <div class="gh">Integrations</div>
+    <div class="nav">
+      <div class="nr" data-k="github"><svg class="i"><use href="#code"/></svg>GitHub<span class="v">Connected</span></div>
+    </div>
+    <div class="nav">
+      <div class="nr" data-k="providers"><svg class="i"><use href="#cloud"/></svg>Providers<span class="v">6</span></div>
+    </div>
+  </div>
+</template>
+
+<div class="board">
+  <h1>iPad Settings: the list beside the page</h1>
+  <p class="lede">On iPad, Settings opens today as the iPhone list in a small form sheet. Every page opens on top of the list, the account header takes a quarter of the height, and Storage is already cut off. Proposal: a larger sheet with two columns. The list stays on the left, the selected page shows on the right. The rows, their order and their status text stay exactly as in <code style="font:13px ui-monospace,monospace">SettingsHome</code>. Closing still returns you to the page you came from. Sample account and data.</p>
+
+  <!-- ① landscape, General -->
+  <div class="stage">
+    <div class="ipad land"><div class="screen" data-behind>
+      <div class="sheet">
+        <div class="col-list" data-sel="general"></div>
+        <div class="col-page">
+          <div class="bar"><span class="sp"></span><span class="circle"><svg><use href="#x"/></svg></span></div>
+          <div class="scroll">
+            <div class="pt">General</div>
+            <div class="grp"><div class="row">Default permission<span class="v">Ask<svg class="updn"><use href="#updn"/></svg></span></div></div>
+            <div class="foot">The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in.</div>
+            <div class="gap"></div>
+            <div class="sh">Translation</div>
+            <div class="grp"><div class="row">Translate what I type<span class="tog"></span></div><div class="row">From<span class="v">Chinese<svg class="updn"><use href="#updn"/></svg></span></div><div class="row">To<span class="v">English<svg class="updn"><use href="#updn"/></svg></span></div></div>
+            <div class="gap"></div>
+            <div class="grp"><div class="row">Session orchestration<span class="tog"></span></div></div>
+            <div class="foot">Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI.</div>
+            <div class="gap"></div>
+            <div class="grp"><div class="row">Suggested replies<span class="tog"></span></div></div>
+            <div class="foot">When a Claude turn ends, the empty message box offers what you'd probably type next.</div>
+            <div class="gap"></div>
+            <div class="grp"><div class="row">Session recaps<span class="tog"></span></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="co" style="left:60px;top:84px"><span class="n">1</span></div>
+      <div class="co" style="left:60px;top:200px"><span class="n">2</span></div>
+      <div class="co" style="left:1106px;top:58px"><span class="n">3</span></div>
+      <div class="co" style="left:60px;top:534px"><span class="n">4</span></div>
+    </div></div>
+    <div class="notes">
+      <h2><span class="tag">A</span>Landscape: General selected by default</h2>
+      <ul>
+        <li><b>Sheet size:</b> 1000 × 764 pt on an 11″ iPad in landscape (screen width minus about 100 pt). That's a custom <code>PresentationSizing</code>, since <code>.form</code> is the 540 pt card we have today and <code>.page</code> is too narrow for two columns. The backdrop still dims, and the sidebar drawer closes before the sheet opens.</li>
+        <li><b>① Account</b> is one row (44 pt avatar, name, "Profile, photo and password") that opens Profile on the right. The 100 pt hero goes away.</li>
+        <li><b>② Rows select, they don't open a new page.</b> No chevrons. The selected row is filled with the accent colour, as in iPadOS Settings. Status text (On, 47 active, 2.7 TiB) stays on the right. Appearance is still an inline menu with no page of its own.</li>
+        <li><b>③ Close</b> is the only control in the top-right corner and works from any depth. There's no "Done", and no title bar over the list beyond the large "Settings" label.</li>
+        <li><b>④ Machines</b> lists the machines themselves with an online dot, then Add machine, as the web nav does.</li>
+        <li>The right column is never empty: it opens on <b>General</b>, or on the page a link asked for (e.g. the composer's translation tag opens General scrolled to Translation).</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ② landscape, Shared links -->
+  <div class="stage">
+    <div class="ipad land"><div class="screen" data-behind>
+      <div class="sheet">
+        <div class="col-list" data-sel="links"></div>
+        <div class="col-page">
+          <div class="bar"><span class="sp"></span><span class="circle"><svg><use href="#x"/></svg></span></div>
+          <div class="scroll">
+            <div class="pt">Shared links</div>
+            <div class="search"><svg><use href="#mag"/></svg>Search 47 links</div>
+            <div class="grp">
+              <div class="lr h"><span>Session</span><span>Created</span><span>Expires</span><span>Views</span><span></span></div>
+              <div class="lr"><div><div class="a">Fix login redirect on the web client</div><div class="b">orbit-ws01 · read-only</div></div><span class="c">Today 21:14</span><span class="pill">in 6 days</span><span class="c">12</span><svg class="chev"><use href="#chev"/></svg></div>
+              <div class="lr"><div><div class="a">iPad sidebar drawer reuse</div><div class="b">orbit-ws03 · read-only</div></div><span class="c">Yesterday</span><span class="pill">in 6 days</span><span class="c">4</span><svg class="chev"><use href="#chev"/></svg></div>
+              <div class="lr"><div><div class="a">Release v4.12 TestFlight notes</div><div class="b">orbit-prod · read-only</div></div><span class="c">13 Dec</span><span class="pill">Never</span><span class="c">31</span><svg class="chev"><use href="#chev"/></svg></div>
+              <div class="lr"><div><div class="a">Sandbox Postgres migration check</div><div class="b">wikova · read-only</div></div><span class="c">12 Dec</span><span class="pill x">in 1 day</span><span class="c">2</span><svg class="chev"><use href="#chev"/></svg></div>
+              <div class="lr"><div><div class="a">Drive storage quota investigation</div><div class="b">orbit-ws02 · read-only</div></div><span class="c">10 Dec</span><span class="pill">in 3 days</span><span class="c">7</span><svg class="chev"><use href="#chev"/></svg></div>
+              <div class="lr"><div><div class="a">Penetration test report, round 2</div><div class="b">Penetration Testing · read-only</div></div><span class="c">8 Dec</span><span class="pill">Never</span><span class="c">19</span><svg class="chev"><use href="#chev"/></svg></div>
+              <div class="lr"><div><div class="a">kiktok macOS build failure</div><div class="b">kiktok-macos · read-only</div></div><span class="c">7 Dec</span><span class="pill">in 5 days</span><span class="c">3</span><svg class="chev"><use href="#chev"/></svg></div>
+              <div class="lr"><div><div class="a">Wiki review queue cleanup</div><div class="b">orbit-ws01 · read-only</div></div><span class="c">5 Dec</span><span class="pill">Never</span><span class="c">9</span><svg class="chev"><use href="#chev"/></svg></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2><span class="tag">B</span>Lists finally get the width</h2>
+      <ul>
+        <li>Shared links (47) and Access tokens are the pages that suffer most at phone width. With about 680 pt they can show what the phone hides behind a tap: created date, expiry and view count on each row.</li>
+        <li>Moving between pages takes one tap in the list on the left, with no going back first. The right column keeps its own scroll position per page while the sheet is open.</li>
+        <li>Swipe-to-revoke and the row's context menu stay as they are on iPhone. A pointer hovering a row highlights it.</li>
+        <li><b>Scope note:</b> the extra columns are optional. Phase 1 can show today's phone rows unchanged, just wider. The two-column frame is the real change.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ③ portrait, machine page pushed one level -->
+  <div class="stage">
+    <div class="ipad port"><div class="screen" data-behind>
+      <div class="sheet">
+        <div class="col-list" data-sel="mac"></div>
+        <div class="col-page">
+          <div class="bar"><span class="back"><span class="circle"><svg><use href="#left"/></svg></span></span><span class="title">Claude Code</span><span class="sp"></span><span class="circle"><svg><use href="#x"/></svg></span></div>
+          <div class="scroll">
+            <div class="mhead"><div class="micon"><svg><use href="#desk"/></svg></div><div><div class="n">Claude Code</div><div class="s"><i></i>Installed · 2.4.1 on longdeMac-mini</div></div></div>
+            <div class="grp"><div class="row">Version<span class="v">2.4.1</span></div><div class="row">Channel<span class="v">Stable<svg class="updn"><use href="#updn"/></svg></span></div><div class="row">Signed in as<span class="v">Claude Max</span></div></div>
+            <div class="gap"></div>
+            <div class="grp"><div class="row" style="color:var(--blue)">Update now</div><div class="row btn-red">Uninstall</div></div>
+            <div class="foot">The right column has its own stack. A page opened from inside a page (a machine's engine, a provider's pool, Drive's Trash) opens here with a back button, and the list on the left keeps its selection.</div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="notes">
+      <h2><span class="tag">C</span>Portrait, one level deep</h2>
+      <ul>
+        <li><b>Portrait</b> (834 × 1194 pt): the sheet is 760 pt wide. The list column narrows to 290 pt and the page gets 470 pt. Still two columns.</li>
+        <li>Machines › longdeMac-mini › Claude Code: the engine page opened <b>inside the right column</b>. Back (‹) returns to the machine page. The left column doesn't move.</li>
+        <li><b>Narrow widths</b> (Split View at ⅓ or ½, Slide Over, Stage Manager windows under ~700 pt, every iPhone) collapse to today's single-column stack. <code>NavigationSplitView</code> does this on its own, and the iPhone layout and its tests don't change.</li>
+        <li><b>Keyboard:</b> ⌘, opens Settings, ↑/↓ move through the list, Esc closes.</li>
+      </ul>
+      <div class="q">
+        <h3>How it maps to code</h3>
+        <ul>
+          <li><code>SettingsSheet</code>: at regular width, a <code>NavigationSplitView</code> whose sidebar draws <code>SettingsHome</code> as a selection list, and whose detail is a <code>NavigationStack</code> over the existing pages. Everything below the container is reused.</li>
+          <li><code>NavState.settingsPath</code> becomes a selection plus the detail path, so links that open a page and <code>AppModel.push</code> keep working.</li>
+        </ul>
+      </div>
+      <div class="q">
+        <h3>To decide</h3>
+        <ul>
+          <li>1. Selected row: accent fill (as drawn, iPadOS style) or the grey fill the app's sidebar uses?</li>
+          <li>2. Wider Shared links and Access tokens rows (B) now, or later?</li>
+          <li>3. Should the sidebar's New session button get a background so workspaces stop showing through behind it? Separate bug, seen in the same screenshot.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const behind = document.getElementById('behind').innerHTML;
+  document.querySelectorAll('[data-behind]').forEach((s) => s.insertAdjacentHTML('afterbegin', behind));
+  const list = document.getElementById('list').innerHTML;
+  document.querySelectorAll('.col-list').forEach((c) => {
+    c.innerHTML = list;
+    const on = c.querySelector(`[data-k="${c.dataset.sel}"]`);
+    if (on) on.classList.add('on');
+  });
+</script>
+</body>
+</html>
