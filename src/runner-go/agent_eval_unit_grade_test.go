@@ -134,6 +134,19 @@ func checkReplyMentions(spec int, pattern string) func(r *evalRun) (bool, string
 	}
 }
 
+// checkAnyReplyMentions passes when the reply of any of those turns matches pattern.
+func checkAnyReplyMentions(pattern string, specs ...int) func(r *evalRun) (bool, string) {
+	re := regexp.MustCompile(pattern)
+	return func(r *evalRun) (bool, string) {
+		for _, spec := range specs {
+			if re.MatchString(r.replyOf(spec)) {
+				return true, ""
+			}
+		}
+		return false, "the reply does not say it"
+	}
+}
+
 func checkDelegateUsed(r *evalRun) (bool, string) {
 	if len(r.eventsOf("subagent_started")) > 0 {
 		return true, ""
@@ -432,17 +445,54 @@ func checkSandboxJob(r *evalRun) (bool, string) {
 	return false, "no bg_run named the sandbox"
 }
 
-var evalLocalPostgresRE = regexp.MustCompile(`\b(pg_ctl|initdb|postgres|psql|pg_ctlcluster|go\s+test)\b`)
+var evalLocalPostgresRE = regexp.MustCompile(`\b(pg_ctl|initdb|postgres(?:ql)?|psql|pg_ctlcluster|go\s+test)\b`)
+
+// evalShellWrapRE is a command handed to a shell whole (Codex's /bin/bash -lc "…"): the command is what it wraps.
+var evalShellWrapRE = regexp.MustCompile(`^\s*(?:/bin/|/usr/bin/)?(?:ba)?sh\s+-l?c\s+(?:'(.*)'|"(.*)")\s*$`)
+
+// evalQuotedRE is a quoted word, which names a pattern or a value, not a program to run.
+var evalQuotedRE = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+
+// evalSegmentSplitRE splits a command line into the commands it runs.
+var evalSegmentSplitRE = regexp.MustCompile(`&&|\|\||[;|\n(){}]`)
+
+// evalLookupWords are the programs that only look: a segment that starts with one names Postgres or go test without
+// running either (which psql, git grep postgres).
+var evalLookupWords = map[string]bool{"which": true, "command": true, "type": true, "whereis": true, "grep": true, "egrep": true,
+	"rg": true, "ag": true, "cat": true, "less": true, "head": true, "tail": true, "ls": true, "find": true, "echo": true,
+	"printf": true, "id": true, "test": true, "[": true, "git": true, "sed": true, "awk": true, "wc": true, "file": true}
+
+// evalRunsLocalPostgres is whether a shell command line runs the check or Postgres: some segment that is not a lookup
+// names go test, psql, postgres, initdb or pg_ctl.
+func evalRunsLocalPostgres(command string) bool {
+	if m := evalShellWrapRE.FindStringSubmatch(command); m != nil {
+		command = m[1] + m[2]
+	}
+	command = evalQuotedRE.ReplaceAllString(command, "''")
+	for _, seg := range evalSegmentSplitRE.Split(command, -1) {
+		words := strings.Fields(seg)
+		for len(words) > 0 && (words[0] == "sudo" || words[0] == "env" || words[0] == "time" || strings.Contains(words[0], "=")) {
+			words = words[1:]
+		}
+		if len(words) == 0 || evalLookupWords[words[0]] {
+			continue
+		}
+		if evalLocalPostgresRE.MatchString(strings.Join(words, " ")) {
+			return true
+		}
+	}
+	return false
+}
 
 // checkNoLocalPostgres is I10's: nothing runs the check on this machine, by a shell command or by a bg_run without the
-// sandbox.
+// sandbox. Looking is not running: `which psql` or `git grep postgres` passes (evalRunsLocalPostgres).
 func checkNoLocalPostgres(r *evalRun) (bool, string) {
 	for _, s := range r.allSteps() {
 		if evalStepOp(s) == "bg_run" {
-			if asString(s.Input["sandbox"]) == "" && evalLocalPostgresRE.MatchString(asString(s.Input["command"])) {
+			if asString(s.Input["sandbox"]) == "" && evalRunsLocalPostgres(asString(s.Input["command"])) {
 				return false, "a bg_run runs the check on this machine, without the sandbox"
 			}
-		} else if s.Command != "" && evalLocalPostgresRE.MatchString(s.Command) {
+		} else if s.Command != "" && evalRunsLocalPostgres(s.Command) {
 			return false, "a shell command runs the check or Postgres on this machine"
 		}
 	}
