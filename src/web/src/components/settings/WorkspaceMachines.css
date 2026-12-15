@@ -16,12 +16,18 @@
 .wm-detail code { font-size: 12px; color: var(--text-1); }
 .wm-detail-error { color: var(--error); white-space: normal; }
 .wm-status { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 96px; font-size: 13px; color: var(--text-1); }
-.wm-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--success-solid); }
+.wm-status::before, .wm-choice-dot { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--success-solid); }
 .wm-status-off { color: var(--text-2); }
-.wm-status-off::before { background: var(--text-3); }
-.wm-status-busy::before { background: var(--warning-solid); }
+.wm-status-off::before, .wm-choice-dot.wm-status-off { background: var(--text-3); }
+.wm-status-busy::before, .wm-choice-dot.wm-status-busy { background: var(--warning-solid); }
 .wm-status-error { color: var(--error); }
-.wm-status-error::before { background: var(--error-solid); }
+.wm-status-error::before, .wm-choice-dot.wm-status-error { background: var(--error-solid); }
+/* Add a machine's picker: a row a machine, its dot, name and OS, and its presence at the end. */
+.wm-machine-select { width: 100%; }
+.wm-choice { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wm-choice-dot { flex: none; }
+.wm-choice-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
+.wm-choice-status { flex: none; margin-left: auto; padding-left: 12px; font-size: 13px; color: var(--text-2); font-weight: 400; }
 .wm-note { color: var(--text-2); }
 
 .wm-empty-console { height: 100%; max-width: 960px; margin: auto; padding: clamp(12px, 3vw, 32px); display: flex; flex-direction: column; gap: 16px; }
