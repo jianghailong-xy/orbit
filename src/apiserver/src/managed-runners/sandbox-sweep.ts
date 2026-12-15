@@ -117,10 +117,11 @@ export class SandboxSweep {
   async sweep(): Promise<SandboxSweepReport> {
     const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
     if (this.lifecycle.enabled && this.readiness) {
-      void this.readiness.refreshAndroid();
-      void this.readiness.refreshWindows();
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
+      // After the Linux checks: a KVM canary gives way to queued Linux sandboxes only while they may start (§16.6).
+      void this.readiness.refreshAndroid();
+      void this.readiness.refreshWindows();
     } else if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }] }, select: { id: true } }))) {
       // Switched off, and nothing of this deployment's is kept: nothing to stop, no object to look for.
       return report;
@@ -300,7 +301,7 @@ export class SandboxSweep {
     const after = await this.lifecycle.stop(row.accountId, row.id, reason);
     if (after.stopReason === reason || after.state === 'FAILED') {
       report.stopped.push({ id: row.id, reason });
-      this.log.log(`sandbox ${row.id} is stopping (${reason})`);
+      this.log.log(after.state === 'CANCELLED' ? `sandbox ${row.id} was cancelled (${reason})` : `sandbox ${row.id} is stopping (${reason})`);
     }
     if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason)) await this.tellEvent(after, 'STOPPED');
   }
@@ -427,7 +428,7 @@ export class SandboxSweep {
     if (!named) return false;
     if (named.kind === 'canary') return false;
     const row = rows.get(named.id);
-    // A stopped sandbox has no Pod; a failed or purged one's Pods are the worker's to delete (settle).
+    // A stopped sandbox has no Pod; a cancelled, failed or purged one's Pods are the worker's to delete (settle).
     return row !== undefined && row.state !== 'STOPPED';
   }
 }

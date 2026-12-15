@@ -1,6 +1,7 @@
 import type { ManagedSandbox, ManagedSandboxState, Prisma } from '@prisma/client';
 
 import { KubeApiError, type Pod } from './kube-client';
+import { quantityUnits } from './managed-runner-capacity';
 import { spokenDuration } from './sandbox-deadlines';
 
 /**
@@ -71,6 +72,52 @@ export function quotaRefused(error: unknown): error is KubeApiError {
   return error instanceof KubeApiError && error.status === 403 && /exceeded quota/.test(error.message);
 }
 
+/**
+ * How far over the namespace's quota a refused volume is (§16.13): bytes of `requests.storage` and a count of
+ * `persistentvolumeclaims`, each present only when the refusal names it.
+ */
+export interface VolumeShortfall {
+  storageBytes?: number;
+  claims?: number;
+}
+
+/** A refusal's `requested`, `used` or `limited` list: `persistentvolumeclaims=1,requests.storage=10Gi`. */
+function quotaFigures(list: string): Map<string, number> | null {
+  const figures = new Map<string, number>();
+  for (const pair of list.split(',')) {
+    const [name, quantity, ...rest] = pair.split('=');
+    const units = quantity === undefined || rest.length ? null : quantityUnits(quantity);
+    if (!name || units === null) return null;
+    figures.set(name, units);
+  }
+  return figures;
+}
+
+/**
+ * What a quota refusal of a sandbox's volume says it is short of (§16.13), read from Kubernetes' own words:
+ * `… exceeded quota: sandbox-budget, requested: requests.storage=10Gi, used: requests.storage=1023Gi, limited:
+ * requests.storage=1Ti`. For each resource named, used + requested − limited. Null when the words cannot be read, or
+ * name a resource other than `requests.storage` and `persistentvolumeclaims`: deleting a stopped sandbox's volume
+ * gives back only those two. The figures stay in the manager: no Orbit surface shows them (§5).
+ */
+export function volumeShortfall(error: KubeApiError): VolumeShortfall | null {
+  const match = /exceeded quota: [^,]+, requested: (\S+), used: (\S+), limited: (\S+)/.exec(error.message);
+  if (!match) return null;
+  const [requested, used, limited] = [match[1], match[2], match[3].replace(/[.;]$/, '')].map(quotaFigures);
+  if (!requested || !used || !limited || requested.size === 0) return null;
+  const short: VolumeShortfall = {};
+  for (const [name, asked] of requested) {
+    const now = used.get(name);
+    const hard = limited.get(name);
+    if (now === undefined || hard === undefined) return null;
+    const over = Math.max(0, now + asked - hard);
+    if (name === 'requests.storage') short.storageBytes = over;
+    else if (name === 'persistentvolumeclaims') short.claims = over;
+    else return null;
+  }
+  return short;
+}
+
 /** The two kinds of room the quota bounds for a sandbox: its volume's storage, and a Pod's CPU and memory. */
 export type SandboxRoom = 'compute' | 'volume';
 
@@ -93,6 +140,10 @@ export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk):
 /**
  * The gate (§16.2): whether a request queued earlier for `room` is no larger than `ask`. `before` is the asking
  * sandbox's own place in the order; absent, at a create or wake call, every queued request was asked for earlier.
+ *
+ * An Android or Windows request that waits for its canary (BEHIND) or for a KVM slot (SCHEDULER) could not use the
+ * room yet, so it holds back no Linux request, nor one of the other KVM kind, except that an Android request still
+ * waits behind a Windows one that waits for a slot: they share the slots.
  */
 export async function queuedAheadNoLarger(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
@@ -105,7 +156,10 @@ export async function queuedAheadNoLarger(
     where: {
       deploymentId,
       state: 'QUEUED',
-      ...(ask.kind !== 'ANDROID' && { NOT: { kind: 'ANDROID', queueCause: { in: ['BEHIND', 'SCHEDULER'] } } }),
+      NOT: {
+        kind: { in: (['ANDROID', 'WINDOWS'] as const).filter((kind) => kind !== ask.kind) },
+        queueCause: { in: ask.kind === 'ANDROID' ? ['BEHIND'] : ['BEHIND', 'SCHEDULER'] },
+      },
       ...(room === 'volume'
         ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
         : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),
@@ -170,6 +224,47 @@ export async function sandboxQueueWakeAfterPodRelease(
     },
     data: { retryAt },
   });
+}
+
+/** On their way to a Pod: what a pass gave room, or a new request, holds no Pod at every moment until it runs. */
+const ON_THE_WAY: ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'WAKING'];
+
+/**
+ * Whether the due canary of the KVM profile `own` gives way now (§16.6). Its proof gates its own profile's sandboxes
+ * and no others, and its Pod takes a sandbox's room, so it gives way to any other sandbox
+ *
+ *   on its way     it was given room, or asks for it next, and may have no Pod at this moment;
+ *   queued         while a sandbox is stopping, or a pass is being made or is due within a release's 3 seconds: room
+ *                  is being freed or given out, and the queue has not been tried against it. Once a pass has tried the
+ *                  queue, what is left fits nothing it was allowed to try, and the canary may have it.
+ *
+ * `linuxHeld`: this apiserver's Linux readiness refuses, so its passes try no Linux sandbox, and none is waited for.
+ */
+export async function kvmCanaryGivesWay(
+  db: Pick<Prisma.TransactionClient, 'managedSandbox' | 'managedSandboxQueue'>,
+  deploymentId: string,
+  own: { kind: 'ANDROID' | 'WINDOWS'; profile: string },
+  at: Date,
+  linuxHeld: () => Promise<boolean>,
+): Promise<boolean> {
+  // Read in this order, each covers what changes after the one before it. A stopping sandbox's Pod is gone a moment
+  // before its release is written: a release too early for the first read has made a pass due by the second. A pass
+  // that ended before the second has moved what it gave room by the third. (A stop with no reason is a reset, which
+  // keeps its Pod.)
+  const stopping = await db.managedSandbox.count({ where: { deploymentId, state: 'STOPPING', stopReason: { not: null } } });
+  const queue = await db.managedSandboxQueue.findUnique({ where: { deploymentId } });
+  const others = await db.managedSandbox.groupBy({
+    by: ['state', 'kind'],
+    where: {
+      deploymentId,
+      state: { in: [...ON_THE_WAY, 'QUEUED'] },
+      NOT: own.kind === 'ANDROID' ? { kind: 'ANDROID', androidProfile: own.profile } : { kind: 'WINDOWS', windowsProfile: own.profile },
+    },
+  });
+  if (others.some((row) => row.state !== 'QUEUED')) return true;
+  const untried = stopping > 0 || (queue !== null
+    && ((queue.passLeaseUntil !== null && queue.passLeaseUntil > at) || queue.retryAt.getTime() <= at.getTime() + SANDBOX_QUEUE_RELEASE_RETRY_MS));
+  return untried && others.length > 0 && !(others.every((row) => row.kind === 'LINUX') && (await linuxHeld()));
 }
 
 // ---- words (§16.5): English, with no figure of the quota and no time the waiting stops ------------------------------------------

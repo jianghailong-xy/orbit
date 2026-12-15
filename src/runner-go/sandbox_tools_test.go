@@ -194,7 +194,7 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 	for tool, parts := range map[string][]string{
 		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "disk at 10 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
 		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "never more disk", "woken with more cpu"},
-		"sandbox_stop":   {"30 days"},
+		"sandbox_stop":   {"30 days", "Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken."},
 	} {
 		for _, part := range parts {
 			if !strings.Contains(text[tool], part) {
@@ -207,6 +207,11 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		t.Fatal("no guide topic sandbox")
 	}
 	rules := strings.Join(topic.Rules, "\n")
+	if steps, err := json.Marshal(topic.Steps); err == nil {
+		if !strings.Contains(string(steps), "cancels it: nothing is kept and it cannot be woken") {
+			t.Errorf("the sandbox topic's sandbox_stop step does not warn of cancelling before first run: %s", steps)
+		}
+	}
 	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB", "disk at 10 GiB per core", "never more disk", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
 		if !strings.Contains(rules, part) {
 			t.Errorf("the sandbox topic does not say %q", part)
@@ -666,5 +671,51 @@ func TestSandboxListValidatesInputsBeforeSending(t *testing.T) {
 	}
 	if sent != 0 {
 		t.Errorf("invalid sandbox_list calls reached server %d times", sent)
+	}
+}
+
+func TestSandboxListAndFallbackHandleCancelledState(t *testing.T) {
+	var seenQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/runner/sandboxes/page" {
+			seenQuery = r.URL.RawQuery
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`[
+			{"id":"sb-cancel","state":"CANCELLED","purpose":"Cancelled pre-run","imageRef":"orbit-sandbox","runsForSessionId":"sess-2","stopReason":"AGENT","diskGiB":0},
+			{"id":"sb-stopped","state":"STOPPED","purpose":"Stopped kept","imageRef":"orbit-sandbox","runsForSessionId":"sess-2","diskGiB":20}
+		]`))
+	}))
+	defer srv.Close()
+	s := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", sandboxOn: true}
+
+	filtered := s.callTool("sandbox_list", map[string]interface{}{"state": "CANCELLED"})
+	if filtered["isError"] == true {
+		t.Fatalf("sandbox_list state=CANCELLED failed: %s", sandboxResultText(filtered))
+	}
+	if !strings.Contains(seenQuery, "state=CANCELLED") {
+		t.Errorf("query %q missing state=CANCELLED", seenQuery)
+	}
+	sc := filtered["structuredContent"].(map[string]any)
+	rows := sc["sandboxes"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["id"] != "sb-cancel" {
+		t.Fatalf("state=CANCELLED fallback returned %#v", rows)
+	}
+
+	wakeable := s.callTool("sandbox_list", map[string]interface{}{"state": "wakeable"})
+	if wrows := wakeable["structuredContent"].(map[string]any)["sandboxes"].([]any); len(wrows) != 1 || wrows[0].(map[string]any)["id"] != "sb-stopped" {
+		t.Fatalf("state=wakeable must exclude CANCELLED: %#v", wrows)
+	}
+
+	active := s.callTool("sandbox_list", map[string]interface{}{"state": "active"})
+	if arows := active["structuredContent"].(map[string]any)["sandboxes"].([]any); len(arows) != 0 {
+		t.Fatalf("state=active must exclude CANCELLED: %#v", arows)
+	}
+
+	all := s.callTool("sandbox_list", map[string]interface{}{})
+	allRows := all["structuredContent"].(map[string]any)["sandboxes"].([]any)
+	if len(allRows) != 2 || allRows[0].(map[string]any)["id"] != "sb-stopped" || allRows[1].(map[string]any)["id"] != "sb-cancel" {
+		t.Fatalf("expected stopped (bucket 2) before cancelled (bucket 3): %#v", allRows)
 	}
 }

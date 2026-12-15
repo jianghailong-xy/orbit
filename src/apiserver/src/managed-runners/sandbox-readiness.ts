@@ -8,7 +8,7 @@ import { androidProfiles, type AndroidProfileName } from './android-sandbox-prof
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
-import { quotaRefused, sandboxQueueWakeAfterPodRelease, schedulerMessage, unschedulableAt } from './sandbox-queue';
+import { kvmCanaryGivesWay, quotaRefused, sandboxQueueWakeAfterPodRelease, schedulerMessage, unschedulableAt } from './sandbox-queue';
 import { windowsProfiles, WINDOWS_DEFAULT_PROFILE, type WindowsConfig, type WindowsProfileName } from './windows-sandbox-profile';
 
 /**
@@ -35,12 +35,17 @@ import { windowsProfiles, WINDOWS_DEFAULT_PROFILE, type WindowsConfig, type Wind
  * node leaves it unschedulable, which after 30 seconds is the same (§16.11). That is
  * "waiting for room", not a failure: nothing was tested, so nothing was disproved. It stays due and logs nothing a
  * failure logs. While it waits, creates and wakes are queued at the call (`waitingForRoom`), and a queue pass runs the
- * canary before it tries any queued sandbox (sandbox-lifecycle.ts). SANDBOX_NETWORK_UNPROVEN keeps what it means: a
+ * Linux canary before it tries any queued sandbox (sandbox-lifecycle.ts). SANDBOX_NETWORK_UNPROVEN keeps what it means: a
  * canary that ran and failed, a breach, or an apiserver whose first canary has not been asked for yet. Those refuse.
  *
  * Android and Windows (docs/windows-sandbox-design.md §5) keep readiness of their own, per profile: their KVM Node,
  * their canary and their breaches. Neither the Linux checks nor the other KVM kind authorize or refuse them, and
  * their canaries run one at a time, so that two never hold the KVM slots and the CPU quota at once.
+ *
+ * Each takes the room of a whole sandbox, and proves only its own profile. So, unlike the Linux canary, it goes first
+ * only ahead of its own profile's queued sandboxes (§16.6): asked for while another sandbox is on its way, or is queued
+ * and has not been tried against the room there is now, it gives way. That is waiting for room too, and it is asked
+ * for again by the next sweep, and after each queue pass (`afterQueuePass`).
  */
 
 export const SANDBOX_RUNTIME_MISSING = 'SANDBOX_RUNTIME_MISSING';
@@ -89,7 +94,12 @@ interface KvmProbe {
   pod: () => Pod;
   /** Runs the canary after any other KVM canary this process runs. */
   serially: (run: () => Promise<void>) => Promise<void>;
+  /** Whether another sandbox goes before it now (§16.6). */
+  givesWay: () => Promise<boolean>;
 }
+
+/** One KVM profile, as a queued sandbox names it. */
+export type KvmProfile = { kind: 'ANDROID'; profile: AndroidProfileName } | { kind: 'WINDOWS'; profile: WindowsProfileName };
 
 /** The proof, retry and capacity state of a single canary image. */
 class SandboxCanary {
@@ -98,10 +108,10 @@ class SandboxCanary {
   private canaryStartedAt: Date | null = null;
   private breachSeenAt: Date | null = null;
   private canaryDue = true;
-  /** The quota refused the canary's Pod, and no canary has been given one since: there is no room (§16.6). */
+  /** The quota refused the canary's Pod, or a first KVM canary gave way, and none has been given one since: there is no room (§16.6). */
   private waiting = false;
   /** No canary has ended and no breach was seen since this process started: nothing says the network is unconfined. */
-  private untested = true;
+  protected untested = true;
   private running?: Promise<void>;
   /** The canary Pod this process is running now: not an orphan to the sweep. */
   currentCanaryPod: string | null = null;
@@ -196,7 +206,22 @@ class SandboxCanary {
     return this.running;
   }
 
+  /** The canary has no room: it waits, which is no failure, and what the network was found to be stands (§16.6). */
+  private waitForRoom(): void {
+    if (!this.waiting) {
+      const subject = this.kvmProbe ? this.kvmProbe.subject : 'Linux canary';
+      this.log.log(`sandbox readiness: the ${subject} is waiting for room in the namespace`);
+    }
+    this.waiting = true;
+  }
+
   private async canary(): Promise<void> {
+    if (await this.kvmProbe?.givesWay()) {
+      // Nothing was asked for, so it stays due as it was. A profile not tested yet queues its creates, as when the
+      // quota refuses its first canary; one already proven goes on accepting them.
+      if (this.untested) this.waitForRoom();
+      return;
+    }
     const startedAt = this.now();
     this.canaryStartedAt = startedAt;
     this.canaryDue = false;
@@ -245,12 +270,7 @@ class SandboxCanary {
       }
     }
     if (noRoom) {
-      // Waiting, not failed (§16.6): what the network was found to be stands, and the canary stays due.
-      if (!this.waiting) {
-        const subject = this.kvmProbe ? this.kvmProbe.subject : 'Linux canary';
-        this.log.log(`sandbox readiness: the ${subject} is waiting for room in the namespace`);
-      }
-      this.waiting = true;
+      this.waitForRoom();
       this.canaryDue = true;
       return;
     }
@@ -319,13 +339,23 @@ export class SandboxReadiness extends SandboxCanary {
       this.kvmCanary = next.catch(() => undefined);
       return next;
     };
+    const now = options.now ?? (() => new Date());
+    const givesWay = (own: KvmProfile) => async () => {
+      try {
+        return await kvmCanaryGivesWay(prisma, deploymentId, own, now(), () => this.linuxHeld());
+      } catch (error) {
+        // The quota still decides, as it does for every Pod.
+        (options.log ?? new Logger('Sandboxes')).warn(`sandbox readiness: the queue could not be read before the ${own.profile} canary: ${(error as Error).message}`);
+        return false;
+      }
+    };
     const android = sandbox.android;
     if (android?.enabled) {
       for (const name of androidProfiles) {
         this.androidChecks.set(name, new SandboxCanary(prisma, kube, sandbox, deploymentId, options, {
           kind: 'ANDROID', name, subject: name + ' Android canary', code: 'ANDROID_READINESS_UNPROVEN',
           intervalSeconds: android.canary.intervalSeconds, deadlineSeconds: android.canary.deadlineSeconds,
-          pod: () => buildAndroidCanaryPod(randomUUID(), deploymentId, sandbox, android, name), serially,
+          pod: () => buildAndroidCanaryPod(randomUUID(), deploymentId, sandbox, android, name), serially, givesWay: givesWay({ kind: 'ANDROID', profile: name }),
         }));
       }
     }
@@ -338,7 +368,7 @@ export class SandboxReadiness extends SandboxCanary {
         this.windowsChecks.set(name, new SandboxCanary(prisma, kube, sandbox, deploymentId, options, {
           kind: 'WINDOWS', name, subject: name + ' Windows canary', code: 'WINDOWS_READINESS_UNPROVEN',
           intervalSeconds: windows.canary.intervalSeconds, deadlineSeconds: windows.canary.deadlineSeconds,
-          pod: () => build(randomUUID(), deploymentId, sandbox, windows, name), serially,
+          pod: () => build(randomUUID(), deploymentId, sandbox, windows, name), serially, givesWay: givesWay({ kind: 'WINDOWS', profile: name }),
         }));
       }
     }
@@ -357,13 +387,10 @@ export class SandboxReadiness extends SandboxCanary {
     return reason && { code: 'ANDROID_READINESS_UNPROVEN', message: name + ': ' + reason.message };
   }
 
+  /** Whether this profile's canary is due or running: its queued devices wait for it, and the pass asks for it when it ends. */
   androidCanaryPending(name: AndroidProfileName): boolean {
     const check = this.androidChecks.get(name);
-    if (check?.canaryIsDueForQueue()) {
-      void this.refreshAndroid();
-      return true;
-    }
-    return !!check?.canaryRun();
+    return !!check && (check.canaryIsDueForQueue() || !!check.canaryRun());
   }
 
   androidWaitingForRoom(name: AndroidProfileName): boolean {
@@ -393,13 +420,10 @@ export class SandboxReadiness extends SandboxCanary {
     return reason && { code: 'WINDOWS_READINESS_UNPROVEN', message: `Windows sandboxes are not proven safe right now: ${profile}: ${reason.message}` };
   }
 
+  /** As `androidCanaryPending`, for a Windows profile. */
   windowsCanaryPending(name: WindowsProfileName): boolean {
     const check = this.windowsChecks.get(name);
-    if (check?.canaryIsDueForQueue()) {
-      void this.refreshWindows();
-      return true;
-    }
-    return !!check?.canaryRun();
+    return !!check && (check.canaryIsDueForQueue() || !!check.canaryRun());
   }
 
   windowsWaitingForRoom(name: WindowsProfileName): boolean {
@@ -433,6 +457,38 @@ export class SandboxReadiness extends SandboxCanary {
     if (!this.windowsKvm.ok) return;
     this.windowsSweep ??= this.runWindowsCanaries().finally(() => { this.windowsSweep = undefined; });
     await this.windowsSweep;
+  }
+
+  /**
+   * A queue pass has tried every queued sandbox it may, so what room is left is the KVM canaries' (§16.6): each one
+   * due is asked for, the ones `gating` queued sandboxes first, in the queue's order. Never rejects.
+   */
+  async afterQueuePass(gating: KvmProfile[]): Promise<void> {
+    const profiles: KvmProfile[] = [
+      ...gating,
+      ...[...this.androidChecks.keys()].map((profile) => ({ kind: 'ANDROID' as const, profile })),
+      ...[...this.windowsChecks.keys()].map((profile) => ({ kind: 'WINDOWS' as const, profile })),
+    ];
+    const due = new Map<SandboxCanary, KvmProfile['kind']>();
+    for (const own of profiles) {
+      const check = own.kind === 'ANDROID' ? this.androidChecks.get(own.profile) : this.windowsChecks.get(own.profile);
+      if (check?.canaryIsDueForQueue()) due.set(check, own.kind);
+    }
+    const kinds = new Set(due.values());
+    const { android, windows } = this.sandbox;
+    if (kinds.has('ANDROID') && android?.enabled) this.kvm = await this.kvmNode(android, 'Android');
+    if (kinds.has('WINDOWS') && windows?.enabled) this.windowsKvm = await this.kvmNode(windows, 'Windows');
+    for (const [check, kind] of due) {
+      if ((kind === 'ANDROID' ? this.kvm : this.windowsKvm).ok && check.canaryIsDueForQueue()) await check.startCanary();
+    }
+  }
+
+  /**
+   * Whether Linux readiness refuses for a real reason, so that no pass of this apiserver tries a Linux sandbox: a KVM
+   * canary does not give way to those. Before the first Linux canary has ended nothing is known, and it does.
+   */
+  private async linuxHeld(): Promise<boolean> {
+    return !this.runtime.ok || !this.storage.ok || (!this.untested && (await this.networkRefusal()) !== null);
   }
 
   /** Whether the KVM kind's Node is Ready, carries its selector's labels and has its device to allocate. */

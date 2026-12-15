@@ -744,7 +744,8 @@ export const sendChatTurn = (
   sessionId: string,
   content: string,
   context: Record<string, unknown> | undefined,
-  options: { intent?: SessionTurnIntent; attachmentIds?: string[]; kind?: 'message' | 'shell' } = {},
+  /** `intent: null`: the server places it (the chat's composer, as the session page's does). */
+  options: { intent?: SessionTurnIntent | null; attachmentIds?: string[]; kind?: 'message' | 'shell' } = {},
   clientTurnId: string = compatibleUuid(),
 ) =>
   api<{ turnId: string; seq: number; kind: string; placement: SessionTurnPlacement; targetTurnId?: string }>(
@@ -754,7 +755,7 @@ export const sendChatTurn = (
       body: {
         clientTurnId,
         content,
-        intent: options.intent ?? 'NEXT_TURN',
+        ...(options.intent === null ? {} : { intent: options.intent ?? 'NEXT_TURN' }),
         ...(options.attachmentIds?.length ? { attachmentIds: options.attachmentIds } : {}),
         ...(options.kind === 'shell' ? { kind: 'shell' } : {}),
         ...(context ?? {}),

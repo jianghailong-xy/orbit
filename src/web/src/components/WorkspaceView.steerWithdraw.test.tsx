@@ -147,8 +147,12 @@ beforeEach(() => {
   cancelMock.mockReset();
   steerMock.mockReset();
   sendMock.mockReset();
-  sendMock.mockImplementation(async (_session: string, content: string, _ids?: string[], _kind?: string, intent?: string) =>
-    ({ turnId: 'turn-sent', seq: 9, kind: intent === 'CURRENT_WORK' ? 'steer' : 'message', placement: intent === 'CURRENT_WORK' ? 'steer' : 'queued' }) as never);
+  // As the server places it while a turn runs: with no intent into the turn, unless a message already
+  // waits for the next one; NEXT_TURN waits for the next turn.
+  sendMock.mockImplementation(async (_session: string, _content: string, _ids?: string[], _kind?: string, intent?: string) => {
+    const steer = intent !== 'NEXT_TURN' && !queue.some((turn) => turn.placement === 'queued');
+    return { turnId: 'turn-sent', seq: 9, kind: steer ? 'steer' : 'message', placement: steer ? 'steer' : 'queued' } as never;
+  });
   vi.mocked(listQueuedTurns).mockImplementation(async () => queue);
   vi.mocked(getSessionEventPage).mockImplementation(async () => ({ events, hasMore: false }) as never);
   apiMock.mockImplementation((path: string) => {
@@ -374,7 +378,7 @@ describe('a queued message, sent into the running turn', { timeout: 60_000 }, ()
     });
   });
 
-  it('keeps a new message behind it: Enter queues for the next turn instead of steering', async () => {
+  it('keeps a new message behind it: Enter leaves it to the server, which queues it for the next turn', async () => {
     events = RUNNING.slice(0, 2);
     queue = queued();
     await mountSession(() => {
@@ -387,7 +391,8 @@ describe('a queued message, sent into the running turn', { timeout: 60_000 }, ()
       box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
     await waitForUi(() => expect(sendMock).toHaveBeenCalledTimes(1));
-    expect(sendMock.mock.calls[0][4]).toBe('NEXT_TURN');
+    expect(sendMock.mock.calls[0][4]).toBeUndefined();
+    await waitForUi(() => expect(rowState(trayRow('and tag the release'))).toBe('Queued for next turn'));
   });
 
   it('is withdrawn with its words back under a draft', async () => {
@@ -452,7 +457,8 @@ describe('a message sent the other way while a turn runs', { timeout: 60_000 }, 
       box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
     await waitForUi(() => expect(sendMock).toHaveBeenCalledTimes(1));
-    expect(sendMock.mock.calls[0][4]).toBe('CURRENT_WORK');
+    // No intent: the server puts it into the running turn.
+    expect(sendMock.mock.calls[0][4]).toBeUndefined();
 
     await type('and tag the release');
     await act(async () => {

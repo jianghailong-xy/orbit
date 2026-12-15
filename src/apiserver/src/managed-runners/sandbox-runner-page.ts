@@ -8,7 +8,7 @@ import { UNREQUESTED_STOPS } from './sandbox-lifecycle';
  * `orbit sandbox list`).
  *
  * Rows are ordered into four disjoint buckets — this session's sandboxes first, then other active/queued
- * sandboxes, then other stopped (wakeable) sandboxes, and finally other failed sandboxes — newest first
+ * sandboxes, then other stopped (wakeable) sandboxes, and finally other failed or cancelled sandboxes — newest first
  * (`createdAt DESC, id DESC`) within each bucket. Walking buckets with a keyset cursor keeps pages bounded
  * even when an account holds the full 1,000-sandbox kept cap, without ever loading all rows into memory.
  */
@@ -32,6 +32,7 @@ export const RUNNER_ACTIVE_STATES: readonly ManagedSandboxState[] = [
 const NON_PURGED_STATES: ReadonlySet<string> = new Set<ManagedSandboxState>([
   ...RUNNER_ACTIVE_STATES,
   'STOPPED',
+  'CANCELLED',
   'FAILED',
 ]);
 
@@ -249,14 +250,16 @@ export function runnerSandboxBucketWhere(
   }
 
   if (bucket === 3) {
-    // Failed sandboxes (lowest priority).
+    // Failed or cancelled sandboxes (lowest priority).
     if (stateFilter.kind === 'active') return null;
     if (stateFilter.kind === 'wakeable') {
       return { AND: [notMine, { state: 'FAILED', hasRun: true, reservedDiskGiB: { gt: 0 } }] };
     }
-    if (stateFilter.kind === 'state' && stateFilter.state !== 'FAILED') return null;
-    if (stateFilter.kind === 'all') return { AND: [notMine, { OR: [{ state: 'FAILED' }, recentlyEndedWhere(new Date())] }] };
-    return { AND: [notMine, { state: 'FAILED' }] };
+    if (stateFilter.kind === 'state') {
+      if (stateFilter.state !== 'FAILED' && stateFilter.state !== 'CANCELLED') return null;
+      return { AND: [notMine, { state: stateFilter.state }] };
+    }
+    return { AND: [notMine, { OR: [{ state: { in: ['FAILED', 'CANCELLED'] } }, recentlyEndedWhere(new Date())] }] };
   }
 
   return null;
@@ -270,7 +273,7 @@ export function runnerSandboxRowBucket(
   if (mine) return 0;
   if (sessionId !== null && row.runsForSessionId === sessionId) return 0;
   if (row.state === 'STOPPED') return 2;
-  if (row.state === 'FAILED' || row.state === 'PURGED') return 3;
+  if (row.state === 'FAILED' || row.state === 'CANCELLED' || row.state === 'PURGED') return 3;
   return 1;
 }
 

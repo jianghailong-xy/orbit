@@ -64,7 +64,7 @@ the runner manager's.
     least 5 GiB: half a core at 10 GiB per core), or a smaller bound the operator chooses.
 
   Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
-  A sandbox's Pods request `cpuRequestFactor` (0.75) times its CPU and its full memory and ephemeral storage, with
+  A sandbox's Pods request `cpuRequestFactor` (0.5) times its CPU and its full memory and ephemeral storage, with
   memory and ephemeral limits equal to their requests and a CPU limit of `cpuLimitFactor` (2) times its CPU, on purpose
   (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU requests and
   has no `limits.cpu`: with one equal to the CPU requests, a full quota of requests would be refused. Leave room for
@@ -79,6 +79,19 @@ the runner manager's.
   cores)" in Admin → Sandboxes, 16 by default; the profile holds no CPU or memory ceiling. So at 4 GiB per core a
   quota's CPU requests and memory are best set in that ratio, or the smaller of the two is what binds. A create at 1000 kept is not refused: it recycles the account's oldest stopped sandbox. The quota's
   `requests.storage` and `persistentvolumeclaims` are therefore what bounds the stopped sandboxes of all accounts.
+
+  **A full storage budget deletes the oldest stopped sandboxes** (the owner's decision of 2026-12-15; design §16.13).
+  When the quota refuses a new sandbox's volume on `requests.storage` or `persistentvolumeclaims`, the manager reads
+  that refusal's own figures (requested, used, limited; it still never reads this object) and deletes the
+  deployment's oldest stopped sandboxes, by last stop and of any account, until the volume fits: each becomes
+  `PURGED` with purge reason `RECYCLED` ("recycled to make room for a new sandbox" in its history), and its claim is
+  deleted, with its RBD image. The new sandbox waits in the queue meanwhile and gets its volume on the next pass. A
+  running, waking, stopping or queued sandbox is never deleted, nor one that still names a Pod; a request that would
+  not fit even with every stopped sandbox gone deletes nothing and waits as before. Each deletion is a warning in the
+  apiserver's log: `sandbox <id> of account <id> (<n> GiB, last stopped <time>) was deleted to make room for sandbox
+  <id>`. So a stopped sandbox is kept up to 30 days, and less when the budget is full: to keep stopped sandboxes
+  their 30 days, size `__QUOTA_STORAGE__` and `__QUOTA_PVCS__` for them. A refusal naming any other resource (CPU,
+  memory, Pods) deletes nothing.
 - **StorageClass.** The `${…}` tokens are the runner class's (`deploy/managed-runner/storage`): same Ceph-CSI build,
   pool, secrets, XFS, `rbd-nbd` and mount options. It has no `reflink` parameter (the patched Ceph-CSI then keeps
   upstream's `reflink=0`), and `reclaimPolicy: Delete`, so a purge that deletes the claim deletes the RBD image.

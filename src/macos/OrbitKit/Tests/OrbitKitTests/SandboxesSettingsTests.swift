@@ -80,11 +80,15 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(cap.me.sandboxesAvailable, true)
         XCTAssertTrue(cap.me.preferences?.sandboxesOn ?? true)
         XCTAssertEqual(cap.turnedOn.preferences?.sandboxesEnabled, true)
-        XCTAssertEqual(cap.sandboxes.count, 5)
+        XCTAssertEqual(cap.sandboxes.count, 6)
 
-        // History order: Running/Pending -> Stopped -> Failed -> Deleted (newest first within each).
+        // History order: Running/Pending -> Stopped/Cancelled -> Failed -> Deleted (newest first within each).
         let ordered = AccountSandboxes.orderedHistory(cap.sandboxes)
-        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "STOPPED", "FAILED", "PURGED"])
+        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "CANCELLED", "STOPPED", "FAILED", "PURGED"])
+        XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("STOPPED"))
+        XCTAssertLessThan(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("FAILED"))
+        XCTAssertEqual(AccountSandboxes.dotKind("CANCELLED"), .stopped)
+        XCTAssertTrue(AccountSandboxes.settledStates.contains("CANCELLED"))
 
         // Running & pending rows sorted by metered first then largest core-hours share.
         let current = try XCTUnwrap(cap.usageOff.months.first)
@@ -98,6 +102,8 @@ final class SandboxesSettingsTests: XCTestCase {
 
         // StoppedByTurningOff counts only active/pending sandboxes.
         XCTAssertEqual(AccountSandboxes.stoppedByTurningOff(cap.sandboxes).count, 2)
+        let cancelledRow = try XCTUnwrap(cap.sandboxes.first { $0.state == "CANCELLED" })
+        XCTAssertTrue(AccountSandboxes.stoppedByTurningOff([cancelledRow]).isEmpty)
 
         // Empty usage decodes cleanly.
         XCTAssertEqual(cap.emptyUsage.months.first?.coreHours, 0)
@@ -107,6 +113,7 @@ final class SandboxesSettingsTests: XCTestCase {
     func testFormattingMatchesSandboxRowsTS() throws {
         let cap = try capture()
         let running = try XCTUnwrap(cap.sandboxes.first { $0.purpose?.contains("canary") == true })
+        let cancelled = try XCTUnwrap(cap.sandboxes.first { $0.state == "CANCELLED" })
         let failed = try XCTUnwrap(cap.sandboxes.first { $0.state == "FAILED" })
         let stopped = try XCTUnwrap(cap.sandboxes.first { $0.state == "STOPPED" })
         let purged = try XCTUnwrap(cap.sandboxes.first { $0.state == "PURGED" })
@@ -114,7 +121,9 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(AccountSandboxes.billName(running), "Run the apiserver pg specs for the canary fix")
         XCTAssertEqual(AccountSandboxes.imageLine(running), "orbit-sandbox @eeeeeeeeeeee")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(running), "1.2 GB of 20 GB")
-        XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: stopped (AGENT) before it first ran")
+        XCTAssertEqual(AccountSandboxes.stateLine(cancelled), "Cancelled: stopped by an agent")
+        XCTAssertEqual(AccountSandboxes.accountDiskLine(cancelled), "10 GB disk")
+        XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB")
         XCTAssertEqual(AccountSandboxes.stateLine(stopped), "Stopped: its time ran out")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(purged), "10 GB disk")
         XCTAssertEqual(AccountSandboxes.deletedLine(purged, timeZone: TimeZone(secondsFromGMT: 0)!),
@@ -228,7 +237,7 @@ final class SandboxesSettingsTests: XCTestCase {
         let events = try await api.sandboxHistory(failedID)
         try await api.deleteSandbox("sb-1")
 
-        XCTAssertEqual(rows.count, 5)
+        XCTAssertEqual(rows.count, 6)
         XCTAssertEqual(usage.months.count, 3)
         XCTAssertEqual(events.count, 2)
         XCTAssertEqual(seen.calls.map { "\($0.0) \($0.1)" }, [

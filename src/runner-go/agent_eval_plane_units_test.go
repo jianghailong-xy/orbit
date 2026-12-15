@@ -133,21 +133,33 @@ func (p *evalPlane) subagentRoute(w http.ResponseWriter, r *http.Request, parts 
 // evalSandboxID is the one sandbox the eval's control plane makes.
 const evalSandboxID = "sbx_evalcheck1"
 
-// sandboxRoute is the apiserver's /runner/sandboxes routes, for one sandbox: a create makes it, a list shows it.
+// sandboxRoute is the apiserver's /runner/sandboxes routes, for one sandbox: a create makes it (RESOLVING, as the
+// server answers), and from then on a list shows it RUNNING, as it is once the scenario's RUNNING notice arrives.
+// bg_run {sandbox} reads the sandbox's kind from that list before it runs anything (sandboxKindOf).
 func (p *evalPlane) sandboxRoute(w http.ResponseWriter, r *http.Request, parts []string) (int, string) {
-	row := map[string]interface{}{"id": evalSandboxID, "state": "RESOLVING", "image": "ubuntu-postgres", "cpuMillis": 2000, "memoryMiB": 8192, "ttlMinutes": 120}
+	row := map[string]interface{}{"id": evalSandboxID, "kind": "LINUX", "state": "RESOLVING", "image": "ubuntu-postgres", "cpuMillis": 2000, "memoryMiB": 8192, "ttlMinutes": 120}
+	listed := []interface{}{}
+	if p.sandboxMade {
+		running := map[string]interface{}{}
+		for k, v := range row {
+			running[k] = v
+		}
+		running["state"] = "RUNNING"
+		listed = append(listed, running)
+	}
 	switch {
 	case r.Method == http.MethodPost && len(parts) == 2:
 		p.record("sandbox_created", evalSandboxID, "")
+		p.sandboxMade = true
 		writeEvalJSON(w, 201, row)
 		return 201, ""
 	case r.Method == http.MethodGet && len(parts) == 3 && parts[2] == "page":
 		p.record("sandbox_listed", "", "")
-		writeEvalJSON(w, 200, map[string]interface{}{"items": []interface{}{}, "nextCursor": nil, "total": 0})
+		writeEvalJSON(w, 200, map[string]interface{}{"items": listed, "nextCursor": nil, "total": len(listed)})
 		return 200, ""
 	case r.Method == http.MethodGet && len(parts) == 2:
 		p.record("sandbox_listed", "", "")
-		writeEvalJSON(w, 200, []interface{}{})
+		writeEvalJSON(w, 200, listed)
 		return 200, ""
 	}
 	writeEvalJSON(w, 200, row)

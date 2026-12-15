@@ -344,7 +344,7 @@ deployment.
 
 A sandbox's size is its CPU, a positive number of cores in steps of 0.5 (1 by default), and its memory follows at
 `sizes.memoryGiBPerCore`, 4 GiB per core unless the profile says otherwise: 1 core has 4 GiB, 4 cores have 16 GiB.
-Its Pod requests `cpuRequestFactor` (0.75) times its CPU and its full memory, with a memory limit equal to the memory
+Its Pod requests `cpuRequestFactor` (0.5) times its CPU and its full memory, with a memory limit equal to the memory
 request and a CPU limit of `cpuLimitFactor` (2) times its CPU. Neither the profile nor the code holds a CPU or memory
 ceiling (owner, 2026-12-04;
 [design S23, S24](sandbox-design.md#owner-decisions-2026-12-04-a-sandboxs-size)).
@@ -546,6 +546,9 @@ Validate with the `parseManagedRunnerProfile` command under [Before switching on
   Expect `api36-phone Android canary is ready` and `api36-tablet Android canary is ready` alongside the three Linux
   checks. When the namespace quota is temporarily full, the apiserver logs `is waiting for room in the namespace` and
   retries on the next sweep without disrupting running devices.
+- **An Android or Windows canary gives way** to any other sandbox that is starting, or is queued and has not been tried
+  against the room there is now; only queued sandboxes of its own profile wait for it (`docs/sandbox-design.md` §16.6).
+  On a busy pool its checks can therefore be more than `intervalSeconds` apart. That is waiting, not a failure.
 - **One Android device end to end** (from any Linux, macOS, or Windows runner with `adb` on `PATH`):
 
   ```bash

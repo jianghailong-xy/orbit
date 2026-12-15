@@ -226,7 +226,7 @@ public enum AccountSandboxes {
         case live, pending, stopped, failed, purged
     }
 
-    public static let settledStates: Set<String> = ["RUNNING", "STOPPED", "FAILED", "PURGED"]
+    public static let settledStates: Set<String> = ["RUNNING", "STOPPED", "CANCELLED", "FAILED", "PURGED"]
     public static let meteredStates: Set<String> = ["RUNNING", "SEEDING"]
     /// Starting/waking rows list their requested size inline on their facts line.
     public static let startingStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING"]
@@ -246,11 +246,11 @@ public enum AccountSandboxes {
         rows.contains { !settledStates.contains($0.state) }
     }
 
-    /// Running and on their way first, then stopped, then failed, deleted last; newest first within each.
+    /// Running and on their way first, then stopped and cancelled, then failed, deleted last; newest first within each.
     public static func groupRank(_ state: String) -> Int {
         if state == "PURGED" { return 3 }
         if state == "FAILED" { return 2 }
-        if state == "STOPPED" { return 1 }
+        if state == "STOPPED" || state == "CANCELLED" { return 1 }
         return 0
     }
 
@@ -285,7 +285,7 @@ public enum AccountSandboxes {
 
     /// Sandboxes turning the account switch off would stop: every one running or on its way to running.
     public static func stoppedByTurningOff(_ rows: [AccountSandbox]) -> [AccountSandbox] {
-        let inactive: Set<String> = ["STOPPING", "STOPPED", "FAILED", "PURGED"]
+        let inactive: Set<String> = ["STOPPING", "STOPPED", "CANCELLED", "FAILED", "PURGED"]
         return rows.filter { !inactive.contains($0.state) }
     }
 
@@ -392,7 +392,7 @@ public enum AccountSandboxes {
         // (docs/windows-sandbox-design.md §D2).
         if row.isEphemeral && row.state == "STOPPING" && row.stopReason == nil { return "Resetting" }
         let word = stateWords[row.state] ?? row.state
-        if row.state == "STOPPED", let reason = row.stopReason {
+        if (row.state == "STOPPED" || row.state == "CANCELLED"), let reason = row.stopReason {
             return "\(word): \(stopWords[reason] ?? reason)"
         }
         return word
@@ -754,6 +754,7 @@ public enum AccountSandboxes {
         "RUNNING": "Running",
         "STOPPING": "Stopping",
         "STOPPED": "Stopped",
+        "CANCELLED": "Cancelled",
         "WAKING": "Waking",
         "FAILED": "Failed",
         "PURGED": "Deleted",

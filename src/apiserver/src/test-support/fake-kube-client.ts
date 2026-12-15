@@ -149,6 +149,13 @@ export interface FakeKubeCall {
   gracePeriodSeconds?: number;
 }
 
+/** The creates `holdCreates` holds, by name, and the counts the test waits for (`holding`). */
+interface HeldCreates {
+  kind: Kind;
+  waiting: Map<string, () => void>;
+  watchers: Array<{ count: number; reached: () => void }>;
+}
+
 const clone = <T>(value: T): T => structuredClone(value);
 
 export class FakeKubeCluster {
@@ -214,6 +221,7 @@ export class FakeKubeCluster {
     networkpolicies: new Map(),
   };
   private faults: FakeKubeFault[] = [];
+  private held?: HeldCreates;
   private version = 1;
   private readonly watchers: Array<{ kind: Kind; selector?: string; onEvent: (event: KubeWatchEvent<KubeObject>) => void }> = [];
 
@@ -475,6 +483,40 @@ export class FakeKubeCluster {
 
   clearFaults(): void {
     this.faults = [];
+  }
+
+  /**
+   * Holds every create of `kind` before the API server reads it, until the test lets it through by name: two callers'
+   * creates are then answered in the order the test chooses, whatever each did before its call. `holding(n)` resolves
+   * once n are held, `let(name)` lets that one through, and `free()` ends the hold and lets every held one through.
+   */
+  holdCreates(kind: Kind): { holding: (count: number) => Promise<void>; let: (name: string) => void; free: () => void } {
+    const held: HeldCreates = { kind, waiting: new Map(), watchers: [] };
+    this.held = held;
+    return {
+      holding: (count) => new Promise<void>((reached) => {
+        held.watchers.push({ count, reached });
+        this.heldNow(held);
+      }),
+      let: (name) => {
+        const go = held.waiting.get(name);
+        if (!go) throw new Error(`no create of ${name} is held`);
+        held.waiting.delete(name);
+        go();
+      },
+      free: () => {
+        if (this.held === held) this.held = undefined;
+        for (const go of held.waiting.values()) go();
+        held.waiting.clear();
+      },
+    };
+  }
+
+  private heldNow(held: HeldCreates): void {
+    for (const watcher of held.watchers.filter((w) => held.waiting.size >= w.count)) {
+      held.watchers.splice(held.watchers.indexOf(watcher), 1);
+      watcher.reached();
+    }
   }
 
   count(op: FakeKubeOp, kind?: Kind): number {
@@ -834,6 +876,13 @@ export class FakeKubeCluster {
           if (kind === 'pods') await this.admit('CREATE', clone(object) as unknown as Pod, null, username, true);
           this.enforceQuota(kind, object);
           return clone(object);
+        }
+        const held = this.held;
+        if (held?.kind === kind) {
+          await new Promise<void>((go) => {
+            held.waiting.set(object.metadata.name, go);
+            this.heldNow(held);
+          });
         }
         this.calls.push({ op: 'create', kind, name: object.metadata.name });
         const fault = this.fault('create', kind);

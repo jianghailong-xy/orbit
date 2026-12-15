@@ -1035,6 +1035,39 @@ func TestSandboxListCLISummaryPrintsTheToolsPage(t *testing.T) {
 	}
 }
 
+func TestSandboxCLIShowsCancelledReceiptAndAcceptsCancelledStateFilter(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/runner/sandboxes/sbx-q/stop":
+			_, _ = io.WriteString(w, `{"id":"sbx-q","state":"CANCELLED","stopReason":"OWNER","message":"This sandbox was cancelled before its first run: nothing is kept and it cannot be woken."}`)
+		case r.Method == "GET" && r.URL.Path == "/api/runner/sandboxes/page":
+			gotQuery = r.URL.RawQuery
+			_, _ = io.WriteString(w, `{"items":[{"id":"sbx-q","state":"CANCELLED","stopReason":"OWNER","purpose":"Run pg specs"}],"total":1}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+
+	var stopOut bytes.Buffer
+	if err := runOrbitCLI([]string{"sandbox", "stop", "sbx-q", "--json"}, strings.NewReader(""), &stopOut, io.Discard); err != nil {
+		t.Fatalf("sandbox stop: %v", err)
+	}
+	if !strings.Contains(stopOut.String(), `"state":"CANCELLED"`) || !strings.Contains(stopOut.String(), "nothing is kept") {
+		t.Errorf("sandbox stop receipt = %s, want CANCELLED and cancellation message", stopOut.String())
+	}
+
+	var listOut bytes.Buffer
+	if err := runOrbitCLI([]string{"sandbox", "list", "--state", "CANCELLED", "--json"}, strings.NewReader(""), &listOut, io.Discard); err != nil {
+		t.Fatalf("sandbox list --state CANCELLED: %v", err)
+	}
+	if !strings.Contains(gotQuery, "state=CANCELLED") || !strings.Contains(listOut.String(), `"state":"CANCELLED"`) {
+		t.Errorf("list query=%q out=%s, want state=CANCELLED", gotQuery, listOut.String())
+	}
+}
+
 // sameJSONText says whether two JSON texts hold the same value, whatever the order of their keys.
 func sameJSONText(t *testing.T, got, want string) bool {
 	t.Helper()

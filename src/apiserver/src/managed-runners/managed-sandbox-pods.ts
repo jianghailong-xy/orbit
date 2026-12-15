@@ -140,7 +140,7 @@ export function canonicalMiB(mib: number): string {
  *              limit under I/O; and in the spike the sandbox with no request was the first the node's OOM killer took
  *              (§4.3). At the limit the cgroup's OOM kill takes gVisor's sentry and the whole sandbox with it (T1b):
  *              the manager records that as OUT_OF_MEMORY (sandbox-lifecycle.ts).
- *   CPU        request = `cpuRequestFactor` × reserved CPU (0.75 by default); limit = `cpuLimitFactor` × reserved CPU
+ *   CPU        request = `cpuRequestFactor` × reserved CPU (0.5 by default); limit = `cpuLimitFactor` × reserved CPU
  *              (2 by default), above the request on purpose: it makes the Pod Burstable, never
  *              Guaranteed, so a sandbox never gets Guaranteed's oom_score_adj (-997), and node-pressure eviction never
  *              ranks it beside a Guaranteed runner. It does not by itself make a sandbox go before a Burstable runner:
