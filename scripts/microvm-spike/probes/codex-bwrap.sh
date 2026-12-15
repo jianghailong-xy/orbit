@@ -2,6 +2,10 @@
 # Gate 8: does Codex's Linux sandbox (bubblewrap) run as the runner's uid 10001? Run inside a runner: the guest as root
 # through `spike.sh guest NAME < this` (it drops to 10001 with the runner image's environment), or the runc baseline
 # through `spike.sh runc < this` (already 10001).
+#
+# Codex uses a system bwrap when PATH has one and its own bundled bubblewrap otherwise. The runner image has no system
+# bwrap; the spike's guest root adds one. So in the guest the checks run twice: as the root is, and with
+# /usr/bin/bwrap hidden in a private mount namespace, which leaves Codex its bundled copy, as in the runner image.
 BODY=$(cat <<'EOS'
 cd /home/orbit || exit 1
 echo "id: $(id)"
@@ -32,7 +36,12 @@ EOS
 )
 if [ "$(id -u)" = 0 ]; then
   # As the guest's init starts the runner: uid/gid 10001, no capabilities, the runner image's own environment.
-  exec setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all \
-    env -i $(cat /etc/orbit-spike/runner.env) HOME=/home/orbit bash -c "$BODY"
+  AS_RUNNER="setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all env -i $(tr '\n' ' ' < /etc/orbit-spike/runner.env) HOME=/home/orbit"
+  echo "#### with the guest root's system bwrap ($(command -v bwrap))"
+  $AS_RUNNER bash -c "$BODY"
+  echo "#### with /usr/bin/bwrap hidden: Codex's bundled bubblewrap, as in the runner image"
+  touch /run/no-bwrap && chmod 0644 /run/no-bwrap
+  BODY=$BODY unshare -m --propagation private sh -c 'mount --bind /run/no-bwrap /usr/bin/bwrap && exec '"$AS_RUNNER"' BODY="$BODY" bash -c "$BODY"'
+  exit
 fi
 exec bash -c "$BODY"
