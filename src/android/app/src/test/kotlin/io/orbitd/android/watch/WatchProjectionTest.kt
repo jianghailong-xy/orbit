@@ -62,7 +62,7 @@ class WatchProjectionTest {
     @Test fun noWatchCopyReadsAsABackgroundProcess() {
         listOf("ACTIVE", "PAUSED", "MATCHED", "EXPIRED", "CANCELLED", "REVOKED", "UNRESOLVABLE").forEach { state ->
             val watch = f.watch(state = state, targets = f.tasks(3, met = 1))
-            val copy = listOf(WatchProjection.progress(watch), WatchProjection.lastEvaluated(watch, now)).joinToString(" ")
+            val copy = WatchProjection.progress(watch)
             assertFalse(copy, copy.lowercase().contains("background"))
             assertFalse(copy, copy.lowercase().contains("process"))
         }
@@ -106,13 +106,6 @@ class WatchProjectionTest {
         assertEquals("Resume the waiting session", WatchProjection.action(f.watch(), ""))
     }
 
-    /** The watch's own last look, never a turn's timestamp. */
-    @Test fun lastEvaluatedReadsTheEvaluatorsLook() {
-        assertEquals("Last evaluated just now", WatchProjection.lastEvaluated(f.watch(lastEvaluatedAt = f.ago(20)), now))
-        assertEquals("Last evaluated 4m ago", WatchProjection.lastEvaluated(f.watch(lastEvaluatedAt = f.ago(240)), now))
-        assertEquals("Not evaluated yet", WatchProjection.lastEvaluated(f.watch(lastEvaluatedAt = null), now))
-    }
-
     @Test fun relativeTimeIsTheTranscriptsWords() {
         assertEquals("just now", WatchTime.format(f.ago(59), now))
         assertEquals("1m ago", WatchTime.format(f.ago(60), now))
@@ -151,15 +144,6 @@ class WatchProjectionTest {
         assertEquals("1s", WatchProjection.duration(-5.0))
     }
 
-    @Test fun deadlineCountsDownWhileLiveAndDatesAnExpiry() {
-        assertEquals("Expires in 23h", WatchProjection.deadline(f.watch(expiresAt = f.ago(-(23 * 3_600 + 60))), now))
-        assertEquals("Expires in 3h 20m", WatchProjection.deadline(f.watch(expiresAt = f.ago(-(3 * 3_600 + 20 * 60))), now))
-        assertEquals("Expires in 5m", WatchProjection.deadline(f.watch(state = "PAUSED", expiresAt = f.ago(-300)), now))
-        assertEquals("Expiring now", WatchProjection.deadline(f.watch(expiresAt = f.ago(5)), now))
-        assertEquals("Expired 2h ago", WatchProjection.deadline(f.watch(state = "EXPIRED", expiresAt = f.ago(7_200)), now))
-        assertNull(WatchProjection.deadline(f.watch(state = "MATCHED"), now))
-    }
-
     // MARK: index
 
     @Test fun findsAWatchByEitherSpellingOfItsId() {
@@ -192,15 +176,13 @@ class WatchProjectionTest {
         assertEquals(listOf("W1", "W2"), byObserver.getValue(watchKey(session)).watches.map { it.id })
     }
 
-    @Test fun severalWatchesCountEachTargetOnceAndReportTheStalestLook() {
+    @Test fun severalWatchesCountEachTargetOnce() {
         val first = f.watch(id = "W1", targets = listOf(f.target("T1"), f.target("T2"), f.target("G", state = "GONE")), lastEvaluatedAt = f.ago(20))
         val second = f.watch(id = "W2", targets = listOf(f.target("T2"), f.target("T3")), lastEvaluatedAt = f.ago(600))
         val watching = WatchSessionSummary.of("S1", listOf(first, second))!!
         assertEquals("Watching 3 targets", watching.word)
         assertEquals("2 watches", watching.progress)
-        assertEquals("Last evaluated 10m ago", watching.lastEvaluated(now))
         assertEquals("2 watches paused", WatchSessionSummary.of("S1", listOf(f.watch(id = "W4", state = "PAUSED"), f.watch(id = "W5", state = "PAUSED")))?.word)
-        assertNull(WatchSessionSummary.of("S1", listOf(f.watch(id = "W4", state = "PAUSED")))!!.lastEvaluated(now))
     }
 
     @Test fun theStripsOneLineProjectsTheLoneTargetOrTheCount() {

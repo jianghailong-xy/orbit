@@ -172,21 +172,6 @@ internal object WatchProjection {
         WatchAction.UNKNOWN -> "An action this version of Orbit can't show"
     }
 
-    /** "Last evaluated 4m ago", from the watch's own last look — never the last turn. */
-    fun lastEvaluated(watch: Watch, now: Instant): String =
-        WatchTime.format(watch.lastEvaluatedAt, now)?.let { "Last evaluated $it" } ?: "Not evaluated yet"
-
-    /** "Expires in 23h" while the watch is live, "Expired 2h ago" once it did, null otherwise. */
-    fun deadline(watch: Watch, now: Instant): String? {
-        val expiresAt = WatchTime.parse(watch.expiresAt) ?: return null
-        if (WatchStateMachine.isLive(watch.state)) {
-            val left = WatchTime.seconds(now, expiresAt)
-            return if (left > 0) "Expires in ${duration(left)}" else "Expiring now"
-        }
-        if (watch.state == WatchState.EXPIRED) WatchTime.format(watch.expiresAt, now)?.let { return "Expired $it" }
-        return null
-    }
-
     /** A span short enough for a row: "45s", "12m", "3h 20m", "23h", "2d 4h", "12d" (the browser's `formatSpan`). */
     fun duration(seconds: Double): String {
         val s = maxOf(0.0, seconds).toInt()
@@ -439,13 +424,6 @@ internal data class WatchSessionSummary(
     fun taskStaleLines(now: Instant): List<String> = watches
         .filter { watch -> watch.targets.none { it.state != WatchTargetState.GONE && it.waitedOn.targetKind != WatchTargetKind.TASK } }
         .mapNotNull { WatchProjection.stripStaleLine(it, now) }.distinct()
-
-    /** The oldest last look among the ACTIVE watches; null while they're all paused. */
-    fun lastEvaluated(now: Instant): String? {
-        if (active.isEmpty()) return null
-        val oldest = active.minBy { WatchTime.parse(it.lastEvaluatedAt) ?: Instant.MIN }
-        return WatchProjection.lastEvaluated(oldest, now)
-    }
 
     companion object {
         /** Null when nothing live will resume the session. */

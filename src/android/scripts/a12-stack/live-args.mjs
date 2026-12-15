@@ -7,7 +7,7 @@ import { accountsFile, readSeed } from './lib.mjs';
 const server = process.argv[2] ?? 'http://127.0.0.1:3712';
 const seed = readSeed();
 const accounts = JSON.parse(readFileSync(accountsFile, 'utf8'));
-if (!seed.wiki?.proposals || !seed.watch?.id) {
+if (!seed.wiki?.proposals) {
   console.error('seed.json is incomplete: run setup.sh reset');
   process.exit(2);
 }
@@ -28,7 +28,6 @@ const args = {
   a12StaleOp: seed.wiki.proposals.stale.opId,
   a12StaleEntry: seed.wiki.proposals.stale.entryId,
   a12EditEntry: seed.wiki.entries.edit.id,
-  a12Watch: seed.watch.id,
   a12Task: seed.task.id,
   a12RunChangeset: seed.wiki.run.changesetId,
   a12RunEntry: seed.wiki.run.entryId,
