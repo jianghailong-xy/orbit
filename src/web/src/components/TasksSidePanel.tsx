@@ -359,6 +359,8 @@ function machineBadge(workspace: Workspace, wakeableRunnerId?: string | null) {
     (m.runner?.online !== false || m.runnerId === wakeableRunnerId));
   const warning = !count ? 'No machines attached' : !viable || workspace.recommendedMachineId === null
     ? 'No machine available for Auto routing' : undefined;
+  // One healthy machine is said by its name, as on a local-folder workspace (and the Apple sidebars).
+  if (count === 1 && !warning) return null;
   return { label: `${count} ${count === 1 ? 'machine' : 'machines'}`, warning };
 }
 
