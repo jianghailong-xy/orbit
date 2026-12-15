@@ -575,6 +575,7 @@ struct SectionSidebar: View {
             // row of a workspace's list; away while the server predates scheduled tasks.
             scheduled: model.scheduled.map { !$0.unsupported } ?? false,
             scheduledNeedsYou: model.scheduled?.needsYouCount ?? 0,
+            scheduledRunning: model.scheduled?.running ?? false,
             // Documents under the Wiki, no count (board 03-mac ①), only while the server has it on.
             drive: model.drive?.shown == true)
         // Trash and Storage, the rows under Drive (③): data too, one flat row array.
@@ -761,6 +762,13 @@ struct SectionSidebar: View {
                 .opacity(row.waiting > 0 ? 1 : 0)
                 .accessibilityHidden(row.waiting == 0)
                 .accessibilityLabel("\(row.waiting) waiting on you")
+                // A scheduled run running, in the count's place while nothing waits: a workspace row's spinner.
+                .overlay(alignment: .trailing) {
+                    if row.waiting == 0 && row.running {
+                        SpinnerGlyph(color: .secondary)
+                            .accessibilityLabel("A scheduled run is running")
+                    }
+                }
         }
         .sidebarRow(tag, selection: $selection)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")

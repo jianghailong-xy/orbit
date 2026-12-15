@@ -487,6 +487,12 @@ public enum ScheduleDisplay {
             || (schedule.state == "ACTIVE" && schedule.condition?.cantRead == true)
     }
 
+    /// Whether a scheduled run is running now (web `scheduleRunning`): Scheduled's running mark in the drawer, as a
+    /// workspace's row wears one. A queued run waits for a slot and an AWAITING_APPROVAL one waits on you: neither.
+    public static func running(_ runs: [ScheduleRunView]) -> Bool {
+        runs.contains { $0.state == "RUNNING" }
+    }
+
     /// The drawer's number: how many schedules, and tasks waiting on a condition, need you; nothing at zero.
     public static func needsYouCount(_ schedules: [ScheduleView], waitingTasks: [ScheduleWaitingTask] = [],
                                      runs: [ScheduleRunView] = []) -> Int {

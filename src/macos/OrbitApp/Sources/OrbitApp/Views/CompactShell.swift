@@ -1148,6 +1148,10 @@ struct NavigationDrawer: View {
                             .frame(minWidth: 18, minHeight: 18)
                             .background(Color.red, in: Circle())
                             .accessibilityLabel("\(needs) need you")
+                    } else if live && model.scheduled?.running == true {
+                        // A scheduled run running: a workspace row's spinner, as its own count would sit.
+                        SpinnerGlyph(color: .secondary)
+                            .accessibilityLabel("A scheduled run is running")
                     }
                 }
             }
