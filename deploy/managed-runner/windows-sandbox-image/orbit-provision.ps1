@@ -187,6 +187,7 @@ Step 'restore-time tasks off' {
         '\Microsoft\Windows\Flighting\FeatureConfig\SafeguardsReconciliation'
         '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReceiver'
         '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting'
+        '\Microsoft\Windows\Flighting\FeatureConfig\UsageDataFlushing'
         '\Microsoft\Windows\Hotpatch\Monitoring'
         '\Microsoft\Windows\InstallService\ScanForUpdatesAsUser'
         '\Microsoft\Windows\InstallService\SmartRetry'
@@ -233,13 +234,36 @@ Step 'restore-time tasks off' {
 Step 'background services off' {
     # 2026-12-15 (W9/W11): an ephemeral CI guest needs neither search indexing, nor prefetch, nor update delivery.
     # All three write and churn the disk from the moment a restored machine goes idle (the restore burst).
-    foreach ($s in 'WSearch', 'SysMain', 'DoSvc') {
+    # DoSvc refuses Set-Service Disabled without erroring (it stays Automatic): the registry value is the
+    # supported override for it; the check at the end reads the effective state either way.
+    foreach ($s in 'WSearch', 'SysMain') {
         Stop-Service $s -Force -ErrorAction SilentlyContinue
         Set-Service $s -StartupType Disabled -ErrorAction SilentlyContinue
     }
-    $stillOn = @(Get-Service WSearch, SysMain, DoSvc | Where-Object { $_.StartType -ne 'Disabled' })
-    if ($stillOn) { throw "Services not disabled: $(($stillOn | ForEach-Object Name) -join ', ')." }
+    Stop-Service DoSvc -Force -ErrorAction SilentlyContinue
+    Set-Service DoSvc -StartupType Disabled -ErrorAction SilentlyContinue
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\DoSvc' Start 4 -Type DWord
+    $stillOn = @()
+    foreach ($s in 'WSearch', 'SysMain', 'DoSvc') {
+        $st = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$s" -Name Start -ErrorAction SilentlyContinue).Start
+        if ($st -ne 4) { $stillOn += "$s (Start=$st)" }
+    }
+    if ($stillOn) { throw "Services not disabled: $($stillOn -join ', ')." }
     'WSearch, SysMain and DoSvc disabled.'
+}
+
+Step 'NGEN queue drain' {
+    # 2026-12-15: the burst's biggest measured writer is NGEN regenerating native images on a restored guest
+    # (the clock jump makes its queue overdue). The tasks are disabled above; drain the queue here, at bake, so a
+    # restored guest has nothing left even if a queue item survives.
+    $ngen = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\ngen.exe'
+    $ngen64 = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\ngen.exe'
+    foreach ($n in $ngen64, $ngen) {
+        if (Test-Path $n) {
+            "draining the queue with $n"
+            Native $n executeQueuedItems
+        }
+    }
 }
 
 Step 'record' {
