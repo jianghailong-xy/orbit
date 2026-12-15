@@ -96,6 +96,24 @@ test('the Capacity dashboard reads every capacity family, each combined across a
   }
 });
 
+test('the Capacity dashboard shows sandbox storage and volume claims against the quota, and the sandboxes queued for room', () => {
+  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/capacity.json'));
+  const exprOf = (title) => {
+    const panel = capacity.panels.find((p) => p.title === title);
+    assert.ok(panel, title);
+    return panel.targets.map((target) => target.expr).join('\n');
+  };
+  for (const [title, resource] of [['Sandbox quota: storage', 'requests.storage'], ['Sandbox quota: volume claims', 'persistentvolumeclaims']]) {
+    const expr = exprOf(title);
+    assert.match(expr, /resourcequota="sandbox-budget"/, title);
+    assert.match(expr, /type=~"used\|hard"/, title);
+    assert.ok(expr.includes(`resource="${resource}"`), title);
+  }
+  assert.match(exprOf('Sandbox queue: length'), /orbit_sandbox_queue_length/);
+  const ids = capacity.panels.map((p) => p.id);
+  assert.equal(new Set(ids).size, ids.length, 'panel ids repeat');
+});
+
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
 // data for any of them, which must never alert; the target rule reads up{job="ceph"}, which exists only for a configured one.
 // The others read the last value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
