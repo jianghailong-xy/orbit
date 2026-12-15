@@ -97,6 +97,7 @@ import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.rememberNewAccount
+import io.orbitd.android.composer.ADD_MACHINE_ANCHOR
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.reader.LandingPullRequestEnv
 import io.orbitd.android.reader.LocalLandingPullRequest
@@ -500,7 +501,19 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 machineNames = workspace.machineNames(data.runners),
                                 machines = workspace.machineBadge(managedStatus?.runnerId?.takeIf { ManagedRunner.managedSetupState(it, managedStatus) != null }),
                                 selected = navigation.section == workspace.id,
-                                onClick = { select(workspace.id, OrbitRoute(Destination.WORKSPACE, workspace.id, workspace.id, origin = Origin.DRAWER)) })
+                                onClick = { select(workspace.id, OrbitRoute(Destination.WORKSPACE, workspace.id, workspace.id, origin = Origin.DRAWER)) },
+                                menu = workspaceRowMenu(workspace, managedStatus),
+                                onMenu = { item ->
+                                    when (item) {
+                                        WorkspaceRowItem.WAKE -> scope.launch { managedForLanding.wake()?.let { OrbitToasts.show(it, tone = ToastTone.WARNING) } }
+                                        WorkspaceRowItem.NEW_SESSION -> { scope.launch { drawer.close() }; open(OrbitRoute(Destination.DRAFT, workspaceId = workspace.id, origin = Origin.DRAWER)) }
+                                        WorkspaceRowItem.ADD_MACHINE -> { scope.launch { drawer.close() }
+                                            open(OrbitRoute(Destination.SETTINGS, "workspace", workspace.id, recordId = ADD_MACHINE_ANCHOR, origin = Origin.DRAWER)) }
+                                        WorkspaceRowItem.SETTINGS -> { scope.launch { drawer.close() }
+                                            open(OrbitRoute(Destination.SETTINGS, "workspace", workspace.id, origin = Origin.DRAWER)) }
+                                        WorkspaceRowItem.DIVIDER -> Unit
+                                    }
+                                })
                         }
                         machinesToSetUp.forEachIndexed { index, machine ->
                             val dest = machineDraftDestination(machine.id)
