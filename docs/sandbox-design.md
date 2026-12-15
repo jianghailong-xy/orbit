@@ -885,10 +885,15 @@ This is the verification path: the test run an agent cites happened in the sandb
 
 A `guide` topic, `sandbox`, and one line in the agent instructions, for every session while the switch is on:
 
-> When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there with
-> `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was,
-> but you must start its services again. On your own machine, its Docker is usually faster when it has one.
-> Run services as root or on high ports: file capabilities are not kept.
+> A sandbox is a separate machine with its own CPU, memory and disk. Use one when a check needs root, another OS
+> or a service such as Postgres, or when it is heavy (a full test suite, a large build) and this machine is busy or
+> short on memory: create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept
+> for 30 days and `sandbox_wake` brings it back as it was, but you must start its services again. Run services as
+> root or on high ports: file capabilities are not kept.
+
+The line says what a sandbox is for, not only what it can do: a session that ran a full runner-go suite on a shared
+host short on memory (2026-12-14) lost hours to out-of-memory kills, because nothing in the old line matched a heavy
+but ordinary check. The Docker-is-faster remark lives in the `sandbox` guide topic.
 
 The `sandbox` topic's rules, and one sentence of `sandbox_create`'s description, say the two limits of §5: at most 2
 running, a third refused `SANDBOX_RUNNING_LIMIT`; and at most 1000 kept, where a create is not refused and deletes the
