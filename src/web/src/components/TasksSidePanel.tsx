@@ -6,7 +6,6 @@ import {
   CheckOutlined,
   ClockCircleOutlined,
   CloudOutlined,
-  DeleteOutlined,
   DesktopOutlined,
   DisconnectOutlined,
   DownloadOutlined,
@@ -25,6 +24,7 @@ import {
   QuestionCircleOutlined,
   SettingOutlined,
   SunOutlined,
+  ThunderboltOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -111,7 +111,7 @@ import { useScheduledNeedsCount, useScheduledRunning } from '../lib/schedules';
 import { wikiWaiting, writeWikiFromWorkspace } from '../lib/wikiSpace';
 import { SidebarNavIcon } from './SidebarNavIcon';
 import { Avatar } from './ui/Avatar';
-import { useConfirm } from './ui/ConfirmDialog';
+import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
@@ -662,46 +662,42 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     onSuccess: (data) => qc.setQueryData(['workspaces'], data),
     onSettled: () => void qc.invalidateQueries({ queryKey: ['workspaces'] }),
   });
-  // A row's own actions (its ⋯, or a right-click): Configure opens it in its machine's Workspaces
-  // section, Delete is that section's Delete with the same confirmation. A refusal (a project it
-  // still coordinates) is shown in the dialog, which stays open.
-  const [confirm, confirmation] = useConfirm();
+  // A row's own actions (its ⋯, or a right-click; board docs/mocks/workspace-row-menu): things you
+  // do with the workspace, then Settings last. Deleting and disabling live on the Settings page.
+  const wakeManaged = useMutation({
+    mutationFn: () =>
+      api('/managed-runner/wake', { method: 'POST', body: { idempotencyKey: compatibleUuid() } }),
+    onError: (e: Error) => message.error("Couldn't wake the machine", e.message),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['managed-runner'] }),
+  });
   const workspaceMenu = (a: Workspace): MenuItem[] => {
+    const runnerId = workspaceRunnerId(a);
+    const asleep =
+      !!managedRowOf(accountManaged, runnerId)?.asleep && !!accountManaged?.status.actions.canWake && !wakeManaged.isPending;
+    const github = a.source === 'GITHUB';
+    const hasMachine = github ? (a.machines?.length ?? 0) > 0 : runnerId !== null;
+    const settings = `/settings/workspaces/${encodeId(a.id)}`;
+    const go = (path: string) => () => {
+      onNavigate?.();
+      navigate(path);
+    };
+    const addMachine: MenuItem = {
+      key: 'add-machine',
+      icon: <DesktopOutlined />,
+      label: 'Add machine…',
+      onSelect: go(`${settings}?addMachine=1`),
+    };
     return [
-      ...(workspaceIsOpenable(a)
-        ? [
-            {
-              key: 'configure',
-              icon: <SettingOutlined />,
-              label: 'Configure',
-              onSelect: () => {
-                onNavigate?.();
-                navigate(`/settings/workspaces/${encodeId(a.id)}`);
-              },
-            },
-            { type: 'separator' as const, key: 'divider' },
-          ]
+      ...(asleep
+        ? [{ key: 'wake', icon: <ThunderboltOutlined />, label: 'Wake machine', onSelect: () => wakeManaged.mutate() }]
         : []),
-      {
-        key: 'delete',
-        icon: <DeleteOutlined />,
-        label: 'Delete workspace…',
-        danger: true,
-        onSelect: () =>
-          void confirm({
-            title: `Delete workspace “${a.name}”?`,
-            description:
-              'The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.',
-            confirmText: 'Delete',
-            danger: true,
-            cancelText: 'Cancel',
-            onConfirm: async () => {
-              await api(`/workspaces/${a.id}`, { method: 'DELETE' });
-              if (a.id === litWorkspaceId) navigate('/');
-              await qc.invalidateQueries({ queryKey: ['workspaces'] });
-            },
-          }),
-      },
+      ...(github && !hasMachine ? [addMachine] : []),
+      ...(hasMachine
+        ? [{ key: 'new-session', icon: <PlusOutlined />, label: 'New session', onSelect: go(`/workspaces/${encodeId(a.id)}/new`) }]
+        : []),
+      ...(asleep || hasMachine || github ? [{ type: 'separator' as const, key: 'divider' }] : []),
+      ...(github && hasMachine ? [addMachine] : []),
+      { key: 'settings', icon: <SettingOutlined />, label: 'Settings', onSelect: go(settings) },
     ];
   };
   const hasWorkspaceRows = orderedWorkspaces.length > 0 || bareMachines.length > 0;
@@ -1149,7 +1145,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   </span>
                 </div>
               ))}
-            {confirmation}
           </div>
 
           {hasWorkspaceRows && hasProjects && <div className="tp-divider" />}

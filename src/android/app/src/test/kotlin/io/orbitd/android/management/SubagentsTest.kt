@@ -137,6 +137,8 @@ class SubagentsTest {
         runBlocking { fixture.signIn(session) }
         return ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
     }
+    /** The Workflows row, nested under SubAgents ("↳ Workflows"). */
+    private val workflowsRow = hasText(Subagents.WORKFLOWS, substring = true) and isToggleable()
     private fun await(text: String) = compose.waitUntil(60_000) {
         compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
@@ -217,16 +219,16 @@ class SubagentsTest {
         val api = api()
         var done = 0
         compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
-        await("5 of 6 · Edit")
+        await("5 of 6 enabled providers")
         listOf(Subagents.GROUP, Subagents.SWITCH_DETAIL, Subagents.WORKFLOWS, Subagents.WORKFLOWS_DETAIL, Subagents.PROVIDERS,
-            Subagents.PROVIDERS_DETAIL).forEach {
-            assertTrue("$it is drawn", compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            Subagents.EDIT).forEach {
+            assertTrue("$it is drawn", compose.onAllNodesWithText(it, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         }
         // Optimize For is the account's, on Settings › Providers › Model routing: the Agent's form draws and writes none of it.
         assertEquals(0, compose.onAllNodesWithText("Optimize For", useUnmergedTree = true).fetchSemanticsNodes().size)
         val switch = hasText(Subagents.SWITCH_DETAIL) and isToggleable()
         compose.onNode(switch).assertIsOn()
-        compose.onNode(hasText(Subagents.WORKFLOWS_DETAIL) and isToggleable()).assertIsOn()
+        compose.onNode(workflowsRow).assertIsOn()
 
         compose.onNode(switch).performScrollTo().performClick()
         compose.onNodeWithText("Done").performClick()
@@ -240,14 +242,15 @@ class SubagentsTest {
         val api = api()
         var done = 0
         compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
-        await("5 of 6 · Edit")
-        val workflows = hasText(Subagents.WORKFLOWS_DETAIL) and isToggleable()
+        await("5 of 6 enabled providers")
+        val workflows = workflowsRow
         compose.onNode(workflows).performScrollTo().assertIsOn().assertIsEnabled().performClick()
         compose.onNode(workflows).assertIsOff()
         // SubAgents off takes Workflows with it, and it cannot be turned on while SubAgents is off.
         val switch = hasText(Subagents.SWITCH_DETAIL) and isToggleable()
         compose.onNode(switch).performScrollTo().performClick()
-        compose.onNode(workflows).assertIsOff().assertIsNotEnabled()
+        // Under SubAgents, it says why it is off.
+        compose.onNode(workflows and hasText(Subagents.WORKFLOWS_NEEDS_SUBAGENTS)).assertIsOff().assertIsNotEnabled()
         compose.onNode(switch).performClick()
         compose.onNode(workflows).assertIsOff().assertIsEnabled()
         compose.onNodeWithText("Done").performClick()
@@ -262,10 +265,10 @@ class SubagentsTest {
         val api = api()
         var done = 0
         compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, { done++ }, {}, {}) }
-        await("5 of 6 · Edit")
+        await("5 of 6 enabled providers")
         compose.onNode(hasText(Subagents.SWITCH_DETAIL) and isToggleable()).assertIsOff()
         // Workflows follows SubAgents: off, and not to be turned on while SubAgents is off.
-        compose.onNode(hasText(Subagents.WORKFLOWS_DETAIL) and isToggleable()).assertIsOff().assertIsNotEnabled()
+        compose.onNode(workflowsRow and hasText(Subagents.WORKFLOWS_NEEDS_SUBAGENTS)).assertIsOff().assertIsNotEnabled()
         compose.onNodeWithText("Done").performClick()
         compose.waitUntil(60_000) { done == 1 }
         assertEquals(emptyList<String>(), fixture.writes("workspaces/${ManagementFixture.WORKSPACE}"))
@@ -276,25 +279,26 @@ class SubagentsTest {
         assertEquals(listOf("team-codex", "claude"), Subagents.blocked(listOf("claude", "team-codex"), "claude", allowed = false))
         assertEquals(listOf("team-codex"), Subagents.blocked(listOf("claude", "team-codex"), "claude", allowed = true))
         val providers = Subagents.decode(Json.parseToJsonElement(SubagentFixtures.TIERS))
-        assertEquals("5 of 6 · Edit", Subagents.providersButton(providers, listOf("team-codex")))
+        assertEquals("5 of 6 enabled providers. Block one to keep SubAgents off it.", Subagents.providersLine(providers, listOf("team-codex")))
+        assertEquals(Subagents.PROVIDERS_DETAIL, Subagents.providersLine(null, emptyList()))
     }
 
     @Test fun theProvidersListBlocksWhatIsSwitchedOffAndWritesTheWholeList() {
         val api = api()
         compose.setContent { WorkspaceSettings(api, ManagementFixture.WORKSPACE, 0, {}, {}, {}) }
-        await("5 of 6 · Edit")
+        await("5 of 6 enabled providers")
         compose.onNodeWithTag("subagent-providers").performScrollTo().performClick()
         await("Team Codex")
         compose.onNode(hasTestTag("subagent-provider:team-codex")).assertIsOff()
         compose.onNode(hasTestTag("subagent-provider:claude")).assertIsOn().performClick()
-        await("4 of 6 · Edit")
+        await("4 of 6 enabled providers")
         compose.onNode(hasTestTag("subagent-provider:claude")).assertIsOff()
         // Each switch writes the whole list at once, as iOS's sheet does: no Save.
         val prefs = written("PATCH users/me/preferences").single()
         assertEquals(buildJsonObject { putJsonArray("subagentBlockedProviders") { add("team-codex"); add("claude") } }, prefs)
         assertEquals(listOf("team-codex", "claude"), fixture.subagentBlocked)
         compose.onNode(hasTestTag("subagent-provider:team-codex")).performClick()
-        await("5 of 6 · Edit")
+        await("5 of 6 enabled providers")
         assertEquals(buildJsonObject { putJsonArray("subagentBlockedProviders") { add("claude") } },
             written("PATCH users/me/preferences").last())
         // The account's list is its own write: the Agent's form has nothing to save.

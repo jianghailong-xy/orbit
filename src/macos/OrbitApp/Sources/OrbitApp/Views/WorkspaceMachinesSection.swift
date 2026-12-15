@@ -1,51 +1,58 @@
 import SwiftUI
 import OrbitKit
 
-/// Shared by the workspace settings page on Mac and the workspace form on both platforms.
+/// The workspace form's Machines (both platforms; the Mac's Settings page draws its own), as the board draws them
+/// (docs/mocks/workspace-settings-redesign): a row a machine — its rank among the Auto machines, its name and OS, one
+/// status merged from its presence and its clone, its folder and providers — with its routing and a ⋯ that moves it
+/// and removes it. The rules and words are OrbitKit's `WorkspaceMachineRow`.
 struct WorkspaceMachinesSection: View {
     @Environment(AppModel.self) private var app
     let agents: AgentsModel
     let workspace: Agent
-    @State private var adding = false
+    @State private var adding: Bool
     @State private var busy = false
     @State private var failure: String?
+
+    init(agents: AgentsModel, workspace: Agent, opensAddMachine: Bool = false) {
+        self.agents = agents
+        self.workspace = workspace
+        _adding = State(initialValue: opensAddMachine && workspace.source == "GITHUB")
+    }
 
     private var machines: [WorkspaceMachine] { workspace.machines ?? [] }
     private var editable: Bool { workspace.source == "GITHUB" }
 
     var body: some View {
+        let ranks = WorkspaceMachineRow.ranks(machines.map(\.schedulingMode))
         VStack(alignment: .leading, spacing: 10) {
             if editable {
                 if machines.isEmpty {
-                    Text("No machines attached. Add a machine to start new sessions in this workspace.")
+                    Text(WorkspaceMachineRow.none)
                 } else if machines.count > 1 {
-                    Text("Drag to reorder. Auto uses the first eligible machine in priority order.")
+                    Text(WorkspaceMachineRow.reorderLead)
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
             } else {
-                Text("Local-folder workspaces run on one machine.")
+                Text(WorkspaceMachineRow.localNote)
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
-            ForEach(machines) { machine in
+            ForEach(Array(machines.enumerated()), id: \.element.id) { index, machine in
+                if index > 0 { Divider() }
                 if editable && machines.count > 1 {
-                    row(machine)
+                    row(machine, rank: ranks[index], index: index)
                         .draggable(machine.id)
                         .dropDestination(for: String.self) { ids, _ in
-                            guard !busy, let id = ids.first, let from = index(of: id),
-                                  let to = index(of: machine.id), from != to else { return false }
+                            guard !busy, let id = ids.first, let from = self.index(of: id),
+                                  let to = self.index(of: machine.id), from != to else { return false }
                             reorder(from: from, to: to)
                             return true
                         }
                 } else {
-                    row(machine)
+                    row(machine, rank: ranks[index], index: index)
                 }
             }
             if editable {
-                if machines.count == 1 {
-                    Text("Cannot remove the last machine. Delete the workspace instead.")
-                        .font(.orbitLabel).foregroundStyle(.secondary)
-                }
-                Button("Add machine") { adding = true }
+                Button(WorkspaceMachineRow.addMachine) { adding = true }
                     .buttonStyle(.bordered)
             }
             if let failure { Text(failure).foregroundStyle(.red) }
@@ -56,53 +63,57 @@ struct WorkspaceMachinesSection: View {
         }
     }
 
-    private func row(_ machine: WorkspaceMachine) -> some View {
+    private func row(_ machine: WorkspaceMachine, rank: Int?, index: Int) -> some View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
+        let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
+        let online = runner.map(AgentListLogic.isOnline) == true
         let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
-            ?? (runner.map(AgentListLogic.isOnline) == true ? "Online" : "Offline")
-        let first = machines.first?.id == machine.id
+            ?? (online ? "Online" : "Offline")
+        let capabilities = runner?.capabilities ?? []
+        let providers = WorkspaceMachineRow.providers(capabilities)
+        let heard = index == 0 ? app.cloneLedger.heard(workspace.id) : nil
+        let progress = machine.cloneState == "CLONING" && heard?.state == .cloning ? heard?.progress : nil
+        let status = WorkspaceMachineRow.status(online: online, presence: presence, cloneState: machine.cloneState,
+                                                clones: editable, progress: progress)
+        let failed = editable && machine.cloneState == "FAILED"
+        let last = machines.count == 1
         return VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(runner.map { RunnerPageFormat.displayName($0) } ?? machine.name).fontWeight(.semibold)
-                if editable && first { Text("1st priority").font(.orbitLabel).foregroundStyle(.secondary) }
-                Spacer()
-                if editable, machines.count > 1, let index = index(of: machine.id) {
-                    Menu {
-                        Button("Move up") { reorder(from: index, to: index - 1) }.disabled(index == 0)
-                        Button("Move down") { reorder(from: index, to: index + 1) }.disabled(index + 1 == machines.count)
-                    } label: { Image(systemName: "line.3.horizontal") }
-                    .accessibilityLabel("Reorder \(machine.name)")
-                    .fixedSize()
+            HStack(spacing: 8) {
+                if editable {
+                    Text(rank.map(String.init) ?? "–")
+                        .font(.orbitLabel.weight(.semibold))
+                        .foregroundStyle(rank == nil ? Color.secondary : Color.accentColor)
+                        .frame(width: 22, height: 22)
+                        .background((rank == nil ? Color.secondary : Color.accentColor).opacity(0.14), in: Circle())
+                        .accessibilityLabel(rank.map { "Priority \($0)" } ?? WorkspaceMachineRow.manualRankTip)
+                }
+                Text(name).fontWeight(.semibold)
+                if let os = WorkspaceMachineRow.os(capabilities) {
+                    Text(os).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 5) {
+                    Circle().fill(Self.dot(status.tone)).frame(width: 8, height: 8)
+                    Text(status.label).font(.orbitLabel)
+                        .foregroundStyle(status.tone == .error ? Color.red : status.tone == .off ? Color.secondary : Color.primary)
                 }
             }
-            let labels = (runner?.capabilities ?? []).filter { !$0.contains("/v") && !$0.hasSuffix("-v1") }.map {
-                switch $0 {
-                case "os:darwin": return "macOS"
-                case "os:linux": return "Linux"
-                case "os:windows": return "Windows"
-                case "gpu": return "GPU"
-                default: return $0
+            if failed {
+                HStack {
+                    Text(WorkspaceMachineRow.cloneFailure(machine.cloneError)).font(.orbitLabel).foregroundStyle(.red)
+                    Button(WorkspaceMachineRow.retry) { change(.retryClone(machineID: machine.id)) }
+                        .buttonStyle(.borderless)
+                        .font(.orbitLabel)
                 }
-            }
-            Text(([presence] + labels).joined(separator: " · "))
-                .font(.orbitLabel).foregroundStyle(.secondary)
-            if let path = machine.workDir {
-                Text(path).font(.orbitMono).textSelection(.enabled)
+            } else {
+                if let path = machine.workDir {
+                    Text(path).font(.orbitMono).textSelection(.enabled)
+                }
+                if !providers.isEmpty {
+                    Text(providers.joined(separator: ", ")).font(.orbitLabel).foregroundStyle(.secondary)
+                }
             }
             if editable {
-                if let state = machine.cloneState {
-                    HStack {
-                        let heard = first ? app.cloneLedger.heard(workspace.id) : nil
-                        if state == "CLONING", heard?.state == .cloning, let progress = heard?.progress {
-                            Text("Cloning \(progress)%")
-                        } else { Text(state.capitalized) }
-                        if state == "FAILED" {
-                            Button("Retry") { change(.retryClone(machineID: machine.id)) }
-                        }
-                    }
-                    .font(.orbitLabel)
-                    if state == "FAILED", let error = machine.cloneError { Text(error).font(.orbitLabel) }
-                }
                 HStack {
                     Picker("Scheduling", selection: Binding(get: { machine.schedulingMode }, set: {
                         change(.scheduling(machineID: machine.id, automatic: $0 == "AUTO"))
@@ -112,14 +123,40 @@ struct WorkspaceMachinesSection: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    Button("Remove", role: .destructive) { change(.detach(machineID: machine.id)) }
-                        .disabled(machines.count <= 1)
-                        .help(machines.count == 1 ? "Cannot remove the last machine. Delete the workspace instead." : "Detach this machine")
+                    .help(machine.schedulingMode == "MANUAL" ? WorkspaceMachineRow.manualTip : WorkspaceMachineRow.autoTip)
+                    Spacer()
+                    Menu {
+                        if machines.count > 1 {
+                            Button("Move up") { reorder(from: index, to: index - 1) }.disabled(index == 0)
+                            Button("Move down") { reorder(from: index, to: index + 1) }.disabled(index + 1 == machines.count)
+                            Divider()
+                        }
+                        Button(WorkspaceMachineRow.remove, role: .destructive) { change(.detach(machineID: machine.id)) }
+                            .disabled(last)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More for \(name)")
+                    .help(last ? WorkspaceMachineRow.lastNote : "More")
+                    .fixedSize()
                 }
                 .buttonStyle(.borderless)
+                if last {
+                    Text(WorkspaceMachineRow.lastNote).font(.orbitLabel).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// The web's `.wm-status::before`: green when ready, grey when off, amber while cloning, red when it failed.
+    private static func dot(_ tone: WorkspaceMachineRow.Tone) -> Color {
+        switch tone {
+        case .ready: return .green
+        case .off: return .secondary
+        case .busy: return .orange
+        case .error: return .red
+        }
     }
 
     private func index(of id: String) -> Int? { machines.firstIndex { $0.id == id } }

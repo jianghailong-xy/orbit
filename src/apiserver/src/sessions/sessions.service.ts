@@ -3432,6 +3432,8 @@ export class SessionsService {
         archivedAt: true,
         deletedAt: true,
         workspaceId: true,
+        // The workspace folder it is filed in, so a caller can find a folder's sessions to move (session_move).
+        folder: { select: { id: true, name: true } },
         parentSessionId: true,
         lastAssistantText: true,
         lastTurnAt: true,
@@ -3527,6 +3529,8 @@ export class SessionsService {
         permissionMode: true,
         workspaceId: true,
         workspaceMachineId: true,
+        // The workspace folder it is filed in (session_move's folderId), null when it is in none.
+        folder: { select: { id: true, name: true } },
         skippedMachines: true,
         parentSessionId: true,
         taskId: true,
@@ -10226,7 +10230,12 @@ export class SessionsService {
     }, loggedRetry(this.logger, 'sessions.cancelQueuedTurn'));
     this.realtime.notifyInbox(id);
     this.realtime.publishQueuedTurnsChanged(id);
-    if (withdrawal) return this.awaitSteerWithdrawal(id, withdrawal.withdrawTurnId);
+    if (withdrawal) {
+      const answer = await this.awaitSteerWithdrawal(id, withdrawal.withdrawTurnId);
+      // The steer went only now, and the row's preview with it: the lists read the row again.
+      this.realtime.publishQueuedTurnsChanged(id);
+      return answer;
+    }
     return { ok: true };
   }
 

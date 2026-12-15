@@ -118,7 +118,18 @@ export class RunnerAgentsController {
   ) {
     await this.orchestration.assert(runner, sessionId, orchestrationToken);
     const workspaces = await this.workspaces.list(runner.ownerId);
-    return workspaces.map((workspace) => this.toOrchestrationView(workspace));
+    // Each workspace's session folders, so a caller can name one to session_move, empty ones included.
+    const folders = await this.prisma.sessionFolder.findMany({
+      where: { ownerId: runner.ownerId },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: { id: true, workspaceId: true, name: true },
+    });
+    return workspaces.map((workspace) => ({
+      ...this.toOrchestrationView(workspace),
+      folders: folders
+        .filter((folder) => folder.workspaceId === workspace.id)
+        .map(({ id, name }) => ({ id, name })),
+    }));
   }
 
   @Post(['workspaces', 'agents'])

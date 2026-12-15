@@ -116,6 +116,34 @@ final class SessionSettingsTests: XCTestCase {
         XCTAssertEqual(SessionSettingsPanel.variablesCount(s), "2")
     }
 
+    func testTheColumnListsTheWorkspacesVariablesAboveTheSessionsOwnButCompactAt() {
+        let s = SessionSettingsValues(env: ["LOG_LEVEL": "trace", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"],
+                                      workspaceEnv: ["LOG_LEVEL": "info", "GOCACHE": "/mnt"])
+        XCTAssertEqual(SessionSettingsPanel.ownRows(s).map(\.key), ["LOG_LEVEL"], "Compact at has its own row")
+        XCTAssertEqual(SessionSettingsPanel.inheritedRows(s).map(\.key), ["GOCACHE"], "a replaced one is not shown twice")
+        let banner = SessionSettingsPanel.restartBanner(pending: true, turnRunning: false, queued: nil,
+                                                        changedKeys: ["CLAUDE_CODE_AUTO_COMPACT_WINDOW"])
+        XCTAssertEqual(banner?.title, "Compact at is waiting for the engine to restart.")
+    }
+
+    func testWorkingDirectoryIsTheWorktreeOfASessionOnABranch() {
+        let uuid = "1c0e7b3e-55aa-4d2f-9b1e-ac2e648c946c"
+        let branched = SessionSettingsPanel.workingDirectory(sessionID: PublicID.toPublic(uuid), branch: "orbit/x",
+                                                             workspaceDir: "/root/orbit")
+        XCTAssertEqual(branched?.path, "~/.orbit/worktrees/\(uuid)")
+        XCTAssertEqual(branched?.hint, "This session's worktree")
+        let plain = SessionSettingsPanel.workingDirectory(sessionID: uuid, branch: nil, workspaceDir: "/root/orbit")
+        XCTAssertEqual(plain?.path, "/root/orbit")
+        XCTAssertEqual(plain?.hint, "The workspace's folder")
+        XCTAssertNil(SessionSettingsPanel.workingDirectory(sessionID: uuid, branch: "", workspaceDir: nil))
+    }
+
+    func testFollowingSettingsSaysWhatSettingsDoes() {
+        XCTAssertEqual(SessionSettingsPanel.notifyLabel(.inherit, inherited: true), "As in Settings (Notify)")
+        XCTAssertEqual(SessionSettingsPanel.notifyLabel(.inherit, inherited: false), "As in Settings (Don't notify)")
+        XCTAssertEqual(SessionSettingsPanel.notifyLabel(.off, inherited: true), "Don't notify")
+    }
+
     func testVariableNamesFollowTheServersRule() {
         XCTAssertNil(SessionSettingsPanel.nameProblem("LOG_LEVEL"))
         XCTAssertNil(SessionSettingsPanel.nameProblem("_x1"))

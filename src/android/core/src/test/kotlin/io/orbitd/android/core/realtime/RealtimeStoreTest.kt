@@ -256,6 +256,20 @@ class RealtimeStoreTest {
         assertNull(store.state.value.session!!.snapshot!!.standing["integration"])
     }
 
+    @Test fun deselectSessionOnlyClearsMatchingSelection() = runTest {
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        assertEquals("s1", store.state.value.session?.id)
+        store.selectSession("s2"); runCurrent()
+        assertEquals("s2", store.state.value.session?.id)
+        // Exiting s1 disposes after s2 already mounted: s2 must stay selected.
+        store.deselectSession("s1"); runCurrent()
+        assertEquals("s2", store.state.value.session?.id)
+        // Exiting s2 clears the selection once it matches.
+        store.deselectSession("s2"); runCurrent()
+        assertNull(store.state.value.session)
+    }
+
     /** A read of it that fails costs the conversation nothing: the snapshot is fresh without it, and the card draws no row. */
     @Test fun aFailedIntegrationReadLeavesTheConversationFresh() = runTest {
         val rig = Rig(this)

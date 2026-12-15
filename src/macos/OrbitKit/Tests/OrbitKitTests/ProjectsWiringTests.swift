@@ -316,10 +316,11 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(dot.contains("OrbitTokens.Palette.dotIdle"))
         XCTAssertTrue(dot.contains("OrbitTokens.Palette.brand"))
         XCTAssertTrue(dot.contains("MacPulsingDotView("))
-        // A workspace row's right-click menu (board 01, owner 2026-11-12).
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
-        try assertInOrder(menu, ["Button(\"New Session\")", "Button(\"Open Sessions\")", "Button(\"Workspace Settings…\")",
-                                 "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
+        XCTAssertTrue(menu.contains("WorkspaceRowMenuItem.items(for: agent"))
+        for label in ["Wake Machine", "New Session", "Add Machine…", "Settings…"] {
+            XCTAssertTrue(menu.contains("Button(\"\(label)\")"))
+        }
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
         try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user)", "model.openSettings(page: .profile)",

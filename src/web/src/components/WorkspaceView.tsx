@@ -12503,11 +12503,11 @@ export function WorkspaceView({
   };
 
   // The project's sessions page: in the list's place at phone width, and wider in the column at the
-  // conversation's right edge (owner 2026-11-11), where its back chevron is a ✕ that closes the column.
-  // A back chevron leads the title; a ✕ ends the bar, top-right, as every other panel's does
-  // (owner 2026-11-27).
-  const projectPageHead = (onClose: () => void, closeLabel: string, closeIcon: ReactNode, closeAtEnd = false): ReactNode => {
-    const close = (
+  // conversation's right edge (owner 2026-11-11). A back chevron leads the title; a ✕ ends the bar,
+  // top-right, as every other panel's does (owner 2026-11-27). The docked column has no ✕ (owner
+  // 2026-12-15); over a narrow conversation it keeps one, since it covers the title bar's button there.
+  const projectPageHead = (onClose: (() => void) | null, closeLabel: string, closeIcon: ReactNode, closeAtEnd = false): ReactNode => {
+    const close = onClose && (
       <Tooltip side="bottom" align={closeAtEnd ? 'end' : 'start'} content={closeLabel}>
         <button type="button" className={`session-folder-back${closeAtEnd ? ' session-project-page-close' : ''}`}
           aria-label={closeLabel} onClick={onClose}>
@@ -14652,7 +14652,7 @@ export function WorkspaceView({
           canHostTask: taskColumnRoomy,
           setSlotHost,
           label: PROJECT_COLUMN_COPY.label,
-          renderHead: () => projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
+          renderHead: () => projectPageHead(projectColumnOnDemand ? () => foldProjectColumn(true) : null, PROJECT_COLUMN_COPY.close, <CloseOutlined />, true),
           renderItems: () => (columnProjectId ? projectPageItems(columnProjectId) : null),
           loading: loadingProjectSessions,
         }}

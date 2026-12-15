@@ -3005,7 +3005,7 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "session_list",
-				"description": "List this owner's sessions (optionally filter by status or parentSessionId). Use to see what other sessions are doing and to collect the children you spawned (pass your own session id as parentSessionId)." + sessionStateFieldsNote,
+				"description": "List this owner's sessions (optionally filter by status or parentSessionId). Use to see what other sessions are doing and to collect the children you spawned (pass your own session id as parentSessionId). Each row carries `folder` ({ id, name }, null when in none): the workspace folder it is filed in." + sessionStateFieldsNote,
 				"inputSchema": obj(map[string]interface{}{"status": sessionStatus, "parentSessionId": str}),
 			},
 			map[string]interface{}{
@@ -3094,7 +3094,7 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "agent_list",
-				"description": "List this owner's agents/workspaces (id, name, workDir, runner, and the engine and provider the project last ran on: lastEngine, lastProvider). Use the list to discover which agent to route a sub-task to — resolve an @mention to a name/id, then pass it to session_create (agentName or agentId). For one self-contained piece of work on that agent's machine whose result you only need back, call delegate with workspace set to its name instead.",
+				"description": "List this owner's agents/workspaces (id, name, workDir, runner, the engine and provider the project last ran on: lastEngine, lastProvider, and its session folders: folders, each { id, name }, the folderId session_move takes). Use the list to discover which agent to route a sub-task to — resolve an @mention to a name/id, then pass it to session_create (agentName or agentId). For one self-contained piece of work on that agent's machine whose result you only need back, call delegate with workspace set to its name instead.",
 				"inputSchema": obj(map[string]interface{}{}),
 			},
 			map[string]interface{}{

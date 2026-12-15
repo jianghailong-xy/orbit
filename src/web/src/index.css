@@ -32410,16 +32410,20 @@ td > .routing-report-tier + .model-routing-flag {
   color: #5a3300;
 }
 
-/* The Agent's SubAgents group (docs/subagent-design.md §7). */
-.subagents-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 11px 0;
+/* The Agent's SubAgents section (docs/subagent-design.md §7): Workflows sits under SubAgents, and greys with it
+   off (docs/mocks/workspace-settings-redesign). */
+.subagents-nested {
   border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  padding-left: 20px;
 }
-.subagents-row .rd-set-main {
-  flex: 1;
+.subagents-nested .settings-row-title::before {
+  content: '↳ ';
+  color: var(--text-3);
+}
+.subagents-nested[data-off] .settings-row-title,
+.subagents-nested[data-off] .settings-row-description {
+  color: var(--text-3);
 }
 .subagents-providers-list {
   display: flex;

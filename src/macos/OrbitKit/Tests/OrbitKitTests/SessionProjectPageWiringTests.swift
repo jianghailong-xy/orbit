@@ -991,10 +991,10 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "and floats it as a rounded overlay panel when unfolded on demand in a narrow window (board 4)")
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange)"),
                       "docked project panel sits across the shared 8pt canvas gap resize handle matching web")
-        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
-                      "the right-hand panel renders SessionProjectPage")
-        XCTAssertTrue(panel.contains("onClose: { model.setMacProjectColumnFolded(true) })"),
-                      "the column's ✕ folds it")
+        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection)"),
+                      "the docked panel renders SessionProjectPage with no ✕")
+        XCTAssertEqual(panel.components(separatedBy: "onClose: { model.setMacProjectColumnFolded(true) })").count - 1, 1,
+                       "only the floating column has a ✕, which folds it")
         let detail = try slice(agents, from: "struct AgentConsoleDetail: View {", to: "struct NewSessionView: View {")
         XCTAssertFalse(detail.contains("SessionProjectPage("),
                        "AgentConsoleDetail must not embed SessionProjectPage inside the first panel")
