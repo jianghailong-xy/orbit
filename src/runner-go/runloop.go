@@ -1811,12 +1811,16 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// A managed instance claims nothing, and starts no reclaimed RUNNING session, while its container has less than one
 	// more turn's memory left (memory_reserve.go). Nil anywhere else: it admits.
 	turnMemory := newTurnMemoryGate(currentManagedInstance() != nil)
-	// Before this image does anything else — spawns a probe, reclaims a session, sweeps a checkout. A
-	// job the image before handed on as it re-executed is still this process's child, and until the
-	// pool holds it again the sweep takes its checkout for one nobody is using.
-	stepBegan = time.Now()
-	pool.adoptRecordedJobs()
-	logStartupStep("adopting the background jobs the image before handed on", stepBegan)
+	// Before this image does anything else — spawns a probe, reclaims a session, sweeps a checkout: the jobs the image
+	// before handed on are adopted (until the pool holds one again, the sweep takes its checkout for one nobody is
+	// using), the Antigravity sign-in copies a crash or a kill left in session directories go before any session starts
+	// again, and every owner-request secret past its expiry goes before any session is reclaimed, whether or not the
+	// control plane can be reached (secret_store.go). A managed runner does them beside the link and the first heartbeat,
+	// on the startup volume gate, and the startup reclaim waits for them there (startStartupReads).
+	secrets := newSecretStore(t, secretLedgerPath())
+	startStartupReads(pool, secrets)
+	runnerSecretStore.Store(secrets)
+	defer runnerSecretStore.Store(nil)
 	// A managed runner's volume check (managed_repo_recovery.go) and the emptying of its /tmp, a directory of its data
 	// volume that outlives the container (managed_tmp.go). Started now, before anything here runs Git on the volume or
 	// writes in /tmp, and not waited for: the link and the first heartbeat go beside them, and what uses a checkout
@@ -1830,26 +1834,19 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		awaitStartupVolume(context.Background(), "the recovery of remote SubAgents")
 		recoverRemoteSubagents(t)
 	}()
-	// A copy of the Google sign-in lives in a session's directory only while an agy runs on it; the
-	// copies a crash or a kill left behind go before any session starts again.
-	stepBegan = time.Now()
-	pruneAntigravityTokenCopies()
-	logStartupStep("removing leftover Antigravity sign-in copies", stepBegan)
-	// Owner-request secrets (secret_store.go): every file past its expiry goes now, before any session is reclaimed,
-	// whether or not the control plane can be reached. What is still live is held again from the ledger.
-	secrets := newSecretStore(t, secretLedgerPath())
-	stepBegan = time.Now()
-	secrets.startup()
-	logStartupStep("removing expired owner secrets", stepBegan)
-	runnerSecretStore.Store(secrets)
-	defer runnerSecretStore.Store(nil)
 	// Heartbeat answers are applied here, and the ledger's expiries are checked every minute.
 	secretSync := newSecretReconciler(secrets)
 	forkRefs := newForkRefSweeper()
 	var syncRefs syncRefSweeper
 	secretCtx, stopSecrets := context.WithCancel(context.Background())
 	defer stopSecrets()
-	go secretSync.run(secretCtx, secretExpiryInterval)
+	// Not before the ledger has been read again (startStartupReads): an answer applied first would deliver again what
+	// the ledger still holds.
+	go func() {
+		if awaitStartupVolume(secretCtx, "the secret reconciler") {
+			secretSync.run(secretCtx, secretExpiryInterval)
+		}
+	}()
 	// The runner link (link_mode.go), which carries t's daemon calls. Started before anything sends on t.
 	stopLink := startLink(t)
 	defer stopLink()
@@ -3255,6 +3252,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// nothing to attach.
 	var startupStarts *reclaimStarter
 	reclaimBegan := time.Now()
+	// Not before the jobs the image before handed on are adopted, the leftover Antigravity sign-in copies removed and
+	// the expired owner secrets gone (startStartupReads): every session start, claim and sweep comes after this reclaim.
+	awaitStartupVolume(loopCtx, "the startup reclaim")
 	hostNeeded := sessionsNeedingAHost(pool, t)
 	byNeed := true
 	pendingStarts, idleReclaims, reclaimSetAside, reclaimErr := reclaimNeededSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, hostNeeded)
@@ -3804,6 +3804,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// Never enter another run loop in this process while an old session goroutine
 	// may still own its credential or worktree. The service manager can restart a
 	// timed-out daemon; foreground mode exits cleanly for operator intervention.
+	// A managed runner may stop before its adoption of the jobs the image before handed on has ended
+	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline.
+	adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
+	awaitStartupVolume(adoptWait, "the stop")
+	adoptWaitDone()
 	restart := restartForUpdate(updateRequested.Load(), drainTimedOut, sig)
 	endHandedOn := func() { pool.endHostlessJobs(bgRunnerShutdownReason) }
 	if !restart {

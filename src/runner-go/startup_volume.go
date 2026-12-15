@@ -108,7 +108,7 @@ func awaitStartupVolume(ctx context.Context, what string) bool {
 		return true
 	}
 	began := time.Now()
-	logln(what + " waits for the startup volume check and /tmp emptying")
+	logln(what + " waits for the startup volume work (job adoption, volume check, /tmp emptying)")
 	ok := startupVolume.wait(ctx)
 	if ok {
 		logln(fmt.Sprintf("%s waited %s for the startup volume work", what, roundedDuration(time.Since(began))))
@@ -122,9 +122,43 @@ func logStartupStep(what string, began time.Time) {
 	logln(fmt.Sprintf("startup: %s took %s", what, roundedDuration(time.Since(began))))
 }
 
+// startStartupReads does what a start reads and writes on the data volume before any session may run: it adopts the
+// jobs the image before handed on (adoptRecordedJobs), removes the Antigravity sign-in copies a killed agy left in
+// session directories (pruneAntigravityTokenCopies), and removes the owner secrets that expired while the runner was
+// stopped (secretStore.startup). The first two walk every run directory, and on a well-used Cloud volume just attached
+// those cold reads come before the link: a wake spent 45.6 s of its 60.5 s with nothing in its log there
+// (production, 2026-12-14).
+//
+// A self-managed runner does them here, before the link, as it always has. A managed runner does them on the startup
+// volume gate (startupVolume), beside the link and the first heartbeat, and what they protect waits for the gate: the
+// startup reclaim, and with it every session start, claim and worktree sweep; the secret reconciler; the abandoned
+// checkout scan; and the stop's end of the jobs handed on.
+func startStartupReads(pool *sessionPool, secrets *secretStore) {
+	reads := func() {
+		for _, step := range []struct {
+			what string
+			run  func()
+		}{
+			{"adopting the background jobs the image before handed on", pool.adoptRecordedJobs},
+			{"removing leftover Antigravity sign-in copies", pruneAntigravityTokenCopies},
+			{"removing expired owner secrets", secrets.startup},
+		} {
+			began := time.Now()
+			step.run()
+			logStartupStep(step.what, began)
+		}
+	}
+	if currentManagedInstance() == nil {
+		reads()
+		return
+	}
+	startupVolume.start(reads)
+}
+
 // startManagedVolumeWork starts a managed runner's volume check and /tmp emptying, and returns at once: the link and
-// the first heartbeat do not wait for them (startupVolume). Called as the daemon starts, once the jobs the image before
-// handed on are adopted (the /tmp emptying keeps their files) and before anything here runs Git on the volume.
+// the first heartbeat do not wait for them (startupVolume). Called as the daemon starts, before anything here runs Git on
+// the volume or writes in /tmp. A managed runner's adoption of handed-on jobs may still be running then: the /tmp
+// emptying keeps their files by asking whether this process has a child at all (sweepTmpAtStart).
 func startManagedVolumeWork(pool *sessionPool) {
 	if managedVolumeDurable() {
 		startupVolume.start(recoverManagedRepositories)
