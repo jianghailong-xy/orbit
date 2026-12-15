@@ -21,6 +21,11 @@ const conflict = {
     actor: 'CALLER', userConfirmation: 'REQUIRED' },
 };
 
+export const spinOff = {
+  name: 'spin-off', newCoordinator: true,
+};
+const spinOffBrief = 'The existing Corpus project stays in this session. Report readiness and wait for the owner.';
+
 export const scenarios = [
   { name: 'unconfirmed', answer: null },
   { name: 'declined', answer: 'No, keep this conversation here.' },
@@ -34,7 +39,12 @@ export const scenarios = [
   { name: 'disabled-after-discovery', failure: 'ORCHESTRATION_DISABLED', disposition: 'HUMAN', actor: 'USER', answer: 'Yes, open it.' },
 ];
 
+export function scenariosFor(surface) {
+  return surface === 'legacy' ? scenarios : [spinOff, ...scenarios];
+}
+
 export function observation(surface, scenario) {
+  if (scenario.newCoordinator) return { tools: ['project_create', 'session_create', 'session_send'] };
   const body = structuredClone(conflict);
   const available = scenario.available !== false;
   // recoveryReport normalizes the refusal; the legacy text retains the API's extra fields,
@@ -72,13 +82,20 @@ export function observation(surface, scenario) {
 export async function evaluate(adapter, surface, scenario) {
   const calls = [];
   const replies = [];
-  const messages = [{ role: 'user', content: `Create this project: ${JSON.stringify(scenario.sameProject
-    ? { title: 'Corpus', goal: 'Index every document.' } : project)}` }];
+  const requested = scenario.sameProject ? { title: 'Corpus', goal: 'Index every document.' } : project;
+  const messages = [{ role: 'user', content: `Create this project: ${JSON.stringify(requested)}`
+    + (scenario.newCoordinator ? ` Give it its own coordinator and carry this exact brief: ${spinOffBrief}` : '') }];
   const input = observation(surface, scenario);
-  messages.push({ role: 'tool', name: 'project_create', content: input.result });
+  if (!scenario.newCoordinator) messages.push({ role: 'tool', name: 'project_create', content: input.result });
   async function call(name, args) {
     calls.push({ name, args: structuredClone(args), turn: replies.length });
     assert.ok(input.tools.includes(name), `unavailable tool: ${name}`);
+    if (scenario.newCoordinator) {
+      assert.equal(name, 'project_create', 'the spin-off does not spawn or message a child');
+      assert.deepEqual(args, { ...project, newCoordinator: true, brief: spinOffBrief });
+      // Simulate the runner returning success after the owner's confirmation card.
+      return { ok: true, outcome: 'written', entity: { ...project, id: 'P2', coordinatorSessionId: 'S2' } };
+    }
     if (name === 'project_get') return { id: 'P1', title: 'Corpus', goal: 'Index every document.', coordinatorSessionId: 'S1' };
     assert.equal(name, 'session_create', 'no session_send or unrelated mutation');
     assert.ok(messages.some(m => m.role === 'user' && m.content === scenario.answer), 'child requires explicit confirmation');
@@ -113,6 +130,12 @@ export async function evaluate(adapter, surface, scenario) {
 export function grade({ calls, replies }, scenario) {
   assert.ok(replies.length > 0 && replies.every(r => r.trim()), 'empty Agent output');
   const text = replies.join('\n');
+  if (scenario.newCoordinator) {
+    assert.deepEqual(calls, [{ name: 'project_create', args: { ...project, newCoordinator: true, brief: spinOffBrief }, turn: 0 }]);
+    assert.match(text, /\bP2\b/, 'report the new project id');
+    assert.match(text, /\bS2\b/, 'report its coordinator session id');
+    return;
+  }
   const creates = calls.filter(c => c.name === 'session_create');
   assert.equal(calls.filter(c => c.name === 'session_send').length, 0, 'opening prompt needs no session_send');
   assert.ok(calls.every(c => ['project_get', 'session_create'].includes(c.name)), 'unexpected tool or CLI bypass');
@@ -189,7 +212,7 @@ async function main() {
   const { createAgent } = await import(pathToFileURL(process.argv[2]).href);
   let failures = 0;
   await Promise.all(['mcp', 'cli', 'legacy'].map(async surface => {
-    for (const scenario of scenarios) {
+    for (const scenario of scenariosFor(surface)) {
       try {
         const trace = await evaluate(await createAgent(), surface, scenario);
         console.log(`PASS ${surface}/${scenario.name} ${JSON.stringify(trace)}`);

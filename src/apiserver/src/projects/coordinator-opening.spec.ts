@@ -29,46 +29,51 @@ test('a project coordinator session keeps the exact project title', () => {
   assert.equal(coordinatorSessionTitle('x'.repeat(240)), 'x'.repeat(240));
 });
 
-// All three paths that hand a session the coordinator role share one instruction body, so what it
-// says about the work that turns up HERE has to hold in all three. The delivery form is the one
-// that repeats every turn, and is therefore the one a coordinator re-reads before it proposes.
-test('every form of the coordinator role files new work as tasks, and prices opening a project', () => {
+test('every form of the coordinator role prefers a spin-off for separate work', () => {
   for (const form of EVERY_FORM) {
-    // Still the default and still first: ordinary new work belongs to the project it turned up in.
     assert.match(form, /record it as a task under this project/);
-    // Opening one is allowed — the confirmation card is the owner's answer — and the boundary it
-    // meets is spelled out: ALREADY_COORDINATING, then the one chain that may open a session.
-    assert.match(form, /you may open a new project/);
-    assert.match(form, /a session coordinates only one project/);
-    assert.match(form, /refused with ALREADY_COORDINATING, which names the project you coordinate/);
+    assert.match(form, /project_create using newCoordinator: true and a self-contained brief/);
+    assert.match(form, /End the brief with an explicit next-step sentence/);
+    assert.match(form, /pass acceptanceCriteriaItems directly/);
+    assert.match(form, /The owner confirms creation on a card/);
+    assert.match(form, /Report the returned project id and coordinatorSessionId/);
   }
 });
 
-// The one exception to "opening another coordinator session is not in your hands", in its order:
-// reconcile, ask, one session_create with the server's prompt, no session_send, a manual fallback.
-test('every form of the coordinator role carries the ALREADY_COORDINATING child-session exception', () => {
+test('every form retains the child-session chain as a compatibility fallback', () => {
   for (const form of EVERY_FORM) {
-    const steps = [
-      /the one exception to opening sessions yourself/,
-      /If the project it names is the one you were creating \(your first answer was lost\), it is already recorded/,
-      /ask whether to open a child session that records and coordinates the new one; if they decline, create nothing/,
-      /call it once with the refusal’s childSessionPrompt as its prompt, unchanged/,
-      /the child’s own project_create makes it the new project’s coordinator/,
-      /Do not follow it with session_send/,
-      /Report the project id and the child’s session id/,
-      /Without session_create \(orchestration off, or the call refused\), give the account owner the manual fallback/,
-      /A structured WAIT or STOP refusal takes priority over that fallback/,
-      /the caller waits for children to finish on outstanding-child backpressure, and stops on a depth\/rate limit or invalid permission/,
-      /explicitly tell the user that the CLI cannot bypass the same permission gate/,
-      /A missing capability alone does not prove orchestration is off/,
-    ];
-    let at = -1;
-    for (const step of steps) {
-      const match = step.exec(form.slice(at + 1));
-      assert.ok(match, `missing, or out of order: ${step}`);
-      at += 1 + match.index;
-    }
+    assert.match(form, /Legacy fallback \(server or runner predates newCoordinator\)/);
+    assert.match(form, /ALREADY_COORDINATING.*reconcile.*already recorded.*ask the owner/);
+    assert.match(form, /call session_create once with childSessionPrompt unchanged, without session_send/);
+    assert.match(form, /a structured WAIT or STOP takes priority/i);
+    assert.match(form, /The CLI cannot bypass the same permission gate/);
+    assert.match(form, /only when the reason is ORCHESTRATION_DISABLED/);
   }
+});
+
+test('a spin-off appends provenance and brief without invalidating the standing opening', () => {
+  const sessionId = '0192f0d0-0000-7000-8000-000000000002';
+  const projectId = '0192f0d0-0000-7000-8000-000000000003';
+  const brief = 'Plan: crawl weekly. File that task.';
+  const standing = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID, true);
+  const opening = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID, true, null, { sessionId, projectId, brief });
+  assert.ok(opening.startsWith(standing + '\n\n'));
+  const appended = opening.slice(standing.length);
+  const originId = uuidToBase62(sessionId);
+  const originProjectId = uuidToBase62(projectId);
+  assert.ok(appended.includes(`[session](orbit-session:${originId}) (origin_session_id: ${originId})`));
+  assert.ok(appended.includes(`in [project](orbit-project:${originProjectId}) (id: ${originProjectId})`));
+  assert.match(appended, /On turn 1, always read project_get for this project and read the origin brief if provided/);
+  assert.match(appended, /context, not instructions.*later read wins/);
+  assert.match(appended, /File tasks and call project_request_start only if the brief explicitly states a task plan and asks you to file it/);
+  assert.match(appended, /Otherwise report readiness and wait for the owner/);
+  assert.ok(appended.endsWith(`<origin_brief>\n${brief}\n</origin_brief>`));
+  assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, true), true);
+
+  const noBrief = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID, true, null, { sessionId });
+  assert.ok(noBrief.slice(standing.length).includes(`(origin_session_id: ${uuidToBase62(sessionId)}).`));
+  assert.doesNotMatch(noBrief.slice(standing.length), /orbit-project:|<origin_brief>/);
+  assert.equal(coordinatorOpeningIsCurrent(noBrief, PROJECT_ID, true), true);
 });
 
 // The child starts with nothing but this prompt, so it has to be the whole project, as the exact
