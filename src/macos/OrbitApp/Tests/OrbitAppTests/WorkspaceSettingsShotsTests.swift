@@ -5,13 +5,13 @@ import XCTest
 
 private final class WorkspaceShotsProtocol: URLProtocol, @unchecked Sendable {
     static let workspace = """
-    {"id":"ws","name":"orbit-ws01","source":"GITHUB","repoUrl":"https://github.com/jianghaiLong-xy/orbit",
+    {"id":"ws","name":"orbit-ws01","source":"GITHUB","repoUrl":"https://github.com/acme/orbit",
      "sessionCount":26,"enableWorktree":true,"landing":{"mode":"PUSH_AS_ME","pushAsMe":{"available":true}},
      "recommendedMachineId":"m1","machines":[
        {"id":"m1","runnerId":"cloud","schedulingMode":"AUTO","cloneState":"READY","workDir":"/home/orbit/orbit",
         "runner":{"id":"cloud","name":"Orbit Cloud","online":true,"capabilities":["os:linux","provider:claude","provider:codex"]}},
-       {"id":"m2","runnerId":"mini","schedulingMode":"AUTO","cloneState":"READY","workDir":"/Users/long/orbit",
-        "runner":{"id":"mini","name":"long's Mac mini","online":true,"capabilities":["os:darwin","provider:claude","provider:codex"]}}
+       {"id":"m2","runnerId":"mini","schedulingMode":"AUTO","cloneState":"READY","workDir":"/Users/me/orbit",
+        "runner":{"id":"mini","name":"Studio Mac mini","online":true,"capabilities":["os:darwin","provider:claude","provider:codex"]}}
      ]}
     """
 
