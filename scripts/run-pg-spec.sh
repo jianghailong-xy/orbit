@@ -124,19 +124,20 @@ rm -rf "$API/build"
 # RUN_PG_SPEC_COMPILE=specs compiles only the named specs and what they import, plus src/main.ts (the specs that
 # start an apiserver run build/main.js, which no spec imports), into the same
 # build/ layout (rootDir is src). For machines whose memory cap kills the whole test tree's tsc;
-# the rest of the tree is then not type-checked by this run. RUN_PG_SPEC_TSC_FLAGS is laid after the
-# project flag either way: `--singleThreaded` keeps a whole-tree compile under a job memory ceiling that
-# kills the default parallel build (about 3.7 GB instead of 5.9 GB).
+# the rest of the tree is then not type-checked by this run. Either way the compile goes through
+# scripts/apiserver-test-compile.sh: one at a time on this host, and `--singleThreaded`, which keeps a
+# whole-tree compile under a job memory ceiling that kills the default parallel build (about 3.7 GB
+# instead of 5.9 GB). RUN_PG_SPEC_TSC_FLAGS is laid after the project flag, so it can override that.
 # shellcheck disable=SC2086
 case "${RUN_PG_SPEC_COMPILE:-}" in
   '')
-    ( cd "$API" && "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} ) || die "tsconfig.test.json failed to compile"
+    ( cd "$API" && bash "$REPO/scripts/apiserver-test-compile.sh" "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} ) || die "tsconfig.test.json failed to compile"
     ;;
   specs)
     SUBSET="$API/.tsconfig.pg-specs.$$.json"
     "$NODE" -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ extends: "./tsconfig.test.json", files: process.argv.slice(2), include: [] }))' \
       "$SUBSET" "${SPECS[@]}" "$API/src/main.ts" || die "could not write the subset tsconfig"
-    ( cd "$API" && "$TSC" -p "$SUBSET" ${RUN_PG_SPEC_TSC_FLAGS:-} ); status=$?
+    ( cd "$API" && bash "$REPO/scripts/apiserver-test-compile.sh" "$TSC" -p "$SUBSET" ${RUN_PG_SPEC_TSC_FLAGS:-} ); status=$?
     rm -f "$SUBSET"
     [ "$status" = 0 ] || die "the named specs failed to compile"
     ;;
