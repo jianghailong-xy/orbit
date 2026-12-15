@@ -139,7 +139,7 @@ test('an answer that cannot be read is asked for again, a bounded number of time
 test('a commit the reason names is in the prompt with what it changed itself; one the snapshot does not hold is said to be unknown', async () => {
   const asked = model('{"verdict": "escalate", "rationale": "unsure"}');
   await researchWikiChallenge(challenge({ reason: `Outdated by ${FIX.slice(0, 9)}: a merge no longer waits.` }), snapshot(), [], asked.ask);
-  const { commits } = JSON.parse(asked.prompts[0]!) as { commits: Array<{ sha: string; files: string[]; changes: Record<string, string> }> };
+  const { commits } = JSON.parse(asked.prompts[0]!.split('\n\n')[0]!) as { commits: Array<{ sha: string; files: string[]; changes: Record<string, string> }> };
   assert.equal(commits[0]!.sha, FIX);
   assert.deepEqual(commits[0]!.files, ['M src/queue.ts'], 'not src/sibling.ts, which is the commit listed next and no change of this one');
   assert.match(commits[0]!.changes['src/queue.ts']!, /^- .*wait for the current turn to finish/mu);
@@ -147,7 +147,7 @@ test('a commit the reason names is in the prompt with what it changed itself; on
 
   const unknown = model(answer({ verdict: 'keep', rationale: 'src/queue.ts still has queueMerge.' }), CONFIRM);
   const found = await researchWikiChallenge(challenge({ reason: 'Outdated by fd457e8d7: a merge no longer waits.' }), snapshot(), [], unknown.ask);
-  assert.deepEqual((JSON.parse(unknown.prompts[0]!) as { unknownCommits: string[] }).unknownCommits, ['fd457e8d7']);
+  assert.deepEqual((JSON.parse(unknown.prompts[0]!.split('\n\n')[0]!) as { unknownCommits: string[] }).unknownCommits, ['fd457e8d7']);
   assert.equal(found.verdict, 'escalate', 'a keep cannot answer a commit nobody could read');
   assert.deepEqual(found.unknownCommits, ['fd457e8d7']);
 });
@@ -158,7 +158,7 @@ test('where a missing file\'s content went is in the prompt, with what the file 
     title: 'A failed balance query never shows zero', summary: 'BalancePanel shows the reason and a retry when the balance query fails.', paths: ['src/pages/BalancePage.tsx'], state: 'missing',
     reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/pages/BalancePage.tsx is missing. Quarantined.`,
   }), snapshot(), [], asked.ask);
-  const material = JSON.parse(asked.prompts[0]!) as { files: Record<string, string | null>; missing: Array<{ path: string; lastSeenAt: string; removedBy: string; movedTo: string[]; before: string }>;
+  const material = JSON.parse(asked.prompts[0]!.split('\n\n')[0]!) as { files: Record<string, string | null>; missing: Array<{ path: string; lastSeenAt: string; removedBy: string; movedTo: string[]; before: string }>;
     commits: Array<{ sha: string; removed: string[]; changes: Record<string, string> }> };
   assert.equal(material.files['src/pages/BalancePage.tsx'], null);
   assert.equal(material.missing[0]!.path, 'src/pages/BalancePage.tsx');
@@ -188,7 +188,7 @@ test('the evidence stays within its bound, and a long file is shown where it men
 
 /** The research of an answer the second reading would confirm: what is left of its verdict is what the code holds it to. */
 async function settled(over: Record<string, unknown>, about: Parameters<typeof challenge>[0] = {}): Promise<{ verdict: string; rationale: string }> {
-  return researchWikiChallenge(challenge(about), snapshot(), [], async (_id, system) => (system.startsWith('A reader proposes') ? CONFIRM : answer(over)));
+  return researchWikiChallenge(challenge(about), snapshot(), [], async (_id, _system, prompt) => (prompt.includes('{"proposal":') ? CONFIRM : answer(over)));
 }
 
 test('a keep that does not answer the challenge\'s reason, or shows nothing of the claim, settles nothing', async () => {
@@ -228,6 +228,12 @@ test('a retire that rests on a file not mentioning the subject, or only on a fil
   { title: 'BalancePage never draws a zero', summary: 'A failed balance query offers a retry.', paths: ['src/pages/BalancePage.tsx'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
   assert.equal(gone.verdict, 'escalate', 'its content moved');
   assert.equal((await settled({})).verdict, 'retire', 'the file says otherwise');
+});
+
+test('what else an answer puts beside its quotes is passed over', async () => {
+  const quote = { path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' };
+  const found = await settled({ evidence: [quote, { path: 'src/queue.ts', quote: null }, null, 'src/queue.ts'] });
+  assert.equal(found.verdict, 'retire');
 });
 
 test('an amend must change the summary, and a proposal the second reading rejects settles nothing', async () => {
