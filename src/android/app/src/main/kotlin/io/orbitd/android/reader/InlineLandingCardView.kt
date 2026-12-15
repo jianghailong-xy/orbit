@@ -463,7 +463,8 @@ internal fun InlineLandingCandidateCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, candidate.taskCount)}",
+                        // The Details sheet's title is narrower than the chat; its task count is in the chat card's call label.
+                        "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, if (startExpanded) 0 else candidate.taskCount)}",
                         Modifier.weight(1f).testTag("$tag:title"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -488,12 +489,15 @@ internal fun InlineLandingCandidateCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     } ?: Spacer(Modifier.weight(1f))
-                    Text(
-                        if (expanded) "${LandingCandidateCopy.collapse} ⌃" else "${LandingCandidateCopy.expand} ⌄",
-                        Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("$tag:expand"),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent,
-                    )
+                    // The Details sheet shows the receipt open; folding it there would only hide what was asked for.
+                    if (!startExpanded) {
+                        Text(
+                            if (expanded) "${LandingCandidateCopy.collapse} ⌃" else "${LandingCandidateCopy.expand} ⌄",
+                            Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("$tag:expand"),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = accent,
+                        )
+                    }
                 }
                 val summary = InlineLandingCalls.compactReceiptSummary(candidate)
                 if (summary.isNotEmpty()) {
@@ -560,6 +564,8 @@ internal fun InlineLandingCandidateCard(
                     reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${ReviewCopy.coordinatorSorting}"
                     reviewMode == OwnerReviewMode.QUESTION -> "◆ ${ReviewCopy.oneQuestionBeforeLanding(candidate.targetBranch)}"
                     reviewMode == OwnerReviewMode.UNTRUSTED -> "◆ ${ReviewCopy.untrustedTitle}"
+                    // The Details sheet uses the compact card's shorter title, so a phone shows it whole.
+                    startExpanded -> InlineLandingCalls.compactTitle(candidate)
                     isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
                     isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
                     else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
@@ -629,37 +635,44 @@ internal fun InlineLandingCandidateCard(
             // Footer + inline actions
             if (isApproval) {
                 val quiet = reviewMode == OwnerReviewMode.COORDINATOR && !decideMyself
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (quiet) Arrangement.End else Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (quiet) {
+                if (quiet) {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(ReviewCopy.nothingToDoYet, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = muted)
                         TextButton(
                             onClick = { decideMyself = true },
                             colors = ButtonDefaults.textButtonColors(contentColor = muted),
                             modifier = Modifier.testTag("$tag:decide-myself"),
                         ) { Text("${ReviewCopy.decideMyself} ›") }
+                    }
+                } else {
+                    // The tree seal on its own line and the owner's buttons together on the next, so a narrow card never splits them.
+                    val unrun = unfinishedInjectionCount(candidate, reviewMode)
+                    if (unrun > 0) {
+                        Text(ReviewCopy.checksDidntRun(unrun), Modifier.testTag("$tag:unrun"), style = MaterialTheme.typography.labelSmall,
+                            color = muted)
                     } else {
-                        val unrun = unfinishedInjectionCount(candidate, reviewMode)
-                        if (unrun > 0) {
-                            Text(ReviewCopy.checksDidntRun(unrun), Modifier.testTag("$tag:unrun"), style = MaterialTheme.typography.labelSmall,
-                                color = muted)
-                        } else {
-                            InlineLandingCalls.treeSeal(candidate)?.let { seal ->
-                                Text(
-                                    "✓ $seal",
-                                    Modifier.testTag("$tag:verified-tree"),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = success,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
+                        InlineLandingCalls.treeSeal(candidate)?.let { seal ->
+                            Text(
+                                "✓ $seal",
+                                Modifier.testTag("$tag:verified-tree"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = success,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
-                        if (reviewMode != OwnerReviewMode.QUESTION) {
+                    }
+                    if (reviewMode != OwnerReviewMode.QUESTION) {
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
                             if (candidate.ownerMayDecline) {
                                 OutlinedButton(
                                     onClick = { declineOpen = true },
@@ -841,7 +854,7 @@ private fun CompactLandingCandidateCard(
                 StatusPill(statusText, tint, "$tag:status")
             }
             if (!candidate.isLanded && !isDeclined) {
-                FiveStageProgressStrip(stages = InlineLandingCalls.reviewStages(candidate, reviewMode), tag = "$tag:stages", dense = true)
+                FiveStageProgressStrip(stages = InlineLandingCalls.reviewStages(candidate, reviewMode), tag = "$tag:stages")
             }
             // The line keeps the row's width; on a phone Not now and Merge go on their own row below it, so neither the
             // line nor Details is squeezed out and a tap on the card's middle is not a tap on a button.
@@ -1003,9 +1016,9 @@ private fun CompactLandingCandidateCard(
     }
 }
 
-/** [dense]: the compact card's strip, tighter so all five chips fit a phone's width without scrolling. */
+/** Tight enough that all five chips fit a phone's width, in the chat card and in the Details sheet, without scrolling. */
 @Composable
-internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String, dense: Boolean = false) {
+internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String) {
     val success = LocalOrbitColors.current.success
     val accent = MaterialTheme.colorScheme.primary
     val danger = MaterialTheme.colorScheme.error
@@ -1019,7 +1032,7 @@ internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String,
             .horizontalScroll(rememberScrollState())
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (decision || dense) 2.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         stages.forEachIndexed { idx, stage ->
             if (idx > 0) {
@@ -1042,7 +1055,7 @@ internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String,
                 Modifier
                     .background(bg, RoundedCornerShape(6.dp))
                     .border(1.dp, ink.copy(alpha = if (stage.state == LandingStageState.PENDING) 0.2f else 0.4f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = if (decision) 4.dp else if (dense) 5.dp else 7.dp, vertical = 3.dp)
+                    .padding(horizontal = if (decision) 4.dp else 5.dp, vertical = 3.dp)
                     .testTag("$tag:${stage.id}"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (stage.state == LandingStageState.ACTIVE || stage.state == LandingStageState.DONE) FontWeight.SemiBold else FontWeight.Normal,

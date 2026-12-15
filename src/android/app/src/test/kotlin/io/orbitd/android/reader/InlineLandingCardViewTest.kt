@@ -700,6 +700,8 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         compose.onNodeWithTag("$tag:tree-seal").assertTextEquals("✓ verified tree 5e5bfca == landed tree 5e5bfca")
         compose.onNodeWithTag("$tag:steps:s1:kind").assertExists()
+        // The sheet's receipt is drawn open, with nothing to fold it.
+        compose.onNodeWithTag("$tag:expand").assertDoesNotExist()
     }
 
     @Test fun chatLineNamesTheFailedCheckAndTheQuietWait() {
