@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -98,6 +99,16 @@ const (
 // makes a message of its own. The session has to go on, and the wake to run.
 func redeliverWhileCompletionWaits(t *testing.T, h *kimiServerTestHarness, sent *recordKimiPrompts, startTimeout time.Duration) {
 	t.Helper()
+	defer func() {
+		if t.Failed() {
+			h.evMu.Lock()
+			defer h.evMu.Unlock()
+			t.Logf("requests sent: %+v", sent.requests())
+			for _, e := range h.events {
+				t.Logf("event %s: %s", e.typ, clip(fmt.Sprint(e.payload), 300))
+			}
+		}
+	}()
 	answerCompletion := h.holdCompletion("turn-1")
 	h.inbox <- RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "start work"}
 	h.waitForEvent(startTimeout, func(_ string, typ string, p map[string]interface{}) bool {
