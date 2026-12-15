@@ -1514,7 +1514,7 @@ export function CandidateReceiptCard({
 
   // ── F · Agents are fixing a check (FAILED · VERIFICATION_INCOMPLETE): not an owner card, no buttons ──
   if (agentsFixing) {
-    const projectName = project.data?.name?.trim() || null;
+    const projectName = project.data?.title?.trim() || null;
     const fixing = steps.find((st) => st.status === 'FAILED' || st.status === 'INCONCLUSIVE') ?? null;
     return (
       <section

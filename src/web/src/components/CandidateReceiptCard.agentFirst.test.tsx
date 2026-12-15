@@ -80,7 +80,7 @@ function e2Candidate(): ProjectLandingCandidateDto {
 }
 
 async function mount(candidate: ProjectLandingCandidateDto): Promise<void> {
-  const project = { name: 'Antigravity Auto Mode', coordinatorSessionId: '35Coordinator0000001' };
+  const project = { title: 'Antigravity Auto Mode', coordinatorSessionId: '35Coordinator0000001' };
   apiMock.mockImplementation(async (path: string) => {
     if (path === '/projects/P') return project;
     if (path === '/projects/P/open-items') return { needsYou: [], withCoordinator: [] };
@@ -321,7 +321,7 @@ describe('§3.6 / §10 extras: a queued approval, a landing that moved on, a rep
           candidateTreeSha: 'x', policyRevision: 4, approvalQueued: true,
         };
       }
-      if (path === '/projects/P') return { name: 'P' };
+      if (path === '/projects/P') return { title: 'P' };
       return { needsYou: [], withCoordinator: [] };
     });
     const merge = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === COPY.MERGE_INTO('main'));
