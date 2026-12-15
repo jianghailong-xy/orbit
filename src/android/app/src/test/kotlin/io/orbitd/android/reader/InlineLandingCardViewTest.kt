@@ -539,7 +539,7 @@ class InlineLandingCardViewTest {
 
     // Frames C–G on the compact card: the web's compact card (CandidateReceiptCard `compact`) state by state.
 
-    private val reviewProject = Json.parseToJsonElement("""{"name":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
+    private val reviewProject = Json.parseToJsonElement("""{"title":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
 
     private fun heldCandidate(holder: String, reason: String) = sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true).copy(
         reviewHolder = holder,
@@ -575,6 +575,7 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:details").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("$tag:details-sheet").assertExists()
+        compose.onNode(hasText("Coordinator · Acme Notes") and hasAnyAncestor(hasTestTag("$tag:details-sheet")), useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("$tag:decide-myself").assertTextEquals("Decide myself ›").performClick()
         compose.waitForIdle()
         compose.onNode(hasTestTag("$tag:decline") and hasAnyAncestor(hasTestTag("$tag:details-sheet"))).assertTextEquals("Decline…")

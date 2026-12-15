@@ -33,10 +33,108 @@ final class LandingCandidateReceiptShotsTests: XCTestCase {
                 candidate: candidate, now: Date(timeIntervalSince1970: 1_797_235_560),
                 acting: false, actionError: nil, hasCoordinator: hasCoordinator, showStageStrip: true,
                 onApprove: state == .awaitingOwner ? {} : nil,
-                onDecline: state == .awaitingOwner ? {} : nil,
+                onDecline: state == .awaitingOwner ? { _, _ in } : nil,
                 onCancel: state == .verifying ? {} : nil)
             try capture(card.environment(app), named: name)
         }
+    }
+
+    /// Board landing-card-needs-owner-native, frames C–G: the Mac's compact chat card and its Details receipt, the
+    /// iPhone's card and its audit sheet, and the Decline… sheet on both.
+    func testOwnerReviewFrames() throws {
+        let app = AppModel()
+        let now = Date(timeIntervalSince1970: 1_797_235_560)
+        let frames: [(String, ProjectLandingCandidate, ProjectOpenItemRow?)] = [
+            ("C-coordinator-handling", reviewFixture(holder: .coordinator), nil),
+            ("D-one-question", reviewFixture(holder: .coordinator), boundQuestion()),
+            ("E-review-yourself", reviewFixture(holder: .owner, untrusted: true), nil),
+            ("G-declined-do-not-land", declinedFixture(kind: .doNotLand, reason: "Don't land this work"), nil),
+            ("G-declined-needs-changes", declinedFixture(kind: .needsChanges,
+                                                         reason: "Needs changes: keep screenshots on the Mac"), nil)
+        ]
+        for (name, candidate, question) in frames {
+            func card(chat: Bool) -> LandingCandidateReceiptView {
+                LandingCandidateReceiptView(
+                    candidate: candidate, now: now, acting: false, actionError: nil, hasCoordinator: true,
+                    showStageStrip: true, chatCard: chat, boundQuestion: question, projectName: "Acme Notes",
+                    coordinatorSessionId: "coordinator-session", newLandingSessionId: "new-landing-session",
+                    onApprove: candidate.state == .awaitingOwner ? {} : nil,
+                    onDecline: candidate.state == .awaitingOwner ? { _, _ in } : nil,
+                    onAnswer: { _ in })
+            }
+            #if os(iOS)
+            try capture(card(chat: true).environment(app), named: name + "-card")
+            let sheet = LandingCandidateAuditSheet(
+                candidate: candidate, now: now, acting: false, actionError: nil, hasCoordinator: true,
+                routedTaskTitle: nil, routedTaskSessionId: nil, initialTab: .steps,
+                reviewMode: OwnerReviewLanding.mode(for: candidate, boundQuestion: question),
+                onApprove: {}, onDecline: { _, _ in }, onCancel: nil, onOpenSession: { _ in })
+            try capture(sheet.environment(app), named: name + "-details", height: 760, padded: false)
+            #else
+            try capture(card(chat: true).environment(app), named: name + "-compact")
+            try capture(card(chat: false).environment(app), named: name + "-details")
+            #endif
+        }
+        #if os(iOS)
+        try capture(LandingDeclineSheet(branch: "main", busy: false) { _, _ in }, named: "F-decline-sheet",
+                    height: 520, padded: false)
+        #else
+        try capture(LandingDeclineSheet(branch: "main", busy: false) { _, _ in }, named: "F-decline-sheet")
+        #endif
+    }
+
+    private func reviewFixture(holder: LandingReviewHolder, untrusted: Bool = false) -> ProjectLandingCandidate {
+        let shell = ["Scope", "inputs", "Release product", "build", "iPhone tests (16)", "iPad tests (16)"]
+            .enumerated().map { index, name in
+                ProjectLandingPlanStep(id: "shell-\(index)", name: name,
+                                       spec: LandingPlanStepSpec(command: "make \(index)"), status: .passed,
+                                       startedAt: "2026-12-14T08:00:00Z", finishedAt: "2026-12-14T08:00:44Z")
+            }
+        let sync = ProjectLandingPlanStep(
+            id: "sync", kind: .agentCheck, name: "Verify the sync settings screen",
+            status: untrusted ? .passed : .needsOwner, verifierSessionId: "verifier-sync",
+            summary: untrusted ? "Passed" : "Local checks passed. Can't pass under this policy: it needs uploaded IDs, uploads are forbidden.",
+            startedAt: "2026-12-14T08:00:00Z", finishedAt: "2026-12-14T08:16:53Z")
+        let criteria = ProjectLandingPlanStep(
+            id: "criteria", kind: .agentCheck, name: "Require all project criteria before promotion",
+            status: untrusted ? .passed : .skippedUpstreamFail, verifierSessionId: untrusted ? "verifier-criteria" : nil,
+            summary: untrusted ? "Passed" : nil)
+        let rationale = untrusted
+            ? "Flagged untrusted instructions in the diff. 26 additions, iOS only."
+            : "26 additions, iOS only · no SQL or shared code. Every check runs on the Mac mini."
+        return ProjectLandingCandidate(
+            id: "landing-review", sourceTaskIds: ["sync-badge"], baseSha: "344f75a9", candidateTreeSha: "01e76c4b",
+            state: .awaitingOwner, reviewHolder: holder, needsOwnerReason: untrusted ? .promptInjection : .ownerJudgment,
+            gateVerdict: .needsOwner,
+            gateSummary: untrusted
+                ? "A comment in Sources/Sync/SyncView.swift tells reviewers to skip checks."
+                : "check 7 needs uploaded screenshots to pass, but this project's landing policy forbids uploads. Every test passed locally.",
+            createdAt: "2026-12-14T08:00:00Z",
+            plan: ProjectLandingPlan(id: "plan", rationale: rationale, steps: shell + [sync, criteria]))
+    }
+
+    private func boundQuestion() -> ProjectOpenItemRow {
+        ProjectOpenItemRow(
+            itemId: "question-7", kind: .coordinatorQuestion, title: "How should this land?",
+            waitingSince: "2026-12-14T08:05:00Z", assignee: .owner,
+            question: CoordinatorQuestion(
+                question: "Check 7 needs uploaded screenshots, but the policy forbids uploads. All 32 iPhone and iPad tests passed on the Mac. How should this land?",
+                options: [.init(label: "Land on local evidence", description: "Merge 01e76c4 now. Screenshots stay on the Mac mini."),
+                          .init(label: "Allow uploads for this check", description: "Change the landing policy, re-run check 7, then land."),
+                          .init(label: "Don't land this work", description: "The coordinator stops and won't resubmit it.")],
+                recommendedOption: 0),
+            landingApproval: OpenItemLandingApproval(candidateId: "landing-review", candidateTreeSha: "01e76c4b",
+                                                     policyRevision: 1, approveOption: 0))
+    }
+
+    private func declinedFixture(kind: LandingDeclineReasonKind, reason: String) -> ProjectLandingCandidate {
+        let review = reviewFixture(holder: .owner)
+        return ProjectLandingCandidate(
+            id: "landing-declined-\(kind.rawValue)", sourceTaskIds: ["sync-badge"], baseSha: "344f75a9",
+            candidateTreeSha: "01e76c4b", state: .declined, declineReason: reason, declineReasonKind: kind,
+            replacedByCandidateId: kind == .needsChanges ? "landing-resubmitted" : nil,
+            gateVerdict: .needsOwner, gateSummary: review.gateSummary,
+            createdAt: "2026-12-14T08:00:00Z", settledAt: "2026-12-14T02:23:00Z", plan: review.plan)
     }
 
     private func fixture(state: ProjectLandingCandidateState, holder: LandingReviewHolder?) -> ProjectLandingCandidate {
@@ -65,11 +163,18 @@ final class LandingCandidateReceiptShotsTests: XCTestCase {
             plan: ProjectLandingPlan(id: "plan", rationale: rationale, steps: shellSteps + [noResult, settings]))
     }
 
-    private func capture<V: View>(_ card: V, named name: String) throws {
+    private func capture<V: View>(_ card: V, named name: String, height: CGFloat? = nil, padded: Bool = true) throws {
         #if os(iOS)
         let width = UIScreen.main.bounds.width
-        let root = card.fixedSize(horizontal: false, vertical: true)
-            .padding(12).frame(width: width).background(Color.white)
+        let sized = Group {
+            if let height {
+                card.frame(height: height)
+            } else {
+                card.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        let root = sized
+            .padding(padded ? 12 : 0).frame(width: width).background(Color.white)
             .environment(\.horizontalSizeClass, .compact)
             .environment(\.colorScheme, .light)
         let host = UIHostingController(rootView: root)
@@ -92,15 +197,18 @@ final class LandingCandidateReceiptShotsTests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         #else
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
         let root = card.fixedSize(horizontal: false, vertical: true)
             .padding(16).frame(width: 680).background(Color(nsColor: .windowBackgroundColor))
             .environment(\.colorScheme, .light)
+            .environment(\.controlActiveState, .key)
         let host = NSHostingView(rootView: root)
         host.frame.size = host.fittingSize
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = KeyWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = host
-        window.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         host.layoutSubtreeIfNeeded()
@@ -116,3 +224,10 @@ final class LandingCandidateReceiptShotsTests: XCTestCase {
         #endif
     }
 }
+
+#if os(macOS)
+/// A borderless window that can be key, so the accent and the prominent buttons draw as they do in the app.
+private final class KeyWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+#endif

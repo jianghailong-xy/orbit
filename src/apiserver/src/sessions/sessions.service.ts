@@ -8179,6 +8179,14 @@ export class SessionsService {
     return rows[0] ?? null;
   }
 
+  /** Whether a message or `!` command waits for the next turn: one the running turn has not taken. */
+  private async nextTurnWaiting(tx: Prisma.TransactionClient, sessionId: string): Promise<boolean> {
+    const waiting = await tx.conversationTurn.count({
+      where: { sessionId, kind: { in: ['message', 'shell'] }, status: 'PENDING' },
+    });
+    return waiting > 0;
+  }
+
   /**
    * Tell the sender where its turn actually landed, from the same row-locked queue snapshot that
    * decides and inserts it. A PENDING message/shell is only waiting when another executable turn
@@ -8934,9 +8942,14 @@ export class SessionsService {
           // This is the exact N-1 rule. It remains inside the Session serialization boundary, but
           // intentionally has no target address or routing-v1 receipt: old clients sent one
           // unqualified message and the old server chose steer vs queue from the live turn.
+          // While a message already waits for the next turn, a new one joins it there: steering it
+          // into the running turn would jump the queue (owner decision of 2026-11-14, which the
+          // web composer kept on its own until clients stopped choosing). Behind a turn that is
+          // starting, it is taken into that turn once it runs (joinStartingTurn).
           kind = dto.kind === 'shell'
             ? 'shell'
             : (await this.liveEngineTurn(tx, id))
+                && !(await this.nextTurnWaiting(tx, id))
                 && (await this.runtimeTakesLegacySteer(tx, session))
               ? 'steer'
               : 'message';
