@@ -52,6 +52,15 @@ const openUrls = (card: FeishuCard): string[] =>
   tagged(card, 'button').flatMap((b) => ((b.behaviors as { type: string; default_url?: string }[]) ?? [])
     .filter((x) => x.type === 'open_url').map((x) => x.default_url!));
 
+test('project creation cards show coordinator mode only in full detail', () => {
+  const card = (coordinator: unknown, detail: FeishuMessageDetail = 'FULL') => renderFeishuCard({
+    kind: 'approval', sessionTitle: 'Session', approvals: [{ id: 'a', toolName: 'orbit_project_create', input: { title: 'New', coordinator } }],
+  }, ctx(detail));
+  assert.ok(holds(card({ mode: 'new', currentProject: { title: 'Existing' }, workspace: { name: 'Home' } }), 'This session coordinates Existing and stays with it. A new coordinator session opens in Home.'));
+  assert.ok(holds(card({ mode: 'bind' }), "This session becomes this project's coordinator."));
+  assert.ok(!holds(card({ mode: 'new', currentProject: { title: 'Existing' } }, 'TITLES_ONLY'), 'Existing'));
+});
+
 interface Case {
   name: string;
   alert: FeishuAlert;

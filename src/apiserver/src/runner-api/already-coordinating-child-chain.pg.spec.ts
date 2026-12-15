@@ -1,5 +1,5 @@
 /**
- * ALREADY_COORDINATING's recovery chain end to end (docs/recovery-contract.md §9), against a real
+ * Legacy project_create (without newCoordinator) and its ALREADY_COORDINATING recovery chain end to end (docs/recovery-contract.md §9), against a real
  * PostgreSQL and the real runner doors: `RunnerProjectsController` for project_create and
  * `RunnerSessionsController` for session_create, with the create receipts in front of both.
  *
@@ -93,7 +93,7 @@ function argumentsIn(prompt: string): Record<string, unknown> {
   return JSON.parse(block[2]) as Record<string, unknown>;
 }
 
-test('ALREADY_COORDINATING: reconcile, ask, one child, and the child coordinates the new Project', {
+test('legacy ALREADY_COORDINATING: reconcile, ask, one child, and the child coordinates the new Project', {
   skip, concurrency: 1, timeout: 300_000,
 }, async (t) => {
   const url = URL!;
@@ -251,6 +251,7 @@ test('ALREADY_COORDINATING: reconcile, ask, one child, and the child coordinates
 
     const bRow = await prisma.project.findUniqueOrThrow({ where: { id: toUuid(b.id as string) } });
     assert.equal(bRow.coordinatorSessionId, childId, 'the new Project is coordinated by the child');
+    assert.equal(bRow.originSessionId, null, 'the legacy path is not a spin-off');
     assert.equal(bRow.goal, projectB.goal);
     assert.equal(bRow.instructions, projectB.instructions);
     const criteria = await prisma.projectAcceptanceCriterionDefinition.findMany({
