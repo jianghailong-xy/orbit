@@ -7,7 +7,9 @@
 #   spike.sh scripts                         refresh the spike-scripts ConfigMap from pod/
 #   spike.sh qsd NAME IMAGE                  start a confined qemu-storage-daemon for kubernetes/microvm-spike/IMAGE
 #   spike.sh qsd-stop NAME
-#   spike.sh clh-up NAME QSD ROOT MEM [GUEST_ARGS]   create a Cloud Hypervisor Pod (ROOT blk|pmem, MEM e.g. 4G)
+#   spike.sh clh-up NAME QSD ROOT MEM [GUEST_ARGS]   create a Cloud Hypervisor Pod (ROOT blk|pmem, MEM e.g. 4G) from
+#                                                    image $SPIKE_IMAGE
+#   spike.sh idle-up COUNT ROOT MEM [GUEST_ARGS]     COUNT runners in one Pod (k8s/idle-pod.yaml), VM N on qsd iN
 #   spike.sh runc-init                       the baseline's PVC and its one-time root init Pod
 #   spike.sh runc-up                         create the runc baseline Pod
 #   spike.sh guest NAME < script             run a script as root in the Pod's guest
@@ -22,7 +24,9 @@ RUNNER_IMAGE=10.66.0.3:30500/orbit-cloud-runner@sha256:e8cfc001999dec7e2db46e7a9
 REMOTE=/root/orbit-microvm-spike
 s3() { ssh -p 1522 -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 root@10.66.0.3 "$@"; }
 k() { s3 kubectl -n "$NS" "$@"; }
-ts() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+# Creates a Pod from stdin on .3 and prints .3's own clock (ms) just before and after: the wake time's start.
+CREATE='echo "create-start $(date -u +%FT%T.%3NZ)"; kubectl create -f - -o name; echo "create-returned $(date -u +%FT%T.%3NZ)"'
+
 render() { # FILE KEY=VALUE...
   local file=$1; shift
   local text; text=$(cat "$HERE/k8s/$file")
@@ -59,21 +63,22 @@ qsd-stop)
   s3 "systemctl stop orbit-microvm-spike-qsd-${1:?NAME}; systemctl is-active orbit-microvm-spike-qsd-$1 || true" ;;
 clh-up)
   name=${1:?NAME} qsd=${2:?QSD} root=${3:?ROOT} mem=${4:?MEM} args=${5:-}
-  image=$(s3 "k3s ctr -n k8s.io images ls -q | grep -m1 '^docker.io/library/orbit-microvm-spike:'" | sed 's|^docker.io/library/||')
+  image=${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG, as imported}
   # The guest's memory, plus 512 MiB for Cloud Hypervisor and the root file's page cache charged to the container.
   vmm_memory=$(( ${mem%G} * 1024 + 512 ))Mi
   render clh-pod.yaml NAME="$name" IMAGE="$image" QSD="$qsd" ROOT="$root" MEM="$mem" VMM_MEMORY="$vmm_memory" \
-    GUEST_ARGS="$args" | s3 kubectl create -f - -o jsonpath='{.metadata.creationTimestamp}{" created "}{.metadata.name}{"\n"}'
-  echo "client: $(ts) create returned" ;;
+    GUEST_ARGS="$args" | s3 "$CREATE" ;;
+idle-up)
+  count=${1:?COUNT} root=${2:?ROOT} mem=${3:?MEM} args=${4:-}
+  render idle-pod.yaml IMAGE="${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG}" COUNT="$count" ROOT="$root" MEM="$mem" \
+    GUEST_ARGS="$args" | s3 "$CREATE" ;;
 runc-init)
   render runc-pvc.yaml | s3 kubectl apply -f -
   render runc-init-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" | s3 kubectl apply -f -
   s3 "kubectl -n $NS wait --for=jsonpath='{.status.phase}'=Succeeded pod/spike-runc-init --timeout=600s \
       && kubectl -n $NS logs spike-runc-init && kubectl -n $NS delete pod spike-runc-init --wait" ;;
 runc-up)
-  render runc-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" \
-    | s3 kubectl create -f - -o jsonpath='{.metadata.creationTimestamp}{" created "}{.metadata.name}{"\n"}'
-  echo "client: $(ts) create returned" ;;
+  render runc-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" | s3 "$CREATE" ;;
 guest)
   k exec -i "${1:?NAME}" -c vmm -- python3 /opt/spike-scripts/guest-exec ;;
 put)
