@@ -91,7 +91,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(arm.contains("NavigationStack"), "no second stack for a section that is never shown")
 
         let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertTrue(main.contains("NavigationDrawer(close: {}, live: true, inSidebarColumn: true)"),
+        XCTAssertTrue(main.contains("NavigationDrawer(close: closeSidebarOverPortrait, live: true, inSidebarColumn: true)"),
                       "the iPad's sidebar is the drawer, gear and all")
         XCTAssertFalse(main.contains("model.settingsPresented = true"),
                        "no second way in beside the gear: the macOS source list has none to intercept")

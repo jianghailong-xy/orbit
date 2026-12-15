@@ -364,9 +364,12 @@ final class ProjectsWiringTests: XCTestCase {
     func testTheIPadSidebarIsTheDrawer() throws {
         let main = code(try appSource("Views/MainView.swift"))
         let sidebar = try slice(main, from: "private var sidebar: some View {", to: "\n    }\n")
-        XCTAssertTrue(sidebar.contains("#if os(iOS)\n        NavigationDrawer(close: {}, live: true, inSidebarColumn: true)"
+        XCTAssertTrue(sidebar.contains("#if os(iOS)\n        NavigationDrawer(close: closeSidebarOverPortrait, live: true, inSidebarColumn: true)"
                                        + "\n        #else\n        SectionSidebar("),
                       "the iPad seats the drawer; macOS keeps its source list")
+        let fold = try slice(main, from: "private func closeSidebarOverPortrait() {", to: "\n    }\n")
+        XCTAssertTrue(fold.contains("guard portrait, columnVisibility == .all else { return }\n        folded = true\n        columnVisibility = .doubleColumn"),
+                      "a drawer tap folds the sidebar only in portrait, as a shell fold that landscape brings back")
         // Not the first block: MainView also imports AppKit under its own `#if os(macOS)`.
         let macOS = macOSOnlyBlocks(main).first { $0.contains("struct SectionSidebar: View {") } ?? ""
         XCTAssertTrue(macOS.contains("struct AccountFooter: View {"),
