@@ -3978,6 +3978,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2278_subagent_machine_sync',
       // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
       '2279_subagent_received_sha',
+      // 2280 (renumbered from the branch's 2275, which main claimed) widens three CHECK constraints on
+      // `wiki_changeset_op` (0311 applied_by_mode_op_chk, 0312 verification_op_chk, 0488
+      // answers_challenge_op_chk) to admit `retire` and `supersede`; catalog-only, idempotent DROP IF
+      // EXISTS + ADD CONSTRAINT, no row written, and no preserved relation, trigger, function, or DONE
+      // fence is named.
+      '2280_wiki_reversible_lifecycle_checks',
       // 2282 adds a managed runner's own size, nullable, with a CHECK that holds all four columns together. All existing rows
       // retain their values.
       '2282_managed_runner_size',

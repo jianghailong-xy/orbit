@@ -116,7 +116,20 @@ export type WikiMaintenanceDue = (typeof WIKI_MAINTENANCE_DUE)[number];
 export const WIKI_MAINTENANCE_CATCH_UP = {
   behindHours: 24,
   pauseAfterFailures: 3,
+  /** Exponential-backoff recovery probe for infra-induced catch-up pauses: base wait after pauseAfterFailures, doubling up to max. */
+  infraProbeBaseMinutes: 15,
+  infraProbeMaxMinutes: 360,
 } as const;
+
+/** Backoff delay (ms) before auto-probing recovery on an infra-induced catch-up pause. */
+export function wikiMaintenanceInfraProbeDelayMs(failures: number): number {
+  const extra = Math.max(0, failures - WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures);
+  const minutes = Math.min(
+    WIKI_MAINTENANCE_CATCH_UP.infraProbeMaxMinutes,
+    WIKI_MAINTENANCE_CATCH_UP.infraProbeBaseMinutes * (2 ** Math.min(extra, 16)),
+  );
+  return minutes * 60_000;
+}
 
 /**
  * How a run was made, kept on its row (`wiki_maintenance_run.catch_up`): `active` — the space behind and
@@ -240,6 +253,8 @@ export interface WikiMaintenanceReport {
    * reported no `skipped`.
    */
   anchors?: { entries: number; changed: number; missing: number; skipped?: number };
+  /** Bounded proactive staleness sweep on path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`). */
+  staleness?: { checked: number; kept: number; amended: number; retired: number; escalated: number };
   /** The topic articles a run before criterion 3's revision 3 rewrote; a run now writes the plan's sections (docs). */
   articles?: { written: number; unchanged: number; failed: number };
   docs?: WikiMaintenanceDocsReport;
