@@ -365,11 +365,14 @@ export function unsupported(value: Record<string, unknown>, question: Pick<Quest
   if (verdict === 'retire') {
     // Lines taken out show what was there; a file as it is now shows only what it says.
     const positive = places.filter((place) => place.kind !== 'before' && about(place));
+    const subject = termsOf(question.entry.title).strong.filter((name) => repo.knows(name));
     if (positive.length === 0) {
       const gone = places.some((place) => place.kind === 'before' && about(place)
         && evidence.missing.some((one) => one.path === place.path && one.movedTo.length === 0 && Object.keys(one.stillDeclared).length === 0));
       const left = termsOf(`${question.entry.title}\n${question.entry.summary}`).strong.filter((name) => repo.knows(name));
       if (!gone || claim.strong.length === 0 || left.length > 0) return 'a file that is gone does not show that what the entry says is obsolete';
+    } else if (subject.length > 0 && !positive.some((place) => mentioned(place.around, { strong: subject, plain: [] }).strong.length > 0)) {
+      return `none of its quotes is about ${subject[0]}, which the title names and the repository still has`;
     } else if (ABSENCE.test(rationale) && positive.every((place) => place.kind === 'current')) {
       return 'it rests on a file not mentioning something, which shows nothing about what the entry says';
     }

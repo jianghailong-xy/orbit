@@ -229,6 +229,9 @@ test('a retire that rests on a file not mentioning the subject, or only on a fil
   { title: 'BalancePage never draws a zero', summary: 'A failed balance query offers a retry.', paths: ['src/pages/BalancePage.tsx'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
   assert.equal(gone.verdict, 'escalate', 'its content moved');
   assert.equal((await settled({})).verdict, 'retire', 'the file says otherwise');
+  const beside = await settled({ evidence: [{ path: 'src/viewer.ts', quote: 'return pager(images, { onSwipe: nextImage });' }], rationale: 'src/viewer.ts swipes through the images.' },
+    { title: 'queueMerge refuses a running turn', summary: 'The images of the viewer are swiped through.', paths: ['src/queue.ts', 'src/viewer.ts'] });
+  assert.match(beside.rationale, /none of its quotes is about queueMerge, which the title names and the repository still has/u);
 });
 
 test('a verdict that does not go with what either reading says of the title settles nothing', async () => {
