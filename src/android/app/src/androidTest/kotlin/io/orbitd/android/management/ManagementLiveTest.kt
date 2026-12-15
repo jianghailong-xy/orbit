@@ -334,7 +334,7 @@ class ManagementLiveTest {
         compose.pickFromSessionOptions("Settings")
         await("Working directory")
         field("Name").performTextReplacement("Stack workspace 2")
-        compose.onAllNodes(hasSetTextAction()).filter(hasText("Name").not() and hasText("Path").not()).onFirst().performTextInput("Be brief.")
+        compose.onAllNodes(hasSetTextAction()).filter(hasText("Name").not() and hasText("Working directory").not()).onFirst().performTextInput("Be brief.")
         capture("live-workspace-settings")
         click(hasText("Done") and hasClickAction(), scroll = false)
         eventually("server: workspace name and instructions saved") {

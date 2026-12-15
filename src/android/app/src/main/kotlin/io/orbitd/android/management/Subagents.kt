@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -89,9 +90,11 @@ internal data class SubagentSettings(val enabled: Boolean, val workflowsEnabled:
 internal object Subagents {
     const val GROUP = "SubAgents"
     const val SWITCH = "SubAgents"
-    const val SWITCH_DETAIL = "Let this agent hand work to other providers in the same folder"
+    const val SWITCH_DETAIL = "Let this agent hand work to other providers in the same folder."
     const val WORKFLOWS = "Workflows"
-    const val WORKFLOWS_DETAIL = "Let this agent run a script that starts many SubAgents and wakes it once"
+    const val WORKFLOWS_DETAIL = "Let this agent run a script that starts many SubAgents and wakes it once."
+    /** Workflows' line while SubAgents is off (board docs/mocks/workspace-settings-redesign). */
+    const val WORKFLOWS_NEEDS_SUBAGENTS = "Needs SubAgents."
     const val PROVIDERS = "Providers"
     const val PROVIDERS_DETAIL = "All enabled providers. Block one to keep SubAgents off it."
     const val NOT_SET = "Not set"
@@ -218,8 +221,10 @@ internal object Subagents {
     fun allowedLine(providers: List<SubagentProvider>, blocked: Collection<String>) =
         "${providers.count { it.slug !in blocked }} of ${providers.size}"
 
-    /** The Providers row's button: "5 of 6 · Edit". */
-    fun providersButton(providers: List<SubagentProvider>, blocked: Collection<String>) = "${allowedLine(providers, blocked)} · $EDIT"
+    /** The Providers row's line (board docs/mocks/workspace-settings-redesign): "5 of 6 enabled providers. Block one to keep SubAgents
+     *  off it.", or the general line until the providers are read. Its button says Edit. */
+    fun providersLine(providers: List<SubagentProvider>?, blocked: Collection<String>) =
+        providers?.let { "${allowedLine(it, blocked)} enabled providers. Block one to keep SubAgents off it." } ?: PROVIDERS_DETAIL
 
     /** The blocked list after one provider's switch moves: on removes it, off adds it (once), at the end (iOS SubagentSettings.blocked). */
     fun blocked(blocked: List<String>, slug: String, allowed: Boolean): List<String> =
@@ -257,12 +262,14 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
             Switch(checked = enabled, onCheckedChange = null)
         }
         HorizontalDivider()
+        // Under SubAgents (board docs/mocks/workspace-settings-redesign), and saying why while it is off.
         val workflows = enabled && workflowsEnabled
         Row(Modifier.fillMaxWidth().toggleable(workflows, enabled = enabled, role = Role.Switch) { setWorkflowsEnabled(it) }
-            .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(Subagents.WORKFLOWS)
-                Text(Subagents.WORKFLOWS_DETAIL, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                Text("↳ ${Subagents.WORKFLOWS}", color = if (enabled) Color.Unspecified else Ink.muted)
+                Text(if (enabled) Subagents.WORKFLOWS_DETAIL else Subagents.WORKFLOWS_NEEDS_SUBAGENTS,
+                    style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             }
             Switch(checked = workflows, onCheckedChange = null, enabled = enabled)
         }
@@ -271,12 +278,12 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(Subagents.PROVIDERS)
-                Text(Subagents.PROVIDERS_DETAIL, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                Text(Subagents.providersLine(providers, blocked), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
                 failure?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
             }
             val listed = providers
             OutlinedButton(onClick = { editing = true }, enabled = listed != null, modifier = Modifier.testTag("subagent-providers")) {
-                Text(listed?.let { Subagents.providersButton(it, blocked) } ?: Subagents.EDIT, maxLines = 1)
+                Text(Subagents.EDIT, maxLines = 1)
             }
         }
     }
