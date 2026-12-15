@@ -158,8 +158,9 @@ class WorkspaceMachinesTest {
             hasTestTag("add-machine-option:${ManagementFixture.RUNNER_TWO}")).fetchSemanticsNodes()
             .sortedBy { it.boundsInRoot.top }.map { it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag] }
         assertEquals(listOf("add-machine-option:${ManagementFixture.CLOUD_RUNNER}", "add-machine-option:${ManagementFixture.RUNNER_TWO}"), options)
-        compose.onNodeWithTag("add-machine-option:${ManagementFixture.RUNNER_TWO}").assertTextContains(Copy.ONLINE, substring = true)
-        compose.ghShot("wm-05-add-machine-open")
+        // The status is a node of its own inside the option (StatusLabel merges its dot and word).
+        compose.onNode(hasText(Copy.ONLINE) and hasAnyAncestor(hasTestTag("add-machine-option:${ManagementFixture.RUNNER_TWO}"))).assertExists()
+        compose.ghShot("wm-07-add-machine-open")
     }
 
     /** Runner deletion can leave a GitHub workspace with none (§9.3): it recovers in place, and the composer's Add a machine opens here. */
