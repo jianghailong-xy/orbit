@@ -161,6 +161,11 @@ object OrbitEvent {
                         title = "Sandbox stopping"
                         statusFact = "Stopping"
                     }
+                    live.state == "CANCELLED" -> {
+                        title = "Sandbox cancelled"
+                        summaryParts += (stopWord ?: "cancelled")
+                        statusFact = if (stopWord != null) "Cancelled: $stopWord" else "Cancelled"
+                    }
                     live.state == "FAILED" -> {
                         title = "Sandbox failed"
                         tone = OrbitEventTone.ERROR
@@ -264,6 +269,11 @@ object OrbitEvent {
                         title = "Sandbox stopping"
                         summary = "Left queue · stopping"
                         statusFact = "Stopping"
+                    }
+                    live.state == "CANCELLED" -> {
+                        title = "Sandbox cancelled"
+                        summary = if (stopWord != null) "Left queue · $stopWord" else "Left queue · cancelled"
+                        statusFact = if (stopWord != null) "Cancelled: $stopWord" else "Cancelled"
                     }
                     live.state == "FAILED" -> {
                         title = "Sandbox failed"

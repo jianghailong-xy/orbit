@@ -9,8 +9,8 @@
  *       for the same target overlapping its source tasks is submitted, and then names it.
  *   (d) The open-item row of a question bound to a candidate carries `landingCandidateId` and
  *       `landingApproval` as stored; an unbound question carries neither.
- *   (e) The DTO carries `ownerActions` and `verification` (docs/landing-agent-first-design.md §2.3, 2305):
- *       a drawn Merge is accepted by the approve door, an undrawn one is refused by it, and the 2305
+ *   (e) The DTO carries `ownerActions` and `verification` (docs/landing-agent-first-design.md §2.3, 2307):
+ *       a drawn Merge is accepted by the approve door, an undrawn one is refused by it, and the 2307
  *       columns read back with their defaults and CHECKs.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-review-fields.pg.spec.ts
@@ -600,12 +600,12 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     assert.equal(landableDto.verification, 'COMPLETE');
     assert.deepEqual(landableDto.ownerActions, { merge: true, decline: true, clearInjection: false });
     assert.equal(landableDto.ownerBrief, null);
-    assert.equal(landableDto.planAmendCount, 0, 'the 2305 default');
+    assert.equal(landableDto.planAmendCount, 0, 'the 2307 default');
     assert.equal(landableDto.approvalQueued, false);
-    assert.equal(landableDto.plan?.revision, 1, 'the 2305 default');
-    assert.deepEqual(landableDto.plan?.amendments, [], 'the 2305 default');
+    assert.equal(landableDto.plan?.revision, 1, 'the 2307 default');
+    assert.deepEqual(landableDto.plan?.amendments, [], 'the 2307 default');
     for (const step of landableDto.plan?.steps ?? []) {
-      assert.equal(step.planRevision, 1, 'the 2305 default');
+      assert.equal(step.planRevision, 1, 'the 2307 default');
       assert.equal(step.baseline, null);
       assert.equal(step.amendedByStepId, null);
     }
@@ -645,7 +645,7 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     assert.equal(judgingDto.ownerActions, null);
     assert.equal(judgingDto.verification, 'IN_PROGRESS');
 
-    // The 2305 CHECKs refuse what no client knows.
+    // The 2307 CHECKs refuse what no client knows.
     await assert.rejects(sql.query(
       `UPDATE "project_landing_plan_step" SET "status" = 'MAYBE' WHERE "candidate_id" = $1`, [judging.candidateId]));
     await assert.rejects(sql.query(

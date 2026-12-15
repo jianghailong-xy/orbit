@@ -589,9 +589,9 @@ internal fun InlineLandingCandidateCard(
             } else {
                 LandingReviewExplanation(candidate, reviewMode, cardTint)
                 if (reviewMode == OwnerReviewMode.COORDINATOR) {
-                    val name = review.project?.text("name")?.trim()?.takeIf { it.isNotEmpty() }
+                    val title = review.project?.text("title")?.trim()?.takeIf { it.isNotEmpty() }
                     CoordinatorReviewRow(
-                        heading = listOfNotNull(ReviewCopy.coordinator, name).joinToString(" · "),
+                        heading = listOfNotNull(ReviewCopy.coordinator, title).joinToString(" · "),
                         detail = ReviewCopy.coordinatorWorking,
                         link = review.project?.text("coordinatorSessionId")?.let { id ->
                             { onOpenSession(id) }

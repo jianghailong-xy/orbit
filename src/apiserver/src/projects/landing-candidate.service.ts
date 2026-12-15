@@ -96,7 +96,7 @@ import { ProjectOpenItemService } from './project-open-item.service';
  * Injectable holding-ref teardown callback for `refs/heads/orbit/candidate/<candidateId>`
  * (§7.1, §7.2). Defaults to a no-op: no runner job carries it. A candidate that settles without
  * landing has its ref deleted by the codebase's next PREPARE_CANDIDATE instead
- * (`landing-candidate-ref-cleanup.ts`, migration 2306); a LANDED one's by its LAND_CANDIDATE.
+ * (`landing-candidate-ref-cleanup.ts`, migration 2308); a LANDED one's by its LAND_CANDIDATE.
  */
 export const CANDIDATE_HOLDING_REF_CLEANER = Symbol('CANDIDATE_HOLDING_REF_CLEANER');
 

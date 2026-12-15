@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215, 2223, 2224, 2227, 2261 and 2262; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215, 2223, 2224, 2227, 2261, 2262, 2305 and 2306; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -30,7 +30,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind', '2261_managed_sandbox_kind_windows', '2262_managed_sandbox_windows_profile']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind', '2261_managed_sandbox_kind_windows', '2262_managed_sandbox_windows_profile', '2305_managed_sandbox_cancelled_state', '2306_managed_sandbox_cancelled_backfill']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -90,7 +90,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(labels('managed_sandbox_kind'), ['LINUX', 'ANDROID', 'WINDOWS']);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED', 'RECYCLED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
-      'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED', 'QUEUED',
+      'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED', 'QUEUED', 'CANCELLED',
     ]);
   });
 
@@ -262,5 +262,88 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual([next.mountMode, next.mountMemoryBudgetBytes, next.mountMemoryHeldBytes, next.mountUnwatched], ['READ_ONLY', 268_435_456n, 1n, 2]);
     // And a live mount cannot come back beside it.
     await assert.rejects(db.managedSandboxExec.update({ where: { id: mount.id }, data: { state: 'RUNNING' } }), /Unique constraint|managed_sandbox_exec_live_mount_key/);
+  });
+
+  await t.test('(8) 2306 backfills deliberate pre-run FAILED rows and history events to CANCELLED/STOPPED, leaving fault failures as FAILED, idempotently', async () => {
+    const accountId = await makeUser('cancel-backfill');
+    const createdAt = new Date('2026-12-10T10:00:00.000Z');
+    const failedAt = new Date('2026-12-10T10:01:30.000Z');
+    const deliberate = await db.managedSandbox.create({
+      data: sandboxData(accountId, {
+        state: 'FAILED',
+        hasRun: false,
+        failure: 'QUEUED: stopped (AGENT) before it first ran.',
+        createdAt,
+      }),
+    });
+    await db.managedSandboxEvent.createMany({
+      data: [
+        { sandboxId: deliberate.id, kind: 'CREATED', at: createdAt },
+        { sandboxId: deliberate.id, kind: 'QUEUED', queueCause: 'QUOTA', at: new Date('2026-12-10T10:00:05.000Z') },
+        { sandboxId: deliberate.id, kind: 'QUEUE_ENDED', queueOutcome: 'CANCELLED', waitedMs: 85_000, at: failedAt },
+        { sandboxId: deliberate.id, kind: 'FAILED', detail: 'QUEUED: stopped (AGENT) before it first ran.', at: failedAt },
+      ],
+    });
+    const sessionStopped = await db.managedSandbox.create({
+      data: sandboxData(accountId, {
+        state: 'FAILED',
+        hasRun: false,
+        failure: 'UNPACKING: stopped (SESSION_ENDED) before it first ran.',
+        createdAt,
+      }),
+    });
+    await db.managedSandboxEvent.create({
+      data: { sandboxId: sessionStopped.id, kind: 'FAILED', detail: 'UNPACKING: stopped (SESSION_ENDED) before it first ran.', at: failedAt },
+    });
+    // Real fault reasons and post-run failures stay FAILED.
+    const realFault = await db.managedSandbox.create({
+      data: sandboxData(accountId, {
+        state: 'FAILED',
+        hasRun: false,
+        failure: 'SANDBOX_NO_CAPACITY: Orbit Cloud has no room for a sandbox of this size, even with nothing else running. Ask for less cpu.',
+        createdAt,
+      }),
+    });
+    await db.managedSandboxEvent.create({
+      data: { sandboxId: realFault.id, kind: 'FAILED', detail: realFault.failure, at: failedAt },
+    });
+    const postRun = await db.managedSandbox.create({
+      data: sandboxData(accountId, {
+        state: 'FAILED',
+        hasRun: true,
+        failure: 'WAKING: stopped (LOST) before it first ran.',
+        createdAt,
+      }),
+    });
+
+    const backfill = readFileSync(MIGRATIONS.find((migration) => migration.includes('2306_managed_sandbox_cancelled_backfill'))!, 'utf8');
+    for (const pass of ['once', 'twice']) {
+      await sql.query(backfill);
+      const d = await db.managedSandbox.findUniqueOrThrow({ where: { id: deliberate.id } });
+      assert.deepEqual([d.state, d.stopReason, d.failure, d.stoppedAt?.toISOString()], ['CANCELLED', 'AGENT', null, failedAt.toISOString()], pass);
+      const dEvents = await db.managedSandboxEvent.findMany({ where: { sandboxId: deliberate.id }, orderBy: [{ at: 'asc' }, { kind: 'asc' }] });
+      assert.deepEqual(
+        dEvents.map((e) => [e.kind, e.stopReason, e.detail]),
+        [
+          ['CREATED', null, null],
+          ['QUEUED', null, null],
+          ['STOPPED', 'AGENT', null],
+          ['QUEUE_ENDED', null, null],
+        ],
+        pass,
+      );
+      const s = await db.managedSandbox.findUniqueOrThrow({ where: { id: sessionStopped.id } });
+      assert.deepEqual([s.state, s.stopReason, s.failure], ['CANCELLED', 'SESSION_ENDED', null], pass);
+      const sEvents = await db.managedSandboxEvent.findMany({ where: { sandboxId: sessionStopped.id } });
+      assert.deepEqual(sEvents.map((e) => [e.kind, e.stopReason, e.detail]), [['STOPPED', 'SESSION_ENDED', null]], pass);
+
+      const f = await db.managedSandbox.findUniqueOrThrow({ where: { id: realFault.id } });
+      assert.deepEqual([f.state, f.stopReason], ['FAILED', null], pass);
+      const fEvents = await db.managedSandboxEvent.findMany({ where: { sandboxId: realFault.id } });
+      assert.equal(fEvents[0]?.kind, 'FAILED', pass);
+
+      const p = await db.managedSandbox.findUniqueOrThrow({ where: { id: postRun.id } });
+      assert.equal(p.state, 'FAILED', pass);
+    }
   });
 });

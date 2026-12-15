@@ -463,6 +463,8 @@ func awaitLandingStepSandbox(stop context.Context, sb landingStepSandbox, poll t
 			retried, fresh, errs = true, true, 0
 			logln("landing step: sandbox", resp.SandboxID, "failed to start (", resp.Failure, "); asking for another")
 			continue
+		case resp.State == "CANCELLED":
+			return "", "the sandbox was cancelled before it started"
 		default:
 			errs, lastState = 0, resp.State
 		}

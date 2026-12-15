@@ -54,7 +54,7 @@ function verifying(over: Partial<ProjectLandingCandidateDto> = {}): ProjectLandi
 
 async function mount(candidate: ProjectLandingCandidateDto, needsYou: ProjectOpenItemRow[] = []): Promise<void> {
   const openItems = { needsYou, withCoordinator: [] };
-  const project = { name: 'Wikova', coordinatorSessionId: '35WikovaCoordinator01' };
+  const project = { title: 'Wikova', coordinatorSessionId: '35WikovaCoordinator01' };
   apiMock.mockImplementation(async (path: string) => {
     if (path === '/projects/P/open-items') return openItems;
     if (path === '/projects/P') return project;

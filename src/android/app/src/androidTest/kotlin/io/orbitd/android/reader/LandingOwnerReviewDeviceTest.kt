@@ -66,7 +66,7 @@ class LandingOwnerReviewDeviceTest {
         plan = coordinator.plan!!.copy(rationale = "flagged untrusted instructions in the diff",
             steps = shell + verifier.copy(status = LandingPlanStepStatuses.PASSED, summary = "Passed") + finalCheck.copy(status = LandingPlanStepStatuses.PASSED)),
     )
-    private val project = Json.parseToJsonElement("""{"name":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
+    private val project = Json.parseToJsonElement("""{"title":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
     private val items = Json.parseToJsonElement("""
         {"needsYou":[{"itemId":"item-1","kind":"COORDINATOR_QUESTION",
           "landingApproval":{"candidateId":"cand-sync","candidateTreeSha":"01e76c4aa"},

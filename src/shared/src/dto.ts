@@ -5740,7 +5740,10 @@ export interface IntegrationJobResultResponse {
 /** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
-  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
+  | 'STOPPING' | 'STOPPED' | 'WAKING'
+  /** Deliberately stopped before its first run (§6): nothing is kept and it cannot be woken. */
+  | 'CANCELLED'
+  | 'FAILED' | 'PURGED'
   /** Waiting for room on Orbit Cloud (§16): it starts when room frees, and waits until then unless it is stopped (S35). */
   | 'QUEUED';
 
@@ -5770,7 +5773,8 @@ export type SandboxPurgeReason =
  * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
  * behind may still start first) and `queuedAt` (when it last joined the queue); both are null in any other state and
  * absent from an apiserver that predates the queue. Since S35 a queued sandbox has no time it stops waiting, so no
- * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
+ * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
+ * cancelled a sandbox before its first run.
  */
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
@@ -6171,7 +6175,7 @@ export interface ProjectLandingPlanStepDto {
   startedAt: string | null;
   finishedAt: string | null;
   /**
-   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2305:
+   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2307:
    * `SAME` made it PREEXISTING. Null until a failing run reports a comparison, and from an older server.
    */
   baseline?: {
@@ -6182,13 +6186,13 @@ export interface ProjectLandingPlanStepDto {
     /** The problem lines both runs share. */
     summary: string | null;
   } | null;
-  /** The plan revision this step was created under (2305); 1 for every step of an unamended plan. */
+  /** The plan revision this step was created under (2307); 1 for every step of an unamended plan. */
   planRevision?: number;
   /** On an AMENDED step: the step that replaced it, or null when the amendment dropped it. */
   amendedByStepId?: string | null;
 }
 
-/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2305). */
+/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2307). */
 export interface ProjectLandingPlanAmendmentDto {
   round: number;
   reason: string;
@@ -6210,7 +6214,7 @@ export interface ProjectLandingPlanDto {
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
   requiresOwnerNote: string | null;
-  /** Raised by one with each reviewer amendment (2305); 1 for an unamended plan. */
+  /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;
   amendments?: ProjectLandingPlanAmendmentDto[];
   createdAt: string;
@@ -6306,11 +6310,11 @@ export interface ProjectLandingCandidateDto {
    * `{ merge: true, decline: true, clearInjection: false }`.
    */
   ownerActions?: LandingCandidateOwnerActions | null;
-  /** What changes for the owner once this lands, written by the reviewer for them (2305); null when none. */
+  /** What changes for the owner once this lands, written by the reviewer for them (2307); null when none. */
   ownerBrief?: string | null;
-  /** Reviewer plan amendments used on this candidate (2305). */
+  /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2305). */
+  /** True while an owner approval waits for the serial line to free (2307). */
   approvalQueued?: boolean;
 }
 

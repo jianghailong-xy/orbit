@@ -1,5 +1,5 @@
 /**
- * Holding refs of re-gated (SUPERSEDED) landing candidates are cleaned up (migration 2306,
+ * Holding refs of re-gated (SUPERSEDED) landing candidates are cleaned up (migration 2308,
  * `landing-candidate-ref-cleanup.ts`; task 35E31HnCBDk7xaJZblRGn). Real services against PostgreSQL:
  *
  *   1. A policy edit re-gates a waiting candidate (SUPERSEDED + a PREPARING replacement). The

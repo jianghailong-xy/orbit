@@ -115,14 +115,14 @@ Refused in Plan and Don't Ask modes.
 Usage:
   orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--summary] [--json]
 
-Lists this session's sandboxes first, then other active/queued, then stopped (wakeable), then failed, newest first
+Lists this session's sandboxes first, then other active/queued, then stopped (wakeable), then failed or cancelled, newest first
 within each group. A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and "waiting since"
 the time it joined the queue where a running sandbox shows its stop time. It waits until room frees unless it is stopped.
 --json prints the server's fields as they are.
 
 Flags:
   --query TEXT     Filter by purpose, image, or exact sandbox id.
-  --state STATE    Filter by state: active, wakeable, or a specific state (RUNNING, STOPPED, QUEUED, FAILED, ...).
+  --state STATE    Filter by state: active, wakeable, or a specific state (RUNNING, STOPPED, QUEUED, CANCELLED, FAILED, ...).
   --mine           Only sandboxes running for this session.
   --limit N        Maximum sandboxes to return (default 20, max 100).
   --cursor TOKEN   Opaque cursor from a previous page's nextCursor.
@@ -138,7 +138,7 @@ Flags:
   --minutes N   Minutes to add; refused past 8 hours for this run.
   --json        Compact JSON.
 `,
-	"stop": `orbit sandbox stop — stop a sandbox. Linux files stay until the purge date. Android apps and data are discarded.
+	"stop": `orbit sandbox stop — stop a sandbox. Linux files stay until the purge date, or are discarded if it has not run yet (cancelled). Android apps and data are discarded.
 
 Usage:
   orbit sandbox stop <id> [--json]

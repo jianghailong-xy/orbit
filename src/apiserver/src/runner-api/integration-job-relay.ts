@@ -747,7 +747,7 @@ async function readCandidateCommandFields(
     out.candidateSourceCommits = candidate.sourceCommits as IntegrationJobCommand['candidateSourceCommits'];
   }
   if (row.kind === 'PREPARE_CANDIDATE') {
-    // Holding refs of this codebase's candidates that settled without landing (migration 2306).
+    // Holding refs of this codebase's candidates that settled without landing (migration 2308).
     const retired = await retiredCandidateRefsFor(prisma, {
       ownerId: candidate.ownerId,
       codebaseId: candidate.codebaseId,
