@@ -45,6 +45,7 @@ const { useTaskOverPage } = await import('../lib/taskInPlace');
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
 const { TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
+const { setConversationProjectPage } = await import('../lib/conversationProjectPage');
 
 const RUNNER_ID = '0195c0de-0000-7000-8000-0000000000e1';
 const WORKSPACE = encodeId('0195c0de-0000-7000-8000-0000000000e2');
@@ -585,6 +586,9 @@ describe('Compact and Start a new coordinator', { timeout: 120_000 }, () => {
     /** A storage that keeps what it is given, for the remembered close. */
     const store = new Map<string, string>();
     beforeEach(() => {
+      // Earlier tests opened this conversation id as a coordinator; its remembered project page would
+      // open the project column, which a task's run does not dock over.
+      setConversationProjectPage(null);
       store.clear();
       vi.stubGlobal('localStorage', {
         getItem: (k: string) => store.get(k) ?? null,
