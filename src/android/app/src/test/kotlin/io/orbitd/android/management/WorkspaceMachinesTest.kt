@@ -138,7 +138,7 @@ class WorkspaceMachinesTest {
             Json.parseToJsonElement(written("POST workspaces/$w/machines ").single().substringAfter("machines ")))
     }
 
-    /** Runner deletion can leave a GitHub workspace with none (§9.3): it recovers in place, and the composer's Add a machine opens here. */
+    /** Add a machine lists Orbit Cloud first and chosen, each machine with its OS, providers and status (web `MachineChoice`). */
     @Test fun addAMachineListsOrbitCloudFirstWithEachMachinesStatus() {
         fixture.secondRunner = true
         fixture.runnerOrder = listOf(ManagementFixture.RUNNER, ManagementFixture.RUNNER_TWO, ManagementFixture.CLOUD_RUNNER)
@@ -162,6 +162,7 @@ class WorkspaceMachinesTest {
         compose.ghShot("wm-05-add-machine-open")
     }
 
+    /** Runner deletion can leave a GitHub workspace with none (§9.3): it recovers in place, and the composer's Add a machine opens here. */
     @Test fun noMachinesRecoversInPlaceAndTheComposersRouteOpensAddAMachine() {
         fixture.workspaceExtra = ""","source":"GITHUB","machines":[]"""
         val api = api()
