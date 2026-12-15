@@ -51,7 +51,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     const [a, b] = [await w.account(), await w.account()];
     const sessionId = await w.session(b);
     const runnerId = (await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { assignedRunnerId: true } })).assignedRunnerId!;
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const first = await w.made(a);
     assert.equal(first.state, 'RUNNING', 'the first sandbox has the namespace\'s one core');
     const before = await gauges();
@@ -137,7 +137,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
   await t.test('(3) refused its run Pod: QUEUED from STARTING; a second time in one request writes no second line and keeps the one limit', async () => {
     const w = await queueWorld(db);
     const [a, b] = [await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const first = await w.made(a);
     const called = at(w);
     const queued = await w.made(b);
@@ -151,7 +151,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     await w.lifecycle.advance(queued.id);
     w.cluster.stopPod(sandboxUnpackPodName(queued.id), 0);
     assert.equal((await w.drive(queued.id, 'STARTING')).queuedMs, 13 * SECOND);
-    w.quota({ 'requests.cpu': '500m' });
+    w.quota({ 'requests.cpu': '333m' });
     await w.lifecycle.advance(queued.id);
     const again = await w.row(queued.id);
     assert.deepEqual([again.state, again.queuedFrom, again.queuedAt?.toISOString(), again.queuedMs], ['QUEUED', 'STARTING', at(w), 13 * SECOND]);
@@ -162,7 +162,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
     assert.deepEqual(await w.history(queued.id), ['CREATED', 'QUEUED'], 'going back into the queue writes nothing more');
     assert.equal(w.told.filter((notice) => notice.text.includes(uuidToBase62(queued.id))).length, 0, 'no session, so no notice');
 
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     w.later(30 * SECOND);
     assert.deepEqual((await w.lifecycle.queuePass()).moved, [queued.id]);
     const back = await w.row(queued.id);
@@ -176,7 +176,7 @@ test('the sandbox queue: the QUEUED state', { skip: !URL, concurrency: 1, timeou
   await t.test('(4) a wake refused its Pod: QUEUED from WAKING with its volume and no purge date, then back to WAKING', async () => {
     const w = await queueWorld(db);
     const [a, b] = [await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const kept = await w.made(a);
     await w.stopped(a, kept.id);
     assert.ok((await w.row(kept.id)).purgeAt, 'stopped, it has a purge date');
