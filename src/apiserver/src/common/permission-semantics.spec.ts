@@ -92,7 +92,7 @@ test('Auto is available on DeepSeek Harness and only Claude gates it per model',
   assert.equal(autoAvailable(AgentProvider.CODEX, 'gpt-5.6-sol'), true);
   assert.equal(autoAvailable(AgentProvider.KIMI, 'any-local-alias'), true);
   assert.equal(autoAvailable(AgentProvider.OPENCODE, ''), true);
-  // agy runs it as --dangerously-skip-permissions, on any model it lists.
+  // agy runs it as accept-edits plus Orbit's own review, on any model it lists.
   assert.equal(autoAvailable(AgentProvider.ANTIGRAVITY, 'gemini-3.1-pro'), true);
   assert.equal(autoAvailable(AgentProvider.CLAUDE, 'claude-opus-5'), true);
   assert.equal(autoAvailable(AgentProvider.CLAUDE, 'claude-haiku-4-5'), false);
