@@ -17,6 +17,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
     private static let graph = "src/web/src/components/ProjectDependencyGraph.tsx"
     private static let graphLib = "src/web/src/lib/projectDependencyGraph.ts"
     private static let page = "src/web/src/pages/ProjectsPage.tsx"
+    private static let replaceDialog = "src/web/src/components/ReplaceCoordinatorDialog.tsx"
 
     private struct Missing: Error, CustomStringConvertible {
         let file: String
@@ -155,11 +156,11 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         for finished in [true, false] {
             assertSays(web, "'\(ProjectPage.startNewCoordinatorDetail(finished: finished))'", in: Self.coordinator)
         }
-        let page = try source(Self.page)
-        assertSays(page, "title: '\(ProjectPage.replaceCoordinatorQuestion)'", in: Self.page)
-        assertSays(page, "'\(ProjectPage.replaceCoordinatorDetail)'", in: Self.page)
-        assertSays(page, "confirmText: '\(ProjectPage.replaceCoordinatorConfirm)'", in: Self.page)
-        assertSays(page, "cancelText: '\(ProjectPage.replaceCoordinatorKeep)'", in: Self.page)
+        let dialog = try source(Self.replaceDialog)
+        assertSays(dialog, "titleOpen: '\(ProjectPage.replaceCoordinatorQuestion)'", in: Self.replaceDialog)
+        assertSays(dialog, "bodyOpen: '\(ProjectPage.replaceCoordinatorDetail)'", in: Self.replaceDialog)
+        assertSays(dialog, "confirmOpen: '\(ProjectPage.replaceCoordinatorConfirm)'", in: Self.replaceDialog)
+        assertSays(dialog, "cancel: '\(ProjectPage.replaceCoordinatorKeep)'", in: Self.replaceDialog)
     }
 
     func testTheBlockersWords() throws {

@@ -398,14 +398,14 @@ Try asking: *"Which agent should run this?"*
 
 **Done when:** The agent receipt's id and status, once the owner's card answer allowed it.
 
-### `sandbox` — Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job
+### `sandbox` — Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job
 
 Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Check this on a machine with Postgres."*
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
 | 1? | `sandbox_list` | `orbit sandbox list` | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
-| 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work. |
+| 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\work on Windows). |
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
 | 4? | `sandbox_mount` | `orbit sandbox mount` | none | Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command. |
 | 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |

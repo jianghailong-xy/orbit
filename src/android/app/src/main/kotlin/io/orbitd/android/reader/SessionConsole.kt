@@ -319,13 +319,18 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     /** The card's press: the failed message again, through the retry door (the server re-sends it under a key of its own, so a second
      * press is the turn already queued), on the provider picked in the composer. With nothing of anybody's to re-send it is the
      * continue, sent as anything typed is (A07-12). Another run holding the task answers in the card. */
-    fun retryLastMessage() {
+    fun retryLastMessage() = retryOnModel(null)
+
+    /** [retryLastMessage] on [model] — the provider-error card's "Retry on <model>" (docs/mocks/agy-output-retries, iOS
+     * `retryOnModel`): the re-send, or the continue, goes out on it, and the session stays on it. Null, the session's own model. */
+    fun retryOnModel(model: String?) {
         if (retryInFlight) return
         retryInFlight = true; retryError = null
         scope.launch {
             try {
-                if (retryContinues && serverRetryText.isEmpty()) composer.sendMessage(AutoRetryLogic.continueMessage)
-                else management.post("sessions/$sessionId/retry-message", composer.retryIdentity())
+                if (retryContinues && serverRetryText.isEmpty()) composer.sendMessage(AutoRetryLogic.continueMessage, model)
+                else management.post("sessions/$sessionId/retry-message",
+                    if (model == null) composer.retryIdentity() else JsonObject(composer.retryIdentity() + ("model" to JsonPrimitive(model))))
                 takenOver = null
             } catch (cancel: CancellationException) { throw cancel }
             catch (e: Exception) {

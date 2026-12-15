@@ -612,6 +612,12 @@ public struct ProjectLandingPlan: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// Who currently holds an awaiting-owner review.
+public enum LandingReviewHolder: String, Codable, Equatable, Sendable {
+    case coordinator = "COORDINATOR"
+    case owner = "OWNER"
+}
+
 /// One candidate tree submitted to land into `upstreamRef` (`project_landing_candidate`).
 public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -629,6 +635,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
     public let candidateTreeSha: String?
     public let candidateRef: String?
     public let state: ProjectLandingCandidateState
+    public let reviewHolder: LandingReviewHolder?
     public let failureCode: String?
     public let catchUpFromId: String?
     public let catchUpAttempt: Int
@@ -653,6 +660,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
                 sourceCommits: [LandingSourceCommit] = [], baseSha: String? = nil,
                 candidateCommitSha: String? = nil, candidateTreeSha: String? = nil,
                 candidateRef: String? = nil, state: ProjectLandingCandidateState = .preparing,
+                reviewHolder: LandingReviewHolder? = nil,
                 failureCode: String? = nil, catchUpFromId: String? = nil, catchUpAttempt: Int = 0,
                 policySessionId: String? = nil, policyRetryCount: Int = 0,
                 gateVerdict: GateVerdict? = nil, gateSummary: String? = nil,
@@ -674,6 +682,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         self.candidateTreeSha = candidateTreeSha
         self.candidateRef = candidateRef
         self.state = state
+        self.reviewHolder = reviewHolder
         self.failureCode = failureCode
         self.catchUpFromId = catchUpFromId
         self.catchUpAttempt = catchUpAttempt
@@ -708,6 +717,7 @@ public struct ProjectLandingCandidate: Codable, Equatable, Sendable, Identifiabl
         candidateTreeSha = try? c.decodeIfPresent(String.self, forKey: .candidateTreeSha)
         candidateRef = try? c.decodeIfPresent(String.self, forKey: .candidateRef)
         state = (try? c.decodeIfPresent(ProjectLandingCandidateState.self, forKey: .state)) ?? .unknown
+        reviewHolder = try? c.decodeIfPresent(LandingReviewHolder.self, forKey: .reviewHolder)
         failureCode = try? c.decodeIfPresent(String.self, forKey: .failureCode)
         catchUpFromId = try? c.decodeIfPresent(String.self, forKey: .catchUpFromId)
         catchUpAttempt = try c.decodeIfPresent(Int.self, forKey: .catchUpAttempt) ?? 0

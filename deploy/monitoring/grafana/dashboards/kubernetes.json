@@ -974,6 +974,525 @@
         "x": 12,
         "y": 36
       }
+    },
+    {
+      "id": 17,
+      "type": "row",
+      "title": "Node capacity",
+      "collapsed": false,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [],
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 44
+      }
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "CPU free by reservation",
+      "description": "Cores each node can still promise: allocatable less the CPU requests of its Running and Pending Pods. The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates. Near zero, no new Pod that asks for CPU fits, however idle the node is.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_node_status_allocatable{resource=\"cpu\", unit=\"core\"}) - sum by (cluster, node) (kube_pod_container_resource_requests{resource=\"cpu\", unit=\"core\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "{{node}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: cores",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 45
+      }
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "CPU idle by use",
+      "description": "Cores each node is not using right now: allocatable less measured use (5-minute rate). The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates. Idle cores that are already reserved cannot take a new Pod.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_node_status_allocatable{resource=\"cpu\", unit=\"core\"}) - sum by (cluster, node) (rate(node_cpu_usage_seconds_total[5m]) * on (cluster, instance) group_left (node) group by (cluster, instance, node) (pod_memory_working_set_bytes * on (cluster, namespace, pod) group_left (node) max by (cluster, namespace, pod, node) (kube_pod_info{node!=\"\"})))",
+          "legendFormat": "{{node}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: cores",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 45
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Memory free by reservation",
+      "description": "Memory each node can still promise: allocatable less the memory requests of its Running and Pending Pods. The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_node_status_allocatable{resource=\"memory\", unit=\"byte\"}) - sum by (cluster, node) (kube_pod_container_resource_requests{resource=\"memory\", unit=\"byte\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "{{node}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 45
+      }
+    },
+    {
+      "id": 21,
+      "type": "stat",
+      "title": "Memory not in use",
+      "description": "Memory each node is not using right now: allocatable less the node's working set. The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates. Memory not in use can still be fully reserved.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_node_status_allocatable{resource=\"memory\", unit=\"byte\"}) - sum by (cluster, node) (node_memory_working_set_bytes * on (cluster, instance) group_left (node) group by (cluster, instance, node) (pod_memory_working_set_bytes * on (cluster, namespace, pod) group_left (node) max by (cluster, namespace, pod, node) (kube_pod_info{node!=\"\"})))",
+          "legendFormat": "{{node}}",
+          "refId": "A",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 45
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Node CPU: allocatable, requested, used",
+      "description": "Per node, in cores: what it offers to Pods (allocatable), what its Pods have reserved (requests) and what is in use (5-minute rate of the kubelet's node CPU counter). Requests count only Pods that are Running or Pending on the node; Succeeded and Failed Pods hold nothing. The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_node_status_allocatable{resource=\"cpu\", unit=\"core\"})",
+          "legendFormat": "{{node}} allocatable",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_pod_container_resource_requests{resource=\"cpu\", unit=\"core\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "{{node}} requested",
+          "refId": "B",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (rate(node_cpu_usage_seconds_total[5m]) * on (cluster, instance) group_left (node) group by (cluster, instance, node) (pod_memory_working_set_bytes * on (cluster, namespace, pod) group_left (node) max by (cluster, namespace, pod, node) (kube_pod_info{node!=\"\"})))",
+          "legendFormat": "{{node}} used",
+          "refId": "C",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: cores",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never"
+          },
+          "min": 0,
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 49
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Node memory: allocatable, requested, working set",
+      "description": "Per node: what it offers to Pods (allocatable), what its Pods have reserved (requests) and the node's working set, the memory in use that cannot be reclaimed at once. Requests count only Pods that are Running or Pending on the node; Succeeded and Failed Pods hold nothing. The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_node_status_allocatable{resource=\"memory\", unit=\"byte\"})",
+          "legendFormat": "{{node}} allocatable",
+          "refId": "A",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (kube_pod_container_resource_requests{resource=\"memory\", unit=\"byte\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{phase=~\"Running|Pending\"} == 1))",
+          "legendFormat": "{{node}} requested",
+          "refId": "B",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "sum by (cluster, node) (node_memory_working_set_bytes * on (cluster, instance) group_left (node) group by (cluster, instance, node) (pod_memory_working_set_bytes * on (cluster, namespace, pod) group_left (node) max by (cluster, namespace, pod, node) (kube_pod_info{node!=\"\"})))",
+          "legendFormat": "{{node}} working set",
+          "refId": "C",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 49
+      }
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Largest CPU reservations",
+      "description": "The Running and Pending Pods with the largest CPU requests, summed over their containers, and the node each holds them on. The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "topk(10, sum by (cluster, node, namespace, pod) (kube_pod_container_resource_requests{resource=\"cpu\", unit=\"core\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{phase=~\"Running|Pending\"} == 1)))",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No Pods"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: cores"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Requested",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "cluster": true
+            },
+            "renameByName": {
+              "node": "Node",
+              "namespace": "Namespace",
+              "pod": "Pod",
+              "Value": "Requested"
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 57
+      }
+    },
+    {
+      "id": 25,
+      "type": "table",
+      "title": "Largest memory reservations",
+      "description": "The Running and Pending Pods with the largest memory requests, summed over their containers, and the node each holds them on. The scheduler places a Pod by reservations (requests), not by measured use, and so do Orbit's sandbox gates.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "topk(10, sum by (cluster, node, namespace, pod) (kube_pod_container_resource_requests{resource=\"memory\", unit=\"byte\", node!=\"\"} * on (cluster, namespace, pod) group_left () max by (cluster, namespace, pod) (kube_pod_status_phase{phase=~\"Running|Pending\"} == 1)))",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No Pods"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Requested"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Requested",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "cluster": true
+            },
+            "renameByName": {
+              "node": "Node",
+              "namespace": "Namespace",
+              "pod": "Pod",
+              "Value": "Requested"
+            }
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 57
+      }
     }
   ]
 }

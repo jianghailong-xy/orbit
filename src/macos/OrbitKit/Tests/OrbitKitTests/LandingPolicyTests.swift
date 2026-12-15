@@ -23,6 +23,66 @@ final class LandingPolicyTests: XCTestCase {
 
     // MARK: 1. Models & Decoding
 
+    func testReviewHolderDecodesWithoutBreakingOlderReceipts() throws {
+        let cases: [(String, LandingReviewHolder?)] = [
+            (#"{"reviewHolder":"COORDINATOR"}"#, .coordinator),
+            (#"{"reviewHolder":"OWNER"}"#, .owner),
+            (#"{"reviewHolder":null}"#, nil),
+            (#"{"reviewHolder":"FUTURE_HOLDER"}"#, nil),
+            ("{}", nil)
+        ]
+        for (json, expected) in cases {
+            let candidate = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data(json.utf8))
+            XCTAssertEqual(candidate.reviewHolder, expected)
+        }
+    }
+
+    func testNoResultLineFollowsStageAndReviewHolder() {
+        let verifying = ProjectLandingCandidate(id: "verifying", state: .verifying)
+        let coordinator = ProjectLandingCandidate(id: "coordinator", state: .awaitingOwner, reviewHolder: .coordinator)
+        let owner = ProjectLandingCandidate(id: "owner", state: .awaitingOwner, reviewHolder: .owner)
+        let unassigned = ProjectLandingCandidate(id: "unassigned", state: .awaitingOwner)
+        let settled = ProjectLandingCandidate(id: "settled", state: .failed, reviewHolder: .coordinator)
+        for status in [LandingPlanStepStatus.needsOwner, .inconclusive] {
+            let step = ProjectLandingPlanStep(id: "check", kind: .agentCheck, name: "Check", status: status)
+            for hasCoordinator in [false, true] {
+                XCTAssertEqual(InlineLandingCopy.noResultLine(for: step, candidate: verifying, hasCoordinator: hasCoordinator),
+                               hasCoordinator ? "No result from the verifier yet" : nil)
+                XCTAssertEqual(InlineLandingCopy.noResultLine(for: step, candidate: coordinator, hasCoordinator: hasCoordinator),
+                               "No result from the verifier · the coordinator is handling it")
+                for candidate in [owner, unassigned, settled] {
+                    XCTAssertNil(InlineLandingCopy.noResultLine(for: step, candidate: candidate, hasCoordinator: hasCoordinator))
+                }
+            }
+        }
+        let shell = ProjectLandingPlanStep(id: "shell", kind: .shell, name: "Shell", status: .needsOwner)
+        let failed = ProjectLandingPlanStep(id: "failed", kind: .agentCheck, name: "Failed", status: .failed)
+        for step in [shell, failed] {
+            XCTAssertNil(InlineLandingCopy.noResultLine(for: step, candidate: coordinator, hasCoordinator: true))
+        }
+    }
+
+    func testEvidenceMergesFilesOfEachStepAndHidesCoordinatorEvidence() {
+        let first = ProjectLandingPlanStep(id: "first", kind: .agentCheck, name: "First", status: .inconclusive,
+                                          summary: "Same caption", evidenceFileIds: ["a", "b", "a", ""])
+        let second = ProjectLandingPlanStep(id: "second", kind: .agentCheck, name: "Second", status: .passed,
+                                           summary: "Same caption", evidenceFileIds: ["a"])
+        let empty = ProjectLandingPlanStep(id: "empty", kind: .agentCheck, name: "Empty")
+        let plan = ProjectLandingPlan(id: "plan", steps: [first, second, empty])
+        let owner = ProjectLandingCandidate(id: "owner", state: .awaitingOwner, reviewHolder: .owner, plan: plan)
+        let verifying = ProjectLandingCandidate(id: "verifying", state: .verifying, plan: plan)
+        let coordinator = ProjectLandingCandidate(id: "coordinator", state: .awaitingOwner,
+                                                 reviewHolder: .coordinator, plan: plan)
+        let items = InlineLandingCopy.evidenceItems(for: owner, hasCoordinator: true)
+        XCTAssertEqual(items.map(\.stepId), ["first", "second"])
+        XCTAssertEqual(items.map(\.fileIds), [["a", "b"], ["a"]])
+        XCTAssertEqual(items.map(\.caption), ["Same caption", "Same caption"])
+        XCTAssertEqual(items.map(\.isFailure), [true, false])
+        XCTAssertEqual(InlineLandingCopy.evidenceItems(for: verifying, hasCoordinator: true), Array(items.dropFirst()))
+        XCTAssertEqual(InlineLandingCopy.evidenceItems(for: coordinator, hasCoordinator: true), Array(items.dropFirst()))
+        XCTAssertEqual(InlineLandingCopy.evidenceItems(for: verifying, hasCoordinator: false), items)
+    }
+
     func testShellStepSandboxDecodesAndDrivesBadgeCopyAndFailureTitle() throws {
         let custom = try JSONDecoder().decode(LandingPlanStepSpec.self, from: Data("""
         {"kind":"SHELL","id":"s1","name":"Integration tests","command":"npm run test:integration",
@@ -328,6 +388,40 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertEqual(awaitingStages.last?.state, .awaitingOwner)
         XCTAssertEqual(InlineLandingCopy.settledSummaryLine(for: awaiting),
                        "1 Shell ✓ · 1 Agent ✓ (2 screenshots) · Policy Agent signed PASS")
+    }
+
+    /// The conversation's compact card keeps one line under its stage chips (board landing-card-compact-popup).
+    func testInlineLandingChatLineNamesWhatMatters() {
+        XCTAssertEqual(InlineLandingCopy.details, "Details")
+        XCTAssertEqual(InlineLandingCopy.landingDetails, "Landing details")
+        XCTAssertEqual(InlineLandingCopy.moreRunning(2), "+ 2 more running")
+
+        let passed = ProjectLandingPlanStep(id: "s1", kind: .shell, name: "Typecheck", status: .passed)
+        let iPhone = ProjectLandingPlanStep(id: "s2", kind: .shell, name: "iPhone tests", status: .running)
+        let iPad = ProjectLandingPlanStep(id: "s3", kind: .shell, name: "iPad tests", status: .running)
+        let running = ProjectLandingCandidate(id: "c1", candidateTreeSha: "0c46986aaaa", state: .verifying,
+                                              plan: ProjectLandingPlan(id: "p1", steps: [passed, iPhone, iPad]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: running), .running(name: "iPhone tests", duration: nil, more: 1))
+
+        let planning = ProjectLandingCandidate(id: "c1", candidateTreeSha: "0c46986aaaa", state: .planning)
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: planning), .plain("candidate tree 0c46986 · liveness healthy"))
+
+        let quiet = ProjectLandingCandidate(id: "c1", state: .verifying, quiet: true, quietSeconds: 360,
+                                            plan: ProjectLandingPlan(id: "p1", steps: [iPhone]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: quiet), .quiet("Quiet for 6m"))
+
+        let failedStep = ProjectLandingPlanStep(id: "s2", kind: .shell, name: "iPhone tests", status: .failed,
+                                                summary: "3 failed in UI tests\nmore log")
+        let failed = ProjectLandingCandidate(id: "c1", state: .failed,
+                                             plan: ProjectLandingPlan(id: "p1", steps: [passed, failedStep]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: failed), .failed("✕ iPhone tests — 3 failed in UI tests"))
+
+        let awaiting = ProjectLandingCandidate(id: "c1", candidateTreeSha: "0c46986aaaa", state: .awaitingOwner)
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: awaiting), .verified("verified tree 0c46986"))
+
+        let landed = ProjectLandingCandidate(id: "c1", state: .landed, gateVerdict: .pass,
+                                             plan: ProjectLandingPlan(id: "p1", steps: [passed]))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: landed), .plain("1 Shell ✓ · Policy Agent signed PASS"))
     }
 
     // MARK: 3. Inline Coordinator Tool Call Parsing

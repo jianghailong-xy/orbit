@@ -870,29 +870,47 @@ private struct SessionSettingsPage: View {
     @State private var promptOptimizer = true
     /// "Show both languages" (02-bilingual.png, mark A). Absent on the server means off.
     @State private var bilingual = false
+    /// Updates › Beta updates (docs/runner-beta-updates-design.md). Absent on the server means off.
+    @State private var betaUpdates = false
     @State private var seeded = false
 
+    // One long modifier chain does not type-check in reasonable time in an iOS Release
+    // archive (v0.2.2-beta.19), so the body is split into pieces the compiler takes one at a time.
     var body: some View {
+        followsAccount(savesSwitches(savesSessionDefaults(form)))
+    }
+
+    private var form: some View {
         Form {
             ForEach(SessionSettings.groups, id: \.self) { group in
-                switch group {
-                case .row(let row):
-                    Section {
-                        control(row).settingRow(Self.key(row))
-                        SettingChangedLineView(key: Self.key(row))
-                    } footer: {
-                        Text(SessionSettings.footer(row))
-                    }
-                case .translation:
-                    translationSection
-                case .promptOptimizer:
-                    promptOptimizerSection
-                }
+                groupSection(group)
             }
         }
         .settingsAnchorScroll()
         .navigationTitle(SettingsPage.general.title)
         .onAppear(perform: seed)
+    }
+
+    @ViewBuilder private func groupSection(_ group: SessionSettings.Group) -> some View {
+        switch group {
+        case .row(let row):
+            Section {
+                control(row).settingRow(Self.key(row))
+                SettingChangedLineView(key: Self.key(row))
+            } footer: {
+                Text(SessionSettings.footer(row))
+            }
+        case .translation:
+            translationSection
+        case .promptOptimizer:
+            promptOptimizerSection
+        case .updates:
+            updatesSection
+        }
+    }
+
+    private func savesSessionDefaults(_ content: some View) -> some View {
+        content
         .onChange(of: permMode) { _, value in
             let saved = model.user?.preferences?.defaultPermissionMode
                 ?? AgentDefaults.defaultPermissionMode.rawValue
@@ -911,6 +929,10 @@ private struct SessionSettingsPage: View {
             guard (model.user?.preferences?.showRecaps ?? true) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(recaps: value)) }
         }
+    }
+
+    private func savesSwitches(_ content: some View) -> some View {
+        content
         .onChange(of: translation) { _, value in
             guard (model.user?.preferences?.translationEnabled ?? false) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(translationEnabled: value)) }
@@ -925,8 +947,17 @@ private struct SessionSettingsPage: View {
             guard (model.user?.preferences?.translationBilingual ?? false) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(translationBilingual: value)) }
         }
+        .onChange(of: betaUpdates) { _, value in
+            guard (model.user?.preferences?.betaUpdatesOn ?? false) != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(acceptBetaUpdates: value)) }
+        }
+    }
+
+    private func followsAccount(_ content: some View) -> some View {
         // Another client changed it: follow the account.
+        content
         .onChange(of: model.user?.preferences?.translationBilingual) { _, value in bilingual = value == true }
+        .onChange(of: model.user?.preferences?.acceptBetaUpdates) { _, value in betaUpdates = value == true }
     }
 
     /// The preference key a General row writes.
@@ -1022,6 +1053,21 @@ private struct SessionSettingsPage: View {
         .disabled(unavailable)
     }
 
+    /// Updates (docs/runner-beta-updates-design.md): the account's Beta updates switch, off unless turned on, with the
+    /// shared row's description as its footer. It covers the account's runners, Orbit Cloud included, and the Mac app.
+    @ViewBuilder private var updatesSection: some View {
+        Section {
+            Toggle(SettingsCopy.betaUpdates, isOn: $betaUpdates)
+                .accessibilityIdentifier("settings-beta-updates")
+                .settingRow("acceptBetaUpdates")
+            SettingChangedLineView(key: "acceptBetaUpdates")
+        } header: {
+            SettingsHeader(SettingsCopy.updates)
+        } footer: {
+            Text(SettingsCopy.betaUpdatesHint)
+        }
+    }
+
     private func seed() {
         guard !seeded else { return }
         seeded = true
@@ -1035,6 +1081,7 @@ private struct SessionSettingsPage: View {
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true
         promptOptimizer = !PromptOptimizer.unavailable(model.user) && PromptOptimizer.switchedOn(p)
         bilingual = p?.translationBilingual == true
+        betaUpdates = p?.betaUpdatesOn ?? false
     }
 }
 

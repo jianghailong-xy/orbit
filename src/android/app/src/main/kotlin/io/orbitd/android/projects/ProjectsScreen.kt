@@ -56,6 +56,7 @@ import io.orbitd.android.directory.ProjectMergeTakeover
 import io.orbitd.android.navigation.*
 import io.orbitd.android.cards.CardFocus
 import io.orbitd.android.reader.InlineLandingCandidateCard
+import io.orbitd.android.reader.landingReviewContext
 import io.orbitd.android.reader.LandingFix
 import io.orbitd.android.reader.LandingFixWindowCopy
 import io.orbitd.android.realtime.PagePoll
@@ -561,9 +562,9 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                             } catch (cancel: CancellationException) { throw cancel }
                             catch (err: Exception) { failureReason(err) }
                         },
-                        onDecline = { cand ->
+                        onDecline = { cand, kind, reason ->
                             try {
-                                val updated = api.declineLandingCandidate(id, cand.id)
+                                val updated = api.declineLandingCandidate(id, cand.id, reason, kind)
                                 state.activeCandidate = updated?.takeUnless { it.isTerminal }
                                 scope.launch { load(refreshGraph = false) }
                                 null
@@ -582,13 +583,18 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         now = now,
                         hasCoordinator = doc.text("coordinatorSessionId") != null,
                         loadEvidence = api::evidencePicture,
+                        review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
                     )
                 }
             }
         }
         overviewSection(state, doc, openTask)
         coordinatorSection(state, doc, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
-            if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
+            // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦): what the next one runs on and its
+            // first instruction are picked there, and its Send replaces it. A project bound to no workspace keeps the replace here.
+            val workspace = state.coordinator?.obj("coordination")?.text("workspaceId")
+            if (workspace != null) open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, coordinatorFor = id))
+            else if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
         if (started != false) item(key = "runs") {
             RunSettingsSection(state, doc, now, enabled,
                 integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },

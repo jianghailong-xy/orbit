@@ -1,0 +1,205 @@
+diff --git a/src/web/src/components/Transcript.tsx b/src/web/src/components/Transcript.tsx
+index 874729db74..87129fca8f 100644
+--- a/src/web/src/components/Transcript.tsx
++++ b/src/web/src/components/Transcript.tsx
+@@ -3594,6 +3594,13 @@ export interface AutoRetryHelp {
+    * the composer lists nothing after the spent model.
+    */
+   retryOnModel?: (limited: string) => { label: string; run: () => void } | null;
++  /**
++   * A provider that could not answer on the session's model (an overloaded model, Antigravity's
++   * "Output retries exhausted") may answer on another: the composer's next model and the press that
++   * sends the same words as Retry on it, which the session then stays on (docs/mocks/agy-output-retries).
++   * Null when the composer lists no other model. Not offered for a dropped connection, which no model fixes.
++   */
++  retryOnNextModel?: { label: string; run: () => void } | null;
+   /** Open the composer's model menu, for a model other than the one `retryOnModel` names. */
+   onOtherModel?: () => void;
+   /** Turn the pending auto-retry off. */
+@@ -3751,6 +3758,7 @@ function AutoRetryCard({
+   // card names the machine and its network instead of blaming the provider's API.
+   const dropped = !quota && isDroppedConnectionErrorText(message);
+   const runner = help?.runnerName ? `“${help.runnerName}”` : null;
++  const onNextModel = !quota && !dropped ? (help?.retryOnNextModel ?? null) : null;
+ 
+   return (
+     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
+@@ -3940,6 +3948,24 @@ function AutoRetryCard({
+             ) : null}
+           </div>
+           )}
++          {(onNextModel || (!quota && !dropped && help.onOtherModel)) && (
++            // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). The
++            // same words go out on it, and the session stays on that model. A row of its own, so the note
++            // beside Retry ("this could fail again") is not read as said of the other model.
++            <div className="chat-quota-actions">
++              <span className="chat-quota-note">Or another model:</span>
++              {onNextModel && (
++                <button className="chat-quota-retry" onClick={onNextModel.run} disabled={help.retryDisabled} type="button">
++                  {continues ? 'Continue' : 'Retry'} on {onNextModel.label}
++                </button>
++              )}
++              {help.onOtherModel && (
++                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
++                  Other model…
++                </button>
++              )}
++            </div>
++          )}
+         </>
+       )}
+     </div>
+diff --git a/src/web/src/components/WorkspaceView.tsx b/src/web/src/components/WorkspaceView.tsx
+index 48c3b37e3c..3d71023e49 100644
+--- a/src/web/src/components/WorkspaceView.tsx
++++ b/src/web/src/components/WorkspaceView.tsx
+@@ -1,7 +1,7 @@
+ import { useRowWidth, useSideFit } from '../lib/panelLayout';
+ import { usePanelWidth } from '../lib/usePanelWidth';
+ import { PanelResizer } from './ui/PanelResizer';
+-import { modelAfterLimit } from '../lib/quotaWindow';
++import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
+ import {
+   COORDINATOR_HANDOFF_COPY,
+   ownerRequestRowWord,
+@@ -10708,7 +10708,33 @@ export function WorkspaceView({
+   // because that is declared below the card's help.
+   const configEditableForCard = !selectedTrashed && !selectedMissing && (!live || runner.online);
+   const autoRetryHelp: AutoRetryHelp = useMemo(
+-    () => ({
++    () => {
++      const canRetryOnModel = !selectedTrashed && !selectedMissing && !!selectedId && (nothingToResend || !!autoRetryText);
++      // The card's press on another model: the same words, or the continue, sent on it, which moves the session
++      // onto it (a model's own limit, docs/mocks/quota-model-limit; a provider that could not answer on this
++      // model, docs/mocks/agy-output-retries).
++      const retryOn = (next: { value: string; label: string } | null) => {
++        if (!next) return null;
++        return {
++          label: next.label,
++          run: () => {
++            if (retryInFlight) return;
++            if (!live) {
++              modelSeedState.current = dirtyContextSeed(modelContextKey);
++              setModel(next.value);
++            }
++            sendMutate({
++              content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
++              images: [],
++              attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
++              model: next.value,
++              source: 'autoRetry',
++              held: true,
++            });
++          },
++        };
++      };
++      return {
+       provider: outageProviderName,
+       cursor: cursorQuotaHelp,
+       runnerName: runnerShownName,
+@@ -10766,31 +10792,10 @@ export function WorkspaceView({
+       onNeedRetryText: selectedId ? () => setRetryMessageAskedFor(selectedId) : undefined,
+       // A model's own limit (docs/mocks/quota-model-limit): the same words, or the continue, on the model the
+       // composer lists after the spent one — the free-model line's Try, which moves the session onto it.
+-      retryOnModel:
+-        !selectedTrashed && !selectedMissing && selectedId && (nothingToResend || autoRetryText)
+-          ? (limited: string) => {
+-              const next = modelAfterLimit(limited, catalogModelOptions);
+-              if (!next) return null;
+-              return {
+-                label: next.label,
+-                run: () => {
+-                  if (retryInFlight) return;
+-                  if (!live) {
+-                    modelSeedState.current = dirtyContextSeed(modelContextKey);
+-                    setModel(next.value);
+-                  }
+-                  sendMutate({
+-                    content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
+-                    images: [],
+-                    attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
+-                    model: next.value,
+-                    source: 'autoRetry',
+-                    held: true,
+-                  });
+-                },
+-              };
+-            }
+-          : undefined,
++      retryOnModel: canRetryOnModel ? (limited: string) => retryOn(modelAfterLimit(limited, catalogModelOptions)) : undefined,
++      // A provider that could not answer on this model (docs/mocks/agy-output-retries): the same words on the
++      // composer's next model, which the session then stays on.
++      retryOnNextModel: canRetryOnModel ? retryOn(modelAfterCurrent(shownModel, catalogModelOptions)) : undefined,
+       onOtherModel: configEditableForCard ? () => setTimeout(() => setModelMenuOpen(true), 0) : undefined,
+       onCancelAuto: selected?.id
+         ? () => {
+@@ -10806,7 +10811,8 @@ export function WorkspaceView({
+               .catch((e: Error) => message.error("Couldn't turn on auto-retry", e.message));
+           }
+         : undefined,
+-    }),
++      };
++    },
+     [
+       outageProviderName,
+       // Rebuilt each render, so compared by what it says; its press only opens a draft.
+@@ -10834,6 +10840,7 @@ export function WorkspaceView({
+       JSON.stringify(catalogModelOptions),
+       live,
+       configEditableForCard,
++      shownModel,
+     ],
+   );
+   // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
+diff --git a/src/web/src/lib/quotaWindow.test.ts b/src/web/src/lib/quotaWindow.test.ts
+index ffc37672f6..ffddba0133 100644
+--- a/src/web/src/lib/quotaWindow.test.ts
++++ b/src/web/src/lib/quotaWindow.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from 'vitest';
+-import { modelAfterLimit } from './quotaWindow';
++import { modelAfterCurrent, modelAfterLimit } from './quotaWindow';
+ 
+ const claude = [
+   { value: 'default', label: 'Default' },
+@@ -26,3 +26,16 @@ describe('modelAfterLimit', () => {
+     expect(modelAfterLimit('Fable', two)?.label).toBe('Opus 5.5');
+   });
+ });
++
++describe('modelAfterCurrent', () => {
++  it('offers the model listed after the current one', () => {
++    expect(modelAfterCurrent('claude-fable-5-2', claude)?.value).toBe('claude-opus-5-5');
++  });
++  it('wraps round past the end, never offering Default or the current model', () => {
++    expect(modelAfterCurrent('claude-sonnet-5-5', claude)?.value).toBe('claude-fable-5-2');
++  });
++  it('offers nothing when the current model is not listed or is the only one', () => {
++    expect(modelAfterCurrent('gpt-6', claude)).toBeNull();
++    expect(modelAfterCurrent('claude-opus-5-5', [{ value: 'default', label: 'Default' }, { value: 'claude-opus-5-5', label: 'Opus 5.5' }])).toBeNull();
++  });
++});
+diff --git a/src/web/src/lib/quotaWindow.ts b/src/web/src/lib/quotaWindow.ts
+index 970d72ab02..25fc70f898 100644
+--- a/src/web/src/lib/quotaWindow.ts
++++ b/src/web/src/lib/quotaWindow.ts
+@@ -37,3 +37,19 @@ export function modelAfterLimit<T extends { value: string; label: string }>(
+   if (at < 0) return null;
+   return options.slice(at + 1).find((option) => !isLimited(option) && option.value !== 'default') ?? null;
+ }
++
++/**
++ * The model a provider-error card offers to carry on with when the provider could not answer on the
++ * session's model (an overloaded model, Antigravity's "Output retries exhausted"): the composer's next
++ * option after the current one, wrapping round to the first, so the button names something the model
++ * menu offers too. Null when the current model is not listed or nothing else is.
++ */
++export function modelAfterCurrent<T extends { value: string; label: string }>(
++  current: string,
++  options: readonly T[],
++): T | null {
++  const at = options.findIndex((option) => option.value === current);
++  if (at < 0) return null;
++  const others = (option: T): boolean => option.value !== current && option.value !== 'default';
++  return options.slice(at + 1).find(others) ?? options.slice(0, at).find(others) ?? null;
++}

@@ -135,8 +135,10 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         let project = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(project, from: "struct SessionProjectRowView: View {", to: "struct SessionProjectMarkChip: View {")
         XCTAssertTrue(projectRow.contains("private let glyphBox: CGFloat = 16"))
-        XCTAssertTrue(projectRow.contains("HStack(spacing: 12)"))
-        XCTAssertTrue(projectRow.contains("VStack(alignment: .leading, spacing: 4)"))
+        XCTAssertTrue(projectRow.contains("HStack(spacing: OrbitTextScale.points(12))"),
+                      "12pt gap between icon and text follows the text size")
+        XCTAssertTrue(projectRow.contains("VStack(alignment: .leading, spacing: OrbitTextScale.points(4))"),
+                      "4pt gap between title and subtitle follows the text size")
         XCTAssertTrue(projectRow.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"))
         XCTAssertTrue(projectRow.contains(".padding(.vertical, OrbitTokens.Space.listRowV)"))
         XCTAssertFalse(projectRow.contains(".alignmentGuide(.listRowSeparatorLeading)"))

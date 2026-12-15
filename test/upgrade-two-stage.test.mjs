@@ -248,6 +248,7 @@ function makeFixture(t) {
   };
   fixture.env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORBIT_|COMPOSE_|GIT_|RUNNER_LINK_|DOCKER_)/.test(name))),
+    ORBIT_UPGRADE_LOCK: path.join(root, 'upgrade.lock'),
     PATH: `${bin}:${process.env.PATH}`,
     FAKE_DOCKER_LOG: fixture.dockerLog,
     FAKE_SSH_LOG: fixture.sshLog,
@@ -1345,6 +1346,108 @@ test('beside a beta, the hosted runners\' profile pins the newest stable release
   // Deployed again, the stable release's image comes back beside the beta.
   run = deploy(['--deploy', beta3]);
   assert.deepEqual(JSON.parse(profile()).runner.stableImage, pinned('0.2.0'));
+});
+
+test('a stable image pinned in the profile survives deploys, is refused when the registry lacks it, and goes with its pin', { skip: !compose && 'needs docker compose' }, (t) => {
+  const fixture = makeFixture(t);
+  const upgrade = UPGRADES[0];
+  const digestOf = (image) => `${image.slice(0, image.lastIndexOf(':'))}@sha256:${execFileSync('sha256sum', { input: image, encoding: 'utf8' }).slice(0, 64)}`;
+  const image = (version) => `${REGISTRY}/orbit-cloud-runner:${version}`;
+  const pinned = (version) => digestOf(image(version));
+  const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const write = (relative, text) => {
+    mkdirSync(path.dirname(path.join(fixture.checkout, relative)), { recursive: true });
+    writeFileSync(path.join(fixture.checkout, relative), text);
+  };
+  write('src/runner-go/main.go', 'package main\n');
+  write('src/runner-go/go.mod', 'module orbit\n');
+  write('contracts/runner-write-protocol.json', '{}\n');
+  write('deploy/managed-runner/image/Dockerfile', 'FROM scratch\nARG ORBIT_SOURCE_SHA\nARG ORBIT_RELEASE_VERSION=\n');
+  appendFileSync(path.join(fixture.target, '.env'), 'ORBIT_MANAGED_RUNNERS_ENABLED=true\nORBIT_MANAGED_RUNNERS_DIR=./data/managed-runners\n');
+  const profilePath = path.join(fixture.target, 'data/managed-runners/profile.json');
+  mkdirSync(path.dirname(profilePath), { recursive: true });
+  const profile = () => readFileSync(profilePath, 'utf8');
+  const runnerOf = () => JSON.parse(profile()).runner;
+  const writeRunner = (runner) => writeFileSync(profilePath, `${JSON.stringify({ backend: 'kubernetes', runner }, null, 2)}\n`, { mode: 0o600 });
+  const release = (version) => {
+    write('package.json', `{\n  "name": "orbit",\n  "version": "${version}",\n  "private": true\n}\n`);
+    const commit = fixture.commit(`release ${version}`);
+    fixture.git('tag', `v${version}`);
+    const published = fixture.run('deploy/two-stage/publish-managed-runner.sh', [`v${version}`]);
+    assert.equal(published.status, 0, published.output);
+    return commit;
+  };
+  const deploy = (args = []) => {
+    const run = fixture.run(upgrade, args);
+    assert.equal(run.status, 0, run.output);
+    return run;
+  };
+
+  writeRunner({ image: `docker.io/library/orbit-cloud-runner@sha256:${'a'.repeat(64)}`, maxConcurrent: 2 });
+  const stable1 = release('0.1.0');
+  deploy();
+  const betaPin = release('0.2.0-beta.1');
+  const beta2 = release('0.3.0-beta.1');
+
+  // Without a pin, the deploy writes the newest stable tag's image, as it always has.
+  deploy();
+  const tagDerived = { stableImage: pinned('0.1.0'), stableImageRevision: stable1, stableImageVersion: '0.1.0' };
+  assert.deepEqual(runnerOf(), {
+    image: pinned('0.3.0-beta.1'), imageRevision: beta2, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.1.0'), ...tagDerived, maxConcurrent: 2,
+  });
+
+  // The operator pins a beta's image, with its prerelease version, on the profile the release before left.
+  const pin = { stableImage: pinned('0.2.0-beta.1'), stableImageRevision: betaPin, stableImageVersion: '0.2.0-beta.1', stableImagePinned: true };
+  const runnerBefore = { image: pinned('0.1.0'), imageRevision: stable1, imageVersion: '0.1.0', ...pin, maxConcurrent: 2 };
+
+  // Not in the registry under that digest: a plan and a deploy both refuse it, and nothing changes.
+  writeRunner(runnerBefore);
+  let text = profile();
+  let targetBefore = snapshot(fixture.target);
+  for (const args of [['--plan', beta2], ['--deploy', beta2]]) {
+    const run = fixture.run(upgrade, args);
+    assert.notEqual(run.status, 0, run.output);
+    assert.match(run.output, new RegExp(`pins runner\\.stableImage ${escaped(pinned('0.2.0-beta.1'))} \\(runner\\.stableImagePinned\\),\\n {7}which is not in its registry\\. Publish`));
+    assert.match(run.output, /This host's files are as they were, and nothing was changed\./);
+    assert.equal(profile(), text, `${args[0]}: the profile is as it was`);
+    assert.deepEqual(snapshot(fixture.target), targetBefore, `${args[0]}: nothing changed`);
+    assert.ok(!run.target.some((call) => /^compose (pull|up) /.test(call.args)), `${args[0]}: nothing pulled or brought up`);
+  }
+  // A pin that names no image by digest, or a pin that is not a boolean, is refused the same way.
+  for (const [runner, why] of [
+    [{ ...runnerBefore, stableImage: image('0.2.0-beta.1') }, /says runner\.stableImagePinned, but its runner\.stableImage is \S+:0\.2\.0-beta\.1, not/],
+    [{ ...runnerBefore, stableImagePinned: 'yes' }, /runner\.stableImagePinned is "yes", not true or false/],
+  ]) {
+    writeRunner(runner);
+    const run = fixture.run(upgrade, ['--plan', beta2]);
+    assert.notEqual(run.status, 0, run.output);
+    assert.match(run.output, why);
+  }
+
+  // In the registry: the deploy moves runner.image and keeps the pinned stable image, revision and version.
+  appendFileSync(fixture.registry, `${pinned('0.2.0-beta.1')}\n`);
+  writeRunner(runnerBefore);
+  text = profile();
+  let run = fixture.run(upgrade, ['--plan', beta2]);
+  assert.equal(run.status, 0, run.output);
+  assert.equal(profile(), text, 'a plan changes nothing');
+  assert.match(run.stdout, new RegExp(` {4}stableImage +${escaped(pinned('0.2.0-beta.1'))}: in the registry, kept as the profile has it\\n`));
+  assert.match(run.stdout, new RegExp(`This release's stable image, ${escaped(pinned('0.1.0'))} \\(version 0\\.1\\.0\\), is not written while the pin is there`));
+  run = deploy(['--deploy', beta2]);
+  const kept = { ...runnerBefore, image: pinned('0.3.0-beta.1'), imageRevision: beta2, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.1.0') };
+  assert.deepEqual(runnerOf(), kept);
+  assert.match(run.stdout, new RegExp(`names ${escaped(pinned('0.3.0-beta.1'))} at ${beta2}, version 0\\.3\\.0-beta\\.1 \\(the one before`));
+
+  // A release that pins no stable image of its own (the stable release itself) does not take the pinned one away.
+  run = deploy(['--deploy', stable1]);
+  assert.match(run.stdout, /This release pins no stable image of its own; the pinned one is not taken away while the pin is there/);
+  assert.deepEqual(runnerOf(), { ...kept, image: pinned('0.1.0'), imageRevision: stable1, imageVersion: '0.1.0', previousImage: pinned('0.3.0-beta.1') });
+
+  // Retired: with the pin removed, the next deploy writes the newest stable tag's image again.
+  const { stableImagePinned: _, ...unpinned } = runnerOf();
+  writeRunner(unpinned);
+  deploy(['--deploy', beta2]);
+  assert.deepEqual(runnerOf(), { ...unpinned, image: pinned('0.3.0-beta.1'), imageRevision: beta2, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.1.0'), ...tagDerived });
 });
 
 test('publishing the hosted runners\' image refuses what is no release, and pushes nothing it could not check', { skip: !realDocker && 'needs docker on PATH for the fixture' }, (t) => {

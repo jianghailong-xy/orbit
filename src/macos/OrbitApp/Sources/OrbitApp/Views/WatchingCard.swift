@@ -189,6 +189,8 @@ struct WatchingCardStack: View {
 
     private func route(for target: WatchTarget) -> Route? {
         guard target.state != .gone else { return nil }
+        // A landing has no page of its own any more: it is followed in its project's coordinator.
+        if let coordinator = target.targetLanding?.coordinatorSessionId { return .session(coordinator) }
         switch target.targetKind {
         case .session: return .session(target.targetResourceId)
         case .task: return .task(target.targetResourceId)

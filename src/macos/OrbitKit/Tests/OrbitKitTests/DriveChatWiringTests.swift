@@ -196,7 +196,7 @@ final class DriveChatWiringTests: XCTestCase {
         let mac = code(try source("Views/DriveViews.swift"))
         XCTAssertTrue(mac.contains("clickToPlay.armed { model.view(entry) }"), "a plain click")
         let primary = try slice(mac, from: "} primaryAction: { ids in", to: ".onKeyPress(.space) {")
-        assertOrder(primary, ["} else if DriveLogic.isVideo(entry.name) {", "model.view(entry)"], "double click")
+        assertOrder(primary, ["} else if DriveLogic.isViewable(entry) {", "model.view(entry)"], "double click")
         let space = try slice(mac, from: ".onKeyPress(.space) {", to: ".onKeyPress(.return)")
         assertOrder(space, ["DriveLogic.isVideo(entry.name)", "model.view(entry)"], "Space")
         let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
@@ -211,14 +211,17 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(main.contains("DriveFileViewer(model: drive)"), "over the whole window")
     }
 
-    /// On a Mac a plain click on a folder's row opens it, as the web's row press does; it does not just select it and
-    /// show its details.
-    func testMacPlainClickOpensAFolder() throws {
+    /// On a Mac a plain click on a folder's row opens it, and on a file with a preview opens the viewer, as the web's
+    /// row press does; neither just selects the row and shows its details. The menu's Open does the same.
+    func testMacPlainClickOpensAFolderOrAPreview() throws {
         let mac = code(try source("Views/DriveViews.swift"))
         let change = try slice(mac, from: ".onChange(of: model.selection) { _, selection in",
                                to: ".onChange(of: visibleMarkKeys, initial: true)")
-        assertOrder(change, ["if entry.isFolder {", "clickToPlay.armed { model.open(folder: entry.id) }"],
+        assertOrder(change, ["if entry.isFolder {", "clickToPlay.armed { model.open(folder: entry.id) }",
+                             "} else if DriveLogic.isViewable(entry) {", "clickToPlay.armed { model.view(entry) }"],
                     "a plain click")
+        let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
+        assertOrder(open, ["} else if DriveLogic.isViewable(entry) {", "model.view(entry)"], "the menu's Open")
     }
 
     /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,

@@ -182,7 +182,10 @@ type bgJobSpec struct {
 	// Sandbox, when set, is the Orbit Cloud sandbox the command runs in (docs/sandbox-design.md §7.3): the process
 	// is `orbit sandbox exec <id> -- …` with Command as one argv word, run in /work there (sandboxJobArgv).
 	Sandbox string
-	Mount   string
+	// SandboxKind is the sandbox's kind, LINUX or WINDOWS, as one GET read it (sandboxKindOf): a Windows job runs in
+	// PowerShell 7 in C:\work (docs/windows-sandbox-design.md §8). Never guessed from the id.
+	SandboxKind string
+	Mount       string
 }
 
 // bgStallConfig is a job's wakeOnStall as bg_run takes it and bg_list shows it.
@@ -452,7 +455,7 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 			b.wg.Done()
 			return nil, errors.New("the orbit executable could not be resolved, so nothing can run in a sandbox")
 		}
-		name, args = exe, sandboxJobArgv(spec.Sandbox, spec.Command, spec.Mount)
+		name, args = exe, sandboxJobArgv(spec.Sandbox, spec.SandboxKind, spec.Command, spec.Mount)
 	}
 	// A job that may be recorded leaves its exit code where a runner that was not running when it ended can read it, on
 	// a platform whose runner cannot reap a job a runner before it started (bgJobCommand).
@@ -1483,9 +1486,14 @@ const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash
 // sandboxJobExecutable is the orbit executable a sandbox job runs, this runner's own; a variable for the tests.
 var sandboxJobExecutable = orbitCLIExecutable
 
-// sandboxJobArgv is the arguments of `orbit` for a job that runs command in sandbox id.
-func sandboxJobArgv(id, command string, mount ...string) []string {
+// sandboxJobArgv is the arguments of `orbit` for a job that runs command in sandbox id of kind: `sh -c` with the
+// command as its own argv word on Linux, and `pwsh … -Command <script>` on Windows (windowsJobScript), which takes no
+// mount.
+func sandboxJobArgv(id, kind, command string, mount ...string) []string {
 	args := []string{"sandbox", "exec", id}
+	if kind == sandboxKindWindows {
+		return append(append(append(args, "--"), windowsPwsh...), windowsJobScript(command))
+	}
 	if len(mount) > 0 && mount[0] != "" {
 		args = append(args, "--mount="+mount[0])
 	}

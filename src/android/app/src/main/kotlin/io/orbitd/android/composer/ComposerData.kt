@@ -62,9 +62,13 @@ data class DraftTarget(val workspaceId: String, val folderId: String? = null, va
     /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
     val chat: String? = null,
     /** What the draft reads in place of a workspace row, for a chat whose workspace is hidden or not made yet (the Drive chat's `cloud.seed`). */
-    val detail: JsonObject? = null) {
+    val detail: JsonObject? = null,
+    /** The project whose next coordinator this draft starts ([OrbitRoute.coordinatorFor]). Its draft is its own, so what it opens with
+     *  never reaches a plain draft of the workspace. */
+    val coordinatorFor: String? = null) {
     val isMachineDraft get() = runnerId != null && workspaceId.isEmpty()
     val key get() = if (isMachineDraft) "new-session:runner:${ObjectId.canonical(runnerId!!) ?: runnerId}"
+        else if (coordinatorFor != null) "new-coordinator:${ObjectId.canonical(coordinatorFor) ?: coordinatorFor}:${ObjectId.canonical(workspaceId) ?: workspaceId}"
         else if (chat != null) "new-chat:$chat:${ObjectId.canonical(workspaceId) ?: workspaceId}"
         else "new-session:${ObjectId.canonical(workspaceId) ?: workspaceId}:${folderId?.let(ObjectId::canonical) ?: folderId.orEmpty()}"
 }

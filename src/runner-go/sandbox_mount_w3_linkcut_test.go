@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -524,6 +525,9 @@ type w3Harness struct {
 	cuts         sync.WaitGroup // the cut in progress: the command's result is read once it is over
 	cutErr       string
 	notices      []string // the session's notices about a mount's late list
+	// rateMBps is the relay's rate toward and from the daemon, in MB/s (25 when empty): a low one is a sandbox slow to
+	// take what the runner sends.
+	rateMBps string
 }
 
 func startW3Harness(t *testing.T, daemonBin string, standing bool) *w3Harness {
@@ -841,10 +845,27 @@ func (h *w3Harness) serveRun(conn *websocket.Conn) {
 		}
 	}()
 	relayControl(conn, map[string]any{"type": "started", "id": "w3-command", "offset": 0})
+	// The apiserver pings every 30 s, so a command that runs long is not taken for a lost connection.
+	pinging := make(chan struct{})
+	go func() {
+		t := time.NewTicker(20 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-pinging:
+				return
+			case <-t.C:
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = conn.Ping(ctx)
+				cancel()
+			}
+		}
+	}()
 	h.mu.Lock()
 	run := h.workload
 	h.mu.Unlock()
 	stdout, code := run(h.point)
+	close(pinging)
 	h.mu.Lock() // what the command wrote is the test's to read once it has exited
 	h.mu.Unlock()
 	if stdout != "" {
@@ -901,7 +922,7 @@ func (h *w3Harness) startDaemon(conn *websocket.Conn, id string) net.Conn {
 		"ORBIT_W3_LINKCUT_RECORDS="+h.records,
 		"ORBIT_W3_LINKCUT_READY="+h.readyPath,
 		// The relay's rate and round trip, as in the lab.
-		"ORBIT_W3_LINKCUT_RATE_MBPS=25",
+		"ORBIT_W3_LINKCUT_RATE_MBPS="+cmp.Or(h.rateMBps, "25"),
 		"ORBIT_W3_LINKCUT_RTT_MS=12",
 	)
 	var stderr bytes.Buffer
@@ -930,8 +951,9 @@ func (h *w3Harness) startDaemon(conn *websocket.Conn, id string) net.Conn {
 	}
 	h.row(id)
 	go func() {
-		for i := 0; i < 400; i++ {
-			if _, err := os.Stat(h.readyPath); err == nil {
+		// As ctl does: `mounted` once the tree is in, or after 30 s without it.
+		for i := 0; i < 1200; i++ {
+			if _, err := os.Stat(h.readyPath); err == nil || i == 1199 {
 				relayControl(conn, map[string]any{"type": "mounted", "id": id, "mode": mountRW,
 					"features": []string{mountfs.FeatureMkdirGeneration, mountfs.FeatureWriteBehind}})
 				return

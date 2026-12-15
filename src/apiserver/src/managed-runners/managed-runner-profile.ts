@@ -1,4 +1,5 @@
 import { parseAndroidSection, type AndroidSection } from './android-sandbox-profile';
+import { parseWindowsSection, type WindowsSection } from './windows-sandbox-profile';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
@@ -96,8 +97,13 @@ export interface ManagedRunnerProfile {
      *  onto it. Only beside `stableImage`. */
     stableImageRevision?: string;
     /** The stable release `stableImage` was published for, `X.Y.Z`, as `imageVersion` is `image`'s. Only beside
-     *  `stableImage`: without it no runner on a beta is moved onto `stableImage` while it runs (decision B1). */
+     *  `stableImage`: without it no runner on a beta is moved onto `stableImage` while it runs (decision B1). With
+     *  `stableImagePinned`, a prerelease (`0.2.2-beta.17`) is accepted too. */
     stableImageVersion?: string;
+    /** `true`: the operator pinned `stableImage` (with its revision and version) by hand, and the two-stage deploy keeps
+     *  it rather than write the newest `vX.Y.Z` tag's image (deploy/managed-runner/README.md, "Pinning the stable
+     *  image"). Only beside `stableImage`. */
+    stableImagePinned?: boolean;
     /** The Orbit server the runner reports to: HTTPS, or HTTP to a loopback address. */
     serverUrl: string;
     /** Host names every runner Pod resolves to a private address of this deployment instead of asking DNS: the
@@ -181,6 +187,7 @@ export const SANDBOX_STORAGE_CLASS = 'sandbox-data-xfs';
 /** What the sandbox manager acts on (docs/sandbox-design.md §4.1, §4.4, §5). */
 export interface ManagedRunnerSandboxProfile {
   android?: AndroidSection;
+  windows?: WindowsSection;
   /** The second context: the cluster's kubeconfig and context, API server, namespace and the identity of its manager. */
   context: {
     kubeconfig: string;
@@ -476,8 +483,14 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
         ? { stableImageRevision: text('runner.stableImageRevision', SOURCE_REVISION, 'must be a git commit SHA (7 to 40 lowercase hex)') }
         : {}),
       ...(at('runner.stableImageVersion') !== undefined
-        ? { stableImageVersion: text('runner.stableImageVersion', STABLE_RELEASE_VERSION, 'must be a stable release version, such as 0.2.0') }
+        ? {
+            stableImageVersion:
+              at('runner.stableImagePinned') === true
+                ? text('runner.stableImageVersion', RELEASE_VERSION, 'must be a release version, such as 0.2.0 or 0.2.2-beta.17')
+                : text('runner.stableImageVersion', STABLE_RELEASE_VERSION, 'must be a stable release version, such as 0.2.0 (a prerelease only with runner.stableImagePinned)'),
+          }
         : {}),
+      ...(at('runner.stableImagePinned') === true ? { stableImagePinned: true } : {}),
       serverUrl: https('runner.serverUrl', true),
       ...(at('runner.hostAliases') !== undefined ? { hostAliases: hostAliasesOf(at('runner.hostAliases'), at('runner.serverUrl'), problems) } : {}),
       maxConcurrent: count('runner.maxConcurrent', 1),
@@ -504,7 +517,9 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     },
     lifecycle: lifecycleOf(count, backoff),
   };
-  for (const field of ['stableImageRevision', 'stableImageVersion'] as const) {
+  const pinned = at('runner.stableImagePinned');
+  if (pinned !== undefined && typeof pinned !== 'boolean') problems.push('runner.stableImagePinned must be true or false');
+  for (const field of ['stableImageRevision', 'stableImageVersion', 'stableImagePinned'] as const) {
     if (at(`runner.${field}`) !== undefined && at('runner.stableImage') === undefined) problems.push(`runner.${field} is given without runner.stableImage`);
   }
   // The mount credential never enters the runner's namespace (§4.3): its Secret lives where only the plugin reads it.
@@ -614,6 +629,7 @@ function sandboxOf(
   };
   const sandbox: ManagedRunnerSandboxProfile = {
     ...(at('sandbox.android') === undefined ? {} : { android: parseAndroidSection(at('sandbox.android')) }),
+    ...(at('sandbox.windows') === undefined ? {} : { windows: parseWindowsSection(at('sandbox.windows')) }),
     context: {
       kubeconfig,
       context: text('sandbox.context.context'),

@@ -11270,10 +11270,15 @@ export class RunnerApiController {
       // Released with no end asked and no failure (the runner's word SUCCEEDED or CANCELLED): the turn the release cuts
       // off ends CANCELLED, as the one an end nobody honoured cut off does (design §12.1 W7), so the session's copy of
       // the last outcome is this run's, not one a revive kept from the run before (R3/R4, the coordinator's option A,
-      // 2026-11-21). R2's rule without its last resort: the work turn in flight, else the oldest queued one; read here,
-      // under the Session lock lockSessionLeaseOwner took, so the copy below is written only when there is one.
-      const cutOffTurn = !current.cancelRequestedAt && !failedRun
-        ? await carryingTurnOf(tx, sessionId, { orLatest: false })
+      // 2026-11-21). An end that was asked for and honoured cuts its turn off the same way, whatever word the runner
+      // finalizes with: the engine's own report of that turn is sent under the session's context, which the end
+      // cancels, so this release is the only record of it (design §12.2 N1). Only the turn in flight was cut off by an
+      // end; a turn still queued never ran. Not the hold a failed turn left (FAILED_TURN): its turn already carries the
+      // FAILED, and nothing queued behind it may overwrite the session's copy. R2's rule without its last resort: the
+      // work turn in flight, else (no end asked) the oldest queued one; read here, under the Session lock
+      // lockSessionLeaseOwner took, so the copy below is written only when there is one.
+      const cutOffTurn = !engineFailed && !failureReported
+        ? await carryingTurnOf(tx, sessionId, { orLatest: false, inFlightOnly: current.cancelRequestedAt != null })
         : null;
       // Only a LIVE session is finalized (updateMany count); duplicate/late completion
       // is a safe no-op but still returns the result derived from this locked snapshot.
@@ -11292,8 +11297,8 @@ export class RunnerApiController {
           runtimeSessionId: dto.runtimeSessionId ?? dto.claudeSessionId ?? undefined,
           finishedAt: new Date(),
           // The engine failed with no end asked (design §12.1 W6): the failure is the carrying turn's, recorded below,
-          // and copied here in the release's own write. A release with no end asked and no failure: the CANCELLED of the
-          // turn it cut off, recorded below, when there is one.
+          // and copied here in the release's own write. Any other release: the CANCELLED of the turn it cut off, recorded
+          // below, when there is one.
           ...(engineFailed ? { lastTurnOutcome: 'FAILED' } : cutOffTurn ? { lastTurnOutcome: 'CANCELLED' } : {}),
           // Worktree isolation outcome reported by the runner: the branch it committed
           // the work to, the base it forked from, what it did (worktree/shared-nogit),
@@ -11357,7 +11362,7 @@ export class RunnerApiController {
         const carrying = await carryingTurnOf(tx, sessionId, { orLatest: true });
         if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', dto.error ?? null);
       }
-      // The turn a release with no end asked and no failure cut off, read above, before the drain below answers it.
+      // The turn a release that is not the engine's failure cut off, read above, before the drain below answers it.
       if (cutOffTurn) await recordCarryingTurnOutcome(tx, cutOffTurn, 'CANCELLED', dto.error ?? null);
       // A runner that reports success on a finalize nobody asked for: released engine_exited, which no reader takes for
       // finished work (common/session-release.ts releaseFinishedTheWork: no end reason). No current runner sends it;

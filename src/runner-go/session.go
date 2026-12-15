@@ -718,6 +718,29 @@ func contextWithStopGrace(ctx, stop context.Context, grace time.Duration) (conte
 	}
 }
 
+// endTurnAckGrace is how long a turn's report may still be sent once its session is
+// ended or cancelled. Well inside the control plane's cancel grace (two minutes,
+// reaper.service.ts CANCEL_GRACE_MS), so an unreachable control plane delays the
+// finalize by this much at most and never turns an honoured end into an unhonoured one.
+var endTurnAckGrace = 15 * time.Second
+
+// turnAckContext is what a turn's report is sent under. It retries for as long as the
+// session lives. During runner shutdown it gets the same finite drain budget as the
+// provider process, so a dead control plane cannot keep shutdown blocked forever. An
+// end or cancel of the session gives it endTurnAckGrace more: the engine settles the
+// turn that end interrupted as the end lands, and that report (INTERRUPTED, its turn
+// count) is the only record of the turn, which the end's own cancel used to abort
+// mid-send (2026-12-14: a DSH turn ended at its approval card read ANSWERED with no
+// outcome). Lost ownership stops it at once: the session is another process's.
+func turnAckContext(ownership, session, shutdown context.Context) (context.Context, context.CancelFunc) {
+	drained, cancelDrained := contextWithStopGrace(ownership, shutdown, shutdownDrainTimeout)
+	ack, cancelAck := contextWithStopGrace(drained, session, endTurnAckGrace)
+	return ack, func() {
+		cancelAck()
+		cancelDrained()
+	}
+}
+
 // Only RUNNING means the server handed the already-owned permit directly to a
 // queued follow-up. Every other authoritative status means this turn no longer
 // owns a permit; generation matching in sessionPool protects a newer claim.
@@ -1313,10 +1336,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// What a FAILED finalize names its failure as, when it is one the control plane treats apart: a
 	// run refused or stopped for the region (sessionProcessRegionRefused, sessionProcessRegionStopped).
 	finalizeSubtype := ""
-	// A normal ack retries for as long as the session lives. During runner
-	// shutdown it gets the same finite drain budget as the provider process, so a
-	// dead control plane cannot keep shutdown blocked forever.
-	turnAckCtx, cancelTurnAcks := contextWithStopGrace(sessionCtx, shutdownCtx, shutdownDrainTimeout)
+	turnAckCtx, cancelTurnAcks := turnAckContext(ownershipCtx, sessionCtx, shutdownCtx)
 	defer cancelTurnAcks()
 	var pendingTerminalAck terminalTurnAckHandoff
 	type engineStopHandle struct{ cancel context.CancelFunc }

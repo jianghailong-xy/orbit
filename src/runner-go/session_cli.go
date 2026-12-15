@@ -106,6 +106,7 @@ Options:
   --prompt-file -          Read the prompt from stdin; filesystem paths are rejected
   --agent-id ID            Agent to run the session; defaults to ORBIT_AGENT_ID
   --agent-name NAME        Resolve an agent by name
+  --machine-id ID          Run on this machine attached to the agent's workspace
   --title TITLE
   --model MODEL
   --engine ENGINE          The CLI that runs the session, and the session's for life: claude

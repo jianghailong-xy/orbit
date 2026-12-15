@@ -162,6 +162,8 @@ internal fun CoordinatorWaitingStrip(
     resumingCoordinator: Boolean = false,
     onStartNewCoordinator: (() -> Unit)? = null,
     startingCoordinator: Boolean = false,
+    /** Whether Start on a failed coordinator asks first: not when it opens the New Session draft, which ends nothing until its Send. */
+    confirmReplace: Boolean = true,
     now: Instant = Instant.now(),
     modifier: Modifier = Modifier,
 ) {
@@ -357,7 +359,7 @@ internal fun CoordinatorWaitingStrip(
                             if (onStartNewCoordinator != null) {
                                 OutlinedButton(
                                     onClick = {
-                                        if (isEnded) onStartNewCoordinator() else confirmingReplace = true
+                                        if (isEnded || !confirmReplace) onStartNewCoordinator() else confirmingReplace = true
                                     },
                                     enabled = !busy,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),

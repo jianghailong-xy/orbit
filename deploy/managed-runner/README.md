@@ -22,7 +22,7 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.177.4, Claude Code 2.1.346 (which also runs
+package snapshot and every engine Orbit runs: Codex 0.177.4, Claude Code 2.1.347 (which also runs
 Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.5.1, Kimi Code 2.10.0, Antigravity CLI 1.5.30,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
@@ -262,6 +262,39 @@ generation in Secret `mr-boot-<runner-uuid>`. The profile's `admission` section 
 Kubernetes username (the only identity allowed to create a Pod that uses a managed volume) and the
 SHA-256 of the bearer token the API server presents to the admission webhook. See the implementation
 records in [the design](../../docs/managed-runner-design.md#implementation-record-single-writer-protection).
+
+### Pinning the stable image
+
+Accounts without Beta updates have their hosted runners made from the profile's `runner.stableImage`. On every two-stage
+deploy (`deploy/two-stage/deploy-stage.sh`, run by `/upgrade`) that field, with `runner.stableImageRevision` and
+`runner.stableImageVersion`, is rewritten from the newest stable `vX.Y.Z` tag at or behind the release, or removed when
+there is none. To serve another image instead, such as a beta newer than the last stable release, pin it in the profile
+on the deployment host:
+
+```json
+"runner": {
+  "stableImage": "<registry>/orbit-cloud-runner@sha256:<64 hex>",
+  "stableImageRevision": "<the tag's commit, e.g. 731de09bfb>",
+  "stableImageVersion": "0.2.2-beta.17",
+  "stableImagePinned": true,
+  ...
+}
+```
+
+With `"stableImagePinned": true` the deploy leaves those three fields exactly as the profile has them, and its plan says
+so (`stableImage ...: in the registry, kept as the profile has it`). It still moves `runner.image` and its revision and
+version as usual. The pinned image must be pinned by digest and present in the registry: a plan or deploy whose pinned
+image the registry does not serve (`docker manifest inspect`) stops before anything changes, naming the image. The digest
+of a published release image comes from `deploy/two-stage/publish-managed-runner.sh <tag>`'s output, or from
+`docker manifest inspect -v --insecure <registry>/orbit-cloud-runner:<version>`. With the pin, and only with it, the
+apiserver accepts a prerelease `runner.stableImageVersion` (`0.2.2-beta.17`); without it that field must be `X.Y.Z`.
+Absent or `false`, nothing is pinned and the deploy behaves as before. An apiserver from before this field ignores
+`stableImagePinned` but refuses a prerelease `stableImageVersion`, so before rolling back to such a release, set that
+field to an `X.Y.Z` value or remove it.
+
+Retiring the pin: once a stable release at or above the pinned one (`v0.2.2` or later) is tagged and its image published,
+remove the `stableImagePinned` line from the profile (the other three fields may stay). The next deploy, or a plan first
+to see it, writes that release's image, revision and version as it does without a pin.
 
 ## Single-writer protection
 
