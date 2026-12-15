@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { CloseCircleFilled, EyeOutlined, RightOutlined } from '@ant-design/icons';
-import { describeReason, linkId, targetHref, watchHref, type WatchWake } from '../lib/watches';
+import { describeReason, linkId, targetHref, type WatchWake } from '../lib/watches';
 import { SameOriginLink } from './SameOriginLink';
 import { relTime } from './Transcript';
 
@@ -116,7 +116,6 @@ export function WatchWakeCard({
   text,
   seq,
   ts,
-  linkable,
   undelivered,
   queued,
 }: {
@@ -125,8 +124,6 @@ export function WatchWakeCard({
   /** Unset while the wake is still queued: it is no event yet, so ⌘F has nothing to land on. */
   seq?: number;
   ts?: string;
-  /** False where the Following page is out of reach: a static export. */
-  linkable: boolean;
   /** The runner has not confirmed the engine received the turn. */
   undelivered: boolean;
   /** The queued tail's status line, while the wake still waits for its turn. */
@@ -163,11 +160,6 @@ export function WatchWakeCard({
             Queued by a watch, not typed by you
             {wake.generation !== null ? ` · generation ${wake.generation}` : ''}
           </div>
-          {linkable && (
-            <div className="watch-wake-links">
-              <SameOriginLink href={watchHref(wake.watchId)}>View watch</SameOriginLink>
-            </div>
-          )}
           <details className="bgwake-raw">
             <summary>What the agent received</summary>
             <pre>{text}</pre>

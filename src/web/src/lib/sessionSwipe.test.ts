@@ -8,9 +8,10 @@ import {
   settleSwipe,
   swipeActionsOnScreen,
   swipeGeometry,
+  swipeReveal,
 } from './sessionSwipe';
 
-// A 400px phone row. Open reveals two leading actions (144px) and three trailing (216px); a full
+// A 400px phone row. Open reveals two leading actions (150px) and three trailing (220px); a full
 // swipe is armed at 60% of the row (240px).
 const ROW = 400;
 const open = swipeGeometry('open', ROW, true);
@@ -34,7 +35,7 @@ describe('sessionSwipeActions', () => {
   // in the menu, and the trailing edge is narrower by the one button it lost.
   it('offers Move only to a session that can be moved on its own', () => {
     expect(sessionSwipeActions('open', false).trailing).toEqual(['delete', 'share']);
-    expect(swipeGeometry('open', ROW, true, false).trailingWidth).toBe(144);
+    expect(swipeGeometry('open', ROW, true, false).trailingWidth).toBe(150);
     expect(sessionMovable({})).toBe(true);
     expect(sessionMovable({ projectMembership: null })).toBe(true);
     expect(sessionMovable({ projectMembership: { role: 'COORDINATOR' } })).toBe(true);
@@ -50,13 +51,13 @@ describe('sessionSwipeActions', () => {
 
 describe('settleSwipe', () => {
   it('opens the side a closed row was dragged to once half of it shows', () => {
-    expect(settleSwipe(null, dragOffset(null, 71, open), open)).toEqual({ open: null, fullSwipe: false });
-    expect(settleSwipe(null, dragOffset(null, 72, open), open)).toEqual({
+    expect(settleSwipe(null, dragOffset(null, 74, open), open)).toEqual({ open: null, fullSwipe: false });
+    expect(settleSwipe(null, dragOffset(null, 75, open), open)).toEqual({
       open: 'leading',
       fullSwipe: false,
     });
-    expect(settleSwipe(null, dragOffset(null, -107, open), open).open).toBeNull();
-    expect(settleSwipe(null, dragOffset(null, -108, open), open).open).toBe('trailing');
+    expect(settleSwipe(null, dragOffset(null, -109, open), open).open).toBeNull();
+    expect(settleSwipe(null, dragOffset(null, -110, open), open).open).toBe('trailing');
   });
 
   it('keeps an open side through a small drag back and shuts it past the slop', () => {
@@ -68,7 +69,7 @@ describe('settleSwipe', () => {
 
   it('carries one drag from an open side through to the other', () => {
     const offset = dragOffset('leading', -260, open);
-    expect(offset).toBe(-116);
+    expect(offset).toBe(-110);
     expect(settleSwipe('leading', offset, open).open).toBe('trailing');
   });
 
@@ -83,26 +84,41 @@ describe('settleSwipe', () => {
       fullSwipe: true,
     });
     // Dragged past the mark and back under it: no longer a full swipe.
-    expect(settleSwipe('leading', dragOffset('leading', 95, open), open).fullSwipe).toBe(false);
+    expect(settleSwipe('leading', dragOffset('leading', 89, open), open).fullSwipe).toBe(false);
   });
 
   it('cannot full swipe while the first action is unavailable', () => {
     const blocked = swipeGeometry('open', ROW, false);
     const offset = dragOffset(null, 390, blocked);
-    expect(offset).toBe(164); // stops just past the revealed actions
+    expect(offset).toBe(170); // stops just past the revealed actions
     expect(settleSwipe(null, offset, blocked)).toEqual({ open: 'leading', fullSwipe: false });
   });
 
   it('never turns a long leftward drag into Delete', () => {
     const offset = dragOffset(null, -390, open);
-    expect(offset).toBe(-236);
+    expect(offset).toBe(-240);
     expect(settleSwipe(null, offset, open)).toEqual({ open: 'trailing', fullSwipe: false });
   });
 
   it('rests Trash rows on its single-action edges', () => {
     const trash = swipeGeometry('trash', ROW, true);
-    expect(restingOffset('leading', trash)).toBe(72);
-    expect(restingOffset('trailing', trash)).toBe(-72);
-    expect(settleSwipe(null, dragOffset(null, 36, trash), trash).open).toBe('leading');
+    expect(restingOffset('leading', trash)).toBe(80);
+    expect(restingOffset('trailing', trash)).toBe(-80);
+    expect(settleSwipe(null, dragOffset(null, 40, trash), trash).open).toBe('leading');
+  });
+});
+
+describe('swipeReveal', () => {
+  // A half-swiped row shows whole, smaller buttons (as iOS does), not each squeezed into a share of
+  // the gap and clipped into slivers.
+  // A slot is clear once the row has slid past it and the gaps either side: 80, 150, 220.
+  it('grows each button in over the last 30px before its slot clears, outermost first', () => {
+    expect(swipeReveal(0, 0)).toBe(0);
+    expect(swipeReveal(0, 50)).toBe(0);
+    expect(swipeReveal(0, 65)).toBe(0.5);
+    expect(swipeReveal(0, 80)).toBe(1);
+    expect(swipeReveal(1, 120)).toBe(0);
+    expect(swipeReveal(2, -205)).toBe(0.5); // trailing drags are negative
+    expect(swipeReveal(2, -220)).toBe(1);
   });
 });

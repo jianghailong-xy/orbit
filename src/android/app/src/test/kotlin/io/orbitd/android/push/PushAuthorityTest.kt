@@ -69,7 +69,8 @@ class PushAuthorityTest {
         assertEquals(Destination.PROJECT, OrbitLinks.parse(noCoordinator.link!!)!!.destination)
         val confirmation = message("confirmation-problems", "sessionID" to sid, "taskID" to tid, "recordID" to rid)
         assertEquals(rid, OrbitLinks.parse(confirmation.link!!)!!.recordId)
-        assertEquals(Destination.WATCH, OrbitLinks.parse(message("watch-matched", "watchID" to wid, "generation" to 3).link!!)!!.destination)
+        // A watch has no page to open: its push opens the app where it is.
+        assertNull(message("watch-matched", "watchID" to wid, "generation" to 3).link)
         assertEquals(Destination.RUNNER, OrbitLinks.parse(message("engine-signed-out", "runnerID" to runnerId, "engine" to "codex").link!!)!!.destination)
         // The space URI handed to A12, never an entry URL (that would be the wrong object). Its parse
         // branch belongs to A12, so this asserts only the URI this module emits.

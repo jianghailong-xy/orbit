@@ -519,8 +519,8 @@ private struct TaskSidebarSyncObserver: View {
 /// in a Mac source list. The work leads (Projects, Tasks, Wiki, with the drawer's
 /// amber counts), then the Workspaces one line each with the drawer's state slot, then every open
 /// project. Mac-sized rows, the system's selection and foldable groups; no New session here (⌘N and
-/// File ▸ New Session start one), and no Following or Settings rows: the footer's gear opens
-/// Settings, and its account menu carries both. The Wiki row is drawn only for an account the
+/// File ▸ New Session start one), and no Settings row: the footer's gear opens
+/// Settings, and its account menu carries it. The Wiki row is drawn only for an account the
 /// server has the wiki on for, as the drawer draws it.
 struct SectionSidebar: View {
     @Environment(AppModel.self) private var model
@@ -575,6 +575,7 @@ struct SectionSidebar: View {
             // row of a workspace's list; away while the server predates scheduled tasks.
             scheduled: model.scheduled.map { !$0.unsupported } ?? false,
             scheduledNeedsYou: model.scheduled?.needsYouCount ?? 0,
+            scheduledRunning: model.scheduled?.running ?? false,
             // Documents under the Wiki, no count (board 03-mac ①), only while the server has it on.
             drive: model.drive?.shown == true)
         // Trash and Storage, the rows under Drive (③): data too, one flat row array.
@@ -752,6 +753,18 @@ struct SectionSidebar: View {
         let tag = SidebarSelection.section(row.section)
         return HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
             SidebarIcon(systemImage: row.section.systemImage, selected: selection == tag)
+                // A scheduled run running: the web's dot on the icon's corner (a folder's, board
+                // docs/mocks/ios-folder-row-trailing A), beside any count.
+                .overlay(alignment: .bottomTrailing) {
+                    if row.running {
+                        Circle()
+                            .fill(OrbitTokens.Palette.brand)
+                            .frame(width: 6, height: 6)
+                            .background(Circle().fill(OrbitTokens.Palette.canvas).frame(width: 9, height: 9))
+                            .offset(x: 3, y: 2)
+                            .accessibilityLabel("A scheduled run is running")
+                    }
+                }
             Text(row.section.title).lineLimit(1)
             Spacer(minLength: 6)
             Text("\(row.waiting)")
@@ -2280,8 +2293,6 @@ struct MacPagePanel: View {
                 || (model.nav.taskDetailOnTop != nil && model.nav.projectBeneathTask != nil)
         case .tasks:
             return model.selectedTaskID != nil
-        case .following:
-            return model.selectedWatchID != nil
         case .scheduled:
             guard let scheduled = model.scheduled else { return false }
             return scheduled.changeDraft != nil || scheduled.inspectedID != nil || scheduled.draftPanel != nil
@@ -2354,8 +2365,6 @@ private struct MacPageHeader: View {
         case .projects: return nil
         // The table heads itself, with a task open beside it too; under a task opened over another page, the narrow list.
         case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
-        // Following heads itself too, at the web's side padding (`FollowingMacPage.head`).
-        case .following: return nil
         case .settings: return AppSection.settings.title
         // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
         case .drive:
@@ -2498,8 +2507,6 @@ struct SectionContent: View {
             #else
             ScheduledMacPage().scheduledChatColumn()
             #endif
-        case .following:
-            FollowingListView()
         case .agents:
             AgentContentColumn()
         case .skills:
@@ -2542,8 +2549,6 @@ struct SectionDetail: View {
             ScheduledMacDetail()
                 .frame(minWidth: CGFloat(ScheduledChatLogic.inspectorMin))
             #endif
-        case .following:
-            WatchDetailView()
         case .agents:
             AgentConsoleDetail()
         case .runners:

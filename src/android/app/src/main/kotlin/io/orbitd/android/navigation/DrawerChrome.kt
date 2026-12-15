@@ -352,11 +352,16 @@ fun DrawerWorkspacesHeading(title: String, trailing: (@Composable () -> Unit)? =
 @Composable
 fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, disabled: Boolean, stateLabel: String?, waiting: Int, running: Int, live: Boolean,
     selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, diskHeld: Boolean = false,
-    /** A GitHub workspace's machine count (docs/workspace-machines-design.md §9.2), in the runner's place; amber with its warning. */
-    machines: io.orbitd.android.directory.MachineBadge? = null) {
+    /** A GitHub workspace's machine count (docs/workspace-machines-design.md §9.2), in the runner's place, drawn only with its warning. */
+    machines: io.orbitd.android.directory.MachineBadge? = null,
+    /** A GitHub workspace's machines by name: with more than one, the row names none and a long press lists them (web: a tooltip). */
+    machineNames: List<String> = emptyList()) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val badged = diskHeld && stateLabel == null
+    val listsMachines = machines == null && machineNames.size > 1
+    var showMachines by remember { mutableStateOf(false) }
     // How many run is said whether or not the spinner is drawn: the drawer stays composed while closed.
+    Box {
     DrawerRow(selected, onClick, modifier.semantics {
             listOfNotNull("$running running".takeIf { running > 0 }, QueuedDiskLow.TITLE.takeIf { badged })
                 .takeIf { it.isNotEmpty() }?.let { stateDescription = it.joinToString(", ") }
@@ -364,6 +369,8 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
         icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_workspace,
         iconTint = if (stateLabel != null && !selected) secondary.copy(alpha = 0.6f) else null,
         iconBadge = if (badged) ({ LowDiskBadge(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)) }) else null,
+        onLongClick = if (listsMachines) ({ showMachines = true }) else null,
+        longClickLabel = if (listsMachines) DrawerCopy.SHOW_MACHINES else null,
         trailing = when {
             waiting > 0 -> ({ NeedsYouCount(waiting) })
             running > 0 && live -> ({ RunningMark() })
@@ -381,7 +388,35 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
                 Text(machines.label, Modifier.padding(start = 6.dp).background(tone.copy(alpha = 0.12f), CircleShape)
                     .padding(horizontal = 6.dp, vertical = 1.dp).semantics { machines.warning?.let { stateDescription = it } }
                     .testTag("workspace-machines"), color = tone, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            } else if (!runner.isNullOrEmpty()) Text(" · $runner", Modifier.weight(1f, fill = false), color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (!listsMachines && !runner.isNullOrEmpty()) Text(" · $runner", Modifier.weight(1f, fill = false), color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (listsMachines && showMachines) MachineNamesPopup(machineNames) { showMachines = false }
+    }
+}
+
+/** A long-pressed workspace row's machines, one name a line, in a tooltip-like bubble over the row's end. Gone on a tap
+ * elsewhere, Back, or after a few seconds, as a touch tooltip is. */
+@Composable
+private fun MachineNamesPopup(names: List<String>, onDismiss: () -> Unit) {
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); onDismiss() }
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+    val above = remember(gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+                val x = (anchorBounds.right - popupContentSize.width - gap * 2).coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width))
+                val y = (anchorBounds.top - popupContentSize.height - gap).takeIf { it >= 0 } ?: (anchorBounds.bottom + gap)
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
+        }
+    }
+    androidx.compose.ui.window.Popup(popupPositionProvider = above, onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.inverseSurface, tonalElevation = 3.dp,
+            modifier = Modifier.testTag("workspace-machine-names")) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                names.forEach { Text(it, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
+            }
         }
     }
 }

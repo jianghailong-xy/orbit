@@ -47,7 +47,9 @@ data class ProjectPause(
          * older server) is taken as started, since the server refuses a Pause it cannot take. */
         fun started(summary: JsonObject?): Boolean = summary == null || !summary.containsKey("startedAt") || summary.text("startedAt") != null
         fun of(summary: JsonObject?): ProjectPause {
-            if (summary == null) return NONE
+            // `GET /projects/sidebar` also lists a closed project while its landing is in flight; a closed project is not paused,
+            // whatever pause it closed with (OrbitKit `SessionProjectPause`).
+            if (summary == null || summary.text("status").let { it != null && it != "OPEN" }) return NONE
             val fuse = summary.obj("fuse")
             return ProjectPause(summary.text("pausedAt"), summary.text("pausedReason"),
                 (fuse?.get("paused") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true,

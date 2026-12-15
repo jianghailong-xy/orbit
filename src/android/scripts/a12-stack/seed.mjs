@@ -271,7 +271,7 @@ save();
 // ── a task the owner follows ──────────────────────────────────────────────────────────────────────
 const task = await call('POST', '/tasks', T, {
   title: 'A12 live: the followed task',
-  description: 'Nothing runs it, so it stays open and the watch on it stays live until the journeys control the watch.',
+  description: 'Nothing runs it, so it stays open and the watch on it stays live.',
   completionCriterion: 'OWNER_CONFIRMED', ownerConfirmationReason: 'OWNER_TRADE_OFF',
 });
 const taskBack = await call('GET', `/tasks/${task.id}`, T);

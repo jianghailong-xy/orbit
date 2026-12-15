@@ -378,8 +378,8 @@ test('the sidebar reads queued and running integration work once for the whole p
   });
   const rows = await service.listSidebar(OWNER_ID);
   assert.equal(bindingReads, 1);
-  assert.equal(rawQueries, 5,
-    'the sidebar keeps its page-wide task/attention readers, the one in-flight read and the one fuse read');
+  assert.equal(rawQueries, 6,
+    'the sidebar keeps its page-wide task/attention readers, the closed-landing read, the one in-flight read and the one fuse read');
   assert.deepEqual(rows[0].integration,
     { line: 'PROJECT_BRANCH', ref: 'project/bg', activeJobCount: 1 });
   assert.deepEqual(rows[0].buckets, { running: 0 }, 'integration work is not a task session');
@@ -414,6 +414,43 @@ test('the sidebar maps the maintained task tally and gives missing rollups zero 
   assert.deepEqual(rows[0].taskCounts, { done: 3, failed: 4, total: 12 });
   assert.deepEqual(rows[0].buckets, { running: 2 });
   assert.deepEqual(rows[1].taskCounts, { done: 0, failed: 0, total: 0 });
+});
+
+// A project recorded done while its landing still runs stays on the rail, under its own status, with its
+// progress: without its row the session list could only say DONE over a landing that runs.
+test('the sidebar also lists a closed project whose landing is still in flight', async () => {
+  let where: any;
+  let rollupSql = '';
+  let rollupValues: unknown[] = [];
+  const service = serviceWith({
+    project: {
+      findMany: async (args: any) => {
+        where = args.where;
+        return [{ id: 'open1', status: 'OPEN' }, { id: 'done1', status: 'DONE' }];
+      },
+    },
+    projectCodebase: { findMany: async () => [] },
+    $queryRaw: async (query: Prisma.Sql) => {
+      if (query.sql.includes('"project_landing_candidate" c')) {
+        assert.match(query.sql, /"status" <> 'OPEN'/);
+        assert.match(query.sql, /"kind" <> 'OBSERVE_LANDING'/);
+        return [{ id: 'done1' }];
+      }
+      if (query.sql.includes('"project_task_status_count"')) {
+        rollupSql = query.sql;
+        rollupValues = query.values;
+        return [{ projectId: 'done1', running: 0, done: 17, failed: 0, total: 17, lastActivityAt: null }];
+      }
+      return [];
+    },
+  });
+  const rows = await service.listSidebar(OWNER_ID);
+  assert.deepEqual(where, { ownerId: OWNER_ID, OR: [{ status: ProjectStatus.OPEN }, { id: { in: ['done1'] } }] });
+  assert.match(rollupSql, /proj\."id" = ANY\(/);
+  assert.ok(rollupValues.some((value) => Array.isArray(value) && value.includes('done1')),
+    'the rollup counts the closed project too');
+  assert.deepEqual(rows.map((row) => [row.id, row.status]), [['open1', 'OPEN'], ['done1', 'DONE']]);
+  assert.deepEqual(rows[1].taskCounts, { done: 17, failed: 0, total: 17 });
 });
 
 // The project sessions page offers to start a project nobody has started, and reads which ones

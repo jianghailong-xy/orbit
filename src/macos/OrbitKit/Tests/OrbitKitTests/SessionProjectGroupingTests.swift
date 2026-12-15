@@ -520,6 +520,9 @@ final class SessionProjectGroupingTests: XCTestCase {
         // Where the coordinator runs, its folder still holds every member, whatever folder each is filed in.
         let home = listing([coordinator(folder: "f2")] + sessions, folders: folders, workspace: "w1")
         XCTAssertEqual(home.folders.map(\.sessionCount), [0, 1])
+        // Their state goes with them: f1 is idle though its running member is filed there, and f2
+        // reads the members it holds, the one waiting on an approval first.
+        XCTAssertEqual(home.folders.map(\.status), [.idle, .needsYou(1)])
         XCTAssertEqual(home.entries.map(\.id), ["ordinary"])
         XCTAssertTrue(home.marks.isEmpty)
     }

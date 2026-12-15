@@ -24,22 +24,12 @@ internal data class WatchLoadState(val loading: Boolean = false, val hasLoaded: 
     fun fail() = copy(loading = false, lastLoadFailed = true)
 }
 
-/** OrbitKit `LoadFailureLogic.presentation`: never "empty" before an answer, never a stale empty after a failure. */
-internal enum class WatchListPresentation { LOADING, FAILED, EMPTY, CONTENT }
-
-internal fun watchListPresentation(state: WatchLoadState, isEmpty: Boolean): WatchListPresentation = when {
-    !isEmpty -> WatchListPresentation.CONTENT
-    state.lastLoadFailed -> if (state.loading) WatchListPresentation.LOADING else WatchListPresentation.FAILED
-    state.hasLoaded -> WatchListPresentation.EMPTY
-    else -> WatchListPresentation.LOADING
-}
-
-/** The account's watches, behind Following, a watch's detail and the session's Watching strip (iOS `WatchesModel`).
+/** The account's watches, behind the session's Watching strip (iOS `WatchesModel`).
  * One per signed-in handle.
  *
  * No event carries a watch, so the list is refetched: when the stream connects, on a short coalesced nudge after an
  * event that can move a target or a watch's own `watch.changed`, on a floor while a watch surface is on screen (a read
- * at most every 30 s, asked once a minute while the stream is up: WatchFeed), and after each control. What the server
+ * at most every 30 s, asked once a minute while the stream is up: WatchFeed). What the server
  * answered is always what's drawn. */
 internal class WatchStore(private val auth: AuthSession, val handle: SessionHandle, private val scope: CoroutineScope,
     private val client: WatchClient = WatchClient(auth, handle), private val clock: () -> Instant = Instant::now) {
@@ -60,8 +50,6 @@ internal class WatchStore(private val auth: AuthSession, val handle: SessionHand
 
     /** The latest list read started; an older one landing after it is dropped. */
     private var loads = 0L
-    /** A control's answer, kept over a list read that started before it landed (key → the read it outlives). */
-    private val answered = mutableMapOf<String, Pair<Long, Watch>>()
     private var nudgeJob: Job? = null
     private var notBefore: Instant = Instant.MIN
     private var connected: Boolean? = null
@@ -83,10 +71,8 @@ internal class WatchStore(private val auth: AuthSession, val handle: SessionHand
         notBefore = clock().plus(REFRESH_INTERVAL)
         mutable.update { it.copy(loadState = it.loadState.begin()) }
         try {
-            var list = client.followedWatches()
+            val list = client.followedWatches()
             if (ticket != loads) return
-            answered.entries.removeAll { it.value.first < ticket }
-            answered.values.forEach { (_, watch) -> if (WatchIndex.find(watch.id, list) != null) list = WatchIndex.replacing(watch, list) }
             adopt(list)
             mutable.update { it.copy(loadState = it.loadState.succeed()) }
         } catch (cancel: CancellationException) {
@@ -97,14 +83,6 @@ internal class WatchStore(private val auth: AuthSession, val handle: SessionHand
             if (error is ApiError && error.status == 404) mutable.update { it.copy(unsupported = true, loadState = it.loadState.succeed()) }
             else mutable.update { it.copy(loadState = it.loadState.fail()) }
         }
-    }
-
-    /** One watch the list doesn't hold — a deep link or a push for an older one. A failure leaves it unfound. */
-    suspend fun fetch(id: String) {
-        scope.launch {
-            val fetched = try { client.watch(id) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { return@launch }
-            adopt(WatchIndex.replacing(fetched, current.watches))
-        }.join()
     }
 
     /** A session or task moved, and a target with it maybe: refetch shortly, once for a burst. Skipped while nothing
@@ -128,30 +106,6 @@ internal class WatchStore(private val auth: AuthSession, val handle: SessionHand
         val before = connected
         connected = up
         if (up && before == false) scope.launch { read() }
-    }
-
-    /** Pause, resume or stop. Null when it went through; otherwise the sentence to show by the controls. A refusal
-     * usually means the watch moved on (it matched, or somebody else stopped it), so the list is read again before
-     * answering. */
-    suspend fun perform(control: WatchControl, watch: Watch): String? = scope.async {
-        try {
-            val updated = when (control) {
-                WatchControl.PAUSE -> client.pauseWatch(watch.id)
-                WatchControl.RESUME -> client.resumeWatch(watch.id)
-                WatchControl.STOP -> client.cancelWatch(watch.id)
-                WatchControl.VIEW, WatchControl.EDIT -> return@async null
-            }
-            answer(updated)
-            null
-        } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) {
-            read()
-            WatchProjection.failureMessage(error, control.raw)
-        }
-    }.await()
-
-    private fun answer(watch: Watch) {
-        answered[watchKey(watch.id)] = loads to watch
-        adopt(WatchIndex.replacing(watch, current.watches))
     }
 
     /** The one writer of `watches` and `summaries`. An identical list writes nothing. */

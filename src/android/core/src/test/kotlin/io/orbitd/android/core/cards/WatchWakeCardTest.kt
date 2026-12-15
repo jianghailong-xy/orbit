@@ -79,7 +79,7 @@ class WatchWakeCardTest {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit/App/WatchWake.swift").isFile }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/WatchWake.swift").readText()
-        listOf(WatchWakeCard.details, WatchWakeCard.undelivered, WatchWakeCard.viewWatch, WatchWakeCard.rawSummary, WatchWakeQueue.status,
+        listOf(WatchWakeCard.details, WatchWakeCard.undelivered, WatchWakeCard.rawSummary, WatchWakeQueue.status,
             WatchWakeQueue.withdraw, WatchWakeQueue.consequence, WatchWakeQueue.confirmTitle, WatchWakeQueue.keep, "Watch triggered", "Watch expired",
             "Watch stopped: access lost", "Watch stopped: every target is gone", "Queued by a watch, not typed by you", "Its condition held.",
         ).forEach { assertTrue("WatchWake.swift no longer says \"$it\"", swift.contains("\"$it\"")) }

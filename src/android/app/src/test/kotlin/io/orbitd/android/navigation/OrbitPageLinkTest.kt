@@ -26,7 +26,6 @@ class OrbitPageLinkTest {
         assertEquals(route(Destination.TASKS), page("/tasks"))
         assertEquals(route(Destination.WIKI), page("/wiki"))
         assertEquals(route(Destination.SCHEDULED), page("/scheduled"))
-        assertEquals(route(Destination.WATCH), page("/following"))
         assertEquals(route(Destination.DRIVE), page("/drive"))
     }
 
@@ -37,7 +36,6 @@ class OrbitPageLinkTest {
         assertEquals(route(Destination.TASK, taskId), page("/projects/$projectId/tasks/$taskId"))
         assertEquals(route(Destination.PROJECT, projectId), page("/projects/$projectId/landings"))
         assertEquals(route(Destination.WIKI_ENTRY, "34UDFnrgM4q5oGQloG3uq"), page("/wiki/orbit/e/34UDFnrgM4q5oGQloG3uq"))
-        assertEquals(route(Destination.WATCH, "w1"), page("/following?watch=w1"))
         assertEquals(route(Destination.SCHEDULED, "s1"), page("/scheduled?id=s1"))
     }
 
@@ -64,7 +62,7 @@ class OrbitPageLinkTest {
         listOf("/help", "/help/runners/install", "/privacy", "/admin", "/s/tok", "/dl/x", "/install",
             "/api/runner/tasks/$taskId", "/runners/HPC1/browser", "/settings/secrets",
             "/settings/machines/new", "/settings/machines/managed", "/settings/integrations/feishu",
-            "/cli-login", "/login", "/wiki/orbit", "/projects/not-an-id/tasks/$taskId").forEach {
+            "/cli-login", "/login", "/wiki/orbit", "/projects/not-an-id/tasks/$taskId", "/following", "/following?watch=w1").forEach {
             assertNull(it, page(it))
             assertNull(it, OrbitLinks.parse("$host$it", host))
         }

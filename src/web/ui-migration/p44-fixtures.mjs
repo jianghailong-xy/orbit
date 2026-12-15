@@ -48,7 +48,7 @@ export const P44_PATHS = {
   home: '/wiki/orbit', doc: `/wiki/orbit/d/${DOC.slug}`, article: '/wiki/orbit/t/ui-design/1',
   entry: `/wiki/orbit/e/${P44_IDS.unreviewed}`, review: '/wiki/review', plan: '/wiki/orbit/plan',
   settings: '/wiki/orbit/settings', activity: '/wiki/orbit/activity', run: `/wiki/orbit/run/${RUNS[0].id}`,
-  sharedLinks: '/settings/shared-links', following: '/following',
+  sharedLinks: '/settings/shared-links',
   sharedWiki: `/s/${WIKI_TOKEN}`, sharedWikiDoc: `/s/${WIKI_TOKEN}/d/session-runtime`,
   task: `/tasks/${FIXTURE_IDS.task}`, session: `/sessions/${P0_SESSION.id}`, landing: '/',
 };
@@ -337,7 +337,7 @@ export async function installP44Fixtures(page) {
   const state = {
     share: 'none', reviewMode: 'tiered', spotChecks: false, maintenance: 'off', plan: 'draft', queue: queue(),
     decideRefusal: null, planRefusal: false, links: shareLinks(), holdLinks: null, linksError: null,
-    watches: watches(), holdWatches: null, watchesError: null, holdWorkspaces: null,
+    watches: watches(), holdWorkspaces: null,
   };
   const requests = [];
   await page.route('**/api/**', async (route) => {
@@ -502,8 +502,6 @@ export async function installP44Fixtures(page) {
 
     // ── watches
     if (method === 'GET' && path === '/api/watches') {
-      if (state.holdWatches) await state.holdWatches.promise;
-      if (state.watchesError) return json({ message: state.watchesError }, 503);
       const rows = state.watches;
       const only = searchParams.get('state');
       if (only) return json(rows.filter((row) => row.state === only));

@@ -58,7 +58,6 @@ data class PushPayload(
             ?: projectId?.let { "orbit://project/$it" }
         // A project done: its project.
         kind == "project-done" -> projectId?.let { "orbit://project/$it" }
-        kind == "watch-matched" -> watchId?.let { "orbit://watch/$it" }
         // A scheduled task's alert: its run's session when it names one, else the schedule's detail on the Scheduled page.
         kind == SCHEDULE -> sessionId?.let { "orbit-session:$it" } ?: scheduleId?.let { "orbit://schedule/$it" }
         // A condition that cannot be read: the conversation it came from, which draws its card, else the card in Waiting on you.

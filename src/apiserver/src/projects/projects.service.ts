@@ -192,6 +192,7 @@ import { readTaskIntegrationViews } from './project-task-integration';
 import {
   emptyProjectListRollup,
   readProjectListRollups,
+  readClosedProjectsLanding,
   readProjectSidebarRollups,
 } from './project-list-rollup';
 import {
@@ -3084,7 +3085,9 @@ export class ProjectsService {
   }
 
   /**
-   * The open projects the web sidebar's Projects group draws, and only what it draws them from.
+   * The open projects the web sidebar's Projects group draws, and only what it draws them from —
+   * plus any closed project whose landing is still in flight (`readClosedProjectsLanding`), under its
+   * own status, so readers that mean "open projects" filter on `status === 'OPEN'`.
    *
    * `list`'s Open read is the same rows plus seven task lanes and the whole
    * attention summary, and the rail polls this every 15 seconds from every open tab. Classifying
@@ -3112,15 +3115,20 @@ export class ProjectsService {
   }
 
   private async loadSidebar(ownerId: string) {
+    // A project recorded done while its work is still landing stays on the rail until it lands, with
+    // its real status: without its row the session list could only say DONE over a landing that runs.
+    const landing = await readClosedProjectsLanding(this.prisma, ownerId);
     const projects = await this.prisma.project.findMany({
-      where: { ownerId, status: ProjectStatus.OPEN },
+      where: landing.length === 0
+        ? { ownerId, status: ProjectStatus.OPEN }
+        : { ownerId, OR: [{ status: ProjectStatus.OPEN }, { id: { in: landing } }] },
       orderBy: { createdAt: 'desc' },
       select: SIDEBAR_PROJECT_SELECT,
     });
     if (projects.length === 0) return [];
     const projectIds = projects.map((project) => project.id);
     const [rollups, attention, bindings, fuses] = await Promise.all([
-      readProjectSidebarRollups(this.prisma, ownerId),
+      readProjectSidebarRollups(this.prisma, ownerId, landing),
       // The same reader the index folds, narrowed to the projects this read returns, so the rail
       // and the page cannot disagree about what waits on the reader.
       readProjectListAttention(this.prisma, ownerId, ProjectStatus.OPEN),

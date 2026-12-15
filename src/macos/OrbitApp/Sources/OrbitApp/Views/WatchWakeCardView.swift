@@ -173,10 +173,6 @@ struct WatchWakeCardView: View {
             Text(WatchWakeCard.meta(wake))
                 .font(.orbitMeta).foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(WatchWakeCard.viewWatch) { model.route(to: .watch(wake.watchId)) }
-                .buttonStyle(.plain)
-                .font(.orbitLabel)
-                .foregroundStyle(.tint)
             raw
         }
         .padding(.leading, 10)

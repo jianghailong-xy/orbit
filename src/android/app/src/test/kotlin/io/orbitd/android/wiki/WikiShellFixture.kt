@@ -39,9 +39,6 @@ internal object WikiShell {
     private val decided = ConcurrentHashMap.newKeySet<String>()
     /** What a decide records for the op it answers: `accepted`, or `conflict` for an op the entry moved past. */
     @Volatile var decision = "accepted"
-    @Volatile var watchState = "ACTIVE"
-    /** A pause answered 409 with this message, as for a watch that already ended. */
-    @Volatile var pauseRefusal: String? = null
     /** The server has the wiki off for this account: every wiki route answers 404 WIKI_DISABLED. */
     @Volatile var wikiDisabled = false
     /** `GET /wiki/spaces` as the server lists the spaces. */
@@ -68,7 +65,7 @@ internal object WikiShell {
 
     fun reset() {
         calls.clear(); ended.clear(); gates.clear(); decided.clear()
-        decision = "accepted"; watchState = "ACTIVE"; pauseRefusal = null
+        decision = "accepted"
         wikiDisabled = false; spaces = WikiFixtures.spaces; entries = fixtureEntries(); reviewQueue = WikiFixtures.review
         plans = emptyMap(); workspaces = "[]"; docs = null; docsStatus = 200; articles = null
         shares.clear(); shareWrites.clear()
@@ -140,7 +137,7 @@ internal object WikiShell {
         }
         return JsonObject(row + ("ops" to JsonArray(ops))).toString()
     }
-    private fun watch() = WatchFixture.json(id = WATCH, state = watchState, action = "NOTIFY_USER", observer = null).toString()
+    private fun watch() = WatchFixture.json(id = WATCH, state = "ACTIVE", action = "NOTIFY_USER", observer = null).toString()
     private val docsFixture = wikiDocsFixture().obj("docs")
 
     val transport = HttpTransport { request ->
@@ -197,11 +194,6 @@ internal object WikiShell {
             }
             path == "link-previews" -> ok("""{"previews":[]}""")
             path == "watches" -> ok("[${watch()}]")
-            path == "watches/$WATCH" -> ok(watch())
-            path == "watches/$WATCH/pause" -> pauseRefusal?.let { status(409, """{"message":"$it","state":"MATCHED"}""") }
-                ?: run { watchState = "PAUSED"; ok(watch()) }
-            path == "watches/$WATCH/resume" -> { watchState = "ACTIVE"; ok(watch()) }
-            path == "watches/$WATCH/cancel" -> { watchState = "CANCELLED"; ok(watch()) }
             path.startsWith("wiki/") -> status(404, """{"message":"not found"}""")
             else -> ok("[]")
         }
