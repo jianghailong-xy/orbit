@@ -47,15 +47,15 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"s
 // remoteStub is the control plane's side: it hands out one claim and records what the runner sends.
 type remoteStub struct {
 	*httptest.Server
-	mu        sync.Mutex
-	claim     map[string]interface{}
-	claims    int
-	fallbacks []map[string]interface{}
+	mu         sync.Mutex
+	claim      map[string]interface{}
+	claims     int
+	fallbacks  []map[string]interface{}
 	onFallback func(decoded map[string]interface{}) (int, map[string]interface{})
-	events    []map[string]interface{}
-	ends      []map[string]interface{}
-	ended     chan map[string]interface{}
-	pathLog   []string
+	events     []map[string]interface{}
+	ends       []map[string]interface{}
+	ended      chan map[string]interface{}
+	pathLog    []string
 }
 
 func newRemoteStub(t *testing.T, workDir string) *remoteStub {
@@ -137,6 +137,7 @@ type remoteRig struct {
 // ORBIT_HOME, where the temporary worktree goes.
 func newRemoteRig(t *testing.T) *remoteRig {
 	t.Helper()
+	remoteSubagents = &remoteSubagentHost{runs: map[string]*remoteSubagentTask{}, ending: map[string]bool{}, trees: map[string]bool{}}
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	workDir := t.TempDir()
 	run := func(args ...string) {
@@ -158,10 +159,35 @@ func newRemoteRig(t *testing.T) *remoteRig {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("REMOTE_MARKS", marks)
 	stub := newRemoteStub(t, workDir)
+	waitRemoteSubagentsOnCleanup(t)
 	previous := remoteRelayInterval
 	remoteRelayInterval = 20 * time.Millisecond
 	t.Cleanup(func() { remoteRelayInterval = previous })
 	return &remoteRig{workDir: workDir, marks: marks, stub: stub, t: NewTransport(stub.URL, "runner-token")}
+}
+
+// waitRemoteSubagentsOnCleanup cancels any remote SubAgent this process is hosting when the test ends and waits for
+// its goroutine to finish, before the test's server and directories close.
+func waitRemoteSubagentsOnCleanup(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		remoteSubagents.mu.Lock()
+		var tasks []*remoteSubagentTask
+		for _, task := range remoteSubagents.runs {
+			task.cancel()
+			tasks = append(tasks, task)
+		}
+		remoteSubagents.mu.Unlock()
+		deadline := time.After(30 * time.Second)
+		for _, task := range tasks {
+			select {
+			case <-task.done:
+			case <-deadline:
+				t.Errorf("remote SubAgent %s kept running after its context was cancelled", task.runID)
+				return
+			}
+		}
+	})
 }
 
 func gitLines(t *testing.T, dir string, args ...string) []string {
@@ -494,6 +520,7 @@ func TestRemoteSubagentParentFollowsTheRelayedEvents(t *testing.T) {
 		"toolUseId": "toolu_delegate", "description": "build OrbitKit", "prompt": "run swift build in src/ios/OrbitKit",
 		"workspace": "orbit-macos",
 	})
+	s.stopRemoteSubagentsOnCleanup(t)
 	if report.Status != subagentStatusRunning || report.Workspace != "orbit-macos" || report.Model != "gpt-6.1-sol" {
 		t.Fatalf("the remote SubAgent started as %+v", report)
 	}
@@ -554,6 +581,7 @@ func TestRemoteSubagentParentStopAsksTheServer(t *testing.T) {
 		"toolUseId": "toolu_delegate", "description": "build", "prompt": "build", "needs": []interface{}{"os:darwin"},
 		"background": true,
 	})
+	s.stopRemoteSubagentsOnCleanup(t)
 	s.mu.Lock()
 	opened := s.remoteOpens[0]
 	s.mu.Unlock()
