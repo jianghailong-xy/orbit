@@ -390,6 +390,27 @@ object InlineLandingCalls {
     }
 
     /**
+     * The compact card's title. The task count is left to the call label above the card, so a phone fits it on one line;
+     * a blocked landing says which kind of check stopped it, as web does, not the raw failure code.
+     */
+    fun compactTitle(candidate: ProjectLandingCandidate): String {
+        val branch = candidate.targetBranch
+        val failed = candidate.plan?.steps.orEmpty().filter { it.isFailed }
+        return when {
+            candidate.isLanded -> "✓ ${LandingCandidateCopy.landedInto(branch, candidate.shortLandedSha, 0)}"
+            candidate.isAwaitingOwner -> "◆ ${LandingCandidateCopy.readyToMergeInto(branch)}"
+            candidate.isFailed -> "✕ " + when {
+                candidate.state == LandingCandidateStates.CONFLICT -> LandingCandidateCopy.landingBlockedConflict
+                candidate.failureCode == "STEP_SANDBOX_FAILED" -> LandingCandidateCopy.landingBlockedSandbox
+                failed.any { it.kind == LandingPlanStepKinds.AGENT_CHECK } -> LandingCandidateCopy.landingBlockedAgent
+                failed.any { it.kind == LandingPlanStepKinds.SHELL } -> LandingCandidateCopy.landingBlockedShell
+                else -> LandingCandidateCopy.landingBlockedBase
+            }
+            else -> "↻ ${LandingCandidateCopy.landingInto(branch, 0)}"
+        }
+    }
+
+    /**
      * The one line the conversation's compact card keeps under its stage chips (board
      * docs/mocks/landing-card-compact-popup); everything else is in the Details sheet.
      */

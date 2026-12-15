@@ -523,7 +523,7 @@ class InlineLandingCardViewTest {
         showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), opened, onCancel = { null })
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:compact").assertExists()
-        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextContains("Landing into main · 4 tasks batched", substring = true)
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("↻ Landing into main")
         compose.onNodeWithTag("$tag:stages:verify", useUnmergedTree = true).assertTextEquals("↻ Verify 2/3")
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("Browser visual check · Settings & Start Card · 2m 22s")
         compose.onNodeWithTag("$tag:cancel").assertExists()
@@ -693,7 +693,7 @@ class InlineLandingCardViewTest {
     @Test fun compactChatCardSaysWhatLandedAndOpensTheFullReceipt() {
         showCompact(sampleCandidate(LandingCandidateStates.LANDED, allPassed = true, verdict = "PASS"))
         val tag = "inline-landing:cand-ui-1"
-        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextContains("Landed into main · 3f1c2a9 · 4 tasks", substring = true)
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("✓ Landed into main · 3f1c2a9")
         compose.onNodeWithTag("$tag:stages", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextContains("Shell", substring = true)
         compose.onNodeWithTag("$tag:details").performClick()
@@ -710,6 +710,21 @@ class InlineLandingCardViewTest {
         assertEquals(LandingChatLine.Quiet("Quiet for 6m"), InlineLandingCalls.chatLine(quiet, now))
         val running = sampleCandidate(LandingCandidateStates.VERIFYING)
         assertEquals(LandingChatLine.Running("Browser visual check · Settings & Start Card", "2m 22s", 0), InlineLandingCalls.chatLine(running, now))
+    }
+
+    @Test fun compactTitleLeavesTheCountToTheCallLabelAndNamesTheKindOfBlock() {
+        val failedShell = sampleSteps()[0].copy(status = LandingPlanStepStatuses.FAILED)
+        val failed = sampleCandidate(LandingCandidateStates.FAILED).let {
+            it.copy(failureCode = "STEP_FAILED", plan = it.plan!!.copy(steps = listOf(failedShell)))
+        }
+        assertEquals("✕ Landing blocked · Shell check failed", InlineLandingCalls.compactTitle(failed))
+        val failedAgent = failedShell.copy(kind = LandingPlanStepKinds.AGENT_CHECK)
+        assertEquals("✕ Landing blocked · Agent check failed",
+            InlineLandingCalls.compactTitle(failed.copy(plan = failed.plan!!.copy(steps = listOf(failedAgent)))))
+        assertEquals("✕ Landing blocked · Conflict", InlineLandingCalls.compactTitle(failed.copy(state = LandingCandidateStates.CONFLICT)))
+        assertEquals("✕ Landing blocked", InlineLandingCalls.compactTitle(failed.copy(plan = null)))
+        assertEquals("◆ Ready to merge into main", InlineLandingCalls.compactTitle(sampleCandidate(LandingCandidateStates.AWAITING_OWNER)))
+        assertEquals("↻ Landing into main", InlineLandingCalls.compactTitle(sampleCandidate(LandingCandidateStates.VERIFYING)))
     }
 
     @Test fun sessionCardsLandingApprovalRevealCardTriggersRevealOnTap() {

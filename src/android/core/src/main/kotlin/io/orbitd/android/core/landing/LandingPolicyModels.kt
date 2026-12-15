@@ -852,8 +852,9 @@ object LandingCandidateCopy {
     }.joinToString(" · ")
 
     fun readyToMerge(branch: String, taskCount: Int): String =
-        if (taskCount > 0) "Ready to merge into $branch · $taskCount ${if (taskCount == 1) "task" else "tasks"}"
+        if (taskCount > 0) "${readyToMergeInto(branch)} · $taskCount ${if (taskCount == 1) "task" else "tasks"}"
         else readyForApproval(branch)
+    fun readyToMergeInto(branch: String) = "Ready to merge into $branch"
 
     fun readyForApproval(branch: String) = "Ready for your approval · $branch"
     fun mergeInto(branch: String) = "Merge into $branch"
