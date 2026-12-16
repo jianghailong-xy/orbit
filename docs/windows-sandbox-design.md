@@ -143,7 +143,14 @@ production (W9, 2026-12-15), and the image and supervisor answer one each:
    disabled by name (the list is in the image
    [README](../deploy/managed-runner/windows-sandbox-image/README.md#restore-time-tasks)), the NGEN queue is drained
    with `ngen.exe executeQueuedItems`, and `WSearch`, `SysMain` and `DoSvc` are off. Measured on .3: 15.43 GiB of
-   guest writes on an untouched guest against 4.50 GiB on one with the list applied in the first minute.
+   guest writes on an untouched guest against 4.50 GiB on one with the list applied in the first minute. When the
+   pass runs depends on what else is overdue. In run B (2026-12-16, the production image as shipped, NGEN tasks on)
+   the batch started at +1.9 min with both NGEN tasks. NGEN ran for the whole 20-minute window, and
+   `ScheduledDefrag` never started: the pass waits behind NGEN. That is why production's bursts came at different
+   points in a sandbox's life. Run B's other writers are real but smaller. In 20 min, Defender's signature update
+   wrote about 1.0 GiB (MsMpEng 796 MiB, MpSigStub 226 MiB), Delivery Optimization 538 MiB (`DoSvc`, off at bake),
+   AppX deployment 391 MiB and Windows Update 238 MiB. Defender, AppX and Windows Update stay on. The overlay peaked
+   at 2.21 GiB.
 2. **Freed space returns only through TRIM, and bulk ReTrim was broken.** The overlay grows about 1:1 with guest
    writes on first-touch 64K qcow2 clusters; a delete returns space only when the guest's TRIM reaches the device.
    Per-file delete TRIM works (measured 1:1 in seconds), but `Optimize-Volume -ReTrim` always failed with error
