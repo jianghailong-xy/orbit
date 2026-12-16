@@ -342,7 +342,26 @@ difference is the file cache, and how slow Ceph was whenever a file had to be re
 - On a host with memory to spare and quiet storage, expect the VM to be slower than runc by some part of its extra CPU
   time. PENDING: a calm series.
 
-**fsync** PENDING
+**fsync** (z-fsync in bgj_371aaf499885, 04:41–05:04Z): for 60 s, 4 KiB writes at random places in a 256 MiB file, each
+followed by an fsync whose time is taken. The fourth column is the share of the run in which some task on .3 was waiting
+for storage.
+
+| Pair | fsyncs, runc / VM | p50, runc / VM | Waiting | p99, runc / VM | p99, VM / runc |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 230 / 224 | 102 / 100 ms | 48% | 1,423 / 1,907 ms | 1.34 |
+| 2 | 784 / 1,001 | 36 / 19 ms | 28% | 500 / 462 ms | 0.92 |
+| 3 | 243 / 256 | 109 / 92 ms | 63% | 1,071 / 1,197 ms | 1.12 |
+| 4 | 245 / 264 | 189 / 162 ms | 69% | 1,172 / 1,172 ms | 1.00 |
+| 5 | 158 / 244 | 204 / 113 ms | 91% | 3,195 / 3,303 ms | 1.03 |
+| **Median** | | | | | **1.03** |
+PENDING: the pooled row
+
+- **Both really flush.** Each fsync sent about two flushes to the disk in either runner. The guest does so only because
+  of the spike's kernel patch (finding 14).
+- **These are Ceph's times, not the runner's.** An fsync waits for the OSDs on HPC, and the five runs differ sevenfold
+  in p99 in both runners alike. With so few fsyncs a run, its p99 is its second- or third-slowest fsync.
+- The slowest single fsync was the VM's, 10.6 s in pair 5. runc's slowest was 3.3 s, in the same pair.
+- The VM used more CPU for it, 1.5–3.0 s a minute against runc's 0.5–1.1 s.
 
 ### Gate 3: 32 reflink checkouts
 
