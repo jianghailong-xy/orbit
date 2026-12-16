@@ -24,6 +24,9 @@ import (
 //   - MCP tools never raise a permission request, whatever their annotations say, and the file
 //     sandbox does not confine the network; Orbit's tool gate (dshToolGatePlugin) asks before a
 //     third-party MCP tool and before a command that acts on another system, in every mode.
+//   - Auto answers every shell command's ask itself, an escalation or the tool gate's, as Claude
+//     Code's Auto runs any command unasked; a third-party MCP tool and a file tool's escalation
+//     outside the workspace and the uploads directory still ask.
 //   - A subagent's escalation never reaches ACP and its tool calls are not projected, so the
 //     Orbit overlay removes the subagent tools (dshAgentOverlay).
 //
@@ -36,9 +39,10 @@ type dshPermissionPolicy struct {
 	// ThirdPartyMCP admits servers the agent configured. dsh asks before none of their tools (the
 	// tool gate asks before each), so only a mode whose unapproved actions are allowed mounts them.
 	ThirdPartyMCP bool
-	// RoutineEscalations lets the runner allow a routine escalation itself instead of filing a
-	// card (dshAutoRoutineEscalation). Only Auto: in Default every write asks by design.
-	RoutineEscalations bool
+	// AutoAllows lets the runner allow, without a card, what Auto runs unasked: any shell command
+	// (dshShellTool), escalated or asked about by the tool gate, and an edit in the uploads directory
+	// (dshAutoUploadsEdit). Only Auto: in Default every write asks by design.
+	AutoAllows bool
 }
 
 func dshPermissionPolicyFor(mode string) (dshPermissionPolicy, error) {
@@ -49,7 +53,7 @@ func dshPermissionPolicyFor(mode string) (dshPermissionPolicy, error) {
 		return dshPermissionPolicy{FileMode: "read-only"}, nil
 	case "auto", "":
 		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts).
-		return dshPermissionPolicy{FileMode: "workspace-write", Ask: true, ThirdPartyMCP: true, RoutineEscalations: true}, nil
+		return dshPermissionPolicy{FileMode: "workspace-write", Ask: true, ThirdPartyMCP: true, AutoAllows: true}, nil
 	}
 	return dshPermissionPolicy{}, fmt.Errorf("DSH_PERMISSION_UNSUPPORTED: permission mode %q cannot be enforced by DeepSeek Harness; use Default, Auto or Don't Ask", mode)
 }
@@ -84,7 +88,7 @@ type dshPermissionBridge struct {
 	decide  func(context.Context, dshPermissionAsk) string // option id, or "" for no decision
 	reply   func(id interface{}, outcome map[string]interface{}) error
 	emit    emitTurnFn
-	// workspace is the session's canonical cwd, the root a routine escalation must stay in.
+	// workspace is the session's canonical cwd, which a relative path an edit names is read from.
 	workspace string
 	// uploads is the session's uploads directory, outside the checkout: Claude Code and Codex take it as a
 	// working directory of their own (--add-dir), so Auto writes there without a card here too.
@@ -193,7 +197,7 @@ func (b *dshPermissionBridge) request(id interface{}, params map[string]interfac
 			note("permission_auto_allowed", "the parent session's mode allows it")
 		}
 		return
-	case b.policy().RoutineEscalations && dshAutoUploadsEdit(ask, b.workspace, b.uploads):
+	case b.policy().AutoAllows && dshAutoUploadsEdit(ask, b.workspace, b.uploads):
 		b.mu.Lock()
 		allowed := b.open
 		if allowed {
@@ -206,7 +210,7 @@ func (b *dshPermissionBridge) request(id interface{}, params map[string]interfac
 			note("permission_auto_allowed", "Auto allows an edit in the session's uploads directory")
 		}
 		return
-	case b.policy().RoutineEscalations && dshAutoRoutineEscalation(ask, b.workspace, b.uploads):
+	case b.policy().AutoAllows && dshShellTool(ask.Name):
 		// Allowed here, without a card, under the same lock as any other allow.
 		b.mu.Lock()
 		allowed := b.open
@@ -217,7 +221,7 @@ func (b *dshPermissionBridge) request(id interface{}, params map[string]interfac
 		}
 		b.mu.Unlock()
 		if allowed {
-			note("permission_auto_allowed", "Auto allows a routine command in the workspace to run outside the file sandbox once")
+			note("permission_auto_allowed", "Auto allows a shell command without asking")
 		}
 		return
 	}
@@ -278,32 +282,13 @@ func bridgeDshPermission(ctx context.Context, t *Transport, sessionID string, as
 	return ""
 }
 
-// dshAutoRoutineEscalation reports whether Auto may allow one sandbox escalation without a person.
+// routineShellCommandAllowed is Auto's unsandboxed routine-command classifier (autoRoutineCommand),
+// which Pi's Auto reads.
 //
-// The workspace-write sandbox puts places Orbit itself relies on outside the workspace: an isolated
-// session's linked worktree keeps its index, objects and refs in the main repository's .git, and
-// toolchains keep their caches under HOME. So a git commit or a go test there is denied, and the
-// model's escalated retry used to file a card every time — 35 cards in 8 task runs on one runner,
-// every one allowed. Approving an escalation runs the whole command without the sandbox
-// (danger-full-access is the only wider mode), so this allows only a shell command that stays
-// where the session works: its directory and every path it names are in the workspace or a
-// temporary directory, and it is none of the high-impact commands Codex's Auto also leaves to a
-// person (codexAutoApproval: pushes, fetches, installs, remote shells, inline interpreters, secret
-// files, recursive deletes). Any other tool, or a command this cannot read, still asks.
-func dshAutoRoutineEscalation(ask dshPermissionAsk, workspace string, extraRoots ...string) bool {
-	if !dshShellTool(ask.Name) || !filepath.IsAbs(workspace) {
-		return false
-	}
-	input := mapValue(ask.Input)
-	command := strings.TrimSpace(firstString(input, "command"))
-	if command == "" || firstString(input, "sandbox_permissions") == "" {
-		return false
-	}
-	return routineShellCommandAllowed(command, firstString(input, "workdir"), workspace, extraRoots...)
-}
-
-// routineShellCommandAllowed is the shared unsandboxed Auto routine-command classifier used by
-// DSH escalations and non-sandboxed ACP engines (Cursor without sandbox, Grok, Antigravity).
+// It allows only a shell command that stays where the session works: its directory and every path
+// it names are in the workspace or a temporary directory, and it is none of the high-impact commands
+// Codex's Auto also leaves to a person (codexAutoApproval: pushes, fetches, installs, remote shells,
+// inline interpreters, secret files, recursive deletes). A command this cannot read is not routine.
 func routineShellCommandAllowed(command, cwd, workspace string, extraRoots ...string) bool {
 	command = strings.TrimSpace(command)
 	if command == "" || !filepath.IsAbs(workspace) {
@@ -366,10 +351,11 @@ type dshToolGateRule struct {
 // dshToolGateRules are the shell commands a DeepSeek Harness session asks about before they run, in
 // every permission mode: ones that act on another system, which the file sandbox cannot see. The
 // session's gate plugin (dshToolGatePlugin) asks before a command that matches one, and the runner
-// answers the ask for the mode — a card in Default and Auto, a refusal in Don't Ask — and never
-// treats a matching escalation as routine. A pattern is matched against the command with commit
-// messages removed (here-document bodies read as text, quoted git -m messages), and must mean the
-// same in Go and in JavaScript, which receives these very strings: no lookarounds, no inline flags.
+// answers the ask for the mode — a card in Default, an allow in Auto, a refusal in Don't Ask — and
+// Auto's routine classifier never treats a matching command as routine. A pattern is matched
+// against the command with commit messages removed (here-document bodies read as text, quoted git
+// -m messages), and must mean the same in Go and in JavaScript, which receives these very strings:
+// no lookarounds, no inline flags.
 //
 // Narrow on purpose. Without a reviewer every match is a person's time: these match none of the
 // 1,518 sandboxed commands in this runner's dsh sessions (2026-10-08), where Codex's Auto list

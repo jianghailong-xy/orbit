@@ -65,7 +65,7 @@ func TestCursorSandboxInstallFallback(t *testing.T) {
 				if rig.bridge.sandboxInForce || len(rig.notes) != 1 || !strings.Contains(rig.notes[0]["notice"].(string), "in progress") {
 					t.Fatalf("state=%v notices=%v", rig.bridge.sandboxInForce, rig.notes)
 				}
-				if cursorAutoAllows("python3 - <<'PY'\nprint(1)\nPY", t.TempDir(), false) {
+				if autoRoutineCommand("python3 - <<'PY'\nprint(1)\nPY", t.TempDir(), false) {
 					t.Fatal("unsandboxed heredoc was allowed")
 				}
 			}
@@ -92,7 +92,7 @@ func TestCursorSandboxInstallFallback(t *testing.T) {
 						t.Fatalf("notices = %v", rig.notes)
 					}
 					notice, _ := rig.notes[0]["notice"].(string)
-					for _, text := range []string{"Cursor Auto", "inline scripts", "bwrap is missing", "install failed", "permission denied"} {
+					for _, text := range []string{"Cursor Auto", "outside Orbit's command sandbox", "bwrap is missing", "install failed", "permission denied"} {
 						if !strings.Contains(notice, text) {
 							t.Fatalf("notice %q missing %q", notice, text)
 						}
