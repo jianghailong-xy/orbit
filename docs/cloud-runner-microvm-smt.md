@@ -14,9 +14,28 @@ on .3, recommends one, and records the owner's choice. Orbit task 35FbizouKmd7CP
 
 ## Decision
 
-**Owner's choice:** _pending. Asked on 2026-12-16, owner request 35FcV7IWlwkJeZgdZg4X6 (see [The owner's answer](#the-owners-answer))._
+**Owner's choice: (c), a dedicated node for VM runners.** Chosen on owner request 35FcV7IWlwkJeZgdZg4X6 at
+2026-12-16 09:57:16Z, where the owner said they will buy the machine ([The owner's answer](#the-owners-answer)).
+Here is what that decides:
+
+- **The new node: a CPU without SMT** (one thread per core, such as Intel's Core Ultra 200 series). No two guests can
+  then share a core, and the node needs no `nosmt` and no kernel of our own. Debian 13's stock 6.12 kernel allows Cloud
+  Hypervisor v55+, and the node has no ZFS to hold its kernel back.
+  - Check `lscpu` for "Thread(s) per core: 1" before relying on it.
+  - If the machine bought has SMT, turn it off on that node (option a there). The cost then falls on VM runners alone.
+- **.3: the microcode at its next reboot** (0xc6 → 0x100), for the runc runners and gVisor sandboxes that stay there.
+  .3 needs neither SMT off nor core scheduling for VM runners, because those move to the new node.
+- **Still open: the Android and Windows sandboxes.** They are tenants' QEMU guests on .3 (2 KVM slots). Move them to the
+  new node too, or they keep the sibling-sharing gap on .3.
+- **Sizing,** by the spike's memory model: about 42–52 awake VM runners on 64 GiB, and about 80–90 on 96 GiB. Each
+  building runner takes 2 vCPUs. The node needs a fast path to Ceph on the 192.168.1.x LAN.
+
+Applying any of this is not part of this task, and nothing was changed on .3.
 
 ## Recommendation
+
+This is the recommendation made before the owner said they would buy a node. Their choice is under
+[Decision](#decision).
 
 **Install the microcode, and turn SMT off (option a), together in one reboot. Before that reboot, halve the CPU requests
 of everything scheduled on .3.** Add a dedicated node (option c) when VM runners outgrow .3, and buy it with a CPU that
@@ -242,4 +261,9 @@ All three assume the microcode first.
 - **How it was asked.** The task names `ask_owner`, but that tool takes questions only from the project's coordinating
   conversation, and it refused this task's session (`ASK_OWNER_COORDINATOR_ONLY`). The same question went to the owner
   as an owner request of kind DECISION, 35FcV7IWlwkJeZgdZg4X6.
-- **Answer:** _pending._
+- **The owner's question back.** Before answering, the owner wrote on the card's chat: "I will buy a dedicated node
+  machine; considering the long term, which option do you recommend?"
+- **The long-term recommendation given in reply:** (c) with a CPU that has no SMT, plus the microcode on .3, as under
+  [Decision](#decision).
+- **Answer:** owner request 35FcV7IWlwkJeZgdZg4X6 (internal id 01a27e45-e3d2-758b-8edb-786b1f447514) ended `DONE` at
+  2026-12-16T09:57:16.944Z, chosen option index 2, **"(c) Dedicated node"**.
