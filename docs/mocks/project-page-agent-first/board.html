@@ -78,6 +78,14 @@ h2{font-size:20px;margin:34px 0 4px}
 .today img{width:100%;border-radius:12px;display:block;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .x{position:absolute;border:2.5px solid #d93025;border-radius:8px}
 .xl{position:absolute;background:#d93025;color:#fff;font-size:12px;font-weight:700;border-radius:5px;padding:1px 6px}
+.goal.fold{max-height:64px;overflow:hidden;margin-bottom:2px}
+.morelink{font-size:12.5px;color:#3b6cf6;margin:0 0 14px 15px}
+.quote{background:#fff;border:1px solid #e4e4e8;border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.45;color:#333;font-style:italic;margin-bottom:10px}
+.quote .qh{display:block;font-style:normal;font-size:11.5px;font-weight:600;color:#8a8a8e;margin-bottom:2px}
+.lk{color:#3b6cf6;font-size:13px;align-self:center;margin-left:4px}
+table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;font-size:13.5px;width:100%}
+.rules th{background:#f3f3f6;text-align:left;padding:8px 12px;font-size:12.5px;color:#555}
+.rules td{padding:8px 12px;border-top:1px solid #ececf0;vertical-align:top;line-height:1.45}
 </style></head><body><div class="board">
 
 <h1>Project page, Agent First</h1>
@@ -121,13 +129,13 @@ h2{font-size:20px;margin:34px 0 4px}
         <div class="hl">Start project…</div>
         <div>Edit goal</div>
         <div>How it runs</div>
-        <hr><div>Record as done…</div><div>Record as cancelled…</div><hr>
+        <hr><div>Record as cancelled…</div><hr>
         <div class="red">Delete project…</div>
       </div>
       <div class="goal"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down instead of filling the ~100k-token budget with tool output. Codex across machines, Kimi, OpenCode, Antigravity, DeepSeek Harness, Cursor CLI and Grok can all move…</div>
       <div class="status"><span class="dot" style="background:#3b6cf6"></span><div>
-        <div class="s1">The coordinator is drafting the plan. Nothing has run yet.</div>
-        <div class="s2">It will ask you to start once the criteria and plan are ready · working now on orbit-ws01</div></div></div>
+        <div class="s1">The project hasn't started. Its coordinator is active.</div>
+        <div class="s2">No project tasks yet · 0 acceptance criteria · coordinator turn running on orbit-ws01</div></div></div>
       <div class="pin" style="left:6px;top:334px">2</div>
       <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
       <div class="sec"><span class="lbl">Coordinator activity</span>
@@ -142,28 +150,28 @@ h2{font-size:20px;margin:34px 0 4px}
       <div class="details"><span>Open coordinator</span><span>How it runs</span><span>Instructions</span></div>
     </div>
     <ul class="notes">
-      <li><b>1</b> The owner can still start the project themselves, from the menu (Astra's point). The finishing actions and Delete live there too.</li>
-      <li><b>2</b> The status sentence is derived from server state (project not started + coordinator turn active), not written by the model.</li>
+      <li><b>1</b> The owner can still start the project themselves, from the menu. The menu lists only actions the server would accept now: no Record as done (no criteria to record it against), and Delete only because the project has no tasks yet (<code>projects.service.ts:4856</code>).</li>
+      <li><b>2</b> The status sentence states only server facts: the project's start state, the task tally, and whether a coordinator turn is running. It doesn't claim what the coordinator is doing.</li>
       <li><b>3</b> The coordinator's own words are shown only quoted, attributed and timed.</li>
     </ul>
   </div>
 </div>
 
 <h2>The other phases <span class="tag new">proposed</span></h2>
-<div class="h2sub">Same skeleton: header, goal (folds to two lines after the start), status, the owner's decisions, work against the criteria, details. Blocks with nothing to say are not drawn.</div>
+<div class="h2sub">Same skeleton in every phase: header, goal (folded to two lines once the project starts), status, the owner's decisions, work against the criteria, details. Panels with nothing to say aren't drawn. Every count and state is a server fact; a judgment appears only quoted and attributed, with its evidence linked.</div>
 <div class="cols">
 
-  <div class="col"><h3>Before start: the proposal is ready</h3>
-    <div class="cap">The coordinator asked to start. That request is the one decision, carrying everything the owner is agreeing to.</div>
+  <div class="col"><h3>Before start: the start request</h3>
+    <div class="cap">The coordinator asked to start, and the server's start check passed on the current plan and settings. Only then is the card drawn.</div>
     <div class="page">
       <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
-      <div class="hrow"><span class="pill p-plan">Ready to start</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
-      <div class="goal" style="max-height:44px;overflow:hidden"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on…</div>
+      <div class="hrow"><span class="pill p-plan">Start requested</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
       <div class="decide">
         <div class="k">Needs you</div>
         <div class="t">Start this project?</div>
-        <div class="why">9 tasks on orbit-ws01 and the Mac. Landings to <b>main</b> ask you first (your policy). Nothing runs until you start.</div>
-        <div class="facts"><span class="fact">4 criteria</span><span class="fact">9 tasks · 3 run in parallel</span><span class="fact">Claude + Codex</span><span class="fact">Lands on main · Ask me</span></div>
+        <div class="why">Nothing runs until you start. Landings on <b>main</b> ask you first, as your landing policy says.</div>
+        <div class="facts"><span class="fact">4 criteria</span><span class="fact">9 tasks</span><span class="fact">orbit-ws01 + Mac</span><span class="fact">Claude + Codex</span><span class="fact">Lands on main · Ask me</span></div>
         <div class="btns"><span class="b1">Review and start</span><span class="b2">Ask for changes</span></div>
       </div>
       <div class="sec"><span class="lbl">Done means (proposed)</span>
@@ -177,80 +185,141 @@ h2{font-size:20px;margin:34px 0 4px}
   </div>
 
   <div class="col"><h3>Running</h3>
-    <div class="cap">One status line with a progress bar. A problem appears only while one exists, and says who is handling it.</div>
+    <div class="cap">A status line made of counts. The Merge card is drawn because the candidate's <code>ownerActions.merge</code> is true; the same check runs again when Merge is pressed.</div>
     <div class="page">
       <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
       <div class="hrow"><span class="pill p-run">Running</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
-      <div class="status"><span class="dot" style="background:#2e7d32"></span><div style="flex:1">
-        <div class="s1">On track: 4 of 9 tasks done, 2 running.</div>
-        <div class="s2">1 criterion met · next: Codex cross-machine move · started 2 days ago</div>
-        <div class="bar"><i style="width:44%;background:#2e7d32"></i><i style="width:22%;background:#3b6cf6"></i></div></div></div>
+      <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
+      <div class="status"><span class="dot" style="background:#3b6cf6"></span><div style="flex:1">
+        <div class="s1">4 of 9 tasks done · 2 running · 1 failed</div>
+        <div class="s2">1 of 4 criteria met · started 2 days ago</div>
+        <div class="bar"><i style="width:44%;background:#2e7d32"></i><i style="width:22%;background:#3b6cf6"></i><i style="width:11%;background:#d93025"></i></div></div></div>
       <div class="decide">
         <div class="k">Needs you</div>
         <div class="t">Land 3 tasks on main?</div>
-        <div class="why"><b>What changes for you:</b> moving a Claude session now rebuilds a shorter conversation. Tool output older than the last 20 calls is summarised, not replayed.</div>
-        <div class="facts"><span class="fact g">All 7 checks passed</span><span class="fact">3 tasks · +1,240 −310</span><span class="fact">Your policy asks you</span></div>
-        <div class="btns"><span class="b1">Merge</span><span class="b2">Decline…</span></div>
+        <div class="facts"><span class="fact g">Every check finished: 7 of 7 passed</span><span class="fact">3 tasks · +1,240 −310</span><span class="fact">Your policy asks you</span></div>
+        <div class="quote"><span class="qh">What changes for you · the landing reviewer's brief</span>“Moving a Claude session now rebuilds a shorter conversation: tool output older than the last 20 calls is summarised, not replayed.”</div>
+        <div class="btns"><span class="b1">Merge</span><span class="b2">Decline…</span><span class="lk">Open the review</span></div>
       </div>
-      <div class="exc">⚠ 1 task failed (Grok resume probe). The coordinator is retrying it; nothing needed from you.</div>
+      <div class="exc">✕ 1 task failed: Grok resume probe. Failed work goes back to the coordinator; nothing is waiting on you. <span class="lk" style="margin-left:auto">Open</span></div>
       <div class="sec"><span class="lbl">Done means</span>
-        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev">Met · <a>3 reference sessions, 31k–38k tokens</a></div></div></div>
-        <div class="crit"><span class="st prog"></span><div class="c">Codex moves between two machines<div class="ev">In progress · <a>Codex cross-machine handoff</a></div></div></div>
-        <div class="crit"><span class="st prog"></span><div class="c">Six other engines move by the shared handoff<div class="ev">4 of 6 · Cursor CLI, Grok left</div></div></div>
-        <div class="crit"><span class="st todo"></span><div class="c">Native same-machine carry-over where probes pass<div class="ev">Not started</div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev">Met · evidence: <a>Token report</a> · <a>3 transcripts</a></div></div></div>
+        <div class="crit"><span class="st prog"></span><div class="c">Codex moves between two machines<div class="ev">Held up by 1 task: <a>Codex cross-machine handoff</a> (running)</div></div></div>
+        <div class="crit"><span class="st prog"></span><div class="c">Six other engines move by the shared handoff<div class="ev">Held up by 2 tasks: <a>Cursor CLI handoff</a> (running) · <a>Grok resume probe</a> (failed)</div></div></div>
+        <div class="crit"><span class="st todo"></span><div class="c">Native same-machine carry-over where probes pass<div class="ev">Held up by 1 task: <a>Native carry-over probes</a> (waiting on 2)</div></div></div>
       </div>
       <div class="details"><span><b>Plan</b> · 9 tasks</span><span>Graph</span><span>Activity</span><span>Landings · 1</span><span>Instructions</span><span>How it runs</span></div>
     </div>
   </div>
 
-  <div class="col"><h3>Awaiting acceptance</h3>
-    <div class="cap">The settlement is the decision: evidence for each criterion, and any gaps named before the button.</div>
+  <div class="col"><h3>Awaiting acceptance: you can accept</h3>
+    <div class="cap">Every criterion is met and the done request passed the server's check, so Record as done is drawn and will be accepted.</div>
     <div class="page">
       <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
       <div class="hrow"><span class="pill p-acc">Awaiting your acceptance</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
       <div class="decide">
         <div class="k">Needs you</div>
-        <div class="t">The coordinator reports the goal is met. Accept?</div>
-        <div class="why">3 of 4 criteria have evidence. <b>One is missing:</b> no run shows Grok continuing after a move. 1 follow-up task is still open.</div>
+        <div class="t">Record this project as done?</div>
+        <div class="why">All 4 criteria are met, each with evidence below. No task serving a criterion is still open.</div>
+        <div class="quote"><span class="qh">The coordinator's report, Dec 22</span>“All engines move. Native carry-over is on for Codex and Kimi only; the other probes failed and are listed in the probe table.”</div>
         <div class="btns"><span class="b1">Record as done</span><span class="b2">Continue work…</span></div>
       </div>
       <div class="sec"><span class="lbl">Evidence</span>
         <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev"><a>Token report</a> · <a>3 transcripts</a></div></div></div>
         <div class="crit"><span class="st met"></span><div class="c">Codex moves between two machines<div class="ev"><a>Session moved orbit-ws01 → orbit-ws05, same thread</a></div></div></div>
-        <div class="crit"><span class="st miss"></span><div class="c">Six other engines move by the shared handoff<div class="ev">5 of 6 shown · <b style="color:#a15c00">Grok: no evidence</b></div></div></div>
-        <div class="crit"><span class="st met"></span><div class="c">Native carry-over where probes pass<div class="ev"><a>Probe table</a> · on for Codex, Kimi</div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Six other engines move by the shared handoff<div class="ev"><a>6 move transcripts</a></div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Native carry-over where probes pass<div class="ev"><a>Probe table</a></div></div></div>
       </div>
-      <div class="details"><span><b>Open</b> · 1 follow-up</span><span>Plan</span><span>Landings · 4</span><span>Activity</span></div>
+      <div class="details"><span>Plan</span><span>Landings · 4</span><span>Activity</span></div>
+    </div>
+  </div>
+
+  <div class="col"><h3>Near the end: a criterion is unproven, so no Done button</h3>
+    <div class="cap">The coordinator filed a gap. The server would refuse a done request while a criterion is unmet (<code>project-done-request.ts:414</code>), so the page doesn't offer one. The owner's only real decision is whether to change the criterion.</div>
+    <div class="page">
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-run">Running</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
+      <div class="status"><span class="dot" style="background:#d97706"></span><div>
+        <div class="s1">3 of 4 criteria met · criterion 3 isn't proven</div>
+        <div class="s2">9 of 10 tasks done · 1 running: Grok resume after move</div></div></div>
+      <div class="decide">
+        <div class="k">Needs you · optional</div>
+        <div class="t">Criterion 3 has no proof for Grok</div>
+        <div class="quote"><span class="qh">Why it isn't proven · the coordinator, Dec 21</span>“No run shows Grok continuing after a move: its CLI drops the session id on a new machine. The task fixing it is running.”</div>
+        <div class="why" style="margin-top:8px">Agents keep working on it either way. If you'd accept the project without Grok, narrow the criterion; Grok becomes a follow-up task.</div>
+        <div class="btns"><span class="b2">Narrow criterion 3…</span><span class="lk">Open the gap</span></div>
+      </div>
+      <div class="sec"><span class="lbl">Evidence</span>
+        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev"><a>Token report</a> · <a>3 transcripts</a></div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Codex moves between two machines<div class="ev"><a>Session moved orbit-ws01 → orbit-ws05, same thread</a></div></div></div>
+        <div class="crit"><span class="st miss"></span><div class="c">Six other engines move by the shared handoff<div class="ev">Not proven · held up by 1 task: <a>Grok resume after move</a> (running)</div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Native carry-over where probes pass<div class="ev"><a>Probe table</a></div></div></div>
+      </div>
+      <div class="details"><span><b>Plan</b> · 10 tasks</span><span>Landings · 3</span><span>Activity</span></div>
     </div>
   </div>
 
   <div class="col"><h3>Done</h3>
-    <div class="cap">A record of the outcome: who closed it and why, what landed, and what was left open.</div>
+    <div class="cap">What was recorded, who recorded it and why, and how the criteria changed along the way.</div>
     <div class="page">
       <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
       <div class="hrow"><span class="pill p-done">Done</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
       <div class="status"><span class="dot" style="background:#2e7d32"></span><div>
         <div class="s1">Recorded as done by you on Dec 22.</div>
-        <div class="s2">“Grok follow-up tracked separately.” · 10 tasks · 4 landings on main · 6 days</div></div></div>
+        <div class="s2">Your note: “Grok tracked separately.” · 10 tasks · 4 landings on main · 6 days</div></div></div>
       <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
       <div class="sec"><span class="lbl">Outcome</span>
-        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens</div></div>
-        <div class="crit"><span class="st met"></span><div class="c">Codex moves between two machines</div></div>
-        <div class="crit"><span class="st miss"></span><div class="c">Six other engines move by the shared handoff<div class="ev">Accepted without Grok · <a>Follow-up: Grok resume after move</a></div></div></div>
-        <div class="crit"><span class="st met"></span><div class="c">Native carry-over where probes pass</div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev"><a>Token report</a></div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Codex moves between two machines<div class="ev"><a>Move transcript</a></div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Five other engines move by the shared handoff<div class="ev">Narrowed by you on Dec 21 (Grok removed) · <a>Follow-up: Grok resume after move</a> (open)</div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Native carry-over where probes pass<div class="ev"><a>Probe table</a></div></div></div>
       </div>
       <div class="btns" style="margin-bottom:12px"><span class="b2">Reopen…</span></div>
       <div class="details"><span>Plan</span><span>Landings · 4</span><span>Activity</span><span>Instructions</span></div>
     </div>
   </div>
+
+  <div class="col"><h3>Merge while checks are still running: no card</h3>
+    <div class="cap">The same Running page a few minutes earlier. Verification of the landing isn't finished, so <code>ownerActions.merge</code> is false and nothing reaches “Needs you”.</div>
+    <div class="page">
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-run">Running</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
+      <div class="status"><span class="dot" style="background:#3b6cf6"></span><div style="flex:1">
+        <div class="s1">4 of 9 tasks done · 2 running · 1 failed</div>
+        <div class="s2">1 of 4 criteria met · started 2 days ago</div></div></div>
+      <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
+      <div class="sec"><span class="lbl">With the agents</span>
+        <div class="act">
+          <div><span class="tm">now</span><span><span class="who">Landing 3 tasks on main</span> · verification 4 of 7 steps finished</span></div>
+          <div><span class="tm">6m</span><span><span class="who">Grok resume probe</span> · failed, back with the coordinator</span></div>
+        </div>
+      </div>
+      <div class="details"><span><b>Plan</b> · 9 tasks</span><span>Activity</span><span>Landings · 1</span></div>
+    </div>
+  </div>
 </div>
+
+<h2>When a decision reaches the owner</h2>
+<div class="h2sub">One server check per action decides whether it is drawn, and the same check runs again when it is pressed. If the facts changed in between, the card reloads and says what changed instead of failing.</div>
+<table class="rules">
+  <tr><th>Decision</th><th>Drawn when the server says</th><th>Otherwise the page shows</th><th>What this needs</th></tr>
+  <tr><td><b>Start this project?</b></td><td>A start request exists and the start check passes on the current plan and settings (<code>project-start-request.ts:173</code>)</td><td>“Nothing needs you” and the coordinator's activity. “Start project…” stays in ⋯ for a manual start, which runs the same check.</td><td>Exists</td></tr>
+  <tr><td><b>Land on main?</b></td><td>The candidate's <code>ownerActions.merge</code> is true (<code>landing-candidate-dto.ts:389</code>)</td><td>The landing under “With the agents”, with its verification progress</td><td>Exists; the reviewer's brief is new work</td></tr>
+  <tr><td><b>Record as done?</b></td><td>Every criterion is satisfied and the done check finds no refusal</td><td>The unproven criterion, the coordinator's reason, and “Narrow criterion…”</td><td>Check exists; a read-time eligibility field is new</td></tr>
+  <tr><td><b>Delete project</b> (⋯)</td><td>The project has no tasks</td><td>Not listed; “Record as cancelled…” remains</td><td>Check exists at write; a read-time field is new</td></tr>
+</table>
 
 <h2>What goes where</h2>
 <ul class="notes" style="font-size:14px">
-  <li><b>Removed:</b> the “not asked yet” rows, the seven-tile overview (one bar remains; failed or stuck appear only above zero), and the empty-graph placeholder.</li>
-  <li><b>Into the ⋯ menu:</b> Start project…, Record as done…, Record as cancelled…, Delete project…. Each goes through a confirmation and a server-side check.</li>
-  <li><b>Into details:</b> plan and graph, task list, run queue, blockers detail, instructions, How it runs (workspace, wake-ups, self-start budget), crossings. Deep links still open them directly. A crossing or promotion that needs the owner rises to “Needs you”.</li>
-  <li><b>Public share page:</b> keeps title, goal, status sentence, Done means and plan. No “Needs you”, no menu.</li>
+  <li><b>Removed:</b> the “not asked yet” rows, the seven-tile overview (one bar remains; failed or stuck counts appear only above zero), and the empty-graph placeholder.</li>
+  <li><b>Into the ⋯ menu:</b> Start project…, Record as done…, Record as cancelled…, Delete project…, each listed only when the server would accept it.</li>
+  <li><b>Into details:</b> plan and graph, task list, run queue, blockers detail, instructions, How it runs (workspace, wake-ups, self-start budget), crossings. Each criterion links straight to the tasks holding it up. Links into these sections still open them directly. A crossing or promotion that needs the owner rises to “Needs you”.</li>
+  <li><b>Wording:</b> counts and states come from the server. “On track”, “retrying” and per-engine coverage are not drawn until there's a rule or recorded evidence behind them; the coordinator's and reviewer's judgments appear only quoted, named and dated.</li>
+  <li><b>Public share page:</b> title, goal, the task count line, Done means and a read-only plan. No seven tiles, no “Needs you”, no menu.</li>
 </ul>
 
 </div></body></html>
