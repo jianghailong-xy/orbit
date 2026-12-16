@@ -1969,6 +1969,7 @@ extension LandingCandidateReceiptView {
                 .controlSize(.small)
                 .disabled(acting)
                 .accessibilityIdentifier("landing-candidate-decline")
+                .fixedSize()
         }
         if buttons.contains(.clearInjection), let onClearInjection {
             Button(OwnerReviewLandingCopy.letAgentsContinue, action: onClearInjection)
@@ -1976,6 +1977,7 @@ extension LandingCandidateReceiptView {
                 .controlSize(.small)
                 .disabled(acting)
                 .accessibilityIdentifier("landing-candidate-clear-injection")
+                .fixedSize()
         }
         if candidate.approvalQueued {
             Label(OwnerReviewLandingCopy.approvedWaitsForLine, systemImage: "checkmark")
@@ -1990,6 +1992,7 @@ extension LandingCandidateReceiptView {
                 .controlSize(.small)
                 .disabled(acting || candidate.candidateTreeSha == nil)
                 .accessibilityIdentifier("landing-candidate-approve")
+                .fixedSize()
         }
     }
 
@@ -2333,9 +2336,22 @@ extension LandingCandidateReceiptView {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("landing-decide-myself")
             } else {
-                verifiedSeal
-                Spacer(minLength: 8)
-                if mode != .question { ownerButtons }
+                // On a narrow iPhone the seal and both buttons don't fit one line: rather than squeezing the buttons
+                // (Decline… truncated, Merge into main wrapped onto two lines), the seal takes its own line above them.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        verifiedSeal
+                        Spacer(minLength: 8)
+                        if mode != .question { ownerButtons }
+                    }
+                    VStack(alignment: .trailing, spacing: 8) {
+                        verifiedSeal
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if mode != .question {
+                            HStack(spacing: 10) { ownerButtons }
+                        }
+                    }
+                }
             }
         }
     }
