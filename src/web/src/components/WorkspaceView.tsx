@@ -745,6 +745,7 @@ import { type AcceptedUserTurn, acceptedUserTurnEvent, queuedTurnEvent } from '.
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { commitFailureCopy, resolveCommitPrompt } from '../lib/commitFailure';
 import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
+import { approvalKeys, newApprovalLanding, waitingSessions } from '../lib/approvalLanding';
 import {
   composerDraftAfterSend,
   isCurrentWorkUnavailable,
@@ -3325,6 +3326,9 @@ const NO_LISTING_PAGES: readonly SessionListingPage[] = [];
 // address clears the column, so without this it came back closed. In-memory only (a full reload
 // deep-links via the URL) and at module scope so it survives WorkspaceView remounts across runner switches.
 const lastSessionByWorkspace = new Map<string, { sessionId: string; projectId: string | null }>();
+// The approvals each workspace's list showed on the owner's last visit to it (lib/approvalLanding): one not among
+// them came in after they left, and entering the workspace opens it. In-memory and at module scope, as above.
+const seenApprovalsByWorkspace = new Map<string, ReadonlySet<string>>();
 
 export function WorkspaceView({
   runner: routeRunner,
@@ -5281,6 +5285,9 @@ export function WorkspaceView({
     // button (it returns here, which would immediately redirect into a session again).
     if (openProjectId || isMobile || selectedId || composingRoute || !drawnAsOpen(view) || !sessionsQ.isSuccess)
       return;
+    // Not on the list kept from before a read (another workspace's, a smaller page): an approval waiting here
+    // may not be on it yet.
+    if (sessionsQ.isPlaceholderData) return;
     // Not before the folders are known: the session opened is one the list shows, and until then a
     // session filed in a folder could be picked from under it. A server without folders answers
     // with an error, which is known too.
@@ -5288,6 +5295,16 @@ export function WorkspaceView({
     // Nor before each project's coordinator is found: where it runs decides whether the project's members
     // here are rows of their own or held in its row (owner 2026-11-07).
     if (projectData.placing) return;
+    // An approval that came in after the owner left opens first, a project's member with its column
+    // beside it, at the approval's card (owner 2026-12-16).
+    const arrived = scopeWorkspaceId
+      ? newApprovalLanding(waitingSessions(folderListing.entries, sessionNeedsYou), seenApprovalsByWorkspace.get(scopeWorkspaceId))
+      : null;
+    if (arrived) {
+      if (arrived.projectId) carryProjectPage(arrived.projectId);
+      navigate(sessionItemPath(arrived.session), { replace: true });
+      return;
+    }
     const remembered = scopeWorkspaceId ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
     const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? listedSessions[0];
     if (!target) return;
@@ -5305,14 +5322,36 @@ export function WorkspaceView({
     composingRoute,
     view,
     sessionsQ.isSuccess,
+    sessionsQ.isPlaceholderData,
     foldersQ.isPending,
     projectData.placing,
     listedSessions,
     listedCoordinatorProjects,
+    folderListing,
     scopeWorkspaceId,
     navigate,
     sessionItemPath,
   ]);
+
+  // The approvals the list shows on this visit to the workspace, kept as it is left: the landing above reads
+  // them on the next visit. Only a visit whose list was read replaces what an earlier one saw.
+  const visitApprovals = useRef<{ workspaceId: string; keys: Set<string>; read: boolean } | null>(null);
+  useEffect(() => {
+    if (!scopeWorkspaceId) return;
+    const visit = { workspaceId: scopeWorkspaceId, keys: new Set<string>(), read: false };
+    visitApprovals.current = visit;
+    return () => {
+      if (visit.read) seenApprovalsByWorkspace.set(visit.workspaceId, visit.keys);
+    };
+  }, [scopeWorkspaceId]);
+  useEffect(() => {
+    const visit = visitApprovals.current;
+    if (!visit || visit.workspaceId !== scopeWorkspaceId || scopeWorkspaceId !== resolvedWorkspaceId) return;
+    if (!sessionsQ.isSuccess || sessionsQ.isPlaceholderData) return;
+    visit.read = true;
+    for (const { session } of waitingSessions(folderListing.entries, sessionNeedsYou))
+      for (const key of approvalKeys(session)) visit.keys.add(key);
+  }, [folderListing, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess, sessionsQ.isPlaceholderData]);
 
   // The session ↑ / ↓ step from: the one a navigation's commit drew as open, then each one a key chose after
   // it. <BrowserRouter> commits a navigation in a transition, so a repeating key arrives before the render of
