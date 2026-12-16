@@ -26,7 +26,7 @@ nbd_pid=
 if [ -n "${NBD_IMAGE:-}" ]; then
   for f in /sys/block/nbd*/pid; do
     p=$(cat "$f" 2>/dev/null) || continue
-    tr '\0' ' ' < /proc/"$p"/cmdline 2>/dev/null | grep -q -- "$NBD_IMAGE" && { nbd_pid=$p; break; }
+    tr '\0' ' ' 2>/dev/null < /proc/"$p"/cmdline | grep -q -- "$NBD_IMAGE" && { nbd_pid=$p; break; }
   done
 fi
 nbd_ticks() { awk '{ print $14 + $15 }' /proc/"$nbd_pid"/stat; }

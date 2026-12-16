@@ -18,7 +18,7 @@ nbd_pid() { # the rbd-nbd process whose command line names $NBD_IMAGE
   local f p
   for f in /sys/block/nbd*/pid; do
     p=$(cat "$f" 2>/dev/null) || continue
-    tr '\0' ' ' < /proc/"$p"/cmdline 2>/dev/null | grep -q -- "$NBD_IMAGE" && { echo "$p"; return; }
+    tr '\0' ' ' 2>/dev/null < /proc/"$p"/cmdline | grep -q -- "$NBD_IMAGE" && { echo "$p"; return; }
   done
 }
 mib() { awk -v b="${1:-0}" 'BEGIN { printf "%.0f", b / 1048576 }'; }

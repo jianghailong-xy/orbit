@@ -26,7 +26,7 @@ clh=$(podcg "${1:?CLH_POD}") qsd=/sys/fs/cgroup/system.slice/${2:?QSD_UNIT}.serv
 nbd=
 for f in /sys/block/nbd*/pid; do
   p=$(cat "$f" 2>/dev/null) || continue
-  tr '\0' ' ' < /proc/"$p"/cmdline 2>/dev/null | grep -q -- "${4:?NBD_IMAGE}" && { nbd=$p; break; }
+  tr '\0' ' ' 2>/dev/null < /proc/"$p"/cmdline | grep -q -- "${4:?NBD_IMAGE}" && { nbd=$p; break; }
 done
 for d in "$clh" "$qsd" "$runc" "/proc/$nbd"; do
   [ -n "$d" ] && [ -d "$d" ] && [ "$d" != /proc/ ] || { echo "cannot find a cgroup or process of $*" >&2; exit 1; }
