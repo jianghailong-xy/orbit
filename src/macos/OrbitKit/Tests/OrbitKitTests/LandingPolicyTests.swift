@@ -707,6 +707,24 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertEqual(response.approvalQueued, true)
     }
 
+    /// The conversation's capsule counts a landing card only while it waits on the owner's own press.
+    func testWaitsOnOwnerOnlyWhileTheOwnerHasSomethingToPress() throws {
+        let waiting = try agentFirst(#"{"id":"w","state":"AWAITING_OWNER","reviewHolder":"OWNER","candidateTreeSha":"t"}"#)
+        XCTAssertTrue(OwnerReviewLanding.waitsOnOwner(waiting))
+
+        let verifying = try agentFirst(#"{"id":"v","state":"VERIFYING"}"#)
+        XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(verifying), "Nothing to press yet")
+
+        let queued = try agentFirst(#"{"id":"q","state":"AWAITING_OWNER","candidateTreeSha":"t","approvalQueued":true}"#)
+        XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(queued), "The owner already approved it")
+
+        let held = try agentFirst(#"{"id":"h","state":"AWAITING_OWNER","reviewHolder":"COORDINATOR"}"#)
+        XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(held), "The coordinator holds it; its question is counted")
+
+        let none = try agentFirst(#"{"id":"n","state":"AWAITING_OWNER","ownerActions":{"merge":false,"decline":false}}"#)
+        XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(none))
+    }
+
     /// Design §2.4: the owner's buttons are exactly what `ownerActions` allows, so no Merge when `merge` is false.
     func testOwnerButtonsDrawNoMergeWhenOwnerActionsMergeIsFalse() throws {
         let n1 = try agentFirst("""
