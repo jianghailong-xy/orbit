@@ -106,7 +106,8 @@ func writeSecretTaint(entries []secretTaintEntry) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	// On Windows a scanner can still hold the file just written, which refuses the rename for a moment.
+	if err := retryWhileFileBusy(func() error { return os.Rename(tmp.Name(), path) }); err != nil {
 		return err
 	}
 	if d, err := os.Open(dir); err == nil {
