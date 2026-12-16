@@ -4,6 +4,22 @@ import XCTest
 
 final class FilePreviewLogicTests: XCTestCase {
 
+    /// Matches web `HtmlFilePanel.test.tsx` `says which stylesheets a page links but was not attached with`.
+    func testNamesStylesheetsAPageWasNotAttachedWith() {
+        let page = "<!doctype html><head><link rel=\"stylesheet\" href=\"board.css\"><link rel=stylesheet href='../kit/kit.css?v=2'>" +
+            "<link rel=\"stylesheet\" href=\"https://cdn.example/x.css\"><link rel=\"alternate stylesheet\" href=\"dark.css\">" +
+            "<!-- <link rel=\"stylesheet\" href=\"old.css\"> --></head><h1>Board</h1>"
+        XCTAssertEqual(FilePreviewLogic.unattachedStylesheets(html: page), ["board.css", "kit.css"])
+        XCTAssertEqual(FilePreviewLogic.missingStylesNote(names: ["board.css", "kit.css"]),
+                       "This page may be missing styles: board.css and kit.css weren't attached with it.")
+        XCTAssertEqual(FilePreviewLogic.missingStylesNote(names: ["board.css"]),
+                       "This page may be missing styles: board.css wasn't attached with it.")
+        XCTAssertEqual(FilePreviewLogic.unattachedStylesheets(html: "<style>h1{color:red}</style><h1>Board</h1>"), [])
+        XCTAssertEqual(FilePreviewLogic.unattachedStylesheets(
+            html: "<base href=\"https://example.com/\"><link rel=\"stylesheet\" href=\"board.css\">"), [])
+        XCTAssertNil(FilePreviewLogic.missingStylesNote(names: []))
+    }
+
     /// Matches web `HtmlFilePanel.test.tsx` `classifies previewable vs download-only files`.
     func testClassifiesPreviewableVsDownloadOnlyFiles() {
         XCTAssertEqual(FilePreviewLogic.previewKind(name: "board.html"), .html)

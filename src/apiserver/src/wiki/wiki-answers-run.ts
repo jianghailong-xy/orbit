@@ -6,7 +6,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { wikiQuestionAnswered } from './wiki-owner-queue';
 
-const log = new Logger('WikiAnswersRun');
+const logger = new Logger('WikiAnswersRun');
 
 /**
  * The run an owner's answer makes (contract `reviewModes.challenge.question.resume`): in a space whose runs take challenges up, a
@@ -66,12 +66,12 @@ export async function continueWikiAnswers(
         });
         return { jobId, runId };
       },
-      loggedRetry(log, 'wiki.answersRun'),
+      loggedRetry(logger, 'wiki.answersRun'),
     );
-    if (made) log.log(`space ${spaceId}: ${waiting.length} answered question(s) made maintenance job ${made.jobId}`);
+    if (made) logger.log(`space ${spaceId}: ${waiting.length} answered question(s) made maintenance job ${made.jobId}`);
     return made;
   } catch (error) {
-    log.warn(`space ${spaceId}: an answered question could not make a run: ${(error as Error)?.message ?? String(error)}`);
+    logger.warn(`space ${spaceId}: an answered question could not make a run: ${(error as Error)?.message ?? String(error)}`);
     return null;
   }
 }

@@ -703,7 +703,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/watches/deliveries/:id/retry` | path `id` | `WatchesController.retryDelivery` |
 | `GET` | `/api/wiki/changesets/:id` | path `id` | `WikiRunsController.changeset` |
 | `POST` | `/api/wiki/changesets/:id/decide` | body `WikiDecideDto`; path `id` | `WikiController.decide` |
-| `POST` | `/api/wiki/changesets/:id/revert` | path `id` | `WikiController.revert` |
+| `POST` | `/api/wiki/changesets/:id/revert` | body `WikiRevertDto`; path `id` | `WikiController.revert` |
 | `GET` | `/api/wiki/chat-drafts/:id` | path `id` | `WikiChatController.draft` |
 | `POST` | `/api/wiki/chat-drafts/:id/apply` | path `id` | `WikiChatController.apply` |
 | `POST` | `/api/wiki/chat-drafts/:id/discard` | path `id` | `WikiChatController.discard` |

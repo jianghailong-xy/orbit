@@ -51,7 +51,7 @@ func replyFileScope(asked, existing []string) localFileScope {
 }
 
 func rewriteLocalMarkdownImagesWithUploader(ctx context.Context, text string, roots []string, upload artifactUploader) string {
-	rewritten, _, _ := rewriteLocalMarkdownLinks(ctx, text, roots, upload, nil)
+	rewritten, _, _ := rewriteLocalMarkdownLinks(ctx, text, roots, upload, nil, nil)
 	return rewritten
 }
 
@@ -68,8 +68,11 @@ func windowsDrivePath(raw string) bool {
 	return runtime.GOOS == "windows" && filepath.VolumeName(raw) != "" && filepath.IsAbs(raw)
 }
 
+// rewriteLocalMarkdownLinks: unstyled hears, for each HTML page a link names, what that page links that could not be put inside the copy uploaded
+// (standaloneHTML). Nil leaves an HTML link as written: Codex's early pass, which keeps no account of what failed,
+// leaves the page to the shared reply flush, which does.
 func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string, upload artifactUploader,
-	resolveDrive func(context.Context, string) (string, error)) (string, []string, []string) {
+	resolveDrive func(context.Context, string) (string, error), unstyled func(link string, problems []string)) (string, []string, []string) {
 	if text == "" {
 		return text, nil, nil
 	}
@@ -118,7 +121,7 @@ func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string,
 		if path == "" {
 			return match
 		}
-		file, _, err := scope.open(path)
+		file, info, err := scope.open(path)
 		if err != nil {
 			var refused *localFileRefused
 			if errors.As(err, &refused) && refused.reason == localFileOutsideTheSession && !slices.Contains(outside, raw) {
@@ -135,10 +138,29 @@ func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string,
 		if isImage && !strings.HasPrefix(mimeType, "image/") {
 			return match
 		}
+		send := file
+		if isHTMLPath(path) {
+			if unstyled == nil {
+				return match
+			}
+			if uploaded[path] == "" {
+				standalone, problems, err := standaloneHTML(file, info, path, scope)
+				if err != nil {
+					logln("could not put the stylesheets of", path, "inside it:", err)
+				}
+				if len(problems) > 0 {
+					unstyled(raw, problems)
+				}
+				if standalone != nil {
+					defer removeStandaloneHTML(standalone)
+					send = standalone
+				}
+			}
+		}
 		id := uploaded[path]
 		if id == "" {
 			var err error
-			id, err = upload(ctx, file, path, mimeType)
+			id, err = upload(ctx, send, path, mimeType)
 			if err != nil {
 				logln("assistant attachment upload failed for", path+":", err)
 				return match
