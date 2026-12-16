@@ -4111,7 +4111,8 @@ export class WikiService {
         draft: null, changes, similar: [], tainted: false, answersChallenge: challenge.id,
         sources: await this.liveSourcesOf(tx, ownerId, entry),
         payload: { op, entryId: entry.id, baseRevision: entry.currentRevision, answersChallenge: challenge.id, reason: result.rationale,
-          before: { title: entry.title, summary: entry.summary, fields: entry.fields }, trust: entry.trust, ...(amend ? { changes } : {}) },
+          before: { title: entry.title, summary: entry.summary, fields: entry.fields, anchors: anchorsWithoutChecks(entry.anchors) },
+          trust: entry.trust, ...(amend ? { changes } : {}) },
       }, false);
       return true;
     }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));

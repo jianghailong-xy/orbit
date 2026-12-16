@@ -370,6 +370,8 @@ export const WIKI_DECIDED_REJECTED = 'Rejected';
 export const WIKI_DECIDED_RETIRED = 'Retired';
 export const WIKI_DECIDED_KEPT = 'Kept';
 export const WIKI_DECIDED_AMENDED = 'Amended';
+/** A challenge's question answered: the answer goes back to maintenance, which continues from what it found. */
+export const WIKI_DECIDED_ANSWERED = 'Answer sent to maintenance';
 export function wikiDecidedToast(op: string, action: WikiDecideAction): string {
   switch (action) {
     case 'edit':
@@ -385,6 +387,8 @@ export function wikiDecidedToast(op: string, action: WikiDecideAction): string {
       return op === 'retire' ? WIKI_DECIDED_KEPT : WIKI_DECIDED_REJECTED;
     case 'accept':
       return op === 'retire' ? WIKI_DECIDED_RETIRED : WIKI_DECIDED_ACCEPTED;
+    case 'answer':
+      return WIKI_DECIDED_ANSWERED;
   }
 }
 /** The space's settings, once written. */
@@ -486,8 +490,34 @@ export const wikiHandledChallenges = (count: number): string =>
 export const WIKI_HANDLED_HINT = 'You don’t need to review these. You can still answer any of them.';
 export const WIKI_HANDLED_WAITS = 'Waits for the next maintenance run.';
 export const WIKI_HANDLED_NO_ANSWER = 'The last maintenance run got no answer about this one.';
-export const WIKI_HANDLED_UNSETTLED = 'Maintenance could not settle it';
+/** A finding of research's earlier method (an escalation among them), which the next run investigates again. */
+export const WIKI_HANDLED_AGAIN = 'Maintenance will look into it again';
 export const wikiHandledSuggests = (verdict: string): string => `Maintenance suggests ${verdict}`;
+/** A conclusion the run had no room to apply (the breaker): the next run applies it. */
+export const wikiHandledDeferred = (verdict: string): string => `Maintenance concluded ${verdict}, applied in the next run`;
+/** The owner answered the question maintenance asked: it continues from what it found. */
+export const wikiHandledAnswered = (answer: string): string => `You answered “${answer}” · Maintenance continues from what it found.`;
+
+/**
+ * A challenge's question for the owner (contract `reviewModes.challenge.question`): asked where the investigation needs
+ * them, with what it found, the answer it suggests first and why. Any answer, picked or typed, goes back to maintenance.
+ */
+export const WIKI_QUESTION_HEAD = 'Maintenance has a question';
+export const WIKI_QUESTION_FOUND = 'What it found';
+export const wikiQuestionSuggests = (label: string): string => `It suggests “${label}”`;
+export const WIKI_QUESTION_SUGGESTED = 'Suggested';
+export const WIKI_QUESTION_OWN = 'Or answer in your own words…';
+export const WIKI_QUESTION_SEND = 'Send';
+export const WIKI_QUESTION_AFTER = 'Your answer goes back to maintenance, which continues from what it found and then settles the entry.';
+export const WIKI_QUESTION_ANSWERED = 'You answered';
+export const WIKI_QUESTION_WENT_BACK = 'It went back to maintenance, which continues from what it found.';
+/** The answer to a challenge's question as its card says it: the answer picked, the owner's own words, or both. */
+export function wikiQuestionReply(question: { answers: Array<{ label: string }>; reply?: { text: string; picked: number | null } }): string {
+  const reply = question.reply;
+  if (!reply) return '';
+  const picked = reply.picked === null ? undefined : question.answers[reply.picked]?.label;
+  return picked ? (reply.text && reply.text !== picked ? `${picked}: ${reply.text}` : picked) : reply.text;
+}
 export const WIKI_HANDLED_FAILED = 'These challenges could not be loaded.';
 export const WIKI_NO_CHANGES = 'Nothing has changed yet.';
 export const WIKI_NO_DECISIONS = 'No decision has been recorded yet.';

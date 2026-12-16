@@ -68,9 +68,14 @@ beforeEach(() => {
   decides = [];
   handled = [changeset('handled', [
     challenge(1, 'A researched entry', { research: { verdict: 'escalate', rationale: 'src/app.go does not settle it.', revision: 1 } }),
-    challenge(2, 'An entry to retire', { research: { verdict: 'retire', rationale: 'The file was taken out.', revision: 1 } }),
+    challenge(2, 'An entry to retire', { research: { verdict: 'retire', rationale: 'The file was taken out.', revision: 1, method: 3, deferred: true } }),
     challenge(3, 'An unanswered entry', { researchFailure: { count: 1 } }),
     challenge(4, 'A new one'),
+    challenge(5, 'An answered one', { research: { asked: true, method: 3, revision: 1 }, question: {
+      id: 'q-5', text: 'Did main move?', found: 'src/app.go no longer has main.', why: 'cmd/app has it.', revision: 1, askedAt: '2026-12-16T08:00:00.000Z',
+      answers: [{ label: 'Yes', description: 'Point it at cmd/app.' }, { label: 'No', description: 'Keep it.' }],
+      reply: { text: 'Yes', picked: 0, at: '2026-12-16T08:05:00.000Z' },
+    } }),
   ])];
   container = document.createElement('div');
   document.body.append(container);
@@ -102,7 +107,7 @@ const press = (button: HTMLElement) => act(async () => button.click());
 describe('the challenges maintenance handles', () => {
   it('are one closed line under an empty Review, and are not read until it is pressed', async () => {
     await mount();
-    expect(line()!.textContent).toBe('4 challenges handled by maintenance');
+    expect(line()!.textContent).toBe('5 challenges handled by maintenance');
     expect(line()!.getAttribute('aria-expanded')).toBe('false');
     expect(container.textContent).toContain('Nothing is waiting for you.');
     expect([...container.querySelectorAll('.wk-seg b')].map((count) => count.textContent)).toEqual(['0', '0', '0', '0']);
@@ -112,12 +117,13 @@ describe('the challenges maintenance handles', () => {
   it('open as a row each with what maintenance last found, and one row as its card with the same answers', async () => {
     await mount();
     await press(line()!);
-    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    await vi.waitFor(() => expect(rows()).toHaveLength(5));
     expect(rows().map((row) => row.querySelector('.d')!.textContent)).toEqual([
-      'Maintenance could not settle it · src/app.go does not settle it.',
-      'Maintenance suggests retire · The file was taken out.',
+      'Maintenance will look into it again',
+      'Maintenance concluded retire, applied in the next run · The file was taken out.',
       'The last maintenance run got no answer about this one.',
       'Waits for the next maintenance run.',
+      'You answered “Yes” · Maintenance continues from what it found.',
     ]);
     expect(container.querySelectorAll('.approval-card')).toHaveLength(0);
 
@@ -130,7 +136,7 @@ describe('the challenges maintenance handles', () => {
 
     await press([...card.querySelectorAll('button')][0]!);
     expect(decides).toEqual([{ opId: '0196b800-0000-7000-8000-000000000001', action: 'reconfirm' }]);
-    await vi.waitFor(() => expect(line()!.textContent).toBe('3 challenges handled by maintenance'));
+    await vi.waitFor(() => expect(line()!.textContent).toBe('4 challenges handled by maintenance'));
   });
 
   it('open at the one a link names', async () => {
@@ -142,8 +148,8 @@ describe('the challenges maintenance handles', () => {
   it('name their wiki on Review across every wiki, and not on that wiki’s own', async () => {
     await mount();
     await press(line()!);
-    await vi.waitFor(() => expect(rows()).toHaveLength(4));
-    expect(rows().map((row) => row.querySelector('.rv-space')?.textContent)).toEqual(['Orbit', 'Orbit', 'Orbit', 'Orbit']);
+    await vi.waitFor(() => expect(rows()).toHaveLength(5));
+    expect(rows().map((row) => row.querySelector('.rv-space')?.textContent)).toEqual(['Orbit', 'Orbit', 'Orbit', 'Orbit', 'Orbit']);
     await press(rows()[0]!);
     expect(container.querySelector('.approval-head .rv-space')!.textContent).toBe('Orbit');
 
@@ -151,7 +157,7 @@ describe('the challenges maintenance handles', () => {
     root = createRoot(container);
     await mount('/wiki/orbit/review', 'orbit');
     await press(line()!);
-    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    await vi.waitFor(() => expect(rows()).toHaveLength(5));
     await press(rows()[0]!);
     expect(container.querySelector('.approval-card')).not.toBeNull();
     expect(container.querySelector('.rv-space')).toBeNull();

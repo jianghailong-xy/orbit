@@ -347,6 +347,17 @@ export const WIKI_OPEN_SESSION = 'Open session';
 export const WIKI_RUN_ADDED = 'Added';
 export const WIKI_RUN_AMENDED = 'Amended';
 export const WIKI_RUN_REINFORCED = 'Reinforced';
+/**
+ * What a run settled about challenged entries (contract `reviewModes.challenge.triage.apply`), whoever wrote or confirmed
+ * them: each with what was done, why, and what it said before; Undo takes one back alone (`reviewModes.revert.one`).
+ */
+export const WIKI_RUN_SETTLED = 'Settled challenges';
+export const WIKI_SETTLED_RETIRED = 'Retired';
+export const WIKI_SETTLED_AMENDED = 'Amended';
+export const WIKI_SETTLED_REPAIRED = 'File reference updated';
+export const WIKI_SETTLED_BEFORE = 'Before';
+export const WIKI_SETTLED_UNDO = 'Undo';
+export const WIKI_SETTLED_UNDONE = 'Undone';
 
 /** Who a run was, as its page's kicker and its Recently changed row name it. */
 export const WIKI_ORIGIN_WORDS: Record<string, string> = {
@@ -394,6 +405,8 @@ export interface WikiRunSummary {
   added: WikiRunRow[];
   amended: WikiRunRow[];
   reinforced: WikiRunRow[];
+  /** What it settled about challenged entries, in their own group rather than Amended. */
+  settled: WikiSettledRow[];
   /** Whether the server says Revert run… would take anything back now. */
   revertible: boolean;
   /** What it would undo, as the server counts it by the revert's own rules. */
@@ -430,6 +443,7 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
     added: [],
     amended: [],
     reinforced: [],
+    settled: [],
     revertible: changeset.revertible,
     revertAdds: changeset.revert?.adds ?? 0,
     revertAmends: changeset.revert?.amends ?? 0,
@@ -438,12 +452,49 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
   };
   for (const op of [...changeset.ops].sort((a, b) => a.seq - b.seq)) {
     if (!wikiOpApplied(op)) continue;
+    if (typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string' && (op.op === 'amend' || op.op === 'retire')) {
+      summary.settled.push(settledRow(op, entries, changeset.undoable ?? []));
+      continue;
+    }
     const row = runRow(op, entries);
     if (op.op === 'add') summary.added.push(row);
     else if (op.op === 'amend') summary.amended.push(row);
     else if (op.op === 'reinforce') summary.reinforced.push(row);
   }
   return summary;
+}
+
+/** One challenged entry a run settled: what was done, why, what it said or pointed at before, and whether it can be undone alone. */
+export interface WikiSettledRow extends WikiRunRow {
+  did: string;
+  reason: string;
+  before: string[];
+  undoable: boolean;
+}
+
+function settledRow(op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>, undoable: readonly string[]): WikiSettledRow {
+  const payload = (op.payload ?? {}) as {
+    reason?: unknown; changes?: Record<string, unknown>;
+    before?: { title?: unknown; summary?: unknown; fields?: Record<string, unknown>; anchors?: Array<{ path?: unknown }> };
+  };
+  const before = payload.before ?? {};
+  const changes = payload.changes ?? {};
+  const said: string[] = [];
+  if (op.op === 'retire' || changes.summary !== undefined) said.push(String(before.summary ?? ''));
+  if (changes.title !== undefined) said.push(String(before.title ?? ''));
+  for (const key of Object.keys((changes.fields ?? {}) as Record<string, unknown>)) {
+    const was = before.fields?.[key];
+    if (JSON.stringify(was) !== JSON.stringify((changes.fields as Record<string, unknown>)[key])) said.push(`${key}: ${typeof was === 'string' ? was : JSON.stringify(was ?? null)}`);
+  }
+  const wording = op.op === 'retire' || ['title', 'summary', 'fields'].some((key) => changes[key] !== undefined);
+  if (!wording && Array.isArray(before.anchors)) said.push(before.anchors.map((anchor) => String(anchor.path ?? '')).filter(Boolean).join(', '));
+  return {
+    ...runRow(op, entries),
+    did: op.op === 'retire' ? WIKI_SETTLED_RETIRED : wording ? WIKI_SETTLED_AMENDED : WIKI_SETTLED_REPAIRED,
+    reason: typeof payload.reason === 'string' ? payload.reason : '',
+    before: said.filter((line) => line !== ''),
+    undoable: undoable.includes(op.id),
+  };
 }
 
 function runRow(op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>): WikiRunRow {
