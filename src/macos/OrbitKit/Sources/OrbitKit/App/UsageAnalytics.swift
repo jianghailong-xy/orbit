@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Usage analytics through the Google Analytics 4 Measurement Protocol, with the web's event names
 /// (src/web/src/lib/analytics.ts) and Android's (core `UsageAnalytics`). Off until an app calls `start`,
