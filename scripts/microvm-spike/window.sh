@@ -7,7 +7,8 @@
 #                                 each run's CPU time on the host (only on .3 itself, through on3.sh)
 #   window.sh pair STEP REPS      the same, but each run in both runners at the same moment. On 2026-12-16 the host of
 #                                 every Ceph OSD was swapping for another session's test suite, and one runner's runs
-#                                 minutes apart differed threefold: a pair sees the same storage and the same neighbours
+#                                 minutes apart differed threefold: a pair sees the same storage and the same neighbours.
+#                                 Both start from a sleep: run 1 finds nothing cached in either runner, later ones do
 #   window.sh after [WAIT_S]      memory every minute for WAIT_S (default 1800) after the builds; then the guest's
 #                                 proactive reclaim, and memory 20 s and 5 min after it
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
@@ -67,7 +68,11 @@ RUNC_IMAGE=$(runc_image)
 echo "runc volume: $RUNC_IMAGE; clh volume: kubernetes/microvm-spike/$IMAGE (daemon $QSD)"
 
 phase=${1:?wake|idle|build|pair|after|idle8}; shift
-case $phase in build|pair|after) up; same_cpus ;; esac
+case $phase in
+build|pair) # both from a sleep: a guest that has just booted has no file metadata cached, a Pod that has been up has it all
+  "$S" down "$CLH"; "$P/wake.sh" runc fresh | grep -a '^WAKE'; up; same_cpus ;;
+after) up; same_cpus ;;
+esac
 case $phase in
 wake)
   reps=${1:?REPS}

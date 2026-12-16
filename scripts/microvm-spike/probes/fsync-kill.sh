@@ -1,6 +1,6 @@
 #!/bin/bash
 # Finding 14: does a write the guest was told is durable survive the storage daemon's SIGKILL? On .3, through on3.sh,
-# with no other KVM Pod of the spike running (it uses the scratch image idle-1, formatted first):
+# with no other KVM Pod of the spike running (it uses the scratch image idle-1, formatted before each round):
 #
 #   SPIKE_IMAGE=... fsync-kill.sh ROUNDS
 #
@@ -28,7 +28,7 @@ boot() { # [GUEST_ARGS]: from nothing to the runner's first "online ->" line
     "$S" k logs "$POD" -c vmm 2>/dev/null | grep -aq 'online -> ' && return
     sleep 1
   done
-  echo "the runner did not come up" >&2; "$S" k logs "$POD" -c vmm --tail 20 >&2; exit 1
+  echo "the runner did not come up" >&2; "$S" k logs "$POD" -c vmm --tail 20 >&2; return 1
 }
 out=$(mktemp)
 one() { # MODE ROUND
@@ -56,7 +56,7 @@ EOS
   wait || true
   acked=$(tail -n 2 "$out" | grep -aoE '^[0-9]+$' | sort -n | tail -1 || true)
   QSD_CEPH_CONF=
-  boot
+  boot || { printf 'FSYNC-KILL\t%s\t%s\tacknowledged=%s\tthe volume did not mount again\n' "$1" "$2" "$acked"; return; }
   "$S" guest "$POD" <<EOS
 python3 - <<'PY'
 acked = int("${acked:-0}")
@@ -69,8 +69,10 @@ PY
 dmesg | grep -aE 'XFS \(vda\)' | sed 's/^/  /'
 EOS
 }
-boot orbit.format=1
-for round in $(seq 1 "$ROUNDS"); do for mode in as-booted write-back control; do one "$mode" "$round"; done; done
+for round in $(seq 1 "$ROUNDS"); do
+  boot orbit.format=1
+  for mode in as-booted write-back control; do one "$mode" "$round"; done
+done
 "$S" down "$POD" >/dev/null
 "$S" qsd-stop "$QSD" >/dev/null 2>&1
 rm -f "$out"
