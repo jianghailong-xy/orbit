@@ -1,14 +1,14 @@
 #!/bin/bash
-# How much of a build's extra time in the VM is the guest's memory being mapped in 4 KiB pages (not a gate). On .3,
-# through on3.sh, with no other KVM Pod of the spike running:
+# What the VM itself costs a build when storage does not matter, and how much of that is the guest's memory being mapped
+# in 4 KiB pages (not a gate). On .3, through on3.sh, with no other KVM Pod of the spike running:
 #
-#   SPIKE_IMAGE=... page-size.sh ROUNDS [REPS]
+#   SPIKE_IMAGE=... [VARIANTS="runc vm-4k"] page-size.sh ROUNDS [REPS]
 #
 # guest/go-std.sh builds Go's standard library in memory, with no volume and no network, in four places in turn:
 #   runc      natively, in the runner image
 #   vm-4k     a VM with the design's memory: shared, as vhost-user needs, so in 4 KiB pages on .3 (shmem_enabled=never)
 #   vm-4k-n   the same with init_on_alloc=0 (the design sets 1, finding 2)
-#   vm-2m     a VM with private memory, which .3 backs with 2 MiB pages (transparent_hugepage=always)
+#   vm-2m     a VM with private memory, which .3 backs with 2 MiB pages (transparent_hugepage=always), if it has any free
 # Each Pod builds REPS times (default 2). One line per build: wall time, and the CPU time the Pod cost the host.
 set -euo pipefail
 S=$(cd "$(dirname "$0")/.." && pwd)/spike.sh
@@ -55,9 +55,9 @@ one() { # ROUND VARIANT
   grep -q '^BENCH done' <<<"$log" || { echo "$2 round $1 did not finish; its last output:"; tail -5 <<<"$log"; }
   "$S" down $NAME >/dev/null
 }
-variants=(runc vm-4k vm-4k-n vm-2m)
+read -ra variants <<<"${VARIANTS:-runc vm-4k vm-4k-n vm-2m}"
 for round in $(seq 1 "$ROUNDS"); do
-  for i in 0 1 2 3; do one "$round" "${variants[$(( (i + round - 1) % 4 ))]}"; done
+  for i in "${!variants[@]}"; do one "$round" "${variants[$(( (i + round - 1) % ${#variants[@]} ))]}"; done
 done
 awk -F'\t' '/^PAGES/ { split($4, w, "="); split($5, c, "="); n[$2]++; W[$2, n[$2]] = w[2]; C[$2, n[$2]] = c[2] }
   function least(a, v,  i, m) { m = a[v, 1]; for (i = 2; i <= n[v]; i++) if (a[v, i] < m) m = a[v, i]; return m }
