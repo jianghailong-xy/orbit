@@ -293,21 +293,24 @@ unmapped). The end is the runner's first `online` log line.
 
 ### Idle: memory and CPU
 
-`window.sh idle` (bgj_9566068a562a): both runners had been awake and idle for ten minutes. Memory was read at
-00:14:12Z, and CPU over the next 300 s.
+`window.sh idle` (z-idle in bgj_143deaddec82): both runners had just woken and had been idle for ten minutes. Memory was
+read at 05:49:34Z, and CPU over the next 300 s.
 
 | | VM runner | runc runner |
 | --- | --- | --- |
-| The Pod's cgroup | 582 MiB: VMM and guest 566, passt 16 | 33 MiB |
+| The Pod's cgroup | 509 MiB: VMM and guest 492, passt 17 | 33 MiB |
 | Its storage process | 23 MiB (the daemon's unit) | 27 MiB (rbd-nbd's RSS) |
-| **On the host** | **605 MiB** | **60 MiB** |
-| Sum of the processes' RSS | 658 MiB: VMM 600, daemon 41, passt 17 | 52 MiB |
-| CPU, as a share of one CPU | 0.45% (Pod 0.43, daemon 0.02) | 0.11% (Pod 0.09, rbd-nbd 0.02) |
+| **On the host** | **532 MiB** | **60 MiB** |
+| Sum of the processes' RSS | 530 MiB: VMM 469, daemon 45, passt 16 | 46 MiB |
+| CPU, as a share of one CPU | 0.45% (Pod 0.43, daemon 0.02) | 0.08% (Pod 0.07, rbd-nbd 0.01) |
 
 - The cgroups say what the host holds. The RSS sum counts a guest page again in every process that maps it.
-- Of the VM's 582 MiB, 512 MiB is guest memory.
+- Of the VM's 509 MiB, 458 MiB is guest memory.
+- With the spike's first guest kernel, at 00:14Z, the VM held 605 MiB and used the same 0.45% of a CPU (bgj_9566068a562a).
 - This runner is quieter than a live one: its server never answers, so it runs no sessions. Two live runc runners that
   were awake with nothing running held 134 and 340 MiB in their Pods at 00:04Z, plus 39–48 MiB in rbd-nbd.
+
+PENDING: eight at once
 
 ### Gate 2: builds
 
@@ -482,7 +485,7 @@ back. Memory sets the number. It is the low end of the evaluation's estimate (20
 **What it assumes:**
 - Something limits how many runners build at once. If all of them did, .3 would hold 4 or 5 VMs, or 5 or 6 runc Pods at
   their 4 GiB limit. The designs differ in what an idle runner costs, not in what a busy one does: a live runc runner with
-  nothing running held 0.14–0.18 GiB.
+  nothing running held 0.17–0.38 GiB.
 - Idle runners stay idle after the reclaim. One that reads a large repository takes the memory again.
 - All are 4 GiB runners. An 8 GiB one that builds counts about twice.
 
