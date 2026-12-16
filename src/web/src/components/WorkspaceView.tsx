@@ -452,7 +452,7 @@ import {
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
 import { DriveFilePicker } from './drive/DriveFilePicker';
-import { AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
+import { AcceptedTurnCancelCtx, AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
@@ -6429,7 +6429,7 @@ export function WorkspaceView({
   // That message, while no runner has taken it yet, can still be taken back: Cancel beside the tag,
   // as a queued row has, and its words return to the composer.
   const heldTurn = footSeq !== null ? cancellableHeldTurn(transcriptEvents, footSeq, acceptedUserTurns) : null;
-  const cancelHeldTurn = async (turn: AcceptedUserTurn & { turnId: string }): Promise<void> => {
+  const cancelAcceptedTurn = async (turn: AcceptedUserTurn & { turnId: string }): Promise<void> => {
     if (!selectedId) return;
     try {
       await cancelQueuedTurn(selectedId, turn.turnId);
@@ -6441,12 +6441,23 @@ export function WorkspaceView({
     restoreUndelivered?.(turn.translation?.original ?? turn.text, turn.attachments);
     refreshSessionLists();
   };
+  // Any other message accepted for the next turn whose echo has not come is as much the reader's to take
+  // back (the server refuses once a runner has it): its bubble offers Cancel with its copy and time.
+  const acceptedTurnCancels = selectedTrashed
+    ? null
+    : new Map(
+        acceptedUserTurns.flatMap((turn) =>
+          turn.turnId && !turn.opening && !turn.pending
+            ? [[turn.turnId, () => void cancelAcceptedTurn(turn as AcceptedUserTurn & { turnId: string })] as const]
+            : [],
+        ),
+      );
   const queuedFoot: { seq: number; tag: ReactNode } | null =
     footSeq !== null
       ? {
           seq: footSeq,
           tag: heldTurn
-            ? <HeldFoot tag={queuedHeldTag} onCancel={() => void cancelHeldTurn(heldTurn)} />
+            ? <HeldFoot tag={queuedHeldTag} onCancel={() => void cancelAcceptedTurn(heldTurn)} />
             : queuedHeldTag,
         }
       : null;
@@ -13790,6 +13801,7 @@ export function WorkspaceView({
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>
+              <AcceptedTurnCancelCtx.Provider value={acceptedTurnCancels}>
               <ResolutionTurnsCtx.Provider value={resolutionTurns}>
               <SessionConversation
                 sessionId={selectedId}
@@ -13822,6 +13834,7 @@ export function WorkspaceView({
                 onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
               </ResolutionTurnsCtx.Provider>
+              </AcceptedTurnCancelCtx.Provider>
               </TurnStatusFootCtx.Provider>
               </MainCheckoutCtx.Provider>
               {/* The conversation's last row while it is at rest: its recap whole, the line its list
