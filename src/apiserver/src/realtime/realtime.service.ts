@@ -1850,6 +1850,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
         numTurns: true,
         retryAt: true,
         runtimeSessionId: true,
+        // Read for the capabilities: a session moved by handoff resumes without a runtime session id.
+        seedFromRecord: true,
         assignedRunnerId: true,
         assignedRunner: {
           select: { id: true, status: true, ...RUNNER_BEATS },

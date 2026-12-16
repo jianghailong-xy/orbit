@@ -5470,6 +5470,7 @@ export class SessionsService {
       finishedAt: Date | null;
       cancelRequestedAt: Date | null;
       runtimeSessionId: string | null;
+      seedFromRecord: unknown;
       retryAt: Date | null;
       queuedReason: string | null;
       queuedActive: number | null;
@@ -5534,6 +5535,7 @@ export class SessionsService {
         s.import_source_cwd AS "importSourceCwd",
         s.cancel_requested_at AS "cancelRequestedAt",
         s.runtime_session_id AS "runtimeSessionId",
+        s.seed_from_record AS "seedFromRecord",
         -- When the auto-retry will re-send the message that a self-healing failure killed, or
         -- NULL when nothing is armed. On the list because a FAILED row with a retry pending is
         -- not an outcome yet: the clients read this to keep from announcing a failure the
@@ -5810,6 +5812,7 @@ export class SessionsService {
         finishedAt: r.finishedAt,
         cancelRequestedAt: r.cancelRequestedAt,
         runtimeSessionId: r.runtimeSessionId,
+        seedFromRecord: r.seedFromRecord,
         retryAt: r.retryAt,
         completedAt: r.completedAt,
         archivedAt: r.archivedAt,
@@ -5933,8 +5936,11 @@ export class SessionsService {
     // The tasks each row's session created that are running or queued now: the count beside its title.
     const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((r) => r.id));
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
-    // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
-    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
+    // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields), nor the seed-from-record
+    // flag, read for the capabilities alone.
+    return sessions.map(({
+      finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, seedFromRecord: _seed, ...s
+    }) => {
       // "Runner unreachable": something executes for the session and its runner is offline by presence
       // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
       // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back. `runnerAway` says
