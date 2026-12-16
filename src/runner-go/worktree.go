@@ -1089,6 +1089,13 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 	if reason := managedCheckoutDamage(baseDir, job.SessionID); reason != "" {
 		return refuseSourceWorktree(job, repositoryDamagedRefusal, reason+repositoryDamagedAdvice)
 	}
+	if job.MoveSyncRef != "" || job.MoveSyncSha != "" {
+		dir, err := setupMovedCheckout(context.Background(), job, baseDir, false)
+		if err != nil {
+			return refuseSourceWorktree(job, "SESSION_MOVE_SYNC_FAILED", err.Error())
+		}
+		return dir
+	}
 	if needsSourcePin(job) {
 		return setupSourceWorktree(job, baseDir, atRest)
 	}
@@ -1606,7 +1613,7 @@ func tipUnderParkCheckpoint(wt *Worktree) string {
 	if err != nil {
 		return ""
 	}
-	if !strings.Contains(msg, parkCheckpointTrailer+": "+wt.Session) {
+	if !strings.Contains(msg, parkCheckpointTrailer+": "+wt.Session) || receivedMoveTip(wt.RepoDir, wt.Session) == tip {
 		return tip
 	}
 	parent, err := git(wt.RepoDir, "rev-parse", "--verify", "--quiet", tip+"^")
@@ -1626,6 +1633,11 @@ func tipUnderParkCheckpoint(wt *Worktree) string {
 func uncommitParkCheckpoint(wt *Worktree) {
 	msg, err := git(wt.Path, "log", "-1", "--format=%B")
 	if err != nil || !strings.Contains(msg, parkCheckpointTrailer+": "+wt.Session) {
+		return
+	}
+	// A checkpoint received from another machine is the published branch tip.
+	// Keep it in history, including across subsequent restarts of this runner.
+	if received := receivedMoveTip(wt.RepoDir, wt.Session); received != "" && received == effectiveBranchSha(wt) {
 		return
 	}
 	if _, err := git(wt.Path, "reset", "--soft", "HEAD~1"); err != nil {

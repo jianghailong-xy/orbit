@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -114,5 +115,217 @@ func TestSessionMachineMoveRelease(t *testing.T) {
 			}
 			t.Logf("A retained %s after %s, report %+v", tip, tc.name, r.MoveSyncReport)
 		})
+	}
+}
+
+func moveDestination(t *testing.T, origin string) string {
+	t.Helper()
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	repo := t.TempDir()
+	mustGit(t, repo, "clone", origin, ".")
+	mustGit(t, repo, "config", "user.name", "B")
+	mustGit(t, repo, "config", "user.email", "b@local")
+	commitFile(t, repo, "only-on-b", "different base", "move B's main forward")
+	return repo
+}
+
+func checkMovedBranch(t *testing.T, source *ClaimedSession, dir, origin string) {
+	t.Helper()
+	tip := mustGit(t, source.WorkDir, "rev-parse", "refs/heads/"+source.Branch)
+	tree := mustGit(t, source.WorkDir, "rev-parse", tip+"^{tree}")
+	got := mustGit(t, dir, "rev-parse", "HEAD")
+	gotTree := mustGit(t, dir, "rev-parse", "HEAD^{tree}")
+	t.Logf("A released tip %s tree %s, B checked out tip %s tree %s", tip, tree, got, gotTree)
+	if got != tip || gotTree != tree || mustGit(t, dir, "symbolic-ref", "--short", "HEAD") != source.Branch {
+		t.Fatal("wrong branch, commit or tree")
+	}
+	if mustGit(t, dir, "log", "-1", "--format=%s", "HEAD^") != "session commit" {
+		t.Fatal("checkpoint does not follow A's own commit")
+	}
+	for name, want := range map[string]string{"committed.txt": "committed", "base.txt": "edited", "new.txt": "untracked"} {
+		if readFile(t, filepath.Join(dir, name)) != want {
+			t.Fatalf("%s missing or changed", name)
+		}
+	}
+	if mustGit(t, origin, "for-each-ref", sessionMoveRef(source.SessionID)) != "" {
+		t.Fatal("sync ref still published after checkout")
+	}
+}
+
+func TestSessionMachineMoveClaim(t *testing.T) {
+	a := machineMoveSource(t)
+	origin := moveOrigin(t, a.WorkDir)
+	r := releaseForMachineMove(t, a, "switch", true)
+	if r.MoveSyncError != "" {
+		t.Fatal(r.MoveSyncError)
+	}
+	repo := moveDestination(t, origin)
+	b := &ClaimedSession{SessionID: a.SessionID, Branch: a.Branch, MoveSyncRef: r.MoveSyncRef, MoveSyncSha: r.MoveSyncSha}
+	dir := setupWorktree(b, repo)
+	if b.WT == nil || b.WT.BaseSha != a.WT.BaseSha {
+		t.Fatalf("bad checkout or fork point %+v, refusal %+v", b.WT, b.SourceRefusal)
+	}
+	settleSessionCheckout(b, dir)
+	checkMovedBranch(t, a, dir, origin)
+	commitFile(t, dir, "later", "B's work", "later")
+	writeTestFile(t, filepath.Join(dir, "pending"), "unsaved")
+	again := claimedSessionFromReclaim(ReclaimSession{SessionID: a.SessionID, Branch: a.Branch, MoveSyncRef: r.MoveSyncRef, MoveSyncSha: r.MoveSyncSha})
+	if setupWorktree(again, repo) != dir || mustGit(t, dir, "log", "-1", "--format=%s") != "later" || readFile(t, filepath.Join(dir, "pending")) != "unsaved" {
+		t.Fatalf("repeated claim lost work or required the deleted ref: %+v", again.SourceRefusal)
+	}
+}
+
+// Runner A releases. Runner B must answer a real heartbeat before the server
+// assigns the session. The first claim then has only the receipt to rely on.
+func TestSessionMachineMoveConfirmBeforeReassignment(t *testing.T) {
+	a := machineMoveSource(t)
+	homeA := os.Getenv("ORBIT_HOME")
+	origin := moveOrigin(t, a.WorkDir)
+	r := releaseForMachineMove(t, a, "out", true)
+	repo := moveDestination(t, origin)
+	pool := newSessionPool(1)
+	cmd := SessionMoveCommand{Action: "fetch", MoveSyncID: "out", LeaseOwner: "owner", SessionID: a.SessionID, WorkDir: repo, Branch: a.Branch, MoveSyncRef: r.MoveSyncRef, MoveSyncSha: r.MoveSyncSha}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if caps := req.Header.Get(runnerCapabilitiesHeader); !strings.Contains(","+caps+",", ",session-machine-move/v1,") {
+			t.Errorf("missing capability on heartbeat: %q", caps)
+		}
+		var body struct {
+			Results []SessionMoveResult `json:"sessionMoveResults"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if len(body.Results) == 0 {
+			_ = json.NewEncoder(w).Encode(map[string]any{"sessionMoveRequests": []SessionMoveCommand{cmd}})
+			return
+		}
+		if len(body.Results) != 1 || body.Results[0].Status != "fetched" || body.Results[0].MoveSyncReport != r.MoveSyncReport || body.Results[0].SessionID != a.SessionID {
+			t.Errorf("wrong confirmation %+v", body.Results)
+		}
+		t.Logf("heartbeat declared session-machine-move/v1 and confirmed %+v", body.Results)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer api.Close()
+	tr := NewTransport(api.URL, "token")
+	var moves sessionMoves
+	var ops countedOps
+	beats := 0
+	beat := func() {
+		t.Helper()
+		sent := moves.results()
+		resp, err := tr.heartbeat(HeartbeatRequest{LeaseOwner: "owner", SessionMoveResults: sent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		moves.reconcile(context.Background(), pool, "owner", resp.SessionMoveRequests, sent, &ops, func() { beats++ })
+		ops.Wait()
+	}
+	beat()
+	if res := moves.results(); len(res) != 1 || res[0].Status != "fetched" || beats != 1 {
+		t.Fatalf("missing fetch result %+v", res)
+	}
+	checkMovedBranch(t, a, filepath.Join(worktreesDir(), a.SessionID), origin)
+	// A repeated request while the answer is in flight must not fetch the deleted ref.
+	moves.reconcile(context.Background(), pool, "owner", []SessionMoveCommand{cmd}, moves.results(), &ops, func() { beats++ })
+	ops.Wait()
+	beat()
+	if len(moves.results()) != 0 || beats != 1 {
+		t.Fatal("fetch repeated or result not acknowledged")
+	}
+	b := claimedSessionFromReclaim(ReclaimSession{SessionID: a.SessionID, Branch: a.Branch, MoveSyncRef: r.MoveSyncRef, MoveSyncSha: r.MoveSyncSha})
+	dir := setupWorktree(b, repo)
+	if b.WT == nil {
+		t.Fatal(b.SourceRefusal)
+	}
+	settleSessionCheckout(b, dir)
+	checkMovedBranch(t, a, dir, origin)
+
+	// Return to A with an additional edit and no live supervisor on B.
+	writeTestFile(t, filepath.Join(dir, "from-b"), "back")
+	back := runSessionMove(context.Background(), pool, SessionMoveCommand{Action: "push", MoveSyncID: "back", SessionID: a.SessionID, WorkDir: repo, Branch: a.Branch})
+	if back.Status != "pushed" || mustGit(t, dir, "rev-parse", "HEAD^") != r.MoveSyncSha {
+		t.Fatalf("retry push %+v", back)
+	}
+	t.Setenv("ORBIT_HOME", homeA)
+	got := runSessionMove(context.Background(), newSessionPool(1), SessionMoveCommand{Action: "fetch", MoveSyncID: "back", SessionID: a.SessionID, WorkDir: a.WorkDir, Branch: a.Branch, MoveSyncRef: back.MoveSyncRef, MoveSyncSha: back.MoveSyncSha})
+	if got.Status != "fetched" || mustGit(t, a.WT.Path, "rev-parse", "HEAD") != back.MoveSyncSha || readFile(t, filepath.Join(a.WT.Path, "from-b")) != "back" {
+		t.Fatalf("return to original machine %+v", got)
+	}
+}
+
+func TestSessionMachineMoveRefusals(t *testing.T) {
+	a := machineMoveSource(t)
+	origin := moveOrigin(t, a.WorkDir)
+	r := releaseForMachineMove(t, a, "switch", true)
+	repo := moveDestination(t, origin)
+	pool := newSessionPool(1)
+	cmd := SessionMoveCommand{Action: "fetch", MoveSyncID: "switch", SessionID: a.SessionID, WorkDir: repo, Branch: a.Branch, MoveSyncRef: r.MoveSyncRef, MoveSyncSha: r.MoveSyncSha}
+	refuse := func(c SessionMoveCommand, reason string) {
+		t.Helper()
+		res := runSessionMove(context.Background(), pool, c)
+		if res.Status != "failed" || res.MoveSyncSha != "" || !strings.Contains(res.MoveSyncError, reason) {
+			t.Fatalf("expected %q, got %+v", reason, res)
+		}
+		if mustGit(t, a.WorkDir, "rev-parse", a.Branch) != r.MoveSyncSha || mustGit(t, origin, "rev-parse", r.MoveSyncRef) != r.MoveSyncSha {
+			t.Fatal("refusal changed A's branch or the sync ref")
+		}
+		t.Logf("%s A and origin retained %s", res.MoveSyncError, r.MoveSyncSha)
+	}
+	bad := cmd
+	bad.MoveSyncSha = r.BranchSha // the very real commit UNDER the checkpoint
+	refuse(bad, "expected SHA")
+	rejected := &ClaimedSession{SessionID: a.SessionID, Branch: a.Branch, MoveSyncRef: r.MoveSyncRef, MoveSyncSha: bad.MoveSyncSha}
+	assertRefusedWithoutCheckout(t, rejected, setupWorktree(rejected, repo), "SESSION_MOVE_SYNC_FAILED")
+	bad = cmd
+	bad.MoveSyncRef = "refs/heads/main"
+	refuse(bad, "Invalid")
+	if branchExists(repo, a.Branch) {
+		t.Fatal("refusal created a local branch")
+	}
+	pool.holdWorktreeForBackgroundJob(a.SessionID, "job", "writer")
+	refuse(cmd, "background")
+	pool.releaseWorktreeBackgroundJob(a.SessionID, "job")
+	mustGit(t, repo, "remote", "remove", "origin")
+	refuse(cmd, "fetch")
+	mustGit(t, repo, "remote", "add", "origin", origin)
+	conflict := moveCheckout(t, repo, a.Branch)
+	tip := mustGit(t, conflict, "rev-parse", "HEAD")
+	refuse(cmd, "conflicting commits")
+	if mustGit(t, conflict, "rev-parse", "HEAD") != tip {
+		t.Fatal("target work overwritten")
+	}
+}
+
+func TestSessionMachineMoveCaptureFailure(t *testing.T) {
+	a := machineMoveSource(t)
+	origin := moveOrigin(t, a.WorkDir)
+	tip := mustGit(t, a.WT.Path, "rev-parse", "HEAD")
+	gitDir := mustGit(t, a.WT.Path, "rev-parse", "--absolute-git-dir")
+	writeTestFile(t, filepath.Join(gitDir, "index.lock"), "busy")
+	r := releaseForMachineMove(t, a, "blocked", true)
+	if r.CaptureError == "" || r.MoveSyncError == "" || r.MoveSyncSha != "" || mustGit(t, origin, "for-each-ref", sessionMoveRef(a.SessionID)) != "" {
+		t.Fatalf("failed capture was not refused: %+v", r.MoveSyncReport)
+	}
+	if mustGit(t, a.WorkDir, "rev-parse", a.Branch) != tip || readFile(t, filepath.Join(a.WT.Path, "new.txt")) != "untracked" {
+		t.Fatal("capture failure lost work on A")
+	}
+}
+
+func TestSessionMachineMoveStaleCleanup(t *testing.T) {
+	a := machineMoveSource(t)
+	origin := moveOrigin(t, a.WorkDir)
+	r := releaseForMachineMove(t, a, "first", true)
+	commitFile(t, a.WT.Path, "again", "more work", "new attempt")
+	again := runSessionMove(context.Background(), newSessionPool(1), SessionMoveCommand{
+		MoveSyncID: "next", Action: "push", SessionID: a.SessionID, WorkDir: a.WorkDir, Branch: a.Branch,
+	})
+	if again.Status != "pushed" || again.MoveSyncSha == r.MoveSyncSha {
+		t.Fatalf("could not replace leftover handoff: %+v", again)
+	}
+	if err := updateMoveRef(context.Background(), a.WorkDir, r.MoveSyncRef, "", r.MoveSyncSha); err == nil {
+		t.Fatal("stale cleanup succeeded")
+	}
+	if mustGit(t, origin, "rev-parse", r.MoveSyncRef) != again.MoveSyncSha {
+		t.Fatal("stale cleanup removed the next move")
 	}
 }

@@ -142,6 +142,8 @@ type HeartbeatRequest struct {
 	// ConditionSamples are the condition probes' readings since the last answered beat (condition_probe.go), oldest
 	// first per condition. Only a runner that declares condition-probe/v1 sends them; omitted when there are none.
 	ConditionSamples []ConditionSample `json:"conditionSamples,omitempty"`
+	// Answers the machine-switch commands until acknowledged on a successful beat.
+	SessionMoveResults []SessionMoveResult `json:"sessionMoveResults,omitempty"`
 }
 
 // ConditionProbe is one condition whose probe this runner runs (docs/condition-triggers-design.md §4.2), as the
@@ -476,6 +478,8 @@ type HeartbeatResponse struct {
 	// but its running SubAgent runs and bg_run jobs are left to end by themselves (session_keep_work.go). Absent
 	// from an older control plane, which reads as none.
 	KeepWorkSessionIDs []string `json:"keepWorkSessionIds,omitempty"`
+	// Machine switches between online runners of the same workspace (session-machine-move/v1).
+	SessionMoveRequests []SessionMoveCommand `json:"sessionMoveRequests,omitempty"`
 	// The owner-request secrets this runner may hold (secret_store.go), sent only to a runner that declares
 	// owner-secret/v1. A POINTER because only a present list states anything: absent (an older control plane, or an
 	// answer that reconciled nothing) removes nothing, and [] means hold nothing.
@@ -1847,6 +1851,9 @@ type ClaimedSession struct {
 	// Branch is the per-session git worktree branch (server-set). When non-empty and
 	// WorkDir is a git repo, the runner isolates the session in its own checkout on it.
 	Branch string `json:"branch,omitempty"`
+	// Pending machine switch. Both fields must name the same verified handoff.
+	MoveSyncRef string `json:"moveSyncRef,omitempty"`
+	MoveSyncSha string `json:"moveSyncSha,omitempty"`
 	// CodelessCheckout: a codeless task's run with no branch yet (design §3 B2, codelessCheckoutCapabilityV1).
 	// It runs in its own checkout detached at its base; at finalize the checkout is removed when nothing
 	// changed, or CodelessBranch is created there and the run is finalized on it like any other.
@@ -2108,6 +2115,9 @@ type ReclaimSession struct {
 	OrchestrationToken string `json:"orchestrationToken,omitempty"`
 	// Branch is the session's worktree branch, cf. ClaimedSession.Branch.
 	Branch string `json:"branch,omitempty"`
+	// Pending machine switch. Both fields must name the same verified handoff.
+	MoveSyncRef string `json:"moveSyncRef,omitempty"`
+	MoveSyncSha string `json:"moveSyncSha,omitempty"`
 	// CodelessCheckout and CodelessBranch, cf. ClaimedSession.
 	CodelessCheckout bool   `json:"codelessCheckout,omitempty"`
 	CodelessBranch   string `json:"codelessBranch,omitempty"`
