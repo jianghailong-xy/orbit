@@ -169,9 +169,9 @@ async function through(interceptor: RunnerLinkRequiredInterceptor, context: Exec
 
 const door = () => new RunnerLinkRequiredInterceptor();
 
-test('RunnerApiController has 63 routes: 56 refused over HTTPS, 7 kept on HTTPS (D14); a new one fails here', () => {
+test('RunnerApiController has 62 routes: 55 refused over HTTPS, 7 kept on HTTPS (D14); a new one fails here', () => {
   const routes = routesOf(RunnerApiController);
-  assert.equal(REFUSED_OVER_HTTPS.length, 56);
+  assert.equal(REFUSED_OVER_HTTPS.length, 55);
   assert.deepEqual(
     sorted(routes.map((r) => r.route)),
     sorted([...REFUSED_OVER_HTTPS, ...STAYS_ON_HTTPS]),
