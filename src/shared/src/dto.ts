@@ -3358,6 +3358,9 @@ export interface SubagentRunView {
   resultSummary: string | null;
   /** The workspace a remote SubAgent ran on, which the block names as `on <workspace>`; null on the parent's machine. */
   workspaceName: string | null;
+  /** The machine a remote run went to, by its display name: sent only when that workspace has several
+   *  machines, where it is what the reader needs to tell the runs apart. Absent from older servers. */
+  machineName?: string;
   /** The target of a published cross-machine checkpoint and the commit returned by a completed writer. */
   targetMachineName?: string;
   syncBaseSha?: string;
