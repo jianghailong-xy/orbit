@@ -22,6 +22,11 @@ struct OrbitiOSApp: App {
     // The only reliable way to receive the APNs device token in a SwiftUI app (see Push.swift).
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
 
+    init() {
+        // Google Analytics, when this build's Info.plist carries a measurement ID and API secret (OrbitKit UsageAnalytics).
+        UsageAnalytics.start(platform: "ios")
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -3404,6 +3404,10 @@ public final class APIClient: @unchecked Sendable {
         while true {
             let (data, response) = try await rawResponse(req, cancellationAware: cancellationAware)
             let status = response.statusCode
+            // A 401 about to be retried after a refresh is not reported; its retry's answer is.
+            if status != 401 || didRefresh {
+                UsageAnalytics.apiCall(method: req.httpMethod ?? "GET", url: req.url, status: status)
+            }
             switch status {
             case 200..<300:
                 return (data, response)
