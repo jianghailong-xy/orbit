@@ -11,7 +11,7 @@ import {
   type TaskStatus,
 } from '@orbit/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, api, restoreSession } from '../api';
 import {
@@ -102,7 +102,8 @@ import {
 import { Dialog } from '../components/ui/Dialog';
 import { ReplaceCoordinatorDialog } from '../components/ReplaceCoordinatorDialog';
 import { Empty } from '../components/ui/Empty';
-import { Popconfirm } from '../components/ui/Popconfirm';
+import { type MenuItem } from '../components/ui/Menu';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import '../components/ui/List.css';
@@ -740,9 +741,6 @@ function Field({ label, text, empty }: { label: string; text?: string | null; em
   );
 }
 
-/** Where the command centre stops having enough room for four readable work buckets beside the
- *  coordinator. Kept identical to `.project-command-center` in index.css. */
-const PROJECT_COMMAND_NARROW_QUERY = '(max-width: 920px)';
 
 /**
  * Delete one project, from the page that shows what is about to go.
@@ -889,13 +887,15 @@ const STATUS_PRESS: Record<
 function ProjectStatusActions({
   projectId,
   project,
-  onRecordDone,
+  press,
+  onClose,
 }: {
   projectId: string;
   project: ProjectDetail;
-  onRecordDone?: () => void;
+  /** The press being asked about, from the header's ⋯ menu (`projectMenuItems`); null while none is. */
+  press: ProjectStatusPress | null;
+  onClose: () => void;
 }) {
-  const [press, setPress] = useState<ProjectStatusPress | null>(null);
   const qc = useQueryClient();
   const toast = useToast();
   // Every card on this page reads under `['project', id]` — the document, the panorama, the
@@ -905,7 +905,7 @@ function ProjectStatusActions({
   const write = useMutation({
     mutationFn: (status: ProjectStatusPress) => updateProjectStatus(projectId, status),
     onSuccess: async (_result, status) => {
-      setPress(null);
+      onClose();
       await qc.invalidateQueries({ queryKey: ['project', projectId] });
       await qc.invalidateQueries({ queryKey: ['projects'] });
       toast.success(STATUS_PRESS[status].recorded);
@@ -915,65 +915,23 @@ function ProjectStatusActions({
   // Null, not 0, when the document carried no tally at all: "no unfinished work" is a claim of its
   // own, and a project being abandoned is the last place to invent one.
   const unfinished = project.tasksByStatus ? unfinishedTasks(project.tasksByStatus) : null;
-  // Current servers expose the unified derivedDone read.  Keep the old PATCH dialog only for
-  // pre-DONE_REQUEST payloads so an older deployment remains usable during a rolling upgrade.
-  const hasDoneGate = project.derivedDone != null && 'counts' in project.derivedDone;
 
   return (
     <>
-      {project.status === 'OPEN' ? (
-        <>
-          {hasDoneGate && onRecordDone ? (
-            <Button size="small" variant="text" aria-label={`${PROJECT_DONE_COPY.recordAsDone} ${project.title}`} onClick={onRecordDone}>
-              {STATUS_PRESS.DONE.entry}
-            </Button>
-          ) : (
-            <Button
-              size="small"
-              variant="text"
-              aria-label={`Record ${project.title} as done`}
-              onClick={() => setPress('DONE')}
-            >
-              {STATUS_PRESS.DONE.entry}
-            </Button>
-          )}
-          <Button
-            size="small"
-            variant="text"
-            aria-label={`Record ${project.title} as cancelled`}
-            onClick={() => setPress('CANCELLED')}
-          >
-            {STATUS_PRESS.CANCELLED.entry}
-          </Button>
-        </>
-      ) : (
-        // From a status already written, the only move offered is back to OPEN. Recording a second
-        // terminal status over the first would be a re-decision dressed as a correction; taking it
-        // back to OPEN and pressing again says both halves out loud.
-        <Button
-          size="small"
-          variant="text"
-          aria-label={`Reopen ${project.title}`}
-          onClick={() => setPress('OPEN')}
-        >
-          {STATUS_PRESS.OPEN.entry}
-        </Button>
-      )}
-
       <Dialog
         className="project-status-dialog"
         open={press !== null}
         title={press ? STATUS_PRESS[press].title(project.title) : ''}
         onClose={() => {
           write.reset();
-          setPress(null);
+          onClose();
         }}
         footer={
           <>
             <Button
               onClick={() => {
                 write.reset();
-                setPress(null);
+                onClose();
               }}
             >
               Back
@@ -1048,6 +1006,46 @@ function ProjectStatusActions({
   );
 }
 
+/**
+ * The project's own actions, listed in the header's ⋯ menu under the share items. Each is listed
+ * only while the server would accept it: Start before the project has started (the owner's start
+ * needs no plan, unlike the coordinator's request), Record as done and cancelled while it is open,
+ * Reopen once it is not, and Delete only while nothing is filed under it — the server refuses to
+ * delete a project that has tasks.
+ */
+export function projectMenuItems(
+  project: Pick<ProjectDetail, 'status' | 'title' | 'derivedDone'> & { _count: { tasks: number } },
+  started: boolean | null | undefined,
+  on: {
+    start: () => void;
+    press: (press: ProjectStatusPress) => void;
+    recordDone?: () => void;
+    remove: () => void;
+  },
+): MenuItem[] {
+  const items: MenuItem[] = [];
+  // Current servers expose the unified derivedDone read; the old PATCH dialog stays only for
+  // pre-DONE_REQUEST payloads so an older deployment remains usable during a rolling upgrade.
+  const hasDoneGate = project.derivedDone != null && 'counts' in project.derivedDone;
+  if (project.status === 'OPEN') {
+    if (started === false) items.push({ key: 'start', label: 'Start project…', onSelect: on.start });
+    items.push({
+      key: 'done',
+      label: `${STATUS_PRESS.DONE.entry}…`,
+      onSelect: hasDoneGate && on.recordDone ? on.recordDone : () => on.press('DONE'),
+    });
+    items.push({ key: 'cancelled', label: `${STATUS_PRESS.CANCELLED.entry}…`, onSelect: () => on.press('CANCELLED') });
+  } else {
+    // From a status already written, the only move offered is back to OPEN.
+    items.push({ key: 'reopen', label: `${STATUS_PRESS.OPEN.entry}…`, onSelect: () => on.press('OPEN') });
+  }
+  if (project._count.tasks === 0) {
+    items.push({ type: 'separator', key: 'delete-separator' });
+    items.push({ key: 'delete', label: 'Delete project…', danger: true, onSelect: on.remove });
+  }
+  return items;
+}
+
 /** Detail for one project: what it's for, how anyone would know it got there, and where its tasks
  *  stand — down to a row per top-level task, and from there down to whichever levels the reader
  *  opens. Every row stays read-only; the writes on the page are the project's own — its status,
@@ -1072,7 +1070,6 @@ export function ProjectDetailPage() {
   // The header's Ready to close is the coordinator's live DONE_REQUEST, read off the open-items
   // entry the Open items card polls — not the unified done read every OPEN project carries.
   const doneRequest = useOpenDoneRequest(id);
-  const narrow = useMediaQuery(PROJECT_COMMAND_NARROW_QUERY);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
@@ -1104,6 +1101,8 @@ export function ProjectDetailPage() {
   // "Start…" while nobody has asked: the same card, over this page.
   const [starting, setStarting] = useState(false);
   const [doneDialogOpen, setDoneDialogOpen] = useState(false);
+  const [statusPress, setStatusPress] = useState<ProjectStatusPress | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   return (
     // 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
@@ -1160,53 +1159,66 @@ export function ProjectDetailPage() {
               {p.status === 'DONE' ? (
                 <span className="project-done-provenance">{doneProvenance(p)}</span>
               ) : null}
-              <span>
-                {p._count.tasks} task{p._count.tasks === 1 ? '' : 's'}
+              {/* Sharing and the project's own actions share one ⋯ menu at the end of the row: the
+                  owner's status records, a start that needs no plan, and Delete — each listed only
+                  while the server would accept it (projectMenuItems). */}
+              <span style={{ marginInlineStart: 'auto', display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                <ProjectShareControls
+                  projectId={id!}
+                  project={p}
+                  moreItems={projectMenuItems(p, started, {
+                    start: () => setStarting(true),
+                    press: setStatusPress,
+                    recordDone: () => setDoneDialogOpen(true),
+                    remove: () => setConfirmDelete(true),
+                  })}
+                />
               </span>
-              {/* Beside the status it writes, because that tag is the only place on this page the
-                  status is stated — and until now the only place it could be READ, with every way
-                  to change it living behind the API, the CLI or an agent. */}
-              <ProjectStatusActions projectId={id!} project={p} onRecordDone={() => setDoneDialogOpen(true)} />
-              {/* Whether the project is public, beside the status it stands in: the Share pill
-                  (Shared · Live while a link is open) and Copy link — the signed-in address — with
-                  the ⋯ menu that adds Copy as Markdown (docs/share-links-design.md §8). */}
-              <ProjectShareControls projectId={id!} project={p} />
-              {/* Furthest from the title and behind a confirmation, because it is the one press on
-                  this page nothing undoes. The project is NAMED in the question: this is the only
-                  place a reader can tell which project they are about to lose. */}
-              <Popconfirm
+              <ProjectStatusActions projectId={id!} project={p} press={statusPress} onClose={() => setStatusPress(null)} />
+              {/* The one press on this page nothing undoes, so the project is NAMED in the question:
+                  this is the only place a reader can tell which project they are about to lose. */}
+              <ConfirmDialog
+                open={confirmDelete}
                 title={`Delete “${p.title}”?`}
                 description="This deletes the project and everything filed under it. This action cannot be undone."
                 confirmText="Delete"
                 cancelText="Cancel"
                 danger
-                confirmLoading={remove.isPending}
-                onConfirm={() => remove.mutate()}
-                trigger={
-                  <Button
-                    size="small"
-                    variant="text"
-                    danger
-                    style={{ marginInlineStart: 'auto' }}
-                    icon={<DeleteOutlined />}
-                    aria-label={`Delete ${p.title}`}
-                    loading={remove.isPending}
-                  >
-                    Delete project
-                  </Button>
-                }
+                onConfirm={() => remove.mutateAsync()}
+                onClose={() => setConfirmDelete(false)}
               />
             </div>
           </header>
 
-          {/* Where this project's finished work goes, directly under the title that names it: the
-              branch, how far ahead of main it is, when main last came in, what the queue has in
-              flight, and whether the tip is green (§7.2 V3). The settings that decide it are How
-              it runs', below. A project nobody has started says the start decides the line; a
-              started one with no line draws nothing here at all. */}
-          <ProjectPageBlock name="integration-line">
-            <ProjectIntegrationLine projectId={id!} started={started} />
+         {/* The goal the owner handed over leads, folded to two lines: every block below reports on
+              it, so the owner's definition of success comes before the work measured against it. */}
+          <ProjectPageBlock name="goal">
+            <ProjectGoalCard goal={p.goal} folded />
           </ProjectPageBlock>
+
+          {/* Where the work stands, then who coordinates it: the status line and the coordinator
+              row, directly under the goal they report on. */}
+          <div className="project-command-center">
+            <ProjectPanoramaHeader
+              projectId={id}
+              projectStatus={p.status}
+              integrationLine={p.integration?.line ?? null}
+              started={started}
+              paused={p.pausedAt != null}
+            />
+            {/* The right rail holds the coordinator only. How it runs follows the command centre at
+                full width so the settings never make the overview's column look empty. */}
+            <div className="project-command-rail">
+              {/* A grouped tally omits zero-valued statuses. Preserve "payload absent" as unknown,
+                  but turn a present map with no OPEN row into the honest zero the card can say. */}
+              <ProjectCoordinatorSection
+                projectId={id}
+                layout="row"
+                openTaskCount={p.tasksByStatus ? (p.tasksByStatus.OPEN ?? 0) : undefined}
+                projectTitle={p.title}
+              />
+            </div>
+          </div>
 
           {/* A refused delete, in the server's own words. 409 here is a downstream reference — the
               project's tasks, or a session dispatched from one of its actions — and which one it is
@@ -1234,9 +1246,8 @@ export function ProjectDetailPage() {
               started={p.status === 'OPEN' ? started : null}
               onReviewStart={() => reviewStart.mutate()}
               reviewingStart={reviewStart.isPending}
-              onStartProject={() => setStarting(true)}
               onReviewDone={p.status === 'OPEN' && p.derivedDone && 'counts' in p.derivedDone ? () => setDoneDialogOpen(true) : undefined}
-              onRecordDone={p.status === 'OPEN' && p.derivedDone && 'counts' in p.derivedDone ? () => setDoneDialogOpen(true) : undefined}
+              sayWhenEmpty
             />
           </ProjectPageBlock>
           {doneDialogOpen ? (
@@ -1275,45 +1286,66 @@ export function ProjectDetailPage() {
             <CoordinatorQuestions projectId={id} />
           </ProjectPageBlock>
 
-          {/* One command centre, two responsibilities: the work account establishes context on
-              the left, then the coordinator offers the primary human action on the right. On
-              narrow screens they remain in this reading/focus order and stack full-width. */}
-          <div className="project-command-center">
-            <ProjectPanoramaHeader
-              projectId={id}
-              projectStatus={p.status}
-              integrationLine={p.integration?.line ?? null}
-              started={started}
-              paused={p.pausedAt != null}
-            />
-            {/* The right rail holds the coordinator only. How it runs follows the command centre at
-                full width so the settings never make the overview's column look empty. */}
-            <div className="project-command-rail">
-              {/* A grouped tally omits zero-valued statuses. Preserve "payload absent" as unknown,
-                  but turn a present map with no OPEN row into the honest zero the card can say. */}
-              <ProjectCoordinatorSection
-                projectId={id}
-                layout={narrow ? 'narrow' : 'desktop'}
-                openTaskCount={p.tasksByStatus ? (p.tasksByStatus.OPEN ?? 0) : undefined}
-                projectTitle={p.title}
-              />
-            </div>
-          </div>
+          {/* What is standing in this project's way, directly above what can be started: each
+              open blocker's kind, what it asks for and its files, and the press that resolves it.
+              Drawn from this same document, and not at all while nothing is open. It sits with
+              the queue rather than leading the page because the two are the reader's own work in
+              order — what has to be answered before what can be run. */}
+          <ProjectPageBlock name="blockers">
+            <ProjectBlockersCard projectId={id!} blockers={p.blockers} />
+          </ProjectPageBlock>
 
+          {/* Unit L7. A sibling of everything above, on the same terms: a crossings queue that
+              500s costs the reader that card and leaves the page standing. Below the coordinator
+              because it is a thing a PERSON answers, and §7 RB2 is explicit that it is the
+              person's alone — no coordinator signs a crossing for another goal. */}
+          <ProjectPageBlock name="crossings">
+            <ProjectCrossingsCard projectId={id} />
+          </ProjectPageBlock>
+
+          {/* The criteria live HERE and nowhere else on this page, in the slot they always had:
+              after the goal, above the plan, and above the task list rather than buried under it,
+              because "what was it for" outranks "how far along is it". */}
+          <ProjectPageBlock name="acceptance-criteria">
+            <ProjectAcceptanceCard projectId={id} />
+          </ProjectPageBlock>
+
+          {/* After the graph, its chain-specific reading and the blockers standing in front of
+              it, this queue turns that context into action. Full width, with active work retained
+              above the remaining runnable tasks so a Run press changes the row's state instead of
+              making it disappear. */}
+          <ProjectPageBlock name="run-queue">
+            <ProjectReadyToRun projectId={id} />
+          </ProjectPageBlock>
+
+          {/* Everything below is detail the owner opens when they need it: each block stays drawn
+              where links into it land (a task, the plan, How it runs), and these jump to them. */}
+          <nav className="project-details-nav" aria-label="Project details">
+            <span className="project-details-title">Details</span>
+            <a href="#project-plan">Plan</a>
+            <a href="#project-tasks">Tasks</a>
+            {started !== false ? <a href="#project-how-it-runs">How it runs</a> : null}
+            <a href="#project-instructions">Instructions</a>
+          </nav>
+
+
+          {/* Where this project's finished work goes, directly under the title that names it: the
+              branch, how far ahead of main it is, when main last came in, what the queue has in
+              flight, and whether the tip is green (§7.2 V3). The settings that decide it are How
+              it runs', below. A project nobody has started says the start decides the line; a
+              started one with no line draws nothing here at all. */}
+          <ProjectPageBlock name="integration-line">
+            <ProjectIntegrationLine projectId={id!} started={started} />
+          </ProjectPageBlock>
+
+          <div id="project-how-it-runs" className="project-details-anchor" />
           {started !== false ? (
             <ProjectPageBlock name="run-settings">
               <ProjectRunSettings projectId={id} project={p} />
             </ProjectPageBlock>
           ) : null}
 
-          {/* The stable definition of the project follows the changing execution state and its
-              coordinator. A long brief stays complete here; its full Markdown remains the one
-              source rather than being hidden behind a disclosure or repeated below the graph. */}
-          <ProjectPageBlock name="goal">
-            <ProjectGoalCard goal={p.goal} />
-          </ProjectPageBlock>
-
-
+          <div id="project-plan" className="project-details-anchor" />
           {/* The graph is the picture summarized by the overview above. Every project gets one,
               at any size: the section draws whatever the graph endpoint serves and says so when
               the server truncates. */}
@@ -1328,34 +1360,12 @@ export function ProjectDetailPage() {
             <ProjectChainProgress projectId={id} />
           </ProjectPageBlock>
 
-          {/* What is standing in this project's way, directly above what can be started: each
-              open blocker's kind, what it asks for and its files, and the press that resolves it.
-              Drawn from this same document, and not at all while nothing is open. It sits with
-              the queue rather than leading the page because the two are the reader's own work in
-              order — what has to be answered before what can be run. */}
-          <ProjectPageBlock name="blockers">
-            <ProjectBlockersCard projectId={id!} blockers={p.blockers} />
-          </ProjectPageBlock>
-
-          {/* After the graph, its chain-specific reading and the blockers standing in front of
-              it, this queue turns that context into action. Full width, with active work retained
-              above the remaining runnable tasks so a Run press changes the row's state instead of
-              making it disappear. */}
-          <ProjectPageBlock name="run-queue">
-            <ProjectReadyToRun projectId={id} />
-          </ProjectPageBlock>
-
-          {/* The criteria live HERE and nowhere else on this page, in the slot they always had:
-              after the goal, above the plan, and above the task list rather than buried under it,
-              because "what was it for" outranks "how far along is it". */}
-          <ProjectPageBlock name="acceptance-criteria">
-            <ProjectAcceptanceCard projectId={id} />
-          </ProjectPageBlock>
-
+          <div id="project-instructions" className="project-details-anchor" />
           <ProjectPageBlock name="instructions">
             <Field label="Instructions" text={p.instructions} empty="No instructions set" />
           </ProjectPageBlock>
 
+          <div id="project-tasks" className="project-details-anchor" />
           {/* The same tasks the graph above draws, as an indented topological plan — and the only
               one of the two that is exact at any size. Inside this branch on purpose: the tasks
               page is only asked for once the project it belongs to came back, so a project that
@@ -1363,14 +1373,6 @@ export function ProjectDetailPage() {
               — the same spelling the project query above is keyed and fetched with. */}
           <ProjectPageBlock name="tasks">
             <ProjectTasks projectId={id} />
-          </ProjectPageBlock>
-
-          {/* Unit L7. A sibling of everything above, on the same terms: a crossings queue that
-              500s costs the reader that card and leaves the page standing. Below the coordinator
-              because it is a thing a PERSON answers, and §7 RB2 is explicit that it is the
-              person's alone — no coordinator signs a crossing for another goal. */}
-          <ProjectPageBlock name="crossings">
-            <ProjectCrossingsCard projectId={id} />
           </ProjectPageBlock>
         </>
       ) : null}

@@ -162,46 +162,33 @@ const tasksKey = (projectUuid: string) => ['project', encodeId(projectUuid), 'ta
 // reason: what a person is asked to ANSWER about this project. It mounts with the page, so an
 // invalidation after a write refreshes it together with the document. The reopen preview stood
 // beside it until migration 0229 removed the acceptance epoch it previewed.
-const attributionKeys = (projectUuid: string) => [['project', encodeId(projectUuid), 'crossings']];
-
-// Every entry the head, promotion and panorama cards register, in the order they mount:
-//
-//  1. the four buckets — asked for by the work overview, the first card in the command centre;
-//  2. the Coordinator surface's own read, under the SAME `['project', id]` prefix as the document,
-//     which is what makes one invalidation after a coordinator write refresh both;
-//  3. the blocking ranking;
-//  4. the actionable queue of ready and active work.
-//
-// Four, not six: the acceptance card reads the project document under `['project', id]` — the
-// entry the page already holds — and the chain strip deliberately shares the overview's `panorama`
-// key, so neither adds a request for the criteria. The judgment-request summary was a fifth until
-// 2026-09-02, when the judgment machinery it read was removed. Spelled out rather than imported,
-// for the same reason tasksKey is: a key the page changed unilaterally should break these tests.
+// Every entry the page's cards register beside the document and its tasks, in the order they mount
+// (the Agent-First order: header, goal, status line and coordinator, then what needs the owner,
+// then the details). Spelled out rather than imported, for the same reason tasksKey is: a key the
+// page changed unilaterally should break these tests.
 const headerKeys = (projectUuid: string) => {
   const id = encodeId(projectUuid);
   return [
-    // Whether a public link opens this project, read by the header's Share pill beside the status —
-    // under the Share dialog's own key, so the dialog opens on it (docs/share-links-design.md §8).
+    // Whether a public link opens this project, read by the header's Share pill — under the Share
+    // dialog's own key, so the dialog opens on it (docs/share-links-design.md §8).
     ['share-links', 'PROJECT', id],
-    // Where this project's finished work goes (§1.6), read by the row under the title and again by
-    // the task list, which names the branch a landed row landed on. ONE entry for the two of them:
-    // two `useQuery` calls on one key share a request and a cache line, which is the whole reason
-    // the task list reads it rather than being handed it down through three components.
+    // The status line under the goal: the buckets, the landing it reports on (one entry with the
+    // integration row and the task list), and the manual-start summary the Run queue shares.
+    ['project', id, 'panorama'],
     ['project', id, 'integration'],
-    // Agent-First Landing policy, shared between the overview integration strip and How it runs.
-    ['project-landing-policy', id],
-    // The open items, read by the card that draws a coordinator's question to the owner (§5.2).
-    // Ahead of the panorama because that is where the card sits: beside the blockers, above the
-    // command centre, since both answer "what is standing in this project's way".
+    ['project', id, 'panorama', 'ready', 5],
+    // The coordinator row, under the SAME `['project', id]` prefix as the document, which is what
+    // makes one invalidation after a coordinator write refresh both.
+    ['project', id, 'coordinator', 'status'],
+    // What needs the owner: the open items, the legacy promotion read they register, and the
+    // Agent-First landing candidate slot.
     ['project', id, 'open-items'],
-    // Legacy promotion read registered by ProjectOpenItems alongside the active Agent-First
-    // landing candidate slot (which takes over <ProjectPageBlock name="promotion">).
     ['project', id, 'promotion'],
     ['project-landings', id, 'active'],
-    ['project', id, 'panorama'],
-    // Shared by the overview's manual-start summary and the Run queue; still one cache entry.
-    ['project', id, 'panorama', 'ready', 5],
-    ['project', id, 'coordinator', 'status'],
+    // Crossings: a thing a person answers, with the owner's decisions.
+    ['project', id, 'crossings'],
+    // Agent-First Landing policy, read by the integration row and How it runs in the details.
+    ['project-landing-policy', id],
     ['project', id, 'panorama', 'blocking', 5],
   ];
 };
@@ -1157,7 +1144,7 @@ describe('ProjectDetailPage', () => {
     const html = renderDetail(qc, encodeId(P1));
     expect(html).toContain('Website Revamp');
     expect(html).toContain('Open');
-    expect(html).toContain('5 tasks');
+    // The total is the status line's (drawn from the panorama read), not a second tally in the header.
     expect(html).not.toContain('OPEN 2');
     expect(html).not.toContain('DONE 3');
     expect(html).toContain('Goal');
@@ -1247,7 +1234,7 @@ describe('ProjectDetailPage', () => {
     );
     const html = renderDetail(qc, encodeId(P2));
     expect(html).toContain('Legacy Cleanup');
-    expect(html).toContain('0 tasks');
+    expect(html).not.toContain('0 tasks'); // the header carries no tally; the status line says it
     expect(html).toContain('No goal set');
     // Acceptance is no longer one of the free-text fields, so its empty state is the section's
     // own: this fixture states no criteria at all.
@@ -1323,7 +1310,7 @@ describe('ProjectDetailPage', () => {
     await qc.prefetchQuery({ queryKey: tasksKey(P1), queryFn: () => Promise.reject(new Error('tasks down')) });
     const html = renderDetail(qc, encodeId(P1));
     expect(html).toContain('Website Revamp');
-    expect(html).toContain('5 tasks');
+    expect(html).toContain('Goal');
     expect(html).toContain('Lighthouse ≥ 90 on every page');
     expect(html).not.toContain('Project could not be loaded');
   });
@@ -1395,7 +1382,6 @@ describe('ProjectDetailPage — top-level tasks', () => {
       ['project', encodeId(P1)],
       tasksKey(P1),
       ...headerKeys(P1),
-      ...attributionKeys(P1),
     ]);
   });
 
@@ -1420,8 +1406,8 @@ describe('ProjectDetailPage — top-level tasks', () => {
     const out = html();
     expect(out).toContain('Tasks');
     expect(out).toContain('No top-level tasks yet');
-    // Distinct from the project-wide total beside the title, which is about every level.
-    expect(out).toContain('5 tasks');
+    // The project-wide total is the status line's, drawn from the panorama read, not the header's.
+    expect(out).not.toContain('5 tasks');
   });
 
   it('spins under the Tasks heading while the page is still loading', () => {
@@ -1559,10 +1545,11 @@ describe('ProjectDetailPage — expanding a task onto its subtasks', () => {
       /<button[^>]*aria-expanded="false"[^>]*>[^<]*<span>Show subtasks<\/span>/,
     );
     // Popup triggers on the page (a menu, a confirmation) say whether their popup is open too, and
-    // say what it is (`aria-haspopup`); every other expandable control is a row's disclosure.
+    // say what it is (`aria-haspopup`); the goal's Show full goal is its own disclosure; every other
+    // expandable control is a row's disclosure.
     expect(
       (out.match(/<[^>]*aria-expanded="[^"]*"[^>]*>/g) ?? [])
-        .filter((element) => !element.includes('aria-haspopup'))
+        .filter((element) => !element.includes('aria-haspopup') && !element.includes('project-goal-toggle'))
         .map((element) => element.match(/aria-expanded="[^"]*"/)![0]),
     ).toEqual([
       'aria-expanded="false"',
@@ -1594,7 +1581,6 @@ describe('ProjectDetailPage — expanding a task onto its subtasks', () => {
       ['project', encodeId(P1)],
       tasksKey(P1),
       ...headerKeys(P1),
-      ...attributionKeys(P1),
     ]);
     expect(qc.getQueryCache().find({ queryKey: childKey(P1, 't1') })).toBeUndefined();
     expect(qc.getQueryCache().find({ queryKey: childKey(P1, 't2') })).toBeUndefined();
@@ -1608,9 +1594,10 @@ describe('ProjectDetailPage — expanding a task onto its subtasks', () => {
     expect(out).toContain('0 subtasks');
     expect(out).not.toContain('Show subtasks');
     // Popup triggers on the page say whether their popup is open too, and say what it is
-    // (`aria-haspopup`); nothing else on the page is expandable.
+    // (`aria-haspopup`); apart from the goal's Show full goal, nothing else on the page is expandable.
     expect(
-      (out.match(/<[^>]*aria-expanded="[^"]*"[^>]*>/g) ?? []).filter((element) => !element.includes('aria-haspopup')),
+      (out.match(/<[^>]*aria-expanded="[^"]*"[^>]*>/g) ?? [])
+        .filter((element) => !element.includes('aria-haspopup') && !element.includes('project-goal-toggle')),
     ).toEqual([]);
     expect(out).not.toMatch(/aria-label="(?:Show|Hide) subtasks/);
   });
@@ -2649,15 +2636,16 @@ describe('ProjectDetailPage — a project nobody has started', () => {
     expect(items).not.toContain('not asked yet');
   });
 
-  it('offers Start… — not asked yet — while nobody has asked', () => {
+  it('says Nothing needs you while nobody has asked, and leaves Start to the ⋯ menu', () => {
     const html = page({ startedAt: null }, { needsYou: [], withCoordinator: [], startRequest: null });
     const items = openItemsOf(html);
 
-    expect(items).toMatch(/<button[^>]*class="project-open-item-title project-open-item-start"[^>]*>Start…<\/button>/);
-    expect(text(items)).toContain('not asked yet');
+    // The owner's own start is in the header's ⋯ menu (projectMenuItems), not a row that nobody asked
+    // for: the list says only what waits on the owner, and here that is nothing.
+    expect(items).not.toContain('project-open-item-start');
+    expect(text(items)).not.toContain('not asked yet');
     expect(text(items)).not.toContain('Start this project?');
-    // Nobody is waiting on the owner for it, so it is not counted as something that needs them.
-    expect(text(items)).toContain('0 need you');
+    expect(text(items)).toContain('Nothing needs you.');
   });
 
   it('draws neither row once the project is started', () => {
@@ -2684,9 +2672,10 @@ describe('ProjectDetailPage — a project nobody has started', () => {
     expect(unstarted).not.toContain('can start now');
     expect(unstarted).not.toContain('Dispatch needs attention');
 
-    const started = text(page({ startedAt: '2026-09-29T08:26:00.000Z' }, null));
-    expect(started).toContain('can start now');
-    expect(started).not.toContain('starts when you start');
+    // Once started, the Ready count is plain and its footnote stays what it counts (its title).
+    const started = page({ startedAt: '2026-09-29T08:26:00.000Z' }, null);
+    expect(started).toContain('title="can start now"');
+    expect(text(started)).not.toContain('starts when you start');
   });
 
   it('has no How it runs until it is started — and then it has the coordinator’s row, with no switch anywhere', () => {
