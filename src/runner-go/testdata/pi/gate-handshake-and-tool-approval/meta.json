@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_7ae423a50252",
+  "stdinLines": 4,
+  "stdoutLines": 39,
+  "description": "Verified-load orbit-gate.ts setStatus handshake, /orbit-gate-ping command, and sequential tool_call select dialogs (allow_once + deny) across two tool calls in one turn."
+}

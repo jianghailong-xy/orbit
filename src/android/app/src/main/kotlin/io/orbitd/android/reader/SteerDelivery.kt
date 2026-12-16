@@ -72,9 +72,9 @@ internal object SteerDelivery {
         withdrawable && (delivery == null || delivery == "enqueued" || delivery == "written")
 
     /** Whether this runtime takes a message into a running turn at all, whatever its runner declared (shared
-     * `runtimeTakesMidTurnSteer`): Claude, Codex, Antigravity, Kimi and DeepSeek Harness. OpenCode, Cursor and Grok Build never — a message
-     * sent there mid-turn queues. The server still asks the runner, and refuses one too old. */
-    fun runtimeTakesMidTurnSteer(runtime: String) = runtime == "claude" || runtime == "codex" || runtime == "antigravity" || runtime == "kimi" || runtime == "dsh"
+     * `runtimeTakesMidTurnSteer`): Claude, Codex, Antigravity, Kimi, DeepSeek Harness and PI. OpenCode, Cursor and Grok Build
+     * never — a message sent there mid-turn queues. The server still asks the runner, and refuses one too old. */
+    fun runtimeTakesMidTurnSteer(runtime: String) = io.orbitd.android.composer.ProviderTransport.runtimeTakesMidTurnSteer(runtime)
 
     /** The payload keys a turn carries its Orbit cards under (`TurnCards`), on its echo and its queued row alike. */
     val cardKeys = listOf("openItemDelivery", "ownerAnswer", "coordinatorDelivery", "taskStart", "scheduledRun", "projectStarted",

@@ -194,7 +194,7 @@ describe('Cursor CLI on a machine’s Settings page and its vendor’s', () => {
     runners = [hpc({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'env_key' })];
     await mount('/settings/providers/new');
     const card = document.body.querySelector<HTMLAnchorElement>('a[href="/settings/providers/new/gemini"]');
-    expect(text(card?.querySelector('.pc-sub'))).toBe('Antigravity CLI · OpenCode');
+    expect(text(card?.querySelector('.pc-sub'))).toBe('Antigravity CLI · OpenCode · PI');
   });
 
   it('says on a key Cursor refused that it was refused, and where a new one is pasted', async () => {
