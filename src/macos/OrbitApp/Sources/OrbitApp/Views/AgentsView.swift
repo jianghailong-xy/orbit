@@ -227,7 +227,10 @@ struct WorkspaceNavigationRow: View {
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
                     .font(.orbitMeta).monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    .background(Capsule().fill(OrbitTokens.Palette.bgHover))
             }
         }
         #if os(macOS)
