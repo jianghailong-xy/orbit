@@ -9964,6 +9964,29 @@ button.chat-jump-start:focus-visible {
 .chat-held-cancel:hover {
   text-decoration: underline;
 }
+/* Cancel on a message accepted for the next turn and not taken by a runner yet: with copy and time,
+   on hover (the `.chat-user-wrap:hover .chat-user-meta > *` rule), and always on a touch screen. */
+.chat-accepted-cancel {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--brand);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.chat-accepted-cancel:hover {
+  text-decoration: underline;
+}
+@media (hover: none) {
+  .chat-user-meta > .chat-accepted-cancel {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .runner-updating-pop {
   max-width: 420px;
   font-size: 13px;

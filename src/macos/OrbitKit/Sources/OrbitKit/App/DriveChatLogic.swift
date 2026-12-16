@@ -111,8 +111,6 @@ public enum DriveChatLogic {
     public static let scope = "drive"
     /// How many items a card lists before "and N more".
     public static let preview = 4
-    /// The window width from which file details stand beside the list even while the chat is open (board ③).
-    public static let detailsBesideWidth: Double = 1760
     /// The panel's width on a Mac until it is dragged (board ③: 400, dragged 320 to half the window).
     public static let panelWidth: Double = 400
     /// The most open chats whose changes are read for marks and the round button's count.
@@ -462,14 +460,6 @@ public enum DriveChatLogic {
 
     /// Where ✕ is remembered on this device, per account (board ① note 5).
     public static func closedKey(account: String) -> String { "orbit.driveChat.closed.\(PublicID.storageKey(account))" }
-
-    // MARK: the details (board ③)
-
-    /// Details overlay the list while the chat column is open and the window is narrower than 1760; else they are a
-    /// column (`driveDetailsOverlay`).
-    public static func detailsOverlay(chatOpen: Bool, windowWidth: Double) -> Bool {
-        chatOpen && windowWidth < detailsBesideWidth
-    }
 
     // MARK: the note on the owner's bubble
 

@@ -1,0 +1,40 @@
+# probes/page-size.sh: the same build natively, in the runner image under runc with /tmp in memory, as the VMs have it.
+# Placeholders: @NAME@ @RUNNER_IMAGE@ @REPS@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: @NAME@
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: pages
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 5
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  containers:
+  - name: bench
+    image: @RUNNER_IMAGE@
+    imagePullPolicy: IfNotPresent
+    command: [/bin/bash, /opt/bench/go-std.img, "@REPS@"]
+    resources:
+      requests: {cpu: 10m, memory: 1Gi}
+      limits: {cpu: "2", memory: 3584Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+      readOnlyRootFilesystem: true
+      runAsGroup: 10001
+      runAsNonRoot: true
+      runAsUser: 10001
+    volumeMounts:
+    - {name: tmp, mountPath: /tmp}
+    - {name: bench, mountPath: /opt/bench, readOnly: true}
+  volumes:
+  - name: tmp
+    emptyDir: {medium: Memory, sizeLimit: 2Gi}
+  - name: bench
+    configMap: {name: spike-bench}

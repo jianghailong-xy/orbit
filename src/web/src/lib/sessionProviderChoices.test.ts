@@ -109,7 +109,7 @@ describe('engineChoices: the engines a new session can pick', () => {
       'OpenCode',
       'DeepSeek Harness',
       'Grok Build',
-      'PI',
+      'Pi',
     ]);
     // A DeepSeek key lists DeepSeek Harness; on a runner that has said nothing of it, it waits for one.
     expect(engineOf(engines, DSH)).toMatchObject({ unavailable: 'Update runner', fixEngine: 'dsh' });

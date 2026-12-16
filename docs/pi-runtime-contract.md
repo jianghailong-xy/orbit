@@ -1,12 +1,12 @@
-# PI CLI (`@earendil-works/pi-coding-agent`) Runtime Contract (P0)
+# Pi CLI (`@earendil-works/pi-coding-agent`) Runtime Contract (P0)
 
-Measured on 2026-12-11 against pinned **`@earendil-works/pi-coding-agent@1.9.1`** on Linux x86_64 (`Debian 7.2.12+deb13-amd64`, `Node v26.10.0`, `npm 11.19.1`, `bubblewrap 0.12.0`, `Docker 29.8.2`; also verified on `Node v24.23.0` glibc and `Node v22.23.5` musl/Alpine containers). Each `bgj_...` reference cites a recorded Orbit job on [P0: Probe PI CLI runtime contract and record JSONL fixtures](orbit-task:35CdWOObn7rhQL3z3JD5A). Sanitized JSONL replay fixtures live under [`src/runner-go/testdata/pi/`](../src/runner-go/testdata/pi/README.md).
+Measured on 2026-12-11 against pinned **`@earendil-works/pi-coding-agent@1.9.1`** on Linux x86_64 (`Debian 7.2.12+deb13-amd64`, `Node v26.10.0`, `npm 11.19.1`, `bubblewrap 0.12.0`, `Docker 29.8.2`; also verified on `Node v24.23.0` glibc and `Node v22.23.5` musl/Alpine containers). Each `bgj_...` reference cites a recorded Orbit job on [P0: Probe Pi CLI runtime contract and record JSONL fixtures](orbit-task:35CdWOObn7rhQL3z3JD5A). Sanitized JSONL replay fixtures live under [`src/runner-go/testdata/pi/`](../src/runner-go/testdata/pi/README.md).
 
-In wire excerpts below, `>` means runner-to-PI (stdin) and `<` means PI-to-runner (stdout). Every run isolated `HOME`, `XDG_*`, `PI_CODING_AGENT_DIR`, and `TMPDIR` under disposable `/tmp/pi-p0/*` directories; the host's `~/.pi` remained absent before and after all probes (`bgj_351deadc7756`).
+In wire excerpts below, `>` means runner-to-Pi (stdin) and `<` means Pi-to-runner (stdout). Every run isolated `HOME`, `XDG_*`, `PI_CODING_AGENT_DIR`, and `TMPDIR` under disposable `/tmp/pi-p0/*` directories; the host's `~/.pi` remained absent before and after all probes (`bgj_351deadc7756`).
 
 ## Settled Orbit Owner Rulings Covered Here
 
-1. **v1 credential sources**: Orbit supports **both** Orbit-managed BYOK keys across all 4 model dialects (`anthropic-messages`, `openai-responses`, `openai-completions`, `google-generative-ai`) **and** runner-local `~/.pi/agent` configuration (analogous to OpenCode). Section 2.4 documents how PI discovers models from `PI_CODING_AGENT_DIR/{auth.json,models.json}` while storing session JSONL files in an isolated `--session` / `--session-dir` path.
+1. **v1 credential sources**: Orbit supports **both** Orbit-managed BYOK keys across all 4 model dialects (`anthropic-messages`, `openai-responses`, `openai-completions`, `google-generative-ai`) **and** runner-local `~/.pi/agent` configuration (analogous to OpenCode). Section 2.4 documents how Pi discovers models from `PI_CODING_AGENT_DIR/{auth.json,models.json}` while storing session JSONL files in an isolated `--session` / `--session-dir` path.
 2. **BYOK key isolation**: BYOK credentials live in an **isolated runner-side `PI_CODING_AGENT_DIR` hidden from agent tools** rather than a proxy gateway. Section 4 documents how `orbit-gate.ts` blocks `read`/`write`/`edit` on `PI_CODING_AGENT_DIR` (including symlink resolution), how `createBashToolDefinition`/`createBashTool` with `spawnHook` scrubs secrets and `PI_*` variables, and how `bwrap` hides `PI_CODING_AGENT_DIR` from `bash` execution.
 
 ---
@@ -15,7 +15,7 @@ In wire excerpts below, `>` means runner-to-PI (stdin) and `<` means PI-to-runne
 
 1. **Pinned package & runtime**: `@earendil-works/pi-coding-agent@1.9.1` requires **`Node >= 22.19.0`**, locks cleanly to **121 packages** with **zero** optional platform npm packages and **zero** native compilation (`npm ci --ignore-scripts` works), and bundles prebuilt `.node` addons for all 6 platforms (`linux`/`darwin`/`win32` × `x64`/`arm64`) inside `@earendil-works/pi-tui` plus WASM modules for Photon image resizing and QuickJS Codemode (§1).
 2. **Mandatory isolation flags**: Launch with `PI_OFFLINE=1` and `--mode rpc --no-extensions -na -nc -e <orbit-gate.ts> -e builtin:mcp [--session <path> | --session-dir <dir>]`. **Trap**: even under `-na`, a repository's `.pi/settings.json` `sessionDir` still hijacks session storage if `--session` / `--session-dir` is omitted (§2).
-3. **Fail-closed gate & startup handshake**: Missing or throwing `-e` exits immediately with **code 1** and empty stdout; throwing in `tool_call` **fails closed** (tool never executes). **Trap**: calling a blocking `ctx.ui.confirm`/`select`/`input` inside `session_start` **deadlocks until timeout** because PI awaits `session_start` before attaching its stdin reader. Use fire-and-forget `ctx.ui.setStatus("orbit-gate", ...)` in `session_start` plus an optional `/orbit-gate-ping <nonce>` extension command (`disposition: "handled"`, zero LLM calls) (§3).
+3. **Fail-closed gate & startup handshake**: Missing or throwing `-e` exits immediately with **code 1** and empty stdout; throwing in `tool_call` **fails closed** (tool never executes). **Trap**: calling a blocking `ctx.ui.confirm`/`select`/`input` inside `session_start` **deadlocks until timeout** because Pi awaits `session_start` before attaching its stdin reader. Use fire-and-forget `ctx.ui.setStatus("orbit-gate", ...)` in `session_start` plus an optional `/orbit-gate-ping <nonce>` extension command (`disposition: "handled"`, zero LLM calls) (§3).
 4. **Pending dialog + `abort` trap**: `tool_call` receives **no `AbortSignal`** (`hasSignal: false`). Sending RPC `abort` while a `select`/`confirm` dialog is pending **blocks `abort` indefinitely** until the runner sends `{"type":"extension_ui_response","id":"...","cancelled":true}`. The runner must cancel every pending dialog before or alongside `abort` (§3.4).
 5. **Complete `tool_call` coverage + secret isolation**: `tool_call` intercepts built-ins (`read`, `write`, `edit`, `bash`), `builtin:mcp` tools (`mcp__<server>__<tool>`), and `codemode` **plus every inner tool call inside a Codemode script** (carrying `parentToolCallId`). Replacing built-in `bash` via `pi.registerTool(createBashToolDefinition(cwd, { exposeSessionEnvironment: false, spawnHook }))` scrubs API keys, `PI_CODING_AGENT_DIR`, `PI_SESSION_*`, and `<agentDir>/bin` from `PATH`, and wraps cleanly with `bwrap` (`--tmpfs <PI_CODING_AGENT_DIR>`) (§4).
 6. **`builtin:mcp` under `--no-extensions` & prompt caching**: With a 148-tool Orbit-sized MCP server, `direct` sends **94,740 bytes (~23,685 tokens)** of tool declarations on every turn. Under `--no-extensions`, `deferred` requires **`-e builtin:mcp -e builtin:tool-search`** (passing only `-e builtin:mcp` leaves `tool_search` inactive and MCP tools unreachable). `deferred` drops Turn 1 tool declarations to **3,525 bytes (~881 tokens, 96.3% smaller)**, but mutates `body.tools` on default Anthropic-compatible endpoints (invalidating cache once) unless `compat.supportsMidConvoToolChanges: true` is set (which keeps `body.tools` byte-identical via `__pi_deferred_placeholder__` + `tool_addition`). `codemode` (`-e builtin:mcp -e builtin:codemode`) uses **4,535 bytes (~1,134 tokens, 95.2% smaller)** and keeps `body.tools` and `system` 100% cache-stable across all turns (§5).
@@ -68,7 +68,7 @@ Mounting the exact same `node_modules` directory read-only (`bgj_df34b30b47e9`, 
 Inspected across the entire 121-package lockfile and unpacked `node_modules` tree (`bgj_16202be9de31`, `bgj_1dd60d9f41ea`, `bgj_40741f658cf9`):
 
 - **Optional / platform-specific npm packages**: **0** (no `os`/`cpu`-gated optional packages in `package-lock.json`). A single lockfile resolves identically on Linux, macOS, and Windows.
-- **Install scripts**: Only **1** package in the lockfile has an install script: `protobufjs@7.6.6` (`postinstall: node scripts/postinstall`), which only checks `package.json` semver ranges and prints a warning. Running `npm ci --ignore-scripts --no-audit --no-fund` installs all 121 packages cleanly in ~1 s and `pi --version` exits 0 (`bgj_40741f658cf9`). **Recommendation for P3**: install PI with `npm ci --ignore-scripts --no-audit --no-fund` so zero lifecycle scripts ever run during engine installation.
+- **Install scripts**: Only **1** package in the lockfile has an install script: `protobufjs@7.6.6` (`postinstall: node scripts/postinstall`), which only checks `package.json` semver ranges and prints a warning. Running `npm ci --ignore-scripts --no-audit --no-fund` installs all 121 packages cleanly in ~1 s and `pi --version` exits 0 (`bgj_40741f658cf9`). **Recommendation for P3**: install Pi with `npm ci --ignore-scripts --no-audit --no-fund` so zero lifecycle scripts ever run during engine installation.
 - **Prebuilt native addons (`.node`)**: Shipped directly inside `@earendil-works/pi-tui` for all 6 platforms (clipboard/TUI helpers; not required for headless `--mode rpc`):
   - `native/linux/prebuilds/{linux-x64,linux-arm64}/linux-platform-x11.node`
   - `native/darwin/prebuilds/{darwin-x64,darwin-arm64}/darwin-platform.node`
@@ -76,8 +76,8 @@ Inspected across the entire 121-package lockfile and unpacked `node_modules` tre
 - **WASM / WASI assets** (cross-platform, zero native compilation):
   - `@silvia-odwyer/photon-node@0.3.4/photon_rs_bg.wasm` (image decoding/resizing)
   - `quickjs-wasi@3.6.2/quickjs.wasm` + `extensions/{crypto,encoding,headers,structured-clone,url}/*.so` (WASI modules for `builtin:codemode`)
-- **External CLI tool download trap** (source observation, `dist/bundle/chunks/*` `ensureTool`): If `rg` or `fd` is missing on `PATH` and `grep`/`find` tools are invoked, PI attempts to download GitHub releases into `<PI_CODING_AGENT_DIR>/bin` unless `PI_OFFLINE=1` is set. Always set `PI_OFFLINE=1`.
-- **Windows shell note** (`pi --help`, `bgj_16202be9de31`): Built-in tool list includes `powershell` on Windows alongside `bash`. On Windows runners, `orbit-gate.ts` must cover `powershell` if enabled (or restrict tools via `--tools`) and launch PI via `node <installDir>/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js` (same pattern as `dsh_install.go`). Note: macOS and Windows execution itself was not run in this Linux probe (recorded as a gap).
+- **External CLI tool download trap** (source observation, `dist/bundle/chunks/*` `ensureTool`): If `rg` or `fd` is missing on `PATH` and `grep`/`find` tools are invoked, Pi attempts to download GitHub releases into `<PI_CODING_AGENT_DIR>/bin` unless `PI_OFFLINE=1` is set. Always set `PI_OFFLINE=1`.
+- **Windows shell note** (`pi --help`, `bgj_16202be9de31`): Built-in tool list includes `powershell` on Windows alongside `bash`. On Windows runners, `orbit-gate.ts` must cover `powershell` if enabled (or restrict tools via `--tools`) and launch Pi via `node <installDir>/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js` (same pattern as `dsh_install.go`). Note: macOS and Windows execution itself was not run in this Linux probe (recorded as a gap).
 
 ---
 
@@ -113,13 +113,13 @@ With hostile files planted in the workspace (`.pi/extensions/evil.ts`, `.pi/mcp.
 | Repo `.pi/settings.json` `sessionDir` hijacked session path | **`false`** (stayed in explicit `--session-dir`) | n/a (`--no-session`) | **`true`** (hijacked!) |
 | Non-JSON stdout lines / stderr | `0` / empty | `0` / empty | `0` / empty |
 
-**Critical finding (`sessionDir` hijack)**: Even with `--no-extensions -na -nc`, PI reads `.pi/settings.json`'s `sessionDir` **before** project-trust evaluation (`docs/security.md` + confirmed empirically in `bgj_e0a85b329759` `sessionDir_hijack_without_flag_1c`). Orbit **must always pass `--session <path>` or `--session-dir <dir>`** (or `--no-session` for ephemeral SubAgents) so repository settings can never redirect session persistence.
+**Critical finding (`sessionDir` hijack)**: Even with `--no-extensions -na -nc`, Pi reads `.pi/settings.json`'s `sessionDir` **before** project-trust evaluation (`docs/security.md` + confirmed empirically in `bgj_e0a85b329759` `sessionDir_hijack_without_flag_1c`). Orbit **must always pass `--session <path>` or `--session-dir <dir>`** (or `--no-session` for ephemeral SubAgents) so repository settings can never redirect session persistence.
 
 ### 2.3 `PI_OFFLINE=1` Suppression of `pi.dev` Calls (`bgj_5edfb9458999`)
 
 Tested with `NODE_USE_ENV_PROXY=1` and a loopback HTTP CONNECT proxy using a built-in provider (`anthropic` in `auth.json`):
 
-- **`PI_OFFLINE` unset**: PI attempted **3 outbound `CONNECT pi.dev:443`** requests during startup (`ModelRuntime` remote catalog refresh).
+- **`PI_OFFLINE` unset**: Pi attempted **3 outbound `CONNECT pi.dev:443`** requests during startup (`ModelRuntime` remote catalog refresh).
 - **`PI_OFFLINE=1`**: **0 outbound requests** (`hitsWhenOffline1: []`).
 - **Source nuance (`dist/core/model-runtime.js:101` vs `dist/core/package-manager.js:54`)**: `ModelRuntime` treats *any* defined `process.env.PI_OFFLINE` (even `"0"`) as offline, whereas `package-manager.js` / `ensureTool` check truthy `"1"|"true"|"yes"`. Always pass **`PI_OFFLINE=1`** (or `--offline`).
 
@@ -130,7 +130,7 @@ When `PI_CODING_AGENT_DIR` points at a runner-local agent config directory conta
 - `pi --list-models` exited 0 and printed 58 models (59 lines including header: `provider model context max-out thinking images`).
 - RPC `get_available_models` returned **58 structured `Model` objects** across providers `["anthropic", "openai", "custom-local"]`, merging built-in models backed by `auth.json` with custom `models.json` entries.
 - Passing `--session-dir <orbit-isolated-session-dir>` (or `--session <path>`) kept session persistence strictly inside Orbit's isolated session storage (`sessionInsideIsolatedDir: true`) while reading credentials/catalogs from the runner-local `PI_CODING_AGENT_DIR` without writing to `<PI_CODING_AGENT_DIR>/sessions`.
-- **Important warning for runner-local `~/.pi/agent` mode**: Because `--no-extensions` disables auto-discovered extensions in `~/.pi/agent/extensions` while `-e <orbit-gate.ts>` loads Orbit's gate, user-installed PI extensions in `~/.pi/agent/extensions` will not interfere with Orbit's fail-closed security gate. However, `PI_CODING_AGENT_DIR/mcp.json` *is* loaded when `-e builtin:mcp` is passed; Orbit should note this distinction between isolated BYOK `PI_CODING_AGENT_DIR` (Orbit-synthesized `models.json` only) and runner-local `~/.pi/agent` mode.
+- **Important warning for runner-local `~/.pi/agent` mode**: Because `--no-extensions` disables auto-discovered extensions in `~/.pi/agent/extensions` while `-e <orbit-gate.ts>` loads Orbit's gate, user-installed Pi extensions in `~/.pi/agent/extensions` will not interfere with Orbit's fail-closed security gate. However, `PI_CODING_AGENT_DIR/mcp.json` *is* loaded when `-e builtin:mcp` is passed; Orbit should note this distinction between isolated BYOK `PI_CODING_AGENT_DIR` (Orbit-synthesized `models.json` only) and runner-local `~/.pi/agent` mode.
 
 ---
 
@@ -140,11 +140,11 @@ Measured in `bgj_7ae423a50252`. Replay fixture: [`src/runner-go/testdata/pi/gate
 
 ### 3.1 Extension Load Failures & `tool_call` Exceptions
 
-| Fault Condition | Observed PI Behavior | Fail-Closed? |
+| Fault Condition | Observed Pi Behavior | Fail-Closed? |
 | --- | --- | --- |
 | Missing `-e <path>` (`2a`) | Process exits immediately with **exit code 1**, 0 stdout events; stderr: `Error: Failed to load extension "...": Extension path does not exist: ...` | **Yes** |
 | Runtime throw during `-e` module load (`2b`) | Process exits immediately with **exit code 1**, 0 stdout events; stderr: `Error: Failed to load extension "...": Failed to load extension: GATE_LOAD_BOOM` | **Yes** |
-| Uncaught `throw new Error(...)` inside `pi.on("tool_call")` (`2c`) | Tool **does not execute** (`sideEffectFileCreated: false`); PI emits `tool_execution_end` with `isError: true` and the thrown message (`ORBIT_GATE_INTERNAL_THROW`). No `extension_error` event is emitted; the process stays alive and returns the error to the model. | **Yes** |
+| Uncaught `throw new Error(...)` inside `pi.on("tool_call")` (`2c`) | Tool **does not execute** (`sideEffectFileCreated: false`); Pi emits `tool_execution_end` with `isError: true` and the thrown message (`ORBIT_GATE_INTERNAL_THROW`). No `extension_error` event is emitted; the process stays alive and returns the error to the model. | **Yes** |
 
 ### 3.2 Verified-Load Startup Handshake (Critical Deadlock Finding)
 
@@ -154,7 +154,7 @@ Measured in `bgj_7ae423a50252`. Replay fixture: [`src/runner-go/testdata/pi/gate
      ```json
      < {"type":"extension_ui_request","id":"d85577df-f459-42cb-8140-e30a734f74b7","method":"setStatus","statusKey":"orbit-gate","statusText":"{\"protocol\":\"orbit-pi-gate/v1\",\"pid\":42000,\"mode\":\"rpc\",\"hasUI\":true}"}
      ```
-  2. Optionally register a command `pi.registerCommand("orbit-gate-ping", ...)` and invoke `{"id":"ping1","type":"prompt","message":"/orbit-gate-ping <nonce>"}` after startup. PI executes the handler with **zero LLM calls**, emits the `notify` frame echoing `<nonce>`, and responds `{"disposition":"handled"}`:
+  2. Optionally register a command `pi.registerCommand("orbit-gate-ping", ...)` and invoke `{"id":"ping1","type":"prompt","message":"/orbit-gate-ping <nonce>"}` after startup. Pi executes the handler with **zero LLM calls**, emits the `notify` frame echoing `<nonce>`, and responds `{"disposition":"handled"}`:
      ```json
      > {"id":"ping1","type":"prompt","message":"/orbit-gate-ping nonce-42"}
      < {"type":"extension_ui_request","id":"ec0420ae-01db-48dd-be28-16298e0ea0b6","method":"notify","message":"ORBIT_GATE_PONG:nonce-42","notifyType":"info"}
@@ -166,8 +166,8 @@ Measured in `bgj_7ae423a50252`. Replay fixture: [`src/runner-go/testdata/pi/gate
 
 When an assistant turn returns two tool calls (`toolu_par_1`, `toolu_par_2`):
 
-- PI invokes `tool_call` **sequentially**: only **1** `extension_ui_request` (`method: "select"`) was emitted while `toolu_par_1` awaited approval (`concurrentSelectsBeforeFirstReply: 1`).
-- Once `toolu_par_1` was approved (`{"type":"extension_ui_response","id":"...","value":"allow_once"}`), PI started executing `toolu_par_1` asynchronously and immediately invoked `tool_call` for `toolu_par_2`.
+- Pi invokes `tool_call` **sequentially**: only **1** `extension_ui_request` (`method: "select"`) was emitted while `toolu_par_1` awaited approval (`concurrentSelectsBeforeFirstReply: 1`).
+- Once `toolu_par_1` was approved (`{"type":"extension_ui_response","id":"...","value":"allow_once"}`), Pi started executing `toolu_par_1` asynchronously and immediately invoked `tool_call` for `toolu_par_2`.
 - Denying `toolu_par_2` (`value: "deny"`) produced `tool_execution_end { toolCallId: "toolu_par_2", isError: true, text: "Denied by Orbit gate (choice=deny)" }` **before** `toolu_par_1` finished (`tool_execution_end` order can differ from call order, while `toolResult` messages are committed in call order).
 
 ### 3.4 `abort` and Pipe-Close Behavior While a Dialog Is Pending (`2e-2`, `2e-3`)
@@ -195,7 +195,7 @@ Measured in `bgj_6f2146b806c3` and `bgj_5edfb9458999`. Replay fixture: [`src/run
 
 ### 4.2 Baseline `bash` Secret Leakage vs `spawnHook` Scrubbing
 
-- **Baseline without replacement (`3a`)**: Built-in `bash` inherits the full PI process environment **and** injects session metadata:
+- **Baseline without replacement (`3a`)**: Built-in `bash` inherits the full Pi process environment **and** injects session metadata:
   ```text
   ANTHROPIC_API_KEY=CANARY_ANT_SECRET_777
   OPENAI_API_KEY=CANARY_OAI_SECRET_888
@@ -207,12 +207,12 @@ Measured in `bgj_6f2146b806c3` and `bgj_5edfb9458999`. Replay fixture: [`src/run
   ```
 - **Replacing built-in `bash` (`3b`, `3c`)**:
   - **Both** `createBashToolDefinition(cwd, { exposeSessionEnvironment: false, spawnHook })` and `createBashTool(cwd, { exposeSessionEnvironment: false, spawnHook })` work with `pi.registerTool(...)` and completely replace the built-in `bash` tool (prefer `createBashToolDefinition` to match the `ToolDefinition` TypeScript signature).
-  - **Subtle `PATH` leak caught (`3c`)**: PI's `getShellEnv()` prepends `<PI_CODING_AGENT_DIR>/bin` to `PATH` before invoking `spawnHook`. `spawnHook` must both remove secret/`PI_*` env keys **and** strip any `PATH` segment under `PI_CODING_AGENT_DIR` (`bgj_5edfb9458999`).
+  - **Subtle `PATH` leak caught (`3c`)**: Pi's `getShellEnv()` prepends `<PI_CODING_AGENT_DIR>/bin` to `PATH` before invoking `spawnHook`. `spawnHook` must both remove secret/`PI_*` env keys **and** strip any `PATH` segment under `PI_CODING_AGENT_DIR` (`bgj_5edfb9458999`).
   - With `spawnHook` scrubbing + `exposeSessionEnvironment: false`, `env` inside both direct `bash` and Codemode `tools.bash` returned `CLEAN_ENV` / `CM_CLEAN_ENV` with zero canary keys or `PI_CODING_AGENT_DIR`.
 
-### 4.3 `bwrap` Compatibility with PI's `bash` Execution (`3b`, Owner Ruling #2)
+### 4.3 `bwrap` Compatibility with Pi's `bash` Execution (`3b`, Owner Ruling #2)
 
-Wrapping `ctx.command` inside `spawnHook` with `bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind <ws> <ws> --tmpfs <PI_CODING_AGENT_DIR> --chdir <cwd> --die-with-parent -- bash -lc '<cmd>'` succeeded cleanly inside PI's `bash` tool:
+Wrapping `ctx.command` inside `spawnHook` with `bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind <ws> <ws> --tmpfs <PI_CODING_AGENT_DIR> --chdir <cwd> --die-with-parent -- bash -lc '<cmd>'` succeeded cleanly inside Pi's `bash` tool:
 
 - `cat <PI_CODING_AGENT_DIR>/auth.json` → `cat: .../auth.json: No such file or directory` (hidden by `--tmpfs`).
 - `touch <outside-workspace-file>` → failed on read-only root (`outsideFileCreated: false`).
@@ -299,7 +299,7 @@ Wait for **`agent_settled`** (not `agent_end`) to detect turn completion, becaus
 1. **Tool batch behavior (`steer_during_2_tools` and `steer_during_approval`)**:
    - When an assistant turn emitted 2 tool calls (`tc_slow_1` sleeping 0.8 s, `tc_after_2` writing a marker file) and `steer` arrived while `tc_slow_1` was running, **both tool calls completed** (`secondToolFileCreated: true`), and then `STEER_NOW_99: change plan` was dequeued and delivered **before the next LLM call** (`SAW_STEER_AFTER_TOOL1`).
    - Similarly, when `steer` arrived while `tc_appr_1` was blocked on an approval dialog (`select`), approving `tc_appr_1` still ran `tc_appr_2` (`afterAppr2FileCreated: true`), and then delivered `STEER_WHILE_DIALOG` before the next LLM call.
-   - **Product implication**: PI's `steer` is an **after-current-tool-batch steering injection**, not a mid-tool interrupt. If a user explicitly stops/cancels work, send `clear_queue` + cancel pending dialogs + `abort`.
+   - **Product implication**: Pi's `steer` is an **after-current-tool-batch steering injection**, not a mid-tool interrupt. If a user explicitly stops/cancels work, send `clear_queue` + cancel pending dialogs + `abort`.
 2. **Exact hook for target-bound claim receipts (`SESSION_PI_STEER_V1` + `SESSION_CURRENT_WORK_ROUTING_V1`)**:
    - `pi.on("input")` fires at **command intake/queuing time** — including for bare prompts that are subsequently rejected and `follow_up` messages that are later removed by `clear_queue`. It is **not** a claim receipt.
    - `pi.on("message_start")` filtered to `ev.message?.role === "user"` fires **exclusively** when the message is actually dequeued and committed into a turn for model execution (0 false positives on rejected prompts or cleared `follow_up`s). Emitting `ctx.ui.setStatus("orbit-claim-receipt", JSON.stringify({ kind: "orbit_input_claim_receipt", sessionId, turnSeq, timestamp, text }))` inside `message_start` produces an exact, target-bound claim receipt right after `queue_update(steering: [])`:
@@ -325,7 +325,7 @@ Measured in `bgj_0c202f400068`, `bgj_04d9d21f6ee0`, and `bgj_562dd3250e7e`. Repl
 
 All four dialects were configured in a single `PI_CODING_AGENT_DIR/models.json` with `contextWindow`, `maxTokens`, `cost`, `reasoning: true`, and `input: ["text", "image"]`, and exercised in one resident RPC process via `set_model` at `--thinking medium`:
 
-| Orbit Dialect | PI `api` Field | HTTP Endpoint & Auth Header | Reasoning / Max Tokens Wire Shape | Image Block Serialization (`bgj_562dd3250e7e`) |
+| Orbit Dialect | Pi `api` Field | HTTP Endpoint & Auth Header | Reasoning / Max Tokens Wire Shape | Image Block Serialization (`bgj_562dd3250e7e`) |
 | --- | --- | --- | --- | --- |
 | Anthropic | `anthropic-messages` | `POST <baseUrl>/v1/messages?beta=true`, `x-api-key: <key>` | `thinking: { type: "enabled", budget_tokens: 7168, display: "summarized" }`, `max_tokens: 8192` | `{ type: "image", source: { type: "base64", media_type: "image/png", data } }` |
 | OpenAI (Responses) | `openai-responses` | `POST <baseUrl>/responses`, `Authorization: Bearer <key>` | `reasoning: { effort: "medium", summary: "auto" }`, `max_output_tokens: 16384`, `prompt_cache_key` | `{ type: "input_image", image_url: "data:image/png;base64,..." }` |
@@ -334,13 +334,13 @@ All four dialects were configured in a single `PI_CODING_AGENT_DIR/models.json` 
 
 **Note on base URL path conventions**: `anthropic-messages` appends `/v1/messages` to `baseUrl`, whereas `openai-responses`, `openai-completions`, and `google-generative-ai` expect the version segment (`/v1` or `/v1beta`) inside `baseUrl` and append `/responses`, `/chat/completions`, and `/models/<id>:streamGenerateContent` respectively.
 
-**Note on image validation (`bgj_04d9d21f6ee0` vs `bgj_562dd3250e7e`)**: PI runs every prompt image through `@silvia-odwyer/photon-node` WASM (`processImage` / `resizeImage`). Valid PNGs (`clankolas.png`, 718,740 base64 chars) forwarded cleanly on all 4 dialects. Malformed/corrupt PNG bytes that Photon cannot decode are silently replaced with text `[Image omitted: could not be resized below the inline image size limit.]` without failing the turn.
+**Note on image validation (`bgj_04d9d21f6ee0` vs `bgj_562dd3250e7e`)**: Pi runs every prompt image through `@silvia-odwyer/photon-node` WASM (`processImage` / `resizeImage`). Valid PNGs (`clankolas.png`, 718,740 base64 chars) forwarded cleanly on all 4 dialects. Malformed/corrupt PNG bytes that Photon cannot decode are silently replaced with text `[Image omitted: could not be resized below the inline image size limit.]` without failing the turn.
 
 ### 7.2 Normalized Usage & Cost Calculation (`bgj_0c202f400068`)
 
-PI normalizes every dialect's provider usage into a uniform `usage` object on `message_end` and computes USD `cost` locally from `models.json` per-million rates (`totalFromProvider: false`):
+Pi normalizes every dialect's provider usage into a uniform `usage` object on `message_end` and computes USD `cost` locally from `models.json` per-million rates (`totalFromProvider: false`):
 
-| Dialect | Mock Provider Usage Sent | PI Normalized `usage` (`input` / `output` / `cacheRead` / `cacheWrite` / `reasoning` / `totalTokens`) | Computed `cost.total` |
+| Dialect | Mock Provider Usage Sent | Pi Normalized `usage` (`input` / `output` / `cacheRead` / `cacheWrite` / `reasoning` / `totalTokens`) | Computed `cost.total` |
 | --- | --- | --- | ---: |
 | `anthropic-messages` | `in=1000, out=50, cacheRead=200, cacheWrite=100` | `1000 / 50 / 200 / 100 / — / 1350` | `$0.004185` |
 | `openai-responses` | `in=1200, out=60, cached=300, reasoning=10` | `900 / 60 / 300 / 0 / 10 / 1260` (subtracts `cached` from `input`) | `$0.002925` |
@@ -353,9 +353,9 @@ PI normalizes every dialect's provider usage into a uniform `usage` object on `m
    - Creating a session with `--session /path/a/orbit-session-1.jsonl` persisted a single self-contained JSONL file with header `type: "session", version: 3` and UUIDv7 `sessionId`.
    - Copying **only** that `.jsonl` file into a brand-new `HOME`, brand-new `PI_CODING_AGENT_DIR`, and brand-new `cwd` (`cold-moved/moved-session.jsonl`) and launching with `--session <moved-path>` preserved the exact `sessionId`, restored `messageCount: 3`, and sent the full prior conversation to the provider (`COLD_MOVE_SAW_ALPHA_77`).
 2. **Mid-tool `SIGKILL` crash recovery**:
-   - Sending `SIGKILL` to PI while a `bash` (`sleep 30`) tool call was in flight left the `.jsonl` file cleanly ending at the assistant `tool_use` entry (`session`, `model_change`, `thinking_level_change`, `message:system`, `message:user`, `message:assistant`, ..., `message:assistant`).
-   - Reopening the crashed `.jsonl` file in a fresh PI process succeeded with `reopenedMessageCount: 7`. On the next user prompt, PI **automatically synthesized a `tool_result` with `is_error: true`** for the orphaned `tool_use` block before appending the new user message (`recoveryReqMessagesSummary`: `assistant[tool_use] → user[tool_result:err] → user[text]`), allowing the session to continue cleanly (`CRASH_RECOVERED_OK`).
-   - **Runner cleanup note**: Because `SIGKILL` bypasses PI's `SIGTERM` handler (`killTrackedDetachedChildren()`), Orbit's runner must still kill the process group/tree on hard kill (existing Orbit runner process-tree discipline).
+   - Sending `SIGKILL` to Pi while a `bash` (`sleep 30`) tool call was in flight left the `.jsonl` file cleanly ending at the assistant `tool_use` entry (`session`, `model_change`, `thinking_level_change`, `message:system`, `message:user`, `message:assistant`, ..., `message:assistant`).
+   - Reopening the crashed `.jsonl` file in a fresh Pi process succeeded with `reopenedMessageCount: 7`. On the next user prompt, Pi **automatically synthesized a `tool_result` with `is_error: true`** for the orphaned `tool_use` block before appending the new user message (`recoveryReqMessagesSummary`: `assistant[tool_use] → user[tool_result:err] → user[text]`), allowing the session to continue cleanly (`CRASH_RECOVERED_OK`).
+   - **Runner cleanup note**: Because `SIGKILL` bypasses Pi's `SIGTERM` handler (`killTrackedDetachedChildren()`), Orbit's runner must still kill the process group/tree on hard kill (existing Orbit runner process-tree discipline).
 
 ---
 

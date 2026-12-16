@@ -294,6 +294,16 @@ class QueuedTailTest {
         val translated = rows("[${accepted("t2", ""","translation":{"state":"DONE","from":"zh-Hans","original":"任务 6 为什么还在排队？"}""")}]")
         assertEquals("任务 6 为什么还在排队？", cancellableHeldTurn(translated, emptyList())?.words)
     }
+    /** Cancel on every accepted bubble with no echo yet (web `AcceptedTurnCancelCtx`), not only the one under the held tag. */
+    @Test fun everyAcceptedHeadWithNoEchoIsCancellable() {
+        fun accepted(turnId: String, extra: String = "") =
+            """{"turnId":"$turnId","kind":"message","placement":"accepted","content":"msg $turnId","attachments":[]$extra}"""
+        val listed = rows("[${accepted("t1")},${accepted("t2")},${accepted("t0", ""","opening":true""")}]")
+        assertEquals(setOf("t1", "t2"), cancellableAcceptedTurns(listed, emptyList()).keys)
+        assertEquals(HeldCancel("t1", "msg t1"), cancellableAcceptedTurns(listed, emptyList())["t1"])
+        val echo = RunEvent("user", 4, buildJsonObject { put("text", "msg t1") }, "t1")
+        assertEquals("an echoed one is the runner's", setOf("t2"), cancellableAcceptedTurns(listed, listOf(echo)).keys)
+    }
     /** A message accepted but waiting for a full runner, or queued, is on its way until its echo lands; a receipt never is. */
     @Test fun aTurnIsOnItsWayUntilItsEcho() {
         val accepted = rows("""[{"turnId":"t2","kind":"message","placement":"accepted","content":"ship it","attachments":[]}]""")

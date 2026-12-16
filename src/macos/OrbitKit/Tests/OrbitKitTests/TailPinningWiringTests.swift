@@ -211,16 +211,14 @@ final class TailPinningWiringTests: XCTestCase {
                       "feathers the blur out over fadeHeight with a vertical alpha mask")
     }
 
-    /// No scroll-edge effect at the top of the transcript. With the capsule in the bar the phone
-    /// switched the top edge to its hard style on its own — a frosted strip and a hairline (the owner,
-    /// 2026-10-16: not that) — and the soft style drew a blur-to-clear gradient under the bar (the
-    /// owner, 2026-11-11: not that either). The transcript hides the effect.
-    func testTheTopEdgeHasNoScrollEdgeEffect() throws {
+    /// The transcript's top edge is the soft scroll-edge effect on iOS, like every list (the owner,
+    /// 2026-12-16, 01-board D3 = B), no longer hidden. `ListHeaderEdgeWiringTests` pins the edge
+    /// helper itself; this pins that the transcript list still asks for it.
+    func testTheTranscriptAsksForTheSoftTopEdge() throws {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let list = try section(source, from: "private var rowsList: some View {", to: "private func follows(")
-        XCTAssertTrue(list.contains(".noTopEdgeEffect()"), "the transcript turns the top edge effect off")
-        let edge = try section(source, from: "@ViewBuilder func noTopEdgeEffect()", to: "#else")
-        XCTAssertTrue(edge.contains("scrollEdgeEffectHidden(true, for: .top)"), "by hiding it")
+        XCTAssertTrue(list.contains(".transcriptTopEdge()"), "the transcript asks for its top edge")
+        XCTAssertFalse(list.contains("noTopEdgeEffect"), "the top edge effect is no longer turned off")
     }
 
     /// The jump-to-latest button answers "is the tail out of view?", not only "did the reader scroll

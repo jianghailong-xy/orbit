@@ -50,6 +50,9 @@ class AccountSandboxesTest {
         assertEquals(canary.id, active[0].row.id)
         assertTrue(active[0].coreHours > active[1].coreHours)
         assertEquals(webBuilder.id, active[1].row.id)
+        // A queued one adds nothing while it waits: no share, even when it ran earlier this month.
+        val waiting = canary.copy(state = "QUEUED")
+        assertEquals(0.0, AccountSandboxes.activeRows(listOf(waiting), current).single().coreHours, 1e-9)
 
         assertEquals(2, AccountSandboxes.stoppedByTurningOff(rows).size)
         val cancelledRow = rows.first { it.state == "CANCELLED" }

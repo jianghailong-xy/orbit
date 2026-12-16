@@ -213,12 +213,12 @@ func engineSpecsFor(goos string) []engineSpec {
 			loginHeadless: "connect a DeepSeek API key in Orbit; only a real model request validates it",
 		},
 		{
-			name:          "PI",
+			name:          "Pi",
 			bin:           providerPi,
 			installCmd:    piInstallDescription,
 			updateCmd:     piInstallDescription,
-			installAlt:    "install PI from Orbit or run orbit doctor",
-			loginHeadless: "connect a model provider key for PI in Orbit, or configure ~/.pi/agent on this runner",
+			installAlt:    "install Pi from Orbit or run orbit doctor",
+			loginHeadless: "connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner",
 		},
 		{
 			name: "Cursor CLI",

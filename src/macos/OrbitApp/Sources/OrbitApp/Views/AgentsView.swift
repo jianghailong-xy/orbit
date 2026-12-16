@@ -322,19 +322,17 @@ struct AgentContentColumn: View {
             // this *column* draws: entering one replaces the workspace's list here, with the
             // folder's page carrying the column's own back button, while the detail pane beside it
             // goes on following the selected session. A phone never reads this — its folder page is
-            // a frame the compact stack pushes (`CompactSections`).
-            if let address = app.projectSessionsColumn, rowNavigation == .selection {
-                SessionProjectPage(address: address, rowNavigation: rowNavigation)
+            // a frame the compact stack pushes (`CompactSections`). A project's sessions never take
+            // this column's place: they sit in a column at the conversation's right edge
+            // (`AgentConsoleDetail`), as on the Mac and web desktop.
+            //
+            // `rowNavigation == .selection`: a phone's folder frame is at the bottom of its stack
+            // too, so without it this root swapped its list for a hidden copy of the pushed folder
+            // page, and the list came back from Back rebuilt, scrolled to the top.
+            if let address = app.folderColumn, rowNavigation == .selection {
+                SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
             } else {
-                // `rowNavigation == .selection` for the same reason as the project page above: a
-                // phone's folder frame is at the bottom of its stack too, so without it this root
-                // swapped its list for a hidden copy of the pushed folder page, and the list came
-                // back from Back rebuilt, scrolled to the top.
-                if let address = app.folderColumn, rowNavigation == .selection {
-                    SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
-                } else {
-                    workspaceList
-                }
+                workspaceList
             }
             #else
             // On the Mac, a project's sessions page stands in a right-hand column beside the
@@ -391,8 +389,7 @@ struct AgentContentColumn: View {
         // text); the hits replace the list's sections until the field is cleared (see `AgentPanes`).
         .sessionListSearch(text: $searchQuery,
                            fromBottom: SessionListPresentation.resolve(
-                               isCompactWidth: horizontalSizeClass == .compact).searchesFromBottom,
-                           isEnabled: rowNavigation != .selection || app.projectSessionsColumn == nil)
+                               isCompactWidth: horizontalSizeClass == .compact).searchesFromBottom)
         // The query outlives `AgentPanes`' rebuild on a workspace switch (`.id(a.id)`), and a switch
         // keeps it: search mode ends only at the field's close button, and the hits span every
         // workspace anyway.
@@ -2216,16 +2213,43 @@ struct AgentConsoleDetail: View {
         // active conversation is showing, hide the split detail's outer nav bar because
         // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
         // strictly across the conversation column.
+        // The project's sessions sit in a column at the conversation's right edge, as on the Mac and
+        // web desktop (docs/mocks/project-sessions-column): docked while the conversation keeps its
+        // 480pt beside it, otherwise floating over its edge once the header's button asks for it.
+        // A docked task holds the right-hand slot first, as on the Mac.
+        let projectColumn: SessionProjectAddress? = showsActiveConversation && iPadTaskSidebarWidth == nil
+            ? app.iPadProjectColumnAddress : nil
+        let projectOverlay = projectColumn != nil && app.iPadProjectColumnVisibility.overlay
+        let projectWidth = CGFloat(AppModel.iPadProjectColumnWidth)
         HStack(spacing: 0) {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .trailing) {
+                    if projectOverlay, let address = projectColumn {
+                        SessionProjectPage(address: address, rowNavigation: .selection,
+                                           onClose: { app.setIPadProjectColumnFolded(true) })
+                            .frame(width: projectWidth)
+                            .frame(maxHeight: .infinity)
+                            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+                            .shadow(color: .black.opacity(0.18), radius: 12)
+                    }
+                }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
                 Divider()
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
                     .frame(width: sidebarWidth)
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            } else if !projectOverlay, let address = projectColumn {
+                Divider()
+                SessionProjectPage(address: address, rowNavigation: .selection)
+                    .frame(width: projectWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
+        }
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+            app.updateIPadProjectColumnLayout(detailWidth: width)
         }
         .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
         #else

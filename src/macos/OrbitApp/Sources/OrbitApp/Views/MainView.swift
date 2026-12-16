@@ -65,42 +65,103 @@ struct MainView: View {
     private var inSettings: Bool { model.selectedSection == .settings || model.selectedSection == .runners }
     #endif
 
+    #if os(iOS)
+    private var iPadSidebarColumn: some View {
+        sidebar
+            // Wide enough that a workspace and its runner both survive: two rows can share a
+            // name ("orbit" on two different runners) and the runner is what tells them apart,
+            // so truncating it costs the only distinguishing text on the row.
+            .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
+    }
+
+    /// Drive's column while its chat is docked: the window less the sidebar (when it shows) and the Wiki card's width
+    /// with its 8pt gaps, so Drive's card is as wide as the Wiki's.
+    private var driveColumnWidth: CGFloat {
+        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16
+        return max(320, windowWidth - sidebar - card - 1)
+    }
+
+    private var iPadDetailColumn: some View {
+        // The page is kept mounted under the task, so the conversation's scroll position and
+        // its live transcript are exactly what closing returns to. Over an active conversation
+        // on a roomy iPad window, the task docks as a trailing column beside the conversation
+        // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
+        // the overlay here.
+        let dockedTask = iPadTaskSidebarDocked
+        return ZStack {
+            SectionDetail(section: model.selectedSection)
+                .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
+                .environment(\.wikiChatBesideShell, true)
+                .orbitPaneBackground()
+                .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
+            if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+        }
+    }
+    #endif
+
     var body: some View {
         @Bindable var model = model
         Group {
             #if os(iOS)
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                sidebar
-                    // Wide enough that a workspace and its runner both survive: two rows can share a
-                    // name ("orbit" on two different runners) and the runner is what tells them apart,
-                    // so truncating it costs the only distinguishing text on the row.
-                    .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
-            } content: {
-                SectionContent(section: model.selectedSection)
-                    .orbitPaneBackground()
-                    // The regular-iPad session column carries a visible three-way scope control and
-                    // two-line rows — but SwiftUI reads *this column's own* width for the size class
-                    // the column sees. At the previous 330 ideal it settled near 282pt and reported
-                    // `.compact`, which quietly routed the column through the iPhone layout: large
-                    // title instead of inline, no scope control, iPhone row density. Ask for width
-                    // that clears the regular threshold, and leave SwiftUI free to collapse the split
-                    // when the window narrows.
-                    .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
-            } detail: {
-                // The page is kept mounted under the task, so the conversation's scroll position and
-                // its live transcript are exactly what closing returns to. Over an active conversation
-                // on a roomy iPad window, the task docks as a trailing column beside the conversation
-                // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
-                // the overlay here.
-                let dockedTask = iPadTaskSidebarDocked
-                ZStack {
-                    SectionDetail(section: model.selectedSection)
-                        .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
-                        .orbitPaneBackground()
-                        .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
-                    if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+            // The wiki chat's card stands beside the whole split view, not inside the page's column, so the page's
+            // toolbar stays over the page and the chat's head is the top of its card (the web's and the Mac's).
+            HStack(spacing: 0) {
+                if model.selectedSection == .drive && !DriveChatDock.docked(model) {
+                    // Drive with its chat folded (or on Trash, Storage) has no middle column: the drive is the page,
+                    // the whole width. Two columns fold the sidebar to `.detailOnly` where three fold it to
+                    // `.doubleColumn`; the binding maps one onto the other so the kept preference is unchanged.
+                    NavigationSplitView(columnVisibility: Binding(
+                        get: { columnVisibility == .all ? .all : .detailOnly },
+                        set: { columnVisibility = $0 == .detailOnly ? .doubleColumn : .all })) {
+                        iPadSidebarColumn
+                    } detail: {
+                        iPadDetailColumn
+                    }
+                } else if model.selectedSection == .drive {
+                    // With its chat open, Drive is the middle column and the chat's card the last, as wide as the
+                    // Wiki's card: the drive's column is sized to leave exactly that, so the drive stays the page and
+                    // its title, search and toolbar end where the card begins. `.balanced` tiles the columns with the
+                    // sidebar folded too: the automatic style overlays them there (portrait), which left the chat
+                    // alone on screen. The drive's minimum lets iPadOS narrow it rather than drop it.
+                    NavigationSplitView(columnVisibility: $columnVisibility) {
+                        iPadSidebarColumn
+                    } content: {
+                        SectionContent(section: model.selectedSection)
+                            .orbitPaneBackground()
+                            .navigationSplitViewColumnWidth(min: 320, ideal: driveColumnWidth, max: driveColumnWidth)
+                    } detail: {
+                        iPadDetailColumn
+                    }
+                    .navigationSplitViewStyle(.balanced)
+                } else {
+                    NavigationSplitView(columnVisibility: $columnVisibility) {
+                        iPadSidebarColumn
+                    } content: {
+                        SectionContent(section: model.selectedSection)
+                            .orbitPaneBackground()
+                            // The regular-iPad session column carries a visible three-way scope control and
+                            // two-line rows — but SwiftUI reads *this column's own* width for the size class
+                            // the column sees. At the previous 330 ideal it settled near 282pt and reported
+                            // `.compact`, which quietly routed the column through the iPhone layout: large
+                            // title instead of inline, no scope control, iPhone row density. Ask for width
+                            // that clears the regular threshold, and leave SwiftUI free to collapse the split
+                            // when the window narrows.
+                            // While Scheduled's chat card is the detail column, the list takes the rest so the
+                            // card keeps the Wiki card's width (`iPadChatCardListWidth`).
+                            .navigationSplitViewColumnWidth(min: 320, ideal: iPadChatCardListWidth ?? 420,
+                                                            max: max(480, iPadChatCardListWidth ?? 0))
+                    } detail: {
+                        iPadDetailColumn
+                    }
+                }
+                if let open = iPadWikiChat {
+                    WikiChatSideCard(chat: open.chat, scope: open.space.id,
+                                     width: CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))))
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            .animation(.snappy(duration: 0.25), value: iPadWikiChat != nil)
             #else
             // The web's shell (board docs/mocks/macos-web-alignment, Shared foundation): a flat sidebar sitting
             // directly on the grey canvas (not `NavigationSplitView`, which macOS 26 wraps in a floating Liquid Glass
@@ -189,7 +250,7 @@ struct MainView: View {
                         .transition(.opacity)
                 }
 
-                // A Drive video plays over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
+                // A Drive file opens over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
                 if model.selectedSection == .drive, let drive = model.drive, drive.viewing != nil {
                     DriveFileViewer(model: drive)
                         .ignoresSafeArea()
@@ -458,6 +519,28 @@ struct MainView: View {
         return chat.presented && !chat.asSheet
         #endif
     }
+
+    #if os(iOS)
+    /// The wiki chat open beside the iPad's page: the Wiki's own host decided it is a column, not a phone's sheet.
+    private var iPadWikiChat: (chat: WikiChatModel, space: WikiSpace)? {
+        guard model.selectedSection == .wiki, let chat = model.wikiChat, chat.presented, !chat.asSheet,
+              let space = model.wiki?.currentSpace,
+              WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true) else { return nil }
+        return (chat, space)
+    }
+
+    /// The list column's width while Scheduled's chat card is the detail column: the window less the sidebar, when
+    /// shown, and the Wiki card's width, so the cards are as wide. Nil otherwise. Drive has its own split
+    /// (`driveColumnWidth`).
+    private var iPadChatCardListWidth: CGFloat? {
+        let open = model.selectedSection == .scheduled
+            && (model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false)
+        guard open, windowWidth > 0 else { return nil }
+        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16   // the card and its 8pt gaps
+        return max(320, windowWidth - sidebar - card - 1)
+    }
+    #endif
 
     /// A drawer row tapped in portrait folds the sidebar laid over the list. It folds as the shell's
     /// portrait fold does (`folded`), so it is not saved as the reader's choice and comes back once
@@ -2111,23 +2194,11 @@ struct MacPagePanel: View {
                     WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
                         .accessibilityIdentifier("scheduled-chat-panel")
                 }
-            } else if driveRoot, let drive = model.drive {
-                if let chat = driveChatOpen, driveChatPlacement == .docked {
-                    if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)),
-                       drive.selection.count == 1 {
-                        MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
-                            DriveDetailColumn()
-                        }
-                    }
-                    MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),
-                                          radius: panelRadius) {
-                        WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
-                            .accessibilityIdentifier("drive-chat-panel")
-                    }
-                } else if driveChatOpen == nil, drive.selection.count == 1 {
-                    MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
-                        DriveDetailColumn()
-                    }
+            } else if driveRoot, let chat = driveChatOpen, driveChatPlacement == .docked {
+                MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),
+                                      radius: panelRadius) {
+                    WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
+                        .accessibilityIdentifier("drive-chat-panel")
                 }
             }
         }
@@ -2575,11 +2646,8 @@ struct SectionContent: View {
             #if os(macOS)
             DriveContentColumn()
             #else
-            // The iPad's column is the phone's pages, on the section's stack (documents board 01-ios).
-            NavigationStack(path: Bindable(model).driveStack) {
-                DriveFolderPage(folderID: nil, name: DriveLogic.title)
-                    .navigationDestination(for: NavNode.self) { node in DriveDestination(node: node) }
-            }
+            // With its chat docked the iPad's Drive is the middle column (`MainView`), the chat the detail.
+            DriveStack()
             #endif
         case .scheduled:
             // The phone's drawer and the iPad's sidebar open the phone's page; the Mac's source list opens the web
@@ -2606,6 +2674,9 @@ struct SectionContent: View {
 /// Right column: detail for the selection. Each section shows its own detail; single-pane
 /// sections fall through to a neutral placeholder.
 struct SectionDetail: View {
+    #if os(iOS)
+    @Environment(AppModel.self) private var model
+    #endif
     let section: AppSection
 
     var body: some View {
@@ -2617,10 +2688,18 @@ struct SectionDetail: View {
         case .wiki:
             WikiDetailPane().wikiChatHost()   // the chat's third column beside the page (wiki-chat design §9)
         case .drive:
-            // The Drive chat's third column, open by default (board drive-chat 02 ① ②); folded away, the inspector
-            // beside the list on a Mac (board 03-mac ①), Trash's summary or Storage's rankings, and the iPad's empty
-            // Drive, each with the round button.
+            // The Drive chat's third column on a Mac, open by default (board drive-chat 02 ① ②); a Mac's files page
+            // has no column but the chat.
+            #if os(macOS)
             DriveChatColumn()
+            #else
+            // The iPad's Drive: the chat's column while it is docked, else the drive itself, the whole width.
+            if DriveChatDock.docked(model) {
+                DriveChatDockedColumn()
+            } else {
+                DriveStack()
+            }
+            #endif
         case .scheduled:
             #if os(iOS)
             // The detail is the page's own bottom panel; the chat, while open, is this column (board scheduled-chat

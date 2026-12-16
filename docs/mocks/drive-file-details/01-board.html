@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drive · file details pane</title>
+<style>
+  :root {
+    --bg: #fff; --bg-hover: #f5f6f7; --border: #dee0e3; --border-subtle: #eceef1;
+    --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e; --brand: #3370ff; --brand-strong: #245bdb;
+    --font: -apple-system, BlinkMacSystemFont, Inter, 'PingFang SC', 'Noto Sans SC', sans-serif;
+    --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9ebef; font-family: var(--font); color: var(--text-1); }
+  .board { width: 2140px; padding: 40px; background: #f3f4f6; }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lede { margin: 0 0 28px; color: var(--text-2); font-size: 15px; max-width: 1500px; line-height: 1.5; }
+  .row { display: flex; gap: 32px; align-items: flex-start; }
+  .frame { flex: none; }
+  .tag { font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+  .tag small { font-weight: 400; color: var(--text-2); }
+  .rec { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: #1f2329; color: #fff; font-size: 12px; font-weight: 500; }
+  .shot { width: 418px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); display: block; }
+
+  /* the pane as drawn in the proposal */
+  .pane { width: 418px; background: var(--bg); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+          padding: 20px 20px 22px; font-size: 13.5px; position: relative; }
+  .pane.tall { min-height: 550px; }
+  .head { display: flex; gap: 12px; align-items: flex-start; }
+  .kind { flex: none; width: 40px; height: 40px; border-radius: 9px; background: #f2f3f5; display: grid; place-items: center; color: var(--text-2); }
+  .kind svg { width: 20px; height: 20px; }
+  .name { margin: 0; font-size: 16px; font-weight: 600; line-height: 21px; word-break: break-word; }
+  .sub { color: var(--text-3); font-size: 12.5px; margin-top: 2px; }
+  .actions { display: flex; gap: 8px; margin: 16px 0 0; }
+  .btn { height: 32px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--border); background: #fff; font: inherit; font-size: 14px;
+         display: inline-flex; align-items: center; gap: 6px; color: var(--text-1); }
+  .btn svg { width: 14px; height: 14px; }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.more { padding: 0 8px; color: var(--text-2); }
+  .btn.grow { flex: 1; justify-content: center; }
+  .rule { height: 1px; background: var(--border-subtle); margin: 18px 0 14px; }
+  .facts { margin: 0; display: grid; gap: 14px; }
+  .fact dt { color: var(--text-3); font-size: 12px; margin-bottom: 3px; }
+  .fact dd { margin: 0; line-height: 19px; }
+  .muted { color: var(--text-3); }
+  .link { color: var(--brand); }
+  .by { display: flex; gap: 6px; align-items: baseline; }
+  .by .link { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .loc { display: flex; align-items: center; gap: 6px; }
+  .loc .crumb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .loc .crumb span.sep { color: var(--text-3); margin: 0 4px; }
+  .icon-btn { flex: none; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--text-3); }
+  .icon-btn.hover { background: var(--bg-hover); color: var(--text-1); }
+  .icon-btn svg { width: 14px; height: 14px; }
+  .tip { position: absolute; background: #1f2329; color: #fff; font-size: 12px; padding: 5px 8px; border-radius: 6px; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 11px; background: #f2f3f5; color: var(--text-2); font-size: 12.5px; }
+
+  /* option B: today's two columns, label column fitted */
+  .factsB { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 8px 16px; margin: 14px 0 16px; }
+  .factsB dt { color: var(--text-3); }
+  .factsB dd { margin: 0; }
+
+  /* marks */
+  .mark { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #e8590c; color: #fff; font-size: 12px; font-weight: 700;
+          display: grid; place-items: center; box-shadow: 0 0 0 2px #fff; }
+
+  .notes { flex: 1; min-width: 0; background: #fff; border-radius: 12px; padding: 22px 26px; font-size: 14px; line-height: 1.55; }
+  .notes h3 { margin: 0 0 10px; font-size: 15px; }
+  .notes h3 + * { margin-top: 0; }
+  .notes ol, .notes ul { margin: 0 0 16px; padding-left: 20px; }
+  .notes li { margin-bottom: 6px; }
+  .notes code { font-family: var(--mono); font-size: 12.5px; background: #f2f3f5; padding: 1px 5px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; margin-bottom: 16px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--border-subtle); }
+  th { color: var(--text-2); font-weight: 500; }
+  .q { background: #fff8e6; border-radius: 10px; padding: 14px 18px; }
+  .q b.h { display: block; margin-bottom: 4px; }
+  .q p { margin: 0 0 10px; }
+  .section { margin-top: 40px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>Drive · file details pane</h1>
+  <p class="lede">The pane that opens beside the list for a file with no preview (and for folders). Today it reads like a form: a label column too narrow for its own labels,
+    a bare time with no day, a path that repeats the name, a "None" row, and the actions below the facts. The proposal puts what the file is and what you can do with it at the top,
+    then answers the three questions the facts are for: <b>when and by whom</b>, <b>where it lives</b>, <b>what else exists of it</b>.</p>
+
+  <div class="row">
+    <!-- ① today -->
+    <div class="frame">
+      <p class="tag">① Today <small>· your screenshot, 418 wide</small></p>
+      <div style="position:relative">
+        <img class="shot" src="today.png" alt="">
+        <div class="mark" style="left:-11px;top:258px">1</div>
+        <div class="mark" style="left:104px;top:51px">2</div>
+        <div class="mark" style="left:200px;top:92px">3</div>
+        <div class="mark" style="left:392px;top:196px">4</div>
+        <div class="mark" style="left:392px;top:324px">5</div>
+      </div>
+    </div>
+
+    <!-- ② proposal A -->
+    <div class="frame">
+      <p class="tag">② Proposal A <span class="rec">Recommended</span> <small>· stacked facts, actions first</small></p>
+      <div class="pane tall">
+        <div class="head">
+          <div class="kind"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M9 2.5v2h1.5v1.5H9v1.5h1.5V9H9v1.5"/><rect x="8.3" y="11" width="2.6" height="3" rx=".6"/></svg></div>
+          <div>
+            <h2 class="name">trace-issue-mining.zip</h2>
+            <div class="sub">ZIP archive · 240 KB</div>
+          </div>
+        </div>
+        <div class="actions">
+          <span class="btn grow"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Download</span>
+          <span class="btn primary grow"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5 9.5 6.5M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>Share link…</span>
+          <span class="btn more">···</span>
+        </div>
+        <div class="rule"></div>
+        <dl class="facts">
+          <div class="fact"><dt>Last written</dt>
+            <dd>Today at 14:18</dd>
+            <dd class="by"><span class="muted">by</span><span class="link">Agent in 海量Trace问题挖掘方案</span></dd></div>
+          <div class="fact"><dt>Location</dt>
+            <dd class="loc">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#8f959e" stroke-width="1.4"><path d="M1.5 4h4.5l1.5 1.5h7v8h-13z"/></svg>
+              <span class="crumb"><span class="link">Drive</span><span class="sep">›</span><span class="link">Trace Issue Mining</span></span>
+              <span class="icon-btn hover"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg></span>
+            </dd></div>
+          <div class="fact"><dt>Earlier versions</dt><dd class="muted">None</dd></div>
+        </dl>
+        <div class="tip" style="left:318px;top:256px">Copy path</div>
+        <div class="mark" style="left:-11px;top:18px">2</div>
+        <div class="mark" style="left:-11px;top:82px">5</div>
+        <div class="mark" style="left:-11px;top:150px">3</div>
+        <div class="mark" style="left:-11px;top:226px">4</div>
+        <div class="mark" style="left:-11px;top:286px">1</div>
+      </div>
+    </div>
+
+    <!-- ③ proposal A, edge states -->
+    <div class="frame">
+      <p class="tag">③ A, the full case <small>· shared, earlier versions, long name, you wrote it</small></p>
+      <div class="pane">
+        <div class="head">
+          <div class="kind"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2.5h7l3.5 3.5v11.5H5z"/><path d="M8 10h4.5M8 13h4.5M8 7h2"/></svg></div>
+          <div>
+            <h2 class="name">ios-perf-launch-trace-2026-12-14-iphone17pro-cold-start.trace.json</h2>
+            <div class="sub">JSON · 18.4 MB</div>
+          </div>
+        </div>
+        <div class="actions">
+          <span class="btn grow"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Download</span>
+          <span class="btn primary grow"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5 9.5 6.5M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>Share link…</span>
+          <span class="btn more">···</span>
+        </div>
+        <div class="rule"></div>
+        <dl class="facts">
+          <div class="fact"><dt>Last written</dt>
+            <dd>Dec 3, 2026 at 19:55</dd>
+            <dd class="by"><span class="muted">by</span><span>You</span></dd></div>
+          <div class="fact"><dt>Location</dt>
+            <dd class="loc">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#8f959e" stroke-width="1.4"><path d="M1.5 4h4.5l1.5 1.5h7v8h-13z"/></svg>
+              <span class="crumb"><span class="link">Drive</span><span class="sep">›</span><span class="muted">…</span><span class="sep">›</span><span class="link">iPhone 17 Pro</span></span>
+              <span class="icon-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg></span>
+            </dd></div>
+          <div class="fact"><dt>Earlier versions</dt><dd><span class="link">2 in Trash</span></dd></div>
+          <div class="fact"><dt>Shared</dt>
+            <dd><span class="pill">An earlier version</span> <span class="link" style="margin-left:6px">Share this version</span></dd></div>
+        </dl>
+      </div>
+
+      <p class="tag" style="margin-top:24px">④ A, a folder</p>
+      <div class="pane">
+        <div class="head">
+          <div class="kind"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 5h5.5l1.8 1.8h7.7v9.7h-15z"/></svg></div>
+          <div>
+            <h2 class="name">Trace Issue Mining</h2>
+            <div class="sub">Folder</div>
+          </div>
+        </div>
+        <div class="actions">
+          <span class="btn grow">Open</span>
+          <span class="btn more">···</span>
+        </div>
+        <div class="rule"></div>
+        <dl class="facts">
+          <div class="fact"><dt>Last written</dt>
+            <dd>Today at 14:18</dd>
+            <dd class="by"><span class="muted">by</span><span class="link">Agent in 海量Trace问题挖掘方案</span></dd></div>
+          <div class="fact"><dt>Location</dt>
+            <dd class="loc">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#8f959e" stroke-width="1.4"><path d="M1.5 4h4.5l1.5 1.5h7v8h-13z"/></svg>
+              <span class="crumb"><span class="link">Drive</span></span>
+              <span class="icon-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg></span>
+            </dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <!-- ⑤ proposal B -->
+    <div class="frame">
+      <p class="tag">⑤ Proposal B <small>· smallest change: today's layout, fixed</small></p>
+      <div class="pane">
+        <h2 class="name">trace-issue-mining.zip</h2>
+        <div class="sub">ZIP archive · 240 KB</div>
+        <dl class="factsB">
+          <dt>Last written</dt><dd>Today at 14:18</dd>
+          <dt>By</dt><dd><span class="link">Agent in 海量Trace问题挖掘方案</span></dd>
+          <dt>Folder</dt><dd><span class="link">Drive</span><span class="muted"> › </span><span class="link">Trace Issue Mining</span></dd>
+          <dt>Earlier versions</dt><dd class="muted">None</dd>
+        </dl>
+        <div class="actions" style="margin:0">
+          <span class="btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>Download</span>
+          <span class="btn primary"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5 9.5 6.5M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2"/></svg>Share link…</span>
+          <span class="btn more">···</span>
+        </div>
+      </div>
+      <p style="width:418px;color:var(--text-2);font-size:13px;line-height:1.5;margin-top:10px">
+        Same fixes to the words (day on the time, folder instead of a repeated path, label column fitted so nothing wraps), but keeps
+        today's order: facts first, actions under them, a two-column grid. Cheaper; a long agent title or a long name still pushes the buttons down.</p>
+    </div>
+  </div>
+
+  <div class="row section">
+    <div class="notes">
+      <h3>What changes (numbers match the marks)</h3>
+      <table>
+        <tr><th style="width:40px">#</th><th style="width:330px">Today</th><th>Proposal A</th></tr>
+        <tr><td>1</td><td>Label column is 96 px; "Earlier versions" wraps onto two lines.</td><td>Labels sit above their values (12 px, grey), so no label ever wraps and long values get the full width.</td></tr>
+        <tr><td>2</td><td>"240 KB" under the name; nothing says what the file is.</td><td>A 40 px kind tile (the same icon family the list uses) and "ZIP archive · 240 KB". Folders say "Folder".</td></tr>
+        <tr><td>3</td><td>"Last written 14:18" and "By …" as two rows; the time has no day.</td><td>One fact: the full moment ("Today at 14:18", "Yesterday at 09:02", "Dec 3, 2026 at 19:55"), then "by You / Agent in &lt;session&gt;" (link, clamped to 2 lines, full title on hover). The list keeps its short time.</td></tr>
+        <tr><td>4</td><td>Path <code>/Drive/Trace Issue Mining/trace-issue-mining.zip</code> wraps mid-word and repeats the name above it.</td><td>"Location": the containing folder as a breadcrumb; each part opens that folder (useful from search results). The middle collapses to "…" when long. A copy button copies the full path, which is what the path text was really for.</td></tr>
+        <tr><td>5</td><td>Download / Share link… / ⋯ under the facts, so they move when the facts grow.</td><td>The actions sit under the name, two equal-width buttons plus ⋯, always in the same place. Same items, same order, same ⋯ menu.</td></tr>
+        <tr><td>–</td><td>"Earlier versions: None" in body ink.</td><td>Kept (it is an honest answer), but grey. "2 in Trash" stays a link that opens the list in place, as today.</td></tr>
+      </table>
+      <h3>Unchanged</h3>
+      <ul>
+        <li>The pane's width (336 docked / overlay rules), its close button, the ⋯ menu's items, the Share dialog, Earlier versions' restore list.</li>
+        <li>The viewer's Details panel (<code>inViewer</code>) takes the same facts block but still has no Download / Share buttons, because the viewer's pill holds them.</li>
+        <li>Colours are today's tokens. The ink-first UI spec project (35DrxCFr…) will restyle the primary button and links later. This change does not touch them.</li>
+      </ul>
+      <h3>Files</h3>
+      <ul>
+        <li><code>src/web/src/pages/DrivePage.tsx</code>: <code>DetailsPane</code> markup (head, actions, facts, Location crumb + copy).</li>
+        <li><code>src/web/src/pages/DrivePage.css</code>: <code>.files-pane-*</code> (head, actions, stacked facts).</li>
+        <li><code>src/web/src/lib/drive.ts</code>: a <code>formatMoment()</code> for the long time, plus a kind label ("ZIP archive", "JSON", "PNG image"…) from the extension.</li>
+        <li>Tests next to them. The Mac, iOS and Android details views would each need their own board afterwards.</li>
+      </ul>
+    </div>
+    <div class="notes" style="flex:0 0 560px">
+      <h3>For you to decide</h3>
+      <div class="q">
+        <b class="h">Q1 · Layout</b>
+        <p><b>A (recommended)</b>: name, then actions, then stacked facts. <b>B</b>: today's two-column layout with the wording fixes only.</p>
+        <b class="h">Q2 · Location</b>
+        <p><b>A (recommended)</b>: folder breadcrumb + Copy path button. <b>B</b>: keep the full path text (monospace, no wrap mid-word), and add Copy.</p>
+        <b class="h">Q3 · "Earlier versions: None"</b>
+        <p style="margin:0"><b>A (recommended)</b>: keep it, in grey. <b>B</b>: hide the row when there are none.</p>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

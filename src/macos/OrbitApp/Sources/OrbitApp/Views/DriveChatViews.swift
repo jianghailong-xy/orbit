@@ -3,11 +3,12 @@ import OrbitKit
 
 // The Drive chat on iOS and macOS (board docs/mocks/drive-chat/02-native, owner-approved 2026-11-26): the Wiki chat's
 // model, panel, composer, history and round button (`WikiChatModel` with `ChatOrigin.drive`, `WikiChatPanel`,
-// `WikiChatFab`), docked on Drive. On an iPad at a regular width and on a Mac the panel is the third column, open by
-// default until ✕, which this device keeps per account (frames 1-4); on an iPhone it is a two-height sheet the round
-// button opens (frames 5-8). It is the quiet panel of board drive-chat 03 ②: no ↗, a new chat's examples alone over a
-// composer of `+` and Send, and the folder open with the file open (or the Mac's selection) said in one grey line under
-// the box instead of chips; ✕ stays, the round button being hidden while the panel is open. A chat's change groups and overwrite questions are cards after their turn; the rows a chat made, moved or
+// `WikiChatFab`), docked on Drive. On a Mac the panel is the third column (frames 2-3); on an iPad at a regular width it
+// is the Wiki's card, as wide as the Wiki's, docked on the drive's right with the drive the page, opened and folded by
+// the Agents button in the drive's toolbar; both open by default until folded away, which this device keeps per account.
+// On an iPhone it is a two-height sheet the round button opens (frames 5-8). It is the quiet panel of board drive-chat
+// 03 ②: no ↗, a new chat's examples alone over a composer of `+` and Send, and the folder open with the file open (or
+// the Mac's selection) said in one grey line under the box instead of chips; no ✕ on the iPad, whose Agents button folds it. A chat's change groups and overwrite questions are cards after their turn; the rows a chat made, moved or
 // renamed carry a mark until opened. Trash and Storage have no chat.
 //
 // Every word is `DriveChatCopy`'s and every rule `DriveChatLogic`'s (OrbitKit), held there to the web.
@@ -150,51 +151,31 @@ private struct DriveChatButton: View {
     }
 }
 
-// MARK: - the third column (iPad regular width, Mac; frames 1-4)
+// MARK: - the third column (Mac; frames 2-3)
 
-/// Drive's detail column: the chat while it is open, else what the column showed before — the Mac's inspector (or
-/// Trash's summary, Storage's rankings), the iPad's empty Drive — with the round button at its bottom right. On a Mac
-/// at 1760 or wider, a selected file's details stand beside the chat (four columns); narrower, they overlay the list.
+#if os(macOS)
+/// Drive's detail column on a Mac: the chat while it is open, else nothing, the files opening in the full-window
+/// viewer.
 struct DriveChatColumn: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         if let chat = app.driveChat, let drive = app.drive {
-            let shown = shown(drive)
+            let shown = DriveChatLogic.shown(drive.place)
             Group {
                 if shown && chat.presented {
-                    #if os(macOS)
-                    if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)), drive.selection.count == 1 {
-                        HStack(spacing: 0) {
-                            DriveDetailColumn().frame(width: 280)
-                            Divider()
-                            panel(chat)
-                        }
-                    } else {
-                        panel(chat)
-                    }
-                    #else
                     panel(chat)
-                    #endif
                 } else {
-                    // The whole column, so the button sits at its bottom right whatever the column draws (board ④).
-                    base
+                    Color.clear
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        #if os(iOS)
-                        .overlay(alignment: .bottomTrailing) {
-                            if shown { DriveChatButton(chat: chat, compact: false) }
-                        }
-                        #endif
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
-            #if os(macOS)
-            // The detail column's right edge is the window's: what decides whether details stand beside the chat.
+            // The detail column's right edge is the window's.
             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { chat.windowWidth = $0 }
-            #endif
             .driveChatLive(chat, sheet: false, shown: shown)
         } else {
-            base
+            Color.clear
         }
     }
 
@@ -202,27 +183,97 @@ struct DriveChatColumn: View {
         WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
             .accessibilityIdentifier("drive-chat-panel")
     }
+}
+#endif
 
-    private func shown(_ drive: DriveModel) -> Bool {
-        #if os(macOS)
-        return DriveChatLogic.shown(drive.place)
-        #else
-        switch app.nav.path.last {
+// MARK: - the docked card (iPad regular width)
+
+#if os(iOS)
+/// Whether the iPad's Drive has its chat docked: open, on a page that wears it (not Trash or Storage). `MainView` lays
+/// Drive out by it: docked, Drive is the middle column and the chat the last (`DriveChatDockedColumn`); folded, Drive
+/// alone is the detail, the whole width.
+@MainActor
+enum DriveChatDock {
+    static func shown(_ app: AppModel) -> Bool {
+        switch app.driveStack.last {
         case .driveTrash?, .driveStorage?: return false
         default: return true
         }
-        #endif
     }
 
-    @ViewBuilder
-    private var base: some View {
-        #if os(macOS)
-        DriveDetailColumn()
-        #else
-        ContentUnavailableView(DriveLogic.title, systemImage: AppSection.drive.systemImage)
-        #endif
+    static func docked(_ app: AppModel) -> Bool {
+        shown(app) && app.driveChat?.presented == true
     }
 }
+
+/// The iPad's Drive: the phone's pages, on the section's stack (documents board 01-ios), keeping the chat live
+/// (`DriveChatPageHost`) in whichever column it stands.
+struct DriveStack: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        // Drive's own stack, not the showing section's (`AppModel.driveStack`).
+        NavigationStack(path: Bindable(app).driveStack) {
+            DriveFolderPage(folderID: nil, name: DriveLogic.title)
+                .navigationDestination(for: NavNode.self) { node in DriveDestination(node: node) }
+        }
+        .modifier(DriveChatPageHost())
+    }
+}
+
+/// The iPad's docked Drive chat: the Wiki's card (`WikiChatSideCard`) as its own split-view column, as wide as the Wiki's
+/// card, beside the drive's column, so the drive's title, search and toolbar end where it begins. Opened and folded by
+/// the Agents button in the drive's toolbar (`DriveAgentsToolbarButton`); no round button, no ✕. Its own column rather
+/// than `.inspector` or an inset on the drive's stack: on iPadOS 26 the inspector shares the split view's toolbar and
+/// draws glass, and the stack's navigation bar spans any inset beside it.
+struct DriveChatDockedColumn: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let chat = app.driveChat {
+            WikiChatSideCard(chat: chat, scope: DriveChatLogic.scope)
+                .accessibilityIdentifier("drive-chat-panel")
+        }
+    }
+}
+
+/// What the drive's stack carries for its chat: the chat read and kept live while Drive shows.
+private struct DriveChatPageHost: ViewModifier {
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        if let chat = app.driveChat {
+            let shown = DriveChatDock.shown(app)
+            content
+                .driveChatLive(chat, sheet: false, shown: shown)
+        } else {
+            content
+        }
+    }
+}
+
+/// The web's Agents button (board drive-web 01 ①④) in an iPad Drive page's toolbar: it opens the docked chat and folds
+/// it away again; filled while the panel is open, with the amber count of what waits on the owner.
+struct DriveAgentsToolbarButton: View {
+    @Environment(AppModel.self) private var app
+
+    /// Read from the chat, not the environment: a page pushed on the drive's stack does not inherit what the stack
+    /// was given. Never where the chat is a sheet (an iPhone, which has the round button), nor on Trash or Storage.
+    var body: some View {
+        if let chat = app.driveChat, !chat.asSheet, DriveChatDock.shown(app) {
+            let look = chat.fab(DriveChatLogic.scope)
+            Button {
+                if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
+            } label: {
+                Label("Agents", systemImage: chat.presented ? "ellipsis.bubble.fill" : "ellipsis.bubble")
+            }
+            .badge(look.count)
+            .accessibilityLabel(look.count > 0 ? "Agents, \(look.count) need you" : "Agents")
+            .accessibilityIdentifier("drive-chat-fab")
+        }
+    }
+}
+#endif
 
 // MARK: - the sheet (iPhone, iPad compact; frames 5-8)
 

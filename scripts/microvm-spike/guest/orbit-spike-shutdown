@@ -1,0 +1,18 @@
+#!/bin/sh
+# Stop the guest cleanly: TERM the runner's processes (uid 10001), KILL what is left after 20 s, unmount the volume,
+# power off. The launcher runs it through the control agent when the Pod is told to stop; init runs it when the
+# runner exits by itself.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+up() { cut -d' ' -f1 /proc/uptime; }
+echo "orbit-spike-shutdown[$(up)]: stopping uid 10001" > /dev/console
+pkill -TERM -u 10001 2>/dev/null
+i=0
+while pgrep -u 10001 >/dev/null 2>&1 && [ $i -lt 40 ]; do sleep 0.5; i=$((i + 1)); done
+pkill -KILL -u 10001 2>/dev/null
+sleep 0.2
+sync
+umount /tmp 2>/dev/null
+umount /home/orbit 2>/dev/null || umount -l /home/orbit 2>/dev/null
+echo "orbit-spike-shutdown[$(up)]: volume unmounted, powering off" > /dev/console
+sync
+exec python3 -c 'import ctypes; ctypes.CDLL(None, use_errno=True).reboot(0x4321fedc)'

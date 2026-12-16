@@ -162,14 +162,6 @@ export const driveEntryQuery = (id: string | null) =>
     enabled: id != null,
   });
 
-export const driveVersionsQuery = (fileId: string | null) =>
-  queryOptions({
-    queryKey: ['drive', 'versions', fileId] as const,
-    meta: { entities: ['drive'] },
-    queryFn: () => api<{ entry: DriveEntry; versions: DriveVersion[] }>(`/drive/entries/${enc(fileId!)}/versions`),
-    enabled: fileId != null,
-  });
-
 export async function listTrash(): Promise<DriveTrashGroup[]> {
   let cursor: string | null = null;
   const groups: DriveTrashGroup[] = [];

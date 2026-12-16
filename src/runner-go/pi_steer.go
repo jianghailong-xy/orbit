@@ -20,7 +20,7 @@ var (
 	errPiSteerTargetExpired   = errors.New("steer target turn is no longer active")
 	errPiSteerWaitingApproval = errors.New("turn is waiting on a pending approval")
 	errPiSteerDuplicate       = errors.New("steer already delivered for this turn")
-	errPiSteerDropped         = errors.New("the turn ended before PI read this message into the conversation; it was not delivered")
+	errPiSteerDropped         = errors.New("the turn ended before Pi read this message into the conversation; it was not delivered")
 )
 
 type piSteerState struct {

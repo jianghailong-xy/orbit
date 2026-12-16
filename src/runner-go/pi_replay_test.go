@@ -75,7 +75,7 @@ func (r *piReplay) start() *lcRun {
 		select {
 		case <-run.done:
 		case <-time.After(30 * time.Second):
-			r.t.Error("the PI session loop did not stop")
+			r.t.Error("the Pi session loop did not stop")
 		}
 	})
 	return run
@@ -90,7 +90,7 @@ func (r *piReplay) end(run *lcRun) {
 		r.t.Errorf("the loop ended %s (ended %v), want a clean end", run.status, run.ended)
 	}
 	if pid := r.pid(); pid > 0 && lcProcessAlive(pid) {
-		r.t.Errorf("PI (pid %d) outlived its session", pid)
+		r.t.Errorf("Pi (pid %d) outlived its session", pid)
 	}
 }
 
@@ -252,11 +252,11 @@ func TestPiReplayGateApprovalThroughTheSessionLoop(t *testing.T) {
 			var args []string
 			r.fakeJSON("args.json", &args)
 			if !reflect.DeepEqual(args, stringSlice(launch[0]["argv"])) {
-				t.Errorf("PI ran with %q, the launch event says %q", args, launch[0]["argv"])
+				t.Errorf("Pi ran with %q, the launch event says %q", args, launch[0]["argv"])
 			}
 			for _, flag := range []string{"--no-extensions", "-na", "-nc", "builtin:mcp", "builtin:codemode", "--append-system-prompt"} {
 				if !slices.Contains(args, flag) {
-					t.Errorf("PI's arguments lack %s: %q", flag, args)
+					t.Errorf("Pi's arguments lack %s: %q", flag, args)
 				}
 			}
 			init := r.system("init")
@@ -267,10 +267,10 @@ func TestPiReplayGateApprovalThroughTheSessionLoop(t *testing.T) {
 			r.fakeJSON("env.json", &env)
 			got := piEnvMap(env)
 			if got["PI_OFFLINE"] != "1" || !strings.HasSuffix(got["PI_CODING_AGENT_DIR"], filepath.Join(piReplaySessionID, "agent")) {
-				t.Errorf("PI's environment = %v", got)
+				t.Errorf("Pi's environment = %v", got)
 			}
 			if _, ok := got[piModelsJSONVar]; ok || strings.Contains(strings.Join(env, "\n"), "sk-ant-p3-synthetic-key-0001") {
-				t.Error("the BYOK key is in PI's environment")
+				t.Error("the BYOK key is in Pi's environment")
 			}
 			r.end(run)
 			r.cp.checkClean(t)
@@ -447,7 +447,7 @@ func TestPiReplayModelSwitchAcrossDialects(t *testing.T) {
 		t.Errorf("set_model = %q", switched)
 	}
 	if launches := r.system("launch"); len(launches) != 1 {
-		t.Errorf("a model change started %d PI processes, want the one", len(launches))
+		t.Errorf("a model change started %d Pi processes, want the one", len(launches))
 	}
 	r.end(run)
 }
@@ -476,7 +476,7 @@ func TestPiReplayResumeAndRecovery(t *testing.T) {
 		r.fakeJSON("args.json", &args)
 		root, _ := piSessionRoot(piReplaySessionID)
 		if i := slices.Index(args, "--session"); i < 0 || i+1 >= len(args) || !strings.HasSuffix(args[i+1], filepath.Join(filepath.Base(root), "session.jsonl")) {
-			t.Errorf("PI was not given the session's conversation file: %q", args)
+			t.Errorf("Pi was not given the session's conversation file: %q", args)
 		}
 		r.end(run)
 	})
@@ -492,11 +492,11 @@ func TestPiReplayResumeAndRecovery(t *testing.T) {
 			t.Errorf("init = %v", init)
 		}
 		if r.job.RuntimeSessionID != fakePiSessionID {
-			t.Errorf("runtime session = %q, want PI's new one", r.job.RuntimeSessionID)
+			t.Errorf("runtime session = %q, want Pi's new one", r.job.RuntimeSessionID)
 		}
 		r.end(run)
 	})
-	t.Run("a turn PI died in is not prompted again", func(t *testing.T) {
+	t.Run("a turn Pi died in is not prompted again", func(t *testing.T) {
 		r := newPiReplay(t, fakePiScript{SessionID: fakePiSessionID}, nil)
 		root, err := piSessionRoot(piReplaySessionID)
 		if err != nil {
@@ -529,7 +529,7 @@ func TestPiReplayResumeAndRecovery(t *testing.T) {
 // Orbit's rules would not be in force.
 func TestPiReplayUnverifiedGateFailsTheLaunch(t *testing.T) {
 	for name, script := range map[string]fakePiScript{
-		"PI exited before orbit-gate loaded":         {SessionID: fakePiSessionID, ExitBeforeGate: true},
+		"Pi exited before orbit-gate loaded":         {SessionID: fakePiSessionID, ExitBeforeGate: true},
 		"orbit-gate reported another launch's nonce": {SessionID: fakePiSessionID, GateNonce: "another-launch"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -544,10 +544,10 @@ func TestPiReplayUnverifiedGateFailsTheLaunch(t *testing.T) {
 				t.Errorf("errors = %v", errs)
 			}
 			if got := r.commands(); slices.ContainsFunc(got, func(c string) bool { return strings.HasPrefix(c, "prompt:") }) {
-				t.Errorf("an unverified PI was prompted: %q", got)
+				t.Errorf("an unverified Pi was prompted: %q", got)
 			}
 			if pid := r.pid(); pid > 0 && lcProcessAlive(pid) {
-				t.Errorf("PI (pid %d) was left running", pid)
+				t.Errorf("Pi (pid %d) was left running", pid)
 			}
 		})
 	}
@@ -588,7 +588,7 @@ func TestPiReplayControlsThroughTheClient(t *testing.T) {
 	_, err = client.call(ctx, map[string]interface{}{"type": "set_model", "provider": "p0-anthropic", "modelId": "no-such-model"})
 	var refused *piCommandError
 	if !errors.As(err, &refused) || refused.Command != "set_model" || refused.Message != "Model not found: p0-anthropic/[redacted]" {
-		t.Errorf("a refused set_model = %v (a secret in PI's words is masked)", err)
+		t.Errorf("a refused set_model = %v (a secret in Pi's words is masked)", err)
 	}
 	for _, command := range []map[string]interface{}{
 		{"type": "set_model", "provider": "p0-anthropic", "modelId": "claude-p0-fast"},

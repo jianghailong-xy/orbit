@@ -24,7 +24,7 @@ class ProviderEnginesTest {
         assertEquals(setOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok", "pi"), ProviderEngines.ALL_ENGINES.toSet())
         assertEquals(9, ProviderEngines.ALL_ENGINES.size)
         assertEquals(mapOf("claude" to "Claude Code", "codex" to "Codex", "kimi" to "Kimi Code", "antigravity" to "Antigravity CLI",
-            "opencode" to "OpenCode", "dsh" to "DeepSeek Harness", "cursor" to "Cursor CLI", "grok" to "Grok Build", "pi" to "PI"), ProviderEngines.ENGINE_CLI_NAMES)
+            "opencode" to "OpenCode", "dsh" to "DeepSeek Harness", "cursor" to "Cursor CLI", "grok" to "Grok Build", "pi" to "Pi"), ProviderEngines.ENGINE_CLI_NAMES)
         ProviderEngines.ALL_ENGINES.forEach { assertTrue(ProviderEngines.isEngine(it)) }
         assertFalse(ProviderEngines.isEngine("deepseek-harness"))
         assertFalse(ProviderEngines.isEngine(""))

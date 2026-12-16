@@ -1,8 +1,5 @@
-import { useIsMobile } from '../lib/useMediaQuery';
-import { SidePanel } from '../components/ui/SidePanel';
-import { PANEL_BREAKPOINT, useRowWidth, useSideFit } from '../lib/panelLayout';
 import { PanelResizer } from '../components/ui/PanelResizer';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -37,7 +34,6 @@ import { DriveTrash } from '../components/drive/DriveTrash';
 import {
   DriveViewer,
   downloadDriveEntry as download,
-  isViewableDriveEntry as isViewable,
   type ViewerOrigin,
 } from '../components/drive/DriveViewer';
 import { Button } from '../components/ui/Button';
@@ -52,7 +48,6 @@ import {
   driveSearchQuery,
   useSettled,
   driveShareLinksQuery,
-  driveVersionsQuery,
   formatSize,
   formatWhen,
   isHtml,
@@ -65,10 +60,8 @@ import {
   pictureType,
   renameDriveEntry,
   restoreDriveGroup,
-  restoreDriveVersion,
   trashDriveEntry,
   type DriveEntry,
-  type DriveShareLink,
 } from '../lib/drive';
 import { type DriveMark } from '../lib/driveChanges';
 import { useDriveChanges } from '../lib/useDriveChanges';
@@ -267,164 +260,11 @@ function EntryIcon({ entry }: { entry: Pick<DriveEntry, 'kind' | 'name'> }) {
   return <FileOutlined className="files-file-icon" aria-hidden="true" />;
 }
 
-/** A file's replaced versions, each restorable as the current one or as a copy (board choice c). */
-function EarlierVersions({ file }: { file: DriveEntry }) {
-  const client = useQueryClient();
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const versions = useQuery(driveVersionsQuery(file.id));
-  const earlier = (versions.data?.versions ?? []).filter((v) => !v.current);
-  const restore = async (versionId: string, as: 'CURRENT' | 'COPY') => {
-    try {
-      const entry = await restoreDriveVersion(versionId, as);
-      await client.invalidateQueries({ queryKey: ['drive'] });
-      toast.success(as === 'CURRENT' ? 'Restored as the current version' : 'Restored as a copy', entry.name);
-    } catch (error) {
-      toast.error("Couldn't restore the version", messageOf(error));
-    }
-  };
-  if (earlier.length === 0) return <dd>None</dd>;
-  return (
-    <dd>
-      <button type="button" className="files-link-button" onClick={() => setOpen((o) => !o)}>
-        {earlier.length} in Trash
-      </button>
-      {open && (
-        <ul className="files-versions">
-          {earlier.map((version) => (
-            <li key={version.id}>
-              <div>
-                {formatWhen(version.createdAt)} · {formatSize(version.sizeBytes)} · <DriveWriterName writer={version.writer} />
-              </div>
-              <div className="files-version-actions">
-                <Button size="small" onClick={() => void restore(version.id, 'CURRENT')}>
-                  Restore as current
-                </Button>
-                <Button size="small" onClick={() => void restore(version.id, 'COPY')}>
-                  Restore as a copy
-                </Button>
-                <Button
-                  size="small"
-                  variant="text"
-                  icon={<DownloadOutlined />}
-                  aria-label={`Download the version of ${formatWhen(version.createdAt)}`}
-                  onClick={() => void download(toast, file.id, file.name, version.id)}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </dd>
-  );
-}
-
-/**
- * A file's or folder's facts and actions. Beside the list it serves what the viewer can't show, files with no preview
- * and folders; in the viewer (`inViewer`, board drive-file-viewer 01 ③) it is the Details panel, without the Download
- * and Share link… the viewer's pill already holds.
- */
-function DetailsPane({
-  entry,
-  link,
-  menu,
-  onShare,
-  onOpenFolder,
-  overlay,
-  inViewer = false,
-  onClose,
-}: {
-  entry: DriveEntry;
-  link: DriveShareLink | null;
-  menu: ReactNode;
-  onShare: (moveToCurrent: boolean) => void;
-  onOpenFolder: (id: string) => void;
-  /** Standing over the list's right (the chat is open in a window under 1760) rather than as a column. */
-  overlay: boolean;
-  inViewer?: boolean;
-  onClose: () => void;
-}) {
-  const toast = useToast();
-
-  const detail = useQuery(driveEntryQuery(entry.id));
-  const isFile = entry.kind === 'FILE';
-  const label = `${entry.name} details`;
-  const content = (
-    <>
-      {overlay && (
-        <button type="button" className="files-pane-close" aria-label="Close details" onClick={onClose}>
-          <CloseOutlined />
-        </button>
-      )}
-      <h2 className="files-pane-name">{entry.name}</h2>
-      <div className="files-pane-kind">
-        {isFile ? formatSize(entry.sizeBytes) : 'Folder'}
-      </div>
-      <dl className="files-pane-facts">
-        <dt>Last written</dt>
-        <dd>{formatWhen(entry.lastWriter.at)}</dd>
-        <dt>By</dt>
-        <dd>
-          <DriveWriterName writer={entry.lastWriter} />
-        </dd>
-        <dt>Path</dt>
-        <dd className="files-pane-path">{detail.data?.path ? `/Drive${detail.data.path}` : '…'}</dd>
-        {isFile && (
-          <>
-            <dt>Earlier versions</dt>
-            <EarlierVersions file={entry} />
-          </>
-        )}
-        {link && (
-          <>
-            <dt>Shared</dt>
-            <dd className="files-pane-shared">
-              {link.root.pinnedIsCurrent ? (
-                'This version'
-              ) : (
-                <>
-                  An earlier version{' '}
-                  <button type="button" className="files-link-button" onClick={() => onShare(true)}>
-                    Share this version
-                  </button>
-                </>
-              )}
-            </dd>
-          </>
-        )}
-      </dl>
-      <div className="files-pane-actions">
-        {inViewer ? null : isFile ? (
-          <>
-            <Button icon={<DownloadOutlined />} onClick={() => void download(toast, entry.id, entry.name)}>
-              Download
-            </Button>
-            <Button variant="primary" icon={<LinkOutlined />} onClick={() => onShare(false)}>
-              Share link…
-            </Button>
-          </>
-        ) : (
-          <Button onClick={() => onOpenFolder(entry.id)}>Open</Button>
-        )}
-        {menu}
-      </div>
-    </>
-  );
-  return inViewer ? (
-    <aside className="files-pane in-viewer" aria-label={label}>{content}</aside>
-  ) : (
-    <SidePanel mode={overlay ? 'over' : 'docked'} className={`files-pane${overlay ? ' is-over' : ''}`}
-      width={overlay ? 336 : undefined} label={label} onClose={onClose}>
-      {content}
-    </SidePanel>
-  );
-}
-
 // ── the page ───────────────────────────────────────────────────────────────────────────────────
 
 type Dialog =
   | { kind: 'move'; entries: readonly DriveEntry[] }
-  | { kind: 'share'; entry: DriveEntry; moveToCurrent: boolean }
+  | { kind: 'share'; entry: DriveEntry }
   | null;
 
 interface RowContextMenu {
@@ -439,7 +279,7 @@ const BATCH_DOWNLOAD_DELAY_MS = 150;
 
 /**
  * Drive (board docs/mocks/drive/02-web): the account's drive in a wide window — the folder tree, the list with
- * who last wrote each file, a file with a preview opened full-window, and the details of one without. Trash and earlier versions are reached from in
+ * who last wrote each file, and a file opened full-window. Trash and earlier versions are reached from in
  * here (board choice a). `/drive/trash` is its Trash. The files view hosts the Drive chat (board drive-chat 01);
  * Trash does not.
  */
@@ -566,14 +406,7 @@ function DriveBrowser() {
     if (selectedId) changes.opened(selectedId);
     else selectedHere.current = null;
   }, [selectedId, changes]);
-  // Only put a picked entry in ?file= when its details pane is open; a previewable file there would open the viewer on reload.
-  const selectPicked = (ids: readonly string[]) => {
-    if (ids.length !== 1) return select(null);
-    const one = entries.find((entry) => entry.id === ids[0]);
-    select(one && !isViewable(one) ? one.id : null);
-  };
-  // A press on a row: plain opens a folder, opens a file with a preview in the viewer, or selects any other file and
-  // shows its details;
+  // A press on a row: plain opens a folder, or a file in the viewer (board drive-file-details 02, C);
   // ⌘/Ctrl toggles it; Shift takes the range from the last one.
   const pressRow = (event: ReactMouseEvent, entry: DriveEntry) => {
     if (event.shiftKey && anchor.current) {
@@ -582,7 +415,7 @@ function DriveBrowser() {
       if (from >= 0 && to >= 0) {
         const range = entries.slice(Math.min(from, to), Math.max(from, to) + 1).map((e) => e.id);
         setPicked(range);
-        selectPicked(range);
+        select(null);
         return;
       }
     }
@@ -591,13 +424,11 @@ function DriveBrowser() {
       const base = picked.length > 0 ? picked : selectedId ? [selectedId] : [];
       const next = base.includes(entry.id) ? base.filter((id) => id !== entry.id) : [...base, entry.id];
       setPicked(next);
-      selectPicked(next);
+      select(null);
       return;
     }
     if (entry.kind === 'FOLDER') return openFolder(entry.id);
-    if (isViewable(entry)) return openViewer(entry);
-    setPicked([entry.id]);
-    select(entry.id);
+    openViewer(entry);
   };
   // What the composer's chip carries: the picked rows, or the one the address names.
   const pickedIds = picked.length > 0 ? picked : selectedId ? [selectedId] : [];
@@ -618,11 +449,6 @@ function DriveBrowser() {
     setPicked([]);
     select(null);
   };
-  const row = useRef<HTMLDivElement>(null);
-  const stackedDetails = useIsMobile();
-  const rowWidth = useRowWidth(row);
-  const withoutChat = useSideFit(rowWidth, { width: 336, keepMain: 360 });
-  const withChat = useSideFit(rowWidth, { width: 336, keepMain: 360, dockAt: PANEL_BREAKPOINT.driveWithChat });
   // The folder column's border drags its width, as the wiki directory's does; until dragged, the stylesheet's.
   const column = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
   // The search box looks through the whole drive; each result names the folder it is in.
@@ -645,12 +471,9 @@ function DriveBrowser() {
     changes.shown(listing.data.entries.map((entry) => entry.id));
   }, [searching, folderId, listing.data, changes.shown]);
   const selected = entries.find((entry) => entry.id === selectedId) ?? null;
-  // The files the viewer pages through: this folder's with a preview, in the list's order.
-  const viewables = useMemo(() => (listing.data?.entries ?? []).filter(isViewable), [listing.data]);
+  // The files the viewer pages through: this folder's, in the list's order.
+  const viewables = useMemo(() => (listing.data?.entries ?? []).filter((entry) => entry.kind === 'FILE'), [listing.data]);
   const viewed = viewing ? viewables.find((entry) => entry.id === viewing.id) ?? null : null;
-  // The details pane is for what the viewer can't show (board drive-file-viewer 01, Q2 A): a file with a preview,
-  // once its viewer is closed, stays selected in the list with no pane.
-  const paneEntry = selected && !isViewable(selected) ? selected : null;
   const openViewer = (entry: DriveEntry, origin: ViewerOrigin = null) => {
     setPicked([entry.id]);
     select(entry.id);
@@ -662,11 +485,11 @@ function DriveBrowser() {
     setViewing(null);
     if (selectedId) select(null);
   };
-  // A file with a preview that the address names from a link or a search opens in the viewer, as a press on it would.
+  // A file that the address names from a link or a search opens in the viewer, as a press on it would.
   useEffect(() => {
     if (!selected || selectedHere.current === selected.id) return;
     selectedHere.current = selected.id;
-    if (isViewable(selected)) {
+    if (selected.kind === 'FILE') {
       setPicked([selected.id]);
       setViewing({ id: selected.id, origin: null });
     }
@@ -674,9 +497,9 @@ function DriveBrowser() {
   // Enter or Space opens the selected file, as Finder's and Google Drive's do, unless a field, a button, a menu or a
   // dialog has the key.
   const activeEntry = pickedIds.length === 1 ? entries.find((entry) => entry.id === pickedIds[0]) ?? null : null;
-  const selectedViewable = activeEntry && isViewable(activeEntry) && !viewing && !dialog && !renaming ? activeEntry : null;
+  const selectedFile = activeEntry?.kind === 'FILE' && !viewing && !dialog && !renaming ? activeEntry : null;
   useEffect(() => {
-    if (!selectedViewable) return;
+    if (!selectedFile) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
@@ -684,11 +507,11 @@ function DriveBrowser() {
       if (target?.isContentEditable) return;
       if (target?.closest('input, textarea, select, button, a, [role="menu"], [role="menuitem"], [role="dialog"], [role="tree"]')) return;
       event.preventDefault();
-      openViewer(selectedViewable);
+      openViewer(selectedFile);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [selectedViewable]);
+  }, [selectedFile]);
   // Escape clears a multi-selection when no overlay (viewer, dialog, menu, inline rename) owns the key.
   const multiSelected = !searching && selectedEntries.length >= 2 && !viewing && !dialog && !renaming && !contextMenu;
   useEffect(() => {
@@ -902,14 +725,14 @@ function DriveBrowser() {
   const rowMenu = (entry: DriveEntry): MenuItem[] => [
     entry.kind === 'FOLDER'
       ? { key: 'open', label: 'Open', onSelect: () => openFolder(entry.id) }
-      : { key: 'open', label: 'Open', onSelect: () => (isViewable(entry) ? openViewer(entry) : select(entry.id)) },
+      : { key: 'open', label: 'Open', onSelect: () => openViewer(entry) },
     ...(entry.kind === 'FILE'
       ? [
           { key: 'download', label: 'Download', onSelect: () => void downloadOne(entry) },
           {
             key: 'share',
             label: 'Share link…',
-            onSelect: () => setDialog({ kind: 'share', entry, moveToCurrent: false }),
+            onSelect: () => setDialog({ kind: 'share', entry }),
           },
         ]
       : []),
@@ -956,7 +779,7 @@ function DriveBrowser() {
           {
             key: 'share',
             label: 'Share link…',
-            onSelect: () => setDialog({ kind: 'share', entry, moveToCurrent: false }),
+            onSelect: () => setDialog({ kind: 'share', entry }),
           },
         ]
       : []),
@@ -1024,12 +847,9 @@ function DriveBrowser() {
 
   return (
     <DriveChatHost folderId={folder?.parentId ? folder.id : null} folderName={folder ? folderName : null} selection={selection}>
-      {({ chatOpen, agents }) => {
-      const overlay = chatOpen ? withChat === 'over' : !stackedDetails && withoutChat === 'over';
-      return (
+      {({ agents }) => (
       <div
-        ref={row}
-        className={`files-page panel-row${overlay ? ' details-over' : ''}`}
+        className="files-page panel-row"
         style={!column.customized ? undefined : ({ '--files-side-w': `${column.width}px` } as CSSProperties)}
       >
         <div className="files-main panel">
@@ -1219,7 +1039,7 @@ function DriveBrowser() {
                   </div>
                 </div>
               )}
-              <table className={`files-list${paneEntry ? ' no-writer' : ''}`}>
+              <table className="files-list">
                 <colgroup>
                       <col className="files-col-name" />
                       <col className="files-col-writer" />
@@ -1329,36 +1149,8 @@ function DriveBrowser() {
               </div>
             )}
           </section>
-          {paneEntry && overlay && (
-            <DetailsPane
-              entry={paneEntry}
-              link={linkOf(paneEntry)}
-              menu={moreButton(paneEntry, 'files-pane-more')}
-              onShare={(moveToCurrent) => setDialog({ kind: 'share', entry: paneEntry, moveToCurrent })}
-              onOpenFolder={openFolder}
-              overlay
-              onClose={() => {
-                setPicked([]);
-                select(null);
-              }}
-            />
-          )}
         </div>
         </div>
-        {paneEntry && !overlay && (
-          <DetailsPane
-            entry={paneEntry}
-            link={linkOf(paneEntry)}
-            menu={moreButton(paneEntry, 'files-pane-more')}
-            onShare={(moveToCurrent) => setDialog({ kind: 'share', entry: paneEntry, moveToCurrent })}
-            onOpenFolder={openFolder}
-            overlay={false}
-            onClose={() => {
-              setPicked([]);
-              select(null);
-            }}
-          />
-        )}
         {viewed && (
           <DriveViewer
             files={viewables}
@@ -1368,39 +1160,8 @@ function DriveBrowser() {
             onClose={closeViewer}
             onShare={() => {
               closeViewer();
-              setDialog({ kind: 'share', entry: viewed, moveToCurrent: false });
+              setDialog({ kind: 'share', entry: viewed });
             }}
-            details={(entry) => (
-              <DetailsPane
-                entry={entry}
-                link={linkOf(entry)}
-                inViewer
-                // Rename, Move and the rest act on the list and its dialogs, so the viewer closes first.
-                menu={
-                  <Menu
-                    items={rowMenu(entry)
-                      .filter((item) => item.key !== 'open')
-                      .map((item) =>
-                        'onSelect' in item && item.onSelect
-                          ? { ...item, onSelect: () => { closeViewer(); item.onSelect!(); } }
-                          : item,
-                      )}
-                    trigger={
-                      <button type="button" className="files-pane-more" aria-label={`More for ${entry.name}`}>
-                        <EllipsisOutlined />
-                      </button>
-                    }
-                  />
-                }
-                onShare={(moveToCurrent) => {
-                  closeViewer();
-                  setDialog({ kind: 'share', entry, moveToCurrent });
-                }}
-                onOpenFolder={openFolder}
-                overlay={false}
-                onClose={closeViewer}
-              />
-            )}
           />
         )}
         {dialog?.kind === 'move' && rootId && (
@@ -1436,13 +1197,11 @@ function DriveBrowser() {
           <DriveShareDialog
             file={dialog.entry}
             existing={linkOf(dialog.entry)}
-            moveToCurrent={dialog.moveToCurrent}
             onClose={() => setDialog(null)}
           />
         )}
       </div>
-      );
-      }}
+      )}
     </DriveChatHost>
   );
 }

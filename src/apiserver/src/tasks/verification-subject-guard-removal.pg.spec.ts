@@ -255,8 +255,8 @@ suite('(g) the core tables carry exactly the triggers the inventory registers, m
     + '`session_grok_runner_acquisition_guard` to `session`, which lets a Grok Build session be claimed only by a '
     + 'runner and a request that declare Grok, and 71 once 2246 added `session_schedule_chat_guard` to `session`, '
     + 'which refuses a write that would make a session the Scheduled page chat or not, and 72 once 2304 added '
-    + '`session_pi_runner_acquisition_guard` to `session`, which lets a PI session be claimed only by a runner and a '
-    + 'request that declare PI');
+    + '`session_pi_runner_acquisition_guard` to `session`, which lets a Pi session be claimed only by a runner and a '
+    + 'request that declare Pi');
   for (const [, trigger] of DROPPED_TRIGGERS) {
     assert.equal(installed.rows.some((row) => row.trigger === trigger), false);
   }

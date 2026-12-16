@@ -201,7 +201,8 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(drawerProject.contains("nav.path = [.console(sessionID: coordinator.id, origin: .projectDestination(projectID: projectID))]"),
                       "a phone opens the coordinator directly as the drawer row's root")
         XCTAssertTrue(drawerProject.contains("nav.enterProjectSessions(address, asDestination: true)"),
-                      "the iPad opens the project's sessions column as the drawer destination")
+                      "the iPad attaches the project's right-hand column as the drawer destination")
+        XCTAssertTrue(drawerProject.contains("setIPadProjectColumnFolded(false)"), "and unfolds it")
         XCTAssertTrue(drawerProject.contains("openProjectMember(coordinator, push: false)"),
                       "and selects the coordinator in the iPad detail pane")
         let project = try slice(app, from: "func openProjectSessions(_ projectID: String, inColumn: Bool) {",
@@ -209,7 +210,9 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(project.contains("$0.projectMembership?.role == .coordinator"), "over the coordinator's workspace")
         XCTAssertTrue(project.contains("nav.path = [.sessionProject(address, asDestination: true)]"),
                       "a phone's whole stack, the project's own page")
-        XCTAssertTrue(project.contains("nav.enterProjectSessions(address, asDestination: true)"), "the iPad's list column only")
+        XCTAssertTrue(project.contains("nav.enterProjectSessions(address)"), "a column shell attaches the right-hand column")
+        XCTAssertTrue(project.contains("openProjectMember(coordinator, push: false)"), "beside the coordinator")
+        XCTAssertFalse(project.contains("#if os(macOS)"), "the Mac and the iPad alike")
     }
 
     /// The left edge opens the drawer exactly on a destination's own page — a section's root, a

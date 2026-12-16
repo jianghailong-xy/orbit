@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -72,7 +73,11 @@ class LoginPageDeviceTest {
         assertTrue("Use a signed-out dedicated debug installation", app.session.state.value is AuthState.SignedOut)
         val night = compose.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         assertEquals("the system's night mode is this phase's", if (phase == "dark") Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO, night)
-        if (phase == "dark") awaitEmail(EMAIL)
+        if (phase == "dark") {
+            // A new process on the remembered server: its email is in, so the page starts in the password field.
+            awaitEmail(EMAIL)
+            compose.waitUntil(10_000) { compose.onAllNodes(hasText("Password") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        }
         MockWebServer().use { server ->
             val requests = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
             server.dispatcher = fixture(requests)
@@ -132,7 +137,9 @@ class LoginPageDeviceTest {
             compose.waitUntil(10_000) { app.session.state.value is AuthState.SignedOut }
             awaitEmail(EMAIL)
             compose.onNodeWithText("Welcome back").assertIsDisplayed()
-            awaitIme(false)
+            // Its email is in, so the page starts in the password field with the keyboard up.
+            compose.waitUntil(10_000) { compose.onAllNodes(hasText("Password") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            awaitIme(true)
             capture("remembered")
 
             // The email record is encrypted, and holds no password.

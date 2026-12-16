@@ -296,6 +296,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             wikiHeld += kept.filter { it.isWiki }
         }
         val route = navigation.current
+        // Google Analytics' screen view: the destination's kind only, never its id.
+        LaunchedEffect(route.destination) { io.orbitd.android.core.analytics.UsageAnalytics.screen(route.destination.name.lowercase()) }
         fun open(next: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             if (navigation.current != next) LastPageMarks.opened(next)

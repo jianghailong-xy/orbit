@@ -1,0 +1,47 @@
+# probes/page-size.sh: one VM with no volume and no network that runs guest/go-std.sh as its init and powers off. The
+# security shape, CPU limit and root are clh-pod.yaml's. SHARED=on is the design's memory (a memfd, which vhost-user
+# needs), in 4 KiB pages unless the host's shmem_enabled allows more; SHARED=off is anonymous memory, which the host's
+# transparent_hugepage=always backs with 2 MiB pages. Placeholders: @NAME@ @IMAGE@ @SHARED@ @INIT_ON_ALLOC@ @REPS@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: @NAME@
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: pages
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 5
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    supplementalGroups: [105]
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: bench
+    image: @IMAGE@
+    imagePullPolicy: Never
+    command: [/opt/spike/cloud-hypervisor, --kernel, /opt/spike/vmlinux, --cmdline,
+      "console=hvc0 quiet init_on_alloc=@INIT_ON_ALLOC@ root=/dev/pmem0 ro rootfstype=erofs rootflags=dax=always init=/bin/bash -- /dev/vda @REPS@",
+      --cpus, boot=2, --memory, "size=3G,shared=@SHARED@", --pmem, "file=/opt/spike/rootfs.erofs,discard_writes=on",
+      --disk, "path=/opt/bench/go-std.img,readonly=on,image_type=raw", --console, tty, --serial, "off"]
+    resources:
+      requests: {cpu: 10m, memory: 1Gi, devices.kubevirt.io/kvm: "1"}
+      limits: {cpu: "2", memory: 3584Mi, devices.kubevirt.io/kvm: "1"}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    volumeMounts:
+    - {name: bench, mountPath: /opt/bench, readOnly: true}
+  volumes:
+  - name: bench
+    configMap: {name: spike-bench}

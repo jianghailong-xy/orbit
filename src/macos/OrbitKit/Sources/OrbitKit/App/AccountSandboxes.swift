@@ -274,7 +274,8 @@ public enum AccountSandboxes {
         let shareOf = Dictionary(uniqueKeysWithValues: (currentMonth?.sandboxes ?? []).map { ($0.sandboxId, $0.coreHours) })
         return rows
             .filter { groupRank($0.state) == 0 }
-            .map { ActiveRow(row: $0, coreHours: shareOf[$0.id] ?? 0) }
+            // A queued one adds nothing while it waits, so it shows no share until it runs again.
+            .map { ActiveRow(row: $0, coreHours: $0.state == "QUEUED" ? 0 : shareOf[$0.id] ?? 0) }
             .sorted { a, b in
                 let am = meteredStates.contains(a.row.state) ? 1 : 0
                 let bm = meteredStates.contains(b.row.state) ? 1 : 0

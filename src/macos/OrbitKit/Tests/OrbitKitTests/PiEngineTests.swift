@@ -13,9 +13,9 @@ final class PiEngineTests: XCTestCase {
     func testRegistersPIAsNinthEngineWithDisplayNameAndDefaultModel() {
         XCTAssertEqual(ProviderEngines.all.last, "pi")
         XCTAssertEqual(ProviderEngines.all.count, 9)
-        XCTAssertEqual(ProviderEngines.cliName("pi"), "PI")
+        XCTAssertEqual(ProviderEngines.cliName("pi"), "Pi")
         XCTAssertTrue(ProviderEngines.isEngine("pi"))
-        for bad in ["PI", "pi-cli", "pi-coding-agent", " pi"] {
+        for bad in ["PI", "Pi", "pi-cli", "pi-coding-agent", " pi"] {
             XCTAssertFalse(ProviderEngines.isEngine(bad), bad)
         }
         XCTAssertEqual(AgentDefaults.defaultModel(for: "pi"), "")
@@ -89,7 +89,7 @@ final class PiEngineTests: XCTestCase {
         XCTAssertEqual(invalid.unapproved, .deny)
         XCTAssertEqual(invalid.approvalSupport, .full)
         XCTAssertFalse(invalid.honored)
-        XCTAssertTrue(invalid.shortNote?.contains("unsupported on PI") == true)
+        XCTAssertTrue(invalid.shortNote?.contains("unsupported on Pi") == true)
 
         for mode in PermissionSemanticsTable.piPermissionModes {
             XCTAssertTrue(AgentDefaults.isSupported(mode, engine: "pi"))
@@ -146,7 +146,7 @@ final class PiEngineTests: XCTestCase {
         let choices = SessionProviderChoices.providers(for: "pi", sources: sources)
         XCTAssertEqual(choices.map(\.slug), ["pi", "deepseek"])
         XCTAssertEqual(choices.first?.kind, .pi)
-        XCTAssertEqual(choices.first?.label, "PI's own config")
+        XCTAssertEqual(choices.first?.label, "Pi's own config")
         XCTAssertEqual(choices.first?.labelDetail, "~/.pi/agent")
         XCTAssertEqual(SessionProviderChoices.providerValue(choices.first, provider: "pi", automatic: false, accountLabel: nil),
                        "Own config")

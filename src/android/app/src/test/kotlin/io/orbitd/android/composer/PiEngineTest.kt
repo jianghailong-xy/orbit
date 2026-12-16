@@ -1,5 +1,6 @@
 package io.orbitd.android.composer
 
+import androidx.compose.ui.graphics.vector.PathParser
 import io.orbitd.android.composer.ProviderEngines.Credential
 import io.orbitd.android.management.AccountHealthBlock
 import io.orbitd.android.management.RunnerCopy
@@ -40,9 +41,9 @@ class PiEngineTest {
         assertEquals("pi", ProviderEngines.PI)
         assertEquals(ProviderEngines.PI, ProviderEngines.ALL_ENGINES.last())
         assertEquals(9, ProviderEngines.ALL_ENGINES.size)
-        assertEquals("PI", ProviderEngines.ENGINE_CLI_NAMES[ProviderEngines.PI])
+        assertEquals("Pi", ProviderEngines.ENGINE_CLI_NAMES[ProviderEngines.PI])
         assertTrue(ProviderEngines.isEngine("pi"))
-        for (bad in listOf("PI", "pi-cli", "pi-coding-agent", " pi")) {
+        for (bad in listOf("PI", "Pi", "pi-cli", "pi-coding-agent", " pi")) {
             assertFalse(bad, ProviderEngines.isEngine(bad))
         }
         assertTrue(ProviderEngines.androidShowsEngine(ProviderEngines.PI, null))
@@ -153,7 +154,7 @@ class PiEngineTest {
         assertEquals("deny", invalid.unapproved)
         assertEquals("full", invalid.approvalSupport)
         assertFalse(invalid.honored)
-        assertTrue(invalid.shortNote!!.contains("unsupported on PI"))
+        assertTrue(invalid.shortNote!!.contains("unsupported on Pi"))
     }
 
     // 4. pi-engine.spec.ts & providerTransport.spec.ts: uses resident json-rpc transport with SESSION_PI_STEER_V1 gating
@@ -227,14 +228,14 @@ class PiEngineTest {
 
         val catalog = ComposerCatalog(runner, listOf(deepseekKey))
         val pi = catalog.engines().single { it.engine == ProviderEngines.PI }
-        assertEquals("PI", pi.label)
+        assertEquals("Pi", pi.label)
         assertNull(pi.unavailable)
         assertEquals("pi", pi.landing?.id)
         assertEquals(
             listOf("pi" to CredentialKind.PI, "deepseek" to CredentialKind.KEY),
             pi.providers.map { it.id to it.kind },
         )
-        assertEquals("PI's own config", pi.providers.first().label)
+        assertEquals("Pi's own config", pi.providers.first().label)
         assertEquals("~/.pi/agent", pi.providers.first().detail)
 
         assertEquals("custom-local/local-model", catalog.defaultModel(ProviderEngines.PI, ProviderEngines.PI))
@@ -249,7 +250,7 @@ class PiEngineTest {
         assertTrue("bypassPermissions" in catalog.permissions(ProviderEngines.PI, ProviderEngines.PI, "custom-local/local-model"))
 
         // Runner page & workspace effort & display helpers
-        assertEquals("PI", RunnerPage.engineName(ProviderEngines.PI))
+        assertEquals("Pi", RunnerPage.engineName(ProviderEngines.PI))
         assertFalse(RunnerPage.isLoginEngine(ProviderEngines.PI))
         assertTrue(ProviderEngines.PI in RunnerPage.engineOrder)
 
@@ -261,12 +262,29 @@ class PiEngineTest {
         assertEquals(RunnerCopy.NOT_INSTALLED to "muted", RunnerPage.engineStatus(missingHealth, missingRunner))
 
         assertEquals(listOf("", "off", "medium", "high"), WorkspaceEffort.options(ProviderEngines.PI, runner))
-        assertEquals("PI", SubagentBlock.shortName(ProviderEngines.PI))
+        assertEquals("Pi", SubagentBlock.shortName(ProviderEngines.PI))
         assertEquals(
-            "Needs action · PI said \"bad key\"",
+            "Needs action · Pi said \"bad key\"",
             AccountHealthBlock.text(
                 AccountHealthBlock("b1", "r1", ProviderEngines.PI, null, null, null, "", "AUTH_FAILED", "bad key", 0, null, null, false, null),
             ),
         )
+    }
+
+    // Pi wears its own official mark (pi.dev/favicon.svg) on #111111, the same path iOS draws, not the neutral "P" tile.
+    @Test fun piResolvesToPisOfficialMark() {
+        assertEquals(AgentBrand.PI, AgentBrand.of("pi"))
+        assertEquals(AgentBrand.PI, AgentBrand.of("Pi"))
+        assertEquals(0xFF111111, AgentBrand.PI.from)
+        assertEquals(0xFF111111, AgentBrand.PI.to)
+        val mark = AgentBrand.PI.mark!!
+        // The favicon's three subpaths (560-unit viewBox) scaled by 0.0375 and inset 1.5.
+        assertEquals(3, mark.count { it == 'Z' })
+        assertTrue(mark.startsWith("M17.25 12 L12 12 L12 6.75 L1.5 6.75 L1.5 1.5 L17.25 1.5 L17.25 12 Z"))
+        assertTrue(PathParser().parsePathString(mark).toNodes().isNotEmpty())
+        val swift = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .map { File(it, "src/macos/OrbitApp/Sources/OrbitApp/Views/BrandMarks.swift") }
+            .first { it.isFile }.readText()
+        assertTrue("iOS draws the same Pi mark", swift.contains("static let piMark = \"$mark\""))
     }
 }

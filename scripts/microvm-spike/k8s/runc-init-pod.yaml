@@ -1,0 +1,48 @@
+# Once, before the baseline runner's first start: what the volume pool's init Pod and the bootstrap do for a real
+# runner, as root on the fresh volume, plus the spike's fake runner identity (the guest's init writes the same one).
+# Placeholder: @RUNNER_IMAGE@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spike-runc-init
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: runc-init
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: init
+    image: @RUNNER_IMAGE@
+    imagePullPolicy: IfNotPresent
+    command:
+    - /bin/sh
+    - -euc
+    - |
+      mkdir -p /home/orbit/.orbit-tmp
+      /usr/local/bin/orbit container init-volume
+      if [ ! -e /home/orbit/.orbit/config.json ]; then
+        setpriv --reuid=10001 --regid=10001 --clear-groups sh -c 'umask 077; cat > /home/orbit/.orbit/config.json' <<'JSON'
+      {"runnerId":"0b0b0b0b-5b1e-4c1a-9d1e-000000000002","runnerToken":"spike-not-a-token","serverUrl":"https://spike.orbit.invalid","workDir":"/home/orbit","autoInstallEngines":false}
+      JSON
+      fi
+      ls -la /home/orbit /home/orbit/.orbit
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    securityContext:
+      runAsUser: 0
+      runAsNonRoot: false
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]}
+    volumeMounts:
+    - {name: user-state, mountPath: /home/orbit}
+  volumes:
+  - name: user-state
+    persistentVolumeClaim: {claimName: spike-runc-home}

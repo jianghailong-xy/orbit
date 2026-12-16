@@ -28,7 +28,7 @@ const (
 	piStderrTailBytes = 4096
 )
 
-var errPiClosed = errors.New("PI RPC transport closed")
+var errPiClosed = errors.New("Pi RPC transport closed")
 
 // piProcess is one PI process to start.
 type piProcess struct {
@@ -57,7 +57,7 @@ type piCommandError struct {
 }
 
 func (e *piCommandError) Error() string {
-	return "PI " + e.Command + " failed: " + e.Message
+	return "Pi " + e.Command + " failed: " + e.Message
 }
 
 type piReply struct {
@@ -280,7 +280,7 @@ func (c *piClient) write(value map[string]interface{}) error {
 	default:
 	}
 	if _, err := c.stdin.Write(append(wire, '\n')); err != nil {
-		c.fail(fmt.Errorf("write to PI: %w", err))
+		c.fail(fmt.Errorf("write to Pi: %w", err))
 		return err
 	}
 	return nil
@@ -410,7 +410,7 @@ func (c *piClient) handshake(ctx context.Context, nonce string) error {
 			return unverified("orbit-gate reported another launch's nonce")
 		}
 	case <-c.done:
-		return unverified("PI exited before orbit-gate loaded")
+		return unverified("Pi exited before orbit-gate loaded")
 	case <-ctx.Done():
 		return unverified("orbit-gate did not report itself loaded")
 	}
@@ -427,7 +427,7 @@ func (c *piClient) handshake(ctx context.Context, nonce string) error {
 			return unverified("orbit-gate answered another nonce")
 		}
 	case <-c.done:
-		return unverified("PI exited during the gate ping")
+		return unverified("Pi exited during the gate ping")
 	case <-ctx.Done():
 		return unverified("orbit-gate did not answer its ping")
 	}
@@ -441,7 +441,7 @@ func (c *piClient) dispose() {
 	case <-c.done:
 	case <-time.After(piExitGrace):
 	}
-	c.fail(errors.New("PI disposed"))
+	c.fail(errors.New("Pi disposed"))
 	_ = waitSessionProcessTree(c.cmd)
 	c.wg.Wait()
 }

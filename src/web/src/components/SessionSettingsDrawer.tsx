@@ -427,7 +427,7 @@ export function SessionSettingsDrawer({
         </Section>
 
         <Section title="Environment" note="Applies when the engine next starts">
-          <Row label="Working directory" hint={workDir.hint}>
+          <Row label="Working directory" hint={runnerName ? `${workDir.hint} on ${runnerName}` : workDir.hint}>
             <Tooltip content={workDir.path} truncatedOnly mono align="end">
               <span className="ss-mono ss-value ss-path">{workDir.path}</span>
             </Tooltip>
