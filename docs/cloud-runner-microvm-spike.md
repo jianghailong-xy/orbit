@@ -15,7 +15,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 | 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | PENDING (window) | | |
 | 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window) | | |
 | 3 | 32 reflink checkouts ≤ 4m30s | PENDING (window) | | |
-| 4 | Wake ≤ today's + 2 s | PENDING (window) | | |
+| 4 | Wake ≤ today's + 2 s | median 3.9 s from Pod create, 8.5 s from the storage daemon's start; runc 8.9 s | pass | bgj_939bc36fe010 |
 | 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80 |
 | 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10 |
 | 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s; clean replay, twice | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d |
@@ -215,6 +215,35 @@ ran fstrim. The volume is mounted with `discard`, as runner-data-xfs mounts it. 
     704 MiB, so its boundary objects were most likely ones run 1 had already left.
 - **Today's runc runners don't do this.** Their nbd devices take a discard of up to 2 TiB in one piece
   (`discard_max_bytes` of nbd0 on .3), so only the objects at the two ends of a freed extent stay.
+
+## Timed runs on .3, 2026-12-16
+
+Every phase ran in the window, one at a time, each runner in turn. .3 is a production node, and users' sandboxes kept
+it busy for part of the window. So each section says how busy it was, and the builds' CPU time is given beside their
+wall time.
+
+### Gate 4: wake
+
+`window.sh wake 5` (bgj_939bc36fe010) ran from 00:00 to 00:04Z. It woke each runner five times, alternating. Each wake
+started from a sleep: the Pod deleted, and the volume no longer served (the daemon stopped; for runc, the RBD image
+unmapped). The end is the runner's first `online` log line.
+
+| Wake | runc: from Pod create | VM: from Pod create | VM: from the storage daemon's start |
+| --- | --- | --- | --- |
+| 1 | 10.57 s | 5.87 s | 9.60 s |
+| 2 | 9.76 s | 3.37 s | 6.18 s |
+| 3 | 6.57 s | 4.48 s | 8.54 s |
+| 4 | 5.85 s | 3.23 s | 5.91 s |
+| 5 | 8.87 s | 3.89 s | 9.28 s |
+| **Median** | **8.87 s** | **3.89 s** | **8.54 s** |
+
+- **What each start includes.** For runc, Pod create includes the CSI driver mapping and mounting the volume. The spike
+  started the VM's daemon before creating the Pod, so the figure from Pod create leaves that out. The figure from the
+  daemon's start includes it, and also the spike's own checks before the create (several `kubectl` calls) that a CSI
+  driver would not make.
+- **It passes either way:** the larger of the VM's two medians, 8.54 s, is under runc's 8.87 s in the same minutes.
+- **The node was busy:** load 21–29, and CPU pressure (`some`, avg60) was 38–65% until the last wake, then 12%. On a
+  quieter node at 06:02Z the day before, the runc Pod woke in 3.29 s (bgj_b863134509db).
 
 ## How each gate was measured
 
