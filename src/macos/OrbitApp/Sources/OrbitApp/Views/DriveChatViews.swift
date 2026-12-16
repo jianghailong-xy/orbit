@@ -162,7 +162,12 @@ struct DriveChatColumn: View {
             let shown = shown(drive)
             Group {
                 if shown && chat.presented {
+                    #if os(iOS)
+                    WikiChatSideCard(chat: chat, scope: DriveChatLogic.scope)
+                        .accessibilityIdentifier("drive-chat-panel")
+                    #else
                     panel(chat)
+                    #endif
                 } else {
                     // The whole column, so the button sits at its bottom right whatever the column draws (board ④).
                     base

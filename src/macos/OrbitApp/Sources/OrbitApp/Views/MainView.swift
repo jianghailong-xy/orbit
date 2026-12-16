@@ -106,12 +106,11 @@ struct MainView: View {
                     }
                 }
                 if let open = iPadWikiChat {
-                    WikiChatSideCard(chat: open.chat, space: open.space,
+                    WikiChatSideCard(chat: open.chat, scope: open.space.id,
                                      width: CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))))
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
             .animation(.snappy(duration: 0.25), value: iPadWikiChat != nil)
             #else
             // The web's shell (board docs/mocks/macos-web-alignment, Shared foundation): a flat sidebar sitting

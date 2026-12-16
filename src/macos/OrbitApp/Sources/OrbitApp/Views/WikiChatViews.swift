@@ -299,13 +299,16 @@ struct WikiChatHost: ViewModifier {
 }
 
 #if os(iOS)
-/// The iPad's wiki chat beside the whole split view, as the web and the Mac draw their right sidebar: a rounded
-/// `--bg-raised` card on the canvas, its head at the top of the window, its type at the web's smaller sizes —
-/// three Dynamic Type steps under the reader's own (Large's 17pt body becomes 14), so a larger choice still grows it.
+/// An iPad's page chat — the Wiki's beside the whole split view, Drive's and Scheduled's as the detail column — drawn
+/// as the web and the Mac draw their right sidebar: a rounded `--bg-raised` card on the canvas, its head at the top of
+/// the window, its type at the web's smaller sizes — three Dynamic Type steps under the reader's own (Large's 17pt
+/// body becomes 14), so a larger choice still grows it.
 struct WikiChatSideCard: View {
     let chat: WikiChatModel
-    let space: WikiSpace
-    let width: CGFloat
+    /// The space whose chats it shows, or Drive's or Scheduled's one scope.
+    let scope: String
+    /// The card's width, or nil to fill the column it is in.
+    var width: CGFloat? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var smaller: DynamicTypeSize {
@@ -316,13 +319,15 @@ struct WikiChatSideCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        WikiChatPanel(chat: chat, scope: space.id, compact: false)
+        WikiChatPanel(chat: chat, scope: scope, compact: false)
             .dynamicTypeSize(smaller)
             .clipShape(shape)
             .overlay(shape.strokeBorder(WikiChatInk.borderSubtle))
             .frame(width: width)
-            .padding(.vertical, 8)
-            .padding(.trailing, 8)
+            .padding(8)
+            .background(Color(uiColor: .systemGroupedBackground))
+            // The card's head is the column's top: the column's own (empty) bar would stand over it.
+            .toolbar(.hidden, for: .navigationBar)
     }
 }
 #endif
