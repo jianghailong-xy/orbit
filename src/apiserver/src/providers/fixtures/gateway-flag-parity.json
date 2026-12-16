@@ -114,7 +114,7 @@
       "refusal": null
     },
     "env": null,
-    "refusal": "provider \"codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode, PI",
+    "refusal": "provider \"codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode, Pi",
     "engines": [
       "codex"
     ]
@@ -152,7 +152,7 @@
       "refusal": null
     },
     "env": null,
-    "refusal": "provider \"shared-codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode, PI",
+    "refusal": "provider \"shared-codex-pool\" cannot run on Claude Code; it runs on Codex, OpenCode, Pi",
     "engines": [
       "codex"
     ]
@@ -375,10 +375,10 @@
       "endpoint": "https://api.anthropic.com",
       "model": "claude-opus-5-5",
       "dispatchable": false,
-      "refusal": "provider \"claude-sub\" cannot run on PI; it runs on Claude Code"
+      "refusal": "provider \"claude-sub\" cannot run on Pi; it runs on Claude Code"
     },
     "env": null,
-    "refusal": "provider \"claude-sub\" cannot run on PI; it runs on Claude Code",
+    "refusal": "provider \"claude-sub\" cannot run on Pi; it runs on Claude Code",
     "engines": [
       "claude"
     ]
@@ -459,10 +459,10 @@
       "endpoint": "https://api.openai.com/v1",
       "model": "gpt-5.1",
       "dispatchable": false,
-      "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode, PI"
+      "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode, Pi"
     },
     "env": null,
-    "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode, PI",
+    "refusal": "provider \"openai\" cannot run on Claude Code; it runs on Codex, OpenCode, Pi",
     "engines": [
       "codex",
       "opencode",
@@ -634,10 +634,10 @@
       "endpoint": "https://api.cursor.com",
       "model": "auto",
       "dispatchable": false,
-      "refusal": "provider \"cursor-key\" cannot run on PI; it runs on Cursor CLI"
+      "refusal": "provider \"cursor-key\" cannot run on Pi; it runs on Cursor CLI"
     },
     "env": null,
-    "refusal": "provider \"cursor-key\" cannot run on PI; it runs on Cursor CLI",
+    "refusal": "provider \"cursor-key\" cannot run on Pi; it runs on Cursor CLI",
     "engines": [
       "cursor"
     ]
