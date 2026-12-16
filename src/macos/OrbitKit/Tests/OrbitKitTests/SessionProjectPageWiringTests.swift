@@ -1028,8 +1028,10 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertEqual(panel.components(separatedBy: "onClose: { model.setMacProjectColumnFolded(true) })").count - 1, 1,
                        "only the floating column has a ✕, which folds it")
         let detail = try slice(agents, from: "struct AgentConsoleDetail: View {", to: "struct NewSessionView: View {")
-        XCTAssertFalse(detail.contains("SessionProjectPage("),
-                       "AgentConsoleDetail must not embed SessionProjectPage inside the first panel")
+        XCTAssertEqual(detail.components(separatedBy: "SessionProjectPage(").count - 1, 2,
+                       "only the iPad's docked and floating columns")
+        XCTAssertEqual(try branches(of: "SessionProjectPage(", in: detail), ["os(iOS)"],
+                       "the Mac's AgentConsoleDetail must not embed SessionProjectPage inside the first panel")
         let entry = code(try appSource("Views/SessionListRow.swift"))
         XCTAssertTrue(entry.contains("app.openMacProjectRow(row, address: address)"),
                       "clicking a project row on the Mac opens the conversation beside the project column")
@@ -1196,8 +1198,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let member = try slice(page, from: "private func openMember(_ session: Session) {", to: "\n    }")
         XCTAssertTrue(member.contains("if leaveSheet != nil {"))
         XCTAssertTrue(member.contains("go { app.openProjectMemberFromSheet(session) }"))
-        XCTAssertTrue(member.contains("app.openProjectMember(session, push: rowNavigation == .push)"),
-                      "the pushed page and the iPad's column keep their own way")
+        XCTAssertTrue(member.contains("app.openProjectMember(session, push: true)"),
+                      "the pushed page keeps its own way; a column's selection switches only the conversation")
         let go = try slice(page, from: "private func go(_ action: @escaping () -> Void) {", to: "\n    }")
         XCTAssertTrue(go.contains("if let leaveSheet { leaveSheet(action) } else { action() }"))
         let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
