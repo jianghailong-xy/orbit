@@ -493,11 +493,16 @@ func removeString(xs []string, want string) []string {
 }
 
 // planReplay decides where the verbatim replay starts and what stands in for the history before
-// it. Claude's own compaction summary wins when the runner captured one and what follows it still
-// fits the budget: it costs nothing, and it is the very text the live session was running on.
-// Otherwise the budget picks the cut and `summarize` writes the stand-in — passed in so the
-// decision can be tested without spending a model call on it.
+// it. When the whole history fits the budget it is replayed verbatim with no stand-in at all: a
+// summary would only throw away context that could have been kept. Otherwise Claude's own
+// compaction summary wins when the runner captured one and what follows it still fits the budget:
+// it costs nothing, and it is the very text the live session was running on. Failing that, the
+// budget picks the cut and `summarize` writes the stand-in — passed in so the decision can be
+// tested without spending a model call on it.
 func planReplay(msgs []replayMessage, storedSummary string, storedCut int, summarize func([]replayMessage) string) (int, string) {
+	if splitForReplay(msgs, transcriptReplayTokenBudget) == 0 {
+		return 0, ""
+	}
 	if storedSummary != "" && storedCut > 0 && storedCut <= len(msgs) {
 		tail := 0
 		for _, m := range msgs[storedCut:] {
