@@ -5,7 +5,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 
 - **Where:** node `workstation` (.3: hostname `gateway`, wg1 10.66.0.3/24), checked before every cited fact.
 - **When:** functional checks on 2026-12-15; timed runs in the window agreed with the Windows coordinator,
-  2026-12-16 00:00–08:00Z.
+  2026-12-16 00:00–08:45Z.
 - **Scripts:** everything that ran is in [`scripts/microvm-spike/`](../scripts/microvm-spike).
 
 ## Result
@@ -14,7 +14,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 | --- | --- | --- | --- | --- |
 | 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | 0.72 GiB after the design's proactive reclaim; 1.10 GiB without it | pass, only with the reclaim | bgj_371aaf499885 |
 | 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window); fsync p99 0.99× | | bgj_8f43d9667ca4 |
-| 3 | 32 reflink checkouts ≤ 4m30s | 5m34s in a storage storm, when runc's runner took 4m58s | **fail** | bgj_8f43d9667ca4 |
+| 3 | 32 reflink checkouts ≤ 4m30s | 5m34s, 5m17s and 8m29s, all in storage storms; runc 4m58s, 3m54s and 8m58s | **fail** | bgj_8f43d9667ca4, bgj_b0734f08a229, bgj_278f11e428b9 |
 | 4 | Wake ≤ today's + 2 s | median 13.4 s from the storage daemon's start, 7.9 s from Pod create; runc 20.5 s in the same minutes | pass | bgj_143deaddec82 |
 | 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
 | 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10, bgj_8f43d9667ca4 |
@@ -263,7 +263,10 @@ set against each other matters:
     is judged on the median of those.
 - **The disks.** Both runners' volumes are in the live runners' Ceph pool (`kubernetes`, two copies), and 60 of the 64
   copies of its placement groups are on two hard disks. So storage is slow at the best of times: an fsync took 19–200 ms
-  in the median. From 03:51Z at the latest, Ceph was also deep-scrubbing two of the pool's 32 placement groups.
+  in the median. From 03:51Z at the latest, Ceph was also deep-scrubbing one or two of the pool's 32 placement groups.
+- **How busy it was.** In ten-minute means, .3's load ran from 7 to 65, and some task on it was waiting for storage 26–94% of
+  the time (the Windows session's sampler). HPC, where the OSDs run, was also short of memory at times, worst at
+  06:50–07:20Z.
 - **Sizes.** Both runners have 2 CPUs. The VM has 4.5 GiB of memory and the runc Pod a limit of 4 GiB, because a 4 GiB
   guest cannot build runner-go's tests (finding 13).
 - **From a sleep.** Both runners are woken before each series. The first pair finds nothing cached in either runner, and
@@ -431,20 +434,26 @@ The last row pools every fsync of a runner's five runs (`probes/fsync-pool.sh`, 
 ### Gate 3: 32 reflink checkouts
 
 `window.sh pair checkouts` makes 32 session checkouts with the runner's own code (`setupWorktree`), as the 3m44s baseline
-did. It ran from 05:12 to 05:33Z, in the worst storage storm of the window: .3's load was about 50, and some task was
-waiting for storage for 80–90% of the time (the figures are in bgj_8f43d9667ca4).
+did. It ran three times, and Ceph was overloaded each time.
 
-| | runc | VM | VM / runc |
+| Run | runc | VM | VM / runc |
 | --- | --- | --- | --- |
-| **32 checkouts** | 298.4 s (4m58s) | **333.5 s (5m34s)** | 1.12 |
-| One checkout, median (least–most) | 8.8 s (6.4–17.3) | 9.6 s (6.7–16.7) | 1.09 |
-| The workspace's own clone before them, not part of the gate | 665.1 s | 417.2 s | 0.63 |
+| 1, not at the same minutes (05:18–05:28Z) | 298.4 s (4m58s) | **333.5 s (5m34s)** | |
+| 2, not at the same minutes (07:28–07:40Z) | 234.1 s (3m54s) | **317.1 s (5m17s)** | |
+| 3, side by side (07:53–08:03Z) | 538.0 s (8m58s) | **508.9 s (8m29s)** | 0.95 |
 
-- **Both runners missed the 4m30s limit**, runc's by 28 s and the VM by 64 s.
-- The VM was 1.12 times as slow as runc. On the day of the 3m44s baseline that would have been 4m11s, inside the limit.
-  This is an inference, not a measurement.
-- runc's clone took longer because it read its data twice: about 7.4 GiB from the disk, against the VM's 3 GiB. That is the
-  lost file cache again (see "Why the VM is faster here").
+The figures are in bgj_8f43d9667ca4, bgj_b0734f08a229 and bgj_278f11e428b9.
+
+- **The VM missed the 4m30s limit in all three runs**, and runc in two. runc's 3m54s came in the calmest minutes of them
+  all, when the VM had already finished.
+- **Only run 3 compares the two.** In runs 1 and 2 each runner first cloned the workspace, which took the VM 7–9 minutes and
+  runc 11–18, so their timed parts ran minutes apart. For run 3 the workspace was made beforehand, and both started at
+  07:53:44Z. Some task on .3 was then waiting for storage 97% of the time.
+- **Would it pass on a quiet cluster?** Probably. Side by side the VM was no slower than runc, and runc took 3m44s on the day
+  of the baseline. The spike could not show it: a fourth run, of the VM alone, was slower still. It was ended after 14
+  checkouts in 4.6 minutes, because a live runner's own git work was filling Ceph's queue.
+- runc's clones took longer because it read the repository twice. In run 1 it read about 7.4 GiB from the disk and the VM 3 GiB.
+  That is the lost file cache again (see "Why the VM is faster here").
 
 ### Gate 1: host memory
 
@@ -549,7 +558,7 @@ HPC's background jobs first, and a phase's driver would have died with them.
 | 1 Host memory | `window.sh pair gocompile 1`, then `window.sh after`: `probes/mem-sample.sh` on .3 every minute (the Pod's cgroup and each container's, the daemon's unit, RSS and PSS; for runc, its rbd-nbd process), then `probes/guest-reclaim.sh` in the guest. `window.sh idle` for a runner that has built nothing |
 | 2 Builds | `window.sh pair STEP REPS` with STEP `npmci`, `vitest`, `gocompile` or `goslice`: `bench.sh STEP` in both runners at the same moment, each runner's CPU time from `probes/cpu-log.sh` on .3 |
 | 2 fsync | `window.sh pair fsync 5`, then `probes/fsync-pool.sh spike-clh` |
-| 3 32 checkouts | `window.sh pair checkouts 2` (`checkouts.test`: the runner's own `setupWorktree`, 32 times) |
+| 3 32 checkouts | `window.sh pair checkouts 1` (`checkouts.test`: the runner's own `setupWorktree`, 32 times). Each run was stopped once its 32 checkouts were timed: deleting them took as long again |
 | 4 Wake | `window.sh wake 5`: `probes/wake.sh clh …` and `probes/wake.sh runc …`, alternating |
 | 5, 6, 8 | `probes/functional.sh spike-clh`: `host-exposure.sh` on .3 while the guest runs, then `ceph-refusal.sh`, `codex-bwrap.sh`, `agy-auto.sh` and `drive-fuse.sh` in the guest |
 | 7 Daemon kill | `probes/gate7.sh spike-clh r1 runner-1 4608M`: `kill-prep.sh` in the guest, `kill-qsd.sh` on .3, then `xfs-replay.sh` in the guest after the next boot |
