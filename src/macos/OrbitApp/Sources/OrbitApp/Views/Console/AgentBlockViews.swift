@@ -415,8 +415,9 @@ private struct AgentsBandCurrent: View {
 
     var body: some View {
         if let run = summary.current {
-            if let place = run.workspaceName, !place.isEmpty {
+            if let place = run.place {
                 AgentFact(symbol: "desktopcomputer", text: place).lineLimit(1).fixedSize()
+                    .help(run.placeHelp ?? "")
             } else if !summary.currentIsOwnModel, let label = SubagentSessionSummary.modelLabel(run) {
                 AgentBandChip(engine: run.engine, label: named ? label : nil).fixedSize()
             }
@@ -582,7 +583,7 @@ struct AgentsList: View {
     private func identity(_ block: SubagentBlock, _ run: SubagentRunView) -> some View {
         var parts: [String] = []
         if let model = SubagentSessionSummary.sheetModelLabel(run) { parts.append(model) }
-        if let place = run.workspaceName, !place.isEmpty { parts.append(place) }
+        if let place = run.place { parts.append(place) }
         if block.outcomeIsFiles {
             parts.append(block.changedFiles.count == 1 ? "1 file" : "\(block.changedFiles.count) files")
         }
