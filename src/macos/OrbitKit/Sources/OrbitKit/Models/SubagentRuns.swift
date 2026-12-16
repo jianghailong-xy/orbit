@@ -51,6 +51,8 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
     public let removed: [Removed]?
     /// The workspace a remote SubAgent ran on; nil on the parent's machine.
     public let workspaceName: String?
+    /// The machine a remote run went to, sent only when its workspace has several. Nil from older servers.
+    public let machineName: String?
     public let targetMachineName: String?
     public let syncBaseSha: String?
     /// Only published once the parent acknowledges the returned commit.
@@ -94,7 +96,9 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
                 removed: [Removed]? = nil, workspaceName: String? = nil, description: String? = nil, engine: String? = nil,
                 readonly: Bool? = nil, changedFiles: [String]? = nil, workflowRunId: String? = nil,
                 callIndex: Int? = nil, label: String? = nil, phase: String? = nil,
-                targetMachineName: String? = nil, syncBaseSha: String? = nil, syncResultSha: String? = nil) {
+                targetMachineName: String? = nil, syncBaseSha: String? = nil, syncResultSha: String? = nil,
+                machineName: String? = nil) {
+        self.machineName = machineName
         self.targetMachineName = targetMachineName
         self.syncBaseSha = syncBaseSha
         self.syncResultSha = syncResultSha
@@ -148,6 +152,18 @@ public struct SubagentRunView: Codable, Equatable, Sendable, Identifiable {
     /// Whether the run is still going. A background call answers at once, so its card's own status
     /// cannot say.
     public var isRunning: Bool { status == "RUNNING" }
+    /// Where it ran, as the Agents list names it: the machine when its workspace has several, else the
+    /// workspace; nil on the session's own machine.
+    public var place: String? {
+        if let machineName, !machineName.isEmpty { return machineName }
+        if let workspaceName, !workspaceName.isEmpty { return workspaceName }
+        return nil
+    }
+    /// What hovering a named machine adds: `mac-studio · in orbit-ws01`. Nil when the place is a workspace.
+    public var placeHelp: String? {
+        guard let machineName, !machineName.isEmpty, let workspaceName, !workspaceName.isEmpty else { return nil }
+        return "\(machineName) · in \(workspaceName)"
+    }
 
     /// Whether the run is alive and waiting in a runner's FIFO slot queue before starting.
     public var isQueued: Bool { isRunning && slotWait != nil }

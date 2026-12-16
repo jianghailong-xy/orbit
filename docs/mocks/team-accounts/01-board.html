@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Team accounts: which account am I acting in?</title>
+<style>
+  :root { --ink:#1f2329; --ink2:#5b6270; --ink3:#8a909c; --line:#e3e6ea; --sunk:#f6f7f9; --hover:#eceef2;
+    --amber:#d97706; --amberbg:#fff4e0; --blue:#2f6fde; --team:#0f8a7e; --teambg:#e2f4f1; --red:#e5484d; }
+  body { margin:0; background:#eef0f3; font:15px/1.55 Inter, "Noto Sans SC", sans-serif; color:var(--ink); }
+  .board { width:1380px; box-sizing:border-box; background:#fff; padding:36px 44px 40px; margin:0 0 24px; }
+  h1 { font-size:26px; margin:0 0 6px; } h2 { font-size:21px; margin:0 0 4px; }
+  .lead { color:var(--ink2); margin:0 0 22px; max-width:1200px; }
+  .row { display:flex; gap:26px; align-items:flex-start; }
+  .col { flex:1 1 0; min-width:0; position:relative; }
+  .tag { display:inline-block; font-size:13px; font-weight:600; padding:2px 10px; border-radius:999px;
+    background:#eef1f6; color:#4a5160; margin-bottom:10px; }
+  .tag.new { background:#e7f0ff; color:#1f5fd1; }
+  .cap { font-size:13.5px; color:var(--ink2); margin:10px 0 0; }
+
+  /* ---------- web window ---------- */
+  .win { border:1px solid #d9dde3; border-radius:12px; overflow:hidden; display:flex; height:430px; background:#fff;
+    font-size:13.5px; position:relative; }
+  .side { width:228px; flex:0 0 228px; background:#f7f8fa; border-right:1px solid var(--line); display:flex;
+    flex-direction:column; position:relative; }
+  .side.team { box-shadow: inset 0 3px 0 var(--team); }
+  .brand { display:flex; align-items:center; gap:8px; padding:14px 14px 10px; font-weight:700; font-size:15px; }
+  .logo { width:22px; height:22px; border-radius:6px; background:#1f2329; color:#fff; font:700 12px/22px Inter; text-align:center; }
+  .sw { display:flex; align-items:center; gap:9px; margin:10px 8px 6px; padding:7px 8px; border-radius:8px; }
+  .sw.open, .sw:hover { background:var(--hover); }
+  .sw .nm { flex:1; min-width:0; line-height:1.25; }
+  .sw .nm b { display:block; font-size:14px; }
+  .sw .nm span { font-size:11.5px; color:var(--ink3); }
+  .sw .chev { color:var(--ink3); font-size:11px; }
+  .sw .dot { width:8px; height:8px; border-radius:50%; background:var(--amber); }
+  .av { flex:0 0 auto; width:26px; height:26px; border-radius:50%; background:#c7d2fe; color:#3730a3;
+    font:600 12px/26px Inter; text-align:center; }
+  .tm { flex:0 0 auto; width:26px; height:26px; border-radius:7px; background:var(--team); color:#fff;
+    font:700 12px/26px Inter; text-align:center; }
+  .tm.b { background:#b45309; }
+  .nav { padding:4px 8px; }
+  .it { display:flex; align-items:center; gap:9px; padding:5px 8px; border-radius:6px; color:var(--ink2); }
+  .it.on { background:var(--hover); color:var(--ink); font-weight:600; }
+  .it i { width:15px; height:15px; border:1.6px solid currentColor; border-radius:4px; opacity:.7; }
+  .it .n { margin-left:auto; font-size:11.5px; font-weight:600; color:var(--amber); background:var(--amberbg);
+    border-radius:999px; padding:0 7px; }
+  .grp { padding:10px 16px 3px; font-size:11.5px; font-weight:600; color:var(--ink3); text-transform:uppercase; letter-spacing:.04em; }
+  .foot { margin-top:auto; border-top:1px solid var(--line); padding:10px 14px; display:flex; gap:9px; align-items:center; font-size:13px; }
+  .main { flex:1; min-width:0; display:flex; flex-direction:column; background:#fff; }
+  .hdr { display:flex; align-items:center; gap:8px; padding:12px 18px; border-bottom:1px solid var(--line); font-weight:600; }
+  .chip { display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; padding:1px 8px 1px 3px;
+    border-radius:999px; background:var(--teambg); color:var(--team); }
+  .chip .mini { width:15px; height:15px; border-radius:4px; background:var(--team); color:#fff; font:700 9px/15px Inter; text-align:center; }
+  .chip.me { background:#eef0ff; color:#3730a3; }
+  .chip.me .mini { border-radius:50%; background:#c7d2fe; color:#3730a3; }
+  .body { flex:1; padding:16px 18px; overflow:hidden; }
+  .empty { color:var(--ink3); text-align:center; margin-top:70px; font-size:14px; }
+  .empty b { display:block; color:var(--ink); font-size:17px; margin-bottom:4px; }
+  .comp { margin:0 14px 14px; border:1px solid #d5d9df; border-radius:12px; padding:10px 12px 8px; }
+  .comp .ph { color:var(--ink3); }
+  .comp .bar { display:flex; gap:8px; align-items:center; margin-top:10px; font-size:12px; color:var(--ink3); }
+  .comp .bar .sp { flex:1; }
+  .send { width:24px; height:24px; border-radius:50%; background:#1f2329; }
+  .menu { position:absolute; left:8px; top:56px; width:262px; background:#fff; border:1px solid #d5d9df; border-radius:10px;
+    box-shadow:0 10px 30px rgba(20,30,50,.16); padding:6px; z-index:3; font-size:13.5px; }
+  .menu .mi { display:flex; align-items:center; gap:9px; padding:7px 8px; border-radius:7px; }
+  .menu .mi.on { background:var(--hover); }
+  .menu .mi .nm { flex:1; line-height:1.25; } .menu .mi .nm span { display:block; font-size:11.5px; color:var(--ink3); }
+  .menu .ck { color:var(--blue); font-weight:700; }
+  .menu .n { font-size:11.5px; font-weight:600; color:var(--amber); background:var(--amberbg); border-radius:999px; padding:0 7px; }
+  .menu hr { border:0; border-top:1px solid var(--line); margin:5px 4px; }
+  .menu .act { padding:6px 8px; color:var(--ink2); }
+  .kbd { font:11px Inter; color:var(--ink3); margin-left:auto; }
+
+  /* transcript */
+  .u { margin:0 0 12px auto; max-width:78%; background:#f0f2f5; border-radius:12px; padding:8px 12px; width:fit-content; }
+  .a { margin:0 0 10px; color:var(--ink); }
+  .card { border:1px solid #d5d9df; border-radius:12px; padding:12px 14px; background:#fff; }
+  .card .t { font-weight:600; margin:0 0 4px; }
+  .card .ln { color:var(--ink2); font-size:13px; }
+  .where { display:flex; align-items:center; gap:8px; margin:8px 0 10px; padding:7px 10px; border-radius:8px;
+    background:var(--teambg); color:#0b5f57; font-size:12.5px; }
+  .where.me { background:#eef0ff; color:#3730a3; }
+  .btns { display:flex; gap:8px; justify-content:flex-end; }
+  .btn { border:1px solid #d5d9df; border-radius:7px; padding:4px 12px; font-size:13px; background:#fff; }
+  .btn.p { background:#1f2329; color:#fff; border-color:#1f2329; }
+  code { font-family:"JetBrains Mono", monospace; font-size:12px; background:var(--sunk); padding:1px 5px; border-radius:4px; }
+
+  /* marks + notes */
+  .mk { position:absolute; width:24px; height:24px; border-radius:50%; background:var(--red); color:#fff;
+    font:600 13px/24px Inter; text-align:center; box-shadow:0 0 0 3px #fff; z-index:5; }
+  .notes { margin:18px 0 0; padding:0; list-style:none; font-size:14.5px; }
+  .notes li { display:flex; gap:10px; margin:0 0 8px; }
+  .notes li i { flex:0 0 22px; height:22px; border-radius:50%; background:var(--red); color:#fff; font:600 12px/22px Inter;
+    text-align:center; font-style:normal; margin-top:2px; }
+
+  /* ---------- phone ---------- */
+  .phone { width:393px; height:852px; border-radius:46px; border:10px solid #1b1d21; box-sizing:content-box; overflow:hidden;
+    position:relative; background:#fff; font:16px/1.4 Inter, sans-serif; }
+  .sb { height:54px; display:flex; align-items:flex-end; justify-content:space-between; padding:0 30px 8px; font-weight:600; font-size:15px; }
+  .ph-top { display:flex; align-items:center; gap:10px; padding:8px 16px 10px; border-bottom:1px solid var(--line); }
+  .ph-top .ttl { flex:1; font-weight:600; font-size:17px; text-align:center; }
+  .burger { width:22px; height:14px; border-top:2px solid #333; border-bottom:2px solid #333; position:relative; }
+  .burger::after { content:''; position:absolute; left:0; right:0; top:4px; border-top:2px solid #333; }
+  .drawer { position:absolute; inset:0 70px 0 0; background:#f7f8fa; border-right:1px solid var(--line); z-index:2; padding-top:54px; }
+  .drawer.team { box-shadow: inset 0 3px 0 var(--team); }
+  .scrim { position:absolute; inset:0; background:rgba(0,0,0,.28); z-index:1; }
+  .drawer .sw { margin:8px 10px 10px; padding:9px 10px; background:#fff; border:1px solid var(--line); }
+  .drawer .sw .nm b { font-size:16px; } .drawer .sw .nm span { font-size:12.5px; }
+  .drawer .it { padding:9px 12px; font-size:16px; } .drawer .nav { padding:4px 10px; }
+  .drawer .grp { font-size:12.5px; padding:14px 22px 4px; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:#fff; border-radius:16px 16px 0 0; z-index:3;
+    padding:8px 14px 34px; box-shadow:0 -8px 30px rgba(0,0,0,.15); }
+  .grab { width:38px; height:5px; border-radius:3px; background:#d0d3d9; margin:0 auto 12px; }
+  .sheet h3 { margin:0 0 8px 6px; font-size:17px; }
+  .sheet .mi { display:flex; align-items:center; gap:12px; padding:11px 8px; border-radius:10px; font-size:16px; }
+  .sheet .mi.on { background:var(--sunk); }
+  .sheet .mi .nm { flex:1; line-height:1.25; } .sheet .mi .nm span { display:block; font-size:13px; color:var(--ink3); }
+  .sheet .av, .sheet .tm, .drawer .av, .drawer .tm { width:32px; height:32px; line-height:32px; font-size:14px; }
+  .sheet .tm, .drawer .tm { border-radius:9px; }
+  .sheet .ck { color:var(--blue); font-weight:700; }
+  .sheet .n { font-size:13px; font-weight:600; color:var(--amber); background:var(--amberbg); border-radius:999px; padding:0 8px; }
+  .sheet .act { padding:12px 8px; color:var(--blue); font-size:16px; border-top:1px solid var(--line); margin-top:6px; }
+  .ph-body { padding:16px; font-size:15px; }
+  .ph-comp { position:absolute; left:12px; right:12px; bottom:34px; border:1px solid #d5d9df; border-radius:20px; padding:10px 14px;
+    color:var(--ink3); font-size:15px; display:flex; align-items:center; gap:8px; }
+  .ph-comp .sp { flex:1; }
+  .push { position:absolute; left:10px; right:10px; top:112px; z-index:4; background:rgba(245,246,248,.98); border-radius:20px;
+    padding:12px 14px; box-shadow:0 6px 24px rgba(0,0,0,.18); font-size:14px; }
+  .push .h { display:flex; gap:8px; align-items:center; font-size:12.5px; color:var(--ink2); margin-bottom:3px; }
+  .push .h .logo { width:20px; height:20px; font-size:11px; line-height:20px; border-radius:5px; }
+
+  /* tables */
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { border:1px solid #e1e4e8; padding:9px 12px; text-align:left; vertical-align:top; }
+  th { background:#f6f7f9; font-weight:600; }
+  td.c { font-size:13px; color:var(--ink2); }
+  .q { border:1px solid #f1d7a8; background:#fffaf0; border-radius:10px; padding:14px 18px; margin-top:18px; }
+  .q h3 { margin:0 0 8px; font-size:16px; }
+  .q ol { margin:0; padding-left:22px; } .q li { margin:0 0 6px; }
+</style>
+</head>
+<body>
+
+<!-- ================= BOARD 1: web, where am I ================= -->
+<section class="board" id="b1">
+  <h1>Team accounts · which account am I acting in?</h1>
+  <p class="lead">Rule: <b>you are always in exactly one account</b>, either your own or a team's, and the drawer's first row names it.
+    Everything you create, and everything an agent creates for you, lands in that account. A session belongs to one account,
+    so a conversation can't do something in another one by accident. Design: <code>docs/team-design.md</code> §3.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="tag">① Today</span>
+      <div class="win">
+        <div class="side">
+          <div class="brand"><span class="logo">O</span>Orbit</div>
+          <div class="nav">
+            <div class="it on"><i></i>Projects</div><div class="it"><i></i>Tasks<span class="n">2</span></div>
+            <div class="it"><i></i>Scheduled</div><div class="it"><i></i>Wiki</div><div class="it"><i></i>Documents</div>
+          </div>
+          <div class="grp">Workspaces</div>
+          <div class="nav"><div class="it"><i></i>orbit</div><div class="it"><i></i>site</div></div>
+          <div class="foot"><span class="av">H</span>Hailong</div>
+        </div>
+        <div class="main">
+          <div class="hdr">Projects</div>
+          <div class="body"><div class="empty"><b>Projects</b>One account, so there is only ever one "here".</div></div>
+        </div>
+      </div>
+      <p class="cap">The brand row says "Orbit". The only person shown is at the foot. That works because nothing else exists.</p>
+    </div>
+
+    <div class="col">
+      <span class="tag new">② Proposal · signed in, in your own account</span>
+      <div class="win">
+        <div class="side">
+          <div class="sw"><span class="av">H</span><span class="nm"><b>Hailong</b><span>Personal</span></span><span class="dot"></span><span class="chev">▾</span></div>
+          <div class="nav">
+            <div class="it on"><i></i>Projects</div><div class="it"><i></i>Tasks<span class="n">2</span></div>
+            <div class="it"><i></i>Scheduled</div><div class="it"><i></i>Wiki</div><div class="it"><i></i>Documents</div>
+          </div>
+          <div class="grp">Workspaces</div>
+          <div class="nav"><div class="it"><i></i>orbit</div><div class="it"><i></i>site</div></div>
+          <div class="foot"><span class="logo">O</span>Settings · Help</div>
+        </div>
+        <div class="main">
+          <div class="hdr">Projects</div>
+          <div class="body"><div class="empty"><b>Projects</b>Your own projects. Only you can see them.</div></div>
+        </div>
+      </div>
+      <span class="mk" style="left:2px;top:72px">1</span>
+      <span class="mk" style="left:190px;top:72px">2</span>
+      <p class="cap">Sign-in opens the account you were last in. With no team it looks like today, plus the name at the top.</p>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">③ Proposal · the switcher</span>
+      <div class="win">
+        <div class="side">
+          <div class="sw open"><span class="av">H</span><span class="nm"><b>Hailong</b><span>Personal</span></span><span class="dot"></span><span class="chev">▴</span></div>
+          <div class="nav" style="opacity:.35">
+            <div class="it on"><i></i>Projects</div><div class="it"><i></i>Tasks</div><div class="it"><i></i>Scheduled</div>
+          </div>
+          <div class="foot" style="opacity:.35"><span class="logo">O</span>Settings · Help</div>
+          <div class="menu">
+            <div class="mi on"><span class="av">H</span><span class="nm">Hailong<span>Personal · only you</span></span><span class="ck">✓</span></div>
+            <div class="mi"><span class="tm">A</span><span class="nm">Acme<span>Team · 6 members · Admin</span></span><span class="n">3</span></div>
+            <div class="mi"><span class="tm b">L</span><span class="nm">Lab<span>Team · 3 members · Member</span></span></div>
+            <hr>
+            <div class="act">+ Create a team</div>
+            <div class="act">Manage Acme…</div>
+          </div>
+        </div>
+        <div class="main">
+          <div class="hdr">Projects</div>
+          <div class="body"></div>
+        </div>
+      </div>
+      <span class="mk" style="left:278px;top:150px">3</span>
+      <span class="mk" style="left:2px;top:115px">4</span>
+      <p class="cap">One click on the name. Each row shows who can see that account's work and your role in it.</p>
+    </div>
+
+    <div class="col">
+      <span class="tag new">④ Proposal · in a team account</span>
+      <div class="win">
+        <div class="side team">
+          <div class="sw"><span class="tm">A</span><span class="nm"><b>Acme</b><span>Team · 6 members</span></span><span class="dot"></span><span class="chev">▾</span></div>
+          <div class="nav">
+            <div class="it"><i></i>Projects</div><div class="it"><i></i>Tasks<span class="n">3</span></div>
+            <div class="it"><i></i>Scheduled</div><div class="it"><i></i>Wiki</div><div class="it"><i></i>Documents</div>
+          </div>
+          <div class="grp">Workspaces</div>
+          <div class="nav"><div class="it on"><i></i>acme-api</div><div class="it"><i></i>acme-web</div></div>
+          <div class="foot"><span class="logo">O</span>Settings · Help</div>
+        </div>
+        <div class="main">
+          <div class="hdr">New session <span class="chip"><span class="mini">A</span>Acme</span></div>
+          <div class="body"><div class="empty"><b>acme-api</b>Sessions here are visible to Acme's 6 members.</div></div>
+          <div class="comp"><span class="ph">Ask an agent in Acme…</span>
+            <div class="bar">acme-api · Claude Opus<span class="sp"></span><span class="send"></span></div></div>
+        </div>
+      </div>
+      <span class="mk" style="left:-10px;top:24px">5</span>
+      <span class="mk" style="left:400px;top:42px">6</span>
+      <span class="mk" style="left:240px;top:364px">7</span>
+      <p class="cap">Three cues where your eyes already are: the drawer's top, the page header, and the composer.</p>
+    </div>
+  </div>
+
+  <ul class="notes">
+    <li><i>1</i><span><b>The account row replaces the "Orbit" brand row.</b> A round avatar means you; a square monogram means a team. The shape tells them apart even at a glance on the collapsed rail.</span></li>
+    <li><i>2</i><span><b>Amber dot:</b> another account has something waiting on you. Decisions addressed to you are never hidden by being in the wrong account.</span></li>
+    <li><i>3</i><span>Per-account count of what waits on you: here, 3 cards in Acme. Switching is instant, with no reload and no new sign-in.</span></li>
+    <li><i>4</i><span>The subtitle answers "who will see this": <em>only you</em> or <em>6 members</em>, plus your role. Create and manage a team from the same menu.</span></li>
+    <li><i>5</i><span>A team gets a 3 px colour line along the top of the drawer, in the team's colour. Your own account never has one, so its absence means "just me".</span></li>
+    <li><i>6</i><span>The page header carries the account chip only when you belong to more than one account. A person with no team never sees it.</span></li>
+    <li><i>7</i><span>The composer's placeholder names the account ("Ask an agent in Acme…"). This is the moment people actually act.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 2: doing something ================= -->
+<section class="board" id="b2">
+  <h2>Doing something: the account is decided by the session, and every card says it again</h2>
+  <p class="lead">You don't pick an account per action. The session you're talking in belongs to one account, and the agent acts only there.
+    Any card that creates something or makes it visible to more people repeats where it goes and who will see it.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="tag new">⑤ Creating in a team</span>
+      <div class="win" style="height:400px">
+        <div class="main">
+          <div class="hdr">Fix the login redirect <span class="chip"><span class="mini">A</span>Acme</span></div>
+          <div class="body">
+            <div class="u">File a task for the login redirect bug and start it.</div>
+            <div class="a">I'll record it on Acme's board and start it on acme-api.</div>
+            <div class="card">
+              <div class="t">Create and start 1 task</div>
+              <div class="ln">Fix login redirect after Google sign-in</div>
+              <div class="where"><span class="chip"><span class="mini">A</span>Acme</span>Visible to 6 members · answers to you · runs on Acme's runner</div>
+              <div class="btns"><span class="btn">Decline</span><span class="btn p">Create and start</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:6px;top:280px">8</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">⑥ Asking for the other account</span>
+      <div class="win" style="height:400px">
+        <div class="main">
+          <div class="hdr">Notes on the auth refactor <span class="chip me"><span class="mini">H</span>Personal</span></div>
+          <div class="body">
+            <div class="u">Put this on the Acme board.</div>
+            <div class="a">This session is in your personal account, so I can't file it in Acme from here. I can move this session to Acme, and then its whole history becomes visible to the team:</div>
+            <div class="card">
+              <div class="t">Move session to Acme</div>
+              <div class="where"><span class="chip me"><span class="mini">H</span>Personal</span>→<span class="chip"><span class="mini">A</span>Acme</span>6 members will see all 42 messages</div>
+              <div class="btns"><span class="btn">Keep it personal</span><span class="btn p">Move</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:4px;top:232px">9</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">⑦ When something waits on you elsewhere</span>
+      <div class="win" style="height:400px">
+        <div class="side" style="width:200px;flex-basis:200px">
+          <div class="sw"><span class="av">H</span><span class="nm"><b>Hailong</b><span>Personal</span></span><span class="dot"></span><span class="chev">▾</span></div>
+          <div class="nav"><div class="it on"><i></i>Projects</div><div class="it"><i></i>Tasks</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr">Waiting on you</div>
+          <div class="body">
+            <div class="card" style="font-size:13px">
+              <div class="t">Nothing here in Personal</div>
+              <div class="ln" style="margin-bottom:10px">3 waiting in other accounts:</div>
+              <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span class="chip"><span class="mini">A</span>Acme</span>Task needs confirmation</div>
+              <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span class="chip"><span class="mini">A</span>Acme</span>Agent asks for a secret</div>
+              <div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span class="chip"><span class="mini">A</span>Acme</span>Evidence to decide</div>
+              <div class="btns" style="margin-top:10px"><span class="btn p">Open in Acme</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:206px;top:150px">10</span>
+    </div>
+  </div>
+
+  <ul class="notes">
+    <li><i>8</i><span><b>The "where" line</b> on every create, start or batch card: account chip · who sees it · who it answers to · whose runner it uses. You confirm the destination along with the action.</span></li>
+    <li><i>9</i><span><b>No silent cross-account action.</b> The agent can't write to another account. Moving work is its own card and says plainly what becomes visible. The reverse (team → personal) needs an Admin, because it takes work away from the team.</span></li>
+    <li><i>10</i><span>"Waiting on you" shows the current account and points to the others with their counts. Opening an item from a link or notification switches the account for you, so the item never shows "not found".</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 3: iPhone ================= -->
+<section class="board" id="b3">
+  <h2>iPhone (the reference): drawer, switch sheet, session, notification</h2>
+  <p class="lead">Same three cues as on web. The phone shows only one screen at a time, so the session's own header carries the account chip whenever you're in more than one account.</p>
+  <div class="row" style="gap:30px">
+    <div class="col" style="flex:0 0 413px">
+      <span class="tag new">⑪ Drawer</span>
+      <div class="phone">
+        <div class="scrim"></div>
+        <div class="drawer team">
+          <div class="sw"><span class="tm">A</span><span class="nm"><b>Acme</b><span>Team · 6 members</span></span><span class="dot"></span><span class="chev">▾</span></div>
+          <div class="nav">
+            <div class="it"><i></i>Projects</div><div class="it"><i></i>Tasks<span class="n">3</span></div>
+            <div class="it"><i></i>Scheduled</div><div class="it"><i></i>Wiki</div><div class="it"><i></i>Documents</div>
+          </div>
+          <div class="grp">Workspaces</div>
+          <div class="nav"><div class="it on"><i></i>acme-api</div><div class="it"><i></i>acme-web</div></div>
+        </div>
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+      </div>
+    </div>
+    <div class="col" style="flex:0 0 413px">
+      <span class="tag new">⑫ Tap the name: switch sheet</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <h3>Accounts</h3>
+          <div class="mi"><span class="av">H</span><span class="nm">Hailong<span>Personal · only you</span></span><span class="n">1</span></div>
+          <div class="mi on"><span class="tm">A</span><span class="nm">Acme<span>Team · 6 members · Admin</span></span><span class="ck">✓</span></div>
+          <div class="mi"><span class="tm b">L</span><span class="nm">Lab<span>Team · 3 members · Member</span></span></div>
+          <div class="act">Create a team</div>
+        </div>
+      </div>
+    </div>
+    <div class="col" style="flex:0 0 413px">
+      <span class="tag new">⑬ Session, with a notification from another account</span>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span>●●●</span></div>
+        <div class="push"><div class="h"><span class="logo">O</span>ORBIT · Lab<span style="margin-left:auto">now</span></div>
+          <b>Task needs your confirmation</b><br>Rotate the staging certificates</div>
+        <div class="ph-top"><span class="burger"></span><span class="ttl">Fix login redirect</span><span class="chip"><span class="mini">A</span>Acme</span></div>
+        <div class="ph-body" style="padding-top:120px">
+          <div class="u" style="max-width:80%">File a task for the login redirect bug and start it.</div>
+          <div class="card" style="font-size:14px">
+            <div class="t">Create and start 1 task</div>
+            <div class="ln">Fix login redirect after Google sign-in</div>
+            <div class="where" style="font-size:13px"><span class="chip"><span class="mini">A</span>Acme</span>6 members · answers to you</div>
+            <div class="btns"><span class="btn">Decline</span><span class="btn p">Create and start</span></div>
+          </div>
+        </div>
+        <div class="ph-comp"><span>Ask an agent in Acme…</span><span class="sp"></span><span class="send"></span></div>
+      </div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><i>11</i><span>The account row sits at the top of the drawer, above Projects, with the team colour line. It's the same component as on web.</span></li>
+    <li><i>12</i><span>A bottom sheet instead of a menu. Counts per account; the current one is ticked.</span></li>
+    <li><i>13</i><span>A notification names its account after "ORBIT". Tapping it opens the item and switches to Lab. The header chip on the session is how you know where you are without opening the drawer.</span></li>
+  </ul>
+</section>
+
+<!-- ================= BOARD 4: rules + questions ================= -->
+<section class="board" id="b4">
+  <h2>Rules, and what it would touch</h2>
+  <table>
+    <tr><th style="width:26%">Situation</th><th>What happens</th><th style="width:30%">Why</th></tr>
+    <tr><td>Signing in</td><td>Opens the account you were last in on this device. No picker screen.</td><td class="c">Most people work in one account most of the time; a picker on every sign-in is friction.</td></tr>
+    <tr><td>Opening a link, notification or card</td><td>Switches to the item's account first, then opens it. A short line says "Switched to Acme".</td><td class="c">Links must never land on "not found" because you were in the other account.</td></tr>
+    <tr><td>Two browser tabs</td><td>Each tab has its own account. The URL carries it (<code>/a/acme/…</code>), so a copied link says where it points.</td><td class="c">A person reviewing Acme while chatting in Personal is normal.</td></tr>
+    <tr><td>Starting a session</td><td>In the current account, on that account's workspaces only.</td><td class="c">The session fixes the account for everything done in it.</td></tr>
+    <tr><td>Agent asked to act in another account</td><td>Refuses, and offers a move card (⑥) or a new session in that account.</td><td class="c">No hidden cross-account write; the census stays a proof.</td></tr>
+    <tr><td>Nobody in any team</td><td>Account row at the top; no chips, no colour line, no "Personal" anywhere else.</td><td class="c">§2.5 of the design: nothing changes for a person who never joins a team.</td></tr>
+  </table>
+  <p class="cap">Would touch: <code>TasksSidePanel.tsx</code> (account row replaces <code>.tp-brand</code>), the composer placeholder, <code>ApprovalPanel.tsx</code> (the where line), the session header, the router (<code>/a/:account</code>), and on iOS the drawer, session header and notification title. Android follows iOS.</p>
+
+  <div class="q">
+    <h3>For you to decide</h3>
+    <ol>
+      <li><b>Sign-in:</b> open the last account used (proposed), always your personal account, or a picker?</li>
+      <li><b>Team colour:</b> picked by an Admin (proposed, from 8 colours) or derived from the name?</li>
+      <li><b>Waiting on you:</b> per account with pointers to the others (proposed, ⑦), or one merged list across every account?</li>
+      <li><b>Moving team → personal:</b> Admin only (proposed), or anyone who started the session?</li>
+    </ol>
+  </div>
+</section>
+
+</body>
+</html>

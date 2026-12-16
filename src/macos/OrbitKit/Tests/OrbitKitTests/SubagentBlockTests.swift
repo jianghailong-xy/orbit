@@ -282,6 +282,28 @@ final class SubagentBlockTests: XCTestCase {
         XCTAssertFalse(red.spoken.contains("failed"), "a failure is not counted on the band")
     }
 
+    /// A workspace with several machines (docs/mocks/agents-list-machines): the server names the machine,
+    /// and the list, the band and the block say only that; hovering adds the workspace.
+    func testAMultiMachineWorkspaceNamesTheMachine() throws {
+        func at(_ machine: String?, _ minute: Int, status: String = "DONE") -> SubagentRunView {
+            SubagentRunView(toolUseId: "toolu_\(minute)", type: "general", background: true, status: status,
+                            createdAt: "2026-11-11T08:0\(minute):00.000Z",
+                            endedAt: status == "RUNNING" ? nil : "2026-11-11T08:0\(minute):30.000Z",
+                            workspaceName: "orbit-ws01", description: "Shoot iPad", engine: "claude",
+                            machineName: machine)
+        }
+        let mac = at("mac-studio", 3, status: "RUNNING")
+        XCTAssertEqual(mac.place, "mac-studio")
+        XCTAssertEqual(mac.placeHelp, "mac-studio · in orbit-ws01")
+        XCTAssertEqual(at(nil, 1).place, "orbit-ws01", "an older server, or a one-machine workspace")
+        XCTAssertNil(at(nil, 1).placeHelp)
+        let s = try XCTUnwrap(SubagentSessionSummary.make([at("mac-studio", 1), at("orbit-ws01", 2), mac]))
+        XCTAssertEqual(s.machines, [.init(name: "mac-studio", count: 2), .init(name: "orbit-ws01", count: 1)])
+        XCTAssertEqual(s.spoken, "Agents: Shoot iPad, on mac-studio")
+        let block = SubagentBlock.describe(input: call, run: at("mac-studio", 1), status: .ok)
+        XCTAssertEqual(block.workspace, "on mac-studio")
+    }
+
     func testTheBandCountsModelsAndMachines() throws {
         func at(_ place: String?, _ model: String, _ label: String, _ minute: Int) -> SubagentRunView {
             run(model: model, modelLabel: label, createdAt: "2026-11-11T08:0\(minute):00.000Z",

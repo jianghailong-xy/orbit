@@ -57,13 +57,15 @@ internal object WorkspaceMachinesLogic {
         (machine.runner?.capabilities as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
     /** "Claude", "OpenCode": each `provider:` capability, in the order the runner lists them. */
-    fun providers(machine: WorkspaceMachine): List<String> = capabilities(machine).filter { it.startsWith("provider:") }.map {
+    fun providers(machine: WorkspaceMachine): List<String> = providers(capabilities(machine))
+    fun providers(capabilities: List<String>): List<String> = capabilities.filter { it.startsWith("provider:") }.map {
         val slug = it.removePrefix("provider:")
         providerNames[slug] ?: slug.replaceFirstChar(Char::uppercase)
     }
 
     /** "macOS", "Linux": the runner's `os:` capability, or null when it reports none. */
-    fun os(machine: WorkspaceMachine): String? = capabilities(machine).firstOrNull { it.startsWith("os:") }?.let {
+    fun os(machine: WorkspaceMachine): String? = os(capabilities(machine))
+    fun os(capabilities: List<String>): String? = capabilities.firstOrNull { it.startsWith("os:") }?.let {
         when (val os = it.removePrefix("os:")) { "darwin" -> "macOS"; "linux" -> "Linux"; "windows" -> "Windows"; else -> os }
     }
 
@@ -95,9 +97,23 @@ internal object WorkspaceMachinesLogic {
         existingFolder?.trim()?.takeIf { it.isNotEmpty() }?.let { put("workDir", it) }
     }
 
-    /** The account's machines not attached to this workspace: what Add a machine lists. */
+    /** The account's machines not attached to this workspace: what Add a machine lists. Orbit Cloud leads when it can be added; the
+     *  rest keep the machines list's order. */
     fun unattached(runners: List<JsonObject>, machines: List<WorkspaceMachine>): List<JsonObject> =
-        runners.filter { r -> machines.none { ObjectId.same(it.runnerId, r.text("id")) } }
+        runners.filter { r -> machines.none { ObjectId.same(it.runnerId, r.text("id")) } }.sortedBy { !RunnerPage.isManaged(it) }
+
+    /** A machine in Add a machine's list, before it is attached (web `MachineChoice`): a managed runner's own word and tone, else Online
+     *  or Offline. Ready waits for the clone, which only attaching starts. */
+    fun choiceStatus(offline: Boolean, managed: ManagedRunner.Row?): Status = when {
+        managed != null -> Status(managed.label, when (managed.tone) {
+            ManagedRunner.Tone.READY -> Tone.READY
+            ManagedRunner.Tone.PROGRESS -> Tone.BUSY
+            ManagedRunner.Tone.IDLE -> Tone.OFF
+            ManagedRunner.Tone.ATTENTION -> Tone.ERROR
+        })
+        offline -> Status(Copy.OFFLINE, Tone.OFF)
+        else -> Status(Copy.ONLINE, Tone.READY)
+    }
 
     fun anyCloning(machines: List<WorkspaceMachine>) = machines.any { it.cloneState == "PENDING" || it.cloneState == "CLONING" }
 }
@@ -353,6 +369,27 @@ private fun MoreMenu(id: String, machine: String, last: Boolean, busy: Boolean, 
     }
 }
 
+/** A machine in Add a machine's picker, drawn as the Machines rows are (board docs/mocks/workspace-settings-redesign, web
+ *  `MachineChoice`): name and OS, its providers under them in the open list, and its status dot and word at the end. */
+@Composable
+private fun MachineChoice(runner: JsonObject, managed: ManagedRunner.Status?, nowMs: Long, open: Boolean, modifier: Modifier) {
+    val capabilities = runner.strings("capabilities")
+    val providers = WorkspaceMachinesLogic.providers(capabilities)
+    val status = WorkspaceMachinesLogic.choiceStatus(RunnerPage.isOffline(runner, nowMs), ManagedRunner.row(runner.text("id"), managed))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(RunnerPage.displayName(runner), Modifier.weight(1f, fill = false), fontWeight = if (open) FontWeight.SemiBold else null,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                WorkspaceMachinesLogic.os(capabilities)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1) }
+            }
+            if (open && providers.isNotEmpty()) Text(providers.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        StatusLabel(status, Modifier)
+    }
+}
+
 /** Add a machine (board `add` / `add-existing`): an unattached machine, cloned onto by default or attached to a folder already there. */
 @Composable
 private fun AddMachineForm(workspace: String, available: List<JsonObject>, busy: Boolean, failure: String?, managed: ManagedRunner.Status?,
@@ -362,8 +399,6 @@ private fun AddMachineForm(workspace: String, available: List<JsonObject>, busy:
     var folder by remember { mutableStateOf("") }
     val target = available.firstOrNull { ObjectId.same(it.text("id"), picked) } ?: available.firstOrNull()
     val nowMs = System.currentTimeMillis()
-    fun line(r: JsonObject) = "${RunnerPage.displayName(r)} · ${ManagedRunner.row(r.text("id"), managed)?.label
-        ?: if (RunnerPage.isOffline(r, nowMs)) Copy.OFFLINE else Copy.ONLINE}"
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("add-machine-form"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(Copy.ADD_MACHINE_TITLE, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
         Text(Copy.attachTo(workspace), color = Ink.muted, style = MaterialTheme.typography.bodySmall)
@@ -371,12 +406,17 @@ private fun AddMachineForm(workspace: String, available: List<JsonObject>, busy:
         var open by remember { mutableStateOf(false) }
         Box {
             OutlinedButton(onClick = { open = true }, enabled = !busy && target != null, modifier = Modifier.fillMaxWidth().testTag("add-machine-picker")) {
-                Text(target?.let(::line) ?: Copy.NO_UNATTACHED, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (target != null) MachineChoice(target, managed, nowMs, open = false, Modifier.weight(1f))
+                else Text(Copy.NO_UNATTACHED, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(" ▾", color = Ink.muted)
             }
             OrbitDropdownMenu(open, { open = false }) {
                 available.forEach { r ->
-                    DropdownMenuItem(text = { Text(line(r)) }, onClick = { open = false; picked = r.text("id") })
+                    val chosen = r === target
+                    DropdownMenuItem(text = { MachineChoice(r, managed, nowMs, open = true, Modifier.widthIn(min = 260.dp, max = 360.dp)) },
+                        onClick = { open = false; picked = r.text("id") },
+                        modifier = Modifier.testTag("add-machine-option:${r.text("id")}")
+                            .background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent))
                 }
             }
         }

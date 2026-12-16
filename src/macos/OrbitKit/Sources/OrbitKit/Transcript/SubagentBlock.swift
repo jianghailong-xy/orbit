@@ -120,7 +120,7 @@ public struct SubagentBlock: Equatable, Sendable {
             fromEngine: fromEngine,
             meta: meta,
             readonly: readonly,
-            workspace: nonEmpty(run?.workspaceName).map { "on \($0)" },
+            workspace: run?.place.map { "on \($0)" },
             synced: nonEmpty(run?.syncBaseSha).map { "\(nonEmpty(run?.targetMachineName) ?? "Removed machine") · synced \($0.prefix(7))" },
             returned: run?.syncBaseSha != nil ? nonEmpty(run?.syncResultSha).map { "returned \($0.prefix(7))" } : nil,
             outcome: outcome,
@@ -355,7 +355,7 @@ public struct SubagentGroup: Equatable, Sendable {
         }
         let engines = moved.isEmpty ? nil
             : (parentEngine.map { "\(SubagentBlock.shortName($0)) → " } ?? "") + moved.joined(separator: ", ")
-        let places = Set(runs.map { $0?.workspaceName ?? "" })
+        let places = Set(runs.map { $0?.place ?? "" })
         let machines = places.count > 1 ? "\(places.count) machines" : nil
         return SubagentGroup(title: "\(blocks.count) Agents", progress: progress, engines: engines,
                              machines: machines, done: done, failed: failed, running: running, queued: queued)
@@ -425,7 +425,7 @@ public struct SubagentSessionSummary: Equatable, Sendable {
     public var spoken: String {
         var parts = ["Agents: \(band)"]
         if running > 0 || queued > 0 {
-            if let place = current?.workspaceName, !place.isEmpty { parts.append("on \(place)") }
+            if let place = current?.place { parts.append("on \(place)") }
         } else {
             if spread {
                 if elsewhere { parts.append("\(machines.count) machines") }
@@ -489,7 +489,7 @@ public struct SubagentSessionSummary: Equatable, Sendable {
                     models.append(ModelCount(label: label, engine: engine, count: 1))
                 }
             }
-            let name = nonEmpty(run.workspaceName)
+            let name = run.place
             if let i = machines.firstIndex(where: { $0.name == name }) {
                 machines[i] = MachineCount(name: name, count: machines[i].count + 1)
             } else {
