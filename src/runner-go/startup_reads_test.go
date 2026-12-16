@@ -100,7 +100,7 @@ func TestAManagedStartAdoptsALiveJobBesideTheLinkAndNothingActsOnItsCheckoutFirs
 	if !pool.hasAdoptedJobs("sess-adopted") {
 		t.Fatal("the job handed on was not adopted")
 	}
-	gcWorktrees(f.transport, pool.ids(), diskUnderTheFloor())
+	gcWorktrees(f.transport, pool, diskUnderTheFloor())
 	requireCheckoutOnDisk(t, held, "a job adopted beside the link is still running in it")
 	requireRunning(t, child.pid, "the adopted job")
 	requireCheckoutReclaimed(t, stranger, "the sweep runs as before once the adoption has ended")
