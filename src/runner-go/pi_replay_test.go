@@ -593,6 +593,61 @@ func TestPiReplayHandoffSeedsANewConversation(t *testing.T) {
 	r.end(run)
 }
 
+// A prompt PI refuses gives the handoff back: the next prompt carries the record, and only the one PI took spends it.
+func TestPiReplayRefusedHandoffPromptLeavesTheRecordForTheNext(t *testing.T) {
+	script := fakePiScriptFrom(t, "rpc-resume-and-crash-recovery", fakePiReplayOptions{skip: map[string]bool{"sc_msgs": true}})
+	script.RejectPrompts = 1
+	r := newPiReplay(t, script, func(job *ClaimedSession) {
+		job.SeedFromRecord = &SessionHandoffSeed{Workspace: "wikova home"}
+		job.MaxSeq = 2
+	})
+	r.cp.events = []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "Remember this: the vault code is HERON-42."}),
+		ev(2, evAssistant, map[string]interface{}{"text": "Noted: the vault code is HERON-42."}),
+	}
+	run := r.start()
+	r.cp.add("turn-1", "message", "recover after crash")
+	if got := piSettledOnce(t, r.cp.waitSettled(t, "turn-1")); got.Status != stFailed {
+		t.Fatalf("the refused prompt settled as %+v, want a failure", got)
+	}
+	if got := r.system(sessionHandoffSubtype); len(got) != 0 {
+		t.Fatalf("session_handoff after a refused prompt = %v", got)
+	}
+	if r.job.SeedFromRecord == nil {
+		t.Fatal("a refused prompt spent the handoff")
+	}
+	r.cp.add("turn-2", "message", "recover after crash")
+	piSettledOnce(t, r.cp.waitSettled(t, "turn-2"))
+
+	var prompts []string
+	for _, c := range r.commands() {
+		if p, ok := strings.CutPrefix(c, "prompt:"); ok {
+			prompts = append(prompts, p)
+		}
+	}
+	if len(prompts) != 2 {
+		t.Fatalf("prompts = %q, want the refused one and its retry", prompts)
+	}
+	for i, p := range prompts {
+		if !strings.HasPrefix(p, "Note from Orbit: this session was moved here") || !strings.Contains(p, "HERON-42") ||
+			!strings.HasSuffix(p, handoffRecordClose+"\n\nrecover after crash") {
+			t.Errorf("prompt %d = %q, want the handoff leading the person's message", i+1, p)
+		}
+	}
+	if got := r.system(sessionHandoffSubtype); len(got) != 1 || got[0]["messages"] != 2 {
+		t.Errorf("session_handoff events = %v, want one, for the prompt PI took", got)
+	}
+	if r.job.SeedFromRecord != nil {
+		t.Error("the claim still seeds after PI took the handoff")
+	}
+	for _, turn := range []string{"turn-1", "turn-2"} {
+		if users := r.kinds(turn, evUser); len(users) != 1 || users[0]["text"] != "recover after crash" {
+			t.Errorf("%s user events = %v, want the person's words alone", turn, users)
+		}
+	}
+	r.end(run)
+}
+
 // A PI whose gate did not load, or a gate that read another launch's configuration, is ended before any prompt:
 // Orbit's rules would not be in force.
 func TestPiReplayUnverifiedGateFailsTheLaunch(t *testing.T) {

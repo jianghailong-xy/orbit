@@ -423,6 +423,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		mapper.begin(turnID)
 		instructions, compact := piCompactInstructions(resp.Content)
 		var command map[string]interface{}
+		claimed := false // this prompt carries the handoff: it alone settles it, delivered or released
 		userEvent := map[string]interface{}{"text": resp.Content, "runtimeSessionId": sessionID, "localTurnId": turnID}
 		if compact {
 			command = map[string]interface{}{"type": "compact"}
@@ -437,11 +438,16 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				userEvent["attachments"] = refs
 			}
 			// The handoff leads what PI reads; the `user` event above stays the person's words.
-			command = map[string]interface{}{"type": "prompt", "message": handoff.lead(text)}
+			var message string
+			message, claimed = handoff.lead(text)
+			command = map[string]interface{}{"type": "prompt", "message": message}
 		}
 		p.emitFor(turnID, evUser, userEvent)
 		bridge.begin(turnID)
 		if err := ledger.update(func() { ledger.Turns[turnID] = &dshTurnRecord{State: dshTurnPrompted} }); err != nil {
+			if claimed {
+				handoff.release()
+			}
 			settle(piPromptResult{turnID: turnID, err: fmt.Errorf("cannot record the turn before prompting Pi: %v", err)}, true)
 			return true
 		}
@@ -453,8 +459,12 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		go func() {
 			defer promptWG.Done()
 			data, err := client.call(p.ctx, command)
-			if err == nil && !compact {
-				handoff.delivered(sessionID)
+			if claimed {
+				if err == nil {
+					handoff.delivered(sessionID)
+				} else { // not sent, or PI refused it: the next prompt carries the record
+					handoff.release()
+				}
 			}
 			if err == nil && !compact && firstString(data, "disposition") == "started" {
 				select {
