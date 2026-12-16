@@ -80,8 +80,8 @@ class LoginPageDeviceTest {
             val address = server.url("/").toString()
             val canonical = ServerAddress.parse(address).value
 
-            // Three taps on the logo, as a person makes them: the Server dialog, on the page's server.
-            tapScreen(compose.onNodeWithContentDescription("Orbit"), times = 3)
+            // Two taps on the logo, as a person makes them: the Server dialog, on the page's server.
+            tapScreen(compose.onNodeWithContentDescription("Orbit"), times = 2)
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Server address").fetchSemanticsNodes().isNotEmpty() }
             capture("server")
             compose.onNodeWithText("Server address").performTextReplacement("ftp://remote.example")
