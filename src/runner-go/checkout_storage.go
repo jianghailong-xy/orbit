@@ -16,7 +16,7 @@ import (
 // checkoutStorage is what this runner knows of the storage budget its checkouts are held to
 // (StorageBudget): the one the control plane last sent, nil when it sent none, and the checkouts
 // the sweep removed, and the session checkouts it made, that the budget's measurement may not
-// count yet. One per run loop: the heartbeat stores the budget, and the claim loop's sweep judges
+// count yet. One per run loop: the heartbeat stores the budget, and the run loop's sweep judges
 // free space by it (measureWorktreePressure) and counts what it removes, as a new checkout does
 // what it adds (checkoutRoom).
 //

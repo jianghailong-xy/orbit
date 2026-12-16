@@ -69,7 +69,7 @@ func TestUnderAStorageBudgetTheSecondHalfTakesNothingOnceTheFirstFreedEnough(t *
 			f.set(func() { delete(f.answers, "sess-finished") })
 			pressure := measureWorktreePressure(0, smallBudgetUnderItsFloor())
 
-			gcWorktrees(f.transport, f.pool.ids(), pressure)
+			gcWorktrees(f.transport, f.pool, pressure)
 			requireCheckoutReclaimed(t, finished, "under the budget's floor a finished session's checkout goes first, as it always has")
 			gcResumableCheckouts(f.transport, f.pool, pressure)
 

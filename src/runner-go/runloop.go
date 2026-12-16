@@ -926,14 +926,57 @@ type worktreeSweeper struct {
 	resumableWaitUntil time.Time
 	// When the storage budget was measured that the look starting the wait was judged on; zero without a budget.
 	resumableWaitMeasured time.Time
+	// sweeping is held by the sweep under way, the schedule's or makeRoom's: one at a time, and the wait above is its.
+	sweeping sync.Mutex
+	// running is the schedule's last sweep, closed when it has ended; nil before the first. The run loop's alone.
+	running chan struct{}
+}
+
+// start runs one of the schedule's sweeps on a goroutine of its own: a removal takes as long as the disk does, and
+// the claim loop must go on starting sessions meanwhile (checkout_hold.go).
+func (s *worktreeSweeper) start(sweep func()) {
+	done := make(chan struct{})
+	s.running = done
+	go func() {
+		defer close(done)
+		s.sweeping.Lock()
+		defer s.sweeping.Unlock()
+		sweep()
+	}()
+}
+
+// idle reports whether the schedule's last sweep has ended.
+func (s *worktreeSweeper) idle() bool {
+	if s.running == nil {
+		return true
+	}
+	select {
+	case <-s.running:
+		return true
+	default:
+		return false
+	}
+}
+
+// waitUntil waits for the schedule's last sweep to end, until deadline at most, and reports whether it has.
+func (s *worktreeSweeper) waitUntil(deadline time.Time) bool {
+	if s.idle() {
+		return true
+	}
+	select {
+	case <-s.running:
+		return true
+	case <-time.After(time.Until(deadline)):
+		return false
+	}
 }
 
 // due reports whether a sweep should run now, advancing the schedule when it says yes. An unarmed
 // sweeper never runs one and never banks a backlog to run the moment it is armed: the schedule
-// only moves on a sweep that actually happened. Nor while the startup volume check is still looking
+// only moves on a sweep that actually happened. Nor while the last one is still going, nor while the startup volume check is still looking
 // at the checkouts a sweep removes (startupVolume): the claim loop asks again on its next pass.
 func (s *worktreeSweeper) due(now time.Time) bool {
-	if !s.armed || now.Before(s.nextAt) || !startupVolume.ready() {
+	if !s.armed || now.Before(s.nextAt) || !s.idle() || !startupVolume.ready() {
 		return false
 	}
 	s.nextAt = now.Add(s.interval)
@@ -979,12 +1022,21 @@ func (s *worktreeSweeper) sweepResumable(t *Transport, pool *sessionPool, pressu
 // (checkoutRoom): both halves as the schedule runs them, on a reading that counts that checkout as made already, so
 // that it stops once the checkout fits above the floor, and without waiting out a look that found nothing
 // (sweepResumable). The schedule does not move. Not armed, it runs nothing, as the schedule does not: until a reclaim
-// has answered, a checkout about to be re-attached reads as an orphan.
+// has answered, a checkout about to be re-attached reads as an orphan. While the schedule's sweep is going it waits for
+// that one, which is freeing the same disk, and sweeps only if the checkout still does not fit.
 func (s *worktreeSweeper) makeRoom(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	if !s.armed || !startupVolume.ready() {
 		return
 	}
-	gcWorktrees(t, pool.ids(), pressure)
+	if !s.sweeping.TryLock() {
+		s.sweeping.Lock()
+		if pressure = pressure.again(); !pressure.belowFloor() {
+			s.sweeping.Unlock()
+			return
+		}
+	}
+	defer s.sweeping.Unlock()
+	gcWorktrees(t, pool, pressure)
 	gcRemoteSubagentConversations(pool.clock.Now(), pressure)
 	s.sweepResumable(t, pool, pressure, true)
 }
@@ -3118,6 +3170,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				job.AllowOrchestration = false
 			}
 		}
+		// The sweep runs beside this loop: it leaves this session's checkout alone from here until the supervisor is
+		// registered or active, which is what it goes by after (checkout_hold.go).
+		defer pool.holdCheckout(job.SessionID)()
 		if initiallyActive {
 			// A cold supervisor may stand on a checkout that is not on disk (setupSupervisorCheckout, or
 			// the sweep took it since): it comes back before the supervisor wakes in it.
@@ -3412,14 +3467,16 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	if worktreeGC.armed {
 		pool.endUnclaimedHostlessJobs()
 	}
-	if worktreeGC.due(time.Now()) {
-		liveSet := pool.ids()
+	sweepWorktrees := func() {
 		pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
-		gcWorktrees(t, liveSet, pressure)
+		gcWorktrees(t, pool, pressure)
 		gcRemoteSubagentConversations(time.Now(), pressure)
 		worktreeGC.sweepResumable(t, pool, pressure, false)
-		gcUploads(t, liveSet)
-		gcSubagentRuns(t, liveSet)
+		gcSubagentRuns(t, pool)
+	}
+	if worktreeGC.due(time.Now()) {
+		gcUploads(t, pool.ids())
+		worktreeGC.start(sweepWorktrees)
 	}
 
 	// A managed instance claims nothing before its first heartbeat (managedStartupBeat): the manager's
@@ -3577,14 +3634,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// any checkout, so this is where every reclamation happens — including of a checkout
 		// finalization could not remove at all, which is how a lease loss stops leaking one until
 		// the next restart. Ahead of the saturation check below on purpose: a machine running flat
-		// out is exactly when its disk gets tight. It costs one round trip plus a directory
-		// listing when nothing is due, and the claim long-poll guarantees a lap every 35 seconds.
+		// out is exactly when its disk gets tight. Only started here: it runs beside the loop, so
+		// that no claim waits for a slow disk to give up another session's checkout.
 		if worktreeGC.due(time.Now()) {
-			pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
-			gcWorktrees(t, pool.ids(), pressure)
-			gcRemoteSubagentConversations(time.Now(), pressure)
-			worktreeGC.sweepResumable(t, pool, pressure, false)
-			gcSubagentRuns(t, pool.ids())
+			worktreeGC.start(sweepWorktrees)
 		}
 		// Saturation, counted against everything this machine is doing rather than
 		// against turn permits alone: a parked session whose runner-hosted build is
@@ -3752,6 +3805,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		endTakeover()
 	}
 
+	// The sweep stops after the checkout it is on, which is waited for below: killed halfway, that would be left half
+	// there under its session's name.
+	pool.stopSweeping()
 	// A start still running registers its supervisor (it observes the cancelled loop context and
 	// detaches), and the drain below must see it.
 	startupStarts.wait()
@@ -3792,7 +3848,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		},
 		poll: shutdownPollInterval,
 	}.run(drainStart.Add(shutdownOperationsTimeout), drainDeadline)
-	drainTimedOut := left.sessions > 0 || left.operations > 0
+	sweepEnded := worktreeGC.waitUntil(drainDeadline)
+	if !sweepEnded {
+		logln("the worktree sweep is still removing a checkout; stopping without waiting for it")
+	}
+	drainTimedOut := left.sessions > 0 || left.operations > 0 || !sweepEnded
 	telemetry.wait()
 	agentDirs.wait()
 	login.stop()

@@ -213,6 +213,7 @@ import {
   dragEdgeScrollStep,
   folderDropVerdict,
   sessionRowDraggable,
+  setActiveSessionDrag,
   type DraggedSession,
 } from '../lib/sessionDrag';
 import {
@@ -11243,9 +11244,9 @@ export function WorkspaceView({
       projectId: s.projectMembership?.projectId });
   };
   // ── Drag a row onto a folder (lib/sessionDrag): Move…'s first group, as a shortcut ──
-  // Somewhere to drop: the workspace's folder rows, or on a folder's page its head (No Folder).
-  const dropTargetsShown = !listProjectId && !!scopeWorkspaceId &&
-    (!!openFolder || (folderListing?.folders.length ?? 0) > 0);
+  // Somewhere to drop: the workspace's folder rows, on a folder's page its head (No Folder), and
+  // always the sidebar's other workspaces (Move… → Another Workspace, confirmed as there).
+  const dropTargetsShown = !listProjectId && !!scopeWorkspaceId;
   const { fileInFolder } = useSessionFolderFiling();
   // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
   const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
@@ -11268,9 +11269,12 @@ export function WorkspaceView({
       ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
       : [];
     if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
-    setDraggedSession({ ...dragged(s), ...(group.length > 1 ? { with: group } : {}) });
+    const drag = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}) };
+    setDraggedSession(drag);
+    setActiveSessionDrag(drag);
   };
   const endSessionDrag = (): void => {
+    setActiveSessionDrag(null);
     setDraggedSession(null);
     setDropHover(undefined);
   };

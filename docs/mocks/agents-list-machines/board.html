@@ -1,0 +1,89 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Agents list on a workspace with several machines</title><style>
+*{box-sizing:border-box}
+body{margin:0;background:#e7e7ec;font-family:-apple-system,Inter,'Segoe UI',sans-serif;color:#111}
+.board{padding:40px 44px 48px;width:1500px}
+h1{font-size:28px;margin:0 0 8px}
+.sub{color:#555;font-size:15px;line-height:1.55;max-width:1320px;margin-bottom:24px}
+h2{font-size:20px;margin:34px 0 4px}
+.h2sub{color:#555;font-size:14px;line-height:1.5;margin-bottom:14px;max-width:1320px}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:3px}
+.tag.today{background:#dcdce1;color:#444}.tag.new{background:#e7ddff;color:#5b2fd6}
+.notes{font-size:13.5px;color:#444;line-height:1.5;margin:10px 0 0 4px;padding-left:18px;max-width:1320px}
+.notes li{margin-bottom:3px}
+.bad{color:#b4372c}
+
+/* ---- the composer band's tray, as .bg-tray/.ag-tray draws it ---- */
+.frame{background:#fff;border-radius:14px;padding:18px;width:1400px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.tray{border:1px solid #e4e4e8;border-radius:12px;background:#fafafc;font-size:15px}
+.line{display:flex;align-items:center;gap:10px;height:46px;padding:0 16px;border-bottom:1px solid #ececf0}
+.tray.folded .line{border-bottom:none}
+.mark{color:#7b4dff;font-size:15px}
+.head{font-weight:600}
+.band{color:#8a8a8e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sp{flex:1}
+.caret{color:#888;font-size:11px}
+.spin{width:12px;height:12px;border:2px solid #3b5bdb;border-right-color:transparent;border-radius:50%;display:inline-block;flex:none}
+.ok,.err,.clock{width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:800;flex:none}
+.ok{background:#2e7d32}.ok::after{content:'✓'}
+.err{background:#c62828}.err::after{content:'✕'}
+.list{padding:6px 10px 10px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:center;gap:12px;height:44px;background:#fff;border:1px solid #ececf0;border-radius:9px;padding:0 14px}
+.row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .chev{color:#aaa;font-size:14px}
+.fact{display:inline-flex;align-items:center;gap:5px;font-size:13.5px;color:#555;background:#f0f0f3;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.fact .pc{font-size:12px}
+.fact .sep{color:#b5b5ba}
+.fact .ws{color:#8a8a8e}
+.chip{display:inline-flex;align-items:center;gap:5px;background:rgba(217,120,87,.13);border-radius:6px;padding:2px 8px 2px 3px;font-size:13.5px;white-space:nowrap}
+.chip i{font-style:normal;width:17px;height:17px;border-radius:4px;background:#d97857;color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.chip.gpt{background:#ececf0}.chip.gpt i{background:#111}
+.dur{color:#8a8a8e;font-size:13.5px;white-space:nowrap}
+.end{font-size:12px;font-weight:600;border-radius:5px;padding:1px 6px;background:#fde7e7;color:#b4372c}
+
+/* proposed: the facts are columns, so the rows line up */
+.grid .row{display:grid;grid-template-columns:20px minmax(0,1fr) var(--cols) 14px;gap:14px}
+.grid .row > .c{justify-self:start}
+.grid .row > .dur{justify-self:end}
+.callout{position:relative}
+.pin{position:absolute;background:#5b2fd6;color:#fff;font-size:12px;font-weight:700;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+</style></head><body><div class="board">
+
+<h1>Agents list: name the machine</h1>
+<div class="sub">The composer band's <b>Agents</b> line and the list it opens to (<code>SessionAgentsStrip</code>). Layout unchanged. One rule: when the run's workspace has several machines attached, the chip names <b>the machine</b> the run used, not the workspace. A workspace with one machine keeps today's chip.</div>
+
+<h2>Today <span class="tag today">current web</span></h2>
+<div class="h2sub">Every chip names the workspace, <code>orbit-ws01</code>, so a run on its Mac and a run on its Linux machine look the same.</div>
+<div class="frame"><div class="tray">
+  <div class="line"><span class="mark">✦</span><span class="head">Agents</span><span class="band">Build and shoot iPad panels and glass drawer</span>
+    <span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="sp"></span><span class="spin"></span><span class="caret">▾</span></div>
+  <div class="list">
+    <div class="row"><span class="spin"></span><span class="t">Build and shoot iPad panels and glass drawer</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">Build, test, shoot web-style iPad drawer</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">14m 30s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">iPad drawer swipe re-check on simulator</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">7m 18s</span><span class="chev">›</span></div>
+    <div class="row"><span class="err"></span><span class="t">Re-shoot iPad drawer swipe after fix</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">0s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">iPad simulator shots of right drawer</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">23m 5s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">Build and test iPad drawer on Mac</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip gpt"><i>C</i>GPT-6.2-Sol</span><span class="dur">15m 43s</span><span class="chev">›</span></div>
+  </div>
+</div></div>
+
+
+<h2>Proposed · workspace <code>orbit-ws01</code> with two machines <span class="tag new">proposed</span></h2>
+<div class="h2sub">Same six runs. Five went to the workspace's Mac (<code>mac-studio</code>), one to its Linux machine (<code>orbit-ws01</code>). Each chip says only that machine; hovering it adds the workspace: <i>mac-studio · in orbit-ws01</i>.</div>
+<div class="frame"><div class="tray">
+  <div class="line"><span class="mark">✦</span><span class="head">Agents</span><span class="band">Build and shoot iPad panels and glass drawer</span>
+    <span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="sp"></span><span class="spin"></span><span class="caret">▾</span></div>
+  <div class="list">
+    <div class="row"><span class="spin"></span><span class="t">Build and shoot iPad panels and glass drawer</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">Build, test, shoot web-style iPad drawer</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">14m 30s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">iPad drawer swipe re-check on simulator</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">7m 18s</span><span class="chev">›</span></div>
+    <div class="row"><span class="err"></span><span class="t">Re-shoot iPad drawer swipe after fix</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">0s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">iPad simulator shots of right drawer</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">23m 5s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">Build and test iPad drawer on Mac</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip gpt"><i>C</i>GPT-6.2-Sol</span><span class="dur">15m 43s</span><span class="chev">›</span></div>
+  </div>
+</div></div>
+<ul class="notes">
+  <li><b>One-machine workspace:</b> unchanged, the chip names the workspace, as today.</li>
+  <li><b>Folded line:</b> the running run's chip follows the same rule; with nothing running, <code>🖥 2 machines</code> counts these machine names, so two machines of one workspace count as two.</li>
+  <li><b>Server:</b> <code>SubagentRunView</code> gains <code>machineName</code>, the display name of the runner the run went to, sent only when its workspace has more than one machine. The client draws <code>machineName ?? workspaceName</code>; an older server sends none and the chip stays as today.</li>
+</ul>
+</div></body></html>

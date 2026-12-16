@@ -284,7 +284,9 @@ export class AccountHealthService {
       const { subject, runnerOnline, usageReadingCovers } = resolved;
       if (end.failed) {
         const kind = runFailureKind(session);
-        const admission = session.admissionFailure ?? (await derivedAdmission(this.prisma, session));
+        // The runner measures the turn that failed (§5.2). A run that did work before it did start, whatever it cost: a
+        // subscription's turns are billed at 0.
+        const admission = (session.admissionFailure ?? derivedAdmission(session)) && !(await didWork(this.prisma, session.id));
         if (kind === null && session.admissionFailure === false) {
           await this.recordSuccess(session.ownerId, subject, session.model, now);
           return;
@@ -634,15 +636,20 @@ async function routeSubject(
   return account === null ? null : { type: 'runner', runnerId: runner.id, engine, account };
 }
 
-/** §5.2 for a runner too old to say: the run's first turn, no cost, no tool call, ended within 60 s of starting. */
-async function derivedAdmission(db: HealthDb, session: HealthSession): Promise<boolean> {
+/** Whether an engine did any work in the run: a message turn it answered, or a tool call. */
+async function didWork(db: HealthDb, sessionId: string): Promise<boolean> {
+  const answered = await db.conversationTurn.findFirst({ where: { sessionId, kind: 'message', outcome: 'ANSWERED' }, select: { id: true } });
+  if (answered) return true;
+  return (await db.runEvent.findFirst({ where: { sessionId, type: RunEventType.TOOL_USE }, select: { id: true } })) !== null;
+}
+
+/** §5.2 for a runner too old to say: the run's first turn, no cost, ended within 60 s of starting (and no work: didWork). */
+function derivedAdmission(session: HealthSession): boolean {
   if (session.numTurns > 1) return false;
   if (session.costUsd > 0) return false;
   const started = (session.startedAt ?? session.createdAt).getTime();
   const ended = (session.finishedAt ?? new Date()).getTime();
-  if (ended - started > ADMISSION_WINDOW_MS) return false;
-  const tool = await db.runEvent.findFirst({ where: { sessionId: session.id, type: RunEventType.TOOL_USE }, select: { id: true } });
-  return tool === null;
+  return ended - started <= ADMISSION_WINDOW_MS;
 }
 
 /** How soon after it started a run with no reply, tool call or cost must end to read as refused at admission (§5.2). */

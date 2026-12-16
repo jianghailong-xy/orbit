@@ -337,7 +337,7 @@ func TestTheSweepsReadingCountsWhatItRemovesOnlyUnderABudget(t *testing.T) {
 		if !pressure.measured || !pressure.belowFloor() || pressure.budget != nil || pressure.storage != nil {
 			t.Fatalf("without a budget the reading is statfs against the machine's floor: %+v", pressure)
 		}
-		gcWorktrees(f.transport, map[string]bool{}, pressure)
+		gcWorktrees(f.transport, poolSupervising(), pressure)
 		requireCheckoutReclaimed(t, path, "under the machine's own floor, as before")
 		if len(storage.removed) != 0 {
 			t.Fatalf("without a budget nothing is measured or counted: %+v", storage.removed)
@@ -360,7 +360,7 @@ func TestTheSweepsReadingCountsWhatItRemovesOnlyUnderABudget(t *testing.T) {
 			t.Fatalf("the budget's reading is 4 MiB under an 8 MiB floor, got %d bytes, below %v", pressure.freeBytes, pressure.belowFloor())
 		}
 
-		gcWorktrees(f.transport, map[string]bool{}, pressure)
+		gcWorktrees(f.transport, poolSupervising(), pressure)
 
 		requireCheckoutReclaimed(t, path, "an eligible checkout under the budget's floor")
 		requireCheckoutReclaimed(t, orphan, "an orphan directory under the budget's floor")
@@ -415,8 +415,8 @@ func TestTheRunLoopKeepsTheStorageBudgetBesideTheFloor(t *testing.T) {
 	if got := strings.Count(body, "var storage checkoutStorage\n"); got != 1 {
 		t.Errorf("one checkoutStorage per run loop, or a sweep forgets what the last one removed: found %d", got)
 	}
-	if got := strings.Count(body, "measureWorktreePressure(diskFloorMb.Load(), &storage)"); got != 3 {
-		t.Errorf("both sweeps, and the room a new checkout makes, must read the budget: found %d", got)
+	if got := strings.Count(body, "measureWorktreePressure(diskFloorMb.Load(), &storage)"); got != 2 {
+		t.Errorf("the sweep, and the room a new checkout makes, must read the budget: found %d", got)
 	}
 	// The room a new checkout makes is that same storage and the one sweeper, set once the sweeper exists, so that
 	// it runs only when the sweeper is armed (worktreeSweeper.makeRoom).

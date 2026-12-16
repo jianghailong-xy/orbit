@@ -160,7 +160,7 @@ disk has free. Until a new volume has been measured, it has neither the budget n
 
 | Free space | What goes |
 | --- | --- |
-| Above the floor | Finished sessions' checkouts beyond the 32 most recent, then resting sessions' checkouts beyond the 64 most recent |
+| Above the floor | Finished sessions' checkouts beyond the 128 most recent, then resting sessions' checkouts beyond the 64 most recent |
 | Below the floor | Every finished session's checkout (Completed, in Trash, or moved to another runner), then the checkouts below |
 
 The runner then goes on to the checkouts of sessions that can still resume, oldest first, one at a time: below

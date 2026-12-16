@@ -670,7 +670,8 @@ func subagentDir(sessionID, runID string) string {
 // off this runner, the same answer that frees their checkouts. Nothing resumes a SubAgent of such a session. A live
 // one, and any session the query cannot answer for, keeps them. The rest of the session's run dir (meta.json, which
 // `orbit resume` reads, and Antigravity conversations) stays.
-func gcSubagentRuns(t *Transport, live map[string]bool) {
+func gcSubagentRuns(t *Transport, pool *sessionPool) {
+	live := pool.ids()
 	entries, err := os.ReadDir(runsDir())
 	if err != nil {
 		return
@@ -694,7 +695,16 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 			logln("gc: worktrees-removable query failed, keeping all SubAgent records:", err)
 			return
 		}
-		for _, id := range removable {
+		remove := func(id string) {
+			// As gcWorktrees: the session may have started since the list was made, and starts while this runs.
+			release, ok := pool.holdCheckoutForSweep(id)
+			if !ok {
+				return
+			}
+			defer release()
+			if pool.ids()[id] {
+				return
+			}
 			dir := filepath.Join(runsDir(), id)
 			subDir := filepath.Join(dir, "subagents")
 			if info, err := os.Stat(subDir); err == nil && info.IsDir() {
@@ -707,6 +717,9 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 			if pruneAntigravityBrainScratch(dir, nil) {
 				logln("gc: pruned Antigravity brain scratch of ended session", id)
 			}
+		}
+		for _, id := range removable {
+			remove(id)
 		}
 	}
 }
