@@ -10,9 +10,11 @@ import (
 // A managed runner's startup volume work: the volume check (managed_repo_recovery.go) and the emptying of its /tmp
 // (managed_tmp.go). Both used to run before the runner linked, and on a volume holding 49–61 checkouts in 4–7
 // repositories they held a wake's first heartbeat 8–23 s (production, 2026-12-13). They now run beside the link and
-// the first heartbeat, and what depends on them waits for them here instead: a session's checkout, the heartbeat's
-// operations on a checkout, the worktree sweep, the clones and the scans that run Git on the volume. Nothing else
-// waits — not the link, the heartbeat, the engine probe or a claim that makes no checkout.
+// the first heartbeat, and what depends on them waits for them here instead: the heartbeat's operations on a
+// checkout, the worktree sweep, the clones and the scans that run Git on the volume. A session's checkout waits only
+// for the volume check of its own repository and checkouts (awaitVolumeCheck): on a volume of 95 checkouts every
+// reclaimed session waited 25 s for the whole check (production, 2026-12-16). Nothing else waits — not the link, the
+// heartbeat, the engine probe or a claim that makes no checkout.
 
 // startupVolumeGate is open while no startup volume work is running.
 type startupVolumeGate struct {
@@ -183,7 +185,8 @@ func awaitStartupReads(ctx context.Context, done <-chan struct{}, what string) b
 // emptying keeps their files by asking whether this process has a child at all (sweepTmpAtStart).
 func startManagedVolumeWork(pool *sessionPool) {
 	if managedVolumeDurable() {
-		startupVolume.start(recoverManagedRepositories)
+		// Begun here, before the scan runs, so that a session's checkout made meanwhile waits for its part.
+		startupVolume.start(newVolumeCheck().run)
 	}
 	sweepManagedTmpAtStart(pool)
 }
