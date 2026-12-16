@@ -452,8 +452,6 @@ cgroup), as the design's guest agent would do for an idle runner.
 - The highest figure during `npm ci` was 3,607 MiB for the VM and 2,880 MiB for runc. During the web suite's shard it was
   2,466 and 1,495 MiB (bgj_b91eb1bdbe21).
 
-PENDING: after npm ci
-
 ## How many awake runners .3 could hold
 
 **About 20 (18 to 22)**: with two of them building at once, no sandbox running, and idle runners giving their file cache
@@ -697,7 +695,8 @@ HPC's background jobs first, and a phase's driver would have died with them.
     - Today the next generation starts only after three things: the kubelet's terminal report, the Pod object gone, and no
       VolumeAttachment for the volume (`docs/managed-runner-design.md`, "Replacement gate"). In this design Kubernetes
       never attaches the volume. So the third condition is always met, and proves nothing.
-    - The Pod's end does not end its daemon. PENDING: the check.
+    - The Pod's end does not end its daemon. A minute after the spike's Pod was deleted, its daemon still ran, and Ceph still
+      listed it as having the image open (bgj_a093be6a22f6).
     - Nothing further down stops a second one. Two daemons opened the same scratch image for writing at the same time, and
       Ceph listed both (bgj_3fa0cf07d784). RBD's exclusive lock moves between clients when asked. It is not a fence, as
       the manager's design already says.
