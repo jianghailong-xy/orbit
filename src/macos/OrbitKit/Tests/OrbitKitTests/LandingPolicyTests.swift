@@ -850,7 +850,7 @@ final class LandingPolicyTests: XCTestCase {
 
     func testInlineCoordinatorChatAndFixCardAreWiredWithoutLegacyLandings() throws {
         let toolCards = try appSource("Views/Console/ToolCards.swift")
-        XCTAssertTrue(toolCards.contains("InlineLandingCandidateCardView(call: landingCall)"))
+        XCTAssertTrue(toolCards.contains("InlineLandingCandidateCardView(call: landingCall, rowID: card.id)"))
 
         let inlineCard = try appSource("Views/Console/InlineLandingCandidateCardView.swift")
         XCTAssertTrue(inlineCard.contains("LandingCandidateReceiptView("))
