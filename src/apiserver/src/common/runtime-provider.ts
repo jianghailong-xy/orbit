@@ -8,7 +8,7 @@ import {
   permissionModeAvailableOnRunner,
 } from '@orbit/shared';
 import type { RunnerModelCatalog } from '@orbit/shared';
-import { assertCursorPermissionMode, assertDshPermissionMode } from './permission-semantics';
+import { assertCursorPermissionMode, assertDshPermissionMode, assertPiPermissionMode } from './permission-semantics';
 import { runtimeCatalogReasoningLevels } from './runtime-model';
 
 // Closed CLI enums. An account default last picked in an OpenCode session (whose variants are
@@ -57,6 +57,7 @@ export function normalizeRuntimeProvider(
   if (value === AgentProvider.ANTIGRAVITY) return AgentProvider.ANTIGRAVITY;
   if (value === AgentProvider.GROK) return AgentProvider.GROK;
   if (value === AgentProvider.CURSOR) return AgentProvider.CURSOR;
+  if (value === AgentProvider.PI) return AgentProvider.PI;
   if (value === AgentProvider.KIMI && providerBuiltin) return AgentProvider.KIMI;
   if (value === AgentProvider.DSH && providerBuiltin) return AgentProvider.DSH;
   return AgentProvider.CLAUDE;
@@ -72,7 +73,9 @@ export function initializesRuntimeDynamically(provider?: string | null): boolean
     provider === AgentProvider.DSH ||
     provider === AgentProvider.OPENCODE ||
     provider === AgentProvider.ANTIGRAVITY ||
-    provider === AgentProvider.CURSOR || provider === AgentProvider.GROK
+    provider === AgentProvider.CURSOR ||
+    provider === AgentProvider.GROK ||
+    provider === AgentProvider.PI
   );
 }
 
@@ -120,6 +123,7 @@ export function normalizeBuiltinPermissionMode(
     return permissionMode;
   }
   if (provider === AgentProvider.CURSOR) return assertCursorPermissionMode(permissionMode);
+  if (provider === AgentProvider.PI) return assertPiPermissionMode(permissionMode);
   const runnable = permissionModeAvailableOnRunner(permissionMode, runsAsRoot)
     ? permissionMode
     : ROOT_FALLBACK_PERMISSION_MODE;
@@ -144,7 +148,13 @@ export function normalizeEffortForProvider(
 ): string | undefined {
   if (effort == null) return undefined;
   // ACP configuration values are opaque; the live catalog below validates dsh's and Cursor CLI's selection.
-  if (provider === AgentProvider.OPENCODE || provider === AgentProvider.DSH || provider === AgentProvider.CURSOR || provider === AgentProvider.GROK) {
+  if (
+    provider === AgentProvider.OPENCODE ||
+    provider === AgentProvider.DSH ||
+    provider === AgentProvider.CURSOR ||
+    provider === AgentProvider.GROK ||
+    provider === AgentProvider.PI
+  ) {
     return effort;
   }
   if (provider === AgentProvider.KIMI) {
@@ -176,6 +186,7 @@ const MODEL_DEFINED_EFFORT_RUNTIMES: AgentProvider[] = [
   AgentProvider.DSH,
   AgentProvider.CURSOR,
   AgentProvider.GROK,
+  AgentProvider.PI,
 ];
 
 /** Claude Code's effort levels, lowest first: the scale a declared list is read against, and the
