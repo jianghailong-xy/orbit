@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Each timed run's CPU time on the host, for window.sh build:
+
+    cpu-per-run.py CPU_LOG AB_OUTPUT
+
+CPU_LOG is probes/cpu-log.sh's samples; AB_OUTPUT holds bench.sh's RESULT lines, whose details end in the step's
+start= and end=. Prints one CPU line per run: its wall time; the runner's CPU time (its Pod plus its storage process);
+how long any of its threads waited for a CPU; and how many CPUs everything else on the node used meanwhile. Then the
+two runners' wall and CPU times side by side, by the median run and by the least.
+"""
+import bisect
+import re
+import statistics
+import sys
+
+rows = [[float(x) for x in line.split()] for line in open(sys.argv[1]) if len(line.split()) == 8]
+times = [r[0] for r in rows]
+
+
+def at(t):
+    """Every counter at t, interpolated between the two samples around it."""
+    i = min(max(bisect.bisect_right(times, t), 1), len(rows) - 1)
+    a, b = rows[i - 1], rows[i]
+    f = min(max((t - a[0]) / (b[0] - a[0]), 0), 1)
+    return [x + (y - x) * f for x, y in zip(a, b)]
+
+
+runs = {"clh": [], "runc": []}
+for line in open(sys.argv[2], errors="replace"):
+    m = re.search(r"start=([\d.]+) end=([\d.]+)", line)
+    if not line.startswith("RESULT\t") or not m:
+        continue
+    _, env, name, rep, _, status = line.split("\t")[:6]
+    t0, t1 = float(m.group(1)), float(m.group(2))
+    if t0 < times[0] or t1 > times[-1]:
+        print(f"CPU\t{env}\t{name}\t{rep}\tno samples for the whole run")
+        continue
+    _, clh, clh_wait, qsd, runc, runc_wait, nbd, node = [(y - x) / 1e6 for x, y in zip(at(t0), at(t1))]
+    wall = t1 - t0
+    pod, wait, storage = (clh, clh_wait, qsd) if env == "clh" else (runc, runc_wait, nbd)
+    others = (node - clh - qsd - runc - nbd) / wall
+    runs[env].append((wall, pod + storage))
+    print(f"CPU\t{env}\t{name}\t{rep}\twall={wall:.1f}s cpu={pod + storage:.1f}s (pod {pod:.1f} + storage {storage:.1f})"
+          f" waited={wait:.1f}s others={others:.1f} CPUs status={status}")
+if runs["clh"] and runs["runc"]:
+    for i, what in enumerate(("wall", "cpu")):
+        for how, pick in (("median", statistics.median), ("least", min)):
+            c, r = pick([x[i] for x in runs["clh"]]), pick([x[i] for x in runs["runc"]])
+            print(f"RATIO\t{what}\t{how}\tclh={c:.1f}s runc={r:.1f}s clh/runc={c / r:.3f}")

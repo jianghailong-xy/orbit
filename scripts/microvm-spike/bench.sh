@@ -13,7 +13,8 @@
 # Every timed run prints one line, also appended to $SPIKE/results.tsv:
 #   RESULT <env> <name> <rep> <seconds> <exit status> <details>
 # The details end with how tight memory got: in the guest, the lowest MemAvailable during the step (sampled every
-# second); in runc, where /proc/meminfo is the node's, the container cgroup's memory.peak since the Pod started.
+# second); in runc, where /proc/meminfo is the node's, the container cgroup's memory.peak since the Pod started. Then
+# come the step's start and end (epoch seconds), from which window.sh build takes its CPU time on the host.
 # Its output goes to $SPIKE/logs/<name>-<rep>.log.
 set -uo pipefail
 ENV=${1:?usage: bench.sh ENV STEP [REP]} STEP=${2:?step} REP=${3:-0}
@@ -44,7 +45,8 @@ timed() { # NAME COMMAND...
   status=$?
   end=$(date +%s.%N)
   [ -z "$watch" ] || { kill "$watch"; wait "$watch" 2>/dev/null; }
-  result "$name" "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }')" "$status" "$(details "$name") $(tightest)"
+  result "$name" "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }')" "$status" \
+    "$(details "$name") $(tightest) start=$start end=$end"
 }
 tightest() {
   if [ "$ENV" = clh ]; then echo "min_avail_mib=$(sort -n "$LOG.avail" | head -1)"

@@ -3,7 +3,8 @@
 #
 #   window.sh wake REPS           REPS wakes of each runner, alternating which goes first; both are left up
 #   window.sh idle [SETTLE_S]     after SETTLE_S (default 600): both runners' memory, then their CPU over 300 s
-#   window.sh build STEP REPS     spike.sh ab spike-clh STEP REPS, with both runners' memory sampled every 10 s
+#   window.sh build STEP REPS     spike.sh ab spike-clh STEP REPS, with both runners' memory sampled every 10 s and
+#                                 each run's CPU time on the host (only on .3 itself, through on3.sh)
 #   window.sh after [WAIT_S]      memory every minute for WAIT_S (default 1800) after the builds; then the guest's
 #                                 proactive reclaim and memory again
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
@@ -58,13 +59,23 @@ idle)
   cpu idle-cpu 300 clh & cpu idle-cpu 300 runc & wait ;;
 build)
   step=${1:?STEP} reps=${2:?REPS}
+  [ "$(hostname)" = gateway ] || { echo "the build phase reads .3's counters itself: run it through on3.sh" >&2; exit 2; }
   # The committed bench.sh into both runners first; it prints the sha256 there and here.
   "$S" update "$CLH" "$HERE/bench.sh" && "$S" update runc "$HERE/bench.sh"
-  samples=$(mktemp)
+  # A step's start and end come from the runner's clock, the CPU samples from the host's: how far apart they are.
+  a=$(date +%s.%N) g=$(echo 'date +%s.%N' | "$S" guest "$CLH") b=$(date +%s.%N)
+  awk -v a="$a" -v g="$g" -v b="$b" 'BEGIN { printf "guest clock - host clock = %+.2f s (+/- %.2f)\n", g - (a + b) / 2, (b - a) / 2 }'
+  tmp=$(mktemp -d)
+  samples=$tmp/mem
   (while :; do mem "build-$step" clh; mem "build-$step" runc; sleep 10; done >>"$samples" 2>&1) &
   sampler=$!
-  "$S" ab "$CLH" "$step" "$reps" || echo "ab exited $?"
-  kill "$sampler"; wait "$sampler" 2>/dev/null || true
+  bash "$P/cpu-log.sh" "$CLH" "orbit-microvm-spike-qsd-$QSD" spike-runc "$RUNC_IMAGE" >"$tmp/cpu" &
+  logger=$!
+  trap 'kill $sampler $logger 2>/dev/null || true' EXIT
+  "$S" ab "$CLH" "$step" "$reps" | tee "$tmp/ab" || echo "ab exited $?"
+  sleep 2
+  kill "$sampler" "$logger"; wait "$sampler" "$logger" 2>/dev/null || true
+  python3 "$P/cpu-per-run.py" "$tmp/cpu" "$tmp/ab"
   # Per sample, the runner's host memory: the Pod's cgroup plus its storage process (the daemon's unit for Cloud
   # Hypervisor, rbd-nbd's RSS for runc). Then the highest of that and of every other figure.
   echo "memory while building ($(grep -ac ' pod=' "$samples") samples), the highest of each figure:"
@@ -74,7 +85,7 @@ build)
          t = v["pod"] + (env == "clh" ? v["qsd"] : v["nbd_rss"]); if (t > max[env, "host_total"] + 0) max[env, "host_total"] = t
          seen[env, "host_total"] = 1 }
        END { for (k in seen) { split(k, p, SUBSEP); printf "  %s %s=%s\n", p[1], p[2], max[k] + 0 } }' "$samples" | sort
-  rm -f "$samples" ;;
+  rm -rf "$tmp" ;;
 after)
   wait_s=${1:-1800}
   for i in $(seq 1 $((wait_s / 60))); do
