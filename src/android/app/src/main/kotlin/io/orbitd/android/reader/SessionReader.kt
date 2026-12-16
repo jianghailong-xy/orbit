@@ -99,6 +99,7 @@ import io.orbitd.android.composer.canCompose
 import io.orbitd.android.cards.LocalRevealItemCard
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.cards.LocalRevealSandbox
 import io.orbitd.android.cards.LocalSessionSandboxes
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.cards.NeedsYouLogic
@@ -1066,7 +1067,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         workflowCalls[toolUseId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let { seq -> { model.show(seq) } }
     }
     var sessionSandboxes by remember(route.id) { mutableStateOf<Map<String, io.orbitd.android.core.cards.SessionSandbox>>(emptyMap()) }
-    CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
+    // A notice's `Open in Sandboxes ›`: the tray opens on that sandbox and marks it for a moment.
+    var sandboxReveal by remember(route.id) { mutableStateOf<SandboxReveal?>(null) }
+    val revealSandbox: (String) -> Unit = { id -> sessionSandboxes[ObjectId.toPublic(id)]?.let { sandboxReveal = SandboxReveal(it.id) } }
+    CompositionLocalProvider(LocalRevealSandbox provides revealSandbox, LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions, LocalStartConfirmations provides startConfirmations,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentStopAction provides stopSubagentAction,
@@ -1722,7 +1726,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // this server has sandboxes off: it then draws nothing and does not retry.
                 val sandboxDoor = remember(handle, route.id) { SandboxApi(app.session, handle, route.id!!) }
                 Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) {
-                    SandboxesTray(sandboxDoor, route.id!!, folded = foldsForFind) { list ->
+                    SandboxesTray(sandboxDoor, route.id!!, folded = foldsForFind, reveal = sandboxReveal) { list ->
                         sessionSandboxes = list.associateBy { ObjectId.toPublic(it.id) }
                     }
                 }

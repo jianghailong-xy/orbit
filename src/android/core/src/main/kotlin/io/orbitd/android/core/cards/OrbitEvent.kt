@@ -9,8 +9,17 @@ enum class OrbitEventTone { NEUTRAL, OK, WARN, ERROR }
 /** Semantic kind for an Orbit system event strip (`OrbitEventLine`), picking its mark. */
 enum class OrbitEventKind { ORBIT, SANDBOX, REPLY_FILE }
 
-/** One structured detail row inside an expanded `OrbitEventLine`. */
-data class OrbitEventFact(val label: String, val value: String, val mono: Boolean = false)
+/**
+ * One structured detail row inside an expanded `OrbitEventLine`. [detail] is quieter words after the value (an image's short digest);
+ * [sandboxId] says the value names that sandbox, which the line offers to copy and to open in the session's Sandboxes.
+ */
+data class OrbitEventFact(
+    val label: String,
+    val value: String,
+    val mono: Boolean = false,
+    val detail: String? = null,
+    val sandboxId: String? = null,
+)
 
 /**
  * Structured, human-readable presentation parsed from an Orbit-written prose notice (`authoredByOrbit`).
@@ -22,6 +31,8 @@ data class OrbitWrittenNotice(
     val tone: OrbitEventTone,
     val kind: OrbitEventKind,
     val facts: List<OrbitEventFact>,
+    /** A short tag on the line after the summary (`waited 27 s`), when there is one. */
+    val badge: String? = null,
 )
 
 /**
@@ -39,6 +50,11 @@ object OrbitEvent {
     const val rawSummary = "What the agent read"
     /** The name the line gives a note `describeNote` names nothing in. */
     const val unnamed = "context"
+    /** A sandbox fact's copy button, and what it says once it has copied (web `OrbitEventLine.tsx`). */
+    const val copySandboxId = "Copy sandbox ID"
+    const val copied = "Copied"
+    /** A sandbox fact's way to the session's Sandboxes. */
+    const val openInSandboxes = "Open in Sandboxes ›"
 
     private val isoRegex = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$""")
     private val sandboxHeadRegex = Regex("""^Sandbox\s+([A-Za-z0-9-]+)\s+([\s\S]+)$""")
@@ -111,6 +127,23 @@ object OrbitEvent {
         return cleaned
     }
 
+    /** An image reference's digest, short (`sha256:68ecb629…`), from `@sha256:…` or a trailing `(sha256:…)` (web `shortSandboxDigest`). */
+    fun shortSandboxDigest(raw: String): String? =
+        Regex("""sha256:([0-9a-fA-F]{12,})""").find(raw)?.groupValues?.get(1)?.let { "sha256:${it.take(8)}…" }
+
+    /** How long until [iso] from [now], as a running sandbox's time left reads (`in 7 h 59 min`); null once it has passed (web `timeLeft`). */
+    fun timeLeft(iso: String, now: Instant): String? {
+        val trimmed = iso.trim()
+        if (!isoRegex.matches(trimmed)) return null
+        val at = runCatching { java.time.OffsetDateTime.parse(trimmed).toInstant() }.getOrNull() ?: return null
+        if (!at.isAfter(now)) return null
+        val minutes = java.time.Duration.between(now, at).toMinutes()
+        if (minutes < 1) return "in less than a minute"
+        if (minutes < 60) return "in $minutes min"
+        val rest = minutes % 60
+        return "in ${minutes / 60} h" + (if (rest > 0) " $rest min" else "")
+    }
+
     private val runningSandboxStates = setOf("RUNNING", "SEEDING")
     private val startingSandboxStates = setOf("RESOLVING", "PROVISIONING", "UNPACKING", "STARTING")
 
@@ -135,7 +168,9 @@ object OrbitEvent {
 
         runningRegex.matchEntire(rest)?.let { m ->
             val image = shortSandboxImage(m.groupValues[1])
+            val digest = shortSandboxDigest(m.groupValues[1])
             val until = formatMaybeIso(m.groupValues[2], now, zone)
+            val left = timeLeft(m.groupValues[2], now)
             val tail = m.groupValues[3]
             val checkoutIn = Regex("""Its checkout is in ([^.\n]+)\.""").find(tail)?.groupValues?.get(1)?.trim()
             val seedFailure = Regex("""Its checkout was not copied in:\s*([^.\n]+?)(?:\s+It waited |\s*$)""")
@@ -199,8 +234,8 @@ object OrbitEvent {
                     add(OrbitEventFact("Image", image, mono = true))
                     if (checkoutIn != null) add(OrbitEventFact("Checkout", checkoutIn, mono = true))
                     if (seedFailure != null) add(OrbitEventFact("Checkout", "Not copied: $seedFailure"))
-                    if (waited != null) add(OrbitEventFact("Waited", "$waited for room"))
-                    add(OrbitEventFact("Sandbox", id, mono = true))
+                    if (waited != null) add(OrbitEventFact("Waited", "$waited for room on Orbit Cloud"))
+                    add(OrbitEventFact("Sandbox", id, mono = true, sandboxId = id))
                 }
                 return OrbitWrittenNotice(
                     title = title,
@@ -217,12 +252,12 @@ object OrbitEvent {
                 if (seedFailure != null) add("checkout not copied")
             }
             val facts = buildList {
-                add(OrbitEventFact("Image", image, mono = true))
-                if (until.isNotEmpty()) add(OrbitEventFact("Runs until", until))
+                if (until.isNotEmpty()) add(OrbitEventFact("Runs until", if (left != null) "$until, $left" else until))
                 if (checkoutIn != null) add(OrbitEventFact("Checkout", checkoutIn, mono = true))
                 if (seedFailure != null) add(OrbitEventFact("Checkout", "Not copied: $seedFailure"))
-                if (waited != null) add(OrbitEventFact("Waited", "$waited for room"))
-                add(OrbitEventFact("Sandbox", id, mono = true))
+                if (waited != null) add(OrbitEventFact("Waited", "$waited for room on Orbit Cloud"))
+                add(OrbitEventFact("Image", image, mono = true, detail = digest))
+                add(OrbitEventFact("Sandbox", id, mono = true, sandboxId = id))
             }
             return OrbitWrittenNotice(
                 title = "Sandbox running",
@@ -230,6 +265,7 @@ object OrbitEvent {
                 tone = if (seedFailure != null) OrbitEventTone.WARN else OrbitEventTone.OK,
                 kind = OrbitEventKind.SANDBOX,
                 facts = facts,
+                badge = waited?.let { "waited $it" },
             )
         }
 
@@ -304,7 +340,7 @@ object OrbitEvent {
                     kind = OrbitEventKind.SANDBOX,
                     facts = listOf(
                         OrbitEventFact("Status", statusFact),
-                        OrbitEventFact("Sandbox", id, mono = true),
+                        OrbitEventFact("Sandbox", id, mono = true, sandboxId = id),
                     ),
                 )
             }
@@ -317,7 +353,7 @@ object OrbitEvent {
                 if (pos != null) add(OrbitEventFact("Queue position", "#$pos"))
                 add(OrbitEventFact("Status", "Waiting for room on Orbit Cloud"))
                 if (!deadline.isNullOrEmpty()) add(OrbitEventFact("Timeout", deadline))
-                add(OrbitEventFact("Sandbox", id, mono = true))
+                add(OrbitEventFact("Sandbox", id, mono = true, sandboxId = id))
             }
             return OrbitWrittenNotice(
                 title = "Sandbox queued",
@@ -339,7 +375,7 @@ object OrbitEvent {
                 facts = listOf(
                     OrbitEventFact("Stops at", "$stopsAt (in $duration)"),
                     OrbitEventFact("Files", "Kept"),
-                    OrbitEventFact("Sandbox", id, mono = true),
+                    OrbitEventFact("Sandbox", id, mono = true, sandboxId = id),
                 ),
             )
         }
@@ -357,7 +393,7 @@ object OrbitEvent {
                     OrbitEventFact("Idle since", since),
                     OrbitEventFact("Stops at", "$stopsAt (in $duration)"),
                     OrbitEventFact("Files", "Kept"),
-                    OrbitEventFact("Sandbox", id, mono = true),
+                    OrbitEventFact("Sandbox", id, mono = true, sandboxId = id),
                 ),
             )
         }
@@ -372,7 +408,7 @@ object OrbitEvent {
                 facts = listOf(
                     OrbitEventFact("Memory limit", mem),
                     OrbitEventFact("Files", "Kept — wake with more CPU"),
-                    OrbitEventFact("Sandbox", id, mono = true),
+                    OrbitEventFact("Sandbox", id, mono = true, sandboxId = id),
                 ),
             )
         }
@@ -386,7 +422,7 @@ object OrbitEvent {
                 kind = OrbitEventKind.SANDBOX,
                 facts = listOf(
                     OrbitEventFact("Reason", reason),
-                    OrbitEventFact("Sandbox", id, mono = true),
+                    OrbitEventFact("Sandbox", id, mono = true, sandboxId = id),
                 ),
             )
         }
@@ -400,7 +436,7 @@ object OrbitEvent {
                 kind = OrbitEventKind.SANDBOX,
                 facts = listOf(
                     OrbitEventFact("Reason", reason),
-                    OrbitEventFact("Sandbox", id, mono = true),
+                    OrbitEventFact("Sandbox", id, mono = true, sandboxId = id),
                 ),
             )
         }
