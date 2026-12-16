@@ -6561,7 +6561,7 @@ private struct OwnerItemCardView: View {
 /// card with a small amber status, the work's name as its heading, the commit and a way into its
 /// session, then one hairline and the decision — Accept beside Chat about this, which is how a revert
 /// is asked for — with whose it is and for how long.
-private struct LandedItemCard: View {
+struct LandedItemCard: View {
     let row: ProjectOpenItemRow
     let sessionLink: URL?
     let canAccept: Bool
