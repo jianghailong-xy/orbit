@@ -1285,8 +1285,8 @@ button.toast--pill:focus-visible {
     display: flex;
   }
 }
-/* Workspace rows drag directly to reorder; a subtle grip sits in the left gutter on hover/focus
-   so the folder icon and its status badges stay untouched. */
+/* Workspace rows drag directly to reorder. The grip stays out of sight until a drag, when it takes
+   the icon's place; a keyboard user who tabs to it sees it in the left gutter. */
 .tp-workspace-sortable {
   position: relative;
 }
@@ -1310,7 +1310,6 @@ button.toast--pill:focus-visible {
   opacity: 0;
   transition: opacity 0.15s ease;
 }
-.tp-workspace-sortable:hover .tp-workspace-handle,
 .tp-workspace-handle:focus-visible {
   opacity: 1;
 }
@@ -1335,7 +1334,6 @@ button.toast--pill:focus-visible {
 }
 .tp-workspace-handle:disabled {
   cursor: default;
-  opacity: 0.45;
 }
 .tp-workspace-sortable.dragging {
   z-index: 1;

@@ -301,15 +301,16 @@ private fun Rank(rank: Int?) {
 
 /** The web's `.wm-status`: a dot in the status's tone and its word. */
 @Composable
-private fun StatusLabel(status: WorkspaceMachinesLogic.Status, modifier: Modifier) {
+private fun StatusLabel(status: WorkspaceMachinesLogic.Status, modifier: Modifier, ownNode: Boolean = true) {
     val dot = when (status.tone) {
         WorkspaceMachinesLogic.Tone.READY -> Ink.green
         WorkspaceMachinesLogic.Tone.OFF -> Ink.muted
         WorkspaceMachinesLogic.Tone.BUSY -> Ink.amber
         WorkspaceMachinesLogic.Tone.ERROR -> Ink.red
     }
-    // One node for TalkBack: the dot says nothing on its own.
-    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+    // One node for TalkBack: the dot says nothing on its own. Inside a choice ([ownNode] false) the word joins the choice's node instead,
+    // so the machine is read as one: "Spare box, Linux, Claude, Codex, Online".
+    Row(if (ownNode) modifier.semantics(mergeDescendants = true) {} else modifier, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(Modifier.size(8.dp).background(dot, CircleShape))
         Text(status.label, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = when (status.tone) {
@@ -386,7 +387,7 @@ private fun MachineChoice(runner: JsonObject, managed: ManagedRunner.Status?, no
             if (open && providers.isNotEmpty()) Text(providers.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        StatusLabel(status, Modifier)
+        StatusLabel(status, Modifier, ownNode = false)
     }
 }
 

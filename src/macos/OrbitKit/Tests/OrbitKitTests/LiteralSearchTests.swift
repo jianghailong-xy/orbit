@@ -37,7 +37,10 @@ final class LiteralSearchTests: XCTestCase {
         let text = "前言 — " + String(repeating: "x", count: 200) + "\n<orbit-workflow-finished>\nbody"
         let units = Array(text.utf16)
         let bridged = NSString(characters: units, length: units.count) as String
+        #if os(macOS) || os(iOS)
+        // Only Apple's bridge keeps the UTF-16 storage; Linux Foundation copies it into native UTF-8.
         XCTAssertNil(bridged.utf8.withContiguousStorageIfAvailable { $0.count })
+        #endif
         XCTAssertTrue(bridged.containsLiteral("<orbit-workflow-finished>"))
         XCTAssertFalse(bridged.containsLiteral("<orbit-subagent-finished>"))
 

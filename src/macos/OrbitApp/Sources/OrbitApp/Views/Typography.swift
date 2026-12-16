@@ -19,8 +19,8 @@ import AppKit
 //     internally inconsistent; anything larger is called out in the PR.
 //
 // Token            role                                              iOS (semantic → pt)   macOS
-// orbitProse       transcript prose: assistant/user/approval text    .body        17       14
-// orbitProseAside  secondary long-form: thinking, tool-card md       .callout     16       13
+// orbitProse       transcript prose: assistant/user/approval text    .callout     16       14
+// orbitProseAside  secondary long-form: thinking, tool-card md       .subheadline 15       13
 // orbitHeading(n)  markdown heading ramp h1–h4                       22/20/17/17           18/16.5/15/14
 // orbitTableCell   markdown table cells                              .subheadline 15       13
 // orbitControl     text inputs: composer field, approval free-text   .body        17       14
@@ -31,6 +31,7 @@ import AppKit
 // orbitHeader      a column's / session's header (macOS only)        —                     17 semi
 // orbitComposer    the composer's field (macOS only)                 —                     15
 // orbitInlineCode  inline `code` on its chip (macOS only)            —                     12.3 mono
+// orbitBilingual*  bilingual English original strong / inline code   13 med / 11 mono      12.5 med / 11 mono
 // orbitSidebar*    the sidebar's labels, heads, brand (macOS only)   —                     14/13/18
 // orbitStepLive*   in-flight step head under StepsRowView (macOS)    —                     13.5 / 13.5 mono
 // orbitLabel       small UI labels/buttons: Show more, banners       .footnote    13       12
@@ -65,8 +66,12 @@ import AppKit
 // place fixed sizes may live.
 extension Font {
     #if os(iOS)
-    static let orbitProse: Font = .body
-    static let orbitProseAside: Font = .callout
+    static let orbitProse: Font = .callout
+    static let orbitProseAside: Font = .subheadline
+    /// Softened `**bold**` inside bilingual English originals (500 medium so secondary lines stay quiet under prose).
+    static let orbitBilingualStrong: Font = .footnote.weight(.medium)
+    /// Inline `code` inside a bilingual English original (~0.85× of 13pt footnote, tracking Dynamic Type).
+    static let orbitBilingualInlineCode: Font = .system(.caption2, design: .monospaced)
     static let orbitTableCell: Font = .subheadline
     static let orbitControl: Font = .body
     static let orbitSubtext: Font = .subheadline
@@ -93,8 +98,7 @@ extension Font {
     static let orbitHeroFigure: Font = .system(size: 56, weight: .bold)
 
     static func orbitHeading(_ level: Int) -> Font {
-        // .headline is 17pt semibold — same size as orbitProse, so an h3/h4 distinguishes itself
-        // by weight alone (the call site's .bold()), mirroring how deep headings flatten on web.
+        // 22 / 20 / 17 semibold over 16pt .callout prose (1.375 / 1.25 / 1.06×, closely mirroring web's em ramp).
         switch level {
         case 1:  return .title2      // 22
         case 2:  return .title3      // 20
@@ -441,14 +445,14 @@ extension Font {
 }
 
 /// Additive line leading (points on top of the font's own line height) for transcript prose.
-/// Forked because it was tuned once against macOS's 14pt body; iOS prose is 17pt and CJK wants more
-/// leading than Latin, so the same flat value read tighter there. Referenced by MarkdownView and the
-/// streaming AssistantBubble/Thinking rows so the plain→Markdown swap can't shift the layout.
+/// Forked because macOS runs 14pt body while iOS runs 16pt `.callout` (Dynamic Type), and CJK
+/// wants slightly more leading than Latin. Referenced by MarkdownView and the streaming
+/// AssistantBubble/Thinking rows so the plain→Markdown swap can't shift the layout.
 enum ProseLayout {
     #if os(iOS)
-    static let lineSpacing: CGFloat = 7
-    static let bilingualLineSpacing: CGFloat = 5
-    static let recapLineSpacing: CGFloat = 5
+    static let lineSpacing: CGFloat = 4.5
+    static let bilingualLineSpacing: CGFloat = 4
+    static let recapLineSpacing: CGFloat = 4.5
     #else
     static let lineSpacing: CGFloat = 6
     /// Additive leading for 12.5pt bilingual originals toward web's `line-height: 1.55`.

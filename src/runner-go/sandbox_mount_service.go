@@ -788,6 +788,8 @@ func (s *bgJobService) stopSessionMounts() {
 		m := v.(*sessionMount)
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		// While the runner stops, timed as its "mounts" phase (stopPhases).
+		defer stopPhaseBegin("mounts")()
 		if ended {
 			if m.live != nil || m.record.Standing || m.record.ID != "" {
 				_, notes, err := m.unmountLocked(false)

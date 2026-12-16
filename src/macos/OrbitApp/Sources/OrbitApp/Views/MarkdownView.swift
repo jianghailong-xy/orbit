@@ -60,7 +60,7 @@ struct MarkdownView: View, Equatable {
         #if os(macOS)
         let spacing: CGFloat = inBubble && hasCards ? 5 : 12
         #else
-        let spacing: CGFloat = inBubble && hasCards ? 5 : 8
+        let spacing: CGFloat = inBubble && hasCards ? 5 : 10
         #endif
         // The inset the words take back in that bubble, and nothing at all outside one.
         let inset = inBubble && hasCards
@@ -327,10 +327,10 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
     let headingAfterHeadingGap: CGFloat = 12
     let headingCodeBackground = true
     #else
-    let blockGap: CGFloat = 8
-    let itemGap: CGFloat = 6
-    let headingExtraTop: CGFloat = 0
-    let headingBottomTighten: CGFloat = 0
+    let blockGap: CGFloat = 10
+    let itemGap: CGFloat = 7
+    let headingExtraTop: CGFloat = 6
+    let headingBottomTighten: CGFloat = -4
     let headingAfterHeadingGap: CGFloat = blockGap
     let headingCodeBackground = false
     #endif
@@ -1805,5 +1805,12 @@ extension Color {
     static let transcriptInk = Color(
         light: Color(red: 0x1F / 255, green: 0x23 / 255, blue: 0x29 / 255),
         dark:  Color(red: 0xC9 / 255, green: 0xCE / 255, blue: 0xD5 / 255)
+    )
+
+    /// Secondary ink for bilingual originals, matching web/macOS `--text-3` (#8F959E light / #9A9FA8 dark)
+    /// so English reference lines stay calm beneath primary prose.
+    static let bilingualOriginalInk = Color(
+        light: Color(red: 0x8F / 255, green: 0x95 / 255, blue: 0x9E / 255),
+        dark:  Color(red: 0x9A / 255, green: 0x9F / 255, blue: 0xA8 / 255)
     )
 }

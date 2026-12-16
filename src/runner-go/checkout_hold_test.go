@@ -154,7 +154,7 @@ func TestTheRunLoopHoldsACheckoutForItsStartAndWaitsForTheSweepAtItsEnd(t *testi
 		"pool.register(job, cancel, initiallyActive)",
 		"for loopCtx.Err() == nil {",
 		"pool.stopSweeping()",
-		"worktreeGC.waitUntil(drainDeadline)",
+		"worktreeGC.waitUntil,",
 		"restartForUpdate(",
 	} {
 		at := strings.Index(body, want)

@@ -80,9 +80,9 @@ func TestStartupVolumeGateHoldsUntilEveryPieceEnds(t *testing.T) {
 
 // A managed runner's start does not wait for its volume check or the emptying of its /tmp: both are started and the
 // start goes on at once, with /tmp already empty of what the container before left (moved aside, its removal still
-// running). Held back, neither has ended, and what makes a session's checkout waits for them: it is neither made
-// beside the check nor refused for a branch the check is about to restore. Released, both run to the end, repair and
-// remove what they always did, and say so.
+// running). Held back, neither has ended, and what makes a session's checkout waits for the check of its own
+// repository: it is neither made beside that check nor refused for a branch the check is about to restore. Released,
+// both run to the end, repair and remove what they always did, and say so.
 func TestManagedStartGoesOnWhileTheVolumeWorkRunsAndCheckoutsWaitForIt(t *testing.T) {
 	withManagedInstance(t, "4", testManagedPodUID)
 	v := newManagedVolume(t)
@@ -148,15 +148,17 @@ func TestManagedStartGoesOnWhileTheVolumeWorkRunsAndCheckoutsWaitForIt(t *testin
 	for _, want := range []string{
 		"1 stale lock files removed, 1 branches restored, 0 checkouts damaged",
 		"temporary directory " + tmp + " emptied at start: removed 3 entries (3 moved aside in ",
-		"session sess-2's checkout waits for the startup volume work (job adoption, volume check, /tmp emptying)",
+		"session sess-2's checkout waits for the volume check of its own repository and checkouts",
 		"startup volume work finished",
 	} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("the log does not say %q:\n%s", want, logs)
 		}
 	}
-	if strings.Index(logs, "startup volume work finished") > strings.Index(logs, "session sess-2's checkout waited") {
-		t.Errorf("the session's checkout went ahead before the startup volume work had finished:\n%s", logs)
+	// It waits for the check of its own repository only, not for the whole startup volume work
+	// (TestVolumeCheckLetsAReclaimedSessionUseItsCheckoutBeforeTheWholeScanEnds).
+	if !strings.Contains(logs, "session sess-2's checkout waited ") {
+		t.Errorf("the session's checkout did not wait for the volume check of its own repository:\n%s", logs)
 	}
 }
 
