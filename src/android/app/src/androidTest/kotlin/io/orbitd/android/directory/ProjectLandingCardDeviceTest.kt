@@ -97,7 +97,7 @@ class ProjectLandingCardDeviceTest {
         assertFalse("no section of its own (owner 2026-12-15)", exists(hasText("Landing · ", substring = true)))
         val landingTop = top(hasTestTag("$card:compact"))
         assertTrue("under the Coordinator heading", top(hasText("Coordinator")) < landingTop)
-        assertTrue("and before what follows it", landingTop < top(hasTestTag("project-coordinator") or hasText("Today")))
+        assertTrue("and before what follows it", landingTop < top(hasTestTag("project-coordinator") or hasText("Sync settings screen")))
         assertFalse("the tool's name is the conversation's", exists(hasText("landing_submit_candidate", substring = true)))
         assertFalse("the full card is in the Details sheet", exists(hasTestTag("$card:steps:unit:kind")))
     }
