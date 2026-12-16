@@ -15,7 +15,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 | 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | 0.72 GiB after the design's proactive reclaim; 1.10 GiB without it | pass, only with the reclaim | bgj_371aaf499885 |
 | 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window); fsync p99 0.99× | | bgj_8f43d9667ca4 |
 | 3 | 32 reflink checkouts ≤ 4m30s | 5m34s, 5m17s and 8m29s, all in storage storms; runc 4m58s, 3m54s and 8m58s | **fail** | bgj_8f43d9667ca4, bgj_b0734f08a229, bgj_278f11e428b9 |
-| 4 | Wake ≤ today's + 2 s | median 13.4 s from the storage daemon's start, 7.9 s from Pod create; runc 20.5 s in the same minutes | pass | bgj_143deaddec82 |
+| 4 | Wake ≤ today's + 2 s | median 13.4 s from the storage daemon's start, 7.9 s from Pod create; runc 20.5 s in the same minutes | pass | bgj_143deaddec82, bgj_5457cd0b9570 |
 | 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
 | 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10, bgj_8f43d9667ca4 |
 | 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s, and after 6.10 s on a busier node; clean replay, three times | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d, bgj_694d9591d886 |
@@ -296,6 +296,12 @@ unmapped). The end is the runner's first `online` log line.
 - **It passes either way:** the larger of the VM's two medians, 13.43 s, is under runc's 20.49 s in the same minutes.
 - **The node was very busy**, as in gate 3: load 42–69, and some task was waiting for storage 72–96% of the time (the
   Windows session's sampler on .3).
+- **Sixteen pairs in all.** Every other phase also began by waking both runners, runc first. With those wakes the medians are
+  19.4 s for runc, and 9.0 s and 13.7 s for the VM (`probes/wake-pairs.py`, bgj_5457cd0b9570).
+- **When runc wakes quickly, the margin is thin.** In the five pairs in which runc took 8.9–12.0 s, its median was 11.1 s. The
+  VM's was 13.9 s from its daemon's start, which is 2.9 s more and over the limit. Part of that is the spike's own checks
+  before the Pod's create. The daemon itself needs 2.4 s until its socket is ready (median of ten starts,
+  `probes/qsd-start-time.sh`, same job). Added to the VM's 8.7 s from Pod create, that gives 11.1 s, the same as runc.
 - **On a less busy node the answer was the same.** At 00:00–00:04Z, with load 21–29 and the spike's first guest kernel, the
   medians were 8.54 s from the daemon's start and 8.87 s for runc (bgj_939bc36fe010). The runc Pod's fastest wake was
   3.29 s, at 06:02Z the day before (bgj_b863134509db). The VM has no such quiet measurement.
@@ -559,7 +565,7 @@ HPC's background jobs first, and a phase's driver would have died with them.
 | 2 Builds | `window.sh pair STEP REPS` with STEP `npmci`, `vitest`, `gocompile` or `goslice`: `bench.sh STEP` in both runners at the same moment, each runner's CPU time from `probes/cpu-log.sh` on .3 |
 | 2 fsync | `window.sh pair fsync 5`, then `probes/fsync-pool.sh spike-clh` |
 | 3 32 checkouts | `window.sh pair checkouts 1` (`checkouts.test`: the runner's own `setupWorktree`, 32 times). Each run was stopped once its 32 checkouts were timed: deleting them took as long again |
-| 4 Wake | `window.sh wake 5`: `probes/wake.sh clh …` and `probes/wake.sh runc …`, alternating |
+| 4 Wake | `window.sh wake 5`: `probes/wake.sh clh …` and `probes/wake.sh runc …`, alternating. Then `probes/wake-pairs.py` over every phase's log, and `probes/qsd-start-time.sh 10` |
 | 5, 6, 8 | `probes/functional.sh spike-clh`: `host-exposure.sh` on .3 while the guest runs, then `ceph-refusal.sh`, `codex-bwrap.sh`, `agy-auto.sh` and `drive-fuse.sh` in the guest |
 | 7 Daemon kill | `probes/gate7.sh spike-clh r1 runner-1 4608M`: `kill-prep.sh` in the guest, `kill-qsd.sh` on .3, then `xfs-replay.sh` in the guest after the next boot |
 
