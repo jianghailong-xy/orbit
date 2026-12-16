@@ -38,7 +38,7 @@ below.
 | Does erofs with DAX work? | Yes, if the image is built for it. All VMs on the node then share one copy of the root | 3 |
 | Is owning a guest kernel a burden? | Yes. Its configuration alone cost the spike two wrong results that looked like the design's own slowness | 15, 16 |
 | How many Ceph monitors are there? | Three, one of them on .3 itself (192.168.1.11) | gate 6 |
-| Does a terminal Pod prove the daemon is gone too? | PENDING | 17 |
+| Does a terminal Pod prove the daemon is gone too? | No. The daemon is outside the Pod and runs on until something stops it | 17 |
 
 ## What ran
 
@@ -495,19 +495,21 @@ first. The numbers in brackets are the findings below.
    default. Use the spike's guest-kernel patch, or Cloud Hypervisor's own fix backported to v54. Set
    `rbd_cache_writethrough_until_flush=true` in the daemon's configuration either way.
 2. **End the VM when its disk's daemon dies** (4). Cloud Hypervisor does not, so the launcher must.
-3. **Decide what keeps two tenants off one core's sibling threads** (11). SMT off halves .3's threads, and core
+3. **Give the manager a new proof that the old daemon is gone** (17). Its present one relies on Kubernetes attaching the
+   volume, which no longer happens. Without it, two guests could write to one file system.
+4. **Decide what keeps two tenants off one core's sibling threads** (11). SMT off halves .3's threads, and core
    scheduling needs a host kernel of our own. Separately, Cloud Hypervisor v55 and later need Linux 6.8 (1): until .3 has
    it, stay on v54.
-4. **Decide where Drive's credential lives** (7, and risk 1). This one is the owner's.
-5. **Treat the guest kernel as a product** (15, 16). Pin its configuration, x2APIC and writeback throttling included.
+5. **Decide where Drive's credential lives** (7, and risk 1). This one is the owner's.
+6. **Treat the guest kernel as a product** (15, 16). Pin its configuration, x2APIC and writeback throttling included.
    Check the CPU count and memory at every boot. Time a fixed build whenever the kernel changes.
-6. **Set the guest disk's queue settings at every boot** (16). The host's defaults do not reach the guest.
-7. **Give the guest about 5 GiB where the runc Pod has 4** (13), or swap inside the guest. Keep `init_on_alloc=1` (2).
-8. **Reclaim the guest's file cache when the runner is idle** (gate 1).
-9. **Raise the node's KVM slots** (risk 9). There are 2, shared with the Android and Windows sandboxes.
-10. **Stop passt after the VM, not with it** (12): a native sidecar, or a child of the launcher.
-11. **Keep the VM image on the node** (10). The kubelet removes an image no Pod is using.
-12. **Tell the guest the real discard granularity** (9), so that a freed file frees its RBD objects.
+7. **Set the guest disk's queue settings at every boot** (16). The host's defaults do not reach the guest.
+8. **Give the guest about 5 GiB where the runc Pod has 4** (13), or swap inside the guest. Keep `init_on_alloc=1` (2).
+9. **Reclaim the guest's file cache when the runner is idle** (gate 1).
+10. **Raise the node's KVM slots** (risk 9). There are 2, shared with the Android and Windows sandboxes.
+11. **Stop passt after the VM, not with it** (12): a native sidecar, or a child of the launcher.
+12. **Keep the VM image on the node** (10). The kubelet removes an image no Pod is using.
+13. **Tell the guest the real discard granularity** (9), so that a freed file frees its RBD objects.
 
 ## How each gate was measured
 
@@ -682,6 +684,17 @@ HPC's background jobs first, and a phase's driver would have died with them.
     - With the same settings in the guest, `npm ci` takes 0.41–0.98 times as long as in runc (bgj_b91eb1bdbe21).
     - The production init must set these at every boot, and the guest kernel needs `CONFIG_BLK_WBT` and
       `CONFIG_BLK_WBT_MQ`. The spike's phases set them from outside before each series (`tune_disk` in `window.sh`).
+17. **The manager's proof that a runner has stopped loses its storage part.**
+    - Today the next generation starts only after three things: the kubelet's terminal report, the Pod object gone, and no
+      VolumeAttachment for the volume (`docs/managed-runner-design.md`, "Replacement gate"). In this design Kubernetes
+      never attaches the volume. So the third condition is always met, and proves nothing.
+    - The Pod's end does not end its daemon. PENDING: the check.
+    - Nothing further down stops a second one. Two daemons opened the same scratch image for writing at the same time, and
+      Ceph listed both (bgj_3fa0cf07d784). RBD's exclusive lock moves between clients when asked. It is not a fence, as
+      the manager's design already says.
+    - So a wake that comes too early could have two guests write to one file system, which destroys it. The CSI driver must
+      stop the daemon when the Pod's volumes go. And the manager must wait for proof of that, such as Ceph showing no
+      client on the image.
 
 ## Open risks
 
