@@ -421,7 +421,7 @@ private fun ProviderSubmenuContent(
         hasGroupAbove = true
     }
 
-    val own = options.filter { it.kind == CredentialKind.LOGIN || it.kind == CredentialKind.OPENCODE }
+    val own = options.filter { it.kind == CredentialKind.LOGIN || it.kind == CredentialKind.OPENCODE || it.kind == CredentialKind.PI }
     if (own.isNotEmpty()) {
         if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
         ModelSubmenuSectionHeader(
