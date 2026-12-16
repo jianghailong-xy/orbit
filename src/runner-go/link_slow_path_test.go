@@ -437,7 +437,10 @@ func TestAPingThatCannotBeWrittenNamesTheCause(t *testing.T) {
 	linkWaitFor(t, 15*time.Second, "the connection to end", conn.ended)
 	linkWaitFor(t, 5*time.Second, "its end logged", func() bool { return r.logs.has("ended (connection lost") })
 	logs := r.logs.String()
-	if !strings.Contains(logs, "within the WebSocket library's 5s") {
+	// The pinger records the cause while the read loop reports the end; when the read loop gets there first, the end
+	// names the same deadline in endReason's own words.
+	if !strings.Contains(logs, "within the WebSocket library's 5s") &&
+		!strings.Contains(logs, "the WebSocket library closed the connection when a ping or a pong could not be written within its 5s") {
 		t.Fatalf("the end does not name the ping's deadline: %s", logs)
 	}
 	if strings.Contains(logs, "use of closed network connection") {
