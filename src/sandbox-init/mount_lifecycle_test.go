@@ -226,6 +226,49 @@ func TestMountLocalKeysTargetsAndDetach(t *testing.T) {
 	}
 }
 
+// gVisor unmounts a bind whose FUSE name fails revalidation, even when the LOOKUP failed only because the walking
+// thread was killed: a test runner's exiting processes took a top-level node_modules off the sandbox's disk mid-run.
+// A local directory's name is therefore never sent back for revalidation within a mount's life.
+func TestMountLocalNamesAreNeverRevalidated(t *testing.T) {
+	o := testOpen()
+	o.Locals = []mountPath{{"node_modules"}, {"src", "web", "node_modules"}}
+	r := newRig(t, o, fixture("src", 2, unix.S_IFDIR|0755, 0), fixture("src/web", 3, unix.S_IFDIR|0755, 0),
+		fixture("package.json", 4, unix.S_IFREG|0644, 2))
+	timeouts := func(parent uint64, name string) (entry, attr time.Duration) {
+		t.Helper()
+		b := r.call(t, fLookup, parent, append([]byte(name), 0), 0)
+		entry = time.Duration(native.Uint64(b[16:]))*time.Second + time.Duration(native.Uint32(b[32:]))
+		attr = time.Duration(native.Uint64(b[24:]))*time.Second + time.Duration(native.Uint32(b[36:]))
+		return entry, attr
+	}
+	tk := time.Duration(o.Tk) * time.Millisecond
+	src := r.lookup(t, 1, "src")
+	web := r.lookup(t, src, "web")
+	for _, c := range []struct {
+		parent uint64
+		name   string
+	}{{1, "node_modules"}, {web, "node_modules"}} {
+		if entry, attr := timeouts(c.parent, c.name); entry < 24*time.Hour || attr != tk {
+			t.Fatalf("local %s: entry valid %v, attributes valid %v", c.name, entry, attr)
+		}
+	}
+	for _, c := range []struct {
+		parent uint64
+		name   string
+	}{{1, "src"}, {src, "web"}, {1, "package.json"}} {
+		if entry, attr := timeouts(c.parent, c.name); entry != tk || attr != tk {
+			t.Fatalf("%s: entry valid %v, attributes valid %v", c.name, entry, attr)
+		}
+	}
+	// The freshness barrier waits out what the kernel may hold of a changed node's attributes, not its name.
+	r.d.mu.Lock()
+	until := r.d.cache.find(mountPath{"node_modules"}).kernelUntil
+	r.d.mu.Unlock()
+	if until.After(time.Now().Add(tk)) {
+		t.Fatalf("a local name holds the barrier until %v", until)
+	}
+}
+
 func TestMountControlSocketRefusesMountOps(t *testing.T) {
 	_, addr := testSupervisor(t)
 	for _, op := range []string{"mount", "mount-attach", "unmount"} {

@@ -155,6 +155,13 @@ func fuseAttr(n *mountNode) []byte {
 	return b
 }
 
+// localEntryValid is how long the kernel may keep a local directory's name before it asks again. A local directory
+// is the mountpoint of its bind, and gVisor unmounts whatever is mounted on a FUSE name whose revalidation fails,
+// including a LOOKUP abandoned because the walking thread was killed; the directory then shows the daemon's empty
+// placeholder, which refuses writes with EBUSY. A local node keeps its identity for the whole mount, so the kernel
+// never needs to ask, and a name it never revalidates cannot fail.
+const localEntryValid = 365 * 24 * time.Hour
+
 func (d *mountDaemon) attributes(n *mountNode, entry bool) []byte {
 	tk := time.Duration(d.open.Tk) * time.Millisecond
 	n.kernelUntil = d.now().Add(tk)
@@ -167,12 +174,16 @@ func (d *mountDaemon) attributes(n *mountNode, entry bool) []byte {
 	}
 	n.refs++
 	d.cache.nodes[n.ino] = n
+	entrySec, entryNs := sec, ns
+	if n.local {
+		entrySec, entryNs = uint64(localEntryValid/time.Second), 0
+	}
 	b := make([]byte, 40, 128)
 	native.PutUint64(b, n.ino)
 	native.PutUint64(b[8:], 1)
-	native.PutUint64(b[16:], sec)
+	native.PutUint64(b[16:], entrySec)
 	native.PutUint64(b[24:], sec)
-	native.PutUint32(b[32:], ns)
+	native.PutUint32(b[32:], entryNs)
 	native.PutUint32(b[36:], ns)
 	return append(b, fuseAttr(n)...)
 }
