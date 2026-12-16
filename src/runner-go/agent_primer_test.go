@@ -81,6 +81,9 @@ var agentPrimerHashes = map[string]string{
 	// 1.8.1 is 1.8.0 with the first line naming Agent Contract 1.15.0 (§2.6 describes the composed instructions as
 	// built); no rule changed.
 	"1.8.1": "ca11204551170378fc5fd69693b66e2c49176c94bdb2ee6c7314f230f04cce39",
+	// 1.8.2 (Agent Contract 1.16.0, route R1.15): the settings paragraph says a runner's own settings (Max Concurrent)
+	// are not account Settings and are proposed with request_owner_action kind CHANGE; the first line names the contract.
+	"1.8.2": "8020f76d2fd2dc3462f3bd9d55d708e1e303320dd511ad3eb723f18653341729",
 }
 
 // The snapshots: the primer exactly as `initialize` sends it, and the four shapes of the instructions
