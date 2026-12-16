@@ -621,8 +621,9 @@ The Pod's supervisor (`orbit-win-init`) ends the machine and the row goes `LOST`
   `Optimize-Volume -ReTrim` completes and the overlay can shrink. On the fixed image a guest that still grows into
   the guard is a regression: capture its overlay series and its Defrag events (258 = a pass ran) and report it.
 - `AGENT_OFFLINE`: three consecutive 5 s heartbeats went unanswered. A guest under extreme CPU pressure can stop
-  answering; so can a guest that hangs. On this image a warm `Restart-Computer` ends in that shape: the guest boots
-  back to the desktop, but the agent's channel never reconnects, so **restarting Windows inside a sandbox ends the
+  answering; so can a guest that hangs. Restarting Windows from inside the guest ends in that shape too. The agent
+  stops with Windows, and the supervisor ends the sandbox before Windows is back: on the production image,
+  `shutdown /r /t 5` gave `AGENT_OFFLINE` 28 s later (2026-12-16). So **restarting Windows inside a sandbox ends the
   sandbox: use `orbit sandbox reset <id>`, which is the supported way to a clean machine.**
 - `BOOT_TIMEOUT`, `RESTORE_FAILED`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`,
   `GUEST_CHECK_FAILED`, `IMAGE_EXPIRED`, `NETWORK_UNCONFINED`: read the message; for a recurring one, the node's
