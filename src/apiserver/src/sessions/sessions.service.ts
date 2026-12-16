@@ -3404,7 +3404,7 @@ export class SessionsService {
    *  callers. */
   async listForOrchestration(
     ownerId: string,
-    filters: { status?: string; parentSessionId?: string; scope?: RunnerSessionScope },
+    filters: { status?: string; parentSessionId?: string; folderId?: string; scope?: RunnerSessionScope },
   ) {
     const sessions = await this.prisma.session.findMany({
       where: {
@@ -3422,6 +3422,8 @@ export class SessionsService {
         // The rows the projector gives that word (plan §6), a held row not yet backfilled by its stored word.
         ...(filters.status ? { AND: [statusWordFilter(filters.status) ?? {}] } : {}),
         ...(filters.parentSessionId ? { parentSessionId: filters.parentSessionId } : {}),
+        // One folder's sessions (session_move's folderId), still only the owner's by ownerId above.
+        ...(filters.folderId ? { folderId: filters.folderId } : {}),
         ...runnerScopeWhere(filters.scope),
       },
       select: {
@@ -3432,6 +3434,8 @@ export class SessionsService {
         archivedAt: true,
         deletedAt: true,
         workspaceId: true,
+        // The workspace folder it is filed in, so a caller can find a folder's sessions to move (session_move).
+        folder: { select: { id: true, name: true } },
         parentSessionId: true,
         lastAssistantText: true,
         lastTurnAt: true,
@@ -3527,6 +3531,8 @@ export class SessionsService {
         permissionMode: true,
         workspaceId: true,
         workspaceMachineId: true,
+        // The workspace folder it is filed in (session_move's folderId), null when it is in none.
+        folder: { select: { id: true, name: true } },
         skippedMachines: true,
         parentSessionId: true,
         taskId: true,
@@ -11740,7 +11746,16 @@ export class SessionsService {
       orderBy: { createdAt: 'asc' },
     });
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
-    return (await visibleQuestions(this.prisma, answerable)).map((a) => this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
+      this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
+    if (!ids.length) return cards;
+    const projects = await this.prisma.project.findMany({
+      where: { ownerId, createdByApprovalId: { in: ids } },
+      select: { createdByApprovalId: true, id: true, coordinatorSessionId: true },
+    });
+    const byApproval = new Map(projects.map(({ createdByApprovalId, ...project }) => [createdByApprovalId, project]));
+    return cards.map(card => ({ ...card, createdProject: byApproval.get(card.id) }));
   }
 
   /**

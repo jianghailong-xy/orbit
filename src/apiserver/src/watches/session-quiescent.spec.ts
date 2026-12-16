@@ -64,6 +64,7 @@ function session(over: Partial<SessionFact> = {}): SessionFact {
     retryAt: null,
     hasResumeWatch: false,
     hasPendingWakeup: false,
+    hasSandboxOnItsWay: false,
     ...over,
   };
 }
@@ -122,6 +123,8 @@ test('SESSION_QUIESCENT answers each case of the table', () => {
     ['held idle with an engine turn', session({ engineTurnActive: true }), false],
     ['held idle with a watch it observes', session({ hasResumeWatch: true }), false],
     ['held idle with a pending wake-up', session({ hasPendingWakeup: true }), false],
+    ['held idle with a sandbox queued for room', session({ hasSandboxOnItsWay: true }), false],
+    ['SUCCEEDED with a sandbox the sweep will cancel', session({ status: 'SUCCEEDED', hasSandboxOnItsWay: true }), true],
     ['held idle with a retry armed', session({ retryAt: new Date(NOW + 600_000) }), false],
     ['FAILED with a retry armed', session({ status: 'FAILED', retryAt: new Date(NOW + 600_000) }), false],
     ['FAILED with nothing armed', session({ status: 'FAILED' }), true],

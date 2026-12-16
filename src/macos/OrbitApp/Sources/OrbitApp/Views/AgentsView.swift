@@ -164,6 +164,8 @@ struct WorkspaceNavigationRow: View {
     var capacityHeld: Int = 0
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
+    /// A multi-machine workspace's "· 2 machines"; the iPad's sidebar leaves it off with the runner.
+    var showsMachineCount: Bool = true
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
@@ -197,7 +199,7 @@ struct WorkspaceNavigationRow: View {
                         .accessibilityLabel(warning)
                         .help(warning)
                 }
-                if let count = agent.machineCountLabel {
+                if showsMachineCount, let count = agent.machineCountLabel {
                     Text(" · \(count)")
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
@@ -2140,7 +2142,6 @@ func newSessionDraftIdentity(_ agent: Agent, folderID: String? = nil) -> String 
 struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
     #else
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
@@ -2168,21 +2169,14 @@ struct AgentConsoleDetail: View {
     #endif
 
     /// Whether the pane shows the new-session draft: the one ✎ / New session / ⌘N put on the stack,
-    /// and the pane's root on both iPad and macOS as well. The detail column is on screen beside the
-    /// session list, and web's right pane composes when no session is selected. The pane is at its
-    /// root with nothing on the stack, or only a folder's frame, which is the column's page rather
-    /// than the pane's (§3.3) — and on macOS also when a folded project column leaves no session open.
-    /// It is this view's reading of the root rather than a `.compose` frame the model pushes: both
+    /// and whenever no session is open, as web's right pane composes when none is selected. The detail
+    /// column is on screen beside the session list, so a folder's or a project's page alone on the
+    /// stack is that column's page (§3.3), not this pane's.
+    /// It is this view's reading of the stack rather than a `.compose` frame the model pushes: both
     /// iOS shells share the stack, and a frame pushed for the wide one would open the phone's on a
     /// draft instead of its list once the window narrows.
     private var showsDraft: Bool {
-        #if os(iOS)
-        return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
-        #else
-        return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
-            || (app.guestSessionID == nil && app.machineDraftRunnerID == nil
-                && app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil)
-        #endif
+        app.composingAgentSession || app.selectedAgentSessionID == nil
     }
 
     /// The workspace the draft runs in — matching `AgentContentColumn.workspaceList` so an open
@@ -2253,7 +2247,7 @@ struct AgentConsoleDetail: View {
         } else if app.selectedAgentSessionID == nil,
                   app.launchSnapshotRestoring || app.provisionalSessionPreloading {
             // Local snapshot / provisional transcript decode is finishing off-main (~5–15 ms):
-            // hold a clean canvas instead of flashing the empty draft or "Select a session".
+            // hold a clean canvas instead of flashing the empty draft.
             Color.clear
         } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
                   let id = draftAgentID, let agent = agents.agent(id) {
@@ -2307,32 +2301,9 @@ struct AgentConsoleDetail: View {
                 }
                 #endif
         } else {
-            #if os(iOS)
-            if SessionListPresentation.resolve(
-                isCompactWidth: horizontalSizeClass == .compact
-            ).showsPersistentScope {
-                ContentUnavailableView {
-                    Label("Select a session", systemImage: "bubble.left.and.bubble.right")
-                } description: {
-                    Text("The session transcript appears here.")
-                } actions: {
-                    if app.selectedAgentID != nil {
-                        Button {
-                            app.startComposingSession()
-                        } label: {
-                            Label("New Session", systemImage: "square.and.pencil")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-            } else {
-                ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("The session transcript appears here."))
-            }
-            #else
-            ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                   description: Text("The session transcript appears here."))
-            #endif
+            // No workspace to compose in, or the workspace list is still loading: the column beside
+            // this pane says which.
+            Color.clear
         }
     }
 }
@@ -2456,6 +2427,14 @@ struct NewSessionView: View {
                     VStack(spacing: 12) {
                         engineHeroButton
                         placePill
+                        #if os(iOS)
+                        // The machine sits under the place, so everything about where it runs is one group
+                        // (docs/mocks/ios-machine-picker, option A).
+                        if let agents = app.agents {
+                            WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents, inHero: true)
+                                .padding(.top, -4)
+                        }
+                        #endif
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -2581,7 +2560,7 @@ struct NewSessionView: View {
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
                 if let intent = app.coordinatorDraftIntent { coordinatorIntentStrip(intent) }
-                if let agents = app.agents {
+                if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
                 ComposerView(console: draft, autoFocus: focusesComposer)
@@ -2853,6 +2832,16 @@ struct NewSessionView: View {
         .padding(.bottom, 8)
     }
     #endif
+
+    /// On iOS the hero carries the machine picker under the place pill; when the hero gives way to the
+    /// pending bubble or status cards, the picker returns above the composer.
+    private var machineInHero: Bool {
+        #if os(iOS)
+        draft.draftPendingBubble == nil && draft.localStatusCards.isEmpty
+        #else
+        false
+        #endif
+    }
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
@@ -3731,11 +3720,30 @@ struct AgentFormContent: View {
         agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.recommendedRunnerID)
     }
 
-    var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+    /// Machines in place of a single path: attached machines, or a GitHub workspace opened to add its first.
+    private var showsMachines: Bool { agent.machines != nil || (opensAddMachine && agent.source == "GITHUB") }
 
+    var body: some View {
+        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
+        // Machines, General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        Form {
+            if showsMachines {
+                Section("Machines") {
+                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
+                }
+            }
+
+            Section("General") {
+                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+                if !showsMachines {
+                    TextField("Working directory", text: $workDir,
+                              prompt: Text("/path/to/project on the runner (optional)"))
+                }
+            }
+
+            WorkspaceLandingSection(agent: agent)
+
+            Section("Sessions") {
                 // A new session with this agent seeds its reasoning effort from here; "Default"
                 // (the empty value) leaves it to the model's default.
                 Picker("Effort", selection: $effort) {
@@ -3743,62 +3751,53 @@ struct AgentFormContent: View {
                         Text($0.label).tag($0)
                     }
                 }
-
-                Toggle("Enabled", isOn: $enabled)
                 // Takes effect at once (board 04), apart from Done: it asks first when the main checkout
                 // holds what new sessions would no longer see.
                 WorktreeIsolationSwitch(workspace: agent)
             }
 
-            WorkspaceLandingSection(agent: agent)
-
-            Section("Instructions") {
-                TextEditor(text: $instructions)
-                    .frame(minHeight: 90)
-                    .font(.body)
-                    #if os(macOS)
-                    .focused($instructionsFocused)
-                    #endif
-                Text("Added to every run's runtime instructions (optional).")
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-            }
-
-            #if os(macOS)
-            // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
-            // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
-            // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
-            Section {
-                Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
-            } footer: {
-                Text(AgentToolsCopy.workspaceRow)
-            }
-            #endif
-
-            if agent.machines != nil || (opensAddMachine && agent.source == "GITHUB") {
-                Section("Machines") {
-                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
-                }
-            } else {
-                Section("Working directory") {
-                    TextField("Path", text: $workDir,
-                              prompt: Text("/path/to/project on the runner (optional)"))
-                }
-            }
-
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
                                     workflowsEnabled: $workflowsEnabled)
 
-            if let env = agent.env, !env.isEmpty {
-                Section("Environment") {
+            Section("Agent environment") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Instructions")
+                    TextEditor(text: $instructions)
+                        .frame(minHeight: 90)
+                        .font(.body)
+                        #if os(macOS)
+                        .focused($instructionsFocused)
+                        #endif
+                    Text("Added to every run's runtime instructions (optional).")
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                if let env = agent.env, !env.isEmpty {
                     ForEach(env.sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
                         LabeledContent(k, value: v)
                     }
                     Text("Env editing is coming in a follow-up.")
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
+                #if os(macOS)
+                // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
+                // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
+                // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
+                    Text(AgentToolsCopy.workspaceRow).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                #endif
             }
 
             Section {
+                // The working copy's Enabled, read the other way round as the web's Danger zone switch.
+                Toggle(isOn: Binding(get: { !enabled }, set: { enabled = !$0 })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Disable workspace")
+                        Text("Park it: no new sessions start here until you turn it back on.")
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                    }
+                }
                 Button("Delete workspace", role: .destructive) { confirmingDelete = true }
                     // Delete is destructive and drops the agent from the list, so gate it behind an
                     // explicit confirmation — on the button that asks, so the panel opens against it
@@ -3814,6 +3813,8 @@ struct AgentFormContent: View {
                     } message: {
                         Text(agent.deleteMessage)
                     }
+            } header: {
+                Text("Danger zone").foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)

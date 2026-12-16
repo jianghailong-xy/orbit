@@ -264,6 +264,17 @@ final class AppModel {
             syncTaskDetailStore()
         }
     }
+    #if os(iOS)
+    /// The Drive stack, as the iPad's content column binds it. Pinned to Drive rather than read
+    /// through `nav.path` (the stack of whichever section is showing): the split view's column
+    /// keeps the Drive `NavigationStack` alive for a moment after a switch, and bound to `nav.path`
+    /// it then picked up the workspace's `.console` frame — a blank page with a back button in the
+    /// session column — and wrote its own pops back into the workspace's stack.
+    var driveStack: [NavNode] {
+        get { nav.stacks[.drive] ?? [] }
+        set { nav.stacks[.drive] = newValue.isEmpty ? nil : newValue }
+    }
+    #endif
     /// Follow the stack's task page into the model that serves it. The store is a single slot —
     /// what a background refresh re-reads, and whose 404 is how a task deleted under the viewer
     /// closes — so it has to name the page on screen and nothing else.
@@ -4771,8 +4782,45 @@ final class AppModel {
     /// nil while folded (by hand or auto-folded for narrow windows), composing a new session,
     /// viewing a guest session, or setting up a machine.
     var macProjectColumnAddress: SessionProjectAddress? {
-        guard macProjectColumnVisibility.open else { return nil }
+        guard macProjectColumnVisibility.open, macSessionSettingsID == nil else { return nil }
         return nav.projectSessionsColumn
+    }
+
+    /// Whether the open conversation's Session settings stand in the right-hand column (web
+    /// `SessionSettingsDrawer` `variant="column"`, docs/mocks/session-settings-column). They take the
+    /// Project sessions column's slot, one column at a time: that column's own state is left alone,
+    /// so closing the settings brings it back. Kept across session switches, so the column follows
+    /// the conversation picked; a new session's draft has no settings and hides it meanwhile.
+    private(set) var macSessionSettingsOpen = false
+    /// Set by Rename… for the column's Name field to take focus (board ④); the field clears it.
+    var macSessionSettingsFocusName = false
+
+    /// The session whose settings the column shows, or nil while it is closed or the pane shows no session.
+    var macSessionSettingsID: String? {
+        guard macSessionSettingsOpen, !composingAgentSession, guestSessionID == nil,
+              machineDraftRunnerID == nil else { return nil }
+        return selectedAgentSessionID
+    }
+
+    /// A click on the conversation's title, or ⋯ Settings…: opens the column, or closes it when open.
+    func toggleMacSessionSettings() {
+        if macSessionSettingsID != nil {
+            macSessionSettingsOpen = false
+        } else {
+            closeMacFilePreview()
+            macSessionSettingsOpen = true
+        }
+    }
+
+    /// ⋯ Rename…: opens the column with its Name field focused.
+    func renameInMacSessionSettings() {
+        closeMacFilePreview()
+        macSessionSettingsOpen = true
+        macSessionSettingsFocusName = true
+    }
+
+    func closeMacSessionSettings() {
+        if macSessionSettingsOpen { macSessionSettingsOpen = false }
     }
 
     func isMacProjectColumnShowing(_ projectID: String) -> Bool {
@@ -4853,7 +4901,9 @@ final class AppModel {
     /// conversation's project (floating on demand when narrow), or opens it if another (or no)
     /// project column is attached.
     func toggleMacProjectColumn(projectID: String, session: Session?) {
-        let wasShowingFile = macFilePreview != nil
+        // The settings hold the slot: the button gives it back to the project's sessions.
+        let wasShowingFile = macFilePreview != nil || macSessionSettingsID != nil
+        closeMacSessionSettings()
         closeMacFilePreview()
         if let current = nav.projectSessionsColumn,
            PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {

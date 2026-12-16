@@ -101,6 +101,26 @@ describe('single create approval', () => {
   const create = (toolName: string, input: Record<string, unknown>): ApprovalInfo =>
     ({ id: 'c1', toolName, input }) as ApprovalInfo;
 
+  it('shows the coordinator mode and a folded brief on project cards', () => {
+    const input = { title: 'New', brief: 'A self-contained brief', coordinator: { mode: 'new', currentProject: { title: 'Existing' }, workspace: { name: 'Home' }, engine: 'codex' } };
+    const html = render(create('orbit_project_create', input));
+    expect(html).toContain('This session coordinates Existing and stays with it. Approving creates this project and opens a new coordinator session in Home.');
+    expect(html).toContain('the brief (22 characters)');
+    expect(html).toContain('<details class="create-fold"');
+    expect(render(create('orbit_project_create', { ...input, coordinator: { mode: 'bind' } }))).toContain('This session becomes this project&#x27;s coordinator.');
+    expect(render(create('orbit_project_create', { ...input, coordinator: { mode: 'new', currentProject: null, workspace: { name: 'Home' } } }))).toContain('Approving creates this project and opens a new coordinator session in Home.');
+  });
+
+  it('links a settled project to its current coordinator, or its project', () => {
+    const project = '34ZZn8fmemArxvl2CsCFp';
+    const session = '34ZaIKKTQq8IdW0pn90xH';
+    const card = { ...create('orbit_project_create', { title: 'New' }), status: 'ALLOWED' as const, createdProject: { id: project, coordinatorSessionId: session } };
+    const settled = (a: ApprovalInfo) => renderToStaticMarkup(<MemoryRouter><ApprovalPanel approval={a} onDecide={() => {}} /></MemoryRouter>);
+    expect(settled(card)).toContain(`href="/sessions/${session}"`);
+    expect(settled(card)).toContain('Created · Open coordinator');
+    expect(settled({ ...card, createdProject: { id: project, coordinatorSessionId: null } })).toContain(`href="/projects/${project}"`);
+  });
+
   it('leads with the consequence, then the name, then what would settle it', () => {
     const html = render(
       create('orbit_task_create', {

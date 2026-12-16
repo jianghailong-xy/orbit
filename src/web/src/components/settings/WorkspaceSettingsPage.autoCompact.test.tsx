@@ -156,8 +156,8 @@ async function openAdvanced() {
 }
 
 const field = () =>
-  [...document.body.querySelectorAll<HTMLElement>('.rd-form-field')].find(
-    (el) => el.querySelector('.rd-form-label')?.textContent === 'Compact Claude Code sessions at',
+  [...document.body.querySelectorAll<HTMLElement>('.settings-row')].find(
+    (el) => el.querySelector('.settings-row-title')?.textContent === 'Compact Claude Code sessions at',
   );
 
 /** The size picker, as its role names it. */
@@ -194,9 +194,9 @@ describe('how large a workspace lets its Claude Code conversations get', () => {
   it('says what a smaller size costs and when it applies', async () => {
     mount(runner(), workspace());
     await openAdvanced();
-    const hint = field()?.querySelector('.rd-path-hint')?.textContent;
-    expect(hint).toContain('spends less quota on long sessions, but they can lose detail');
-    expect(hint).toContain('the next time a session starts');
+    const hint = field()?.querySelector('.settings-row-description')?.textContent;
+    expect(hint).toContain('spends less quota on long sessions but can lose detail');
+    expect(hint).toContain('from the next session');
   });
 
   it('shows a saved size, and Default takes the variable out again', async () => {

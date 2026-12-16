@@ -561,6 +561,9 @@ struct SessionProjectPage: View {
     @State private var sharingSession: Session?
     @State private var promotionReview: PromotionReviewTarget?
     @State private var startSheet: StartSheet?
+    /// The project's landing into main still under way (`GET …/landings?state=active`), as web's
+    /// `ProjectMergeStrip` reads it: while there is one, its card takes the merge card's place.
+    @State private var activeLanding: (projectID: String, candidate: ProjectLandingCandidate?)?
 
     /// Which start card the start row opened over the page.
     private enum StartSheet: String, Identifiable {
@@ -669,9 +672,22 @@ struct SessionProjectPage: View {
             firstCard
                 .macProjectCardRow()
                 .listRowSeparator(.hidden)
-            mergeCard
-                .macProjectCardRow()
-                .listRowSeparator(.hidden)
+            if let landing = pageActiveLanding {
+                InlineLandingCandidateCardView(
+                    call: LandingCandidateCall(projectId: address.projectID, candidateId: landing.id,
+                                               landingSessionId: landing.landingSessionId,
+                                               upstreamRef: landing.upstreamRef,
+                                               taskCount: max(landing.sourceTaskIds.count, landing.sourceCommits.count),
+                                               initialState: landing.state),
+                    showsToolHeader: false)
+                    .id(landing.id)
+                    .macProjectCardRow()
+                    .listRowSeparator(.hidden)
+            } else {
+                mergeCard
+                    .macProjectCardRow()
+                    .listRowSeparator(.hidden)
+            }
             if let detail = ProjectDone.staleRequest(app.projectSessionsOpenItems) {
                 ProjectStaleDoneRow(detail: detail)
                     .macProjectCardRow()
@@ -720,6 +736,7 @@ struct SessionProjectPage: View {
                 group.addTask { @MainActor in await app.loadProjectSessions(address) }
                 group.addTask { @MainActor in await app.loadProjectIntegration(address) }
                 group.addTask { @MainActor in await app.loadProjectMerge(address, force: true) }
+                group.addTask { @MainActor in await loadActiveLanding() }
                 group.addTask { @MainActor in await app.loadProjectStart(address) }
                 group.addTask { @MainActor in await app.loadProjectDone(address) }
             }
@@ -809,6 +826,14 @@ struct SessionProjectPage: View {
                     await ViewPoll.run(app, every: 15, hints: { app.projectHints },
                                        inFlight: { app.projectSessionsLandingRunning ? 4 : nil }) {
                         await app.loadProjectIntegration(address)
+                    }
+                }
+                // The landing candidate in flight: read on open, then every 4 s while one is live.
+                group.addTask { @MainActor in
+                    await loadActiveLanding()
+                    await ViewPoll.run(app, every: 15, hints: { app.projectHints },
+                                       inFlight: { pageActiveLanding != nil ? 4 : nil }) {
+                        await loadActiveLanding()
                     }
                 }
                 group.addTask { @MainActor in
@@ -1048,6 +1073,19 @@ struct SessionProjectPage: View {
                     })
             }
         }
+    }
+
+    /// This page's live landing — never another project's, held for the moment after an address change.
+    private var pageActiveLanding: ProjectLandingCandidate? {
+        activeLanding.flatMap { $0.projectID == address.projectID ? $0.candidate : nil }
+    }
+
+    /// The first landing still under way, or none. A failed read keeps what is on screen.
+    private func loadActiveLanding() async {
+        guard let baseURL = app.baseURL else { return }
+        let api = APIClient(baseURL: baseURL, tokenStore: app.tokenStore)
+        guard let resp = try? await api.projectLandingCandidates(address.projectID, state: "active") else { return }
+        activeLanding = (address.projectID, resp.candidates.first { !$0.state.isTerminal })
     }
 
     /// On a phone the project's page is pushed over this one, so back returns here and the drawer

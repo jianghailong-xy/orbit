@@ -5,7 +5,7 @@ import { Prisma } from '@prisma/client';
 import { NormalizedRunEvent, RunEventType } from '@orbit/shared';
 import { Subscription } from 'rxjs';
 
-import { PENDING_WAKEUP, RESUME_WATCH } from '../common/session-working';
+import { PENDING_WAKEUP, RESUME_WATCH, SANDBOX_ON_ITS_WAY } from '../common/session-working';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -734,7 +734,8 @@ async function readFacts(tx: Prisma.TransactionClient, targets: readonly TargetR
              s."engine_turn_active" AS "engineTurnActive", s."running_subagents" AS "runningSubagents",
              s."retry_at" AS "retryAt",
              ${Prisma.raw(RESUME_WATCH.sql('s'))} AS "hasResumeWatch",
-             ${Prisma.raw(PENDING_WAKEUP.sql('s'))} AS "hasPendingWakeup"
+             ${Prisma.raw(PENDING_WAKEUP.sql('s'))} AS "hasPendingWakeup",
+             ${Prisma.raw(SANDBOX_ON_ITS_WAY.sql('s'))} AS "hasSandboxOnItsWay"
       FROM "session" s
       WHERE s."id" = ANY(${sessionIds}::uuid[])`;
     for (const { id, runningBgJobs, runningBgJobActivity, ...session } of sessions) {

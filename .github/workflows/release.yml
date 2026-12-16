@@ -204,7 +204,9 @@ jobs:
     name: iOS · TestFlight
     needs: [identity]
     if: (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'ios'))
-    runs-on: macos-15
+    # App Store Connect requires the iOS 27 SDK from April 2027 (ITMS-90725). macos-15 tops out at
+    # Xcode 26.3 (iOS 26.2 SDK); GitHub's xcode-27 image carries Xcode 27, which latest-stable picks.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

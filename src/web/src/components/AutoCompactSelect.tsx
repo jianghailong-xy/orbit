@@ -8,6 +8,9 @@ import { Select } from './ui/Select';
 export const AUTO_COMPACT_VARIABLE = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
 
 const DEFAULT = 'default';
+/** What the size does, said in full where the row's one line is shortened. */
+export const AUTO_COMPACT_DETAIL =
+  'Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on long sessions, but they can lose detail. Applies from the next time a session starts.';
 /** The sizes on offer, Default (the variable unset) first; the session Settings drawer offers the same. */
 export const AUTO_COMPACT_SIZES = [
   { value: DEFAULT, label: 'Default' },
@@ -35,20 +38,14 @@ export function AutoCompactSelect({ value, onChange }: { value: string | undefin
   const size = value?.trim() || DEFAULT;
   const options = AUTO_COMPACT_SIZES.some((row) => row.value === size) ? AUTO_COMPACT_SIZES : [...AUTO_COMPACT_SIZES, { value: size, label: `${size} tokens` }];
   return (
-    <div className="rd-form-field">
-      <div className="rd-form-label">Compact Claude Code sessions at</div>
-      <Select
-        className="rd-codex-account"
-        value={size}
-        onValueChange={(next) => {
-          if (next !== null) onChange(next);
-        }}
-        options={options}
-      />
-      <div className="rd-path-hint rd-path-muted">
-        Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on
-        long sessions, but they can lose detail. Applies from the next time a session starts.
-      </div>
-    </div>
+    <Select
+      className="rd-codex-account"
+      aria-label="Compact Claude Code sessions at"
+      value={size}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+      options={options}
+    />
   );
 }

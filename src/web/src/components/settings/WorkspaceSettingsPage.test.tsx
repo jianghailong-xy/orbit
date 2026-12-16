@@ -8,7 +8,7 @@ import type { Runner } from '../TasksSidePanel';
 import { SettingsWorkspacePage } from './WorkspaceSettingsPage';
 
 /**
- * A workspace's Settings page (board-5): Location, Sessions, Agent environment and Danger zone, each
+ * A workspace's Settings page (board-5, docs/mocks/workspace-settings-redesign): General, Sessions, SubAgents, Agent environment and Danger zone, each
  * row saved on its own (owner's choice D1) with one PATCH carrying only the field it edits; the long
  * ones edited in a drawer. And New workspace: the machine first, then the folder, then its page.
  */
@@ -232,6 +232,21 @@ const click = async (el: Element) => {
   });
   await settle(3);
 };
+/** A whole mouse press, which is what the shared Select opens and picks on. */
+const press = async (el: Element) => {
+  const init = { bubbles: true, cancelable: true, button: 0, detail: 1 };
+  await act(async () => {
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...init, pointerType: 'mouse' }));
+    el.dispatchEvent(new MouseEvent('mousedown', init));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  await act(async () => {
+    el.dispatchEvent(new PointerEvent('pointerup', { ...init, pointerType: 'mouse' }));
+    el.dispatchEvent(new MouseEvent('mouseup', init));
+    el.dispatchEvent(new MouseEvent('click', init));
+  });
+  await settle(3);
+};
 const type = async (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
   const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   await act(async () => {
@@ -264,8 +279,17 @@ describe('workspace machine attachments', () => {
   const path = `/settings/workspaces/${ORBIT}`;
   it('protects the last attachment and retries its own clone', async () => {
     const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
-    expect(button('Remove').disabled).toBe(true);
-    expect(text(section('Machines'))).toContain('1st priority');
+    // One row a machine: its priority, one status, and Remove behind ⋯ — refused for the last one.
+    expect(text(section('Machines').querySelector('.wm-rank'))).toBe('1');
+    expect(text(section('Machines').querySelector('.wm-status'))).toBe('Clone failed');
+    await click(section('Machines').querySelector<HTMLElement>('[aria-label^="More for"]')!);
+    const remove = $$('[role="menuitem"]').find((item) => text(item) === 'Remove from workspace')!;
+    expect(remove.getAttribute('aria-disabled') === 'true' || remove.hasAttribute('data-disabled')).toBe(true);
+    await click(remove);
+    expect(sent).toEqual([]);
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
     await click(button('Retry'));
     expect(sent).toEqual([{ method: 'POST', path: `/workspaces/${ORBIT}/machines/attachment/clone/retry` }]);
   });
@@ -274,10 +298,18 @@ describe('workspace machine attachments', () => {
     const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
     await click(button('+ Add machine'));
     const dialog = drawer()!;
-    expect($$('option', dialog).map(text)).toEqual(['studio-mac · Online']);
+    const picker = dialog.querySelector('[role="combobox"]')!;
+    expect(text(picker)).toContain('studio-mac');
+    await press(picker);
+    const options = $$('[role="listbox"] [role="option"]');
+    expect(options).toHaveLength(1);
+    expect(text(options[0])).toContain('studio-mac');
+    await press(options[0]);
     await click(dialog.querySelectorAll('input[type=radio]')[1]);
     expect(button('Add', dialog).disabled).toBe(true);
-    await type(dialog.querySelector('input:not([type=radio])')!, '/Users/me/src/app');
+    const folder = $$('label', dialog).find((label) => text(label).startsWith('Folder'))!;
+    await type(folder.querySelector('input')!, '/Users/me/src/app');
+    expect(button('Add', dialog).disabled).toBe(false);
     await click(button('Add', dialog));
     expect(sent).toEqual([{ method: 'POST', path: `/workspaces/${ORBIT}/machines`,
       body: { runnerId: OTHER_RUNNER_ID, workDir: '/Users/me/src/app' } }]);
@@ -291,12 +323,12 @@ describe('workspace machine attachments', () => {
 });
 
 describe('a workspace’s Settings page', () => {
-  it('heads with its name and where it runs, then Location, Sessions, Agent environment and Danger zone', async () => {
+  it('heads with its name and where it runs, then General, Sessions, SubAgents, Agent environment and Danger zone', async () => {
     await mount(`/settings/workspaces/${ORBIT}`);
     expect(text(document.querySelector('.settings-header-title'))).toBe('orbit');
     expect(text(document.querySelector('.settings-header-description'))).toBe('On gpu-box · 37 sessions · last used 2h ago');
-    expect($$('.settings-section-title').map(text)).toEqual(['Location', 'Sessions', 'Agent environment', 'Danger zone']);
-    expect($$('.settings-row-title', section('Location')).map(text)).toEqual([
+    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger zone']);
+    expect($$('.settings-row-title', section('General')).map(text)).toEqual([
       'Name',
       'Machine',
       'Working directory',
@@ -312,8 +344,8 @@ describe('a workspace’s Settings page', () => {
     expect($$('.settings-row-title', section('Agent environment')).map(text)).toEqual([
       'Environment variables',
       'Instructions',
-      'Agent tools',
       'Always allowed',
+      'Agent tools',
     ]);
     expect(text(row('Environment variables').querySelector('.settings-row-description'))).toBe('GOFLAGS, NODE_OPTIONS');
     expect(text(row('Instructions').querySelector('.settings-row-description'))).toBe(
@@ -324,7 +356,7 @@ describe('a workspace’s Settings page', () => {
     );
     // What agents here are given, read-only, in a drawer: the row holds a View button, never a switch.
     expect(text(row('Agent tools').querySelector('.settings-row-description'))).toBe(
-      "What agents here are given: Orbit's tools, the instructions they read and in what order, and the playbooks.",
+      "Orbit's tools, instructions and playbooks agents here are given.",
     );
     expect(row('Agent tools').querySelector('[role="switch"]')).toBeNull();
     const view = Array.from(row('Agent tools').querySelectorAll('button')).find((b) => text(b) === 'View');
@@ -342,11 +374,11 @@ describe('a workspace’s Settings page', () => {
 
   it('has no smart selection row or engine list of its own, with the account switch on or off; Optimize For is not here', async () => {
     await mount(`/settings/workspaces/${ORBIT}`, undefined, { preferences: { modelRouting: false } });
-    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model']);
+    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model', 'Compact Claude Code sessions at']);
     act(() => root?.unmount());
     host?.remove();
     await mount(`/settings/workspaces/${ORBIT}`, undefined, { preferences: {} });
-    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model']);
+    expect($$('.settings-row-title', section('Sessions')).map(text)).toEqual(['Worktree isolation', 'Model', 'Compact Claude Code sessions at']);
     expect(section('Sessions').textContent).not.toContain('Engines it may use');
   });
 
@@ -449,7 +481,7 @@ describe('every edit is one PATCH carrying only that field', () => {
 
   it('Always allowed: managed in a drawer, where a revoke acts at once', async () => {
     const { sent } = await mount(`/settings/workspaces/${ORBIT}`);
-    await click(button('Manage', row('Always allowed')));
+    await click(button('Edit', row('Always allowed')));
     expect($$('.rd-rule-token', drawer()!).map(text)).toEqual(['Bash(npm test:0)', 'Bash(npm test:1)']);
     await click($$('[aria-label="Ask about this again"]', drawer()!)[0]);
     expect(vi.mocked(revokeWorkspacePermissionRule)).toHaveBeenCalledWith(ORBIT, 'r0');

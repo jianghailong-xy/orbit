@@ -546,7 +546,7 @@ private struct StartReviewSheetSizing: ViewModifier {
 }
 
 /// A window's size, and whether it is regular both ways (an iPad's, or a wide enough split of one).
-private struct WindowRoom: Equatable {
+struct WindowRoom: Equatable {
     var size: CGSize
     var regular: Bool
 
@@ -566,7 +566,7 @@ private struct WindowRoom: Equatable {
 
 /// Says the window the sheet is in each time it lays out, which a turn of the device or a resized
 /// window makes it do.
-private struct WindowRoomReader: UIViewRepresentable {
+struct WindowRoomReader: UIViewRepresentable {
     let onChange: (WindowRoom) -> Void
 
     func makeUIView(context: Context) -> Reader {

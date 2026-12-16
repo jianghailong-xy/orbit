@@ -1346,6 +1346,10 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }),
   },
+  'GET /runner/sessions query folderId': {
+    as: ['runner', 'service', 'session'],
+    request: (of) => ({ params: {}, query: { folderId: of.folderId } }),
+  },
   // `file_list`: what the owner has under one task, one session or one evidence version. An id of another account's
   // is refused as one that names nothing, not answered as an empty list of it.
   'GET /runner/files query taskId': { as: RUNNER, request: (of) => ({ params: {}, query: { taskId: of.taskId } }) },
@@ -2110,6 +2114,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── projects ────────────────────────────────────────────────────────────────────────────────────
   'POST /runner/projects body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
+  'POST /runner/projects body approvalId':
+    'used only for a new coordinator without a named workspace: createWithNewCoordinator resolves the calling session under the runner and owner, then verifyProjectSpinoffApproval reads the card by id and session owner (runner.ownerId) and requires the same calling session before any project write (projects/project-spinoff-approval.ts:227)',
   'PATCH /runner/projects/:id body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
   'POST /runner/projects body acceptanceCriteriaItems[].evidenceTaskId':

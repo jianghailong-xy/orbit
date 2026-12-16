@@ -27,30 +27,27 @@ struct SubagentSettingsSection: View {
                 get: { SubagentSettings.workflowsOn(subagentsEnabled: enabled, workflowsEnabled: workflowsEnabled) },
                 set: { workflowsEnabled = $0 }
             )) {
-                SubagentRowLabel(title: SubagentSettings.workflowsTitle, detail: SubagentSettings.workflowsDetail)
+                // Under SubAgents (board docs/mocks/workspace-settings-redesign), and saying why while it is off.
+                SubagentRowLabel(title: "↳ " + SubagentSettings.workflowsTitle,
+                                 detail: enabled ? SubagentSettings.workflowsDetail : SubagentSettings.workflowsNeedsSubagents)
             }
             .disabled(!enabled)
+            .padding(.leading, 16)
             .accessibilityIdentifier("subagents.workflows")
 
             HStack(spacing: 12) {
-                SubagentRowLabel(title: SubagentSettings.providers, detail: SubagentSettings.providersDetail)
+                SubagentRowLabel(title: SubagentSettings.providers,
+                                 detail: SubagentSettings.providersLine(agents.subagentTiers?.providers, blocked: blocked))
                 Spacer(minLength: 8)
-                Button {
-                    editingProviders = true
-                } label: {
-                    Text(agents.subagentTiers.map {
-                        SubagentSettings.providersButton($0.providers, blocked: blocked)
-                    } ?? SubagentSettings.edit)
-                    .monospacedDigit()
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("subagents.providers")
-                // On the button, not the Section: a Section hands its modifiers to every row, and four
-                // sheets on one binding present none.
-                .sheet(isPresented: $editingProviders) {
-                    SubagentProvidersSheet(agents: agents)
-                }
-                .task { if agents.subagentTiers == nil { await agents.loadSubagentTiers() } }
+                Button(SubagentSettings.edit) { editingProviders = true }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("subagents.providers")
+                    // On the button, not the Section: a Section hands its modifiers to every row, and four
+                    // sheets on one binding present none.
+                    .sheet(isPresented: $editingProviders) {
+                        SubagentProvidersSheet(agents: agents)
+                    }
+                    .task { if agents.subagentTiers == nil { await agents.loadSubagentTiers() } }
             }
         }
     }

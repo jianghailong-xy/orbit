@@ -142,7 +142,17 @@ export const WIKI_DECIDE_ACTIONS = ['accept', 'edit', 'reject', 'reconfirm', 'am
 export type WikiDecideAction = (typeof WIKI_DECIDE_ACTIONS)[number];
 
 /** The decide actions that answer a challenge op, and only a challenge op. */
-export const WIKI_CHALLENGE_TRIAGE = { max: 50, verdicts: ['retire', 'amend', 'keep', 'escalate'] } as const;
+export const WIKI_CHALLENGE_TRIAGE = {
+  max: 50,
+  verdicts: ['retire', 'amend', 'keep', 'escalate'],
+  /** How research asks and what it holds an answer to; research of another method is asked once more. Raise it when either changes. */
+  method: 2,
+  /** How many times one question is asked while its answer cannot be read or is not borne out. */
+  asksMax: 2,
+  /** The runs in a row that ask again about a challenge whose answer could not be read. */
+  failuresMax: 3,
+  evidenceMaxChars: 48_000,
+} as const;
 export type WikiChallengeVerdict = (typeof WIKI_CHALLENGE_TRIAGE.verdicts)[number];
 
 /** Bounded proactive staleness sweep for path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`). */

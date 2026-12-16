@@ -89,8 +89,8 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	if cfg.Root == "" {
 		cfg.Root = t.TempDir()
 	}
-	if cfg.space == nil {
-		cfg.space = func() (uint64, uint64, error) { return 100 << 30, 50 << 30, nil }
+	if cfg.Space == nil {
+		cfg.Space = func() (uint64, uint64, error) { return 100 << 30, 50 << 30, nil }
 	}
 	cfg.tune.liveness = time.Minute
 	rand.Read(cfg.K[:])
@@ -352,5 +352,23 @@ func TestEndBeforeStreamCloses(t *testing.T) {
 				t.Fatal("the daemon's close did not take the stream down")
 			}
 		})
+	}
+}
+
+// A mount whose Config leaves Space unset, as every production mount does, reads the free-space
+// floor from the worktree's own file system.
+func TestMountWithoutSpaceReadsTheWorktreeFileSystem(t *testing.T) {
+	if err := Supported(); err != nil {
+		t.Skip(err)
+	}
+	s, err := New(Config{Root: t.TempDir(), Runner: NewRunnerLimits(nil)})
+	mustOK(t, err)
+	defer s.Close()
+	got, _, err := s.lim.space()
+	mustOK(t, err)
+	want, _, err := s.root.fsSpace()
+	mustOK(t, err)
+	if got == 0 || got != want {
+		t.Fatalf("a mount without Space reads a file system of %d bytes; the worktree's is %d", got, want)
 	}
 }

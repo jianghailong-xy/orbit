@@ -49,8 +49,8 @@ const SWITCH_LABEL = 'Smart model selection for tasks';
 const MODEL_LINE_OFF =
   'Model Opus 5.5 · Claude Code on this runner. Pick a different one from the session composer.';
 const MODEL_LINE_ON =
-  'Task runs: model picked per task by smart selection. Sessions you open yourself: Opus 5.5 · ' +
-  'Claude Code on this runner.';
+  'Task runs: smart selection · Sessions you open: Opus 5.5 · Claude Code on this runner. ' +
+  'Pick a different one from the session composer.';
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -163,7 +163,7 @@ const sessions = () => {
 const settingLabels = () =>
   [...sessions().querySelectorAll<HTMLElement>('.settings-row-title')]
     .map((el) => el.textContent)
-    .filter((label) => label !== 'Model');
+    .filter((label) => label !== 'Model' && label !== 'Compact Claude Code sessions at');
 const rowOf = (title: string) => {
   const row = [...page().querySelectorAll<HTMLElement>('.settings-row')].find(
     (el) => el.querySelector('.settings-row-title')?.textContent === title,
@@ -219,8 +219,8 @@ describe('the model line names the key (board 7)', () => {
     mount(workspace({ lastEngine: 'claude', lastProvider: 'deepseek' }), { modelRouting: true }, [deepseekKey('deepseek', 'DeepSeek')]);
     await openEditor();
     expect(modelLine()).toBe(
-      'Task runs: model picked per task by smart selection. Sessions you open yourself: DeepSeek V4 Pro · ' +
-        'Claude Code via DeepSeek on this runner.',
+      'Task runs: smart selection · Sessions you open: DeepSeek V4 Pro · Claude Code via DeepSeek on this runner. ' +
+        'Pick a different one from the session composer.',
     );
   });
 
