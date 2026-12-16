@@ -113,7 +113,8 @@ run)
     [ "$(nwatchers)" = 0 ] && { lapsed=$(since "$t0"); break; }
     sleep 2
   done
-  echo "  Ceph dropped the frozen daemon's watch ${lapsed:+after $lapsed ms}${lapsed:-: not within 120 s}"
+  if [ -n "$lapsed" ]; then echo "  Ceph dropped the frozen daemon's watch $lapsed ms after the freeze"
+  else echo "  Ceph did not drop the frozen daemon's watch within 120 s"; fi
   expect "Ceph lists no watcher while the daemon lives, frozen" test -n "$lapsed"
   out=$(node judge r1 1); rc=$?; echo "$out"
   expect "the judgement is still NOT_STOPPED" test "$rc" = 2
@@ -127,8 +128,9 @@ run)
     [ "$(nwatchers)" = 1 ] && { back=$(since "$t0"); break; }
     sleep 2
   done
-  echo "  thawed: Ceph lists the daemon again ${back:+after $back ms: $(node watchers "$IMAGE")}${back:-: not within 120 s}"
-  expect "thawed, the daemon is back on the image, which Ceph's word alone would have missed" test -n "$back"
+  if [ -n "$back" ]; then echo "  thawed: Ceph lists the daemon again $back ms after the thaw: $(node watchers "$IMAGE")"
+  else echo "  thawed: Ceph did not list the daemon again within 120 s"; fi
+  expect "thawed, the daemon is back on the image: a proof on Ceph's word alone would have let it write again" test -n "$back"
 
   step "5. Generation 1's daemon stopped (NodeUnpublish)"
   out=$(node stop r1 1); rc=$?; echo "$out"
