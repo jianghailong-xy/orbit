@@ -6,7 +6,33 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 - **Where:** node `workstation` (.3: hostname `gateway`, wg1 10.66.0.3/24), checked before every cited fact.
 - **When:** functional checks on 2026-12-15; timed runs in the window agreed with the Windows coordinator,
   2026-12-16 00:00–08:45Z.
-- **Scripts:** everything that ran is in [`scripts/microvm-spike/`](../scripts/microvm-spike).
+- **Scripts:** in [`scripts/microvm-spike/`](../scripts/microvm-spike). Each number names the job that produced it
+  (`bgj_…`). Orbit keeps that job's command and output with the task.
+
+## Verdict
+
+**The design works on .3, inside all four of the owner's rules, and it passes seven of its eight gates.** The eighth, the 32
+checkouts, missed its limit in all three runs. Ceph was overloaded each time, and runc missed the limit in two of them. Side
+by side, the VM was no slower than runc.
+
+**What it costs:**
+- **Memory.** An idle VM runner holds 0.5–0.6 GiB on the host, and 0.72 GiB after a build, once the guest has given its
+  file cache back. An idle runc runner holds 0.06 GiB. So .3 would hold about 20 awake runners, if only two build at once.
+- **CPU.** The same builds used 6–54% more CPU in the VM. They were still no slower on .3 that night, because the node takes
+  a runc runner's file cache away and Ceph was slow. A build that needs no storage took a tenth longer.
+- **A guest kernel of our own.** The spike's first two each had a gap that slowed every build, and neither reported an
+  error.
+
+**What must be settled before a tenant's data is in such a VM:**
+1. The guest has to flush its disk. By default it never does, and only a librbd default keeps an fsync honest. With that
+   default off, 3,534 of 3,553 fsynced records were lost when the daemon was killed (finding 14). The fix is at hand.
+2. The manager needs a new proof that the old storage daemon is gone. Without one, two guests could write to one file
+   system (finding 17).
+3. .3 cannot keep two tenants' guests off the two threads of one core. Until it can, the boundary is weaker than a VM's
+   should be (finding 11).
+4. Where Drive's credential lives. This is the owner's decision (risk 1).
+
+**Recommendation: build it**, with the changes under "What the design has to change", and keep runc as the way back.
 
 ## Result
 
@@ -574,7 +600,8 @@ HPC's background jobs first, and a phase's driver would have died with them.
 - **The whole web suite.** The runc Pod finished 252 of its 819 files in 20 minutes, so a fixed twelfth of the files ran
   instead, in both runners.
 - **The whole of `go test ./...`.** runner-go's suite takes over half an hour on four quiet cores, and these runners have
-  two busy ones. So it was split: every package's test binary built from an empty cache, and PENDING.
+  two busy ones. So it was split: every package's test binary built from an empty cache, and a fixed slice of the tests
+  themselves, about 230 of 5,300.
 - **A quiet cluster.** Every run shared .3 with live runners and sandboxes, and Ceph's disks with other sessions' test
   suites. The pairs make the comparison fair, but the seconds themselves are not what a quiet node would give.
 - **runc's whole CPU cost.** The host's kernel threads do part of runc's writeback, and no Pod is charged for them. So the
