@@ -22,7 +22,7 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Menu } from './ui/Menu';
 import { Textarea } from './ui/Textarea';
-import { wikiEntriesQuery, wikiEntryQuery, wikiReviewQuery, wikiSpacesQuery } from '../lib/queries';
+import { wikiEntriesQuery, wikiEntryQuery, wikiHandledChallengesQuery, wikiReviewQuery, wikiSpacesQuery } from '../lib/queries';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import {
   WIKI_ACCEPT_NOTE,
@@ -35,6 +35,11 @@ import {
   WIKI_CHALLENGE,
   WIKI_CHALLENGE_NOTE,
   WIKI_DECIDE_FAILED,
+  WIKI_HANDLED_FAILED,
+  WIKI_HANDLED_HINT,
+  WIKI_HANDLED_NO_ANSWER,
+  WIKI_HANDLED_UNSETTLED,
+  WIKI_HANDLED_WAITS,
   WIKI_NEXT,
   WIKI_NO_REVIEW,
   WIKI_PREVIOUS,
@@ -52,6 +57,7 @@ import {
   WIKI_SHOW_THE_PAGES,
   WIKI_SIMILAR_ENTRIES,
   WIKI_SIMILAR_NONE,
+  WIKI_SPOT_CHECK_LABEL,
   WIKI_TAB_ADD,
   WIKI_TAB_ALL,
   WIKI_TAB_AMEND,
@@ -61,6 +67,8 @@ import {
   WIKI_WEB_DERIVED_NOTE,
   wikiComparedWith,
   wikiFieldRows,
+  wikiHandledChallenges,
+  wikiHandledSuggests,
   wikiKindWord,
   wikiOfCount,
   wikiOldest,
@@ -72,11 +80,13 @@ import {
   wikiDecidedToast,
   wikiDecisionRefusal,
   wikiRecordedDecision,
+  wikiSpotCheckNote,
   type WikiChangeset,
   type WikiAnchor,
   type WikiChangesetOp,
   type WikiSource,
 } from '../lib/wiki';
+import { wikiSpaceNames } from '../lib/wikiSpace';
 import { useToast } from '../lib/toast';
 import { decideWikiChangeset, useWikiWrite, wikiEditedChanges, type WikiDecision } from '../lib/wikiWrites';
 import {
@@ -128,6 +138,8 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
     enabled: !spaceSlug || spaceId !== null,
   });
   const entries = useQuery({ ...wikiEntriesQuery(spaceSlug ? spaceId : null), enabled: spaceId !== null });
+  // Review across every space names each card's space; one space's page is already that space's.
+  const spaceNames = useMemo(() => (spaceSlug ? null : wikiSpaceNames(spaces.data ?? [])), [spaceSlug, spaces.data]);
 
   const changesets = useMemo(() => review.data ?? [], [review.data]);
   const [tab, setTab] = useState<'all' | 'add' | 'amend' | 'retire'>('all');
@@ -182,6 +194,10 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
     if (before !== undefined && before !== shownId) list.current?.scrollIntoView?.({ block: 'start' });
   }, [shownId]);
   const sessions = new Set(changesets.map((changeset) => changeset.sessionId).filter(Boolean));
+  // The challenges that are maintenance's (`maintenanceChallenges`): in no count above, one quiet line below.
+  const handled = (spaces.data ?? [])
+    .filter((row) => !spaceSlug || row.slug === spaceSlug)
+    .reduce((sum, row) => sum + (row.maintenanceChallenges ?? 0), 0);
   const oldest = [...changesets].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))[0]?.createdAt;
 
   return (
@@ -260,8 +276,18 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
                 changeset={changeset}
                 op={op}
                 comparedTo={entries.data ? entries.data.length : null}
+                spaceName={spaceNames?.get(changeset.spaceId) ?? null}
               />
             ))
+          )}
+          {handled > 0 && (
+            <HandledChallenges
+              spaceId={spaceSlug ? spaceId : null}
+              count={handled}
+              item={review.isSuccess && asked < 0 ? item : ''}
+              comparedTo={entries.data ? entries.data.length : null}
+              spaceNames={spaceNames}
+            />
           )}
         </div>
         <div className="rv-rail">
@@ -291,16 +317,97 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
   );
 }
 
+/** What maintenance last found about a challenge, in a line. */
+function handledFinding(op: WikiChangesetOp): string {
+  const { research, researchFailure } = wikiOpPayload(op) as {
+    research?: { verdict?: string; rationale?: string };
+    researchFailure?: unknown;
+  };
+  if (!research) return researchFailure ? WIKI_HANDLED_NO_ANSWER : WIKI_HANDLED_WAITS;
+  const found = !research.verdict || research.verdict === 'escalate' ? WIKI_HANDLED_UNSETTLED : wikiHandledSuggests(research.verdict);
+  return research.rationale ? `${found} · ${research.rationale}` : found;
+}
+
+/**
+ * The open challenges that are maintenance's and not the owner's to-do (contract `reviewModes.challenge.ownerQueue`):
+ * one quiet line with their number, and behind it a row each — the entry and what maintenance last found — that opens
+ * the card a challenge always had. Opened at one of them (`item`, as the page is for its own) when a link names it.
+ */
+function HandledChallenges({
+  spaceId,
+  count,
+  item,
+  comparedTo,
+  spaceNames,
+}: {
+  spaceId: string | null;
+  count: number;
+  item: string;
+  comparedTo: number | null;
+  /** Each space's name, by id, on Review across every space; null on one space's. */
+  spaceNames: ReadonlyMap<string, string> | null;
+}) {
+  const [pressed, setPressed] = useState<boolean | null>(null);
+  const open = pressed ?? item !== '';
+  const read = useQuery({ ...wikiHandledChallengesQuery(spaceId), enabled: open });
+  const rows = (read.data ?? []).flatMap((changeset) => changeset.ops.map((op) => ({ changeset, op })));
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const linked = item !== '' && rows.some(({ changeset, op }) => wikiReviewItemAnchor(changeset.id, op.seq) === item);
+  useEffect(() => {
+    if (linked) document.getElementById(item)?.scrollIntoView?.({ block: 'center' });
+  }, [linked, item]);
+
+  return (
+    <section className="rv-handled">
+      <button type="button" className="rv-handled-line" aria-expanded={open} onClick={() => setPressed(!open)}>
+        {wikiHandledChallenges(count)}
+        {open ? <DownOutlined className="ic" /> : <RightOutlined className="ic" />}
+      </button>
+      {open && (
+        <>
+          <p className="rv-handled-hint">{read.isError ? WIKI_HANDLED_FAILED : WIKI_HANDLED_HINT}</p>
+          {rows.map(({ changeset, op }) => {
+            const shown = toggled[op.id] ?? wikiReviewItemAnchor(changeset.id, op.seq) === item;
+            const spaceName = spaceNames?.get(changeset.spaceId) ?? null;
+            return (
+              <div className="rv-handled-item" key={op.id}>
+                <button
+                  type="button"
+                  className="rv-handled-row"
+                  data-row-focus=""
+                  aria-expanded={shown}
+                  onClick={() => setToggled((before) => ({ ...before, [op.id]: !shown }))}
+                >
+                  {spaceName && <span className="rv-space">{spaceName}</span>}
+                  <span className="t">{op.entryTitle ?? WIKI_ENTRY_WORD}</span>
+                  <span className="d">{handledFinding(op)}</span>
+                </button>
+                {shown && <ReviewCard changeset={changeset} op={op} comparedTo={comparedTo} spaceName={spaceName} handled />}
+              </div>
+            );
+          })}
+        </>
+      )}
+    </section>
+  );
+}
+
 /** One op, as a card the owner answers. */
 function ReviewCard({
   changeset,
   op,
   comparedTo,
+  spaceName = null,
+  handled = false,
 }: {
   changeset: WikiChangeset;
   op: WikiChangesetOp;
   /** How many entries `similar[]` was computed against, or null when the corpus is not known. */
   comparedTo: number | null;
+  /** The space the op is in, named on Review across every space; null on one space's own. */
+  spaceName?: string | null;
+  /** A challenge that is maintenance's: it may be answered, and waits for nobody. */
+  handled?: boolean;
 }) {
   const payload = wikiOpPayload(op);
   const draft = (payload.entry ?? {}) as Record<string, unknown>;
@@ -373,6 +480,7 @@ function ReviewCard({
   return (
     <div className="approval-card wk-prop" id={wikiReviewItemAnchor(changeset.id, op.seq)}>
       <div className="approval-head">
+        {spaceName && <span className="rv-space">{spaceName}</span>}
         <WikiOpChip op={op.op} />
         <span className="kind">{kindWord}</span>
         <span className="by">
@@ -394,6 +502,11 @@ function ReviewCard({
           </p>
         )}
         {challenge && <ChallengeLine reason={payload.reason} anchors={target.data?.anchors} />}
+        {op.spotCheck && (
+          <p className="wk-spot-check">
+            <b>{WIKI_SPOT_CHECK_LABEL}</b> · {wikiSpotCheckNote(op.op)}
+          </p>
+        )}
         {op.tainted && (
           <div className="wk-warn">
             <GlobalOutlined className="ic" />
@@ -567,7 +680,7 @@ function ReviewCard({
               </button>
             )}
             <span className="grow" />
-            <span className="note wk-challenge-note">{WIKI_CHALLENGE_WAITS}</span>
+            {!handled && <span className="note wk-challenge-note">{WIKI_CHALLENGE_WAITS}</span>}
           </>
         ) : (
           <>

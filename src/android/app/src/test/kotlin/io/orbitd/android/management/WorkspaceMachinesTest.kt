@@ -138,6 +138,31 @@ class WorkspaceMachinesTest {
             Json.parseToJsonElement(written("POST workspaces/$w/machines ").single().substringAfter("machines ")))
     }
 
+    /** Add a machine lists Orbit Cloud first and chosen, each machine with its OS, providers and status (web `MachineChoice`). */
+    @Test fun addAMachineListsOrbitCloudFirstWithEachMachinesStatus() {
+        fixture.secondRunner = true
+        fixture.runnerOrder = listOf(ManagementFixture.RUNNER, ManagementFixture.RUNNER_TWO, ManagementFixture.CLOUD_RUNNER)
+        fixture.runnerTwoExtra = ""","capabilities":["os:linux","provider:claude","provider:codex"]"""
+        fixture.cloudRunnerExtra = ""","capabilities":["os:linux","provider:claude","provider:codex","provider:opencode"]"""
+        fixture.workspaceExtra = ""","source":"GITHUB","machines":[{"id":"m1","runnerId":"${ManagementFixture.RUNNER}","position":0,"schedulingMode":"AUTO","workDir":"/home/dev/repos/orbit-docs","cloneState":"READY","cloneError":null,"runner":{"id":"${ManagementFixture.RUNNER}","name":"box","online":true,"capabilities":["os:linux"]}}]"""
+        val api = api()
+        settings(api)
+        await(Copy.LAST_MACHINE)
+        compose.onNodeWithTag("machines-add").performScrollTo().performClick()
+        // Orbit Cloud leads and is the one chosen.
+        await(Copy.clonesOnto("Orbit Cloud"))
+        compose.onNodeWithTag("add-machine-picker").assertTextContains("Orbit Cloud", substring = true)
+        compose.onNodeWithTag("add-machine-picker").performClick()
+        await("Claude, Codex, OpenCode")
+        val options = compose.onAllNodes(hasTestTag("add-machine-option:${ManagementFixture.CLOUD_RUNNER}") or
+            hasTestTag("add-machine-option:${ManagementFixture.RUNNER_TWO}")).fetchSemanticsNodes()
+            .sortedBy { it.boundsInRoot.top }.map { it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag] }
+        assertEquals(listOf("add-machine-option:${ManagementFixture.CLOUD_RUNNER}", "add-machine-option:${ManagementFixture.RUNNER_TWO}"), options)
+        // The status is a node of its own inside the option (StatusLabel merges its dot and word).
+        compose.onNode(hasText(Copy.ONLINE) and hasAnyAncestor(hasTestTag("add-machine-option:${ManagementFixture.RUNNER_TWO}"))).assertExists()
+        compose.ghShot("wm-07-add-machine-open")
+    }
+
     /** Runner deletion can leave a GitHub workspace with none (§9.3): it recovers in place, and the composer's Add a machine opens here. */
     @Test fun noMachinesRecoversInPlaceAndTheComposersRouteOpensAddAMachine() {
         fixture.workspaceExtra = ""","source":"GITHUB","machines":[]"""
@@ -194,6 +219,11 @@ class WorkspaceMachinesTest {
         assertEquals(listOf("c", "a", "b"), WorkspaceMachinesLogic.reordered(listOf("a", "b", "c"), 2, 0))
         assertNull(WorkspaceMachinesLogic.reordered(listOf("a", "b"), 1, 1))
         assertNull(WorkspaceMachinesLogic.reordered(listOf("a", "b"), 1, 2))
+        assertEquals(Copy.ONLINE to WorkspaceMachinesLogic.Tone.READY, WorkspaceMachinesLogic.choiceStatus(false, null).let { it.label to it.tone })
+        assertEquals(Copy.OFFLINE to WorkspaceMachinesLogic.Tone.OFF, WorkspaceMachinesLogic.choiceStatus(true, null).let { it.label to it.tone })
+        val runners = listOf("""{"id":"a","name":"a"}""", """{"id":"c","name":"c","managed":true}""", """{"id":"b","name":"b"}""")
+            .map { Json.parseToJsonElement(it).jsonObject }
+        assertEquals(listOf("c", "a", "b"), WorkspaceMachinesLogic.unattached(runners, emptyList()).map { it.text("id") })
         assertEquals(buildJsonObject { put("runnerId", "r") }, WorkspaceMachinesLogic.attachBody("r", "  "))
         assertEquals(buildJsonObject { put("runnerId", "r"); put("workDir", "/x") }, WorkspaceMachinesLogic.attachBody("r", " /x "))
     }

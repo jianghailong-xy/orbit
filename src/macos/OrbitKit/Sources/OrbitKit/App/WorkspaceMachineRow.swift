@@ -80,6 +80,20 @@ public enum WorkspaceMachineRow {
         return Status(label: presence == "Online" ? "Ready" : presence, tone: .ready)
     }
 
+    /// A machine in Add a machine's list, before it is attached (web `MachineChoice`): a managed runner's own word and
+    /// tone, else Online or Offline. Ready waits for the clone, which only attaching starts.
+    public static func choiceStatus(online: Bool, managed: ManagedRunnerRow?) -> Status {
+        if let managed {
+            switch managed.tone {
+            case .ready: return Status(label: managed.label, tone: .ready)
+            case .progress: return Status(label: managed.label, tone: .busy)
+            case .idle: return Status(label: managed.label, tone: .off)
+            case .attention: return Status(label: managed.label, tone: .error)
+            }
+        }
+        return online ? Status(label: "Online", tone: .ready) : Status(label: "Offline", tone: .off)
+    }
+
     /// The line under a failed clone: the runner's reason when it gave one.
     public static func cloneFailure(_ error: String?) -> String {
         guard let error, !error.isEmpty else { return "Couldn't clone the repository." }

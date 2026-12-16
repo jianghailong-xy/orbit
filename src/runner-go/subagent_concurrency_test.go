@@ -261,7 +261,8 @@ func TestRemoteSubagentQueuesUntilTargetPoolSlotFrees(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	waitRemoteSubagentsOnCleanup(t)
 	tr := NewTransport(srv.URL, "tok")
 
 	// Queue remote-q-1 and remote-q-2 while sess-busy holds the only slot.

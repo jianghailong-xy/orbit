@@ -344,7 +344,9 @@ internal fun InlineLandingCandidateCard(
     loadEvidence: (suspend (String) -> LandingEvidencePicture?)? = null,
     /** The conversation's card: compact in every state, the full card in a Details sheet (board landing-card-compact-popup). */
     compact: Boolean = false,
-    /** A settled receipt drawn open (the Details sheet), not folded behind Expand. */
+    /** The conversation names the tool call above the compact card; a project page draws the card in its Coordinator section. */
+    callLabel: Boolean = true,
+    /** The Details sheet's card: a settled receipt drawn open, not folded behind Expand. */
     startExpanded: Boolean = false,
     review: LandingReviewContext = LandingReviewContext(),
 ) {
@@ -390,6 +392,7 @@ internal fun InlineLandingCandidateCard(
         CompactLandingCandidateCard(
             candidate = candidate,
             tag = tag,
+            callLabel = callLabel,
             now = now,
             acting = acting,
             actionError = actionError,
@@ -423,27 +426,6 @@ internal fun InlineLandingCandidateCard(
     }
 
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Call header strip above the card (matching mockup 05)
-        if (!candidate.isLanded && candidate.state != LandingCandidateStates.DECLINED) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    buildString {
-                        append("landing_submit_candidate")
-                        if (candidate.taskCount > 0) append(" · ${candidate.taskCount} ${if (candidate.taskCount == 1) "task" else "tasks"}")
-                    },
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                    color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
         // Settled LANDED compact receipt (auto-collapsed in chat, expandable in place)
         if (candidate.isLanded) {
             val shape = RoundedCornerShape(12.dp)
@@ -463,7 +445,8 @@ internal fun InlineLandingCandidateCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, candidate.taskCount)}",
+                        // Short enough for a phone; the task count moves to the summary line below.
+                        "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, 0)}",
                         Modifier.weight(1f).testTag("$tag:title"),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -488,14 +471,20 @@ internal fun InlineLandingCandidateCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     } ?: Spacer(Modifier.weight(1f))
-                    Text(
-                        if (expanded) "${LandingCandidateCopy.collapse} ⌃" else "${LandingCandidateCopy.expand} ⌄",
-                        Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("$tag:expand"),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = accent,
-                    )
+                    // The Details sheet shows the receipt open; folding it there would only hide what was asked for.
+                    if (!startExpanded) {
+                        Text(
+                            if (expanded) "${LandingCandidateCopy.collapse} ⌃" else "${LandingCandidateCopy.expand} ⌄",
+                            Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("$tag:expand"),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = accent,
+                        )
+                    }
                 }
-                val summary = InlineLandingCalls.compactReceiptSummary(candidate)
+                val summary = listOfNotNull(
+                    candidate.taskCount.takeIf { it > 0 }?.let { "$it ${if (it == 1) "task" else "tasks"}" },
+                    InlineLandingCalls.compactReceiptSummary(candidate).ifEmpty { null },
+                ).joinToString(" · ")
                 if (summary.isNotEmpty()) {
                     Text(summary, Modifier.testTag("$tag:summary"), style = MaterialTheme.typography.labelSmall, color = muted)
                 }
@@ -556,13 +545,13 @@ internal fun InlineLandingCandidateCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Review modes say who holds the decision; otherwise the compact card's short title, so a phone shows it whole
+                // (the task count is in the call label above).
                 val heading = when {
                     reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${ReviewCopy.coordinatorSorting}"
                     reviewMode == OwnerReviewMode.QUESTION -> "◆ ${ReviewCopy.oneQuestionBeforeLanding(candidate.targetBranch)}"
                     reviewMode == OwnerReviewMode.UNTRUSTED -> "◆ ${ReviewCopy.untrustedTitle}"
-                    isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
-                    isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
-                    else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
+                    else -> InlineLandingCalls.compactTitle(candidate)
                 }
                 Text(
                     buildAnnotatedString {
@@ -629,37 +618,44 @@ internal fun InlineLandingCandidateCard(
             // Footer + inline actions
             if (isApproval) {
                 val quiet = reviewMode == OwnerReviewMode.COORDINATOR && !decideMyself
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (quiet) Arrangement.End else Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (quiet) {
+                if (quiet) {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(ReviewCopy.nothingToDoYet, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = muted)
                         TextButton(
                             onClick = { decideMyself = true },
                             colors = ButtonDefaults.textButtonColors(contentColor = muted),
                             modifier = Modifier.testTag("$tag:decide-myself"),
                         ) { Text("${ReviewCopy.decideMyself} ›") }
+                    }
+                } else {
+                    // The tree seal on its own line and the owner's buttons together on the next, so a narrow card never splits them.
+                    val unrun = unfinishedInjectionCount(candidate, reviewMode)
+                    if (unrun > 0) {
+                        Text(ReviewCopy.checksDidntRun(unrun), Modifier.testTag("$tag:unrun"), style = MaterialTheme.typography.labelSmall,
+                            color = muted)
                     } else {
-                        val unrun = unfinishedInjectionCount(candidate, reviewMode)
-                        if (unrun > 0) {
-                            Text(ReviewCopy.checksDidntRun(unrun), Modifier.testTag("$tag:unrun"), style = MaterialTheme.typography.labelSmall,
-                                color = muted)
-                        } else {
-                            InlineLandingCalls.treeSeal(candidate)?.let { seal ->
-                                Text(
-                                    "✓ $seal",
-                                    Modifier.testTag("$tag:verified-tree"),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = success,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
+                        InlineLandingCalls.treeSeal(candidate)?.let { seal ->
+                            Text(
+                                "✓ $seal",
+                                Modifier.testTag("$tag:verified-tree"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = success,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
-                        if (reviewMode != OwnerReviewMode.QUESTION) {
+                    }
+                    if (reviewMode != OwnerReviewMode.QUESTION) {
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
                             if (candidate.ownerMayDecline) {
                                 OutlinedButton(
                                     onClick = { declineOpen = true },
@@ -741,6 +737,7 @@ internal fun InlineLandingCandidateCard(
 private fun CompactLandingCandidateCard(
     candidate: ProjectLandingCandidate,
     tag: String,
+    callLabel: Boolean,
     now: Instant,
     acting: Boolean,
     actionError: String?,
@@ -783,10 +780,7 @@ private fun CompactLandingCandidateCard(
         reviewMode == OwnerReviewMode.COORDINATOR -> "◐ ${ReviewCopy.coordinatorSorting}"
         reviewMode == OwnerReviewMode.QUESTION -> "◆ ${ReviewCopy.oneQuestionBeforeLanding(candidate.targetBranch)}"
         reviewMode == OwnerReviewMode.UNTRUSTED -> "◆ ${ReviewCopy.untrustedTitle}"
-        candidate.isLanded -> "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, candidate.taskCount)}"
-        isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
-        candidate.isFailed -> "✕ ${LandingCandidateCopy.blockedTitle(candidate.failureCode, LandingCandidateCopy.statePill(candidate.state))}"
-        else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
+        else -> InlineLandingCalls.compactTitle(candidate)
     }
     val statusText = when {
         isDeclined -> ReviewCopy.declined
@@ -801,7 +795,7 @@ private fun CompactLandingCandidateCard(
     val shape = RoundedCornerShape(12.dp)
 
     Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
+        if (callLabel) Text(
             buildString {
                 append(LandingCandidateCopy.toolLabel)
                 if (candidate.taskCount > 0) append(" · ${candidate.taskCount} ${if (candidate.taskCount == 1) "task" else "tasks"}")
@@ -838,7 +832,7 @@ private fun CompactLandingCandidateCard(
                     },
                     Modifier.weight(1f).testTag("$tag:title"),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 StatusPill(statusText, tint, "$tag:status")
@@ -846,11 +840,12 @@ private fun CompactLandingCandidateCard(
             if (!candidate.isLanded && !isDeclined) {
                 FiveStageProgressStrip(stages = InlineLandingCalls.reviewStages(candidate, reviewMode), tag = "$tag:stages")
             }
-            FlowRow(
+            // The line keeps the row's width; on a phone Not now and Merge go on their own row below it, so neither the
+            // line nor Details is squeezed out and a tap on the card's middle is not a tap on a button.
+            Row(
                 Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (candidate.isCatchUp) {
                     Text(
@@ -884,7 +879,7 @@ private fun CompactLandingCandidateCard(
                             if (line.more > 0) "  ${LandingCandidateCopy.moreRunning(line.more)}" else "",
                         accent, false,
                     )
-                    is LandingChatLine.Quiet -> Triple("${LandingCandidateCopy.badgeQuiet} · ${line.text}", warning, false)
+                    is LandingChatLine.Quiet -> Triple(line.text, warning, false)
                     is LandingChatLine.Verified -> Triple("✓ ${line.text}", success, true)
                     is LandingChatLine.Failed -> Triple(line.text, danger, false)
                     is LandingChatLine.Plain -> Triple(line.text, muted, false)
@@ -899,7 +894,13 @@ private fun CompactLandingCandidateCard(
                         buildAnnotatedString { append(text) }
                     },
                     Modifier.weight(1f).testTag("$tag:line"),
-                    style = MaterialTheme.typography.labelSmall.let { if (mono) it.copy(fontFamily = FontFamily.Monospace) else it },
+                    style = MaterialTheme.typography.labelSmall.let {
+                        when {
+                            mono -> it.copy(fontFamily = FontFamily.Monospace)
+                            line is LandingChatLine.Quiet -> it.copy(fontWeight = FontWeight.SemiBold)
+                            else -> it
+                        }
+                    },
                     color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -914,7 +915,34 @@ private fun CompactLandingCandidateCard(
                     }
                 } else if (reviewMode == OwnerReviewMode.QUESTION) {
                     // Answer › below opens the question in Details.
-                } else if (isApproval) {
+                } else if (!isApproval && !candidate.isTerminal && onCancel != null) {
+                    TextButton(
+                        onClick = { onCancel() },
+                        enabled = !acting,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("$tag:cancel"),
+                    ) { Text(LandingCandidateCopy.cancel) }
+                }
+                if (reviewMode == OwnerReviewMode.QUESTION) {
+                    Button(
+                        onClick = { detailsOpen = true },
+                        modifier = Modifier.testTag("$tag:answer"),
+                    ) { Text("${ReviewCopy.answer} ›") }
+                } else {
+                    TextButton(
+                        onClick = { detailsOpen = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("$tag:details"),
+                    ) { Text("${LandingCandidateCopy.details} ›") }
+                }
+            }
+            val ownerActs = candidate.ownerMayDecline || candidate.ownerMayClearInjection || candidate.approvalQueued || candidate.ownerMayMerge
+            if (isApproval && ownerActs && reviewMode != OwnerReviewMode.COORDINATOR && reviewMode != OwnerReviewMode.QUESTION) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (candidate.ownerMayDecline) {
                         OutlinedButton(
                             onClick = { declineOpen = true },
@@ -937,25 +965,6 @@ private fun CompactLandingCandidateCard(
                             modifier = Modifier.testTag("$tag:approve"),
                         ) { Text(LandingCandidateCopy.mergeInto(candidate.targetBranch)) }
                     }
-                } else if (!candidate.isTerminal && onCancel != null) {
-                    TextButton(
-                        onClick = { onCancel() },
-                        enabled = !acting,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("$tag:cancel"),
-                    ) { Text(LandingCandidateCopy.cancel) }
-                }
-                if (reviewMode == OwnerReviewMode.QUESTION) {
-                    Button(
-                        onClick = { detailsOpen = true },
-                        modifier = Modifier.testTag("$tag:answer"),
-                    ) { Text("${ReviewCopy.answer} ›") }
-                } else {
-                    TextButton(
-                        onClick = { detailsOpen = true },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("$tag:details"),
-                    ) { Text("${LandingCandidateCopy.details} ›") }
                 }
             }
         }
@@ -991,6 +1000,7 @@ private fun CompactLandingCandidateCard(
     }
 }
 
+/** Tight enough that all five chips fit a phone's width, in the chat card and in the Details sheet, without scrolling. */
 @Composable
 internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String) {
     val success = LocalOrbitColors.current.success
@@ -1006,7 +1016,7 @@ internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String)
             .horizontalScroll(rememberScrollState())
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (decision) 2.dp else 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         stages.forEachIndexed { idx, stage ->
             if (idx > 0) {
@@ -1029,7 +1039,7 @@ internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String)
                 Modifier
                     .background(bg, RoundedCornerShape(6.dp))
                     .border(1.dp, ink.copy(alpha = if (stage.state == LandingStageState.PENDING) 0.2f else 0.4f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = if (decision) 4.dp else 7.dp, vertical = 3.dp)
+                    .padding(horizontal = if (decision) 4.dp else 5.dp, vertical = 3.dp)
                     .testTag("$tag:${stage.id}"),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = if (stage.state == LandingStageState.ACTIVE || stage.state == LandingStageState.DONE) FontWeight.SemiBold else FontWeight.Normal,

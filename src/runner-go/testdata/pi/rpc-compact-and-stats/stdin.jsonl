@@ -1,0 +1,2 @@
+{"id":"r_compact","type":"compact","customInstructions":"Keep P0 findings"}
+{"id":"r_stats","type":"get_session_stats"}

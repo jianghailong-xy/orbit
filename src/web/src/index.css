@@ -6835,15 +6835,18 @@ button.toast--pill:focus-visible {
   --row-bg: var(--bg-hover);
 }
 /* A session row dragged over a folder that would take it (lib/sessionDrag): the folder lights up
-   in Move's indigo. A folder's page head takes the same light while the drop would leave the folder. */
+   in Move's indigo. A folder's page head takes the same light while the drop would leave the folder,
+   and so does another workspace's sidebar row. */
 .session-folder-row.drop-target,
-.session-folder-head.drop-target {
+.session-folder-head.drop-target,
+.tp-item.drop-target {
   background: rgba(88, 86, 214, 0.14);
   box-shadow: inset 0 0 0 1.5px #5856d6;
   --row-bg: rgba(88, 86, 214, 0.14);
 }
 :root[data-theme='dark'] .session-folder-row.drop-target,
-:root[data-theme='dark'] .session-folder-head.drop-target {
+:root[data-theme='dark'] .session-folder-head.drop-target,
+:root[data-theme='dark'] .tp-item.drop-target {
   background: rgba(94, 92, 230, 0.22);
   box-shadow: inset 0 0 0 1.5px #5e5ce6;
   --row-bg: rgba(94, 92, 230, 0.22);
@@ -29604,6 +29607,18 @@ button.project-open-item-action:disabled {
 .wk-pager .pos { flex: 1; text-align: center; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .rv-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; margin-top: 16px; }
 .rv-list { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* The challenges that are maintenance's: a grey line under what waits, no count in a pill and no card until one is opened. */
+.rv-handled-line { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: transparent;
+                   font-size: 13px; color: var(--text-3); cursor: pointer; }
+.rv-handled-line:hover { color: var(--text-2); }
+.rv-handled-line .ic { font-size: 10px; }
+.rv-handled-hint { margin: 2px 0 8px; font-size: 12.5px; color: var(--text-3); }
+.rv-handled-item { border-top: 1px solid var(--border-subtle); }
+.rv-handled-item .wk-prop { margin: 4px 0 16px; }
+.rv-handled-row { display: block; width: 100%; padding: 9px 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.rv-handled-row .t { display: block; font-size: 13.5px; color: var(--text-1); overflow-wrap: anywhere; }
+.rv-handled-row .d { display: -webkit-box; margin-top: 1px; overflow: hidden; font-size: 12.5px; line-height: 1.5; color: var(--text-3);
+                     overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .wk-prop.approval-card { margin: 0; }
 .wk-prop .approval-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2);
                           border-radius: 10px 10px 0 0; }
@@ -29611,6 +29626,15 @@ button.project-open-item-action:disabled {
 .wk-prop .approval-head a { color: var(--brand); text-decoration: none; font-weight: 600; }
 .wk-prop .approval-head .kind { color: var(--text-1); font-weight: 600; }
 .wk-prop .approval-head .age { margin-left: auto; color: var(--text-3); font-weight: 400; white-space: nowrap; }
+/* Review across every space names each card's space first; one space's Review does not repeat it. */
+.rv-space { display: inline-block; flex-shrink: 0; max-width: 160px; padding: 0 8px; border-radius: 10px; background: var(--fill-muted);
+            font-size: 12px; font-weight: 500; line-height: 20px; color: var(--text-2); white-space: nowrap; overflow: hidden;
+            text-overflow: ellipsis; vertical-align: middle; }
+.rv-handled-row .rv-space { margin-bottom: 3px; }
+/* A spot check: what the review mode already applied, and what each answer does to it. */
+.wk-spot-check { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--brand-border); border-radius: 8px; background: var(--brand-tint);
+                 font-size: 13px; line-height: 1.5; color: var(--text-1); }
+.wk-spot-check b { color: var(--brand-strong); font-weight: 600; }
 .wk-prop .approval-body { background: var(--bg-raised); padding: 12px 16px; max-height: none; overflow: visible; }
 .wk-prop .approval-actions { background: var(--bg-raised); border-radius: 0 0 10px 10px; }
 .wk-prop-t { font-size: 16px; font-weight: 650; line-height: 1.4; color: var(--text-1); }

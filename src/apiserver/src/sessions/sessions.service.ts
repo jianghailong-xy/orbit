@@ -451,6 +451,7 @@ import {
   DSH_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
   GROK_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -7282,14 +7283,25 @@ export class SessionsService {
         }
       }
     }
-    const syncTargets = [...new Set(rows.flatMap(row => row.syncBaseSha && row.targetRunnerId ? [row.targetRunnerId] : []))];
+    // A remote run names its machine when its workspace has several: the workspace alone no longer says where it ran.
+    const remoteWorkspaces = [...new Set(rows.flatMap(row => row.targetRunnerId && row.workspaceId ? [row.workspaceId] : []))];
+    const machineCounts = remoteWorkspaces.length ? await this.prisma.workspaceMachine.groupBy({
+      by: ['workspaceId'],
+      where: { ownerId: userId, workspaceId: { in: remoteWorkspaces }, deletedAt: null },
+      _count: { _all: true },
+    }) : [];
+    const severalMachines = new Set(machineCounts.filter(c => c._count._all > 1).map(c => c.workspaceId));
+    const namesMachine = (row: (typeof rows)[number]) => !!row.workspaceId && severalMachines.has(row.workspaceId);
+    const syncTargets = [...new Set(rows.flatMap(row => row.targetRunnerId && (row.syncBaseSha || namesMachine(row)) ? [row.targetRunnerId] : []))];
     const targets = syncTargets.length ? await this.prisma.runner.findMany({
       where: { ownerId: userId, id: { in: syncTargets } },
       select: { id: true, name: true, displayName: true },
     }) : [];
     const targetNames = new Map(targets.map(r => [r.id, r.displayName?.trim() || r.name]));
     return rows.map(row => subagentRunView({
-      ...row, targetMachineName: row.targetRunnerId ? targetNames.get(row.targetRunnerId) : undefined,
+      ...row,
+      targetMachineName: row.targetRunnerId ? targetNames.get(row.targetRunnerId) : undefined,
+      machineName: row.targetRunnerId && namesMachine(row) ? targetNames.get(row.targetRunnerId) : undefined,
     }, labels, slotWaits.get(row.id) ?? null));
   }
 
@@ -12748,6 +12760,10 @@ export class SessionsService {
           !current.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
       }
+      if (resumeRuntime === AgentProvider.PI && (!current.assignedRunner?.capabilitiesReportedAt ||
+          !current.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
+      }
       if (resumeRuntime === AgentProvider.CURSOR) {
         if (!current.assignedRunner?.capabilitiesReportedAt || !current.assignedRunner.capabilities?.includes('provider:cursor')) {
           throw new ConflictException(cursorRunnerRefusal(current.assignedRunner));
@@ -13464,6 +13480,10 @@ export class SessionsService {
       if (exec.provider === AgentProvider.GROK && (!session.assignedRunner?.capabilitiesReportedAt ||
           !session.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
+      if (exec.provider === AgentProvider.PI && (!session.assignedRunner?.capabilitiesReportedAt ||
+          !session.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
       }
       if (exec.provider === AgentProvider.CURSOR && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:cursor'))) {

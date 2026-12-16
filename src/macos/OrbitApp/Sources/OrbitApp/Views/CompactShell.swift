@@ -1327,13 +1327,13 @@ struct NavigationDrawer: View {
     private var agentsRows: some View {
         if let agents = model.agents {
             if agents.loadState.lastLoadFailed { unreachableRow(agents) }
-            // The iPad's sidebar names a row's machine only where another workspace has the same name:
+            // The drawer (and the iPad's sidebar) names a row's machine only where another workspace has the same name:
             // there it tells them apart; anywhere else it repeated machine names down the whole list.
             let sharedNames = Set(Dictionary(grouping: agents.orderedItems, by: \.name)
                 .filter { $0.value.count > 1 }.keys)
             ForEach(agents.orderedItems) { agent in
                 agentRow(agent, agents: agents,
-                         namesMachine: !inSidebarColumn || sharedNames.contains(agent.name))
+                         namesMachine: sharedNames.contains(agent.name))
             }
             ForEach(agents.machinesToSetUp) { machine in
                 setUpRow(machine, separates: machine.isManaged && agents.machinesToSetUp.count > 1)
@@ -1396,7 +1396,7 @@ struct NavigationDrawer: View {
         .drawerRow()
     }
 
-    /// A compact Workspace row: folder/offline state leads; Workspace · Runner carries identity; one
+    /// A compact Workspace row: folder/offline state leads; the workspace's name carries identity; one
     /// trailing slot shows attention or running state. Tapping jumps straight to its sessions.
     /// Without `namesMachine` the row is the workspace's name alone: no runner, no machine count.
     private func agentRow(_ agent: Agent, agents: AgentsModel, namesMachine: Bool) -> some View {
@@ -1415,7 +1415,7 @@ struct NavigationDrawer: View {
                     diskHeld: live && model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
                     capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0,
-                    // Nothing hovers on the iPad, so an on-hover runner is never drawn; it still
+                    // Nothing hovers on the iPhone or iPad, so an on-hover runner is never drawn; it still
                     // speaks in the offline and queued hints.
                     runnerOnHover: !namesMachine,
                     showsMachineCount: namesMachine

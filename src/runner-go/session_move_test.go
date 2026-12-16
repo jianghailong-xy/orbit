@@ -175,7 +175,7 @@ func TestSessionMoveMovesADirtyCheckoutAsideWithItsWork(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gcWorktrees(NewTransport(server.URL, "runner-token"), map[string]bool{sessionMoveID: true}, diskUnderTheFloor())
+	gcWorktrees(NewTransport(server.URL, "runner-token"), poolSupervising(sessionMoveID), diskUnderTheFloor())
 
 	requireCheckoutReclaimed(t, done, "a finished session's checkout still goes, so the sweep did run")
 	if got := readFile(t, filepath.Join(aside[0], "draft.txt")); got != "a file never added\n" {

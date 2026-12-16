@@ -136,7 +136,6 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:steps:s2:sandbox").assertTextEquals("Sandbox")
         compose.onNodeWithTag("$tag:steps:s4:sandbox").assertTextEquals("Sandbox · ci-node:22-bookworm · 2 CPU")
         assertEquals("0.5 CPU", LandingCandidateCopy.sandboxCpu(0.5))
-        assertEquals("Landing blocked · CHECK_FAILED", LandingCandidateCopy.blockedTitle("CHECK_FAILED", "Failed"))
     }
 
     @Test fun inFlightCardShowsFiveStageStripTurn1PlanLiveStepsAndCancel() {
@@ -162,7 +161,7 @@ class InlineLandingCardViewTest {
 
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:live").assertExists()
-        compose.onNodeWithTag("$tag:title").assertTextContains("Landing into main · 4 tasks batched", substring = true)
+        compose.onNodeWithTag("$tag:title").assertTextEquals("↻ Landing into main")
         compose.onNodeWithTag("$tag:stages:prepare").assertTextEquals("✓ Prepare")
         compose.onNodeWithTag("$tag:stages:plan").assertTextEquals("✓ Plan")
         compose.onNodeWithTag("$tag:stages:verify").assertTextEquals("↻ Verify 2/3")
@@ -288,7 +287,8 @@ class InlineLandingCardViewTest {
 
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:settled").assertExists()
-        compose.onNodeWithTag("$tag:title").assertTextContains("Landed into main · 3f1c2a9 · 4 tasks", substring = true)
+        compose.onNodeWithTag("$tag:title").assertTextEquals("✓ Landed into main · 3f1c2a9")
+        compose.onNodeWithTag("$tag:summary").assertTextContains("4 tasks · ", substring = true)
         compose.onNodeWithTag("$tag:tree-seal").assertTextEquals("✓ verified tree 5e5bfca == landed tree 5e5bfca")
         compose.onNodeWithTag("$tag:steps").assertDoesNotExist()
 
@@ -496,6 +496,7 @@ class InlineLandingCardViewTest {
         onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
         onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
         review: LandingReviewContext = LandingReviewContext(),
+        callLabel: Boolean = true,
     ) {
         compose.runOnUiThread {
             compose.activity.setContent {
@@ -503,6 +504,7 @@ class InlineLandingCardViewTest {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         InlineLandingCandidateCard(
                             candidate = candidate,
+                            callLabel = callLabel,
                             onOpenSession = { opened += it },
                             onApprove = onApprove,
                             onDecline = { _, _, _ -> null },
@@ -523,7 +525,7 @@ class InlineLandingCardViewTest {
         showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), opened, onCancel = { null })
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:compact").assertExists()
-        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextContains("Landing into main · 4 tasks batched", substring = true)
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("↻ Landing into main")
         compose.onNodeWithTag("$tag:stages:verify", useUnmergedTree = true).assertTextEquals("↻ Verify 2/3")
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("Browser visual check · Settings & Start Card · 2m 22s")
         compose.onNodeWithTag("$tag:cancel").assertExists()
@@ -540,6 +542,15 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         assertEquals("sess-verifier-1", opened.last())
         compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+    }
+
+    @Test fun projectPageCardLeavesOutTheToolCallLabel() {
+        val label = "landing_submit_candidate"
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING))
+        compose.onNodeWithText(label, substring = true).assertExists()
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), callLabel = false)
+        compose.onNodeWithTag("inline-landing:cand-ui-1:compact").assertExists()
+        compose.onNodeWithText(label, substring = true).assertDoesNotExist()
     }
 
     @Test fun compactChatCardCancelsWithoutOpeningAndATapOnTheCardOpensTheDetails() {
@@ -693,13 +704,15 @@ class InlineLandingCardViewTest {
     @Test fun compactChatCardSaysWhatLandedAndOpensTheFullReceipt() {
         showCompact(sampleCandidate(LandingCandidateStates.LANDED, allPassed = true, verdict = "PASS"))
         val tag = "inline-landing:cand-ui-1"
-        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextContains("Landed into main · 3f1c2a9 · 4 tasks", substring = true)
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("✓ Landed into main · 3f1c2a9")
         compose.onNodeWithTag("$tag:stages", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextContains("Shell", substring = true)
         compose.onNodeWithTag("$tag:details").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("$tag:tree-seal").assertTextEquals("✓ verified tree 5e5bfca == landed tree 5e5bfca")
         compose.onNodeWithTag("$tag:steps:s1:kind").assertExists()
+        // The sheet's receipt is drawn open, with nothing to fold it.
+        compose.onNodeWithTag("$tag:expand").assertDoesNotExist()
     }
 
     @Test fun chatLineNamesTheFailedCheckAndTheQuietWait() {
@@ -710,6 +723,21 @@ class InlineLandingCardViewTest {
         assertEquals(LandingChatLine.Quiet("Quiet for 6m"), InlineLandingCalls.chatLine(quiet, now))
         val running = sampleCandidate(LandingCandidateStates.VERIFYING)
         assertEquals(LandingChatLine.Running("Browser visual check · Settings & Start Card", "2m 22s", 0), InlineLandingCalls.chatLine(running, now))
+    }
+
+    @Test fun compactTitleLeavesTheCountToTheCallLabelAndNamesTheKindOfBlock() {
+        val failedShell = sampleSteps()[0].copy(status = LandingPlanStepStatuses.FAILED)
+        val failed = sampleCandidate(LandingCandidateStates.FAILED).let {
+            it.copy(failureCode = "STEP_FAILED", plan = it.plan!!.copy(steps = listOf(failedShell)))
+        }
+        assertEquals("✕ Landing blocked · Shell check failed", InlineLandingCalls.compactTitle(failed))
+        val failedAgent = failedShell.copy(kind = LandingPlanStepKinds.AGENT_CHECK)
+        assertEquals("✕ Landing blocked · Agent check failed",
+            InlineLandingCalls.compactTitle(failed.copy(plan = failed.plan!!.copy(steps = listOf(failedAgent)))))
+        assertEquals("✕ Landing blocked · Conflict", InlineLandingCalls.compactTitle(failed.copy(state = LandingCandidateStates.CONFLICT)))
+        assertEquals("✕ Landing blocked", InlineLandingCalls.compactTitle(failed.copy(plan = null)))
+        assertEquals("◆ Ready to merge into main", InlineLandingCalls.compactTitle(sampleCandidate(LandingCandidateStates.AWAITING_OWNER)))
+        assertEquals("↻ Landing into main", InlineLandingCalls.compactTitle(sampleCandidate(LandingCandidateStates.VERIFYING)))
     }
 
     @Test fun sessionCardsLandingApprovalRevealCardTriggersRevealOnTap() {

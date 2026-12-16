@@ -348,7 +348,7 @@ private fun LoginHeader(compact: Boolean, openServer: () -> Unit) {
     }
 }
 
-/** The app icon, which hides the server: three taps on it, or its "Change server" action, open the Server dialog. */
+/** The app icon, which hides the server: two taps on it, or its "Change server" action, open the Server dialog. */
 @Composable
 private fun OrbitLogo(size: Dp, rings: Boolean, openServer: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
@@ -370,12 +370,12 @@ private fun OrbitLogo(size: Dp, rings: Boolean, openServer: () -> Unit) {
                 contentDescription = label
                 customActions = listOf(CustomAccessibilityAction(changeServer) { open(); true })
             }
-            .pointerInput(Unit) { detectTripleTap { open() } },
+            .pointerInput(Unit) { detectDoubleTap { open() } },
     )
 }
 
-/** Three taps, each within the double-tap timeout of the one before (iOS `onTapGesture(count: 3)`). */
-private suspend fun PointerInputScope.detectTripleTap(onTripleTap: () -> Unit) {
+/** Two taps, the second within the double-tap timeout of the first (iOS `onTapGesture(count: 2)`). */
+private suspend fun PointerInputScope.detectDoubleTap(onDoubleTap: () -> Unit) {
     var taps = 0
     var lastUp = 0L
     awaitEachGesture {
@@ -383,9 +383,9 @@ private suspend fun PointerInputScope.detectTripleTap(onTripleTap: () -> Unit) {
         val up = waitForUpOrCancellation() ?: return@awaitEachGesture
         taps = if (taps > 0 && down.uptimeMillis - lastUp <= viewConfiguration.doubleTapTimeoutMillis) taps + 1 else 1
         lastUp = up.uptimeMillis
-        if (taps == 3) {
+        if (taps == 2) {
             taps = 0
-            onTripleTap()
+            onDoubleTap()
         }
     }
 }

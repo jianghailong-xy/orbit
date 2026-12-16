@@ -226,6 +226,94 @@ func TestMountLocalKeysTargetsAndDetach(t *testing.T) {
 	}
 }
 
+// gVisor unmounts a bind whose FUSE name, or the name of a directory above it, fails revalidation, even when the
+// LOOKUP failed only because the walking thread was killed: a test runner's exiting processes took a top-level
+// node_modules off the sandbox's disk mid-run, and in the lab a nested one through its parent. Those names are
+// therefore never sent back for revalidation within a mount's life.
+func TestMountLocalNamesAreNeverRevalidated(t *testing.T) {
+	o := testOpen()
+	o.Locals = []mountPath{{"node_modules"}, {"src", "web", "node_modules"}}
+	r := newRig(t, o, fixture("src", 2, unix.S_IFDIR|0755, 0), fixture("src/web", 3, unix.S_IFDIR|0755, 0),
+		fixture("package.json", 4, unix.S_IFREG|0644, 2))
+	timeouts := func(parent uint64, name string) (entry, attr time.Duration) {
+		t.Helper()
+		b := r.call(t, fLookup, parent, append([]byte(name), 0), 0)
+		entry = time.Duration(native.Uint64(b[16:]))*time.Second + time.Duration(native.Uint32(b[32:]))
+		attr = time.Duration(native.Uint64(b[24:]))*time.Second + time.Duration(native.Uint32(b[36:]))
+		return entry, attr
+	}
+	tk := time.Duration(o.Tk) * time.Millisecond
+	src := r.lookup(t, 1, "src")
+	web := r.lookup(t, src, "web")
+	for _, c := range []struct {
+		parent uint64
+		name   string
+	}{{1, "node_modules"}, {web, "node_modules"}, {1, "src"}, {src, "web"}} {
+		if entry, attr := timeouts(c.parent, c.name); entry < 24*time.Hour || attr != tk {
+			t.Fatalf("local %s: entry valid %v, attributes valid %v", c.name, entry, attr)
+		}
+	}
+	for _, c := range []struct {
+		parent uint64
+		name   string
+	}{{1, "package.json"}} {
+		if entry, attr := timeouts(c.parent, c.name); entry != tk || attr != tk {
+			t.Fatalf("%s: entry valid %v, attributes valid %v", c.name, entry, attr)
+		}
+	}
+	// The freshness barrier waits out what the kernel may hold of a changed node's attributes, not its name.
+	r.d.mu.Lock()
+	until := r.d.cache.find(mountPath{"node_modules"}).kernelUntil
+	r.d.mu.Unlock()
+	if until.After(time.Now().Add(tk)) {
+		t.Fatalf("a local name holds the barrier until %v", until)
+	}
+}
+
+// The kernel keeps the name of a directory above a local directory for the whole mount, so the daemon keeps its node:
+// whatever the runner does to that directory, the same node answers, emptied of what the runner no longer holds, and
+// the sandbox may not move or remove it.
+func TestMountLocalAncestorsKeepTheirPlace(t *testing.T) {
+	o := testOpen()
+	o.Locals = []mountPath{{"src", "web", "node_modules"}}
+	src := fixture("src", 2, unix.S_IFDIR|0755, 0)
+	web := fixture("src/web", 3, unix.S_IFDIR|0755, 0)
+	r := newRig(t, o, src, web, fixture("src/web/a.txt", 4, unix.S_IFREG|0644, 1), fixture("other", 5, unix.S_IFDIR|0755, 0))
+	srcIno := r.lookup(t, 1, "src")
+	webIno := r.lookup(t, srcIno, "web")
+	local := r.lookup(t, webIno, "node_modules")
+	same := func(step string) {
+		t.Helper()
+		if r.lookup(t, 1, "src") != srcIno || r.lookup(t, srcIno, "web") != webIno || r.lookup(t, webIno, "node_modules") != local {
+			t.Fatalf("%s: a kept name now names another node", step)
+		}
+		r.quiet(t)
+	}
+	same("start")
+	// The runner's src/web is replaced by another directory: the node stays and forgets what the old one held.
+	replaced := fixture("src/web", 6, unix.S_IFDIR|0755, 0)
+	r.sendChange(t, changed(replaced, true))
+	same("replaced")
+	r.d.mu.Lock()
+	n := r.d.cache.find(mountPath{"src", "web"})
+	kept, emptied := n.Gen.ID == replaced.Gen.ID, n.children["a.txt"] == nil
+	r.d.mu.Unlock()
+	if !kept || !emptied {
+		t.Fatalf("replaced src/web: new id %v, old contents dropped %v", kept, emptied)
+	}
+	// The runner's src goes, and then a file takes its name: the place of the local directory stays a directory.
+	r.sendChange(t, changeItem{Kind: 3, Path: mountPath{"src"}})
+	same("deleted")
+	r.sendChange(t, changed(fixture("src", 7, unix.S_IFREG|0644, 1), true))
+	same("replaced by a file")
+	// The sandbox may not move or remove a directory that holds a local directory, nor put another in its place.
+	r.call(t, fRename, 1, append(words64(1), []byte("src\x00moved\x00")...), unix.EBUSY)
+	r.call(t, fRename, 1, append(words64(1), []byte("other\x00src\x00")...), unix.EBUSY)
+	r.call(t, fRmdir, srcIno, []byte("web\x00"), unix.EBUSY)
+	r.call(t, fUnlink, 1, []byte("src\x00"), unix.EBUSY)
+	same("refused")
+}
+
 func TestMountControlSocketRefusesMountOps(t *testing.T) {
 	_, addr := testSupervisor(t)
 	for _, op := range []string{"mount", "mount-attach", "unmount"} {

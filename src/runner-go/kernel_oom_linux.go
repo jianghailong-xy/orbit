@@ -73,7 +73,7 @@ func (w *memoryWatchdog) reportKernelOOM(session string, pid, parent int, before
 	if !ok || limit == 0 {
 		return
 	}
-	message := fmt.Sprintf("The kernel stopped the tool process (PID %d) because the container ran out of memory. The container limit is %d MiB.", pid, limit>>20)
+	message := fmt.Sprintf("The kernel stopped the tool process (PID %d) because the container ran out of memory. The container limit is %d MiB. %s", pid, limit>>20, memorySandboxHint)
 	logln("kernel OOM for session", publicID(session), message)
 	emitSessionNotice(session, map[string]interface{}{"subtype": "kernel_oom", "notice": message})
 }

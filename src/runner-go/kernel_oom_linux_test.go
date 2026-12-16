@@ -114,7 +114,7 @@ func TestManagedToolKernelOOMNotice(t *testing.T) {
 				t.Fatalf("notice subtypes = %v, want %v", notices, tc.want)
 			}
 			if len(tc.want) > 0 && tc.want[0] == "kernel_oom" {
-				want := fmt.Sprintf("The kernel stopped the tool process (PID %d) because the container ran out of memory. The container limit is 4096 MiB.", pid)
+				want := fmt.Sprintf("The kernel stopped the tool process (PID %d) because the container ran out of memory. The container limit is 4096 MiB. %s", pid, memorySandboxHint)
 				if kernelNotice != want {
 					t.Fatalf("kernel notice = %q, want %q", kernelNotice, want)
 				}
@@ -204,7 +204,7 @@ func TestClaudeShellLauncherReportsOnlyAKernelKill(t *testing.T) {
 			var want []string
 			if tc.want {
 				want = []string{"kernel_oom: The kernel stopped the tool process (PID " + strings.TrimSpace(string(pid)) +
-					") because the container ran out of memory. The container limit is 4096 MiB."}
+					") because the container ran out of memory. The container limit is 4096 MiB. " + memorySandboxHint}
 			}
 			mu.Lock()
 			defer mu.Unlock()

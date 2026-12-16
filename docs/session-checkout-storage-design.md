@@ -38,7 +38,7 @@ runner's own reclamation cannot see that limit:
 - `measureWorktreePressure` (`src/runner-go/worktree.go`) reads `statfs` of the worktrees root. A Docker local volume is
   a directory on the host's filesystem, so `statfs` reports the host disk, not the volume's budget.
 - The floor it compares against, `Runner.minFreeDiskMb`, is unset (no gate) unless someone sets it.
-- With no pressure, the sweep keeps up to `maxRetainedEligibleCheckouts` (32) checkouts of ended sessions, and every
+- With no pressure, the sweep keeps up to `maxRetainedEligibleCheckouts` (128) checkouts of ended sessions, and every
   checkout of a session that can still resume.
 
 Take the Orbit repository: about 2 GiB of history (GitHub reports 1.91 GiB) and 1.8 GiB per checkout. A 20 GiB volume
@@ -350,7 +350,7 @@ P1 does not depend on P2 or P3. P3 benefits from P2 (smaller rehash) but does no
 ## 10. Later, outside this project
 
 - Clone ignored dependency directories (`node_modules` and the like) from a retained checkout with the same lockfile
-  hash. The 32 retained checkouts are kept for these directories already.
+  hash. The 128 retained checkouts are kept for these directories already.
 - Physical accounting in the channel (D3 B). The `xfs` PVC (D4 B) is deployed on .3; the XFS power-cut drills remain.
 - Default floors for self-registered runners.
 - Show in the apps how a session's checkout was made: cloned, or plain and why. The runner keeps this

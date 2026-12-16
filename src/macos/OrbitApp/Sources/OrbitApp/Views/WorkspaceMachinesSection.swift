@@ -150,7 +150,7 @@ struct WorkspaceMachinesSection: View {
     }
 
     /// The web's `.wm-status::before`: green when ready, grey when off, amber while cloning, red when it failed.
-    private static func dot(_ tone: WorkspaceMachineRow.Tone) -> Color {
+    static func dot(_ tone: WorkspaceMachineRow.Tone) -> Color {
         switch tone {
         case .ready: return .green
         case .off: return .secondary
@@ -183,6 +183,7 @@ struct WorkspaceMachinesSection: View {
 
 struct WorkspaceAttachSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var app
     let agents: AgentsModel
     let workspaceID: String
     @State private var selected: String?
@@ -194,7 +195,9 @@ struct WorkspaceAttachSheet: View {
     private var available: [Runner] {
         guard let workspace = agents.agent(workspaceID), workspace.source == "GITHUB" else { return [] }
         let attached = Set(workspace.attachedRunnerIDs)
-        return agents.runnerRows.filter { !attached.contains($0.id) }
+        // Orbit Cloud leads when it can be added; the rest keep the machines list's order.
+        return RunnerPageFormat.managedFirst(agents.runnerRows.filter { !attached.contains($0.id) },
+                                             managedRunnerID: ManagedRunnerIdentity.runnerID)
     }
 
     private var target: String? {
@@ -209,8 +212,8 @@ struct WorkspaceAttachSheet: View {
                 if available.isEmpty {
                     Text("No unattached machines")
                 } else {
-                    Picker("Machine", selection: Binding(get: { target }, set: { selected = $0 })) {
-                        ForEach(available) { row in Text(RunnerPageFormat.displayName(row)).tag(Optional(row.id)) }
+                    Section("Machine") {
+                        ForEach(available) { runner in choice(runner) }
                     }
                     Picker("Checkout", selection: $existing) {
                         Text("Clone automatically").tag(false)
@@ -240,8 +243,48 @@ struct WorkspaceAttachSheet: View {
         }
         .interactiveDismissDisabled(busy)
         #if os(macOS)
-        .frame(minWidth: 380, minHeight: 250)
+        .frame(minWidth: 420, minHeight: 380)
         #endif
+    }
+
+    /// One machine to pick, drawn as the Machines rows are (board docs/mocks/workspace-settings-redesign, web
+    /// `MachineChoice`): name and OS, its providers under them, and its status dot and word at the end.
+    private func choice(_ runner: Runner) -> some View {
+        let picked = runner.id == target
+        let capabilities = runner.capabilities ?? []
+        let providers = WorkspaceMachineRow.providers(capabilities)
+        let status = WorkspaceMachineRow.choiceStatus(
+            online: AgentListLogic.isOnline(runner),
+            managed: ManagedRunnerLogic.row(runnerID: runner.id, status: app.managedRunner?.status))
+        let name = RunnerPageFormat.displayName(runner)
+        return Button { selected = runner.id } label: {
+            HStack(spacing: 10) {
+                Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(picked ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(name).fontWeight(.semibold).lineLimit(1)
+                        if let os = WorkspaceMachineRow.os(capabilities) {
+                            Text(os).font(.orbitLabel).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !providers.isEmpty {
+                        Text(providers.joined(separator: ", "))
+                            .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 5) {
+                    Circle().fill(WorkspaceMachinesSection.dot(status.tone)).frame(width: 8, height: 8)
+                    Text(status.label).font(.orbitLabel)
+                        .foregroundStyle(status.tone == .error ? Color.red : status.tone == .off ? Color.secondary : Color.primary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
     private func attach() {

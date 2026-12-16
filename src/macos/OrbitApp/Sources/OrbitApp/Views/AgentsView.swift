@@ -164,7 +164,7 @@ struct WorkspaceNavigationRow: View {
     var capacityHeld: Int = 0
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
-    /// A multi-machine workspace's "· 2 machines"; the iPad's sidebar leaves it off with the runner.
+    /// A multi-machine workspace's "· 2 machines"; the iPhone drawer and iPad sidebar leave it off with the runner.
     var showsMachineCount: Bool = true
     @Environment(AppModel.self) private var app
     @State private var hovering = false

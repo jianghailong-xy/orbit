@@ -2004,7 +2004,8 @@ export interface WikiChangesetCounts {
   unreviewed: number;
   /** Ops an `unsupported` or `duplicate` verdict rejected. */
   rejectedByCheck: number;
-  /** Ops waiting for the owner in Review: its spot checks, and what the floors kept for the owner. */
+  /** Ops waiting for the owner in Review: its spot checks, and what the floors kept for the owner — not a
+   *  challenge that is maintenance's (contract `reviewModes.challenge.ownerQueue`). */
   toReview: number;
 }
 

@@ -804,9 +804,10 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let task = try slice(page, from: ".task(id: address) {", to: "\n        }")
         XCTAssertTrue(task.contains("await withTaskGroup(of: Void.self) { group in"))
         XCTAssertFalse(task.contains("async let"), "project reads avoid async-let teardown")
-        XCTAssertEqual(task.components(separatedBy: "group.addTask { @MainActor in").count - 1, 4)
+        XCTAssertEqual(task.components(separatedBy: "group.addTask { @MainActor in").count - 1, 5)
         for reads in ["await app.loadProjectSessions(address)\n                    await ViewPoll.run(app, every: 4, inFlight: { 4 }) { await app.pollProjectSessions(address) }",
                       "await app.loadProjectIntegration(address)\n                    await ViewPoll.run(app, every: 15, hints: { app.projectHints },\n                                       inFlight: { app.projectSessionsLandingRunning ? 4 : nil }) {\n                        await app.loadProjectIntegration(address)",
+                      "await loadActiveLanding()\n                    await ViewPoll.run(app, every: 15, hints: { app.projectHints },\n                                       inFlight: { pageActiveLanding != nil ? 4 : nil }) {\n                        await loadActiveLanding()\n                    }",
                       "await app.loadProjectMerge(address)\n                    await ViewPoll.run(app, every: 15, hints: { app.projectHints },\n                                       inFlight: { app.projectSessionsMergeRunning ? 4 : nil }) {\n                        await app.loadProjectMerge(address)",
                       "await app.projects?.load()\n                    await app.loadProjectStart(address)\n                    await app.loadProjectDone(address)\n                    await ViewPoll.run(app, every: 4, hints: { app.projectHints }) {\n                        await app.loadProjectStart(address)\n                        await app.loadProjectDone(address)\n                    }"] {
             XCTAssertTrue(task.contains(reads), "a read of its own: `\(reads)`")

@@ -365,6 +365,8 @@ type kimiServerTestHarness struct {
 		typ     string
 		payload map[string]interface{}
 	}
+	// held are the turns whose completion answers only once its channel closes, under evMu (holdCompletion).
+	held           map[string]chan struct{}
 	approvalMu     sync.Mutex
 	approvalSeen   chan map[string]interface{}
 	approvalAnswer chan ApprovalDecisionResponse
@@ -456,6 +458,7 @@ func startRealKimiServerHarness(t *testing.T, llm *kimiMockLLMServer, kimiHome, 
 			func(string) {}, false, nil,
 			func(req TurnCompleteRequest, _ ...context.Context) error {
 				h.completions <- req
+				h.awaitHeld(req.TurnID)
 				return nil
 			},
 			func(context.Context) bool { return true },
@@ -465,7 +468,7 @@ func startRealKimiServerHarness(t *testing.T, llm *kimiMockLLMServer, kimiHome, 
 	}()
 
 	// Wait for init event so the server is ready before sending prompts.
-	h.waitForEvent(15*time.Second, func(_ string, typ string, p map[string]interface{}) bool {
+	h.waitForEvent(45*time.Second, func(_ string, typ string, p map[string]interface{}) bool {
 		return typ == evSystem && p["subtype"] == "init"
 	})
 	return h
@@ -502,6 +505,31 @@ func (h *kimiServerTestHarness) waitCompletion(timeout time.Duration) TurnComple
 	case <-time.After(timeout):
 		h.t.Fatalf("timed out waiting for turn completion")
 		return TurnCompleteRequest{}
+	}
+}
+
+// holdCompletion has the completion of turnID wait for its answer until release is called, as one does while the
+// control plane cannot be reached.
+func (h *kimiServerTestHarness) holdCompletion(turnID string) (release func()) {
+	answered := make(chan struct{})
+	h.evMu.Lock()
+	defer h.evMu.Unlock()
+	if h.held == nil {
+		h.held = map[string]chan struct{}{}
+	}
+	h.held[turnID] = answered
+	return func() { close(answered) }
+}
+
+func (h *kimiServerTestHarness) awaitHeld(turnID string) {
+	h.evMu.Lock()
+	answered := h.held[turnID]
+	h.evMu.Unlock()
+	if answered != nil {
+		select {
+		case <-answered:
+		case <-h.ctx.Done():
+		}
 	}
 }
 
@@ -935,6 +963,7 @@ func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode str
 			func(string) {}, false, nil,
 			func(req TurnCompleteRequest, _ ...context.Context) error {
 				h.completions <- req
+				h.awaitHeld(req.TurnID)
 				return nil
 			},
 			func(context.Context) bool { return true },

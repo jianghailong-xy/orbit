@@ -926,7 +926,9 @@ The `sandbox_create` and `sandbox_wake` descriptions add what a size costs: that
 it at 4 GiB per core (the default 1 core has 4 GiB, 2 have 8 GiB, 4 have 16 GiB), that the largest sandbox is set by
 the server's administrator in Admin (16 cores unless they changed it), that a full TypeScript build of a large
 repository can pass 8 GiB, this repository's apiserver pg specs at `cpu: 2` with the specs-only compile
-(`RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh`, peaking at about 6 GiB), and that a sandbox over its memory limit
+(`RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh`, peaking at about 6 GiB) after `npm ci` in `/work` and
+`npx prisma generate` in `src/apiserver` (a checkout in `/work` is its own main checkout, where the script installs and
+generates nothing; with no Docker there, it runs the image's own PostgreSQL), and that a sandbox over its memory limit
 stops whole and can be woken with more `cpu`, which brings more memory.
 
 ## 8. The exec path

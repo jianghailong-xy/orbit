@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
 
 /**
- * File released failures while retaining their transcripts. Lock matching sessions in ID order
+ * File released work runs that failed, or that were ended or stopped (end reason `ended` or
+ * `cancelled`), while retaining their transcripts and their end reason. Lock matching sessions in ID order
  * and return just the rows written, so callers can publish after commit.
  */
 export async function reclaimFailedTaskSessions(
@@ -48,8 +49,8 @@ export async function reclaimFailedTaskSessions(
          AND s."task_id" = ANY(${taskIds}::uuid[])
          AND s."starts_task_work" = true
          AND s."finished_at" IS NOT NULL
-         AND s."end_reason" IS NULL
-         AND s."last_turn_outcome" = 'FAILED'
+         AND ((s."end_reason" IS NULL AND s."last_turn_outcome" = 'FAILED')
+              OR s."end_reason" IN ('ended', 'cancelled'))
          AND s."retry_at" IS NULL
          AND s."completed_at" IS NULL
          AND s."archived_at" IS NULL

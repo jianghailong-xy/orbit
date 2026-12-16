@@ -210,7 +210,7 @@ func TestWorktreeTeardownRunsOnTheOrphanSweep(t *testing.T) {
 	defer srv.Close()
 
 	// Under the free-space floor, which is the only condition that makes an eligible checkout go.
-	gcWorktrees(NewTransport(srv.URL, "teardown-token"), map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(NewTransport(srv.URL, "teardown-token"), poolSupervising(), diskUnderTheFloor())
 
 	leftover.requireGone(t, 10*time.Second)
 	if _, err := os.Stat(wt.Path); !os.IsNotExist(err) {

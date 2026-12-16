@@ -92,6 +92,10 @@ type inboxPoller struct {
 	// handed is the message or shell turn the control plane handed this generation last: what close stops counting as
 	// the turn this process runs in the session.
 	handed string
+	// fetches counts the fetches begun, and settled is, by turn id, how many had been when clearInflight last ended the
+	// turn's processing (stale).
+	fetches int
+	settled map[string]int
 	// once are the turns of every other kind handed to this generation, by id: each is handed to the session loop once.
 	once map[string]bool
 
@@ -124,7 +128,7 @@ type heldTurn struct {
 
 // newInboxPoller is the inbox of the engine generation leaseGeneration of a session. close ends it with the generation.
 func newInboxPoller(t *Transport, sessionID, leaseGeneration string) *inboxPoller {
-	p := &inboxPoller{t: t, sessionID: sessionID, leaseGeneration: leaseGeneration, turns: map[string]bool{}, once: map[string]bool{}}
+	p := &inboxPoller{t: t, sessionID: sessionID, leaseGeneration: leaseGeneration, turns: map[string]bool{}, settled: map[string]int{}, once: map[string]bool{}}
 	if t.link != nil {
 		p.gate = t.link.gates.openInbox(sessionID)
 	}
@@ -183,6 +187,10 @@ func (p *inboxPoller) fetch(ctx context.Context) (*RunInboxResponse, error) {
 				return nil, err
 			}
 		}
+		p.mu.Lock()
+		p.fetches++
+		fetch := p.fetches
+		p.mu.Unlock()
 		resp, err := p.t.inbox(p.ids.with(ctx), p.sessionID, p.leaseGeneration)
 		p.ids.settle(err)
 		if err != nil {
@@ -209,6 +217,7 @@ func (p *inboxPoller) fetch(ctx context.Context) (*RunInboxResponse, error) {
 		if resp == nil {
 			continue // nothing to hand out
 		}
+		resp.fetch = fetch
 		handed := p.handedOver(resp)
 		if handed == handedClosed {
 			return nil, errInboxPollerClosed
@@ -482,6 +491,30 @@ func (p *inboxPoller) clearInflight(turnID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.turns, turnID)
+	p.settled[turnID] = p.fetches
+}
+
+// stale reports a copy of a message or shell turn that was fetched before this process settled the turn: the control
+// plane handed the turn out again when its lease ran out, and the copy waited behind the turn's own completion. It is
+// not run. A turn the control plane still owes, one it put back in its queue as unanswered, is handed over again by a
+// fetch begun after the completion, which is asked for here, and that one runs.
+func (p *inboxPoller) stale(resp *RunInboxResponse) bool {
+	if resp.Kind != "message" && resp.Kind != "shell" {
+		return false
+	}
+	p.mu.Lock()
+	settled, ok := p.settled[resp.TurnID]
+	p.mu.Unlock()
+	if !ok || resp.fetch > settled {
+		return false
+	}
+	logln(fmt.Sprintf("inbox of %s: %s turn %s was handed over again before its completion was answered; dropping the copy",
+		p.sessionID, resp.Kind, resp.TurnID))
+	if p.t.link != nil {
+		p.t.link.turnDone(p.sessionID, resp.TurnID)
+	}
+	p.markDue()
+	return true
 }
 
 // inboxBackoff is the wait before a fetch goes again after its failures-th failure in a row: exponential with full

@@ -46,7 +46,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
   PlanUsage,
@@ -100,6 +100,8 @@ import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
 import { useToast } from '../lib/toast';
+import { activeSessionDrag, dragCarriesSession, workspaceDropTakes, type DraggedSession } from '../lib/sessionDrag';
+import { useSessionWorkspaceDrop } from './SessionMoveModal';
 import {
   projectIsWorking,
   projectNeedsYouCount,
@@ -640,6 +642,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // the server's list settles it, and a refusal puts them back.
   const qc = useQueryClient();
   const message = useToast();
+  // A session row dropped on another workspace's row: Move… to that workspace (lib/sessionDrag).
+  const [dropOnWorkspace, workspaceDropConfirmation] = useSessionWorkspaceDrop();
+  const dropSessionOn = (target: Workspace) => (session: DraggedSession): void => {
+    const from = workspaces.data?.find((w) => w.id === session.workspaceId)?.name ?? 'its workspace';
+    void dropOnWorkspace(session, { id: target.id, name: target.name }, from);
+  };
   const reorderWorkspaces = useMutation({
     mutationFn: (ids: string[]) =>
       api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } }),
@@ -1111,6 +1119,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}
                         onOpen={openWorkspace}
                         menu={workspaceMenu(a)}
+                        onSessionDrop={dropSessionOn(a)}
                       />
                     );
                     return workspaceIsOpenable(a) ? (
@@ -1417,6 +1426,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />
+      {workspaceDropConfirmation}
     </aside>
   );
 }
@@ -1597,6 +1607,7 @@ export function WorkspaceRow({
   shortcutLabel,
   onOpen,
   menu = [],
+  onSessionDrop,
 }: {
   workspace: Workspace;
   wakeableRunnerId?: string | null;
@@ -1621,6 +1632,8 @@ export function WorkspaceRow({
   onOpen: (a: Workspace) => void;
   /** The row's ⋯ menu, also opened by a right-click on the row. */
   menu?: MenuItem[];
+  /** A session row from another workspace dropped here (lib/sessionDrag): Move… to this workspace. */
+  onSessionDrop?: (session: DraggedSession) => void;
 }) {
   const badge = machineBadge(workspace, wakeableRunnerId);
   // Several machines: the row names none, and a tooltip past the row's right edge lists them.
@@ -1667,10 +1680,35 @@ export function WorkspaceRow({
   // turn, with nothing here running. Any other mark says more, and a running workspace is not stuck.
   const showWaiting = (waiting > 0 || queued > 0) && !running && !offline && !showDiskBadge && !managedRest(managed);
   const waitingTitle = waiting > 0 ? waitingMarkHint(waiting, runnerLabel) : QUEUED_LABEL;
+  const [dropHover, setDropHover] = useState(false);
+  const takes = (e: ReactDragEvent): boolean =>
+    !!onSessionDrop && dragCarriesSession(e.dataTransfer?.types) && workspaceDropTakes(activeSessionDrag(), workspace.id);
   const row = (
     <div
-      className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}`}
+      className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}${dropHover ? ' drop-target' : ''}`}
       onClick={() => onOpen(workspace)}
+      onDragEnter={(e) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        setDropHover(true);
+      }}
+      onDragOver={(e) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (!dropHover) setDropHover(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setDropHover(false);
+      }}
+      onDrop={(e) => {
+        const dragged = activeSessionDrag();
+        setDropHover(false);
+        if (!takes(e) || !workspaceDropTakes(dragged, workspace.id)) return;
+        e.preventDefault();
+        onSessionDrop!(dragged);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(true);

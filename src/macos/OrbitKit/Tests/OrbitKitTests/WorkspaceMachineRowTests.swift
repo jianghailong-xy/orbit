@@ -72,4 +72,10 @@ final class WorkspaceMachineRowTests: XCTestCase {
             XCTAssertTrue(web.contains("\(slug): '\(name)'"), "the web names provider:\(slug) differently")
         }
     }
+
+    func testAChoiceSaysOnlineOrOfflineUntilItIsAttached() {
+        typealias Row = WorkspaceMachineRow
+        XCTAssertEqual(Row.choiceStatus(online: true, managed: nil), .init(label: "Online", tone: .ready))
+        XCTAssertEqual(Row.choiceStatus(online: false, managed: nil), .init(label: "Offline", tone: .off))
+    }
 }
