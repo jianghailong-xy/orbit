@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -470,7 +471,14 @@ func TestPiSameRunnerMoveKeepsTheSessionFileInTheNewCwd(t *testing.T) {
 		}
 		return spec
 	}
-	before, after := launch(), launch()
+	before := launch()
+	entries := `{"type":"message","id":"m1","message":{"role":"user","content":"the code is HERON-42"}}` + "\n" +
+		`{"type":"message","id":"m2","message":{"role":"assistant","content":"Noted."}}` + "\n"
+	header := fmt.Sprintf(`{"type":"session","version":3,"id":"pi-conv","cwd":%q}`, before.Cwd)
+	if err := os.WriteFile(before.SessionFile, []byte(header+"\n"+entries), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after := launch()
 	if before.Cwd == after.Cwd {
 		t.Fatal("the two workspaces share a directory")
 	}
@@ -484,6 +492,19 @@ func TestPiSameRunnerMoveKeepsTheSessionFileInTheNewCwd(t *testing.T) {
 	if sessionArg(before) != sessionArg(after) || after.SessionFile != filepath.Join(after.Root, "session.jsonl") ||
 		sessionArg(after) != after.SessionFile {
 		t.Errorf("--session %q before the move, %q after it (file %q): want the same file", sessionArg(before), sessionArg(after), after.SessionFile)
+	}
+	// PI works in the cwd its header records, so the header follows the workspace and the conversation is kept.
+	data, err := os.ReadFile(after.SessionFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, rest, _ := strings.Cut(string(data), "\n")
+	var got struct{ Type, ID, Cwd string }
+	if err := json.Unmarshal([]byte(first), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Type != "session" || got.ID != "pi-conv" || got.Cwd != after.Cwd || rest != entries {
+		t.Errorf("after the move the file is %q, want the header in %q and the entries unchanged", data, after.Cwd)
 	}
 }
 
