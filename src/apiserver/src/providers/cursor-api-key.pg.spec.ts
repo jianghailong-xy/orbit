@@ -296,7 +296,7 @@ test('P2 Cursor API key on PostgreSQL', { timeout: 600_000 }, async (t) => {
     // Another key on Cursor CLI.
     for (const door of [viaApi(at, { engine: AgentProvider.CURSOR, provider: glm }), viaMcp(at, parent, { engine: AgentProvider.CURSOR, provider: glm })]) {
       const answer = await refusal(door);
-      assert.deepEqual([answer.status, answer.code, answer.body.engines], [400, 'PROVIDER_ENGINE_INCOMPATIBLE', [AgentProvider.CLAUDE, AgentProvider.OPENCODE]]);
+      assert.deepEqual([answer.status, answer.code, answer.body.engines], [400, 'PROVIDER_ENGINE_INCOMPATIBLE', [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI]]);
     }
     // The old OpenCode spelling naming the Cursor key: OpenCode cannot spend it.
     const openCode = await refusal(viaApi(at, { provider: AgentProvider.OPENCODE, model: `orbit-${key.slug}/default[]` }));
