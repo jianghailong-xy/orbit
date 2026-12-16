@@ -12,7 +12,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 
 | # | Gate | Measured on .3 | Pass | Where |
 | --- | --- | --- | --- | --- |
-| 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | PENDING (window) | | |
+| 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | 0.72 GiB after the design's proactive reclaim; 1.10 GiB without it | pass, only with the reclaim | bgj_371aaf499885 |
 | 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window) | | |
 | 3 | 32 reflink checkouts ≤ 4m30s | PENDING (window) | | |
 | 4 | Wake ≤ today's + 2 s | median 3.9 s from Pod create, 8.5 s from the storage daemon's start; runc 8.9 s | pass | bgj_939bc36fe010 |
@@ -350,7 +350,31 @@ PENDING
 
 ### Gate 1: host memory
 
-PENDING
+**After a build** (z-after2 in bgj_371aaf499885). The fourth Go compile ended at 04:07Z, and both runners were then left
+alone for 30 minutes, sampled every minute. Then the guest was told to drop its file cache (`memory.reclaim` on its root
+cgroup), as the design's guest agent would do for an idle runner.
+
+| | VM runner, on the host | runc runner, on the host |
+| --- | --- | --- |
+| Highest while building | 5,005 MiB | 4,140 MiB |
+| 1 min after | 1,322 MiB | 279 MiB |
+| 10 min after | 1,247 MiB | 148 MiB |
+| **30 min after** | **1,124 MiB (1.10 GiB)** | 85 MiB |
+| 20 s after the reclaim | 748 MiB | 83 MiB |
+| **5 min after the reclaim** | **741 MiB (0.72 GiB)** | 82 MiB |
+
+- Each figure is what the host holds: the Pod's cgroup (VMM, guest and passt) plus the storage daemon's unit. For runc it
+  is the Pod's cgroup plus rbd-nbd's RSS. Adding up the processes' RSS instead counts shared guest pages several times
+  over. It gives 1,614 MiB at 30 minutes and 898 MiB (0.88 GiB) after the reclaim, so the verdict is the same.
+- **The balloon alone is not enough.** Within a minute of the build's end, free page reporting had brought the VM from
+  4.9 GiB down to 1.3 GiB. Then the figure hardly moved: a guest keeps its file cache for as long as it has memory.
+- **The reclaim is cheap.** It took 0.1 s and gave 376 MiB back. What it costs is a cold cache for the next build.
+- **What stays.** Of the last 741 MiB, 546 MiB is guest memory, although the guest counted only about 260 MiB in use. The
+  balloon reports free memory in 2 MiB blocks only, so smaller free pieces stay with the host.
+- The highest figure during `npm ci` was 3,607 MiB for the VM and 2,880 MiB for runc. During the web suite's shard it was
+  2,466 and 1,495 MiB (bgj_b91eb1bdbe21).
+
+PENDING: after npm ci
 
 ## How many awake runners .3 could hold
 
@@ -501,10 +525,10 @@ HPC's background jobs first, and a phase's driver would have died with them.
       - The job that ran it (bgj_1c4e4f09ac17) did not print that log line. An unrelated OOM on HPC killed the job
         first, and the log line was read from the guest by hand at 05:38Z.
     - With 4.5 GiB (MemTotal 4427 MiB), the build passes, but barely. In the timed window, with both CPUs working, the
-      guest's lowest MemAvailable was 47, 194 and 269 MiB in three runs (bgj_b91eb1bdbe21). runc's Pod sat at its 4 GiB
-      limit in the same build, 3.8 GiB of it the build's own memory rather than file cache.
+      guest's lowest MemAvailable was 47, 194, 269 and 89 MiB in four runs (bgj_b91eb1bdbe21, bgj_371aaf499885).
+      runc's Pod sat at its 4 GiB limit in the same build, 3.8 GiB of it the build's own memory rather than file cache.
     - So the same build needs about 5 GiB in a VM, or some swap inside the guest (zram), to have runc's margin.
-    - A building VM held up to 4.8 GiB on the host in that build, and the runc Pod 4.1 GiB.
+    - In that build the host held up to 4.9 GiB for the VM, and 4.1 GiB for the runc runner.
 14. **The guest never flushes its disk, and turning that on from inside ends the VM.**
     - qemu-storage-daemon offers the guest flushes, but says the disk has no write cache (`wce` starts at 0, in 7.2.22
       and in QEMU's master today). So the guest kernel drops every flush. PENDING: the count.
