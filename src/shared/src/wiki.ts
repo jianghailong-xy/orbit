@@ -135,25 +135,66 @@ export const WIKI_OP_DECISIONS = [
 export type WikiOpDecision = (typeof WIKI_OP_DECISIONS)[number];
 
 /**
- * What the owner does with one pending op in Review. The last three answer a challenge and nothing
- * else (contract `anchorRules.verify.answers`): Re-confirm, Amend or Retire the entry it names.
+ * What the owner does with one pending op in Review. Re-confirm, Amend and Retire answer a challenge and
+ * nothing else (contract `anchorRules.verify.answers`); `answer` answers the question maintenance asked
+ * about a challenge (contract `reviewModes.challenge.question`).
  */
-export const WIKI_DECIDE_ACTIONS = ['accept', 'edit', 'reject', 'reconfirm', 'amend', 'retire'] as const;
+export const WIKI_DECIDE_ACTIONS = ['accept', 'edit', 'reject', 'reconfirm', 'amend', 'retire', 'answer'] as const;
 export type WikiDecideAction = (typeof WIKI_DECIDE_ACTIONS)[number];
 
-/** The decide actions that answer a challenge op, and only a challenge op. */
+/**
+ * How maintenance investigates a challenge (contract `reviewModes.challenge.triage`): the agent chooses what to read,
+ * round after round within these limits, may stop to ask the owner one question, and concludes in a verdict.
+ */
 export const WIKI_CHALLENGE_TRIAGE = {
   max: 50,
-  verdicts: ['retire', 'amend', 'keep', 'escalate'],
+  /** What an investigation ends in: keep, amend with the exact new text, or retire. A question is a pause, not an end. */
+  verdicts: ['keep', 'amend', 'retire'],
   /** How research asks and what it holds an answer to; research of another method is asked once more. Raise it when either changes. */
-  method: 2,
-  /** How many times one question is asked while its answer cannot be read or is not borne out. */
-  asksMax: 2,
+  method: 3,
+  /** The agent's rounds of reading before it must conclude from what it has. */
+  roundsMax: 6,
+  /** What one round may ask to look at. */
+  looksPerRound: 4,
+  /** One look's text at most, and all looks' together for one challenge. */
+  lookMaxChars: 12_000,
+  textMaxChars: 40_000,
+  /** The rounds the agent has at least after the owner's answer or its second reader's objection. */
+  roundsAfterReply: 2,
+  /** The questions one investigation may ask the owner. */
+  questionsMax: 2,
+  /** A question's answers, the suggested one first. */
+  answersMin: 2,
+  answersMax: 4,
   /** The runs in a row that ask again about a challenge whose answer could not be read. */
   failuresMax: 3,
-  evidenceMaxChars: 48_000,
+  /** The evidence an investigation starts from. */
+  evidenceMaxChars: 24_000,
 } as const;
 export type WikiChallengeVerdict = (typeof WIKI_CHALLENGE_TRIAGE.verdicts)[number];
+
+/** One answer the agent offers with its question: a few words, and what it means. */
+export interface WikiChallengeAnswerOption {
+  label: string;
+  description: string;
+}
+
+/**
+ * The question an investigation stopped at to ask the owner (contract `reviewModes.challenge.question`), kept on the
+ * challenge op's payload (`payload.question`). Never bare: `found` is what the agent found, `why` why it suggests the
+ * first answer. `revision` is the entry's when it was asked. `reply` is the owner's answer, picked (`picked`, its index)
+ * or typed: information that goes back to the agent, which continues from where it stopped.
+ */
+export interface WikiChallengeQuestion {
+  id: string;
+  text: string;
+  found: string;
+  why: string;
+  answers: WikiChallengeAnswerOption[];
+  revision: number;
+  askedAt: string;
+  reply?: { text: string; picked: number | null; at: string };
+}
 
 /** Bounded proactive staleness sweep for path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`). */
 export const WIKI_STALENESS_SWEEP = { maxEntriesPerRun: 25 } as const;
@@ -2036,6 +2077,8 @@ export interface WikiChangesetView extends WikiChangeset {
   revertible: boolean;
   /** What it would take back; null when it would take back nothing. */
   revert: WikiRevertPlan | null;
+  /** The ops that settled a challenge which can be undone alone now (contract `reviewModes.revert.one`); absent from older servers. */
+  undoable?: string[];
 }
 
 /**

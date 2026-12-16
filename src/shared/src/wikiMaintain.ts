@@ -253,8 +253,11 @@ export interface WikiMaintenanceReport {
    * reported no `skipped`.
    */
   anchors?: { entries: number; changed: number; missing: number; skipped?: number };
-  /** Bounded proactive staleness sweep on path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`). */
-  staleness?: { checked: number; kept: number; amended: number; retired: number; escalated: number };
+  /**
+   * Bounded proactive staleness sweep on path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`):
+   * `unsettled` the investigations that gave no conclusion that could be applied; a run before 2026-12-16 said `escalated`.
+   */
+  staleness?: { checked: number; kept: number; amended: number; retired: number; unsettled?: number; escalated?: number };
   /** The topic articles a run before criterion 3's revision 3 rewrote; a run now writes the plan's sections (docs). */
   articles?: { written: number; unchanged: number; failed: number };
   docs?: WikiMaintenanceDocsReport;

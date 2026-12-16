@@ -149,6 +149,7 @@ import { cutRunes } from './wiki-import-extract';
 import { wikiMaintainPrompt, wikiMaintainTopicsOf } from './wiki-maintain';
 import { rebaselinedAnchors } from '../wiki/wiki-anchors';
 import { wikiDocsAffected } from '../wiki/wiki-docs-affected';
+import { wikiMaintenanceChallenges } from '../wiki/wiki-owner-queue';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -5413,45 +5414,52 @@ test('the notes pass is replayed the same way: a session that wrote another note
   assert.deepEqual(ops.filter((op) => op.promptedBy !== null).map((op) => op.promptedBy), [{ eventId: noted.writes.get('note-1.md'), file: 'note-1.md' }], 'the first note\'s entry, once');
 });
 
-/** The second reading's question: the material the research was asked with, then what it proposed. */
-const secondReading = (hit: Hit): boolean => hit.prompt.includes('\n\n{"proposal":');
-/** What an answer says of the entry's title beside its verdict. */
-const titleNow = (verdict: string): string => (verdict === 'retire' ? 'false' : 'true');
-/** The second reading agrees with what is proposed to it. */
-const confirmed = (hit: Hit): string => JSON.stringify({ titleNow: titleNow(JSON.parse(hit.prompt.split('\n\n')[1]!).proposal.verdict), verdict: 'confirm', rationale: 'The quotes show it.' });
-/** What a research question holds of the repository, whether or not it says an answer was not taken. */
+/** The second reading's question: the entry, the evidence and where the investigation stood, then its conclusion. */
+const secondReading = (hit: Hit): boolean => hit.prompt.includes('\n\n{"conclusion":');
+/** The second reading agrees with the conclusion put to it. */
+const confirmed = (_hit?: Hit): string => '{"agree": true}';
+/** The entry and the evidence an investigation starts from: the first part of each of its prompts. */
 const materialOf = (hit: Hit) => JSON.parse(hit.prompt.split('\n\n')[0]!);
-/** An answer its evidence bears out, about an entry of `pendingChallenges`. */
+/** Where an investigation stands in a prompt: its looks, the owner's answers, its round. */
+const stateOf = (hit: Hit) => JSON.parse(hit.prompt.split('\n\n')[1]!) as { looks?: unknown[]; owner?: Array<{ question: string; answer: string }>; round: number };
+/** Whether a prompt is one of a challenge's investigation. */
+const investigating = (hit: Hit): boolean => hit.prompt.startsWith('{"entry":');
+/** A conclusion its evidence bears out, about an entry of `pendingChallenges`. */
 const researched = (verdict: string, over: Record<string, unknown> = {}): string => JSON.stringify({
-  titleNow: titleNow(verdict), verdict, summary: 'The app starts here.', evidence: [{ path: 'src/app.go', quote: '// main starts the app.' }],
-  answersReason: 'The file says where the app starts.', rationale: 'src/app.go says that main starts the app.', ...over,
+  verdict, reason: 'src/app.go says that main starts the app.', evidence: [{ path: 'src/app.go', quote: '// main starts the app.' }],
+  ...(verdict === 'amend' ? { summary: 'The app starts here.' } : {}), ...over,
 });
+/** A question for the owner, never a bare one: what the agent found, its suggestion first and why. */
+const ASKING = JSON.stringify({ ask: {
+  question: 'Is src/app.go still where the app starts?', found: 'src/app.go says main starts the app, and nothing else names a start.',
+  why: 'The file says so in as many words.', answers: [{ label: 'Yes', description: 'Keep the entry.' }, { label: 'No', description: 'Retire it.' }],
+} });
 
-test('automatic challenge research applies one reversible batch and leaves vouched rulings in Review', { skip }, async () => {
+test('automatic challenge research applies one reversible batch, to what the owner wrote or confirmed too, which keeps its trust', { skip }, async () => {
   const h = await boot();
   await clearWork(h);
   const fx = await fixture(h, { capabilities: FOLDER_RUNNER, snapshotRow: false });
   await holdFolderSnapshot(h, fx.spaceId, TREE_ONE);
   noDossiers(h, fx);
-  const verdicts = ['retire', 'amend', 'keep', 'escalate'] as const;
-  const cases = [false, true].flatMap(vouched => verdicts.map(verdict => ({ vouched, verdict })));
-  cases.push({ vouched: false, verdict: 'keep' });
-  const rebaseline = cases.length - 1;
-  const ids = await anchoredEntries(h, fx.spaceId, 'abcd0488', cases.map((_, i) => [
-    { type: 'path', path: 'src/app.go' }, ...(i === rebaseline ? [{ type: 'path', path: 'src/gone.go' }] : []),
+  const cases: Array<{ verdict: 'retire' | 'amend' | 'keep'; trust: string; ownerRevision?: true; principle?: true; gone?: true }> = [
+    { verdict: 'retire', trust: 'auto' }, { verdict: 'amend', trust: 'auto' }, { verdict: 'keep', trust: 'auto' },
+    { verdict: 'retire', trust: 'confirmed' }, { verdict: 'amend', trust: 'confirmed' }, { verdict: 'amend', trust: 'unreviewed', ownerRevision: true },
+    { verdict: 'keep', trust: 'owner', principle: true }, { verdict: 'keep', trust: 'auto', gone: true },
+  ];
+  const ids = await anchoredEntries(h, fx.spaceId, 'abcd0488', cases.map(({ gone }) => [
+    { type: 'path', path: 'src/app.go' }, ...(gone ? [{ type: 'path', path: 'src/gone.go' }] : []),
   ]));
   const ownerId = h.ownerId;
   const group = await h.prisma.wikiChangeset.create({ data: { ownerId, spaceId: fx.spaceId, origin: 'owner',
     status: 'pending', expiresAt: new Date(Date.now() + 60_000) } });
-  for (const [seq, { vouched, verdict }] of cases.entries()) {
+  for (const [seq, { verdict, trust, ownerRevision, principle }] of cases.entries()) {
     const id = ids[seq]!;
     const entry = await h.prisma.wikiEntry.update({ where: { id }, data: {
-      trust: seq === 5 ? 'unreviewed' : vouched ? 'confirmed' : 'auto', challenged: true,
-      ...(seq === 6 ? { kind: 'principle', trust: 'owner' } : {}), title: `main starts the app ${seq}`,
+      trust, challenged: true, ...(principle ? { kind: 'principle' } : {}), title: `main starts the app ${seq}`,
     } });
     await h.prisma.wikiEntryRevision.create({ data: { ownerId, entryId: id, revision: 1, title: entry.title,
       summary: entry.summary, fields: entry.fields as Prisma.InputJsonObject, topics: [], aliases: [],
-      anchors: entry.anchors as Prisma.InputJsonArray, contentSha256: 'a'.repeat(64), authorKind: seq === 5 ? 'owner' : 'system', authorUserId: seq === 5 ? ownerId : null } });
+      anchors: entry.anchors as Prisma.InputJsonArray, contentSha256: 'a'.repeat(64), authorKind: ownerRevision ? 'owner' : 'system', authorUserId: ownerRevision ? ownerId : null } });
     await h.prisma.wikiChangesetOp.create({ data: { ownerId, changesetId: group.id, seq, entryId: id,
       op: 'challenge', payload: { reason: verdict } } });
   }
@@ -5467,7 +5475,7 @@ test('automatic challenge research applies one reversible batch and leaves vouch
   h.model.answer = hit => {
     if (secondReading(hit)) return confirmed(hit);
     const material = materialOf(hit);
-    assert.equal(material.files['src/app.go'], FOLDER_APP);
+    assert.equal(material.evidence.files['src/app.go'], FOLDER_APP);
     return researched(material.reason);
   };
   await pass(h, worker(h, { wake: true }), async () => ['failed', 'succeeded'].includes((await jobOf(h, fx.jobId)).state),
@@ -5477,31 +5485,32 @@ test('automatic challenge research applies one reversible batch and leaves vouch
   assert.deepEqual(await diffsAsked(h, fx.jobId), []);
   assert.equal((await h.prisma.wikiDocSentence.findUniqueOrThrow({ where: { id: sentence.id } })).withdrawnReason, 'retired');
   const ops = await h.prisma.wikiChangesetOp.findMany({ where: { changesetId: group.id }, orderBy: { seq: 'asc' } });
-  for (const [i, { vouched, verdict }] of cases.entries()) {
+  const changed = cases.flatMap(({ verdict, gone }, i) => (verdict !== 'keep' || gone ? [i] : []));
+  for (const [i, { verdict, trust, gone }] of cases.entries()) {
     const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: ids[i] } });
-    const open = vouched || verdict === 'escalate';
-    assert.equal(entry.challenged, open);
-    assert.equal(entry.trust, i === 5 ? 'unreviewed' : i === 6 ? 'owner' : vouched ? 'confirmed' : 'auto');
-    assert.equal(entry.status, !vouched && verdict === 'retire' ? 'retired' : 'active');
-    assert.equal(entry.currentRevision, !vouched && (verdict === 'amend' || i === rebaseline) ? 2 : 1);
-    assert.equal(ops[i]!.decision, open ? 'pending' : verdict === 'keep' && i !== rebaseline ? 'accepted' : 'edited');
-    assert.equal(ops[i]!.answeredBy, open ? null : 'research');
+    assert.equal(entry.challenged, false, `${i}: settled`);
+    assert.equal(entry.trust, trust, `${i}: with the trust it had`);
+    assert.equal(entry.status, verdict === 'retire' ? 'retired' : 'active');
+    assert.equal(entry.currentRevision, verdict === 'amend' || gone ? 2 : 1);
+    assert.equal(ops[i]!.decision, changed.includes(i) ? 'edited' : 'accepted');
+    assert.equal(ops[i]!.answeredBy, 'research');
     assert.equal(ops[i]!.appliedByMode, null);
     assert.equal((ops[i]!.payload as { research: { verdict: string } }).research.verdict, verdict);
   }
   const sets = await h.prisma.wikiChangeset.findMany({ where: { jobId: fx.jobId }, include: { ops: true } });
   assert.equal(sets.length, 1);
   const report = (await runRow(h, fx.runId)).report as unknown as { ops: { recorded: number; applied: number } };
-  assert.equal(report.ops.recorded, 3);
-  assert.equal(report.ops.applied, 3);
+  assert.equal(report.ops.recorded, changed.length);
+  assert.equal(report.ops.applied, changed.length);
   assert.equal(sets[0]!.origin, 'maintenance');
-  assert.deepEqual(sets[0]!.ops.map(o => o.answersChallenge).sort(), [ops[0]!, ops[1]!, ops[rebaseline]!].map(o => o.id).sort());
+  assert.deepEqual(sets[0]!.ops.map(o => o.answersChallenge).sort(), changed.map((i) => ops[i]!.id).sort());
   assert.ok(sets[0]!.ops.every(o => o.appliedByMode === 'automatic'));
   await h.service.revertChangeset(ownerId, ownerId, sets[0]!.id, null);
-  for (const id of ids.slice(0, 2)) {
-    const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id } });
+  for (const i of [0, 1, 3, 4, 5]) {
+    const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: ids[i] } });
     assert.equal(entry.status, 'active');
     assert.equal(entry.summary, 'a live entry');
+    if (cases[i]!.trust === 'confirmed') assert.equal(entry.trust, 'confirmed', `${i}: undone, still confirmed`);
   }
 });
 
@@ -5523,7 +5532,7 @@ test('open challenges reserve half the breaker before adds', { skip }, async () 
   const fx = await fixture(h, { activeEntries: 95, wholeFile: true });
   await pendingChallenges(h, fx, 5);
   const extract = extractor(fx, 6);
-  h.model.answer = hit => hit.prompt.startsWith('{"reason"')
+  h.model.answer = hit => investigating(hit)
     ? (secondReading(hit) ? confirmed(hit) : researched('retire')) : extract(hit);
   h.maintenance.dossierPage = (async () => ({ ...(pageOf(fx) as Record<string, unknown>), from: encodeCursorToken(fx.spaceId, null) })) as unknown as WikiMaintenance['dossierPage'];
   await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
@@ -5563,7 +5572,10 @@ async function takenUp(h: Harness, fx: Fixture, jobId: string): Promise<number[]
 }
 
 const places = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, i) => from + i);
-const ESCALATED = '{"verdict": "escalate", "rationale": "src/app.go does not settle it."}';
+/** An answer no investigation can take: no JSON object with a look, a question or a verdict in it. */
+const UNREADABLE = 'I would say this one is fine.';
+/** The prompts an investigation that never gets an answer it can take asks: the first, and each answer not taken asked for again. */
+const ASKS_UNTIL_FAILED = 3;
 
 test('challenge triage resumes at a newer snapshot within the same cap, breaker and reversible changeset', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
@@ -5583,12 +5595,12 @@ test('challenge triage resumes at a newer snapshot within the same cap, breaker 
   const requests = async () => (await requestsOf(h, fx.jobId)).filter((row) => row.step === 'triageChallenges');
   const completed = 4;
   let primary = 0;
-  h.model.answer = (hit) => secondReading(hit) ? confirmed(hit) : primary === 1 ? ESCALATED : researched('retire');
+  h.model.answer = (hit) => secondReading(hit) ? confirmed(hit) : primary === 1 ? ASKING : researched('retire');
   let holding = false;
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
   h.model.hold = async (hit) => {
-    if (!hit.prompt.startsWith('{"reason"') || secondReading(hit) || ++primary <= completed) return;
+    if (!investigating(hit) || secondReading(hit) || ++primary <= completed) return;
     holding = true;
     await held;
   };
@@ -5602,7 +5614,8 @@ test('challenge triage resumes at a newer snapshot within the same cap, breaker 
   assert.equal((await jobOf(h, fx.jobId)).state, 'queued');
   assert.deepEqual(before.map((op) => op.decision).slice(0, completed), ['pending', 'edited', 'edited', 'edited']);
   assert.ok(before.slice(0, completed).every((op) => (op.payload as { research?: { ref: string } }).research?.ref === REPO.sha),
-    'each finished finding is already stored, including the escalation still open in Review');
+    'each finished finding is already stored, including the question waiting for the owner');
+  assert.equal((before[0]!.payload as { question?: { text: string } }).question?.text, 'Is src/app.go still where the app starts?');
   assert.equal((before[completed]!.payload as Prisma.JsonObject).research, undefined);
   const previous = new Set((await requests()).map((row) => row.unit));
 
@@ -5618,7 +5631,8 @@ test('challenge triage resumes at a newer snapshot within the same cap, breaker 
   const job = await jobOf(h, fx.jobId);
   assert.equal(job.state, 'succeeded', job.error ?? '');
   const after = await challenges();
-  assert.deepEqual(after.slice(0, completed).map((op) => op.payload), before.slice(0, completed).map((op) => op.payload));
+  assert.deepEqual(after.slice(0, completed).map((op) => op.payload), before.slice(0, completed).map((op) => op.payload),
+    'the question waiting for the owner survives the restart as it was');
   const replayed = new Set((await requests()).filter((row) => !previous.has(row.unit)).map((row) => row.unit.split('#')[0]));
   assert.deepEqual(replayed, new Set(after.slice(completed, max).map((op) => op.id)), 'only the remaining selected challenges are asked');
   assert.deepEqual(await takenUp(h, fx, fx.jobId), places(0, max));
@@ -5634,13 +5648,13 @@ test('challenge triage resumes at a newer snapshot within the same cap, breaker 
   assert.equal(await h.prisma.wikiEntry.count({ where: { id: { in: entries }, status: 'active', summary: 'a live entry' } }), entries.length);
 });
 
-test('a second run takes up the challenges never researched, not those the first one escalated', { skip, timeout: 240_000 }, async () => {
+test('a second run takes up the challenges never researched, not those whose question waits for the owner', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
   await clearWork(h);
   const fx = await fixture(h, { wholeFile: true });
   noDossiers(h, fx);
   await pendingChallenges(h, fx, 58);
-  h.model.answer = () => ESCALATED;
+  h.model.answer = () => ASKING;
   const play: RunnerPlay = { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) };
   const run = async (which: { jobId: string }) => {
     await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, which.jobId)).state), play);
@@ -5648,12 +5662,12 @@ test('a second run takes up the challenges never researched, not those the first
     assert.equal(job.state, 'succeeded', job.error ?? '');
     return takenUp(h, fx, which.jobId);
   };
-  assert.deepEqual(await run(fx), places(0, 50), 'the first run researches the 50 oldest');
+  assert.deepEqual(await run(fx), places(0, 50), 'the first run investigates the 50 oldest');
   assert.deepEqual(await run(await runAgain(h, fx)), places(50, 58), 'the second one reaches the rest, and asks about none again');
-  assert.deepEqual(await run(await runAgain(h, fx)), [], 'nothing that could change an answer has changed');
+  assert.deepEqual(await run(await runAgain(h, fx)), [], 'a question waiting for the owner is not asked again');
 });
 
-test('a researched challenge is taken up again when its entry, its anchors or an anchored file changed, and research of the old method once', { skip, timeout: 240_000 }, async () => {
+test('a challenge research could not settle is taken up again when its entry, its anchors or an anchored file changed, and a finding of the old method once', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
   await clearWork(h);
   const fx = await fixture(h, { wholeFile: true, snapshot: { files: { 'src/changed.go': FOLDER_APP }, commits: [REPO.sha] } });
@@ -5662,13 +5676,13 @@ test('a researched challenge is taken up again when its entry, its anchors or an
   const [revised, anchored, touched, old, deferred] = [0, 1, 2, 3, 4];
   await h.prisma.wikiEntry.update({ where: { id: ids[touched]! }, data: { anchors: [{ type: 'path', path: 'src/changed.go' }] } });
   const opOf = (seq: number) => h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { entryId: ids[seq]!, op: 'challenge' } });
-  const keep = async (seq: number, research: Record<string, unknown>) => {
+  const keep = async (seq: number, held: Record<string, unknown>) => {
     const op = await opOf(seq);
-    await h.prisma.wikiChangesetOp.update({ where: { id: op.id }, data: { payload: { ...(op.payload as Prisma.JsonObject), research } as Prisma.InputJsonObject } });
+    await h.prisma.wikiChangesetOp.update({ where: { id: op.id }, data: { payload: { ...(op.payload as Prisma.JsonObject), ...held } as Prisma.InputJsonObject } });
   };
-  // As the first production run left it: a research row with no method.
-  await keep(old, { verdict: 'escalate', rationale: 'The research returned no evidence rationale.', revision: 1, ref: REPO.sha, jobId: randomUUID() });
-  h.model.answer = () => ESCALATED;
+  // As the first production run left it: a research row with no method, and a recommendation to escalate.
+  await keep(old, { research: { verdict: 'escalate', rationale: 'The research returned no evidence rationale.', revision: 1, ref: REPO.sha, jobId: randomUUID() } });
+  h.model.answer = () => UNREADABLE;
   const files = { 'src/app.go': FOLDER_APP, 'src/changed.go': FOLDER_APP };
   const run = async (which: { jobId: string }, sha: string) => {
     await pass(h, worker(h, { wake: true, stalenessSweepMax: 0 }), async () => ['succeeded', 'failed'].includes((await jobOf(h, which.jobId)).state), {
@@ -5679,9 +5693,15 @@ test('a researched challenge is taken up again when its entry, its anchors or an
     assert.equal(job.state, 'succeeded', job.error ?? '');
     return takenUp(h, fx, which.jobId);
   };
-  assert.deepEqual(await run(fx, REPO.sha), places(0, 6), 'the old method\'s answer is asked for again beside the rest');
-  assert.deepEqual(await run(await runAgain(h, fx), REPO.sha), [], 'and only once');
+  assert.deepEqual(await run(fx, REPO.sha), places(0, 6), 'the old method\'s finding is investigated again beside the rest');
+  // As the last of its tries leaves each: retried no more while nothing that could change the answer has changed.
+  for (const seq of places(0, 6)) {
+    const { researchFailure } = (await opOf(seq)).payload as { researchFailure: Record<string, unknown> };
+    await keep(seq, { researchFailure: { ...researchFailure, count: WIKI_CHALLENGE_TRIAGE.failuresMax } });
+  }
+  assert.deepEqual(await run(await runAgain(h, fx), REPO.sha), [], 'and the old method\'s only once');
 
+  h.model.answer = () => ASKING;
   await h.prisma.wikiEntry.update({ where: { id: ids[revised]! }, data: { currentRevision: 2 } });
   const { anchors } = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: ids[anchored]! } });
   await h.prisma.wikiEntry.update({ where: { id: ids[anchored]! }, data: { anchors: [...(anchors as Prisma.InputJsonArray), { type: 'path', path: 'README.md' }] } });
@@ -5691,18 +5711,17 @@ test('a researched challenge is taken up again when its entry, its anchors or an
     'the revised entry, the one with another anchor and the one whose file changed; not the two with nothing new');
 
   // What a run had no room to apply is not waiting for a change.
-  const { research } = (await opOf(deferred)).payload as { research: Record<string, unknown> };
-  await keep(deferred, { ...research, deferred: true });
+  await keep(deferred, { research: { verdict: 'retire', rationale: 'Gone.', method: WIKI_CHALLENGE_TRIAGE.method, revision: 1, ref: moved, jobId: randomUUID(), deferred: true } });
   assert.deepEqual(await run(await runAgain(h, fx), moved), [deferred]);
 });
 
-test('a challenge whose answer cannot be read is asked about again within a bound, and is not kept as a researched escalation', { skip, timeout: 240_000 }, async () => {
+test('a challenge whose answer cannot be read is asked again within a bound, ends as no answer rather than escalate, and stays maintenance\'s', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
   await clearWork(h);
   const fx = await fixture(h, { wholeFile: true });
   noDossiers(h, fx);
   const ids = await pendingChallenges(h, fx, 1);
-  h.model.answer = () => 'I would say this one is fine.';
+  h.model.answer = () => UNREADABLE;
   const run = async (which: { jobId: string }) => {
     await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, which.jobId)).state),
       { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
@@ -5710,16 +5729,69 @@ test('a challenge whose answer cannot be read is asked about again within a boun
     assert.equal(job.state, 'succeeded', job.error ?? '');
     const op = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { entryId: ids[0]!, op: 'challenge' } });
     assert.equal(op.decision, 'pending');
-    return { asked: (await requestsOf(h, which.jobId)).filter((row) => row.step === 'triageChallenges').length,
+    return { id: op.id, asked: (await requestsOf(h, which.jobId)).filter((row) => row.step === 'triageChallenges').length,
       payload: op.payload as { research?: unknown; researchFailure?: { count: number } } };
   };
   for (let round = 1; round <= WIKI_CHALLENGE_TRIAGE.failuresMax; round += 1) {
-    const { asked, payload } = await run(round === 1 ? fx : await runAgain(h, fx));
-    assert.equal(asked, WIKI_CHALLENGE_TRIAGE.asksMax, 'asked again in the run itself, within its bound');
+    const { id, asked, payload } = await run(round === 1 ? fx : await runAgain(h, fx));
+    assert.equal(asked, ASKS_UNTIL_FAILED, 'asked again in the run itself, within its bound');
     assert.equal(payload.research, undefined, 'the owner is shown no research that did not happen');
     assert.equal(payload.researchFailure?.count, round);
+    assert.ok((await wikiMaintenanceChallenges(h.prisma, h.ownerId, { spaceId: fx.spaceId })).has(id), 'maintenance\'s, in its handled list');
   }
   assert.equal((await run(await runAgain(h, fx))).asked, 0, 'and not for ever');
+});
+
+test('the agent asks the owner where it needs them; the run goes on; the answer goes back to it at once, and it continues from what it found', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  const ids = await pendingChallenges(h, fx, 3);
+  await h.prisma.wikiEntry.update({ where: { id: ids[0]! }, data: { title: 'the app starts in src/app.go' } });
+  const asks: Array<{ title: string; state: ReturnType<typeof stateOf> }> = [];
+  h.model.answer = (hit) => {
+    if (!investigating(hit)) return '{"verdict":"supported","reason":"ok"}';
+    if (secondReading(hit)) return confirmed(hit);
+    const { entry } = materialOf(hit) as { entry: { title: string } };
+    const state = stateOf(hit);
+    asks.push({ title: entry.title, state });
+    if (entry.title !== 'the app starts in src/app.go') return researched('retire');
+    // It reads first, then asks what only the owner can say, then concludes from the answer.
+    if (state.owner) return researched('keep', { reason: `The owner said: ${state.owner[0]!.answer}` });
+    return state.looks ? ASKING : JSON.stringify({ look: [{ search: 'main' }], why: 'What else names where the app starts?' });
+  };
+  const play: RunnerPlay = { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) };
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), play);
+  assert.equal((await jobOf(h, fx.jobId)).state, 'succeeded');
+  const opOf = (seq: number) => h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { entryId: ids[seq]!, op: 'challenge' } });
+  const waiting = await opOf(0);
+  const payload = waiting.payload as { question: { id: string; text: string; found: string; why: string; answers: Array<{ label: string }> };
+    investigation: { rounds: number; looks: unknown[] } };
+  assert.deepEqual([payload.question.text, payload.question.found, payload.question.why, payload.question.answers.map((one) => one.label)],
+    ['Is src/app.go still where the app starts?', 'src/app.go says main starts the app, and nothing else names a start.', 'The file says so in as many words.', ['Yes', 'No']],
+    'one specific question, with what it found, its suggestion first and why');
+  assert.deepEqual([payload.investigation.rounds, payload.investigation.looks.length], [1, 1], 'kept where the investigation stood');
+  assert.deepEqual([(await opOf(1)).decision, (await opOf(2)).decision], ['edited', 'edited'], 'the run went on with its other challenges');
+  const review = await h.service.listReview(h.ownerId, fx.spaceId);
+  assert.deepEqual(review.flatMap((row) => (row.ops as Array<{ id: string }>).map((op) => op.id)), [waiting.id], 'the owner\'s list holds the question alone');
+
+  const before = asks.length;
+  await h.service.decide(h.ownerId, h.ownerId, waiting.changesetId,
+    [{ opId: waiting.id, action: 'answer', answer: 0, question: payload.question.id }] as never, null);
+  const answers = await h.prisma.wikiJob.findMany({ where: { spaceId: fx.spaceId, kind: 'maintain', state: 'queued', input: { path: ['answers'], equals: true } } });
+  assert.equal(answers.length, 1, 'the answer starts a run of its own, not waiting for the next scheduled one');
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, answers[0]!.id)).state), play);
+  assert.equal((await jobOf(h, answers[0]!.id)).state, 'succeeded');
+  const resumed = asks.slice(before);
+  assert.deepEqual(resumed.map((one) => one.title), ['the app starts in src/app.go'], 'that run takes up the answered challenge alone, once');
+  assert.deepEqual([resumed[0]!.state.owner, resumed[0]!.state.looks?.length, resumed[0]!.state.round],
+    [[{ question: 'Is src/app.go still where the app starts?', answer: 'Yes (Keep the entry.)' }], 1, 2],
+    'the answer goes back to the agent with what it had read, in the round it stopped at');
+  const settled = await opOf(0);
+  assert.deepEqual([settled.decision, settled.answeredBy], ['accepted', 'research'], 'it concludes and applies');
+  assert.equal((settled.payload as { research: { answered?: boolean; verdict: string } }).research.answered, true);
+  assert.deepEqual((await h.service.listReview(h.ownerId, fx.spaceId)).length, 0, 'and nothing is left for the owner');
 });
 
 test('what the breaker holds back of a run\'s research is taken up by the next', { skip, timeout: 240_000 }, async () => {
@@ -5753,10 +5825,10 @@ test('git challenge research follows a rename from the cited commit and caps the
   await h.prisma.wikiEntry.update({ where: { id: ids[0] }, data: {
     anchors: [{ type: 'path', path: 'src/old.go' }, { type: 'commit', sha: base }],
   } });
-  let material: { ref: string; base: string; diff: unknown[]; files: Record<string, unknown> } | undefined;
+  let material: { ref: string; evidence: { base: string; diff: unknown[]; files: Record<string, unknown> } } | undefined;
   h.model.answer = hit => {
     material = materialOf(hit);
-    return JSON.stringify({ verdict: 'retire', rationale: 'An unrelated file proves the claim obsolete.' });
+    return JSON.stringify({ verdict: 'retire', reason: 'An unrelated file proves the claim obsolete.' });
   };
   const rename = { from: 'src/old.go', path: 'src/app.go', status: 'R100' };
   await pass(h, worker(h, { wake: true, triageChallengesMax: 1 }),
@@ -5767,12 +5839,14 @@ test('git challenge research follows a rename from the cited commit and caps the
   const job = await jobOf(h, fx.jobId);
   assert.equal(job.state, 'succeeded', job.error ?? '');
   assert.equal(material?.ref, REPO.sha);
-  assert.equal(material?.base, base);
-  assert.deepEqual(material?.diff, [rename]);
-  assert.equal(material?.files['src/app.go'], FOLDER_APP);
+  assert.equal(material?.evidence.base, base);
+  assert.deepEqual(material?.evidence.diff, [rename]);
+  assert.equal(material?.evidence.files['src/app.go'], FOLDER_APP);
   const ops = await h.prisma.wikiChangesetOp.findMany({ where: { op: 'challenge', changeset: { spaceId: fx.spaceId } },
     orderBy: { seq: 'asc' } });
-  assert.equal((ops[0]!.payload as { research: { verdict: string } }).research.verdict, 'escalate');
+  const first = ops[0]!.payload as { research?: unknown; researchFailure?: { why: string } };
+  assert.deepEqual([first.research, /none of its quotes is in what you were shown/u.test(first.researchFailure?.why ?? '')], [undefined, true],
+    'a retire that quotes nothing is not taken, whatever it says');
   assert.equal((ops[1]!.payload as Prisma.JsonObject).research, undefined);
   assert.ok(ops.every(op => op.decision === 'pending'));
 });
@@ -6099,7 +6173,7 @@ test('phase 4 · bounded proactive staleness sweep catches path-modified Machine
       stalenessPrompts.push(hit.prompt);
       const answersReason = 'The change is what the quote shows.';
       if (hit.prompt.includes('Client workflow runs macOS Swift tests')) {
-        assert.match(materialOf(hit).commits[0].changes[CLIENT_YML], /^- .*macOS Swift tests/mu, 'what the change took out is in the question');
+        assert.match(materialOf(hit).evidence.commits[0].changes[CLIENT_YML], /^- .*macOS Swift tests/mu, 'what the change took out is in the question');
         return JSON.stringify({ titleNow: 'false', verdict: 'retire', evidence: [{ path: CLIENT_YML, quote: 'swift-tests: # macOS Swift tests' }], answersReason,
           rationale: `${CLIENT_YML} had its macOS Swift tests taken out.` });
       }
