@@ -525,6 +525,74 @@ func TestPiReplayResumeAndRecovery(t *testing.T) {
 	})
 }
 
+// A session moved here by handoff (the claim's seed-from-record flag): PI starts a new conversation file — the one this
+// runner kept from before is set aside, not resumed — and its first prompt opens with Orbit's record of the earlier
+// conversation, while the `user` event stays the person's words. Once PI took that prompt the runner says so, and the
+// flag is spent.
+func TestPiReplayHandoffSeedsANewConversation(t *testing.T) {
+	script := fakePiScriptFrom(t, "rpc-resume-and-crash-recovery", fakePiReplayOptions{skip: map[string]bool{"sc_msgs": true}})
+	r := newPiReplay(t, script, func(job *ClaimedSession) {
+		job.SeedFromRecord = &SessionHandoffSeed{Workspace: "wikova home", Branch: "orbit/ledger"}
+		job.MaxSeq = 2
+	})
+	r.cp.events = []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "Remember this: the vault code is HERON-42."}),
+		ev(2, evAssistant, map[string]interface{}{"text": "Noted: the vault code is HERON-42."}),
+		ev(3, evUser, map[string]interface{}{"text": "recover after crash"}),
+	}
+	root, err := piSessionRoot(piReplaySessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(root, "session.jsonl")
+	if err := os.WriteFile(stale, []byte(`{"type":"session","version":3,"id":"left-behind"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := r.start()
+	r.cp.add("turn-1", "message", "recover after crash")
+	piSettledOnce(t, r.cp.waitSettled(t, "turn-1"))
+
+	var prompts []string
+	for _, c := range r.commands() {
+		if p, ok := strings.CutPrefix(c, "prompt:"); ok {
+			prompts = append(prompts, p)
+		}
+	}
+	if len(prompts) != 1 || !strings.HasPrefix(prompts[0], "Note from Orbit: this session was moved here from the workspace \"wikova home\"") ||
+		!strings.Contains(prompts[0], "HERON-42") || !strings.Contains(prompts[0], "orbit/ledger") ||
+		!strings.HasSuffix(prompts[0], handoffRecordClose+"\n\nrecover after crash") {
+		t.Errorf("prompts = %q, want the handoff leading the person's message", prompts)
+	}
+	if users := r.kinds("turn-1", evUser); len(users) != 1 || users[0]["text"] != "recover after crash" {
+		t.Errorf("user events = %v, want the person's words alone", users)
+	}
+	if got := r.system(sessionHandoffSubtype); len(got) != 1 || got[0]["sessionId"] != fakePiSessionID || got[0]["messages"] != 2 {
+		t.Errorf("session_handoff events = %v", got)
+	}
+	if r.job.SeedFromRecord != nil {
+		t.Error("the claim still seeds after Pi took the handoff")
+	}
+	if notices := r.system("pi-conversation-new"); len(notices) != 0 {
+		t.Errorf("notices = %v", notices)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("the earlier conversation file is still where PI would resume it (%v)", err)
+	}
+	if aside, _ := filepath.Glob(stale + ".before-handoff-*"); len(aside) != 1 {
+		t.Errorf("set aside = %q, want the earlier file kept beside the new one", aside)
+	}
+	var args []string
+	r.fakeJSON("args.json", &args)
+	canonical, _ := dshCanonicalDir(root)
+	if i := slices.Index(args, "--session"); i < 0 || i+1 >= len(args) || args[i+1] != filepath.Join(canonical, "session.jsonl") {
+		t.Errorf("args = %q, want the session's own conversation file", args)
+	}
+	r.end(run)
+}
+
 // A PI whose gate did not load, or a gate that read another launch's configuration, is ended before any prompt:
 // Orbit's rules would not be in force.
 func TestPiReplayUnverifiedGateFailsTheLaunch(t *testing.T) {

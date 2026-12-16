@@ -445,6 +445,48 @@ func TestPreparePiLaunchArgsAndGate(t *testing.T) {
 	}
 }
 
+// A session moved to another workspace on the same runner: PI is launched in the new working directory on the very
+// same --session file, which is keyed by the session and not by the directory, so the conversation goes on natively.
+func TestPiSameRunnerMoveKeepsTheSessionFileInTheNewCwd(t *testing.T) {
+	piTestHome(t)
+	stubPiRuntime(t)
+	job := &ClaimedSession{SessionID: "pi-moved-session", Agent: AgentExecConfig{Env: map[string]string{piModelsJSONVar: piTestModelsJSON}}}
+	root, err := piSessionRoot(job.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := func() piLaunchSpec {
+		t.Helper()
+		work, err := dshCanonicalDir(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, err := preparePiLaunch(piLaunchInput{job: job, cwd: work, root: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spec.Cwd != work {
+			t.Fatalf("Pi launches in %q, want the workspace %q", spec.Cwd, work)
+		}
+		return spec
+	}
+	before, after := launch(), launch()
+	if before.Cwd == after.Cwd {
+		t.Fatal("the two workspaces share a directory")
+	}
+	sessionArg := func(spec piLaunchSpec) string {
+		i := slices.Index(spec.Args, "--session")
+		if i < 0 || i+1 >= len(spec.Args) {
+			t.Fatalf("no --session in %q", spec.Args)
+		}
+		return spec.Args[i+1]
+	}
+	if sessionArg(before) != sessionArg(after) || after.SessionFile != filepath.Join(after.Root, "session.jsonl") ||
+		sessionArg(after) != after.SessionFile {
+		t.Errorf("--session %q before the move, %q after it (file %q): want the same file", sessionArg(before), sessionArg(after), after.SessionFile)
+	}
+}
+
 func piEnvMap(env []string) map[string]string {
 	out := map[string]string{}
 	for _, pair := range env {

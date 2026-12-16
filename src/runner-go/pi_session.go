@@ -50,6 +50,18 @@ func loadPiTurnLedger(root string) (*dshTurnLedger, error) {
 	return l, nil
 }
 
+// piSetAsideConversation moves the session's conversation file, if it has one, out of the way of a new one: renamed
+// beside it, so nothing is lost.
+func piSetAsideConversation(root string) error {
+	file := filepath.Join(root, "session.jsonl")
+	if _, err := os.Stat(file); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return os.Rename(file, fmt.Sprintf("%s.before-handoff-%d", file, time.Now().UnixNano()))
+}
+
 // piCompactInstructions is a `/compact [instructions]` message's instructions, or false for any other message.
 func piCompactInstructions(content string) (string, bool) {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(content), "/compact")
@@ -106,6 +118,15 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	mcp, err := piMCPServers(job)
 	if err != nil {
 		return fail(err.Error())
+	}
+	// A claim that seeds from Orbit's record (a move to this runner by handoff) starts a new conversation file, and its
+	// first prompt carries the handoff (session_handoff.go). A file this runner kept from before the session left it is
+	// set aside, not resumed: the conversation went on elsewhere since.
+	handoff := newSessionHandoff(p.ctx, p.t, job, p.emit)
+	if handoff != nil {
+		if err := piSetAsideConversation(root); err != nil {
+			return fail("PI_CONFIG_CONFLICT: the session's earlier conversation file cannot be set aside: " + err.Error())
+		}
 	}
 	in := piLaunchInput{job: job, cwd: cwd, root: root, mcp: mcp}
 	var notice string
@@ -415,7 +436,8 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			if len(refs) > 0 {
 				userEvent["attachments"] = refs
 			}
-			command = map[string]interface{}{"type": "prompt", "message": text}
+			// The handoff leads what PI reads; the `user` event above stays the person's words.
+			command = map[string]interface{}{"type": "prompt", "message": handoff.lead(text)}
 		}
 		p.emitFor(turnID, evUser, userEvent)
 		bridge.begin(turnID)
@@ -431,6 +453,9 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		go func() {
 			defer promptWG.Done()
 			data, err := client.call(p.ctx, command)
+			if err == nil && !compact {
+				handoff.delivered(sessionID)
+			}
 			if err == nil && !compact && firstString(data, "disposition") == "started" {
 				select {
 				case <-settled:
