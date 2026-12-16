@@ -3086,7 +3086,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'tasks/tasks.service.ts#deleteAndStopRuns',
     shape: 'TX_RETRIED',
-    locks: 'user FOR UPDATE (10), the attached sessions FOR UPDATE (30, the order’s one declared exception), the projects FOR NO KEY UPDATE (40), the task rows FOR UPDATE (50), then reclaimFailedTaskSessions over the doomed tasks (the released FAILED runs among the session rows already held, and their AFTER triggers at rank 60), then the DELETE and its cascades.',
+    locks: 'user FOR UPDATE (10), the attached sessions FOR UPDATE (30, the order’s one declared exception), the projects FOR NO KEY UPDATE (40), the task rows FOR UPDATE (50), then reclaimFailedTaskSessions over the doomed tasks (the released FAILED, ended or stopped runs among the session rows already held, and their AFTER triggers at rank 60), then the DELETE and its cascades.',
     identity: 'The id list, above the closure.',
     isolation: '',
     attempts: 2,
