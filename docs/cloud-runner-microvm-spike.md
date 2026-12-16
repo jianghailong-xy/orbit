@@ -411,14 +411,27 @@ HPC's background jobs first, and a phase's driver would have died with them.
 
 | Gate | Command (run from HPC unless it says .3) |
 | --- | --- |
-| 1 Host memory | `window.sh idle`, `window.sh build …` and `window.sh after`: `probes/mem-sample.sh` on .3 (the Pod's cgroup and each container's, the daemon's unit, RSS and PSS; for runc, its rbd-nbd process), and `probes/guest-reclaim.sh` in the guest |
-| 2 Builds, fsync | `window.sh build STEP REPS`, which runs `spike.sh ab spike-clh STEP REPS`: `bench.sh` STEP in runc and in the VM, alternating which goes first |
-| 3 32 checkouts | `window.sh build checkouts 2` (`checkouts.test`: the runner's own `setupWorktree`, 32 times) |
+| 1 Host memory | `window.sh pair gocompile 1`, then `window.sh after`: `probes/mem-sample.sh` on .3 every minute (the Pod's cgroup and each container's, the daemon's unit, RSS and PSS; for runc, its rbd-nbd process), then `probes/guest-reclaim.sh` in the guest. `window.sh idle` for a runner that has built nothing |
+| 2 Builds | `window.sh pair STEP REPS` with STEP `npmci`, `vitest`, `gocompile` or `goslice`: `bench.sh STEP` in both runners at the same moment, each runner's CPU time from `probes/cpu-log.sh` on .3 |
+| 2 fsync | `window.sh pair fsync 5`, then `probes/fsync-pool.sh spike-clh` |
+| 3 32 checkouts | `window.sh pair checkouts 2` (`checkouts.test`: the runner's own `setupWorktree`, 32 times) |
 | 4 Wake | `window.sh wake 5`: `probes/wake.sh clh …` and `probes/wake.sh runc …`, alternating |
-| 5 No tenant storage on the host | `probes/host-exposure.sh` on .3 while the guest runs |
-| 6 Ceph refused, no key in the guest | `probes/ceph-refusal.sh` in the guest and in runc |
-| 7 Daemon kill | `probes/kill-prep.sh` (guest), `probes/kill-qsd.sh` (.3), `probes/xfs-replay.sh` (guest, next boot) |
-| 8 Codex bwrap | `probes/codex-bwrap.sh` in the guest and in runc; `probes/agy-auto.sh` for Antigravity |
+| 5, 6, 8 | `probes/functional.sh spike-clh`: `host-exposure.sh` on .3 while the guest runs, then `ceph-refusal.sh`, `codex-bwrap.sh`, `agy-auto.sh` and `drive-fuse.sh` in the guest |
+| 7 Daemon kill | `probes/gate7.sh spike-clh r1 runner-1 4608M`: `kill-prep.sh` in the guest, `kill-qsd.sh` on .3, then `xfs-replay.sh` in the guest after the next boot |
+
+## What this spike did not measure as asked
+
+- **The whole web suite.** The runc Pod finished 252 of its 819 files in 20 minutes, so a fixed twelfth of the files ran
+  instead, in both runners.
+- **The whole of `go test ./...`.** runner-go's suite takes over half an hour on four quiet cores, and these runners have
+  two busy ones. So it was split: every package's test binary built from an empty cache, and PENDING.
+- **A quiet cluster.** Every run shared .3 with live runners and sandboxes, and Ceph's disks with other sessions' test
+  suites. The pairs make the comparison fair, but the seconds themselves are not what a quiet node would give.
+- **runc's whole CPU cost.** The host's kernel threads do part of runc's writeback, and no Pod is charged for them. So the
+  CPU ratios flatter runc a little.
+- **A signed-in Antigravity.** None was available. `agy`'s own check for its sandbox passes, and the run stops at the
+  sign-in prompt.
+- **The real Drive client.** The owner chose to test FUSE's mechanics only, with no credential.
 
 ## Findings that change the design
 
