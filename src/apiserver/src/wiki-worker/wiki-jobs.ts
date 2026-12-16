@@ -308,7 +308,7 @@ export async function readWikiJobCarry(
  * holds the job.
  */
 export async function writeWikiJobCarry(
-  prisma: PrismaService,
+  prisma: Pick<Prisma.TransactionClient, '$executeRaw'>,
   input: { id: string; generation: string; carry: Record<string, unknown> },
 ): Promise<boolean> {
   const updated = await prisma.$executeRaw`
