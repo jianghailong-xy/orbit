@@ -29640,8 +29640,9 @@ button.project-open-item-action:disabled {
 .wk-question .chat-q-opt-btn.is-suggested { border-color: var(--brand-border); }
 .wk-question-suggested { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 9px; background: var(--brand-tint);
                          font-size: 11px; font-weight: 500; line-height: 18px; color: var(--brand-strong); vertical-align: 1px; }
-.wk-question-own { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
-.wk-question-own .chat-q-custom { flex: 1; min-width: 0; margin-top: 0; }
+/* Wraps on a phone, where a card's action is full width: Send goes under the field rather than squeezing it. */
+.wk-question-own { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.wk-question-own .chat-q-custom { flex: 1 1 160px; min-width: 0; margin-top: 0; }
 .wk-question-own .card-action { flex-shrink: 0; }
 .wk-question.is-answered { padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-raised); }
 /* A spot check: what the review mode already applied, and what each answer does to it. */
