@@ -47,6 +47,11 @@
 #     `docker rm -f -v` removes the volume too; the trap cleans up on failure paths as well.
 #     The child receives the container and restart command, as in project-pg-matrix.sh, so specs
 #     that exercise a real server restart run rather than skip.
+#   * No Docker (an Orbit Cloud sandbox has none): a local PostgreSQL instead, found on PATH or under
+#     /usr/lib/postgresql, in a throwaway data directory on a free loopback port, with the same
+#     pcc_* role. As root it runs as `nobody`, since initdb refuses root. Its restart command is
+#     `pg_ctl restart`, plain words, because the restart specs split it on spaces and run it without
+#     a shell. It is whatever version is installed, not $IMAGE: the version line below says which.
 #   * A template database migrated once, cloned per spec. Specs that own schema would otherwise
 #     hand the next one a database they left rearranged.
 #   * Readiness over TCP, from inside the container. The entrypoint runs an init server that
@@ -193,18 +198,64 @@ else
 fi
 
 # --- the throwaway server -----------------------------------------------------------------------
+# Docker when its daemon answers, otherwise a local PostgreSQL (see the header).
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  BACKEND=docker
+else
+  BACKEND=local
+  if command -v pg_ctl >/dev/null 2>&1 && command -v initdb >/dev/null 2>&1; then
+    PGBIN="$(dirname "$(command -v pg_ctl)")"
+  else
+    PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
+  fi
+  [ -n "$PGBIN" ] && [ -x "$PGBIN/initdb" ] && [ -x "$PGBIN/pg_ctl" ] && [ -x "$PGBIN/psql" ] ||
+    die "no Docker daemon and no local PostgreSQL (initdb, pg_ctl, psql); install one, e.g. apt-get install postgresql"
+  AS_PG=()
+  if [ "$(id -u)" = 0 ]; then
+    command -v runuser >/dev/null 2>&1 || die "running as root needs runuser to start PostgreSQL as nobody"
+    AS_PG=(runuser -u nobody --)
+  fi
+  echo "==> no Docker daemon: using the local PostgreSQL in $PGBIN"
+fi
+
+# Stops the current server and deletes its data; the cleanup and the confirmation pass both use it.
+stop_server() {
+  if [ "$BACKEND" = docker ]; then
+    docker rm -f -v "$CONTAINER" >/dev/null 2>&1
+  elif [ -n "${LOCAL_DIR:-}" ]; then
+    ( cd "$LOCAL_DIR" && "${AS_PG[@]}" "$PGBIN/pg_ctl" -D "$LOCAL_DIR/data" -m immediate stop >/dev/null 2>&1 )
+    rm -rf "$LOCAL_DIR"
+  fi
+}
+
 cleanup() {
   echo "==> removing $CONTAINER"
-  docker rm -f -v "$CONTAINER" >/dev/null 2>&1 || true
+  stop_server || true
   for data_dir in "${PGDATA_DIRS[@]}"; do rm -rf "$data_dir"; done
   [ "$REMOVE_LOG_DIR" = 0 ] || rm -rf "$LOG_DIR"
 }
 trap cleanup EXIT INT TERM
 
-provision_server() {
-  echo "==> provisioning $CONTAINER ($IMAGE, disposable PGDATA volume)"
-  # Pin an available host port explicitly: Docker can reassign an automatic port on restart.
-  PORT="$("$NODE" -e 'const s = require("node:net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')" || die "could not select a host port"
+start_local_server() {
+  local root="${RUN_PG_SPEC_PGDATA_ROOT:-${TMPDIR:-/tmp}}"
+  mkdir -p "$root" || die "could not create PGDATA root"
+  LOCAL_DIR="$(mktemp -d "$root/pccspec-pg.XXXXXX")" || die "could not create PGDATA"
+  case "$LOCAL_DIR" in *[[:space:]]*) die "the PGDATA path has a space, which the restart command cannot carry: $LOCAL_DIR" ;; esac
+  [ "${#AS_PG[@]}" = 0 ] || chown nobody "$LOCAL_DIR" || die "could not hand $LOCAL_DIR to nobody"
+  # Run from inside the data directory: as nobody, the caller's directory may not be readable.
+  ( cd "$LOCAL_DIR" && "${AS_PG[@]}" "$PGBIN/initdb" -D "$LOCAL_DIR/data" -U "$ADMIN" --auth=trust -E UTF8 >/dev/null ) ||
+    die "initdb failed"
+  ( cd "$LOCAL_DIR" && "${AS_PG[@]}" "$PGBIN/pg_ctl" -D "$LOCAL_DIR/data" -l "$LOCAL_DIR/server.log" \
+      -o "-p $PORT -k $LOCAL_DIR -c listen_addresses=127.0.0.1" -w start >/dev/null ) ||
+    { tail -20 "$LOCAL_DIR/server.log" >&2; die "the local PostgreSQL did not start"; }
+  # -l keeps the restarted server off the caller's stdout, which execFile would otherwise wait on.
+  RESTART_COMMAND="${AS_PG[*]:+${AS_PG[*]} }$PGBIN/pg_ctl -D $LOCAL_DIR/data -l $LOCAL_DIR/server.log -w restart"
+  psql_db() {
+    PGPASSWORD="$PASSWORD" "$PGBIN/psql" -h 127.0.0.1 -p "$PORT" -U "$ADMIN" -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"
+  }
+}
+
+start_docker_server() {
   pgdata_mount=(-v /pgdata)
   if [ -n "${RUN_PG_SPEC_PGDATA_ROOT:-}" ]; then
     mkdir -p "$RUN_PG_SPEC_PGDATA_ROOT" || die "could not create PGDATA root"
@@ -216,11 +267,22 @@ provision_server() {
     -e "POSTGRES_USER=$ADMIN" -e "POSTGRES_PASSWORD=$PASSWORD" -e POSTGRES_DB=postgres \
     -e PGDATA=/pgdata "${pgdata_mount[@]}" \
     -p "127.0.0.1:$PORT:5432" "$IMAGE" >/dev/null || die "docker run failed"
-
+  RESTART_COMMAND="docker restart $CONTAINER"
   psql_db() {
     docker exec -e "PGPASSWORD=$PASSWORD" "$CONTAINER" \
       psql -h 127.0.0.1 -p 5432 -U "$ADMIN" -d "$1" -v ON_ERROR_STOP=1 -tAc "$2"
   }
+}
+
+provision_server() {
+  if [ "$BACKEND" = docker ]; then
+    echo "==> provisioning $CONTAINER ($IMAGE, disposable PGDATA volume)"
+  else
+    echo "==> provisioning $CONTAINER (local PostgreSQL, disposable PGDATA directory)"
+  fi
+  # Pin an available host port explicitly: Docker can reassign an automatic port on restart.
+  PORT="$("$NODE" -e 'const s = require("node:net").createServer(); s.listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); });')" || die "could not select a host port"
+  if [ "$BACKEND" = docker ]; then start_docker_server; else start_local_server; fi
   psql_admin()    { psql_db postgres "$1"; }
   psql_template() { psql_db "$TEMPLATE" "$1"; }
   for _ in $(seq 1 120); do psql_admin 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
@@ -259,7 +321,7 @@ run_spec_once() {
          COORDINATOR_PG_EXPECTED_USER="$ADMIN"
          COORDINATOR_PG_EXPECTED_SYSTEM_IDENTIFIER="$SYSTEM_ID"
          COORDINATOR_PG_CONTAINER="$CONTAINER"
-         COORDINATOR_PG_RESTART_COMMAND="docker restart $CONTAINER"
+         COORDINATOR_PG_RESTART_COMMAND="$RESTART_COMMAND"
          NODE_OPTIONS="$(pg_matrix_child_node_options)")
   # One database, under all three names a pg spec in this tree looks for. Of the 113, 111 read
   # COORDINATOR_PG_URL; `runner-api/steer-dequeue.pg.spec` reads ORBIT_TEST_PG_URL and
@@ -312,12 +374,12 @@ done
 
 # Confirm only after the whole first pass. Each retry gets a new cluster, not just a clone.
 for index in "${RETRY[@]}"; do
-  docker rm -f -v "$CONTAINER" >/dev/null || die "could not remove first-pass server"
+  stop_server || die "could not remove first-pass server"
   CONTAINER="pccspec-pg-$$-$RANDOM"
   provision_server
   spec="${SPECS[$((index-1))]}"
   base="$(basename "$spec")"
-  echo "==> confirming $base on a fresh PostgreSQL container"
+  echo "==> confirming $base on a fresh PostgreSQL server"
   run_spec_once "$spec" "$index" ".rerun"
   if [ -z "$why" ]; then
     echo "NOT REPRODUCED: $base: ${FIRST_WHY[$index]}; second run clean, no skips"

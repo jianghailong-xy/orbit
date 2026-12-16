@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_6f2146b806c3",
+  "stdinLines": 1,
+  "stdoutLines": 101,
+  "description": "Built-in read/write/edit/bash, symlink-blocked PI_CODING_AGENT_DIR reads, bwrap-isolated scrubbed bash, direct MCP tool calls (allowed + blocked), and Codemode execution."
+}

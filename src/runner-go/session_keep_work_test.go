@@ -166,6 +166,12 @@ func TestRemoteSubagentNotStoppedWhenItsCoordinatorHandsOver(t *testing.T) {
 	stops := s.remoteStops
 	s.remoteStatus, s.remoteResult = subagentStatusDone, "built"
 	s.mu.Unlock()
+	// Until it reads the end it goes on asking, and after this test would ask whichever server got this one's port.
+	waitUntil(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.remoteEndsRead > 0
+	}, "the runner stopped following the remote SubAgent before its end")
 	if stops != 0 {
 		t.Fatalf("a handover asked the server to stop the remote SubAgent %d time(s)", stops)
 	}

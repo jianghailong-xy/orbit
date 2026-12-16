@@ -1234,6 +1234,9 @@ final class AppModel {
             return APIClient.failureReason(error)
         }
         logout()
+        // The account is gone: the login page no longer offers its email.
+        UserDefaults.standard.removeObject(forKey: Self.emailKey)
+        email = ""
         return nil
     }
 

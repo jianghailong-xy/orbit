@@ -155,6 +155,14 @@ func fuseAttr(n *mountNode) []byte {
 	return b
 }
 
+// localEntryValid is how long the kernel may keep the name of a local directory, or of a directory above one, before
+// it asks again. A local directory is the mountpoint of its bind, and gVisor unmounts whatever is mounted on or below a
+// FUSE name whose revalidation fails, including a LOOKUP abandoned because the walking thread was killed; the
+// directory then shows the daemon's empty placeholder, which refuses writes with EBUSY. These nodes keep their
+// identity for the whole mount (mountCache.vacate), so the kernel never needs to ask, and a name it never revalidates
+// cannot fail.
+const localEntryValid = 365 * 24 * time.Hour
+
 func (d *mountDaemon) attributes(n *mountNode, entry bool) []byte {
 	tk := time.Duration(d.open.Tk) * time.Millisecond
 	n.kernelUntil = d.now().Add(tk)
@@ -167,12 +175,16 @@ func (d *mountDaemon) attributes(n *mountNode, entry bool) []byte {
 	}
 	n.refs++
 	d.cache.nodes[n.ino] = n
+	entrySec, entryNs := sec, ns
+	if n.local || n.localParent {
+		entrySec, entryNs = uint64(localEntryValid/time.Second), 0
+	}
 	b := make([]byte, 40, 128)
 	native.PutUint64(b, n.ino)
 	native.PutUint64(b[8:], 1)
-	native.PutUint64(b[16:], sec)
+	native.PutUint64(b[16:], entrySec)
 	native.PutUint64(b[24:], sec)
-	native.PutUint32(b[32:], ns)
+	native.PutUint32(b[32:], entryNs)
 	native.PutUint32(b[36:], ns)
 	return append(b, fuseAttr(n)...)
 }
@@ -603,8 +615,8 @@ func (d *mountDaemon) remoteLookup(k *fuseCall, p mountPath) (*mountNode, unix.E
 			n.seenAt = d.now()
 		}
 	}, finish: func(r *replyBody) {
-		if r.Errno == uint32(unix.ENOENT) {
-			d.cache.remove(d.cache.find(p))
+		if n := d.cache.find(p); r.Errno == uint32(unix.ENOENT) && n != nil && !n.local && !n.localParent {
+			d.cache.remove(n)
 		}
 	}})
 	if e != 0 {
@@ -628,7 +640,7 @@ func (d *mountDaemon) lookup(k *fuseCall, parent *mountNode, cp mountPath) (*mou
 	switch {
 	case parent.local:
 		return nil, unix.ENOENT
-	case child != nil && (child.local || child.localParent && child.Gen.ID == (mountFileID{})):
+	case child != nil && (child.local || child.localParent):
 	case d.gitSeen(parent, child, cp):
 	case !d.cache.trusted(cp) || d.cache.unseen[child]:
 		var e unix.Errno

@@ -213,6 +213,7 @@ import {
   dragEdgeScrollStep,
   folderDropVerdict,
   sessionRowDraggable,
+  setActiveSessionDrag,
   type DraggedSession,
 } from '../lib/sessionDrag';
 import {
@@ -11243,9 +11244,9 @@ export function WorkspaceView({
       projectId: s.projectMembership?.projectId });
   };
   // ── Drag a row onto a folder (lib/sessionDrag): Move…'s first group, as a shortcut ──
-  // Somewhere to drop: the workspace's folder rows, or on a folder's page its head (No Folder).
-  const dropTargetsShown = !listProjectId && !!scopeWorkspaceId &&
-    (!!openFolder || (folderListing?.folders.length ?? 0) > 0);
+  // Somewhere to drop: the workspace's folder rows, on a folder's page its head (No Folder), and
+  // always the sidebar's other workspaces (Move… → Another Workspace, confirmed as there).
+  const dropTargetsShown = !listProjectId && !!scopeWorkspaceId;
   const { fileInFolder } = useSessionFolderFiling();
   // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
   const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
@@ -11268,9 +11269,12 @@ export function WorkspaceView({
       ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
       : [];
     if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
-    setDraggedSession({ ...dragged(s), ...(group.length > 1 ? { with: group } : {}) });
+    const drag = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}) };
+    setDraggedSession(drag);
+    setActiveSessionDrag(drag);
   };
   const endSessionDrag = (): void => {
+    setActiveSessionDrag(null);
     setDraggedSession(null);
     setDropHover(undefined);
   };
@@ -11992,7 +11996,9 @@ export function WorkspaceView({
         : (shownAccountLabel ?? shownProviderRow.label)
       : shownProviderRow?.kind === 'opencode'
         ? 'Own sign-in'
-        : (shownProviderRow?.label ?? shownProvider);
+        : shownProviderRow?.kind === 'pi'
+          ? 'Own config'
+          : (shownProviderRow?.label ?? shownProvider);
   // One credential's row — and, under an engine's own sign-in, its accounts. On the sign-in the
   // session is on, those are the ones it moves between (switchAccount); on a session spending a key
   // or a pool of the same engine, the ones a switch onto the sign-in lands on (pickProvider with the
@@ -12119,11 +12125,11 @@ export function WorkspaceView({
   // The machine the session's engine runs on, as its sign-in group names it.
   const runnerLabel = runnerShownName;
   const listedChoices = shownProviderListed ? providerSwitchChoices : providerSwitchChoices.slice(1);
-  const ownCredential = listedChoices.filter((c) => c.kind === 'login' || c.kind === 'opencode');
-  // A Claude subscription token is the one key on Anthropic's protocol OpenCode does not run, so its
-  // absence under OpenCode is said rather than left to be wondered about (board 4 ⑤).
+  const ownCredential = listedChoices.filter((c) => c.kind === 'login' || c.kind === 'opencode' || c.kind === 'pi');
+  // A Claude subscription token is the one key on Anthropic's protocol OpenCode and PI do not run, so its
+  // absence under OpenCode or PI is said rather than left to be wondered about (board 4 ⑤).
   const subscriptionOnly =
-    shownEngine === AgentProvider.OPENCODE
+    shownEngine === AgentProvider.OPENCODE || shownEngine === AgentProvider.PI
       ? configuredProviders.filter(
           (p) => p.runtime === AgentProvider.CLAUDE && p.engines?.length === 1 && p.engines[0] === AgentProvider.CLAUDE,
         )

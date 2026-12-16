@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<style>
+  :root{--blue:#007aff;--t1:#1c1c1e;--t2:#6e6e73;--t3:#8e8e93;--sep:#e5e5ea;--fill:#f2f2f7}
+  *{box-sizing:border-box}
+  body{margin:0;background:#e9ebef;font-family:-apple-system,"SF Pro Text",Inter,"Helvetica Neue",sans-serif;color:var(--t1)}
+  .board{width:1960px;padding:36px}
+  h1{margin:0 0 4px;font-size:26px} .sub{color:#646a73;font-size:14px;margin-bottom:24px}
+  .row{display:flex;gap:28px;align-items:flex-start;margin-bottom:28px}
+  .frame{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .frame h2{margin:0 0 6px;font-size:17px} .cap{font-size:12.5px;color:#646a73;margin:0 0 12px;line-height:1.5;max-width:900px}
+  .num{display:inline-block;width:22px;height:22px;border-radius:11px;background:#1f2329;color:#fff;font-size:13px;text-align:center;line-height:22px;margin-right:6px}
+  .mk{display:inline-block;width:18px;height:18px;border-radius:9px;background:#f5222d;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:18px;vertical-align:middle;margin:0 3px}
+  .pin{position:absolute;width:22px;height:22px;border-radius:11px;background:#f5222d;color:#fff;font-size:12px;font-weight:700;text-align:center;line-height:22px;z-index:9}
+
+  /* iPad, landscape 1180x820 drawn at 0.75 */
+  .ipad{position:relative;width:885px;height:615px;border-radius:26px;border:10px solid #1c1c1e;background:#fff;overflow:hidden;display:flex;font-size:13px}
+  .side{width:240px;background:#f7f7f9;border-right:1px solid var(--sep);padding:30px 12px 12px}
+  .side .h{font-size:20px;font-weight:700;margin:0 4px 12px}
+  .side .it{padding:7px 8px;border-radius:8px;font-size:12.5px;margin-bottom:2px;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .side .it.on{background:var(--blue);color:#fff}
+  .side .it small{display:block;font-size:11px;opacity:.7}
+  .main{flex:1;position:relative;display:flex;flex-direction:column;min-width:0}
+  .nav{height:58px;display:flex;align-items:center;justify-content:center;flex-direction:column;border-bottom:1px solid var(--sep);flex:none}
+  .nav b{font-size:14px} .nav span{font-size:11px;color:var(--t3)}
+  .tx{flex:1;overflow:hidden;padding:14px 22px 0;display:flex;flex-direction:column;gap:10px}
+  .p{font-size:13.5px;line-height:1.5}
+  .tool{border-left:3px solid #2f80ff;padding:3px 10px;font-size:12px;font-family:ui-monospace,Menlo,monospace;color:var(--t2)}
+  .comp{flex:none;margin:8px 16px 12px;border:1px solid var(--sep);border-radius:18px;padding:10px 14px;color:var(--t3);font-size:13px;display:flex;justify-content:space-between;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+  .comp i{font-style:normal;width:26px;height:26px;border-radius:13px;background:var(--blue);display:inline-block}
+
+  /* question card */
+  .card{border:1px solid rgba(0,122,255,.35);border-radius:12px;background:rgba(0,122,255,.045);padding:12px 14px}
+  .ch{display:flex;align-items:center;gap:7px;font-weight:600;font-size:13.5px;margin-bottom:6px}
+  .ch .ic{width:18px;height:18px;border-radius:9px;background:var(--blue);color:#fff;font-size:11px;text-align:center;line-height:18px}
+  .sum{font-size:12.5px;color:var(--t2);line-height:1.45}
+  .act{border-top:1px solid rgba(0,0,0,.08);margin-top:9px;padding-top:9px;color:var(--blue);font-weight:600;font-size:12.5px;display:flex;justify-content:space-between}
+  .q{border:1px solid rgba(0,0,0,.09);border-radius:9px;padding:9px 11px;background:#fff;margin-bottom:8px}
+  .qh{font-size:11px;font-weight:600;color:var(--t3);margin-bottom:2px}
+  .qt{font-size:13px;font-weight:600;line-height:1.4;margin-bottom:7px}
+  .o{display:flex;gap:9px;border:1px solid #e3e4e8;background:#f6f7f9;border-radius:9px;padding:8px 10px;margin-bottom:5px;min-height:44px;align-items:flex-start}
+  .o.on{border-color:rgba(0,122,255,.55);background:rgba(0,122,255,.10)}
+  .o i{font-style:normal;width:18px;height:18px;border-radius:9px;border:1.5px solid #aeaeb2;flex:none;margin-top:1px}
+  .o.on i{border:none;background:var(--blue);color:#fff;font-size:11px;text-align:center;line-height:18px}
+  .o b{font-size:13px;display:block} .o span{font-size:11.5px;color:var(--t2);line-height:1.35}
+  .in{border:1px solid #d1d1d6;border-radius:8px;padding:9px 10px;font-size:12.5px;color:#aeaeb2;background:#fff}
+  .more{font-size:11.5px;color:var(--t3);text-align:center;padding:2px 0 4px}
+  .btns{display:flex;gap:8px;margin-top:10px}
+  .b{font-size:13px;font-weight:600;border-radius:10px;padding:10px 18px;background:#fff;border:1px solid #d1d1d6}
+  .b.pr{background:var(--blue);color:#fff;border-color:var(--blue)} .b.off{opacity:.45}
+
+  /* iPad form sheet */
+  .dim{position:absolute;inset:0;background:rgba(0,0,0,.28);z-index:5}
+  .sheet{position:absolute;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);width:470px;height:520px;background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden}
+  .sbar{height:46px;flex:none;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--sep);font-weight:600;font-size:14px;position:relative}
+  .sbar .x{position:absolute;right:12px;width:26px;height:26px;border-radius:13px;background:var(--fill);color:var(--t2);text-align:center;line-height:26px;font-size:13px}
+  .sbody{flex:1;overflow:hidden;padding:12px 14px}
+  .sfoot{flex:none;border-top:1px solid var(--sep);padding:10px 14px;display:flex;flex-direction:column;gap:7px;background:#fafafa}
+  .sfoot .b{text-align:center}
+
+  /* split view: Orbit narrow beside another app */
+  .other{width:560px;background:repeating-linear-gradient(45deg,#f3f4f6 0 12px,#eceef1 12px 24px);display:flex;align-items:center;justify-content:center;color:#9aa0a6;font-size:15px;border-right:6px solid #1c1c1e}
+  .narrow .sheet{width:300px;height:540px;top:auto;bottom:0;left:0;transform:none;border-radius:14px 14px 0 0;width:100%}
+
+  .notes{font-size:13.5px;line-height:1.65;width:960px}
+  .notes table{border-collapse:collapse;width:100%;font-size:12.5px;margin-top:6px}
+  .notes td,.notes th{border:1px solid #dcdfe4;padding:6px 8px;vertical-align:top;text-align:left}
+  .notes th{background:#f3f4f6}
+  .ask{background:#fff7e6;border:1px solid #ffd591;border-radius:10px;padding:12px 14px;margin-top:14px}
+</style></head>
+<body><div class="board">
+<h1>iPad: should "A question for you" be a pop-up?</h1>
+<div class="sub">① Today: a preview in the conversation · ② Today: tap it and a pop-up covers the conversation · ③ Proposal: the whole card in the conversation, answered there (as on the Mac, board macos-question-card ④) · ④ Narrow window (Split View / Slide Over) keeps the phone's preview + sheet. All HTML sketches, not screenshots.</div>
+
+<div class="row">
+  <div class="frame">
+    <h2><span class="num">1</span>Today · preview in the conversation</h2>
+    <p class="cap"><span class="mk">a</span>Only the first question, cut at 3 lines: you can't see the options here　<span class="mk">b</span>Every answer costs a tap on "View details &amp; act" first, even with half the screen empty</p>
+    <div class="ipad">
+      <div class="side"><div class="h">Sessions</div>
+        <div class="it on">iPad question card<small>Waiting for you</small></div>
+        <div class="it">Release 0.9 notes<small>Done · 2h</small></div>
+        <div class="it">Sandbox idle clock<small>Done · yesterday</small></div></div>
+      <div class="main">
+        <div class="nav"><b>iPad question card</b><span>Waiting for you · just now</span></div>
+        <div class="tx">
+          <div class="tool">Read ApprovalCards.swift ✓</div>
+          <div class="tool">Read ApprovalReview.swift ✓</div>
+          <div class="p">The Mac answers the question card in the conversation since Dec 9; iPad still opens it in a sheet. Two things to settle before I change it:</div>
+          <div class="card" style="position:relative">
+            <span class="pin" style="left:-11px;top:34px">a</span>
+            <div class="ch"><span class="ic">?</span>A question for you</div>
+            <div class="sum">2 questions<br>Where should the iPad answer an agent's question: in the conversation, or in a pop-up over it?</div>
+            <div class="act" style="position:relative"><span>View details &amp; act</span><span>›</span><span class="pin" style="right:-24px;top:-4px">b</span></div>
+          </div>
+        </div>
+        <div class="comp"><span>Message…</span><i></i></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <h2><span class="num">2</span>Today · tap → pop-up (iPad form sheet)</h2>
+    <p class="cap"><span class="mk">c</span>The pop-up hides the agent's message that explains the question　<span class="mk">d</span>Phone-sized full-width buttons in a 470pt box; most of the iPad is a grey backdrop</p>
+    <div class="ipad">
+      <div class="side"><div class="h">Sessions</div>
+        <div class="it on">iPad question card<small>Waiting for you</small></div>
+        <div class="it">Release 0.9 notes<small>Done · 2h</small></div>
+        <div class="it">Sandbox idle clock<small>Done · yesterday</small></div></div>
+      <div class="main">
+        <div class="nav"><b>iPad question card</b><span>Waiting for you · just now</span></div>
+        <div class="tx">
+          <div class="tool">Read ApprovalCards.swift ✓</div>
+          <div class="tool">Read ApprovalReview.swift ✓</div>
+          <div class="p">The Mac answers the question card in the conversation since Dec 9; iPad still opens it in a sheet. Two things to settle before I change it:</div>
+        </div>
+        <div class="comp"><span>Message…</span><i></i></div>
+      </div>
+      <div class="dim"></div>
+      <span class="pin" style="left:700px;top:128px">c</span>
+      <div class="sheet">
+        <div class="sbar">A question for you<span class="x">✕</span></div>
+        <div class="sbody">
+          <div class="qh">Placement</div>
+          <div class="qt">Where should the iPad answer an agent's question?</div>
+          <div class="o on"><i>✓</i><div><b>In the conversation (Recommended)</b><span>Whole card at the tail of the transcript, as on the Mac.</span></div></div>
+          <div class="o"><i></i><div><b>Keep the pop-up</b><span>Preview in the conversation, tap to open a sheet.</span></div></div>
+          <div class="in">Or type your own answer…</div>
+          <div class="qh" style="margin-top:12px">Narrow window</div>
+          <div class="qt">In Split View, what should a narrow Orbit do?</div>
+          <div class="o"><i></i><div><b>Act like the iPhone (Recommended)</b></div></div>
+        </div>
+        <div class="sfoot" style="position:relative"><span class="pin" style="left:4px;top:4px">d</span><span class="b pr off">Submit</span><span class="b">💬 Chat about this</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="frame">
+    <h2><span class="num">3</span>Proposal · the whole card in the conversation</h2>
+    <p class="cap">Full-width iPad draws the card as the Mac does: a box per question, options tapped right there, Submit / Chat under them. A long form scrolls inside the card (the Mac's 360pt cap) so the buttons never leave the screen. Rows keep the 44pt touch height, since this is still a finger. No pop-up, no ✕.</p>
+    <div class="ipad">
+      <div class="side"><div class="h">Sessions</div>
+        <div class="it on">iPad question card<small>Waiting for you</small></div>
+        <div class="it">Release 0.9 notes<small>Done · 2h</small></div>
+        <div class="it">Sandbox idle clock<small>Done · yesterday</small></div></div>
+      <div class="main">
+        <div class="nav"><b>iPad question card</b><span>Waiting for you · just now</span></div>
+        <div class="tx">
+          <div class="p">The Mac answers the question card in the conversation since Dec 9; iPad still opens it in a sheet. Two things to settle before I change it:</div>
+          <div class="card">
+            <div class="ch"><span class="ic">?</span>A question for you</div>
+            <div class="q"><div class="qh">Placement</div>
+              <div class="qt">Where should the iPad answer an agent's question?</div>
+              <div class="o on"><i>✓</i><div><b>In the conversation (Recommended)</b><span>Whole card at the tail of the transcript, as on the Mac.</span></div></div>
+              <div class="o"><i></i><div><b>Keep the pop-up</b><span>Preview in the conversation, tap to open a sheet.</span></div></div>
+              <div class="in">Or type your own answer…</div></div>
+            <div class="more">⋯ question 2 scrolls inside the card ⋯</div>
+            <div class="btns"><span class="b pr off">Submit</span><span class="b">💬 Chat about this</span></div>
+          </div>
+        </div>
+        <div class="comp"><span>Message…</span><i></i></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <h2><span class="num">4</span>Narrow window · unchanged, like the iPhone</h2>
+    <p class="cap">Decided by the window's width, not the device: Orbit in a narrow Split View or Slide Over slot is phone-width, so it keeps the preview, and tapping it opens the sheet from the bottom as on the iPhone.</p>
+    <div class="ipad">
+      <div class="other">Another app</div>
+      <div class="main narrow">
+        <div class="nav"><b>iPad question card</b><span>Waiting for you</span></div>
+        <div class="tx" style="padding:12px 12px 0">
+          <div class="p" style="font-size:12.5px">Two things to settle before I change it:</div>
+          <div class="card">
+            <div class="ch"><span class="ic">?</span>A question for you</div>
+            <div class="sum">2 questions<br>Where should the iPad answer an agent's question…</div>
+            <div class="act"><span>View details &amp; act</span><span>›</span></div>
+          </div>
+        </div>
+        <div class="comp" style="margin:8px 10px 12px"><span>Message…</span><i></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="notes">
+    <b>What changes (full-width iPad only)</b>
+    <table>
+      <tr><th>#</th><th>Today on iPad</th><th>Proposal</th><th>Where</th></tr>
+      <tr><td>a b</td><td>Preview: first question cut at 3 lines, then "View details &amp; act"</td><td>The whole card in the transcript, options tappable in place</td><td>QuestionCard: take the Mac's in-conversation path when the width is regular · ApprovalCards.swift</td></tr>
+      <tr><td>c</td><td>Pop-up covers the message that explains the question</td><td>No pop-up: the message stays above the card</td><td>Same</td></tr>
+      <tr><td>d</td><td>Full-width stacked buttons</td><td>Submit / Chat side by side under the card</td><td>ApprovalActions on regular width</td></tr>
+      <tr><td>—</td><td>44pt rows, iOS type</td><td><b>Kept</b>: still a finger, not a pointer</td><td>ApprovalMetrics unchanged</td></tr>
+      <tr><td>—</td><td>Other long cards (plans, batches, project start) use the pop-up</td><td><b>Unchanged</b>: only the question card moves, as on the Mac</td><td>—</td></tr>
+    </table>
+    <div class="ask"><b>For you to decide</b><br>
+      Q1 Full-width iPad: in the conversation ③ or keep the pop-up ②? <b>Recommended ③</b>: the reason for the question stays on screen, one tap fewer, same as Mac and web desktop.<br>
+      Q2 Narrow iPad window: keep the phone's preview + sheet ④? <b>Recommended: yes</b>, it is phone-width.
+    </div>
+  </div>
+</div>
+</div></body></html>

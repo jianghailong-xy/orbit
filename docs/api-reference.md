@@ -622,7 +622,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/turns/current-work-routing` | body `Object`; path `id` | `SessionsController.routedTurn` |
 | `GET` | `/api/sessions/:id/workflows` | path `id` | `SessionsController.workflowRuns` |
 | `GET` | `/api/sessions/:id/worktree-file` | path `id`; query `path` | `SessionsController.worktreeFile` |
-| `GET` | `/api/sessions/compact` | query `parentSessionId`, `status` | `SessionsController.listCompact` |
+| `GET` | `/api/sessions/compact` | query `folderId`, `parentSessionId`, `status` | `SessionsController.listCompact` |
 | `GET` | `/api/sessions/counts` | — | `SessionsController.counts` |
 | `POST` | `/api/sessions/import` | body `Object` | `SessionsController.importSession` |
 | `POST` | `/api/sessions/import-batch` | body `Object` | `SessionsController.importBatch` |
@@ -997,7 +997,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/service-tokens` | body `Object` | `RunnerServiceTokensController.mint` |
 | `DELETE` | `/api/runner/service-tokens/:id` | path `id` | `RunnerServiceTokensController.revoke` |
 | `POST` | `/api/runner/session-requests/:id/reply` | body `Object`; path `id` | `RunnerSessionsController.replyToRequest` |
-| `GET` | `/api/runner/sessions` | query `parentSessionId`, `status` | `RunnerSessionsController.listSessions` |
+| `GET` | `/api/runner/sessions` | query `folderId`, `parentSessionId`, `status` | `RunnerSessionsController.listSessions` |
 | `POST` | `/api/runner/sessions` | body `Object` | `RunnerSessionsController.createSession` |
 | `DELETE` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.deleteSession` |
 | `GET` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.getSession` |

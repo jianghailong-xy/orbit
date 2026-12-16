@@ -573,7 +573,8 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 	}
 	if view, ok := data.(map[string]interface{}); ok && seedCheckout {
 		if id, _ := view["id"].(string); id != "" {
-			view["seed"] = requestSandboxSeed(id)
+			kind, _ := view["kind"].(string)
+			view["seed"] = requestSandboxSeed(id, kind)
 		}
 	}
 	if view, ok := data.(map[string]any); ok && (len(config) > 0 || name == "sandbox_wake" && sessionID != "" && os.Getenv(envBgSocket) != "") {

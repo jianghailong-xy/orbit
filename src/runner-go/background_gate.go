@@ -99,6 +99,10 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 		switch s.engine {
 		case providerDsh, providerCursor, providerGrok, providerAntigravity:
 			return bgGateVerdict{ask: !s.routineInAuto(spec)}
+		case providerPi:
+			// PI's commands run in Auto's sandbox (pi_session.go); a job runs outside it, so it starts unasked only
+			// when Auto's rule for an unsandboxed command calls it routine.
+			return bgGateVerdict{ask: s.requestSetsEnv(spec) || !autoRoutineCommand(spec.Command, s.execDir, false)}
 		default:
 			return bgGateVerdict{}
 		}

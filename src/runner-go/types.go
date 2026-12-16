@@ -417,6 +417,7 @@ type ModelCatalog struct {
 	Dsh         []ModelInfo `json:"dsh,omitempty"`
 	Cursor      []ModelInfo `json:"cursor,omitempty"`
 	Grok        []ModelInfo `json:"grok,omitempty"`
+	Pi          []ModelInfo `json:"pi,omitempty"`
 }
 
 type ModelInfo struct {
@@ -2035,6 +2036,8 @@ type RunInboxResponse struct {
 	// and no typed termination behind it: a command that outlives this is killed and reported as
 	// exit -1, exactly as one that outlives the default is.
 	AcceptanceTimeoutSeconds int `json:"acceptanceTimeoutSeconds,omitempty"`
+	// fetch numbers the poller's fetch that brought this turn (inboxPoller.stale).
+	fetch int
 }
 
 // AbandonedSteer is a mid-turn message a dead runner process left leased, handed to the process

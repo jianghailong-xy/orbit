@@ -85,7 +85,7 @@ func TestGCWorktreesJudgesPastTheFirstThousand(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gcWorktrees(capReadingServer(t, map[string]bool{"s1002": true}), map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(capReadingServer(t, map[string]bool{"s1002": true}), poolSupervising(), diskUnderTheFloor())
 	left, _ := os.ReadDir(worktreesDir())
 	if len(left) != 1 || left[0].Name() != "s1002" {
 		t.Fatalf("%d checkouts left, want only s1002 (names past the first 1000 must be judged)", len(left))

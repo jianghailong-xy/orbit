@@ -515,6 +515,8 @@ export function subagentRunView(
     /** The workspace a remote run went to (§10), read beside the row; absent for one on the parent's machine. */
     workspace?: { name: string } | null;
     targetMachineName?: string;
+    /** The machine a remote run went to, when its workspace has several (see `SubagentRunView.machineName`). */
+    machineName?: string;
     syncBaseSha?: string | null;
     syncReceivedSha?: string | null;
     attempts?: unknown;
@@ -553,6 +555,7 @@ export function subagentRunView(
     resultSummary: row.resultSummary,
     // The workspace's name now, else the one the decision recorded (a workspace deleted since leaves the column null).
     workspaceName: row.workspace?.name ?? decision.workspace?.name ?? null,
+    ...(row.machineName && { machineName: row.machineName }),
     ...(row.syncBaseSha && {
       targetMachineName: row.targetMachineName,
       syncBaseSha: row.syncBaseSha,

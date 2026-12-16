@@ -626,6 +626,12 @@ func kimiServerRejectedThinking(err error) bool {
 	return strings.Contains(low, "thinking") || strings.Contains(low, "effort") || apiErr.Code == 40001 || apiErr.Status == http.StatusBadRequest
 }
 
+// isKimiPromptConflict is kap-server's PROMPT_ID_CONFLICT (promptIDFor).
+func isKimiPromptConflict(err error) bool {
+	var apiErr *kimiServerAPIError
+	return errors.As(err, &apiErr) && apiErr.Code == 40927
+}
+
 type kimiServerPreparedPrompt struct {
 	content []map[string]interface{}
 	refs    []map[string]interface{}
@@ -750,12 +756,12 @@ type kimiServerPromptPost struct {
 
 type kimiServerActiveTurn struct {
 	orbitTurnID string
-	promptID    string
 	promptBody  map[string]interface{}
 	post        *kimiServerPromptPost // the latest prompt sent for this turn
 	wirePath    string
 	wireFrom    int64
 	attempts    int
+	conflicted  bool // its prompt was sent again after a 40927 (handlePromptConflict)
 
 	kimiTurnID     string
 	kimiTurnNumber int
@@ -798,7 +804,6 @@ func newKimiServerActiveTurn(parentCtx context.Context, orbitTurnID string) *kim
 	ictx, icancel := context.WithCancel(parentCtx)
 	return &kimiServerActiveTurn{
 		orbitTurnID:  orbitTurnID,
-		promptID:     orbitTurnID,
 		itemKinds:    map[string]string{},
 		itemStream:   map[string]int{},
 		tools:        map[string]*kimiServerToolTrack{},
@@ -1188,6 +1193,8 @@ type kimiServerDriver struct {
 	client    *kimiServerClient
 	sessionID string
 
+	// promptsSent counts the prompts and steers sent for each Orbit turn (promptIDFor).
+	promptsSent   map[string]int
 	turn          *kimiServerActiveTurn
 	cut           turnCommands
 	stopTimer     *time.Timer
@@ -1280,6 +1287,38 @@ func (d *kimiServerDriver) startOrResumeSession(ctx context.Context) (string, er
 	return sid, nil
 }
 
+// promptIDFor is the prompt_id the next prompt or steer of an Orbit turn goes under: the turn's own id, and for one sent
+// again the turn's id with a number. kap-server binds a prompt_id to the route and body first sent under it, for the
+// session and as long as its process runs (beginPromptAttempt): another request under it is 40927
+// PROMPT_ID_CONFLICT, and the same request again is answered without running anything.
+func (d *kimiServerDriver) promptIDFor(orbitTurnID string) string {
+	sent := d.promptsSent[orbitTurnID]
+	d.promptsSent[orbitTurnID]++
+	if sent == 0 {
+		return orbitTurnID
+	}
+	return fmt.Sprintf("%s-retry-%d", orbitTurnID, sent)
+}
+
+// handlePromptConflict is a 40927 for the running turn: Kimi has seen the prompt's id with another request and ran
+// nothing for this one. The prompt goes again once under an id of its own. Refused again, the turn ends interrupted
+// with Kimi's words, not failed: a failed turn ends the session.
+func (d *kimiServerDriver) handlePromptConflict(conflict error) {
+	turn := d.turn
+	logln("kimi PROMPT_ID_CONFLICT for", d.job.SessionID+", turn", turn.orbitTurnID+":", conflict.Error())
+	if !turn.conflicted && !turn.interrupted {
+		turn.conflicted = true
+		d.sendPromptAsync(turn, turn.orbitTurnID, map[string]interface{}{
+			"content":   turn.promptBody["content"],
+			"prompt_id": d.promptIDFor(turn.orbitTurnID),
+		})
+		return
+	}
+	d.emit(evError, map[string]interface{}{"message": conflict.Error()})
+	turn.interrupted = true
+	d.finishTurn(nil, "")
+}
+
 func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	if !d.waitTurnPermit(d.ctx) {
 		return
@@ -1305,7 +1344,7 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	turn := newKimiServerActiveTurn(d.ctx, resp.TurnID)
 	turn.promptBody = map[string]interface{}{
 		"content":   prepared.content,
-		"prompt_id": resp.TurnID,
+		"prompt_id": d.promptIDFor(resp.TurnID),
 	}
 	d.turn = turn
 	d.emit(evUserDelivery, map[string]interface{}{
@@ -1406,7 +1445,7 @@ func (d *kimiServerDriver) handleSteerSubmit(sub kimiServerSteerReq) {
 	client := d.client
 	body := map[string]interface{}{
 		"content":   sub.prepared.content,
-		"prompt_id": resp.TurnID,
+		"prompt_id": d.promptIDFor(resp.TurnID),
 	}
 	client.wg.Add(1)
 	go func() {
@@ -2066,7 +2105,7 @@ func (d *kimiServerDriver) handleTurnEnded(turn *kimiServerActiveTurn, ev map[st
 			turn.wireFrom = wireFrom
 			retryBody := map[string]interface{}{
 				"content":   turn.promptBody["content"],
-				"prompt_id": fmt.Sprintf("%s-retry-%d", turn.promptID, turn.attempts),
+				"prompt_id": d.promptIDFor(turn.orbitTurnID),
 			}
 			d.sendPromptAsync(turn, turn.orbitTurnID, retryBody)
 			return
@@ -2303,6 +2342,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 		gauge:          &kimiUsageGauge{},
 		compaction:     newACPUpdateCompactionTracker(emit),
 		client:         client,
+		promptsSent:    map[string]int{},
 		promptErrCh:    make(chan kimiServerPromptErr, 4),
 		steerSubmitCh:  make(chan kimiServerSteerReq, 8),
 		steerDoneCh:    make(chan kimiServerSteerOutcome, 8),
@@ -2454,9 +2494,13 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				if perr.cancelled {
 					d.turn.interrupted = true
 					d.finishTurn(nil, "")
+				} else if isKimiPromptConflict(perr.err) {
+					d.handlePromptConflict(perr.err)
 				} else if perr.err != nil {
 					d.finishTurn(nil, kimiServerAuthMessage(perr.err))
 				}
+			} else if perr.err != nil {
+				logln("kimi prompt error for turn", perr.orbitTurnID, "of", job.SessionID, "after it ended, ignored:", perr.err)
 			}
 			if d.draining && d.turn == nil {
 				return stCancelled, true, false
@@ -2472,7 +2516,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			}
 
 		case resp := <-inboxCh:
-			if d.draining || resp == nil {
+			if d.draining || resp == nil || inbox.stale(resp) {
 				continue
 			}
 			switch resp.Kind {

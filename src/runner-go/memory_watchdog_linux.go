@@ -389,10 +389,16 @@ func (w *memoryWatchdog) sample(now func() time.Time) {
 	if killed {
 		w.settleUntil = now().Add(memoryWatchdogSettleWindow)
 		w.notify(victim.session, fmt.Sprintf(
-			"The runner stopped %s (PID %d) because memory excluding reclaimable cache reached %d MiB of the container's %d MiB limit.",
-			description, victim.leader.pid, (limit-available)>>20, limit>>20))
+			"The runner stopped %s (PID %d) because memory excluding reclaimable cache reached %d MiB of the container's %d MiB limit. %s",
+			description, victim.leader.pid, (limit-available)>>20, limit>>20, memorySandboxHint))
 	}
 }
+
+// memorySandboxHint tells the agent whose tool was stopped where to run it
+// instead, so it does not retry the same command on this runner.
+const memorySandboxHint = "Do not run it again here: run memory-heavy work such as builds and test suites in an Orbit Cloud sandbox. " +
+	"Create one with sandbox_create (seed checkout copies this checkout; each cpu core brings 4 GiB of memory, so ask for enough), " +
+	"run the command with bg_run and its sandbox id, and stop the sandbox when you are done."
 
 func memoryProcessSize(p memoryProcess) uint64 {
 	// Pss includes mapped shmem (including memfd) and divides shared pages
