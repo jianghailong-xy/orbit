@@ -87,7 +87,7 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 	client, err := startPiRPC(ctx, piProcess{node: spec.Node, args: spec.Args, env: spec.Env, cwd: spec.Cwd,
 		sessionID: c.parent.SessionID, secrets: spec.Secrets}, mapper.handle, bridge.request)
 	if err != nil {
-		return failed(fmt.Errorf("failed to start PI: %w", err))
+		return failed(fmt.Errorf("failed to start Pi: %w", err))
 	}
 	bridge.answer = client.answerDialog
 	c.started(client.cmd)
@@ -111,7 +111,7 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 		if ctx.Err() != nil {
 			return cancelled()
 		}
-		return failed(fmt.Errorf("PI did not report its session: %w", err))
+		return failed(fmt.Errorf("Pi did not report its session: %w", err))
 	}
 	sessionID := firstString(state, "sessionId")
 	mapper.mu.Lock()
@@ -136,7 +136,7 @@ func runPiChild(ctx context.Context, c subagentChild) (ExecResult, string, error
 		defer cancel()
 		if err := client.abort(abortCtx); err != nil {
 			// A PI that does not settle is ended, which ends the prompt waited on below.
-			client.fail(errors.New("PI did not settle a stopped SubAgent"))
+			client.fail(errors.New("Pi did not settle a stopped SubAgent"))
 		}
 	}()
 	data, promptErr := client.call(context.Background(), map[string]interface{}{"type": "prompt", "message": c.prompt})

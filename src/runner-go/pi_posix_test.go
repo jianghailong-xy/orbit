@@ -137,7 +137,7 @@ func TestPiAutoChildWithoutSandboxReportsTheNotice(t *testing.T) {
 			notes = append(notes, note)
 		}
 	}
-	want := "PI's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."
+	want := "Pi's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."
 	if len(notes) != 1 || notes[0]["notice"] != want || notes[0]["provider"] != providerPi {
 		t.Fatalf("sandbox notices = %v, want one saying %q", notes, want)
 	}

@@ -43,8 +43,8 @@ const claudeSubKey: ConfiguredProvider = {
 
 describe('PI engine in Web UI helpers', () => {
   it('exposes PI label, built-in pi provider entry, and compatible BYOK keys only', () => {
-    expect(ENGINE_CLI_NAMES[AgentProvider.PI]).toBe('PI');
-    expect(ENGINE_CLI_NAME.pi).toBe('PI');
+    expect(ENGINE_CLI_NAMES[AgentProvider.PI]).toBe('Pi');
+    expect(ENGINE_CLI_NAME.pi).toBe('Pi');
     expect(providerEngines(AgentProvider.PI)).toEqual([AgentProvider.PI]);
     expect(providerIdentityResolved(AgentProvider.PI, false)).toBe(true);
 
@@ -58,7 +58,7 @@ describe('PI engine in Web UI helpers', () => {
     expect(choices[0]).toMatchObject({
       slug: 'pi',
       kind: 'pi',
-      label: "PI's own config",
+      label: "Pi's own config",
       labelDetail: '~/.pi/agent',
     });
 
@@ -68,7 +68,7 @@ describe('PI engine in Web UI helpers', () => {
     });
     const piEngine = engines.find((e) => e.slug === AgentProvider.PI);
     expect(piEngine).toBeDefined();
-    expect(piEngine?.label).toBe('PI');
+    expect(piEngine?.label).toBe('Pi');
     expect(piEngine?.provider?.slug).toBe('pi');
   });
 

@@ -33,7 +33,7 @@ describe('engines', () => {
       dsh: 'DeepSeek Harness',
       cursor: 'Cursor CLI',
       grok: 'Grok Build',
-      pi: 'PI',
+      pi: 'Pi',
     });
     for (const engine of ALL_ENGINES) expect(isEngine(engine)).toBe(true);
     expect(isEngine('deepseek-harness')).toBe(false);

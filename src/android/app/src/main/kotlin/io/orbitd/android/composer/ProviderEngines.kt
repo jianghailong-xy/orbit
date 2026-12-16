@@ -30,7 +30,7 @@ object ProviderEngines {
 
     /** Each engine's CLI by its own product name: what every engine list, title and pin says. */
     val ENGINE_CLI_NAMES = mapOf(CLAUDE to "Claude Code", CODEX to "Codex", KIMI to "Kimi Code", ANTIGRAVITY to "Antigravity CLI",
-        OPENCODE to "OpenCode", DSH to "DeepSeek Harness", CURSOR to "Cursor CLI", GROK to "Grok Build", PI to "PI")
+        OPENCODE to "OpenCode", DSH to "DeepSeek Harness", CURSOR to "Cursor CLI", GROK to "Grok Build", PI to "Pi")
 
     /** The name Claude Code gives a Claude api id — `claude-opus-5-5` is "Opus 5.5", `claude-haiku-4-5` "Haiku 4.5" (web
      *  `claudeModelName`, the runner's claudeModelID in reverse) — for a model the runner's catalogue has no row for: a runner whose

@@ -37,13 +37,13 @@ const key = (
 ): EngineCredential => ({ kind: 'key', runtime, presetSlug, baseUrl, subscriptionToken });
 
 describe('P1 PI engine in @orbit/shared', () => {
-  it('registers PI as the ninth engine with display name PI and multi-vendor model passthrough', () => {
+  it('registers PI as the ninth engine with display name Pi and multi-vendor model passthrough', () => {
     expect(AgentProvider.PI).toBe('pi');
     expect(ALL_ENGINES[ALL_ENGINES.length - 1]).toBe(AgentProvider.PI);
     expect(ALL_ENGINES).toHaveLength(9);
-    expect(ENGINE_CLI_NAMES[AgentProvider.PI]).toBe('PI');
+    expect(ENGINE_CLI_NAMES[AgentProvider.PI]).toBe('Pi');
     expect(isEngine('pi')).toBe(true);
-    for (const bad of ['PI', 'pi-cli', 'pi-coding-agent', ' pi']) expect(isEngine(bad)).toBe(false);
+    for (const bad of ['PI', 'Pi', 'pi-cli', 'pi-coding-agent', ' pi']) expect(isEngine(bad)).toBe(false);
     expect(DEFAULT_MODEL_BY_PROVIDER[AgentProvider.PI]).toBe('');
     expect(modelForProvider(AgentProvider.PI)).toBe('');
     for (const model of [
@@ -177,7 +177,7 @@ describe('P1 PI engine in @orbit/shared', () => {
 
     const invalid = derivePermissionSemantics(AgentProvider.PI, 'not-a-mode');
     expect(invalid).toMatchObject({ unapproved: 'deny', approvalSupport: 'full', honored: false });
-    expect(invalid.shortNote).toMatch(/unsupported on PI/);
+    expect(invalid.shortNote).toMatch(/unsupported on Pi/);
   });
 
   it('uses resident json-rpc transport with SESSION_PI_STEER_V1 gating', () => {

@@ -513,7 +513,7 @@ function openCodeOwnChoice(sources: ChoiceSources): ProviderChoice {
 function piOwnChoice(sources: ChoiceSources): ProviderChoice {
   return {
     slug: AgentProvider.PI,
-    label: "PI's own config",
+    label: "Pi's own config",
     kind: 'pi',
     labelDetail: '~/.pi/agent',
     ...brandForProvider(AgentProvider.PI, ENGINE_CLI_NAMES[AgentProvider.PI]),

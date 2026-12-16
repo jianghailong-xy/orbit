@@ -577,7 +577,7 @@ public enum SessionProviderChoices {
         let missing = piMissing(sources.engines)
         return ProviderChoice(
             slug: "pi",
-            label: "PI's own config",
+            label: "Pi's own config",
             kind: .pi,
             brandKey: nil,
             modelLabel: modelLabel(engine: "pi", provider: "pi", sources: sources),
