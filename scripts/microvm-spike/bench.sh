@@ -5,7 +5,8 @@
 #   bench.sh ENV prep                 untimed setup: the source tree, warm npm and Go module caches, @orbit/shared built
 #   bench.sh ENV npmclean REP         removing node_modules, to stable storage (rm -rf, then sync)
 #   bench.sh ENV npmci REP            npm ci from the warm cache, node_modules removed first
-#   bench.sh ENV vitest REP           the web suite (npm test in src/web: vitest run --maxWorkers=2)
+#   bench.sh ENV vitest REP           a fixed twelfth of the web suite's files (npm test in src/web, vitest's --shard=1/12)
+#   bench.sh ENV vitestfull REP       all of it: 819 files, of which the runc Pod on .3 finished 252 in 20 minutes
 #   bench.sh ENV goclean REP          emptying Go's build cache, so that gocompile starts at once
 #   bench.sh ENV gocompile REP        runner-go: every package's test binary from an empty build cache
 #   bench.sh ENV goslice REP          runner-go: the small packages' tests and a fixed slice of the main package's
@@ -56,7 +57,7 @@ tightest() {
 }
 details() {
   case "$1" in
-    vitest) grep -aE '^\s*(Test Files|Tests)\s' "$LOG" | tr -s ' ' | tr '\n' ';' ;;
+    vitest|vitestfull) grep -aE '^\s*(Test Files|Tests)\s' "$LOG" | tr -s ' ' | tr '\n' ';' ;;
     gocompile|goslice) echo "ok=$(grep -ac '^ok' "$LOG") fail=$(grep -acE '^(--- FAIL|FAIL)' "$LOG")" ;;
     *) tail -c 300 "$LOG" | tr '\n\t' '  ' | tr -cd '[:print:]' | tail -c 120 ;;
   esac
@@ -82,7 +83,10 @@ npmci)
   timed npmci npm ci --prefer-offline --no-audit --no-fund
   ;;
 vitest)
-  cd "$TREE/src/web" && timed vitest npm test
+  cd "$TREE/src/web" && timed vitest npm test -- --shard=1/12
+  ;;
+vitestfull)
+  cd "$TREE/src/web" && timed vitestfull npm test
   ;;
 goclean)
   cd "$TREE/src/runner-go" && timed goclean sh -c 'go clean -cache && sync'
