@@ -528,8 +528,8 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
   if (row.kind === 'LANDED_WITHOUT_CONFIRMATION') {
     // The card's title already says where the work went and that nobody confirmed it: this line is
     // only the decision.
-    return 'Accept to keep the change and close this item. To undo the change, ask the coordinator in '
-      + 'chat to file a revert task.';
+    return 'Accept to keep the change and close this item. To undo the change, use Chat about this to '
+      + 'have the coordinator file a revert task.';
   }
   // §10.6 O-J4 · §10.8: the project's observations failing — about its line, not a task — and the door
   // both holders' cells have is the observation itself.

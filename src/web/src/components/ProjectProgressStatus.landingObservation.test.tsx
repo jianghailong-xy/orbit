@@ -125,8 +125,8 @@ const LANDED: ProjectOpenItemRow = {
   delivery: { state: 'NOT_REQUIRED', sessionId: COORDINATOR, at: null },
   actions: ['ACCEPT', 'OPEN_TASK_SESSION'],
   requiredAction:
-    'Accept to keep the change and close this item. To undo the change, ask the coordinator in chat to '
-    + 'file a revert task.',
+    'Accept to keep the change and close this item. To undo the change, use Chat about this to have the '
+    + 'coordinator file a revert task.',
   primaryAction: 'ACCEPT',
   question: null,
   facts: null,

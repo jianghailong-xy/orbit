@@ -31,7 +31,7 @@ final class LandedItemCardShotsTests: XCTestCase {
          "sessionId":\(sessionLink == nil ? "null" : #""1TtLoginRedirectRun01""#),
          "delivery":{"state":"NOT_REQUIRED","sessionId":"34nkUBJx4xYwNbGqVojH7","at":null},
          "actions":["ACCEPT","OPEN_TASK_SESSION"],"primaryAction":"ACCEPT",
-         "requiredAction":"Accept to keep the change and close this item. To undo the change, ask the coordinator in chat to file a revert task."}
+         "requiredAction":"Accept to keep the change and close this item. To undo the change, use Chat about this to have the coordinator file a revert task."}
         """
         let row = try JSONDecoder().decode(ProjectOpenItemRow.self, from: Data(json.utf8))
         return LandedItemCard(row: row, sessionLink: sessionLink, canAccept: true, sending: false,

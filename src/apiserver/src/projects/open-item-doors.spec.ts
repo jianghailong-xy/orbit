@@ -818,8 +818,8 @@ test('§10.7 §10.8: LANDED_WITHOUT_CONFIRMATION has one cell, the owner\'s, led
   // No coordinator cell: a row that somehow names one finds nothing to offer.
   assert.equal(cellForOpenItem({ ...rowForCell(cell!), assignee: 'COORDINATOR' }), null);
   assert.equal(openItemRequiredAction({ ...row, state: 'OPEN', mainBranch: 'main' }),
-    'Accept to keep the change and close this item. To undo the change, ask the coordinator in chat to file a '
-    + 'revert task.');
+    'Accept to keep the change and close this item. To undo the change, use Chat about this to have the '
+    + 'coordinator file a revert task.');
 });
 
 /**
