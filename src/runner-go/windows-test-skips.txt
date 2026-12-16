@@ -1224,6 +1224,8 @@ TestWikiFolderStoreKeepsAFolderHoldingWorktrees | shells/process | skips itself 
 TestWikiFolderStoreKeepsPathsAGitRefuses | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestWikiFolderStoreSaysWhyASnapshotWasNotKept | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestManagedLinuxEngineRunnableFastPathAndLiveProbeFallbacks | not Windows | skips itself on Windows: managed Linux image engineRunnable manifest fast-path only applies on Linux Pods [tool_versions_test.go]
+TestPiAutoChildSandbox | engines | Non-Windows file: a PI SubAgent in Auto, whose commands run in bwrap or sandbox-exec; reads the grant broker's Unix socket [pi_posix_test.go]
+TestPiAutoChildWithoutSandboxReportsTheNotice | engines | Non-Windows file: a PI SubAgent in Auto, whose commands run in bwrap or sandbox-exec; the notice when the machine has neither [pi_posix_test.go]
 TestPiReplayGateApprovalThroughTheSessionLoop | engines | Non-Windows file: PI's fixture replays run the session loop against the DSH lifecycle's control plane and check by signal that PI's process is gone [pi_replay_test.go]
 TestPiReplaySteerIsAcknowledgedByItsClaimReceipt | engines | Non-Windows file: PI's fixture replays run the session loop against the DSH lifecycle's control plane and check by signal that PI's process is gone [pi_replay_test.go]
 TestPiReplayInterruptAbortsTheTurn | engines | Non-Windows file: PI's fixture replays run the session loop against the DSH lifecycle's control plane and check by signal that PI's process is gone [pi_replay_test.go]
