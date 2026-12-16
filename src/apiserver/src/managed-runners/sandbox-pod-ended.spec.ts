@@ -1,13 +1,14 @@
 /**
  * When a run Pod that ended by itself stopped holding its compute (podEndedAt, sandbox-lifecycle.ts): its run is billed
  * to that moment, not to the moment a step saw it (docs/sandbox-design.md §9). A time Kubernetes does not give, or one
- * outside the run, is the moment it was seen.
+ * outside the run, is the moment it was seen. A Pod whose node stopped reporting ended when its node was marked
+ * unreachable (nodeLostAt).
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Pod } from './kube-client';
-import { podEndedAt } from './sandbox-lifecycle';
+import { nodeLostAt, podEndedAt } from './sandbox-lifecycle';
 
 const started = new Date('2026-12-05T08:00:00.000Z');
 const seen = new Date('2026-12-05T09:00:00.000Z');
@@ -38,4 +39,26 @@ test('no time, or one outside the run, is the moment it was seen', () => {
   assert.equal(podEndedAt(ended('Failed', '2026-12-05T07:59:59Z'), started, seen), seen, 'before the run: a skewed clock');
   assert.equal(podEndedAt(ended('Failed', '2026-12-05T09:00:01Z'), started, seen), seen, 'after it was seen');
   assert.equal(podEndedAt({ metadata: { name: 'run' }, spec: {}, status: { phase: 'Running' } } as unknown as Pod, started, seen), seen);
+});
+
+const conditioned = (ready: string, containersReady: string, at = '2026-12-05T08:10:00Z'): Pod =>
+  ({
+    metadata: { name: 'run' },
+    spec: {},
+    status: { phase: 'Running', conditions: [{ type: 'ContainersReady', status: containersReady }, { type: 'Ready', status: ready, lastTransitionTime: at }] },
+  }) as unknown as Pod;
+
+test('a node that stopped reporting: Ready False with ContainersReady True, from when it was marked', () => {
+  assert.equal(nodeLostAt(conditioned('False', 'True'))?.toISOString(), '2026-12-05T08:10:00.000Z');
+  assert.equal(nodeLostAt(conditioned('False', 'False')), null, 'the kubelet took a container down: it sets both');
+  assert.equal(nodeLostAt(conditioned('True', 'True')), null);
+  assert.equal(nodeLostAt(conditioned('False', 'True', 'not a time')), null);
+  assert.equal(nodeLostAt({ metadata: { name: 'run' }, spec: {}, status: { phase: 'Running' } } as unknown as Pod), null, 'no conditions');
+  assert.equal(podEndedAt(conditioned('False', 'True'), started, seen).toISOString(), '2026-12-05T08:10:00.000Z');
+});
+
+test('of several ends, the earliest', () => {
+  const evicted = conditioned('False', 'True');
+  evicted.metadata.deletionTimestamp = '2026-12-05T08:15:30Z';
+  assert.equal(podEndedAt(evicted, started, seen).toISOString(), '2026-12-05T08:10:00.000Z', 'marked unreachable before its eviction');
 });

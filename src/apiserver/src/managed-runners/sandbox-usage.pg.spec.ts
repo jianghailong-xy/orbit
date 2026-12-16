@@ -11,7 +11,8 @@
  *       ends it, and the months are the current one first with the account's total and each sandbox's share; this
  *       month's days are split at UTC midnight the same way;
  *   (3) a run that ends by itself (its Pod killed at its memory limit) ends at that moment, as Kubernetes recorded it,
- *       not when the apiserver saw it;
+ *       not when the apiserver saw it; one whose node stops reporting is LOST after Kubernetes' own five minutes, and
+ *       billed only to when its node was marked unreachable, not on to its stop time;
  *   (4) the figure is recorded, not sampled: another apiserver of the deployment, started later, answers the same;
  *   (5) the history is every line in order (created, each stop with its reason, each wake, the delete with its date)
  *       and the list keeps a deleted sandbox;
@@ -29,6 +30,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
+import type { Pod } from './kube-client';
 import { sandboxRunPodName } from './managed-sandbox-pods';
 import { SandboxControl, type SandboxCaller } from './sandbox-control';
 import type { SandboxRuntime } from './sandbox-worker';
@@ -164,6 +166,25 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     assert.deepEqual(await runsOf(sandbox.id), [[1000, '2026-12-05T08:00:00.000Z', '2026-12-05T08:20:00.000Z']]);
     at(w, '2026-12-05T12:00:00.000Z');
     assert.deepEqual((await controlOf(w).usage(owner(accountId), w.clock.now)).sandboxes, [{ sandboxId: sandbox.id, coreHours: 0.333 }]);
+  });
+
+  await t.test('(3) a run whose node stops reporting is LOST after five minutes, billed to when it was marked unreachable', async () => {
+    const w = await sandboxWorld(db);
+    const accountId = await w.account();
+    at(w, '2026-12-06T08:00:00.000Z');
+    await ready(w);
+    const sandbox = await w.running(accountId, null);
+    // The node controller marks the Pod not ready and leaves ContainersReady as the kubelet last said it.
+    w.cluster.mutate<Pod>('pods', sandboxRunPodName(sandbox.id), (pod) => {
+      pod.status = { ...pod.status, conditions: [{ type: 'ContainersReady', status: 'True' }, { type: 'Ready', status: 'False', lastTransitionTime: '2026-12-06T08:10:00.000Z' }] };
+    });
+    at(w, '2026-12-06T08:14:59.000Z');
+    await w.lifecycle.advance(sandbox.id);
+    assert.equal((await w.row(sandbox.id)).state, 'RUNNING', 'not yet: Kubernetes waits five minutes too');
+    at(w, '2026-12-06T08:15:00.000Z');
+    const stopped = await w.drive(sandbox.id, 'STOPPED');
+    assert.equal(stopped.stopReason, 'LOST');
+    assert.deepEqual(await runsOf(sandbox.id), [[1000, '2026-12-06T08:00:00.000Z', '2026-12-06T08:10:00.000Z']]);
   });
 
   await t.test('(4) recorded, not sampled: an apiserver started later answers the same', async () => {

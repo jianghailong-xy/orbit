@@ -930,17 +930,23 @@ export class SandboxLifecycle {
     return seeding;
   }
 
-  /** RUNNING and SEEDING: its run Pod gone or failed under it is LOST, killed at its memory limit OUT_OF_MEMORY (§6). */
+  /**
+   * RUNNING and SEEDING: its run Pod gone or failed under it is LOST, killed at its memory limit OUT_OF_MEMORY (§6). A
+   * Pod whose node has stopped reporting for NODE_LOST_AFTER_MS is LOST too, whether or not Kubernetes evicts it (it
+   * does not when every node is down), so it is not billed on to its stop time.
+   */
   private async watch(row: ManagedSandbox): Promise<boolean> {
     const pod = await this.kube.pods.get(sandboxRunPodName(row.id));
     const seen = sandboxPodState(pod);
-    if (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN') return row.state === 'SEEDING';
+    const lostAt = pod && (seen.state === 'RUNNING' || seen.state === 'UNKNOWN') ? nodeLostAt(pod) : null;
+    const nodeLost = lostAt !== null && this.now().getTime() - lostAt.getTime() >= NODE_LOST_AFTER_MS;
+    if (!nodeLost && (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN')) return row.state === 'SEEDING';
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
     // A Windows machine that was ready records its watchdog's reason as LOST, unless it is a proven network breach or a
     // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6).
-    const detail = !pod ? null : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : null;
-    const breach = row.kind === 'WINDOWS' ? !!pod && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
+    const detail = !pod || nodeLost ? null : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : null;
+    const breach = row.kind === 'WINDOWS' ? !!pod && !nodeLost && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
     const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
     // Its run is billed to the moment its Pod ended, when Kubernetes says when, not to the moment this step saw it.
@@ -951,7 +957,7 @@ export class SandboxLifecycle {
       return true;
     });
     if (moved) this.waiting.delete(row.id);
-    if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
+    if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${nodeLost ? `on a node that has not reported since ${lostAt!.toISOString()}` : pod ? describePod(pod) : 'gone'}`);
     if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
     return true;
   }
@@ -2059,18 +2065,37 @@ export function oomKilled(pod: Pod): boolean {
   return pod.status?.reason === 'OOMKilled' || all.some((c) => c.state?.terminated?.reason === 'OOMKilled');
 }
 
+/** How long a run Pod's node may go without reporting before its sandbox is LOST: Kubernetes' own wait before it evicts. */
+export const NODE_LOST_AFTER_MS = 300_000;
+
 /**
- * When a run Pod that ended by itself stopped holding its compute: the last of its containers' recorded ends, or for one
- * being deleted under it, the moment its deletion takes effect. A time Kubernetes does not give, or one outside the run
- * (before `runStartedAt` or after `now`, as a skewed clock would give), is `now`, the moment the end was seen.
+ * When the node controller marked a Pod not ready because its node stopped reporting, or null. It sets only the Pod's
+ * Ready condition False and leaves ContainersReady as the kubelet last said it; a kubelet that takes a container down
+ * sets both, and a sandbox Pod has no readiness probe or gate to set Ready alone.
+ */
+export function nodeLostAt(pod: Pod): Date | null {
+  const conditions = pod.status?.conditions ?? [];
+  const ready = conditions.find((c) => c.type === 'Ready');
+  if (ready?.status !== 'False' || conditions.find((c) => c.type === 'ContainersReady')?.status !== 'True') return null;
+  const at = Date.parse(ready.lastTransitionTime ?? '');
+  return Number.isNaN(at) ? null : new Date(at);
+}
+
+/**
+ * When a run Pod that ended by itself stopped serving: the earliest of the last of its containers' recorded ends, the
+ * moment its deletion takes effect, and the moment its node was marked unreachable. A time Kubernetes does not give,
+ * or one outside the run (before `runStartedAt` or after `now`, as a skewed clock would give), is not taken; with none
+ * left it is `now`, the moment the end was seen.
  */
 export function podEndedAt(pod: Pod, runStartedAt: Date | null, now: Date): Date {
   const ends = (pod.status?.containerStatuses ?? []).map((c) => c.state?.terminated?.finishedAt);
-  const at = pod.status?.phase === 'Succeeded' || pod.status?.phase === 'Failed'
-    ? (ends.every(Boolean) && ends.length > 0 ? Math.max(...ends.map((end) => Date.parse(end!))) : NaN)
-    : Date.parse(pod.metadata.deletionTimestamp ?? '');
-  if (Number.isNaN(at) || at > now.getTime() || (runStartedAt && at < runStartedAt.getTime())) return now;
-  return new Date(at);
+  const ended = pod.status?.phase === 'Succeeded' || pod.status?.phase === 'Failed';
+  const candidates = [
+    ended && ends.length > 0 && ends.every(Boolean) ? Math.max(...ends.map((end) => Date.parse(end!))) : NaN,
+    Date.parse(pod.metadata.deletionTimestamp ?? ''),
+    nodeLostAt(pod)?.getTime() ?? NaN,
+  ].filter((at) => !Number.isNaN(at) && at <= now.getTime() && (!runStartedAt || at >= runStartedAt.getTime()));
+  return candidates.length > 0 ? new Date(Math.min(...candidates)) : now;
 }
 
 /** What a Pod that ended said of itself: the exit, the reason and the termination message. */
