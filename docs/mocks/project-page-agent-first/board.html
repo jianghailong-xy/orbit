@@ -86,6 +86,22 @@ h2{font-size:20px;margin:34px 0 4px}
 table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;font-size:13.5px;width:100%}
 .rules th{background:#f3f3f6;text-align:left;padding:8px 12px;font-size:12.5px;color:#555}
 .rules td{padding:8px 12px;border-top:1px solid #ececf0;vertical-align:top;line-height:1.45}
+.coord{display:flex;align-items:center;gap:8px;border:1px solid #e4e4e8;border-radius:9px;padding:6px 6px 6px 11px;margin:-4px 0 14px;font-size:13px;position:relative}
+.coord .who{color:#8a8a8e}
+.coord .ws{font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.coord .ws::before{content:'';width:8px;height:8px;border-radius:2px;background:#9aa0a6}
+.coord .cst{font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px}
+.cst.work{background:#eef2ff;color:#3b5bdb}.cst.idle{background:#f0f0f3;color:#555}.cst.down{background:#fdecea;color:#b4372c}.cst.fin{background:#eceff1;color:#555}
+.coord.bad{border-color:#f3b8b2;background:#fff8f7}
+.split{display:inline-flex;margin-left:auto}
+.split span{border:1px solid #d0d0d6;background:#fff;font-size:12.5px;padding:3px 10px;color:#222}
+.split span:first-child{border-radius:7px 0 0 7px}.split span:last-child{border-radius:0 7px 7px 0;border-left:none;padding:3px 7px;color:#666}
+.split.solo span{border-radius:7px;border-left:1px solid #d0d0d6;padding:3px 10px;color:#222}
+.cmenu{position:absolute;right:0;top:36px;width:330px;background:#fff;border:1px solid #e4e4e8;border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:5px;z-index:4}
+.cmenu div{padding:6px 9px;border-radius:6px}
+.cmenu b{display:block;font-size:13.5px}
+.cmenu i{display:block;font-style:normal;font-size:12px;color:#777;line-height:1.4}
+.cmenu .hl{background:#eef2ff}
 </style></head><body><div class="board">
 
 <h1>Project page, Agent First</h1>
@@ -137,6 +153,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
         <div class="s1">The project hasn't started. Its coordinator is active.</div>
         <div class="s2">No project tasks yet · 0 acceptance criteria · coordinator turn running on orbit-ws01</div></div></div>
       <div class="pin" style="left:6px;top:334px">2</div>
+      <div class="coord"><span class="who">Coordinator</span><span class="ws">orbit-ws01</span><span class="cst work">Working</span><span class="split"><span>Open</span><span>▾</span></span></div>
       <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
       <div class="sec"><span class="lbl">Coordinator activity</span>
         <div class="act">
@@ -147,7 +164,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
         <div class="note">“Codex resume works across machines only from the shared record; I'll plan that as the common path.” <span class="by">— coordinator, 1m ago</span></div>
       </div>
       <div class="pin" style="left:6px;top:524px">3</div>
-      <div class="details"><span>Open coordinator</span><span>How it runs</span><span>Instructions</span></div>
+      <div class="details"><span>How it runs</span><span>Instructions</span></div>
     </div>
     <ul class="notes">
       <li><b>1</b> The owner can still start the project themselves, from the menu. The menu lists only actions the server would accept now: no Record as done (no criteria to record it against), and Delete only because the project has no tasks yet (<code>projects.service.ts:4856</code>).</li>
@@ -167,6 +184,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
       <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
       <div class="hrow"><span class="pill p-plan">Start requested</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
       <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
+      <div class="coord"><span class="who">Coordinator</span><span class="ws">orbit-ws01</span><span class="cst idle">Idle</span><span class="split"><span>Open</span><span>▾</span></span></div>
       <div class="decide">
         <div class="k">Needs you</div>
         <div class="t">Start this project?</div>
@@ -194,6 +212,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
         <div class="s1">4 of 9 tasks done · 2 running · 1 failed</div>
         <div class="s2">1 of 4 criteria met · started 2 days ago</div>
         <div class="bar"><i style="width:44%;background:#2e7d32"></i><i style="width:22%;background:#3b6cf6"></i><i style="width:11%;background:#d93025"></i></div></div></div>
+      <div class="coord"><span class="who">Coordinator</span><span class="ws">orbit-ws01</span><span class="cst work">Working</span><span class="split"><span>Open</span><span>▾</span></span></div>
       <div class="decide">
         <div class="k">Needs you</div>
         <div class="t">Land 3 tasks on main?</div>
@@ -218,6 +237,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
       <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
       <div class="hrow"><span class="pill p-acc">Awaiting your acceptance</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
       <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
+      <div class="coord"><span class="who">Coordinator</span><span class="ws">orbit-ws01</span><span class="cst idle">Idle</span><span class="split"><span>Open</span><span>▾</span></span></div>
       <div class="decide">
         <div class="k">Needs you</div>
         <div class="t">Record this project as done?</div>
@@ -244,6 +264,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
       <div class="status"><span class="dot" style="background:#d97706"></span><div>
         <div class="s1">3 of 4 criteria met · criterion 3 isn't proven</div>
         <div class="s2">9 of 10 tasks done · 1 running: Grok resume after move</div></div></div>
+      <div class="coord"><span class="who">Coordinator</span><span class="ws">orbit-ws01</span><span class="cst work">Working</span><span class="split"><span>Open</span><span>▾</span></span></div>
       <div class="decide">
         <div class="k">Needs you · optional</div>
         <div class="t">Criterion 3 has no proof for Grok</div>
@@ -270,6 +291,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
       <div class="status"><span class="dot" style="background:#2e7d32"></span><div>
         <div class="s1">Recorded as done by you on Dec 22.</div>
         <div class="s2">Your note: “Grok tracked separately.” · 10 tasks · 4 landings on main · 6 days</div></div></div>
+      <div class="coord"><span class="who">Coordinator</span><span class="ws">orbit-ws01</span><span class="cst fin">Completed</span><span class="split solo"><span>Open</span></span></div>
       <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
       <div class="sec"><span class="lbl">Outcome</span>
         <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev"><a>Token report</a></div></div></div>
@@ -282,8 +304,8 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
     </div>
   </div>
 
-  <div class="col"><h3>Merge while checks are still running: no card</h3>
-    <div class="cap">The same Running page a few minutes earlier. Verification of the landing isn't finished, so <code>ownerActions.merge</code> is false and nothing reaches “Needs you”.</div>
+  <div class="col"><h3>Merge while checks are still running: no card · coordinator menu open</h3>
+    <div class="cap">The coordinator row’s ▾ holds the two controls the owner starts, in today’s words. The same Running page a few minutes earlier. Verification of the landing isn't finished, so <code>ownerActions.merge</code> is false and nothing reaches “Needs you”.</div>
     <div class="page">
       <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
       <div class="hrow"><span class="pill p-run">Running</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
@@ -291,6 +313,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
       <div class="status"><span class="dot" style="background:#3b6cf6"></span><div style="flex:1">
         <div class="s1">4 of 9 tasks done · 2 running · 1 failed</div>
         <div class="s2">1 of 4 criteria met · started 2 days ago</div></div></div>
+      <div class="coord"><span class="who">Coordinator</span><span class="ws">orbit-ws01</span><span class="cst work">Working</span><span class="split"><span>Open</span><span>▾</span></span><div class="cmenu"><div class="hl"><b>Change workspace…</b><i>Tasks keep running where they are. Only where the project is coordinated from changes.</i></div><div><b>Start a new coordinator</b><i>Completes this conversation first, then opens an empty one here. Nothing is deleted — it stays readable.</i></div></div></div>
       <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
       <div class="sec"><span class="lbl">With the agents</span>
         <div class="act">
@@ -299,6 +322,30 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
         </div>
       </div>
       <div class="details"><span><b>Plan</b> · 9 tasks</span><span>Activity</span><span>Landings · 1</span></div>
+    </div>
+  </div>
+
+  <div class="col"><h3>The coordinator can’t run</h3>
+    <div class="cap">Its workspace is disabled. That is a real owner decision, so it rises into “Needs you” with the fix today’s card already offers, and the row turns red. Tasks keep running where they are.</div>
+    <div class="page">
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-run">Running</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="goal fold"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down…</div><div class="morelink">Show full goal</div>
+      <div class="status"><span class="dot" style="background:#d93025"></span><div style="flex:1">
+        <div class="s1">4 of 9 tasks done · 2 running</div>
+        <div class="s2">1 of 4 criteria met · the coordinator can’t be opened</div></div></div>
+      <div class="coord bad"><span class="who">Coordinator</span><span class="ws">orbit-ws04</span><span class="cst down">Can’t run</span><span class="split"><span>Open</span><span>▾</span></span></div>
+      <div class="decide">
+        <div class="k">Needs you</div>
+        <div class="t">The coordinator can’t run</div>
+        <div class="why">It runs in <b>orbit-ws04</b>, which is disabled. Enable it, or coordinate the project from another workspace.</div>
+        <div class="btns"><span class="b1">Enable orbit-ws04</span><span class="b2">Change workspace…</span></div>
+      </div>
+      <div class="sec"><span class="lbl">Done means</span>
+        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev">Met · evidence: <a>Token report</a></div></div></div>
+        <div class="crit"><span class="st prog"></span><div class="c">Codex moves between two machines<div class="ev">Held up by 1 task: <a>Codex cross-machine handoff</a> (running)</div></div></div>
+      </div>
+      <div class="details"><span><b>Plan</b> · 9 tasks</span><span>Activity</span><span>How it runs</span></div>
     </div>
   </div>
 </div>
@@ -310,6 +357,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
   <tr><td><b>Start this project?</b></td><td>A start request exists and the start check passes on the current plan and settings (<code>project-start-request.ts:173</code>)</td><td>“Nothing needs you” and the coordinator's activity. “Start project…” stays in ⋯ for a manual start, which runs the same check.</td><td>Exists</td></tr>
   <tr><td><b>Land on main?</b></td><td>The candidate's <code>ownerActions.merge</code> is true (<code>landing-candidate-dto.ts:389</code>)</td><td>The landing under “With the agents”, with its verification progress</td><td>Exists; the reviewer's brief is new work</td></tr>
   <tr><td><b>Record as done?</b></td><td>Every criterion is satisfied and the done check finds no refusal</td><td>The unproven criterion, the coordinator's reason, and “Narrow criterion…”</td><td>Check exists; a read-time eligibility field is new</td></tr>
+  <tr><td><b>Coordinator can’t run</b></td><td>Opening the coordinator is refused for a reason with a fix: its workspace is disabled, in Trash, or not bound to a runner</td><td>The coordinator row: Open, and ▾ for Change workspace… and Start a new coordinator</td><td>Exists (today’s coordinator card)</td></tr>
   <tr><td><b>Delete project</b> (⋯)</td><td>The project has no tasks</td><td>Not listed; “Record as cancelled…” remains</td><td>Check exists at write; a read-time field is new</td></tr>
 </table>
 
@@ -317,6 +365,7 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
 <ul class="notes" style="font-size:14px">
   <li><b>Removed:</b> the “not asked yet” rows, the seven-tile overview (one bar remains; failed or stuck counts appear only above zero), and the empty-graph placeholder.</li>
   <li><b>Into the ⋯ menu:</b> Start project…, Record as done…, Record as cancelled…, Delete project…, each listed only when the server would accept it.</li>
+  <li><b>Coordinator row:</b> under the status line in every phase: workspace, state, Open, and ▾ for Change workspace… and Start a new coordinator. It replaces today’s coordinator card; wake-ups and the self-start budget move to How it runs.</li>
   <li><b>Into details:</b> plan and graph, task list, run queue, blockers detail, instructions, How it runs (workspace, wake-ups, self-start budget), crossings. Each criterion links straight to the tasks holding it up. Links into these sections still open them directly. A crossing or promotion that needs the owner rises to “Needs you”.</li>
   <li><b>Wording:</b> counts and states come from the server. “On track”, “retrying” and per-engine coverage are not drawn until there's a rule or recorded evidence behind them; the coordinator's and reviewer's judgments appear only quoted, named and dated.</li>
   <li><b>Public share page:</b> title, goal, the task count line, Done means and a read-only plan. No seven tiles, no “Needs you”, no menu.</li>
