@@ -123,7 +123,7 @@ class DrawerGestureTest {
         compose.runOnIdle {
             assertTrue(drawer.isOpen)
             assertEquals(1f, drawer.progress, 0.001f)
-            assertFalse(shadowOf(compose.activity).isFinishing)
+            assertFalse(compose.activity.isFinishing)
         }
     }
 
