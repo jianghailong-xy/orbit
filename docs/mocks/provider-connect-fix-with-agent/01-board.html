@@ -1,71 +1,91 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Connecting an API key fails — Fix with an agent</title><link rel="stylesheet" href="board.css"></head><body>
-<h1>连接 API key 失败 · 让 Agent 去修</h1>
+<!doctype html><html><head><meta charset="utf-8"><title>Connecting an API key fails — Fix with an agent</title><link rel="stylesheet" href="board.css">
+<style>
+.fail{border:1px solid #ffccc7;background:#fffafa;border-radius:10px;padding:10px 12px;margin-top:4px;font-size:12.5px;line-height:1.55}
+.fail .t{font-weight:600;color:var(--error);margin-bottom:2px}
+.fail .e{color:var(--text-2);overflow-wrap:anywhere}
+.fail .a{display:flex;align-items:center;gap:14px;margin-top:10px}
+.fail .q{color:var(--text-2);font-size:12.5px;text-decoration:underline;text-underline-offset:2px}
+.fail .w{margin-top:6px;font-size:11.5px;color:var(--text-3)}
+.crowd{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+</style></head><body>
+<h1>连接 API key 失败 · 让 Agent 去修（简化版）</h1>
 <div class="sub">
-位置：<code>/settings/providers/new/:vendor</code>（连接）和 <code>/settings/providers/keys/:id</code>（编辑）表单底部。今天连接测试失败时，左边一行红字，右边 <b>Save anyway</b>，
-没有别的出路。新做法：在 Save anyway 前面加 <b>Fix with an agent</b>。规则照搬已批的那套（engine-update / codex-sandbox）：按一下就在<b>最近用过的 workspace</b>
-用它的默认设置起一个会话，不弹窗、不让选；按钮下面一行说清楚会在哪儿起。<br>
-<b>Key 本身绝不进 prompt</b>，agent 也读不到它。agent 能做的是：读这个 key 的非机密设置（endpoint、协议、模型）、查 vendor 文档、比对报错，
-然后用 <code>provider_update</code> 提一个修改——那一步会弹确认卡，你点了才生效。黄色虚线框是新增。界面文字为英文，说明为中文。
+上一版把 Fix with an agent 和 Save anyway、Cancel、Connect 挤在同一排，新 key 还要换成另一个更长的按钮——太复杂。<br>
+这一版只做一件事：<b>测试失败时，表单底部出现一个失败面板</b>，里面只有<b>一个按钮</b> Fix with an agent，Save anyway 降为旁边的文字链接；
+底部操作栏恢复成平时的 <b>Cancel / Connect</b>（再按 Connect 就是重测）。新 key 和已有 key 用<b>同一个按钮、同一个文案</b>，差别只在按钮下面那一行小字。<br>
+<b>Key 本身绝不进 prompt</b>；agent 用 <code>provider_update</code> 提修改，会弹确认卡，你点了才生效。黄色虚线框是新增，灰色虚线框是上一版。界面文字为英文，说明为中文。
 </div>
 <div class="grid">
 
-<div class="f"><div class="fh"><b>1</b>测试失败：按钮出现在 Save anyway 前面</div>
-<div class="fc">红字仍是服务端探测的原话。下面一行和其它 Fix with an agent 一样，说清楚会在哪个 workspace、哪个 engine 上起。</div>
+<div class="f"><div class="fh"><b>1</b>上一版：一排五个按钮</div>
+<div class="fc">失败后底部同时有 Fix with an agent、Save anyway、Cancel、Connect；新 key 还要换成 “Save turned off &amp; fix with an agent”。要读完整排才知道该按哪个。</div>
+<div class="form today">
+  <div class="err">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
+  <div class="crowd"><button class="btn">Save turned off &amp; fix with an agent</button><button class="btn">Save anyway</button><button class="btn">Cancel</button><button class="btn pri">Connect</button></div>
+</div></div>
+
+<div class="f"><div class="fh"><b>2</b>这一版：失败面板，一个按钮</div>
+<div class="fc">失败的原话、唯一的下一步、它会做什么，都在一个框里。Save anyway 是给“探测不了但其实能用”的端点留的退路，降成链接。底部操作栏不变。</div>
 <div class="form">
   <div class="lbl">Endpoint</div><div class="input">https://llm.example.internal/v1</div>
-  <div class="lbl">API key</div><div class="input">••••••••••••••••3f9a</div>
-  <div class="err">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
-  <div class="acts"><button class="btn new">Fix with an agent</button><button class="btn">Save anyway</button><button class="btn">Cancel</button><button class="btn pri">Connect</button></div>
-  <div class="why" style="text-align:right">Starts a session in orbit-develop on ws03, with Claude Code.</div>
+  <div class="fail new">
+    <div class="t">Couldn't connect</div>
+    <div class="e">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
+    <div class="a"><button class="btn pri">Fix with an agent</button><a class="q">Save anyway</a></div>
+    <div class="w">Saves “My endpoint” turned off, then starts a session in orbit-develop on ws03 with Claude Code.</div>
+  </div>
+  <div class="acts"><button class="btn">Cancel</button><button class="btn">Connect</button></div>
 </div></div>
 
-<div class="f"><div class="fh"><b>2</b>还没保存的新 key：先关着存下来</div>
-<div class="fc">agent 只能改已经存在的 key。连接页上按下去，先把它<b>以关闭状态保存</b>（不进任何 picker、不会被路由选中），再起会话；
-按钮旁边这一行把这件事说出来，不再另弹确认。编辑已有 key 时没有这一行，直接起会话。</div>
+<div class="f"><div class="fh"><b>3</b>按下之后：面板变成进行中</div>
+<div class="fc">按钮和链接都收起来，只剩一行进度和会话链接。agent 提出修改时，确认卡出现在会话里；确认后回来按 Connect 重测，成功了面板消失、key 自动打开。</div>
 <div class="form">
-  <div class="acts"><button class="btn new">Save turned off &amp; fix with an agent</button><button class="btn">Save anyway</button><button class="btn pri">Connect</button></div>
-  <div class="why new" style="text-align:right">Saves “My endpoint” turned off — it stays out of every picker until it connects — then starts a session in orbit-develop on ws03.</div>
+  <div class="fail new">
+    <div class="t">Couldn't connect</div>
+    <div class="e">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
+    <div class="a" style="color:var(--text-2)"><span><span class="spin"></span>An agent is working on it in orbit-develop</span><a class="link" href="#">Open session →</a></div>
+  </div>
+  <div class="acts"><button class="btn">Cancel</button><button class="btn">Connect</button></div>
 </div></div>
 
-<div class="f"><div class="fh"><b>3</b>agent 收到的第一句话</div>
-<div class="fc">只有非机密信息：key 的名字、类型、协议、endpoint、测试用的模型、服务端的报错原文。不含 key。</div>
+<div class="f"><div class="fh"><b>4</b>起不了的时候：按钮置灰，小字说原因</div>
+<div class="fc">同一个位置，不另起样式。原因文字沿用其它 Fix with an agent 的那一套。Save anyway 照样可用。</div>
+<div class="form">
+  <div class="fail new">
+    <div class="t">Couldn't connect</div>
+    <div class="e">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
+    <div class="a"><button class="btn" disabled>Fix with an agent</button><a class="q">Save anyway</a></div>
+    <div class="w">No machine of yours is online to start a session on.</div>
+  </div>
+</div></div>
+
+<div class="f"><div class="fh"><b>5</b>agent 收到的第一句话</div>
+<div class="fc">只有非机密信息：key 的名字、类型、协议、endpoint、测试用的模型、报错原文。不含 key。</div>
 <div class="msg new"><div class="who">You · via Fix with an agent</div>
 The API key “My endpoint” (custom endpoint, Anthropic Messages protocol, base URL https://llm.example.internal/v1) failed its connection test with model qwen3.8-27b:
 <i>404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</i>.
 Find out why and fix its settings with provider_update (endpoint, protocol or models). You cannot see the key itself: if the key is what's wrong, tell me instead.
 </div></div>
 
-<div class="f"><div class="fh"><b>4</b>按下之后：表单上显示正在修</div>
-<div class="fc">按钮换成进行中的一行，可以点进会话。agent 提出修改时，你会在会话里看到 provider_update 的确认卡；确认后回到这页，再按 Connect 重新测一次。</div>
-<div class="form">
-  <div class="err">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
-  <div class="acts new"><span style="font-size:12.5px;color:var(--text-2)"><span class="spin"></span>An agent is working on it in orbit-develop · <a class="link" href="#">Open session →</a></span><span style="flex:1"></span><button class="btn">Save anyway</button><button class="btn pri">Connect</button></div>
+<div class="f"><div class="fh"><b>6</b>编辑已有 key、其它客户端</div>
+<div class="fc">
+• <b>编辑已有 key</b>：同一个面板、同一个按钮，小字去掉 “Saves … turned off”，只说在哪儿起：<i>Starts a session in orbit-develop on ws03 with Claude Code.</i><br>
+• <b>iOS / macOS / Android</b>：同一个面板放在表单底部，按钮占满一行，Save anyway 在它下面作为文字按钮。
 </div></div>
-
-<div class="f"><div class="fh"><b>5</b>没法起的时候：按钮置灰，说原因</div>
-<div class="fc">没有在线机器、没有 workspace、engine 没登录——和其它 Fix with an agent 用同一套原因文字。</div>
-<div class="form">
-  <div class="acts"><button class="btn" disabled>Fix with an agent</button><button class="btn">Save anyway</button><button class="btn pri">Connect</button></div>
-  <div class="why" style="text-align:right">No machine of yours is online to start a session on.</div>
-</div></div>
-
-<div class="f"><div class="fh"><b>6</b>其它客户端</div>
-<div class="fc">iOS / macOS / Android 的连接和编辑页同样位置、同样文字、同样规则。手机上按钮占满一行，放在 Save anyway 上面。</div>
-</div>
 </div>
 
 <div class="dec"><h2>需要你定的</h2>
-<div class="d"><div><b>A. 按下去</b></div>
+<div class="d"><div><b>A. Save anyway 放哪</b></div>
+<div class="opt rec"><span class="tag">推荐</span><b>面板里的文字链接</b>如 ②：主次分明，一眼只看到一个按钮。</div>
+<div class="opt"><b>收进 Connect 的下拉</b>失败后 Connect 变成 “Connect ▾”，下拉里是 Save anyway。更干净，但不容易被发现。</div>
+<div class="opt"><b>去掉 Save anyway</b>只留 Fix with an agent。最简单，但测不了的端点就存不进来了。</div></div>
+<div class="d"><div><b>B. 按下去</b></div>
 <div class="opt rec"><span class="tag">推荐</span><b>直接起会话</b>和已批的 Fix with an agent 一致：最近用过的 workspace、默认设置，不弹窗。</div>
-<div class="opt"><b>打开预填的 New Session</b>带着 ③ 的文字跳到 composer，你看一眼、可改 workspace 和模型，再按 Send。多一步，但更可控。</div>
+<div class="opt"><b>打开预填的 New Session</b>带着 ⑤ 的文字跳到 composer，你确认后再发。多一步。</div>
 <div class="opt"><b>—</b></div></div>
-<div class="d"><div><b>B. 新 key 还没保存</b></div>
-<div class="opt rec"><span class="tag">推荐</span><b>先关着存，再修</b>按 ②：key 进库但是关闭状态，agent 有东西可改，修好后再打开。</div>
-<div class="opt"><b>不存，只让 agent 出主意</b>agent 只能根据报错和文档告诉你该填什么，改还得你自己来。</div>
-<div class="opt"><b>保存前不提供</b>连接页不出这个按钮，只在编辑页出。</div></div>
 <div class="d"><div><b>C. agent 能不能自己测</b></div>
-<div class="opt rec"><span class="tag">推荐</span><b>给 agent 一个按 slug 测试的工具</b>服务端拿存着的 key 去探测，只把结果回给 agent，key 不出服务端。agent 改完能自己验证，不用你来回按 Connect。</div>
-<div class="opt"><b>不给，只靠报错推理</b>不新增工具；agent 改完由你在表单上重新 Connect 来验证。</div>
+<div class="opt rec"><span class="tag">推荐</span><b>给 agent 一个按 slug 测试的工具</b>服务端拿存着的 key 去探测，只回结果，key 不出服务端。agent 改完自己验证。</div>
+<div class="opt"><b>不给，只靠报错推理</b>agent 改完由你回表单按 Connect 验证。</div>
 <div class="opt"><b>—</b></div></div>
 </div>
 </body></html>
