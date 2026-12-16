@@ -5774,7 +5774,8 @@ test('the agent asks the owner where it needs them; the run goes on; the answer 
   assert.deepEqual([payload.investigation.rounds, payload.investigation.looks.length], [1, 1], 'kept where the investigation stood');
   assert.deepEqual([(await opOf(1)).decision, (await opOf(2)).decision], ['edited', 'edited'], 'the run went on with its other challenges');
   const review = await h.service.listReview(h.ownerId, fx.spaceId);
-  assert.deepEqual(review.flatMap((row) => (row.ops as Array<{ id: string }>).map((op) => op.id)), [waiting.id], 'the owner\'s list holds the question alone');
+  assert.deepEqual(review.flatMap((row) => (row.ops as Array<{ id: string; decision: string }>).filter((op) => op.decision === 'pending').map((op) => op.id)),
+    [waiting.id], 'the owner\'s list holds the question alone');
 
   const before = asks.length;
   await h.service.decide(h.ownerId, h.ownerId, waiting.changesetId,

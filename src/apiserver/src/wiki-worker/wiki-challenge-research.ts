@@ -450,7 +450,9 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
       roundsLeft: Math.max(1, limit - rounds),
     });
     const task = [TASK, ...(canAsk ? [ASK] : []), ...(principle ? [PRINCIPLE] : []), ...(fixed ? [FIXED] : []), ...(last ? [LAST] : [])].join('\n');
-    const again = refusal === '' ? '' : `\n\nYour last answer was not taken: ${clean(refusal)}. Answer again with one JSON object and nothing else.`;
+    // Each try is worded apart: a job answers a prompt it asked before from its own rows, so a repeat would never reach the model.
+    const again = refusal === '' ? '' : `\n\nYour last answer was not taken: ${clean(refusal)}. Answer again with one JSON object and nothing else `
+      + `(try ${RETRIES_MAX - retries + 1} of ${RETRIES_MAX + 1}).`;
     const value = lastObject(await ask(subject.id, SYSTEM, `${material}\n\n${state}\n\n${task}${again}`, 1_500), ['look', 'ask', 'verdict']);
     const wrong = (why: string): boolean => {
       if (retries === 0) return false;
