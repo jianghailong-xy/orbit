@@ -2752,7 +2752,13 @@ struct NewSessionView: View {
                 if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
+                #if os(macOS)
+                // The machine pill sits in the toolbar after the mode, as on the web.
+                ComposerView(console: draft, autoFocus: focusesComposer,
+                             machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
+                #else
                 ComposerView(console: draft, autoFocus: focusesComposer)
+                #endif
             }
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
