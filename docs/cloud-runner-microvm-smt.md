@@ -25,8 +25,8 @@ Here is what that decides:
   - If the machine bought has SMT, turn it off on that node (option a there). The cost then falls on VM runners alone.
 - **.3: the microcode at its next reboot** (0xc6 → 0x100), for the runc runners and gVisor sandboxes that stay there.
   .3 needs neither SMT off nor core scheduling for VM runners, because those move to the new node.
-- **The Android and Windows sandboxes:** decided separately, under
-  [The Android and Windows sandboxes](#the-android-and-windows-sandboxes).
+- **The Android and Windows sandboxes move to the new node too** (owner, 2026-12-16 12:00Z). The node is sized for
+  them: see [The Android and Windows sandboxes](#the-android-and-windows-sandboxes).
 - **Sizing,** by the spike's memory model: about 42–52 awake VM runners on 64 GiB, and about 80–90 on 96 GiB. Each
   building runner takes 2 vCPUs. The node needs a fast path to Ceph on the 192.168.1.x LAN.
 
@@ -306,7 +306,17 @@ which is what the owner ruled must not share a core's siblings. They run rarely,
 free. Re-qualifying the images is a one-time cost, and .3 gets its KVM slots and sandbox room back. On a 64 GiB node,
 both running leaves 33 awake runners with 2 building; a 96 GiB node leaves 71.
 
-**Owner's decision:** pending.
+**Owner's decision: move both to the new node** when it is commissioned. Chosen on owner request
+35FfGnMZMAFpdjeXqwcYq (internal id 01a27ead-30cd-7205-9754-5f7c0c77b2d8), which ended `DONE` at
+2026-12-16T12:00:18.306Z with option index 0, "Move both to the new node", the recommended one. Here is what that
+decides:
+- **Size the node for 2 VM-runner builds plus both KVM sandboxes running:** at least 16 GiB, 4 CPU of requests and
+  2 KVM slots more than the VM runners need. With both sandboxes running, a 64 GiB node holds 33 awake runners and a
+  96 GiB node 71 (the table above).
+- **Re-qualify both images on its CPU.** Then point `sandbox.android` and `sandbox.windows` at it.
+- **.3 keeps them until then.** Its 2 KVM slots and 4 CPU / 16 GiB of `sandbox-budget` free up after the move.
+
+Applying any of this is not part of this task, and nothing was changed on .3.
 
 ## What this did not measure
 
