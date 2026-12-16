@@ -101,8 +101,13 @@ test('a done or retried task files its released ended and stopped work runs, kee
 
     for (const edge of ['done', 'retry'] as const) {
       await t.test(edge, async () => {
+        // A task cannot be moved to DONE by a bare update (TASK_DONE_CANONICAL_FACT_REQUIRED), so the
+        // settled case starts DONE; its updated_at is then after every run seeded below finished.
         const { id: taskId } = await db.task.create({
-          data: { ownerId, title: edge, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT', autoRunWhenReady: false },
+          data: {
+            ownerId, title: edge, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT', autoRunWhenReady: false,
+            ...(edge === 'done' ? { status: TaskStatus.DONE } : {}),
+          },
         });
         const task = { ownerId, workspaceId, taskId };
         const ended = await seedFailedTaskRun(db, task, stopped('ended'));
@@ -113,13 +118,13 @@ test('a done or retried task files its released ended and stopped work runs, kee
           seedFailedTaskRun(db, task, { lastTurnOutcome: 'ANSWERED', finishedAt: before }),
           seedFailedTaskRun(db, task, stopped('ended', { startsTaskWork: false })),
           seedFailedTaskRun(db, task, stopped('ended', { retryAt: new Date(Date.now() + 60_000) })),
-          seedFailedTaskRun(db, task, stopped('ended', { finishedAt: null })),
           seedFailedTaskRun(db, task, stopped('ended', { finishedAt: new Date(Date.now() + 60_000) })),
+          // A task holds one unreleased work run at most; in the retry case that is the replacement.
+          ...(edge === 'done' ? [seedFailedTaskRun(db, task, stopped('ended', { finishedAt: null }))] : []),
         ]);
 
         let input: Parameters<typeof reclaimFailedTaskSessions>[1];
         if (edge === 'done') {
-          await db.task.update({ where: { id: taskId }, data: { status: TaskStatus.DONE } });
           input = { ownerId, taskIds: [taskId], settledStatus: TaskStatus.DONE };
         } else {
           const replacement = await seedFailedTaskRun(db, task, { lastTurnOutcome: null, finishedAt: null });
