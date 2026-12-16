@@ -561,7 +561,7 @@ describe('wiki contract', () => {
   it('says what the spaces list adds to a row, and holds its plan count to the vectors the clients count by', () => {
     const list = CONTRACT.space.list;
     expect(CONTRACT.agentSurface.doors.user.routes).toContain(list.route);
-    for (const field of ['pendingOps', 'planWaiting', 'workspaceIds', 'docs']) expect(list.row).toContain(field);
+    for (const field of ['pendingOps', 'maintenanceChallenges', 'planWaiting', 'workspaceIds', 'docs']) expect(list.row).toContain(field);
     expect(list.planWaiting).toMatch(/web wikiPlanPending and OrbitKit WikiPlanLogic\.pending/u);
     expect(list.planWaiting).toMatch(/src\/shared\/src\/wiki-docs\.fixture\.json plan\.states/u);
     expect(existsSync(path.join(ROOT, 'src/shared/src/wiki-docs.fixture.json'))).toBe(true);
@@ -1550,7 +1550,11 @@ describe('wiki contract', () => {
     expect(CONTRACT.effectPolicy.decide.challengeAnswers).toMatch(/anchorRules\.verify\.answers/u);
     // A challenge has a second answer since P1: an amend that names it, and only then (reviewModes.challenge).
     const challenge = CONTRACT.reviewModes.challenge;
-    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'triage']);
+    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'ownerQueue', 'triage']);
+    // Whose to-do a challenge is, and the one read that answers those that are not the owner's.
+    expect(challenge.ownerQueue.maintenances).toMatch(/Machine-Tier.*maintenance on in Automatic/u);
+    expect(challenge.ownerQueue.leftOut).toMatch(/pendingOps, run\.counts\.toReview/u);
+    expect(challenge.ownerQueue.read).toMatch(/GET \/api\/wiki\/review\?handled=true/u);
     expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
     expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
     expect(challenge.triage.method).toBe(WIKI_CHALLENGE_TRIAGE.method);
