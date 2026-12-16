@@ -160,8 +160,8 @@ type sessionHandoff struct {
 	built                bool
 	text                 string
 	messages, summarized int
-	// done: the engine took a prompt carrying it, and nothing after carries it again.
-	done bool
+	inFlight             bool // one prompt owns the handoff until the engine accepts or rejects it
+	done                 bool // the engine accepted that prompt
 }
 
 // newSessionHandoff is the handoff a claim that seeds from Orbit's record (SeedFromRecord) carries, nil for any other
@@ -193,30 +193,37 @@ func newSessionHandoff(ctx context.Context, t *Transport, job *ClaimedSession, e
 	}}
 }
 
-// lead is prompt as the engine is to read it: led by the handoff until a prompt carrying it has been taken (delivered).
-// The record is read on the first call; one that cannot be read leaves the prompt as it is, and is read again for the
-// next.
-func (h *sessionHandoff) lead(prompt string) string {
+// lead claims the handoff for one prompt. Only the caller that claimed it must call delivered or release.
+// An unreadable record stays unclaimed so the next prompt tries again.
+func (h *sessionHandoff) lead(prompt string) (string, bool) {
 	if h == nil {
-		return prompt
+		return prompt, false
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.done {
-		return prompt
+	if h.done || h.inFlight {
+		return prompt, false
 	}
 	if !h.built {
 		text, messages, summarized, err := h.render(h.budget)
 		if err != nil {
 			logln("session handoff: Orbit's record of", h.job.SessionID, "could not be read, so this prompt goes without it and the next one tries again:", err)
-			return prompt
+			return prompt, false
 		}
 		h.built, h.text, h.messages, h.summarized = true, text, messages, summarized
 	}
-	return withSessionHandoff(prompt, h.text)
+	h.inFlight = true
+	return withSessionHandoff(prompt, h.text), true
 }
 
-// delivered says the engine took the prompt lead last returned, on the new conversation conversationID. Once that prompt
+// release keeps the rendered record for the next prompt when the engine refused this one.
+func (h *sessionHandoff) release() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.inFlight = false
+}
+
+// delivered says the engine took the claiming prompt on the new conversation conversationID. Once that prompt
 // carried the handoff — or the record had nothing to carry — the handoff is spent: no later prompt carries it, a respawn
 // of the engine for this claim resumes that conversation (the job's flag is cleared), and the control plane is told by a
 // `session_handoff` event, on which it clears the session's flag and stores conversationID.
@@ -226,9 +233,10 @@ func (h *sessionHandoff) delivered(conversationID string) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.done || !h.built {
+	if !h.inFlight {
 		return
 	}
+	h.inFlight = false
 	h.done = true
 	h.job.SeedFromRecord = nil
 	if h.text != "" {

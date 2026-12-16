@@ -267,9 +267,7 @@ func TestWithSessionHandoffLeadsTheTextWithTheHandoff(t *testing.T) {
 	}
 }
 
-// The handoff leads every prompt until the engine took one carrying it, then none; a record that cannot be read leaves
-// the prompt as it is, the claim's flag set, and is read again for the next prompt.
-func TestHandoffLeadsPromptsUntilOneIsTaken(t *testing.T) {
+func TestHandoffRetriesUnreadableRecordAndLeadsOnlyOneOverlappingPrompt(t *testing.T) {
 	seed := &SessionHandoffSeed{Workspace: "wikova-home"}
 	job := &ClaimedSession{SessionID: "s", SeedFromRecord: seed}
 	var emitted []map[string]interface{}
@@ -289,20 +287,20 @@ func TestHandoffLeadsPromptsUntilOneIsTaken(t *testing.T) {
 		return "HANDOFF", 12, 5, nil
 	}}
 
-	if got := h.lead("first"); got != "first" {
+	if got, claimed := h.lead("first"); got != "first" || claimed {
 		t.Fatalf("with the record unreadable the prompt is %q", got)
 	}
-	h.delivered("thread-1")
 	if job.SeedFromRecord != seed || len(emitted) != 0 {
 		t.Fatalf("a prompt without the handoff spent it: flag %v, events %v", job.SeedFromRecord, emitted)
 	}
-	for _, want := range []string{"HANDOFF\n\nsecond", "HANDOFF\n\nsecond"} {
-		if got := h.lead("second"); got != want {
-			t.Fatalf("before the engine took it the prompt is %q, want %q", got, want)
-		}
+	if got, claimed := h.lead("second"); got != "HANDOFF\n\nsecond" || !claimed {
+		t.Fatalf("retry got %q, claimed %v", got, claimed)
+	}
+	if got, claimed := h.lead("overlap"); got != "overlap" || claimed {
+		t.Fatalf("overlapping prompt got %q, claimed %v", got, claimed)
 	}
 	h.delivered("thread-1")
-	if got := h.lead("third"); got != "third" {
+	if got, claimed := h.lead("third"); got != "third" || claimed {
 		t.Fatalf("after the engine took it the prompt is %q", got)
 	}
 	h.delivered("thread-1")
@@ -318,12 +316,62 @@ func TestHandoffLeadsPromptsUntilOneIsTaken(t *testing.T) {
 	}
 
 	var none *sessionHandoff
-	if got := none.lead("words"); got != "words" {
+	if got, claimed := none.lead("words"); got != "words" || claimed {
 		t.Fatalf("no handoff changed the prompt to %q", got)
 	}
 	none.delivered("thread-1")
 	if newSessionHandoff(context.Background(), nil, &ClaimedSession{SessionID: "s"}, noEmit) != nil {
 		t.Fatal("a claim that does not seed has a handoff")
+	}
+}
+
+func TestHandoffOverlappingCodexStartsReleaseAfterFailure(t *testing.T) {
+	fake := newFakeCodexAppServer(t)
+	job := &ClaimedSession{SessionID: "s", SeedFromRecord: &SessionHandoffSeed{}}
+	events := 0
+	fake.app.handoff = &sessionHandoff{job: job, render: func(int) (string, int, int, error) {
+		return "HANDOFF", 1, 0, nil
+	}, emit: func(string, map[string]interface{}) { events++ }}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	start := func(words, want string) (map[string]interface{}, <-chan error) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			_, err := fake.app.startTurn(ctx, "thread", job, dir, dir, words, words, nil)
+			done <- err
+		}()
+		req := fake.take("turn/start")
+		input := mapValue(req["params"])["input"].([]interface{})
+		if got := mapValue(input[len(input)-1])["text"]; got != want {
+			t.Fatalf("turn/start sent %q, want %q", got, want)
+		}
+		return req, done
+	}
+
+	// Hold the first reply until the other start has succeeded. Only the first owns the handoff.
+	first, firstDone := start("first", "HANDOFF\n\nfirst")
+	second, secondDone := start("second", "second")
+	fake.answer(second, map[string]interface{}{})
+	if err := <-secondDone; err != nil {
+		t.Fatal(err)
+	}
+	fake.refuse(first, "start failed")
+	if err := <-firstDone; err == nil {
+		t.Fatal("the first start should have failed")
+	}
+	if events != 0 || job.SeedFromRecord == nil {
+		t.Fatal("the overlapping start spent the failed start's handoff")
+	}
+	retry, retryDone := start("retry", "HANDOFF\n\nretry")
+	fake.answer(retry, map[string]interface{}{})
+	if err := <-retryDone; err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 || job.SeedFromRecord != nil {
+		t.Fatal("the successful retry should spend the handoff once")
 	}
 }
 
@@ -497,6 +545,18 @@ func TestHandoffSeedsANewCodexThreadAndLeadsOnlyItsFirstPrompt(t *testing.T) {
 				}
 			}
 			turn("orbit-turn-1", "carry on with the ledger")
+			// Completion runs before the runner clears the active turn, and the turn/start reply
+			// is handled independently. Wait for both before advancing the fake inbox.
+			waitFor(t, "the first turn to clear and the handoff to be delivered", func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				for _, e := range events {
+					if e.Type == evSystem && e.Payload["subtype"] == sessionHandoffSubtype {
+						return cursor == ""
+					}
+				}
+				return false
+			})
 			turn("orbit-turn-2", "now write its tests")
 			stop()
 

@@ -1615,7 +1615,7 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 	})
 	// The handoff leads what the engine reads, ahead of the reset note and the person's words; the `user` event the
 	// clients show was emitted from the words alone.
-	prompt = a.handoff.lead(a.turnPrompt(prompt, job.insideRecordedWork()))
+	prompt, claimed := a.handoff.lead(a.turnPrompt(prompt, job.insideRecordedWork()))
 	result, err := a.request(ctx, "turn/start", codexTurnParams(
 		threadID, job, execDir, upDir, orbitTurnID, prompt, imagePaths,
 		codexTurnContextOptions{
@@ -1626,9 +1626,14 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 		},
 	))
 	if err != nil {
+		if claimed {
+			a.handoff.release()
+		}
 		return "", err
 	}
-	a.handoff.delivered(threadID)
+	if claimed {
+		a.handoff.delivered(threadID)
+	}
 	return turnIDFromResult(result), nil
 }
 
