@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Web: a project row opens its coordinator, without the session list</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eceef1; font: 15px/1.5 "Nimbus Sans", "DejaVu Sans", sans-serif; color: #1d1d1f; }
+  .b-part { padding: 30px 36px 36px; width: 2300px; }
+  .b-h1 { font-size: 27px; font-weight: 700; margin: 0 0 6px; }
+  .b-lede { color: #444; margin: 0 0 8px; max-width: 1900px; }
+  .b-step { display: flex; align-items: baseline; gap: 12px; margin: 26px 0 12px; }
+  .b-step h2 { font-size: 20px; margin: 0; }
+  .b-step p { margin: 0; color: #666; font-size: 14px; }
+  .b-num { display: inline-flex; width: 26px; height: 26px; border-radius: 13px; background: #e8710a; color: #fff;
+           font-weight: 700; font-size: 14px; align-items: center; justify-content: center; }
+  .b-num.gray { background: #8a8f98; }
+  .flow { display: flex; align-items: center; }
+  .arrow { width: 110px; flex: none; display: flex; flex-direction: column; align-items: center; color: #2a5bd7; font-size: 12.5px; text-align: center; }
+  .arrow .a { font-size: 40px; line-height: 1; }
+
+  .app { width: 1060px; height: 600px; display: flex; gap: 8px; padding: 8px; background: #f4f5f7; border: 1px solid #d6d9de;
+         border-radius: 14px; font-size: 12.5px; position: relative; flex: none; }
+  .pane { background: #fff; border-radius: 10px; display: flex; flex-direction: column; min-width: 0; position: relative; overflow: hidden; }
+  .nav { width: 210px; padding: 10px 8px; background: transparent; }
+  .list { width: 200px; padding: 10px; }
+  .conv { flex: 1; padding: 12px 16px 10px; }
+  .col  { width: 270px; padding: 12px; }
+
+  .brand { font-weight: 700; font-size: 15px; margin: 0 4px 8px; }
+  .n { padding: 4px 8px; border-radius: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #333; position: relative; }
+  .n .cnt { position: absolute; right: 6px; color: #d4730b; font-size: 11px; }
+  .n.lit { background: #e3ebfb; color: #2a5bd7; font-weight: 600; }
+  .nh { color: #888; font-size: 11.5px; margin: 10px 8px 2px; }
+  .dot { display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: #c2c6cc; margin-right: 7px; vertical-align: middle; }
+  .dot.run { background: #2a5bd7; }
+  .click { outline: 2px dashed #e8710a; outline-offset: 1px; }
+  .hand { position: absolute; font-size: 20px; }
+
+  .ws { font-weight: 700; font-size: 14px; }
+  .newbtn { margin: 8px 0 6px; border: 1px solid #c9d7f5; background: #f1f5fe; color: #2a5bd7; border-radius: 8px; padding: 5px 9px; }
+  .search { background: #f2f3f5; border-radius: 8px; padding: 5px 9px; color: #999; margin-bottom: 8px; }
+  .grp { color: #888; font-size: 11.5px; margin: 10px 2px 4px; }
+  .r { padding: 6px 8px; border-radius: 8px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r .s { display: block; color: #888; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+  .r .s.blue { color: #2a5bd7; }
+  .r.sel { background: #e8effd; }
+  .r .t { font-weight: 500; }
+
+  .hdr { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; margin-bottom: 10px; white-space: nowrap; }
+  .chip { font-size: 10.5px; font-weight: 600; color: #2a5bd7; border: 1px solid #c9d7f5; background: #f1f5fe; border-radius: 6px; padding: 0 6px; }
+  .chip.task { color: #555; border-color: #dcdfe4; background: #f5f6f8; }
+  .msg { color: #333; margin: 0 0 8px; }
+  .msg.dim { color: #888; }
+  .bar { border: 1px solid #e3e5e8; border-radius: 8px; padding: 5px 9px; color: #555; margin-top: 6px; font-size: 12px; }
+  .composer { margin-top: auto; border: 1px solid #dcdfe4; border-radius: 12px; padding: 10px; color: #aaa; }
+  .prog { background: #f2f3f5; border-radius: 8px; padding: 6px 9px; margin: 6px 0; }
+  .prog i { display: inline-block; width: 60px; height: 4px; border-radius: 2px; background: linear-gradient(90deg,#2e9b4f 55%,#d0d3d8 55%); vertical-align: middle; margin-right: 6px; }
+
+  .gone { flex: none; width: 200px; border: 2px dashed #e0a0a0; border-radius: 10px; color: #c0392b; display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px; font-size: 12px; background: #fff6f6; }
+  .note { position: absolute; background: #fff4e5; border: 1px solid #f0c58a; color: #7a4a00; border-radius: 8px; padding: 6px 9px; font-size: 12px; max-width: 250px; line-height: 1.4; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+  .note.bad { background: #fdecec; border-color: #eab0b0; color: #8a1f1f; }
+  .note.good { background: #eaf6ee; border-color: #a8d8b6; color: #1d5e31; }
+  .cap { font-size: 13px; color: #555; margin: 8px 4px 0; width: 1060px; }
+
+  table.rules { border-collapse: collapse; margin-top: 8px; font-size: 14px; background: #fff; }
+  table.rules td, table.rules th { border: 1px solid #d6d9de; padding: 7px 12px; text-align: left; vertical-align: top; }
+  table.rules th { background: #f4f5f7; }
+</style></head>
+<body><div class="b-part">
+  <div class="b-h1">Web (wide): a project row opens its coordinator, with no session list</div>
+  <p class="b-lede">Clicking a project under <b>Projects</b> in the sidebar takes you straight to its coordinator conversation. The workspace's
+  session list column is dropped, the conversation gets that width, the project column stays on the right, and the <b>project's row</b> is the
+  one lit in the sidebar (not the workspace's). Phone width already works this way and is unchanged.</p>
+
+  <!-- ===================== 1. today ===================== -->
+  <div class="b-step"><span class="b-num gray">0</span><h2>Today</h2><p>The workspace's session list stays, the workspace row stays lit, the project row clicked is not lit</p></div>
+  <div class="flow">
+    <div>
+    <div class="app">
+      <div class="nav">
+        <div class="brand">◎ Orbit</div>
+        <div class="n">Projects</div><div class="n">Tasks</div><div class="n">Scheduled</div><div class="n">Wiki</div><div class="n">Drive</div>
+        <div class="nh">Workspaces</div>
+        <div class="n">management</div><div class="n">wikids</div>
+        <div class="n lit">▣ ClickHouse-on-Ceph</div>
+        <div class="n">liushuyan</div>
+        <div class="nh">Projects</div>
+        <div class="n"><span class="dot"></span>Wiki run failures…<span class="cnt">1</span></div>
+        <div class="n"><span class="dot"></span>Voice input in every…<span class="cnt">1</span></div>
+        <div class="n click"><span class="dot run"></span>ClickHouse on Ceph: R…</div>
+        <div class="n"><span class="dot run"></span>Orbit Cloud Windows…</div>
+        <div class="n"><span class="dot run"></span>iOS performance…</div>
+      </div>
+      <div class="pane list">
+        <div class="ws">● ClickHouse-on-Ceph</div>
+        <div class="newbtn">＋ New session</div>
+        <div class="search">Search sessions</div>
+        <div class="grp">Working</div>
+        <div class="r sel"><span class="t">ClickHouse on Ceph: RADOS…</span><span class="s">63/117 · Project branch pushed…</span></div>
+        <div class="grp">8–30 days ago</div>
+        <div class="r"><span class="t">8G内存构建方案</span><span class="s">ClickHouse 26.12.1.1 built…</span></div>
+      </div>
+      <div class="pane conv">
+        <div class="hdr">ClickHouse on Ceph: RADOS storage… <span class="chip">Coordinator</span></div>
+        <p class="msg">The project branch is already pushed, so there was nothing left for me to push…</p>
+        <p class="msg dim">• Guide: the separate document with the new diagram, without S3.</p>
+        <p class="msg dim">• README: a short introduction that links to the guide.</p>
+        <div class="bar">☑ Tasks · 1 · P1.18 In-process merges</div>
+        <div class="bar">✦ Agents · 5</div>
+        <div class="composer">Message…</div>
+      </div>
+      <div class="pane col">
+        <div class="hdr">ClickHouse on Ceph…</div>
+        <div class="prog"><i></i>63/117 done · 1 running</div>
+        <div class="grp">Coordinator</div>
+        <div class="r sel"><span class="t">ClickHouse on Ceph: RADOS…</span><span class="s">Project branch pushed…</span></div>
+        <div class="grp">Needs you</div>
+        <div class="r"><span class="t">Task: P1R.9 follow-up…</span><span class="s">Fixing clickhouse disks…</span></div>
+        <div class="r"><span class="t">Task: P1.4 Catalog log applier</span><span class="s">Blocked on usage limit…</span></div>
+        <div class="grp">Working</div>
+        <div class="r"><span class="t">Task: P1.18 In-process merges</span><span class="s blue">Running schedule…</span></div>
+      </div>
+      <div class="note bad" style="left:225px; top:440px; max-width:190px;">Workspace row lit, project row not: the sidebar says "workspace", the page says "project"</div>
+      <div class="note bad" style="left:440px; top:300px; max-width:200px;">The workspace's session list repeats what the project column already lists</div>
+    </div>
+    <div class="cap">Address today: <code>/workspaces/&lt;ws&gt;?project=&lt;id&gt;</code>, landing on the coordinator's conversation.</div>
+    </div>
+  </div>
+
+  <!-- ===================== 2. after ===================== -->
+  <div class="b-step"><span class="b-num">1</span><h2>Click a project → its coordinator, without the session list</h2><p>Three columns: sidebar · conversation · project column</p></div>
+  <div class="flow">
+    <div>
+    <div class="app">
+      <div class="nav">
+        <div class="brand">◎ Orbit</div>
+        <div class="n">Projects</div><div class="n">Tasks</div><div class="n">Scheduled</div><div class="n">Wiki</div><div class="n">Drive</div>
+        <div class="nh">Workspaces</div>
+        <div class="n">management</div><div class="n">wikids</div>
+        <div class="n">▢ ClickHouse-on-Ceph</div>
+        <div class="n">liushuyan</div>
+        <div class="nh">Projects</div>
+        <div class="n"><span class="dot"></span>Wiki run failures…<span class="cnt">1</span></div>
+        <div class="n"><span class="dot"></span>Voice input in every…<span class="cnt">1</span></div>
+        <div class="n lit"><span class="dot run"></span>ClickHouse on Ceph: R…</div>
+        <div class="n"><span class="dot run"></span>Orbit Cloud Windows…</div>
+        <div class="n"><span class="dot run"></span>iOS performance…</div>
+      </div>
+      <div class="pane conv">
+        <div class="hdr">ClickHouse on Ceph: RADOS storage, elastic shards, merge… <span class="chip">Coordinator</span></div>
+        <p class="msg">The project branch is already pushed, so there was nothing left for me to push. GitHub and the local copy are both at 7cc63af94e21.</p>
+        <p class="msg dim">• Guide: the separate document with the new diagram, without S3.</p>
+        <p class="msg dim">• README: a short introduction that links to the guide.</p>
+        <p class="msg dim">• Operations and status commands: the newest commit adds these to the README…</p>
+        <div class="bar">☑ Tasks · 1 · P1.18 In-process merges</div>
+        <div class="bar">✦ Agents · 5 · Fable 5.2 ×5</div>
+        <div class="bar">⎇ project/clickhouse-on-ceph… · +152 · Merge to master</div>
+        <div class="composer">Message…</div>
+      </div>
+      <div class="pane col">
+        <div class="hdr">ClickHouse on Ceph…</div>
+        <div class="prog"><i></i>63/117 done · 1 running</div>
+        <div class="grp">Coordinator</div>
+        <div class="r sel"><span class="t">ClickHouse on Ceph: RADOS…</span><span class="s">Project branch pushed…</span></div>
+        <div class="grp">Needs you</div>
+        <div class="r"><span class="t">Task: P1R.9 follow-up…</span><span class="s">Fixing clickhouse disks…</span></div>
+        <div class="r"><span class="t">Task: P1.4 Catalog log applier</span><span class="s">Blocked on usage limit…</span></div>
+        <div class="grp">Working</div>
+        <div class="r"><span class="t">Task: P1.18 In-process merges</span><span class="s blue">Running schedule…</span></div>
+        <div class="grp">Today</div>
+        <div class="r"><span class="t">Task: Docs: draw the target…</span><span class="s">Updated P1.18 task…</span></div>
+      </div>
+      <div class="note good" style="left:16px; top:520px; max-width:190px;">① The project's row is lit; the workspace's row is not</div>
+      <div class="note good" style="left:300px; top:470px; max-width:300px;">② No session list: the conversation takes its width</div>
+      <div class="note good" style="left:770px; top:470px; max-width:270px;">③ The project column is unchanged and is now the only list of this project's sessions</div>
+    </div>
+    <div class="cap">Address: <code>/projects/&lt;id&gt;/session</code> or <code>/sessions/&lt;coordinator&gt;?project=&lt;id&gt;</code> (implementation detail; the point is that the address names the project, so a refresh keeps this layout and the lit row).</div>
+    </div>
+  </div>
+
+  <!-- ===================== 3. member switch + leaving ===================== -->
+  <div class="b-step"><span class="b-num">2</span><h2>Inside the project, and leaving it</h2><p>A member opened from the project column keeps the layout; a workspace click brings the session list back</p></div>
+  <div class="flow">
+    <div>
+    <div class="app">
+      <div class="nav">
+        <div class="brand">◎ Orbit</div>
+        <div class="n">Projects</div><div class="n">Tasks</div><div class="n">Scheduled</div><div class="n">Wiki</div><div class="n">Drive</div>
+        <div class="nh">Workspaces</div>
+        <div class="n">management</div><div class="n">wikids</div>
+        <div class="n">▢ ClickHouse-on-Ceph</div>
+        <div class="n">liushuyan</div>
+        <div class="nh">Projects</div>
+        <div class="n"><span class="dot"></span>Wiki run failures…<span class="cnt">1</span></div>
+        <div class="n"><span class="dot"></span>Voice input in every…<span class="cnt">1</span></div>
+        <div class="n lit"><span class="dot run"></span>ClickHouse on Ceph: R…</div>
+        <div class="n"><span class="dot run"></span>Orbit Cloud Windows…</div>
+      </div>
+      <div class="pane conv">
+        <div class="hdr">P1.18 In-process merges <span class="chip task">Task</span></div>
+        <p class="msg">Running the merge schedule against the 3-replica table…</p>
+        <p class="msg dim">Ran 4 shell commands</p>
+        <div class="composer">Message…</div>
+      </div>
+      <div class="pane col">
+        <div class="hdr">ClickHouse on Ceph…</div>
+        <div class="prog"><i></i>63/117 done · 1 running</div>
+        <div class="grp">Coordinator</div>
+        <div class="r"><span class="t">ClickHouse on Ceph: RADOS…</span><span class="s">Project branch pushed…</span></div>
+        <div class="grp">Needs you</div>
+        <div class="r"><span class="t">Task: P1R.9 follow-up…</span><span class="s">Fixing clickhouse disks…</span></div>
+        <div class="grp">Working</div>
+        <div class="r sel click"><span class="t">Task: P1.18 In-process merges</span><span class="s blue">Running schedule…</span></div>
+      </div>
+      <div class="note good" style="left:300px; top:300px; max-width:330px;">Clicking a session in the project column switches only the conversation; the project row stays lit and the session list stays away</div>
+    </div>
+    <div class="cap">Clicking the coordinator row (or the project's sidebar row again) goes back to the coordinator.</div>
+    </div>
+    <div class="arrow"><span class="a">→</span>click a<br>workspace row</div>
+    <div>
+    <div class="app" style="width:1000px;">
+      <div class="nav">
+        <div class="brand">◎ Orbit</div>
+        <div class="n">Projects</div><div class="n">Tasks</div><div class="n">Scheduled</div><div class="n">Wiki</div><div class="n">Drive</div>
+        <div class="nh">Workspaces</div>
+        <div class="n">management</div><div class="n">wikids</div>
+        <div class="n lit">▣ ClickHouse-on-Ceph</div>
+        <div class="n">liushuyan</div>
+        <div class="nh">Projects</div>
+        <div class="n"><span class="dot"></span>Wiki run failures…<span class="cnt">1</span></div>
+        <div class="n"><span class="dot"></span>Voice input in every…<span class="cnt">1</span></div>
+        <div class="n"><span class="dot run"></span>ClickHouse on Ceph: R…</div>
+        <div class="n"><span class="dot run"></span>Orbit Cloud Windows…</div>
+      </div>
+      <div class="pane list">
+        <div class="ws">● ClickHouse-on-Ceph</div>
+        <div class="newbtn">＋ New session</div>
+        <div class="search">Search sessions</div>
+        <div class="grp">Working</div>
+        <div class="r sel"><span class="t">ClickHouse on Ceph: RADOS…</span><span class="s">63/117 · Project branch…</span></div>
+        <div class="grp">8–30 days ago</div>
+        <div class="r"><span class="t">8G内存构建方案</span><span class="s">ClickHouse 26.12.1.1…</span></div>
+      </div>
+      <div class="pane conv">
+        <div class="hdr">ClickHouse on Ceph: RADOS… <span class="chip">Coordinator</span></div>
+        <p class="msg dim">…the workspace's own view, exactly as today</p>
+        <div class="composer">Message…</div>
+      </div>
+      <div class="note" style="left:430px; top:300px; max-width:300px;">A workspace row means "this workspace": its session list comes back and its row is lit, as today</div>
+    </div>
+    <div class="cap">Same for Projects / Tasks / Wiki etc.: they leave the project and light their own entry.</div>
+    </div>
+  </div>
+
+  <!-- ===================== rules ===================== -->
+  <div class="b-step"><span class="b-num">3</span><h2>Rules</h2></div>
+  <table class="rules">
+    <tr><th>Case</th><th>Wide (web)</th><th>Phone width</th></tr>
+    <tr><td>Click a project row, coordinator exists</td><td>Coordinator conversation + project column; <b>no session list</b>; <b>project row lit</b></td><td>Unchanged (already opens the coordinator, project row lit)</td></tr>
+    <tr><td>Click a project row, no coordinator yet</td><td>The project's own page <code>/projects/&lt;id&gt;</code>, project row lit (as today)</td><td>Unchanged</td></tr>
+    <tr><td>Click a session in the project column</td><td>Only the conversation switches; layout and lit row stay</td><td>Unchanged</td></tr>
+    <tr><td>Click a workspace row / top nav item</td><td>Leave the project: session list returns, that row lit</td><td>Unchanged</td></tr>
+    <tr><td>Refresh / paste the address</td><td>Same layout and lit row (the address names the project)</td><td>Unchanged</td></tr>
+    <tr><td>Click the already-lit project row</td><td>Back to the coordinator if a member is open; otherwise nothing</td><td>Unchanged</td></tr>
+  </table>
+  <p class="b-lede" style="margin-top:12px;">This reverses the 2026-11-14 rule "wider than a phone, the workspace's row stays lit and the list stays the workspace's".</p>
+</div></body></html>
