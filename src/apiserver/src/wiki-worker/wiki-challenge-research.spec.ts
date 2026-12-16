@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WIKI_CHALLENGE_TRIAGE } from '@orbit/shared';
-import { challengeSnapshotOf, excerpt, termsOf, type ChallengeSnapshot, type RepoChange } from './wiki-challenge-evidence';
+import { WIKI_CHALLENGE_TRIAGE, type WikiChallengeQuestion } from '@orbit/shared';
+import {
+  ChallengeRepo, challengeSnapshotOf, excerpt, lookAt, termsOf, type ChallengeSnapshot, type RepoChange, type ShownText,
+} from './wiki-challenge-evidence';
 import { researchWikiChallenge, researchWikiStaleness, type openWikiChallenges } from './wiki-challenge-research';
 
 /**
- * What the research of a challenged entry is shown, how its answers are read, and what it takes to settle one
- * (contract `reviewModes.challenge.triage`), on a repository this file holds and a model it plays.
+ * How maintenance investigates a challenged entry (contract `reviewModes.challenge.triage`): the agent chooses what to read,
+ * round after round within the limits, may stop to ask the owner, and concludes in keep, amend or retire. On a repository
+ * this file holds and a model it plays.
  */
 
 const HEAD = 'a1'.repeat(20);
 const FIX = 'c3'.repeat(20);
 const PARENT = 'b2'.repeat(20);
-const SIBLING = 'd4'.repeat(20);
-const OLD = 'e5'.repeat(20);
 
 const QUEUE = [
   'import { runner } from "./runner";',
@@ -31,28 +32,48 @@ const QUEUE_BEFORE = [
   '  return mergeQueue.push({ sessionId });',
   '}',
 ].join('\n');
-const PANEL_LINES = [
-  'export function BalancePanel({ balance }: { balance: Balance }) {',
-  '  // A failed balance query never draws a zero: it says why, and offers a retry.',
-  '  if (balance.failed) return <RetryNotice reason={balance.reason} onRetry={balance.retry} />;',
-  '  return <Amount value={balance.amount} currency={balance.currency} />;',
+
+/**
+ * The Antigravity case (2026-12-16): a decision anchored to a page that was taken out. What settles it is in a helper the
+ * component it still names calls — a file the entry does not name, and that the evidence it starts from does not show.
+ */
+const HERO = [
+  "import { providerNameOn } from '../lib/sessionProviderChoices';",
+  '',
+  'export function NewSessionProviderHero({ provider }: { provider: string }) {',
+  "  return <h2 className=\"hero-title\">{providerNameOn(provider, 'hero')}</h2>;",
   '}',
-];
+].join('\n');
+const CHOICES = [
+  '/** What a provider is called where people read it, and which model names it keeps. */',
+  'export const PROVIDER_NAMES = {',
+  "  antigravity: { display: 'Antigravity', models: ['Gemini 3 Pro', 'Gemini 3 Flash'] },",
+  "  claude: { display: 'Claude', models: ['Opus', 'Sonnet'] },",
+  '};',
+  '',
+  "export function providerNameOn(provider: string, place: 'hero' | 'menu') {",
+  '  return PROVIDER_NAMES[provider]?.display ?? provider;',
+  '}',
+].join('\n');
+const INFRA = "export function InfrastructurePage() {\n  return <ProviderRow name=\"Antigravity\" model=\"Gemini 3 Pro\" place=\"infrastructure\" />;\n}\n";
+const LEGACY = 'export function LegacyPanel() { return waitForSlowServer(30); }\n';
 
 /** The repository: its files at each commit, and what changed between two of them worked out from those. */
-const LEGACY = 'export function LegacyPanel() { return waitForSlowServer(30); }\n';
 const TREES: Record<string, Record<string, string>> = {
   [HEAD]: {
     'src/queue.ts': QUEUE,
-    'src/settings/BalancePanel.tsx': ['import { RetryNotice } from "../RetryNotice";', ...PANEL_LINES].join('\n'),
+    'src/web/src/components/NewSessionProviderHero.tsx': HERO,
+    'src/web/src/lib/sessionProviderChoices.ts': CHOICES,
     'src/long.ts': [...Array.from({ length: 900 }, (_, i) => `const filler${i} = ${i};`), 'export const staleAfterSeconds = 90;'].join('\n'),
-    'src/viewer.ts': 'export function viewer() {\n  return pager(images, { onSwipe: nextImage });\n}\n',
-    'docs/mock.html': '<button class="create">Create wiki</button>\n',
   },
-  [FIX]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
-  [SIBLING]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n'), 'src/sibling.ts': 'export const sibling = 1;' },
-  [PARENT]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
-  [OLD]: { 'src/pages/LegacyPanel.tsx': LEGACY, 'src/queue.ts': QUEUE_BEFORE, 'src/pages/BalancePage.tsx': ['import { Page } from "./Page";', ...PANEL_LINES].join('\n') },
+  [FIX]: {
+    'src/queue.ts': QUEUE, 'src/pages/LegacyPanel.tsx': LEGACY, 'src/web/src/pages/InfrastructurePage.tsx': INFRA,
+    'src/web/src/components/NewSessionProviderHero.tsx': HERO, 'src/web/src/lib/sessionProviderChoices.ts': CHOICES,
+  },
+  [PARENT]: {
+    'src/queue.ts': QUEUE_BEFORE, 'src/pages/LegacyPanel.tsx': LEGACY, 'src/web/src/pages/InfrastructurePage.tsx': INFRA,
+    'src/web/src/components/NewSessionProviderHero.tsx': HERO, 'src/web/src/lib/sessionProviderChoices.ts': CHOICES,
+  },
 };
 
 function snapshot(over: Partial<ChallengeSnapshot> = {}): ChallengeSnapshot {
@@ -63,268 +84,331 @@ function snapshot(over: Partial<ChallengeSnapshot> = {}): ChallengeSnapshot {
   };
   const files = async (paths: string[], sha = HEAD) => Object.fromEntries(paths.map((path) => [path, TREES[sha]![path] ?? null]));
   return { ...challengeSnapshotOf(HEAD, 'git', {
-    files: Object.keys(TREES[HEAD]!).map((path) => ({ path })), commits: [HEAD, FIX, SIBLING, PARENT, OLD],
-    symbols: { 'src/queue.ts': ['queueMerge()'], 'src/settings/BalancePanel.tsx': ['BalancePanel()'] },
+    files: Object.keys(TREES[HEAD]!).map((path) => ({ path })), commits: [HEAD, FIX, PARENT],
+    symbols: {
+      'src/queue.ts': ['queueMerge()'], 'src/web/src/lib/sessionProviderChoices.ts': ['PROVIDER_NAMES', 'providerNameOn()'],
+      'src/web/src/components/NewSessionProviderHero.tsx': ['NewSessionProviderHero()'],
+    },
   }, { diff, files }), ...over };
 }
 
 type Challenge = Awaited<ReturnType<typeof openWikiChallenges>>[number];
 
-function challenge(over: { title?: string; summary?: string; reason?: string; paths?: string[]; state?: 'verified' | 'missing' } = {}): Challenge {
+function challenge(over: {
+  kind?: string; title?: string; summary?: string; reason?: string; anchors?: Array<{ path: string; state: 'verified' | 'missing' }>; payload?: Record<string, unknown>;
+} = {}): Challenge {
   return {
-    id: 'challenge-1', payload: { reason: over.reason ?? 'Check whether queueMerge still refuses a running turn.' },
+    id: 'challenge-1', payload: { reason: over.reason ?? 'Check whether queueMerge still refuses a running turn.', ...over.payload },
     entry: {
-      id: 'entry-1', title: over.title ?? 'queueMerge refuses a running turn', summary: over.summary ?? 'queueMerge throws a conflict while the turn is active.',
-      fields: {}, currentRevision: 3, anchorCheckedRef: HEAD, supersededBy: null, replacedBy: [], revisions: [],
-      anchors: (over.paths ?? ['src/queue.ts']).map((path) => ({ type: 'path', path, check: { state: over.state ?? 'verified', ref: HEAD, at: '2026-12-15T00:00:00.000Z' } })),
+      id: 'entry-1', kind: over.kind ?? 'pitfall', title: over.title ?? 'queueMerge refuses a running turn',
+      summary: over.summary ?? 'queueMerge throws a conflict while the turn is active.',
+      fields: over.kind === undefined ? PITFALL : {}, currentRevision: 3, anchorCheckedRef: PARENT, supersededBy: null, replacedBy: [], revisions: [],
+      anchors: (over.anchors ?? [{ path: 'src/queue.ts', state: 'verified' as const }])
+        .map(({ path, state }) => ({ type: 'path', path, check: { state, ref: HEAD, at: '2026-12-15T00:00:00.000Z' } })),
     },
   } as unknown as Challenge;
 }
 
-/** A model that gives the answers in turn — the last again — and what it was asked. */
-function model(...answers: string[]): { prompts: string[]; systems: string[]; ask: (id: string, system: string, prompt: string) => Promise<string> } {
+const PITFALL = { trigger: { paths: ['src/queue.ts'], commands: [] }, symptom: 'A merge is refused.', cause: 'The turn is running.',
+  fix: 'Wait for the turn to end.' };
+
+const ANTIGRAVITY = {
+  kind: 'decision',
+  title: 'UI 显示名统一为 Antigravity，模型名保留 Gemini',
+  summary: 'Everywhere people read it, the provider is called Antigravity; its model names keep Gemini.',
+  reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/web/src/pages/InfrastructurePage.tsx is missing. `
+    + 'Quarantined from default search for machine entries (or shown with a warning if confirmed) until it is re-confirmed, amended or retired.',
+  anchors: [
+    { path: 'src/web/src/components/NewSessionProviderHero.tsx', state: 'verified' as const },
+    { path: 'src/web/src/pages/InfrastructurePage.tsx', state: 'missing' as const },
+  ],
+};
+
+/** The prompt's parts: the entry and the evidence it starts from, then where the investigation stands, then what it is asked. */
+function partsOf(prompt: string): { material: Record<string, unknown>; state: Record<string, unknown> } {
+  const [material, state] = prompt.split('\n\n');
+  return { material: JSON.parse(material!) as Record<string, unknown>, state: JSON.parse(state!) as Record<string, unknown> };
+}
+
+/** A model that answers by what each prompt holds, and keeps what it was asked. */
+function agent(answer: (prompt: string, call: number) => unknown): { prompts: string[]; ask: (id: string, system: string, prompt: string) => Promise<string> } {
   const prompts: string[] = [];
-  const systems: string[] = [];
-  return { prompts, systems, ask: async (_id, system, prompt) => {
+  return { prompts, ask: async (_id, _system, prompt) => {
     prompts.push(prompt);
-    systems.push(system);
-    return answers[Math.min(prompts.length, answers.length) - 1]!;
+    const said = answer(prompt, prompts.length);
+    return typeof said === 'string' ? said : `Here is my answer:\n\`\`\`json\n${JSON.stringify(said)}\n\`\`\``;
   } };
 }
 
-const confirming = (titleNow: string) => JSON.stringify({ titleNow, rationale: 'The quotes show it.', verdict: 'confirm' });
-const CONFIRM = confirming('false');
-const answer = (over: Record<string, unknown>) => JSON.stringify({
-  titleNow: over.verdict === undefined || over.verdict === 'retire' ? 'false' : 'true', verdict: 'retire', evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }],
-  answersReason: 'queueMerge no longer looks at the turn.', rationale: 'src/queue.ts queues a merge at once whatever the turn.', ...over,
+const AGREE = { agree: true };
+const isSecond = (prompt: string) => prompt.includes('"conclusion"');
+const CHOICE_LINE = "antigravity: { display: 'Antigravity', models: ['Gemini 3 Pro', 'Gemini 3 Flash'] },";
+
+test('the agent follows a name into a file the entry does not name, over several rounds, and keeps the decision (the Antigravity case)', async () => {
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    const { state } = partsOf(prompt);
+    if (!state.looks) {
+      // What it was shown of the hero: it calls providerNameOn from a helper. It chooses to read the helper.
+      const imported = /import \{ providerNameOn \} from '([^']+)'/u.exec(prompt)?.[1];
+      assert.ok(imported, 'the hero, which the entry still names, is in the evidence it starts from');
+      return { look: [{ read: imported }], why: 'The hero shows providerNameOn(provider): what does the helper call this provider?' };
+    }
+    return {
+      verdict: 'keep', reason: 'The page is gone, but the name it showed is now given in one place: sessionProviderChoices.ts calls the provider '
+        + 'Antigravity and keeps its Gemini model names, and NewSessionProviderHero.tsx shows that name.',
+      evidence: [{ path: 'src/web/src/lib/sessionProviderChoices.ts', quote: CHOICE_LINE }],
+    };
+  });
+  const found = await researchWikiChallenge(challenge(ANTIGRAVITY), snapshot(), [], model.ask);
+
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.equal(found.failed, undefined);
+  assert.equal(found.rounds, 2, 'one round of reading, then the conclusion');
+  assert.deepEqual(found.read, ['src/web/src/lib/sessionProviderChoices.ts'], 'the import was resolved to the file it names');
+  assert.ok(!ANTIGRAVITY.anchors.some(({ path }) => path === 'src/web/src/lib/sessionProviderChoices.ts'), 'a file the entry does not name');
+  assert.ok(!model.prompts[0]!.includes('PROVIDER_NAMES'), 'and one the evidence it started from did not show');
+  assert.deepEqual(found.evidence, [{ path: 'src/web/src/lib/sessionProviderChoices.ts', quote: CHOICE_LINE }]);
+  assert.deepEqual(found.quoted, ['src/web/src/lib/sessionProviderChoices.ts'], 'what a keep repairs the missing anchor with');
+  assert.equal(model.prompts.length, 3, 'two rounds and one second reading');
+  assert.match(model.prompts[1]!, /PROVIDER_NAMES/u, 'the second round holds what the first one read');
 });
 
-const fenced = (json: string) => `Here is the verdict:\n\`\`\`json\n${json}\n\`\`\`\n`;
-
-test('a fenced answer is read, in the challenge and the staleness research alike', async () => {
-  const asked = model(fenced(answer({})), fenced(CONFIRM));
-  const found = await researchWikiChallenge(challenge(), snapshot(), [], asked.ask);
-  assert.equal(found.verdict, 'retire');
-  assert.equal(found.rationale, 'src/queue.ts queues a merge at once whatever the turn.');
-  assert.deepEqual(found.evidence, [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }]);
-  assert.equal(asked.prompts.length, 2);
-
-  const swept = await researchWikiStaleness({ id: 'entry-1', title: 'queueMerge refuses a running turn', summary: 'queueMerge throws a conflict while the turn is active.',
-    fields: {}, anchors: [{ type: 'path', path: 'src/queue.ts' }], currentRevision: 1, baseRef: PARENT, modifiedPaths: ['src/queue.ts'] },
-  snapshot(), [], model(fenced(answer({})), fenced(CONFIRM)).ask);
-  assert.equal(swept.verdict, 'retire');
-  assert.equal(swept.failed, undefined);
+test('each round may look at up to four things, a look shows only what it is given room for, and the rounds are bounded', async () => {
+  const model = agent((prompt) => (isSecond(prompt) ? AGREE : partsOf(prompt).state.roundsLeft === 1
+    ? { verdict: 'keep', reason: 'src/queue.ts still queues merges.', evidence: [{ path: 'src/queue.ts', quote: 'export function queueMerge(sessionId: string) {' }] }
+    : { look: [{ read: 'src/queue.ts' }, { search: 'queue' }, { history: 'src/queue.ts' }, { commit: FIX.slice(0, 9) }, { read: 'src/long.ts' }] }));
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.equal(found.verdict, 'keep');
+  assert.equal(found.rounds, WIKI_CHALLENGE_TRIAGE.roundsMax);
+  const firstLooks = (partsOf(model.prompts[1]!).state.looks as unknown[]).length;
+  assert.equal(firstLooks, WIKI_CHALLENGE_TRIAGE.looksPerRound, 'the fifth look of a round is not taken');
+  const lastRound = model.prompts[WIKI_CHALLENGE_TRIAGE.roundsMax - 1]!;
+  assert.match(lastRound, /This is your last round: decide now from what you have\. When that leaves it open, prefer keep or amend to retire\./u);
+  const looked = (partsOf(lastRound).state.looks as Array<{ result: string }>).reduce((sum, one) => sum + one.result.length, 0);
+  assert.ok(looked <= WIKI_CHALLENGE_TRIAGE.textMaxChars, `${looked}`);
 });
 
-test('an answer that cannot be read is asked for again, a bounded number of times, and is then a failed question, not an escalation', async () => {
-  for (const unreadable of ['I think it should be retired.', '{"verdict": "retire"}', fenced('{"verdict": "keep", "rationale": " "}')]) {
-    const asked = model(unreadable);
-    const found = await researchWikiChallenge(challenge(), snapshot(), [], asked.ask);
-    assert.equal(asked.prompts.length, WIKI_CHALLENGE_TRIAGE.asksMax);
-    assert.match(asked.prompts[1]!, /Your last answer was not taken/u);
+test('at the last round a look is not taken: the agent is told to decide, and concludes from what it has', async () => {
+  let refused = '';
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    if (prompt.includes('Your last answer was not taken')) {
+      refused = /Your last answer was not taken: ([^.]+)/u.exec(prompt)![1]!;
+      return { verdict: 'amend', reason: 'src/queue.ts queues a merge at once now.', summary: 'queueMerge queues a merge at once, beside a running turn.',
+        evidence: [{ path: 'src/queue.ts', quote: 'return mergeQueue.push({ sessionId, besideTurn: true });' }] };
+    }
+    return { look: [{ read: 'src/queue.ts' }] };
+  });
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.equal(refused, 'this was your last round: decide now from what you have');
+  assert.equal(found.verdict, 'amend');
+  assert.deepEqual(found.changes, { summary: 'queueMerge queues a merge at once, beside a running turn.' }, 'the exact new text');
+});
+
+test('nothing ends as escalate: an agent that never gives an answer that can be taken ends as a failed investigation, retried later', async () => {
+  for (const said of ['I am not sure.', { verdict: 'escalate', reason: 'unsure', evidence: [] }, { look: [{ open: 'x' }] }]) {
+    const model = agent(() => said);
+    const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
     assert.equal(found.failed, true);
+    assert.equal(found.verdict, undefined);
+    assert.equal(model.prompts.length, 3, 'the first answer and two more');
   }
-  const swept = model('no');
-  const stale = await researchWikiStaleness({ id: 'e', title: 't', summary: 's', fields: {}, anchors: [], currentRevision: 1, baseRef: PARENT, modifiedPaths: ['src/queue.ts'] },
-    snapshot(), [], swept.ask);
-  assert.equal(swept.prompts.length, WIKI_CHALLENGE_TRIAGE.asksMax);
-  assert.equal(stale.failed, true);
-
-  const second = await researchWikiChallenge(challenge(), snapshot(), [], model('no', answer({}), CONFIRM).ask);
-  assert.equal(second.verdict, 'retire', 'the second answer is read');
-  assert.equal(second.failed, undefined);
-  const unconfirmed = model(answer({}), 'no');
-  assert.equal((await researchWikiChallenge(challenge(), snapshot(), [], unconfirmed.ask)).failed, true, 'a second reading nobody can read settles nothing');
-  assert.equal(unconfirmed.prompts.length, 1 + WIKI_CHALLENGE_TRIAGE.asksMax);
 });
 
-test('a commit the reason names is in the prompt with what it changed itself; one the snapshot does not hold is said to be unknown', async () => {
-  const asked = model('{"verdict": "escalate", "rationale": "unsure"}');
-  await researchWikiChallenge(challenge({ reason: `Outdated by ${FIX.slice(0, 9)}: a merge no longer waits.` }), snapshot(), [], asked.ask);
-  const { commits } = JSON.parse(asked.prompts[0]!.split('\n\n')[0]!) as { commits: Array<{ sha: string; files: string[]; changes: Record<string, string> }> };
-  assert.equal(commits[0]!.sha, FIX);
-  assert.deepEqual(commits[0]!.files, ['M src/queue.ts'], 'not src/sibling.ts, which is the commit listed next and no change of this one');
-  assert.match(commits[0]!.changes['src/queue.ts']!, /^- .*wait for the current turn to finish/mu);
-  assert.match(commits[0]!.changes['src/queue.ts']!, /^\+ .*besideTurn: true/mu);
-
-  const unknown = model(answer({ verdict: 'keep', rationale: 'src/queue.ts still has queueMerge.' }), CONFIRM);
-  const found = await researchWikiChallenge(challenge({ reason: 'Outdated by fd457e8d7: a merge no longer waits.' }), snapshot(), [], unknown.ask);
-  assert.deepEqual((JSON.parse(unknown.prompts[0]!.split('\n\n')[0]!) as { unknownCommits: string[] }).unknownCommits, ['fd457e8d7']);
-  assert.equal(found.verdict, 'escalate', 'a keep cannot answer a commit nobody could read');
-  assert.deepEqual(found.unknownCommits, ['fd457e8d7']);
+test('a quote must be in what the agent was shown, word for word; one that is not is told and asked for again', async () => {
+  const model = agent((prompt, call) => (isSecond(prompt) ? AGREE : {
+    verdict: 'retire', reason: 'src/queue.ts no longer refuses a running turn.',
+    evidence: [{ path: 'src/queue.ts', quote: call === 1 ? 'queueMerge never refuses anything at all' : 'A merge is queued at once, whether or not the turn of its session is over.' }],
+  }));
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.match(model.prompts[1]!, /Your last answer was not taken: none of its quotes is in what you were shown, word for word/u);
+  assert.equal(found.verdict, 'retire');
 });
 
-test('where a missing file\'s content went is in the prompt, with what the file said, within the bound', async () => {
-  const asked = model('{"verdict": "escalate", "rationale": "unsure"}');
-  await researchWikiChallenge(challenge({
-    title: 'A failed balance query never shows zero', summary: 'BalancePanel shows the reason and a retry when the balance query fails.', paths: ['src/pages/BalancePage.tsx'], state: 'missing',
-    reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/pages/BalancePage.tsx is missing. Quarantined.`,
-  }), snapshot(), [], asked.ask);
-  const material = JSON.parse(asked.prompts[0]!.split('\n\n')[0]!) as { files: Record<string, string | null>; missing: Array<{ path: string; lastSeenAt: string; removedBy: string; movedTo: string[]; before: string }>;
-    commits: Array<{ sha: string; removed: string[]; changes: Record<string, string> }> };
-  assert.equal(material.files['src/pages/BalancePage.tsx'], null);
-  assert.equal(material.missing[0]!.path, 'src/pages/BalancePage.tsx');
-  assert.equal(material.missing[0]!.lastSeenAt, FIX, 'the last commit that had it');
-  assert.equal(material.missing[0]!.removedBy, HEAD);
-  assert.deepEqual(material.missing[0]!.movedTo, ['src/settings/BalancePanel.tsx']);
-  assert.match(material.missing[0]!.before, /never draws a zero/u);
-  assert.match(material.files['src/settings/BalancePanel.tsx']!, /never draws a zero/u);
-  assert.deepEqual(material.commits.map(({ sha, removed }) => ({ sha, removed })), [{ sha: HEAD, removed: ['src/pages/BalancePage.tsx'] }]);
-  assert.match(material.commits[0]!.changes['src/settings/BalancePanel.tsx']!, /^\+ .*never draws a zero/mu, 'what the commit that took it out put in its place');
-  assert.ok(asked.prompts[0]!.length < WIKI_CHALLENGE_TRIAGE.evidenceMaxChars + 4_000);
+test('when the second reader objects, the agent reads the objection, looks further, and then decides itself', async () => {
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return { agree: false, objection: 'The page is gone, but nothing shows the name went with it: what does the hero call the provider?' };
+    const { state } = partsOf(prompt);
+    if (!state.objection) {
+      return { verdict: 'retire', reason: 'InfrastructurePage.tsx, where the decision was shown, was taken out.',
+        evidence: [{ path: 'src/web/src/pages/InfrastructurePage.tsx', quote: 'return <ProviderRow name="Antigravity" model="Gemini 3 Pro" place="infrastructure" />;' }] };
+    }
+    if (!state.looks) return { look: [{ search: 'providerName' }, { read: 'src/web/src/lib/sessionProviderChoices.ts' }] };
+    return { verdict: 'keep', reason: 'sessionProviderChoices.ts still calls the provider Antigravity and keeps the Gemini model names.',
+      evidence: [{ path: 'src/web/src/lib/sessionProviderChoices.ts', quote: CHOICE_LINE }] };
+  });
+  const found = await researchWikiChallenge(challenge(ANTIGRAVITY), snapshot(), [], model.ask);
+  assert.equal(found.verdict, 'keep', 'the agent decided otherwise after looking further');
+  assert.match(found.objection!, /what does the hero call the provider/u);
+  assert.ok(model.prompts.filter(isSecond).length === 1, 'one second reading: it can object, not overrule');
+  assert.match(model.prompts[2]!, /"objection":"The page is gone/u, 'the objection went back to the agent');
+  assert.match(String((partsOf(model.prompts[3]!).state.looks as Array<{ result: string }>)[0]!.result), /providerNameOn\(\) in src\/web\/src\/lib\/sessionProviderChoices\.ts/u);
+
+  // It may also hold to its conclusion after the objection: its decision stands.
+  const firm = agent((prompt) => (isSecond(prompt) ? { agree: false, objection: 'Not shown.' } : {
+    verdict: 'retire', reason: 'src/queue.ts queues a merge at once now; nothing refuses a running turn.',
+    evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }],
+  }));
+  const held = await researchWikiChallenge(challenge(), snapshot(), [], firm.ask);
+  assert.equal(held.verdict, 'retire');
+  assert.equal(held.objection, 'Not shown.');
 });
 
-test('the evidence stays within its bound, and a long file is shown where it mentions the entry', async () => {
+const QUESTION = {
+  question: 'Should the Settings page keep showing "Gemini" as the provider name for older sessions?',
+  found: 'Every screen now calls the provider Antigravity (sessionProviderChoices.ts); only the old Infrastructure page showed Gemini, and it is gone.',
+  why: 'The decision still holds wherever the name is shown today.',
+  answers: [
+    { label: 'Keep the decision', description: 'Antigravity everywhere; model names keep Gemini.' },
+    { label: 'Retire it', description: 'The rule no longer matters.' },
+  ],
+};
+
+test('the agent can stop to ask the owner one question, never a bare one: what it found, its suggestion first and why', async () => {
+  const model = agent((prompt) => (partsOf(prompt).state.looks ? { ask: QUESTION } : { look: [{ read: 'src/web/src/lib/sessionProviderChoices.ts' }] }));
+  const found = await researchWikiChallenge(challenge(ANTIGRAVITY), snapshot(), [], model.ask);
+  assert.equal(found.verdict, undefined, 'a question is a pause, not an end');
+  assert.equal(found.failed, undefined);
+  assert.deepEqual(found.question, { text: QUESTION.question, found: QUESTION.found, why: QUESTION.why, answers: QUESTION.answers });
+  assert.equal(found.question!.answers[0]!.label, 'Keep the decision', 'the suggested answer first');
+  assert.equal(found.investigation!.rounds, 1);
+  assert.equal(found.investigation!.looks.length, 1, 'where it stood: what it read');
+  assert.match(model.prompts[0]!, /When only the owner can settle it/u, 'asking is offered inside the investigation');
+
+  // A question with one answer, or without what it found, is told and asked for again.
+  const thin = agent((_prompt, call) => (call === 1 ? { ask: { ...QUESTION, answers: [QUESTION.answers[0]] } } : call === 2 ? { ask: { ...QUESTION, found: '' } } : { ask: QUESTION }));
+  const asked = await researchWikiChallenge(challenge(ANTIGRAVITY), snapshot(), [], thin.ask);
+  assert.match(thin.prompts[1]!, /a question has 2 to 4 answers, each with a label/u);
+  assert.match(thin.prompts[2]!, /it does not say what it found/u);
+  assert.equal(asked.question!.text, QUESTION.question);
+});
+
+test('the owner\'s answer goes back to the agent, which continues from what it had found, without starting over', async () => {
+  const first = agent((prompt) => (partsOf(prompt).state.looks ? { ask: QUESTION } : { look: [{ read: 'src/web/src/lib/sessionProviderChoices.ts' }] }));
+  const paused = await researchWikiChallenge(challenge(ANTIGRAVITY), snapshot(), [], first.ask);
+  for (const [reply, says] of [
+    [{ text: 'Keep the decision', picked: 0 }, 'Keep the decision (Antigravity everywhere; model names keep Gemini.)'],
+    [{ text: 'Keep it, and the Settings page should say Antigravity too.', picked: null }, 'Keep it, and the Settings page should say Antigravity too.'],
+  ] as const) {
+    const question: WikiChallengeQuestion = { id: 'q1', text: paused.question!.text, found: paused.question!.found, why: paused.question!.why,
+      answers: paused.question!.answers, revision: 3, askedAt: '2026-12-16T00:00:00.000Z', reply: { ...reply, at: '2026-12-16T00:05:00.000Z' } };
+    const resumed = agent((prompt) => (isSecond(prompt) ? AGREE : {
+      verdict: 'keep', reason: 'The owner confirmed the decision, and sessionProviderChoices.ts holds it.',
+      evidence: [{ path: 'src/web/src/lib/sessionProviderChoices.ts', quote: CHOICE_LINE }, { path: 'owner', quote: says }],
+    }));
+    const found = await researchWikiChallenge(challenge({ ...ANTIGRAVITY, payload: { question, investigation: paused.investigation, research: { asked: true } } }),
+      snapshot(), [], resumed.ask);
+    const { state } = partsOf(resumed.prompts[0]!);
+    assert.deepEqual(state.owner, [{ question: QUESTION.question, answer: says }], 'the answer, picked or typed, as the agent reads it');
+    assert.equal((state.looks as unknown[]).length, 1, 'with what it had read before it asked');
+    assert.equal(state.round, 2, 'from the round it stopped at');
+    assert.equal(found.answered, true);
+    assert.equal(found.verdict, 'keep');
+    assert.equal(resumed.prompts.length, 2, 'no reading again: it concluded, and the second reader agreed');
+  }
+});
+
+test('a principle\'s wording changes only after the owner was asked; its file reference may be repaired without asking', async () => {
+  const principle = { kind: 'principle', title: 'Ship English copy', summary: 'Every label people read is English.', reason: 'Copy rules moved.' };
+  const changing = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes('Your last answer was not taken') ? { ask: {
+    question: 'May I narrow the principle to product labels?', found: 'Help articles ship translated copies now.', why: 'Translated help is allowed.',
+    answers: [{ label: 'Narrow it', description: 'Labels only.' }, { label: 'Leave it', description: 'As written.' }],
+  } } : { verdict: 'amend', reason: 'Help articles are translated now.', summary: 'Every product label is English.',
+    evidence: [{ path: 'src/queue.ts', quote: 'export function queueMerge(sessionId: string) {' }] }));
+  const found = await researchWikiChallenge(challenge(principle), snapshot(), [], changing.ask);
+  assert.match(changing.prompts[0]!, /This entry is a principle, the owner's own rule/u);
+  assert.match(changing.prompts[1]!, /a principle's wording changes only after you ask the owner/u);
+  assert.equal(found.question!.text, 'May I narrow the principle to product labels?');
+
+  const keeping = agent((prompt) => (isSecond(prompt) ? AGREE : { verdict: 'keep', reason: 'src/queue.ts is unaffected.',
+    evidence: [{ path: 'src/queue.ts', quote: 'export function queueMerge(sessionId: string) {' }] }));
+  assert.equal((await researchWikiChallenge(challenge(principle), snapshot(), [], keeping.ask)).verdict, 'keep');
+});
+
+test('an amend that changes nothing is a keep, and an amend gives only what differs', async () => {
+  const same = agent((prompt) => (isSecond(prompt) ? AGREE : { verdict: 'amend', reason: 'It still holds.', summary: 'queueMerge throws a conflict while the turn is active.',
+    title: 'queueMerge refuses a running turn', evidence: [{ path: 'src/queue.ts', quote: 'export function queueMerge(sessionId: string) {' }] }));
+  const kept = await researchWikiChallenge(challenge(), snapshot(), [], same.ask);
+  assert.equal(kept.verdict, 'keep');
+  assert.equal(kept.changes, undefined);
+
+  const titled = agent((prompt) => (isSecond(prompt) ? AGREE : { verdict: 'amend', reason: 'It queues at once now.', title: 'queueMerge queues beside a running turn',
+    summary: 'queueMerge throws a conflict while the turn is active.', fields: { ...PITFALL, fix: 'Nothing: it queues.' },
+    evidence: [{ path: 'src/queue.ts', quote: 'return mergeQueue.push({ sessionId, besideTurn: true });' }] }));
+  const amended = await researchWikiChallenge(challenge(), snapshot(), [], titled.ask);
+  assert.deepEqual(amended.changes, { title: 'queueMerge queues beside a running turn', fields: { fix: 'Nothing: it queues.' } });
+});
+
+test('an amend must be one the entry\'s kind takes: a decision is never rewritten, and new text has its kind\'s shape', async () => {
+  const quote = { path: 'src/queue.ts', quote: 'return mergeQueue.push({ sessionId, besideTurn: true });' };
+  const rewriting = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes('Your last answer was not taken')
+    ? { verdict: 'retire', reason: 'It queues beside a running turn now.', evidence: [quote] }
+    : { verdict: 'amend', reason: 'It queues now.', summary: 'Merges queue beside a running turn.', evidence: [quote] }));
+  const decision = await researchWikiChallenge(challenge({ kind: 'decision' }), snapshot(), [], rewriting.ask);
+  assert.match(rewriting.prompts[0]!, /This entry's words are never rewritten: keep it/u, 'told up front');
+  assert.match(rewriting.prompts[1]!, /Your last answer was not taken: this entry's words are never rewritten: keep it or retire it/u);
+  assert.equal(decision.verdict, 'retire');
+
+  const shapeless = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes('Your last answer was not taken')
+    ? { verdict: 'amend', reason: 'It queues now.', fields: { fix: 'Nothing: it queues.' }, evidence: [quote] }
+    : { verdict: 'amend', reason: 'It queues now.', fields: { severity: 'low' }, evidence: [quote] }));
+  const pitfall = await researchWikiChallenge(challenge(), snapshot(), [], shapeless.ask);
+  assert.doesNotMatch(shapeless.prompts[0]!, /never rewritten/u);
+  assert.match(shapeless.prompts[1]!, /the new text does not have the shape a pitfall takes: changes\.fields\.severity/u);
+  assert.deepEqual([pitfall.verdict, pitfall.changes], ['amend', { fields: { fix: 'Nothing: it queues.' } }]);
+});
+
+test('the staleness sweep investigates the same way, with nobody to ask', async () => {
+  const model = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes('Your last answer was not taken')
+    ? { verdict: 'amend', reason: 'It queues at once now.', summary: 'queueMerge queues a merge at once, beside a running turn.',
+      evidence: [{ path: 'src/queue.ts', quote: 'return mergeQueue.push({ sessionId, besideTurn: true });' }] }
+    : { ask: QUESTION }));
+  const swept = await researchWikiStaleness({ id: 'entry-1', kind: 'pitfall', title: 'queueMerge refuses a running turn',
+    summary: 'queueMerge throws a conflict while the turn is active.', fields: PITFALL, anchors: [{ type: 'path', path: 'src/queue.ts' }],
+    currentRevision: 1, baseRef: PARENT, modifiedPaths: ['src/queue.ts'] }, snapshot(), [], model.ask);
+  assert.ok(!model.prompts[0]!.includes('When only the owner can settle it'));
+  assert.match(model.prompts[1]!, /there is nobody to ask here/u);
+  assert.equal(swept.verdict, 'amend');
+  assert.match(JSON.stringify(partsOf(model.prompts[0]!).material), /wait for the current turn to finish/u, 'what changed since the last check');
+});
+
+test('a look reads a file whole, a range, a directory, an earlier commit, a search, a history and a commit', async () => {
+  const repo = new ChallengeRepo(snapshot());
+  const about = { terms: termsOf('staleAfterSeconds'), base: PARENT, missingAt: null, anchored: ['src/queue.ts'] };
+  const shown: ShownText[] = [];
+  const whole = await lookAt(repo, { read: 'src/queue.ts' }, about, 12_000, shown);
+  assert.match(whole.text, /^src\/queue.ts: 6 lines\n/u);
+  assert.equal(whole.path, 'src/queue.ts');
+  const long = await lookAt(repo, { read: 'src/long.ts' }, about, 2_000, shown);
+  assert.ok(long.text.length <= 2_000);
+  assert.match(long.text, /staleAfterSeconds = 90/u, 'a long file is shown where it mentions the entry');
+  assert.match((await lookAt(repo, { read: 'src/long.ts', lines: '3-4' }, about, 2_000, shown)).text, /@@ line 3\nconst filler2 = 2;\nconst filler3 = 3;$/u);
+  assert.match((await lookAt(repo, { read: 'src/web/src' }, about, 2_000, shown)).text, /is a directory with 2 entries: components\/, lib\//u);
+  assert.match((await lookAt(repo, { read: 'src/queue.ts', at: PARENT.slice(0, 10) }, about, 2_000, shown)).text, /as it was at b2b2b2b2b2b2.*\n[\s\S]*wait for the current turn/u);
+  const gone = await lookAt(repo, { read: 'src/pages/LegacyPanel.tsx' }, about, 2_000, shown);
+  assert.match(gone.text, /is not in the repository at a1a1a1a1a1a1\. Ask for its history/u);
+  assert.match((await lookAt(repo, { search: 'providername' }, about, 2_000, shown)).text, /providerNameOn\(\) in src\/web\/src\/lib\/sessionProviderChoices\.ts/u);
+  const history = await lookAt(repo, { history: 'src/pages/LegacyPanel.tsx' }, about, 4_000, shown);
+  assert.match(history.text, /src\/pages\/LegacyPanel.tsx is gone\. Last seen at c3c3c3c3c3c3; taken out by a1a1a1a1a1a1/u);
+  assert.match(history.text, /waitForSlowServer\(30\)/u);
+  assert.match((await lookAt(repo, { history: 'src/queue.ts' }, about, 4_000, shown)).text, /^What changed in src\/queue.ts since b2b2b2b2b2b2[\s\S]*^- .*wait for the current turn/mu);
+  const commit = await lookAt(repo, { commit: FIX.slice(0, 9) }, about, 4_000, shown);
+  assert.match(commit.text, /^Commit c3c3c3c3c3c3 changed 1 file\(s\): M src\/queue.ts/u);
+  assert.match((await lookAt(repo, { commit: 'fd457e8d7' }, about, 4_000, shown)).text, /no commit fd457e8d7/u);
+  assert.ok(shown.some((one) => one.path === 'src/pages/LegacyPanel.tsx' && one.kind === 'before'), 'what a gone file said can be quoted');
+});
+
+test('the evidence an investigation starts from stays within its bound', async () => {
   const big = Array.from({ length: 4_000 }, (_, i) => `"line ${i}" \\ about staleAfterSeconds and "more" of it`).join('\n');
   const files = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`src/big${i}.ts`, big]));
-  const asked = model('{"verdict": "escalate", "rationale": "unsure"}');
-  await researchWikiChallenge(challenge({ paths: Object.keys(files), reason: 'Check staleAfterSeconds.' }), snapshot({
+  const model = agent(() => 'no answer');
+  await researchWikiChallenge(challenge({ anchors: Object.keys(files).map((path) => ({ path, state: 'verified' as const })), reason: 'Check staleAfterSeconds.' }), snapshot({
     paths: new Map(Object.keys(files).map((path) => [path, null])), files: async (paths) => Object.fromEntries(paths.map((path) => [path, files[path] ?? null])),
-  }), [], asked.ask);
-  assert.ok(asked.prompts[0]!.length < WIKI_CHALLENGE_TRIAGE.evidenceMaxChars + 4_000, `${asked.prompts[0]!.length}`);
+  }), [], model.ask);
+  assert.ok(JSON.stringify(partsOf(model.prompts[0]!).material.evidence).length <= WIKI_CHALLENGE_TRIAGE.evidenceMaxChars);
 
   const view = excerpt(TREES[HEAD]!['src/long.ts']!, termsOf('staleAfterSeconds is 90'), 1_000);
   assert.ok(view.length <= 1_000);
   assert.match(view, /staleAfterSeconds = 90/u, 'line 901, far past where files used to be cut');
-});
-
-test('a finding records where each missing anchored file went, and the files its quotes are from as they are now', async () => {
-  const found = await researchWikiChallenge(challenge({
-    title: 'A failed balance query never shows zero', summary: 'BalancePanel shows the reason and a retry when the balance query fails.', paths: ['src/pages/BalancePage.tsx'], state: 'missing',
-    reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/pages/BalancePage.tsx is missing. Quarantined.`,
-  }), snapshot(), [], async (_id, _system, prompt) => (prompt.includes('{"proposal":') ? confirming('true') : answer({
-    verdict: 'keep', evidence: [{ path: 'src/settings/BalancePanel.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
-    answersReason: 'What the missing page held is in BalancePanel.tsx now.', rationale: 'src/settings/BalancePanel.tsx never draws a zero for a failed balance query: it gives the reason and a retry.',
-  })));
-  assert.equal(found.verdict, 'keep', found.rationale);
-  assert.deepEqual(found.moved, { 'src/pages/BalancePage.tsx': ['src/settings/BalancePanel.tsx'] });
-  assert.deepEqual(found.quoted, ['src/settings/BalancePanel.tsx']);
-});
-
-/** The research of an answer the second reading would confirm: what is left of its verdict is what the code holds it to. */
-async function settled(over: Record<string, unknown>, about: Parameters<typeof challenge>[0] = {}): Promise<{ verdict: string; rationale: string }> {
-  return researchWikiChallenge(challenge(about), snapshot(), [], async (_id, _system, prompt) => (prompt.includes('{"proposal":') ? confirming((JSON.parse(answer(over)) as { titleNow: string }).titleNow) : answer(over)));
-}
-
-test('a keep that does not answer the challenge\'s reason, or shows nothing of the claim, settles nothing', async () => {
-  const keep = { verdict: 'keep' };
-  const about = { title: 'queueMerge queues a merge at once', summary: 'queueMerge does not wait for the turn of the session.' };
-  assert.equal((await settled(keep, { ...about, reason: `Outdated by ${FIX.slice(0, 9)}.` })).verdict, 'keep', 'it quotes what the commit changed');
-
-  const other = { ...keep, evidence: [{ path: 'src/settings/BalancePanel.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
-    rationale: 'src/settings/BalancePanel.tsx does not contradict the entry.' };
-  const beside = await settled(other, { title: 'BalancePanel never draws a zero', summary: 'A failed balance query offers a retry.',
-    paths: ['src/settings/BalancePanel.tsx'], reason: `Outdated by ${FIX.slice(0, 9)}: changed how it is asked.` });
-  assert.equal(beside.verdict, 'escalate');
-  assert.match(beside.rationale, /does not answer the reason/u);
-  assert.equal((await settled(other, { title: 'BalancePanel never draws a zero', summary: 'A failed balance query offers a retry.',
-    paths: ['src/settings/BalancePanel.tsx'], reason: 'queueMerge was rewritten.' })).verdict, 'escalate', 'the reason names queueMerge, and no quote is about it');
-
-  // A design document's mockup exists: that shows nothing of a rule about what documents may say.
-  const mock = await settled({ ...keep, evidence: [{ path: 'docs/mock.html', quote: '<button class="create">Create wiki</button>' }], rationale: 'docs/mock.html exists.' },
-    { title: 'Design docs must not name internal repos or IPs', summary: 'Documents must not name internal repositories or addresses.', paths: ['docs/mock.html'], reason: 'None of its code anchors exist in this repository' });
-  assert.equal(mock.verdict, 'escalate');
-  assert.match(mock.rationale, /none of its quotes is about what the entry says/u);
-  assert.equal((await settled({ ...keep, answersReason: '' }, about)).verdict, 'escalate');
-  assert.equal((await settled({ ...keep, evidence: [{ path: 'src/queue.ts', quote: 'queueMerge never waits for a turn' }] }, about)).verdict, 'escalate', 'not a line of the file');
-  assert.equal((await settled({ ...keep, evidence: [] }, about)).verdict, 'escalate');
-});
-
-test('a retire that rests on a file not mentioning the subject, or only on a file being gone, settles nothing', async () => {
-  const silence = await settled({ evidence: [{ path: 'src/viewer.ts', quote: 'return pager(images, { onSwipe: nextImage });' }],
-    rationale: 'src/viewer.ts contains no reference to a bottom anchor, so the entry is no longer accurate.' },
-  { title: 'The viewer menu opens as a narrow panel', summary: 'A bottom anchor makes the viewer menu a narrow panel of images.', paths: ['src/viewer.ts'], reason: 'Check the viewer menu.' });
-  assert.equal(silence.verdict, 'escalate');
-  const worded = await settled({ rationale: 'src/queue.ts does not mention a conflict any more.' });
-  assert.equal(worded.verdict, 'escalate');
-  assert.match(worded.rationale, /rests on a file not mentioning something/u);
-  // One of the things the entry names is gone; the other is still there, and nothing it quotes is about that one.
-  const other = await settled({ evidence: [{ path: 'src/viewer.ts', quote: 'return pager(images, { onSwipe: nextImage });' }], rationale: 'src/viewer.ts swipes through the images.' },
-    { title: 'The viewer lists its images', summary: 'The images of the viewer are listed after queueMerge and after mergeLater.', paths: ['src/queue.ts', 'src/viewer.ts'] });
-  assert.match(other.rationale, /none of its quotes is about queueMerge, which the entry names/u);
-  const gone = await settled({ evidence: [{ path: 'src/pages/BalancePage.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
-    rationale: 'src/pages/BalancePage.tsx was deleted.' },
-  { title: 'BalancePage never draws a zero', summary: 'A failed balance query offers a retry.', paths: ['src/pages/BalancePage.tsx'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
-  assert.equal(gone.verdict, 'escalate', 'its content moved');
-
-  // The lines a commit took out are what the summary speaks of. A title about the file that went goes with it; a lesson learned on it does not.
-  const removed = { evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: 'export function LegacyPanel() { return waitForSlowServer(30); }' }],
-    rationale: 'src/pages/LegacyPanel.tsx was taken out, with its waitForSlowServer.' };
-  const legacy = { summary: 'LegacyPanel calls waitForSlowServer.', paths: ['src/pages/LegacyPanel.tsx'], state: 'missing' as const, reason: 'None of its code anchors exist in this repository' };
-  const lesson = await settled(removed, { ...legacy, title: 'A busy machine makes the first test time out' });
-  assert.match(lesson.rationale, /not that what the title says is no longer so/u);
-  assert.equal((await settled(removed, { ...legacy, title: 'LegacyPanel waits thirty seconds' })).verdict, 'retire');
-  assert.equal((await settled({})).verdict, 'retire', 'the file says otherwise');
-  const beside = await settled({ evidence: [{ path: 'src/viewer.ts', quote: 'return pager(images, { onSwipe: nextImage });' }], rationale: 'src/viewer.ts swipes through the images.' },
-    { title: 'queueMerge refuses a running turn', summary: 'The images of the viewer are swiped through.', paths: ['src/queue.ts', 'src/viewer.ts'] });
-  assert.match(beside.rationale, /none of its quotes is about queueMerge, which the entry names and the repository still has/u);
-});
-
-test('a verdict that does not go with what either reading says of the title settles nothing', async () => {
-  for (const titleNow of ['true', 'unknown', undefined]) {
-    const refused = await settled({ titleNow });
-    assert.equal(refused.verdict, 'escalate');
-    assert.match(refused.rationale, /a retire is for an entry whose title is false now/u);
-  }
-  const about = { title: 'queueMerge queues a merge at once', summary: 'queueMerge does not wait for the turn of the session.' };
-  assert.equal((await settled({ verdict: 'keep', titleNow: 'unknown' }, about)).verdict, 'escalate');
-
-  // The second reading confirms a retire and yet finds the title true: the entry stands.
-  const asked = model(answer({}), confirming('true'));
-  const found = await researchWikiChallenge(challenge(), snapshot(), [], asked.ask);
-  assert.equal(found.verdict, 'escalate');
-  assert.equal(found.failed, undefined);
-  assert.match(found.rationale, /a second reading rejected the proposal to retire/u);
-  const silent = model(answer({}), '{"verdict": "confirm", "rationale": "The quotes show it."}');
-  assert.equal((await researchWikiChallenge(challenge(), snapshot(), [], silent.ask)).failed, true);
-  assert.equal(silent.prompts.length, 1 + WIKI_CHALLENGE_TRIAGE.asksMax);
-});
-
-test('a keep or an amend that leaves something untrue in the entry, or takes something true out of it, settles nothing', async () => {
-  const about = { title: 'queueMerge queues a merge at once', summary: 'queueMerge does not wait for the turn of the session.' };
-  const doubted = await settled({ verdict: 'keep', rationale: 'src/queue.ts queues a merge at once, but the entry is partially outdated.' }, about);
-  assert.match(doubted.rationale, /something in the entry does not hold any more/u);
-
-  // The panel still says it, in a file of another name: an entry that names the old one is not true as it stands.
-  const panel = { evidence: [{ path: 'src/settings/BalancePanel.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
-    rationale: 'src/settings/BalancePanel.tsx says why a failed balance query has no number.', verdict: 'keep' };
-  const moved = { title: 'A failed balance query never draws a zero', summary: 'A failed balance query says why and offers a retry.', paths: ['src/pages/BalancePage.tsx'],
-    state: 'missing' as const, reason: 'None of its code anchors exist in this repository' };
-  assert.equal((await settled(panel, moved)).verdict, 'keep');
-  assert.match((await settled(panel, { ...moved, summary: 'A failed balance query on BalancePage says why and offers a retry.' })).rationale, /would still name BalancePage, which is gone/u);
-
-  assert.match((await settled(panel, { ...moved, summary: 'A failed balance query on the balance page says why and offers a retry.' })).rationale, /would still name Balance Page, which is gone/u);
-
-  // Of two quotes, one is of the file that is gone; or the one of now is about the summary's words and not the title's.
-  const past = await settled({ ...panel, evidence: [...panel.evidence, { path: 'src/pages/BalancePage.tsx', quote: 'import { Page } from "./Page";' }] }, moved);
-  assert.match(past.rationale, /it quotes src\/pages\/BalancePage.tsx, which is gone/u);
-  const untitled = await settled(panel, { ...moved, title: 'Provider cards sort by name', paths: ['src/settings/BalancePanel.tsx'], state: 'verified' });
-  assert.match(untitled.rationale, /a quote about what the title says/u);
-
-  // Nothing of what the entry was about is left, and a line elsewhere shares its words.
-  const lost = await settled({ verdict: 'keep' }, { ...about, paths: ['src/sibling.ts'], state: 'missing', reason: 'None of its code anchors exist in this repository' });
-  assert.match(lost.rationale, /every file it was anchored to is gone, and what they held went nowhere/u);
-
-  const amended = (summary: string) => settled({ verdict: 'amend', summary });
-  assert.match((await amended('A merge is queued at once, beside a running turn.')).rationale, /leaves out queueMerge, which is still in the repository/u);
-  assert.match((await amended('queueMerge hands the merge to mergeLater at once.')).rationale, /names mergeLater, which no file it was shown has now/u);
-});
-
-test('what else an answer puts beside its quotes is passed over', async () => {
-  const quote = { path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' };
-  const found = await settled({ evidence: [quote, { path: 'src/queue.ts', quote: null }, null, 'src/queue.ts'] });
-  assert.equal(found.verdict, 'retire');
-});
-
-test('an amend must change the summary, and a proposal the second reading rejects settles nothing', async () => {
-  const same = { verdict: 'amend', summary: 'queueMerge throws a conflict while the turn is active.' };
-  assert.match((await settled(same)).rationale, /the one the entry has/u);
-  assert.equal((await settled({ ...same, summary: 'queueMerge queues a merge at once, beside a running turn.' })).verdict, 'amend');
-
-  const asked = model(answer({}), '{"verdict": "reject", "rationale": "The quote is a comment."}');
-  const found = await researchWikiChallenge(challenge(), snapshot(), [], asked.ask);
-  assert.equal(found.verdict, 'escalate');
-  assert.equal(found.failed, undefined);
-  assert.match(found.rationale, /A second reading|a second reading/u);
-  assert.match(asked.prompts[1]!, /"proposal"/u);
 });

@@ -10,7 +10,7 @@ import {
   LeftOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { KIND_SPECS, type WikiEntryChanges, type WikiKind } from '@orbit/shared';
+import { KIND_SPECS, WIKI_CHALLENGE_TRIAGE, type WikiChallengeQuestion, type WikiEntryChanges, type WikiKind } from '@orbit/shared';
 import { relTime } from './Transcript';
 import { wikiReviewItemAnchor } from '../lib/wikiChat';
 import { WikiCard, WikiEmpty } from './WikiCards';
@@ -37,12 +37,20 @@ import {
   WIKI_DECIDE_FAILED,
   WIKI_HANDLED_FAILED,
   WIKI_HANDLED_HINT,
+  WIKI_HANDLED_AGAIN,
   WIKI_HANDLED_NO_ANSWER,
-  WIKI_HANDLED_UNSETTLED,
   WIKI_HANDLED_WAITS,
   WIKI_NEXT,
   WIKI_NO_REVIEW,
   WIKI_PREVIOUS,
+  WIKI_QUESTION_AFTER,
+  WIKI_QUESTION_ANSWERED,
+  WIKI_QUESTION_FOUND,
+  WIKI_QUESTION_HEAD,
+  WIKI_QUESTION_OWN,
+  WIKI_QUESTION_SEND,
+  WIKI_QUESTION_SUGGESTED,
+  WIKI_QUESTION_WENT_BACK,
   WIKI_REINFORCE,
   WIKI_REINFORCE_NOTE,
   WIKI_REJECT_MENU,
@@ -67,8 +75,12 @@ import {
   WIKI_WEB_DERIVED_NOTE,
   wikiComparedWith,
   wikiFieldRows,
+  wikiHandledAnswered,
   wikiHandledChallenges,
+  wikiHandledDeferred,
   wikiHandledSuggests,
+  wikiQuestionReply,
+  wikiQuestionSuggests,
   wikiKindWord,
   wikiOfCount,
   wikiOldest,
@@ -319,13 +331,69 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
 
 /** What maintenance last found about a challenge, in a line. */
 function handledFinding(op: WikiChangesetOp): string {
-  const { research, researchFailure } = wikiOpPayload(op) as {
-    research?: { verdict?: string; rationale?: string };
+  const { research, researchFailure, question } = wikiOpPayload(op) as {
+    research?: { verdict?: string; rationale?: string; method?: number; deferred?: boolean; asked?: boolean };
     researchFailure?: unknown;
+    question?: WikiChallengeQuestion;
   };
+  if (question?.reply && research?.asked) return wikiHandledAnswered(wikiQuestionReply(question));
   if (!research) return researchFailure ? WIKI_HANDLED_NO_ANSWER : WIKI_HANDLED_WAITS;
-  const found = !research.verdict || research.verdict === 'escalate' ? WIKI_HANDLED_UNSETTLED : wikiHandledSuggests(research.verdict);
+  // What research's earlier method found, an escalation among them, is investigated again (`triage.selection`).
+  if (!research.verdict || research.method !== WIKI_CHALLENGE_TRIAGE.method) return WIKI_HANDLED_AGAIN;
+  const found = research.deferred ? wikiHandledDeferred(research.verdict) : wikiHandledSuggests(research.verdict);
   return research.rationale ? `${found} · ${research.rationale}` : found;
+}
+
+/**
+ * The question maintenance asked about a challenge (contract `reviewModes.challenge.question`): what it found, the answer
+ * it suggests and why, the answers with the suggested one first — one press sends it — and the owner's own words. Any
+ * answer goes back to maintenance, which continues the investigation from where it stopped; once answered, the card says so.
+ */
+function ChallengeQuestion({ question, busy, onAnswer }: {
+  question: WikiChallengeQuestion;
+  busy: boolean;
+  onAnswer: (answer: { answer?: number; note?: string }) => void;
+}) {
+  const [own, setOwn] = useState('');
+  if (question.reply) {
+    return (
+      <div className="wk-question is-answered">
+        <div className="chat-q-header">{WIKI_QUESTION_HEAD}</div>
+        <div className="chat-q-text">{question.text}</div>
+        <p><b>{WIKI_QUESTION_ANSWERED}</b> · {wikiQuestionReply(question)}</p>
+        <p className="dim">{WIKI_QUESTION_WENT_BACK}</p>
+      </div>
+    );
+  }
+  const send = () => {
+    if (own.trim()) onAnswer({ note: own.trim() });
+  };
+  return (
+    <div className="wk-question chat-q">
+      <div className="chat-q-header">{WIKI_QUESTION_HEAD}</div>
+      <div className="chat-q-text">{question.text}</div>
+      <p className="wk-question-found"><b>{WIKI_QUESTION_FOUND}</b> · {question.found}</p>
+      <p className="wk-question-why"><b>{wikiQuestionSuggests(question.answers[0]?.label ?? '')}</b> · {question.why}</p>
+      <div className="chat-q-opts">
+        {question.answers.map((one, i) => (
+          <button type="button" key={i} className={`chat-q-opt chat-q-opt-btn${i === 0 ? ' is-suggested' : ''}`} disabled={busy}
+            onClick={() => onAnswer({ answer: i })}>
+            <span className="chat-q-opt-label">
+              {one.label}
+              {i === 0 && <span className="wk-question-suggested">{WIKI_QUESTION_SUGGESTED}</span>}
+            </span>
+            {one.description && <span className="chat-q-opt-desc">{one.description}</span>}
+          </button>
+        ))}
+      </div>
+      <form className="wk-question-own" onSubmit={(event) => { event.preventDefault(); send(); }}>
+        <input type="text" className="chat-q-custom" placeholder={WIKI_QUESTION_OWN} value={own} disabled={busy}
+          onChange={(event) => setOwn(event.target.value)} />
+        <button type="submit" className="card-action card-action--secondary" disabled={busy || own.trim() === ''}>{WIKI_QUESTION_SEND}</button>
+      </form>
+      <p className="dim wk-question-after">{WIKI_QUESTION_AFTER}</p>
+    </div>
+  );
 }
 
 /**
@@ -426,6 +494,15 @@ function ReviewCard({
   // the kind it retires are the entry's.
   const target = useQuery({ ...wikiEntryQuery(op.entryId ?? null) });
   const currentResearch = target.data && research?.revision === target.data.currentRevision ? research : null;
+  // An amend research concluded and a run had no room to apply: its new summary, in this method's shape or the earlier one's.
+  const researchedSummary = currentResearch?.verdict !== 'amend' ? null
+    : typeof currentResearch.summary === 'string' ? currentResearch.summary
+      : typeof (currentResearch.changes as { summary?: unknown } | undefined)?.summary === 'string'
+        ? String((currentResearch.changes as { summary: string }).summary) : null;
+  // The question maintenance asked about it, while it is about the entry as it is.
+  const question = challenge && typeof payload.question === 'object' && payload.question !== null
+    && (!target.data || (payload.question as WikiChallengeQuestion).revision === target.data.currentRevision)
+    ? payload.question as WikiChallengeQuestion : null;
   const kind = (draft.kind as string) ?? (target.data?.kind ?? null);
   // Until that read lands, or when it fails, the title Review's own read carries for the entry.
   const title =
@@ -496,10 +573,14 @@ function ReviewCard({
         <span className="age">{relTime(changeset.createdAt)}</span>
       </div>
       <div className="approval-body">
-        {research && typeof research.verdict === 'string' && typeof research.rationale === 'string' && (
+        {research && typeof research.verdict === 'string' && research.verdict !== 'escalate' && typeof research.rationale === 'string' && (
           <p><b>Research recommends {research.verdict}</b> · {research.rationale}
             {typeof research.ref === 'string' && <span className="dim"> · {research.source === 'folder' ? 'Folder' : 'Repository'} {research.ref.slice(0, 12)}</span>}
           </p>
+        )}
+        {question && (
+          <ChallengeQuestion question={question} busy={write.isPending}
+            onAnswer={(answer) => void decide({ opId: op.id, action: 'answer', question: question.id, ...answer })} />
         )}
         {challenge && <ChallengeLine reason={payload.reason} anchors={target.data?.anchors} />}
         {op.spotCheck && (
@@ -653,10 +734,10 @@ function ReviewCard({
             >
               {WIKI_RECONFIRM}
             </button>
-            {amendable && currentResearch?.verdict === 'amend' && typeof currentResearch.summary === 'string' && (
+            {amendable && researchedSummary !== null && (
                 <button type="button" className="card-action card-action--secondary"
-                  onClick={() => decide({ opId: op.id, action: 'amend', edited: { summary: String(currentResearch.summary) } })}>
-                  Apply researched summary · {currentResearch.summary}
+                  onClick={() => decide({ opId: op.id, action: 'amend', edited: { summary: researchedSummary } })}>
+                  Apply researched summary · {researchedSummary}
                 </button>
               )}
             {amendable && (

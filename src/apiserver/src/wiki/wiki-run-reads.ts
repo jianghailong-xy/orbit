@@ -61,8 +61,17 @@ export class WikiRunReads {
       where: { ownerId, idempotencyKey: `revert:${row.id}` },
       select: { id: true },
     });
-    const plan = reverted ? { adds: 0, amends: 0 } : revertPlan(row.ops, byId);
+    // What maintenance settled about one challenged entry is undone alone (`revert:<id>:<op>`) until it or the run is,
+    // and stays named as undone alone after the run is.
+    const prefix = `revert:${row.id}:`;
+    const alone = (await this.prisma.wikiChangeset.findMany({
+      where: { ownerId, idempotencyKey: { startsWith: prefix } }, select: { idempotencyKey: true },
+    })).map((one) => one.idempotencyKey!.slice(prefix.length));
+    const left = row.ops.filter((op) => !alone.includes(op.id));
+    const plan = reverted ? { adds: 0, amends: 0 } : revertPlan(left, byId);
     const revertible = plan.adds + plan.amends + (plan.retires ?? 0) + (plan.supersedes ?? 0) > 0;
+    const undoableOpIds = reverted ? [] : left.filter((op) => typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string'
+      && Object.values(revertPlan([op], byId)).some((count) => count > 0)).map((op) => op.id);
     return {
       ...changesetView(row),
       appliedByMode: runMode(row.ops),
@@ -70,6 +79,8 @@ export class WikiRunReads {
       counts: runCounts(row.ops, byId, await wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id })),
       revertible,
       revert: revertible ? plan : null,
+      undoableOpIds,
+      undoneOpIds: alone,
     };
   }
 }

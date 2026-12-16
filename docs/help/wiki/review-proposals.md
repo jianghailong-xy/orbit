@@ -23,11 +23,19 @@ An entry someone has challenged offers **Keep**, **Amend…** or **Retire…** i
 
 A card marked **Spot check · already applied** is a change the space's review mode already made: it is live before you answer. **Accept** confirms it. **Reject** undoes it: a new entry is taken out, and a changed entry goes back to the version before the change. If you leave it, it stays.
 
-In an Automatic space with maintenance on, maintenance checks challenges to entries you haven't written or confirmed. They don't wait for you or count in the badge. On the web, the line "handled by maintenance" at the end of Review opens them, with what maintenance last found. You can still answer any of them.
-
-When only a file a confirmed entry points at has moved or gone, maintenance checks that challenge too. If the entry still holds, maintenance points it at the file that holds those lines now and leaves your wording and the entry's Confirmed status alone; **Revert run** undoes it. Any other finding (an entry to change, retire or look at) comes to you with maintenance's recommendation, and so does one maintenance could not check.
+In an Automatic space with maintenance on, maintenance settles challenges itself, including challenges to entries you wrote or confirmed. It reads the repository, following names into the files they lead to, then keeps the entry (pointing it at the file that holds those lines now, if a file moved), amends it with new wording, or retires it. The entry keeps its trust, and the new wording is recorded as maintenance's, not yours. A principle's wording changes only after you answer a question about it. These challenges don't wait for you or count in the badge. On the web, the line "handled by maintenance" at the end of Review opens them, with what maintenance last found. You can still answer any of them.
 
 "Nothing is waiting for you." means Review is empty.
+
+## Answer maintenance's question
+
+When maintenance needs you, for example to know what you meant or want, it asks one question in Review. The question says what maintenance found and which answer it suggests, and why. The suggested answer is listed first. Press an answer, or type your own and press **Send**. Your answer goes back to maintenance, which continues from what it found and settles the entry soon after.
+
+On the web, the question shows in Review. The macOS, iOS and Android apps show the challenge with **Keep**, **Amend…** and **Retire…**, so you can settle it yourself there.
+
+## Undo what maintenance settled
+
+A run's page lists the entries it changed or retired to settle challenges under **Settled challenges**, with the reason and what each entry said before. **Undo** takes back one of them. **Revert run** takes back the whole run. Either way, the entry keeps the trust it had.
 
 ## Choose how much waits for you
 

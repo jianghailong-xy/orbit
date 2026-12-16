@@ -219,6 +219,26 @@ export class WikiOpDecisionDto {
   @IsString()
   @MaxLength(2_000)
   note?: string;
+
+  /** `answer`: which of the question's answers the owner picked, by its place; the owner's own words go in `note`. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(9)
+  answer?: number;
+
+  /** `answer`: the question answered (`payload.question.id`), so that an answer to a question asked again since is refused. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  question?: string;
+}
+
+/** POST /api/wiki/changesets/:id/revert — `opId` undoes one op of the run alone (contract `reviewModes.revert.one`). */
+export class WikiRevertDto {
+  @IsOptional()
+  @IsPublicId()
+  opId?: string;
 }
 
 /**
