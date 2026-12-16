@@ -18,18 +18,34 @@ KEY=/etc/orbit-microvm-spike/ceph-key
 CEPH_IPS="192.168.1.12 192.168.1.11 10.66.0.4"   # mons on .12 (HPC), .11 (.3) and 10.66.0.4; all OSDs on .12
 MEMORY_MAX=${QSD_MEMORY_MAX:-1G}
 [ -s "$KEY" ] || { echo "no key at $KEY" >&2; exit 1; }
-# QSD_CEPH_CONF: "option = value" lines (joined with \n) for the daemon's librbd, for probes/fsync-kill.sh only.
-conf=() conf_opt=
+# The daemon's librbd configuration: qsd-librbd.conf beside this script, its comments left out. Probes only:
+#   QSD_CEPH_CONF  "option = value" lines (joined with \n) that replace or add to it (probes/fsync-kill.sh's control)
+#   QSD_ADMIN=1    librbd's admin socket at /run/orbit-microvm-spike/NAME-admin/ceph.asok, for root on .3 to read its
+#                  counters and effective config (probes/flush-count.sh); not in the directory the Pod mounts
+CONF=$(dirname "$(readlink -f "$0")")/qsd-librbd.conf
+[ -s "$CONF" ] || { echo "no $CONF" >&2; exit 1; }
+conf_text=$(grep -v -E '^[[:space:]]*(#|$)' "$CONF")
 if [ -n "${QSD_CEPH_CONF:-}" ]; then
-  conf=(-p "SetCredential=ceph-conf:[client]\n$QSD_CEPH_CONF\n")
-  conf_opt=",conf=/run/credentials/$UNIT.service/ceph-conf"
+  while IFS= read -r line; do
+    key=$(sed -E 's/[[:space:]]*=.*//' <<<"$line")
+    conf_text=$(grep -v -E "^$key[[:space:]]*=" <<<"$conf_text")$'\n'$line
+  done < <(printf '%b\n' "$QSD_CEPH_CONF")
 fi
+runtime_dirs=orbit-microvm-spike/$NAME
+if [ "${QSD_ADMIN:-}" = 1 ]; then
+  runtime_dirs+=" orbit-microvm-spike/$NAME-admin"
+  conf_text+=$'\n'"admin_socket = /run/orbit-microvm-spike/$NAME-admin/ceph.asok"
+fi
+grep -q '^\[client\]$' <<<"$conf_text" || { echo "no [client] section in the daemon's config" >&2; exit 1; }
+echo "librbd config for $UNIT:"; sed 's/^/  /' <<<"$conf_text"
+# SetCredential= reads C escapes: the lines travel as one value.
+conf_value=$(sed -e 's/\\/\\\\/g' <<<"$conf_text" | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/\\n/g')
 
 systemd-run --unit="$UNIT" --collect --quiet \
   -p Description="Orbit microVM spike: vhost-user-blk for kubernetes/microvm-spike/$IMAGE" \
   -p DynamicUser=yes -p NoNewPrivileges=yes -p UMask=0007 \
-  -p RuntimeDirectory="orbit-microvm-spike/$NAME" -p RuntimeDirectoryMode=0700 \
-  -p LoadCredential="ceph-key:$KEY" "${conf[@]}" \
+  -p RuntimeDirectory="$runtime_dirs" -p RuntimeDirectoryMode=0700 \
+  -p LoadCredential="ceph-key:$KEY" -p SetCredential="ceph-conf:$conf_value\n" \
   -p InaccessiblePaths="-/etc/orbit-microvm-spike -/etc/ceph -/etc/rancher -/var/lib/rancher -/var/lib/kubelet -/var/log -/root" \
   -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes \
   -p ProtectProc=invisible -p ProcSubset=pid \
@@ -44,7 +60,7 @@ systemd-run --unit="$UNIT" --collect --quiet \
   /usr/bin/qemu-storage-daemon \
     --object "secret,id=key0,file=/run/credentials/$UNIT.service/ceph-key,format=base64" \
     --object iothread,id=iot0 \
-    --blockdev "driver=rbd,node-name=vol0,pool=kubernetes,namespace=microvm-spike,image=$IMAGE,user=orbit-microvm-spike,key-secret=key0,auth-client-required.0=cephx,server.0.host=192.168.1.12,server.0.port=3300,server.1.host=192.168.1.11,server.1.port=3300,server.2.host=10.66.0.4,server.2.port=3300,discard=unmap,cache.direct=off$conf_opt" \
+    --blockdev "driver=rbd,node-name=vol0,pool=kubernetes,namespace=microvm-spike,image=$IMAGE,user=orbit-microvm-spike,key-secret=key0,auth-client-required.0=cephx,server.0.host=192.168.1.12,server.0.port=3300,server.1.host=192.168.1.11,server.1.port=3300,server.2.host=10.66.0.4,server.2.port=3300,discard=unmap,cache.direct=off,conf=/run/credentials/$UNIT.service/ceph-conf" \
     --export "type=vhost-user-blk,id=exp0,node-name=vol0,addr.type=unix,addr.path=$DIR/blk.sock,writable=on,num-queues=2,iothread=iot0"
 
 for _ in $(seq 1 100); do

@@ -32,6 +32,12 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- Google Analytics usage events (OrbitKit UsageAnalytics), from the build settings the release passes;
+	     empty, as in a local build, keeps analytics off. -->
+	<key>OrbitGAMeasurementID</key>
+	<string>$(ORBIT_GA_MEASUREMENT_ID)</string>
+	<key>OrbitGAAPISecret</key>
+	<string>$(ORBIT_GA_API_SECRET)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Self-hosted Orbit is an address the operator types in: a public IP, a LAN address,

@@ -99,6 +99,9 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(active[0].row.id, canary.id)
         XCTAssertGreaterThan(active[0].coreHours, active[1].coreHours)
         XCTAssertEqual(active[1].row.id, webBuilder.id)
+        // A queued one adds nothing while it waits: no share, even when it ran earlier this month.
+        let waiting = AccountSandbox(id: canary.id, state: "QUEUED", imageRef: canary.imageRef, createdAt: canary.createdAt)
+        XCTAssertEqual(AccountSandboxes.activeRows([waiting], currentMonth: current).first?.coreHours, 0)
 
         // StoppedByTurningOff counts only active/pending sandboxes.
         XCTAssertEqual(AccountSandboxes.stoppedByTurningOff(cap.sandboxes).count, 2)

@@ -187,7 +187,7 @@ export function SandboxesSettingsPage() {
   const totalOf = new Map((usage.data?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
   const active = activeRows
     .filter((row) => groupRank(row) === 0)
-    .map((row) => ({ row, coreHours: shareOf.get(row.id) ?? 0 }))
+    .map((row) => ({ row, coreHours: row.state === 'QUEUED' ? 0 : (shareOf.get(row.id) ?? 0) }))
     .sort((a, b) => Number(METERED.has(b.row.state)) - Number(METERED.has(a.row.state)) || b.coreHours - a.coreHours);
   const largest = Math.max(0, ...active.map((share) => share.coreHours));
 

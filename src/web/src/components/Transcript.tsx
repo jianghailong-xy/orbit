@@ -660,6 +660,13 @@ export const TurnStatusFootCtx = createContext<{ seq: number; tag: ReactNode; ru
 
 export const SteerWithdrawCtx = createContext<SteerWithdrawHandle | null>(null);
 
+/**
+ * Take back a message the server accepted as the next turn while its runner's echo has not come: the
+ * bubble stands in the transcript, and its queue row with it, so the bubble offers the queue's Cancel.
+ * Keyed by turn id. The server refuses once a runner has taken the turn. WorkspaceView supplies it.
+ */
+export const AcceptedTurnCancelCtx = createContext<ReadonlyMap<string, () => void> | null>(null);
+
 /** Quote a message from the transcript into the composer (project 3504qZwKVUy7ccEQYo3HR, D1). Null when the host
  *  does not offer message quoting (the owner's view and public links keep their existing transcript unchanged). */
 export interface TranscriptReplyQuote {
@@ -4026,6 +4033,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
   // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
   const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
+  const acceptedCancels = useContext(AcceptedTurnCancelCtx);
   const onReply = useContext(TranscriptReplyCtx);
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
@@ -4126,6 +4134,11 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
     ) : node.steer ? (
       <SteerState node={node} typed={typed} />
     ) : null;
+  // Accepted and not echoed yet: shown with copy and time, so a message that lands at once does not flash it.
+  // A failed translation's foot carries its own Cancel.
+  const cancelAccepted = !queued && !held && !status && translation?.state !== 'FAILED' && node.turnId
+    ? acceptedCancels?.get(node.turnId)
+    : undefined;
   return (
     <div className="chat-user-wrap">
       {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender)}</div>}
@@ -4153,7 +4166,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
             : `Show ${(typed.length - USER_BUBBLE_TRUNCATE).toLocaleString()} more characters`}
         </button>
       )}
-      {(typed || status || held || translationFoot) && (
+      {(typed || status || held || translationFoot || cancelAccepted) && (
         // A failed translation's line says why and can wrap (frame 7): the row then grows below the bubble.
         <div className={translation?.state === 'FAILED' ? 'chat-user-meta has-failure-foot' : 'chat-user-meta'}>
           {/* A delivered translation's flip opens the row; copy and the time stay together at its
@@ -4191,6 +4204,14 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
           {!flipFoot && translationFoot}
           {status}
           {held}
+          {cancelAccepted && (
+            <>
+              {((typed && node.ts) || (!flipFoot && translationFoot)) && <span className="chat-meta-sep">·</span>}
+              <button type="button" className="chat-accepted-cancel" onClick={cancelAccepted}>
+                Cancel
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

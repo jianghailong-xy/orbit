@@ -469,4 +469,37 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.workspaceMachine.update({ where: { id: second.id }, data: { deletedAt: new Date() } });
     assert.equal((await post(selected, { machineId: second.id })).json.code, 'RUNNER_NOT_ATTACHED');
   });
+  await t.test('a full first machine sends a new session to the next machine only when it runs the same model', async () => {
+    const online = (name: string) => db.runner.create({ data: {
+      ownerId, name, tokenHash: sha256(secret + name), status: 'ONLINE', lastHeartbeatAt: new Date(),
+      maxConcurrent: 1, runtimeDefaultModels: { codex: 'model-x' },
+    } });
+    const c = await online('Third');
+    const d = await online('Fourth');
+    const pair = await db.workspace.create({ data: { ownerId, runnerId: c.id, name: 'Overflow' } });
+    const third = await attach(pair.id, c.id, 0);
+    const fourth = await attach(pair.id, d.id, 1);
+    const dto = { workspaceId: pair.id, engine: 'codex' };
+    const busy = [{ machineId: third.id, runnerId: c.id, name: 'Third', reason: 'All of its slots are busy.' }];
+    const lands = async (expected: typeof third, skipped: typeof busy | null) => {
+      const resolved = await call(selected, 'POST', '/api/workspaces/' + uuidToBase62(pair.id) + '/resolve-machine', login, dto);
+      assert.equal(resolved.status, 200, resolved.text);
+      assert.equal(toUuid(resolved.json.machineId), expected.id);
+      assert.deepEqual((await placed(dto, expected)).skippedMachines, skipped);
+    };
+    await lands(third, null);
+    // Third's one slot is now taken by the session queued on it: the next one starts on Fourth instead.
+    await lands(fourth, busy);
+    // Both full: wait on the first machine, as before.
+    await lands(third, null);
+    await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 5, runtimeDefaultModels: { codex: 'model-y' } } });
+    await lands(third, null);
+    await db.runner.update({ where: { id: d.id }, data: { runtimeDefaultModels: { codex: 'model-x' } } });
+    await lands(fourth, busy);
+    await db.runner.update({ where: { id: d.id }, data: { status: 'OFFLINE', lastHeartbeatAt: null } });
+    await lands(third, null);
+    await db.runner.update({ where: { id: d.id }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
+    // An owner's explicit pick of the full machine stays there.
+    await placed({ ...dto, machineId: third.id }, third);
+  });
 });

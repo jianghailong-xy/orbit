@@ -585,6 +585,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val heldCancel = remember(state.session?.snapshot?.queuedTurns, state.window.events) {
         cancellableHeldTurn(state.session?.snapshot?.queuedTurns.orEmpty(), state.window.events)
     }
+    // Any other accepted head, until its echo: Cancel on its bubble, refused by the server once a runner has it (web `AcceptedTurnCancelCtx`).
+    val acceptedCancels = remember(state.session?.snapshot?.queuedTurns, state.window.events) {
+        cancellableAcceptedTurns(state.session?.snapshot?.queuedTurns.orEmpty(), state.window.events)
+    }
     val liveTail = transcript != null && state.window.newerAfter == null
     // The outbox's message and the one the server took last, while nothing of the server's draws them yet: an echo replaces either,
     // never stands beside it (docs/mocks/composer-sending-bubble).
@@ -1459,12 +1463,17 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         }
                         itemIdx += textDrafts.size
                         // A07-14: the accepted head at the history's end, ahead of the decisions and the queue, as the transcript draws
-                        // a person's turn — no dashes, no "Queued", no Cancel: the runner has it.
+                        // a person's turn — no dashes, no "Queued"; Cancel in its meta line until a runner has it.
                         items(accepted, key = { "accepted:${it.turnId}" }) { head ->
                             val gate = runnerUpdatingGate?.takeIf { heldHead != null && head.turnId == heldHead.turnId }
                             val over = overflow?.takeIf { head.turnId == accepted.last().turnId }
                             Box(Modifier.padding(top = rowGap)) {
-                                if (gate == null) Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over) }
+                                if (gate == null) Box(Modifier.testTag("accepted:${head.turnId}")) {
+                                    val cancel = acceptedCancels[head.turnId]?.let { held ->
+                                        { composer.withdraw(held.turnId, held.words, steer = false, engine = console.engine) }
+                                    }
+                                    TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over, acceptedCancel = cancel)
+                                }
                                 else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over) }
                                     // ` · Cancel` beside the tag: the turn withdrawn as the tray's is, its words back in the composer.

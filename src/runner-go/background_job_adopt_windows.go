@@ -48,7 +48,7 @@ func (p *sessionPool) adoptRecordedJobs() {
 				rec.Kind, rec.JobID, rec.SessionID, exit))
 		} else {
 			job = jobFromRecord(rec, keeper.kill, keeper.reap)
-			p.holdWorktreeWriter(rec.SessionID, rec.JobID, bgHold{name: rec.JobID, runnerHosted: true, watch: rec.Kind == bgKindWatch})
+			p.holdWorktreeWriter(rec.SessionID, rec.JobID, bgHold{name: rec.JobID, runnerHosted: true, watch: bgJobTakesNoSlot(rec.Kind, rec.Sandbox)})
 			logln(fmt.Sprintf("background %s %s of session %s (pid %d) adopted from the runner before this one",
 				rec.Kind, rec.JobID, rec.SessionID, rec.PID))
 		}

@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { analyticsEnabled } from '../lib/analytics';
 
 /** Where the policy sends every request about one's data. */
 const PRIVACY_EMAIL = 'privacy@orbitd.io';
@@ -64,6 +65,8 @@ export function PrivacyPage() {
         <p>
           We use cookies and local storage to keep you signed in and to remember interface settings. We do not use
           advertising cookies.
+          {analyticsEnabled() &&
+            ' We use Google Analytics to understand how the app is used: which pages are opened and which actions are taken. It sets its own cookies and never receives what you write, your files or the names of your sessions, tasks and projects.'}
         </p>
 
         <h2>Retention and deletion</h2>

@@ -205,8 +205,8 @@ func (h worktreeHolder) String() string { return h.kind + " " + h.name }
 type bgHold struct {
 	name         string
 	runnerHosted bool
-	// watch marks a runner-hosted job that only waits (bgKindWatch): it holds the checkout like
-	// any other, and is no capacity.
+	// watch marks a runner-hosted job that costs this machine nothing (bgJobTakesNoSlot): it holds
+	// the checkout like any other, and is no capacity.
 	watch bool
 }
 

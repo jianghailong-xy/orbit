@@ -24,6 +24,8 @@ import { installScrollbarAutohide } from './lib/scrollbarAutohide';
 import { ToastViewport } from './components/ToastViewport';
 import { AppRoot } from './components/ui/AppRoot';
 import { createAppQueryClient } from './lib/queryClient';
+import { AnalyticsPageViews } from './lib/AnalyticsPageViews';
+import { initAnalytics } from './lib/analytics';
 
 // Arm the access-token auto-refresh as early as possible: if a valid session is already stored,
 // schedule a silent refresh just before it expires so an active tab is never bounced to /login.
@@ -36,6 +38,9 @@ installPaneSlideOnPopState();
 
 // The nav and session lists keep their scrollbars hidden until they're scrolled.
 installScrollbarAutohide();
+
+// Google Analytics, when the build carries a measurement ID (lib/analytics.ts); otherwise nothing loads.
+initAnalytics();
 
 const queryClient = createAppQueryClient();
 
@@ -52,6 +57,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         {/* The text and links every page inherits (components/ui/root.css). The theme is <html data-theme>. */}
         <AppRoot>
           <BrowserRouter>
+            <AnalyticsPageViews />
             <AppBoundary>
               <BootGate>
                 <App />

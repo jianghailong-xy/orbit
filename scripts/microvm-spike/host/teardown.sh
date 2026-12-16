@@ -17,15 +17,21 @@ case ${1:?remove or check} in
 remove)
   s3 'bash -euo pipefail -s' <<EOF
 ns=orbit-microvm-spike
-kubectl -n \$ns delete pod --all --wait=true --timeout=300s
-kubectl patch pv $PV -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
-kubectl -n \$ns delete pvc spike-runc-home --wait=true --timeout=120s
-kubectl wait --for=delete pv/$PV --timeout=300s
-kubectl delete namespace \$ns --wait=true --timeout=300s
+# A run that never made the runc volume or started the watcher (probes/flush-count.sh, an instance.sh copy) has
+# nothing of those to remove.
+if kubectl get namespace \$ns >/dev/null 2>&1; then kubectl -n \$ns delete pod --all --wait=true --timeout=300s; fi
+if kubectl get pv $PV >/dev/null 2>&1; then
+  kubectl patch pv $PV -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+  kubectl -n \$ns delete pvc spike-runc-home --wait=true --timeout=120s
+  kubectl wait --for=delete pv/$PV --timeout=300s
+fi
+kubectl delete namespace \$ns --ignore-not-found --wait=true --timeout=300s
 systemctl stop 'orbit-microvm-spike-qsd-*'
-pid=\$(cat /root/orbit-microvm-spike/kvm-yield.pid)
-if tr '\\0' ' ' < /proc/\$pid/cmdline | grep -q kvm-yield.sh; then kill "\$pid"; echo "yield watcher \$pid ended"; fi
-k3s ctr -n k8s.io images ls -q | grep '^docker.io/library/orbit-microvm-spike:' | xargs -r k3s ctr -n k8s.io images rm
+pid=\$(cat /root/orbit-microvm-spike/kvm-yield.pid 2>/dev/null || true)
+if [ -n "\$pid" ] && tr '\\0' ' ' < /proc/\$pid/cmdline 2>/dev/null | grep -q kvm-yield.sh; then
+  kill "\$pid"; echo "yield watcher \$pid ended"
+fi
+k3s ctr -n k8s.io images ls -q | { grep '^docker.io/library/orbit-microvm-spike:' || true; } | xargs -r k3s ctr -n k8s.io images rm
 rm -rf /root/orbit-microvm-spike /var/lib/orbit-microvm-spike
 rmdir /run/orbit-microvm-spike 2>/dev/null || true
 EOF

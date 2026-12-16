@@ -1034,6 +1034,13 @@ secret.
     is, that a stopped sandbox adds nothing, and that days and months are UTC's. `GET /sandboxes/usage`.
     - It is **metered from recorded runs, not sampled**: a run is recorded when the sandbox becomes `RUNNING` (or
       `SEEDING`), with the cores of that run, and ended when its stop is recorded (or it is deleted while running).
+      A run whose Pod ended by itself (`LOST`, `OUT_OF_MEMORY`, `NETWORK_UNCONFINED`) ends when Kubernetes says the
+      Pod ended (its containers' last `finishedAt`, or the deletion's `deletionTimestamp`), not when Orbit saw it, so
+      an apiserver that was down does not bill the time in between; a time it does not give, or one outside the run,
+      is the moment it was seen. A run Pod whose node stops reporting (the node controller marks it `Ready` `False`
+      and leaves `ContainersReady` `True`) is `LOST` five minutes later, Kubernetes' own wait before it evicts,
+      whether or not it is evicted (it is not when every node is down), and its run ends when the node was marked
+      unreachable, so it is not billed on to its stop time. The earliest of these ends is taken.
       A stop and a wake are two runs; the time stopped counts for nothing; a wake at another size counts at that size.
     - A run still going counts up to the moment of the read. A run across a month's end is split there, and this
       month's runs at each midnight (UTC) for `days`.

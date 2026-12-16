@@ -62,6 +62,12 @@ if [ -n "$SU_PUBLIC_ED_KEY" ]; then
   <key>SUEnableAutomaticChecks</key><true/>
   <key>SUScheduledCheckInterval</key><integer>86400</integer>"
 fi
+# Google Analytics usage events (OrbitKit UsageAnalytics): only a build given both values sends any.
+analytics_keys=""
+if [ -n "${ORBIT_GA_MEASUREMENT_ID:-}" ] && [ -n "${ORBIT_GA_API_SECRET:-}" ]; then
+  analytics_keys="  <key>OrbitGAMeasurementID</key><string>$ORBIT_GA_MEASUREMENT_ID</string>
+  <key>OrbitGAAPISecret</key><string>$ORBIT_GA_API_SECRET</string>"
+fi
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -95,6 +101,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>OrbitAppGroup</key><string>${APP_GROUP}</string>
 ${accent_key}
 ${sparkle_keys}
+${analytics_keys}
 </dict></plist>
 PLIST
 echo "▶ embed Sparkle.framework"
