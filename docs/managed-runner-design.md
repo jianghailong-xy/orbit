@@ -466,6 +466,26 @@ no weaker than today's:
   - The blocklist entry librbd adds itself, when it breaks a dead owner's exclusive lock, is not a fence. On the home
     cluster it expires after an hour (`rbd_blocklist_expire_seconds` 0, so `mon_osd_blocklist_default_expire` 3600 s).
 
+**Prototype.** `scripts/microvm-spike/stop-proof/` ran this on .3 on 2026-12-16 (bgj_9dc471cc8d67). It used a scratch
+image and a key that reached only that image's RBD namespace. `blk-node.sh` stood in for the plugin and kept the record
+in a file instead of a ConfigMap. The manager's side read the record as `nobody`, which could not read the key. All 28
+of its expectations held:
+- **The old daemon alive:** the judgement was `NOT_STOPPED`. It named the active unit, the daemon's process and Ceph's
+  watcher, and the gate said "not stopped".
+- **A second daemon:** refused while the first ran. systemd also refused a second unit of that name, and Ceph went on
+  listing one watcher.
+- **A frozen daemon:** Ceph dropped its watch 29.8 s after the freeze. The judgement stayed `NOT_STOPPED` on the node's
+  word, and the gate said "not stopped". 0.6 s after the thaw, Ceph listed the daemon on the image again, with the same
+  client nonce.
+- **A stopped daemon:** the first judgement after systemd had stopped it was `STOPPED`, and the gate said "stopped".
+- **A client on another host:** while a client on HPC held the image, the next generation's start was refused on Ceph's
+  word alone. That generation started once the client had closed the image.
+- **A killed daemon:** its record stayed `NOT_STOPPED` until Ceph dropped the dead daemon's watch, 30.2 s after the kill.
+
+Everything the probe made was then removed (bgj_b4dab0e56caa): its units, files and key on .3, and the RBD namespace,
+image and key in Ceph. A check that asked .3 and Ceph again found none of them left (bgj_1477e66bdd59). None of the
+daemons' client addresses had been blocklisted.
+
 ## Implementation record: the .3 deployment (2026-11-16)
 
 The production managed-runner environment on 10.66.0.3 (`workstation`) runs the Kubernetes backend with these
