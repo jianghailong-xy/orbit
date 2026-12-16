@@ -1492,6 +1492,14 @@ var sandboxIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{2,64}$`)
 const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; ` +
 	`exec bash -lc 'PATH="${ORBIT_IMAGE_PATH:+$ORBIT_IMAGE_PATH:}$PATH"; unset ORBIT_IMAGE_PATH; eval "set --; $1"' bash "$1"; fi; exec sh -c "$1"`
 
+// bgJobTakesNoSlot says whether a runner-hosted job holds its checkout without taking an admission slot: a watch only
+// waits, and a bg_run {sandbox} job runs its command in the sandbox, leaving on this machine only the `orbit sandbox
+// exec` that waits for it. Counted, a session's sandbox check kept new work off the very runner it was moved off to
+// spare.
+func bgJobTakesNoSlot(kind, sandbox string) bool {
+	return kind == bgKindWatch || sandbox != ""
+}
+
 // sandboxJobExecutable is the orbit executable a sandbox job runs, this runner's own; a variable for the tests.
 var sandboxJobExecutable = orbitCLIExecutable
 

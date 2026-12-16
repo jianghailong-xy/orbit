@@ -304,9 +304,9 @@ func (b *bgTailer) holdFor(toolUseID, shellID string, engineOwned bool) {
 		b.holds.holdWorktree(toolUseID, shellID)
 		return
 	}
-	// A job the runner hosts is in b.jobs before its tail starts. One that only waits holds the
-	// checkout through the door that costs no capacity.
-	if job := b.jobs[toolUseID]; job != nil && job.kind == bgKindWatch {
+	// A job the runner hosts is in b.jobs before its tail starts. One that costs this machine nothing
+	// (bgJobTakesNoSlot) holds the checkout through the door that costs no capacity.
+	if job := b.jobs[toolUseID]; job != nil && bgJobTakesNoSlot(job.kind, job.sandbox) {
 		b.holds.holdRunnerWatch(toolUseID, shellID)
 		return
 	}
