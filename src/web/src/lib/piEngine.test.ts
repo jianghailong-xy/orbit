@@ -69,6 +69,8 @@ describe('PI engine in Web UI helpers', () => {
     const piEngine = engines.find((e) => e.slug === AgentProvider.PI);
     expect(piEngine).toBeDefined();
     expect(piEngine?.label).toBe('Pi');
+    // Pi's own mark (providerGlyphs.ts `pi`), not the neutral letter tile.
+    expect(piEngine?.glyphKey).toBe('pi');
     expect(piEngine?.provider?.slug).toBe('pi');
   });
 

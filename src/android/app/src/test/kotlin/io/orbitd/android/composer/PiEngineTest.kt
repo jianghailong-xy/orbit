@@ -1,5 +1,6 @@
 package io.orbitd.android.composer
 
+import androidx.compose.ui.graphics.vector.PathParser
 import io.orbitd.android.composer.ProviderEngines.Credential
 import io.orbitd.android.management.AccountHealthBlock
 import io.orbitd.android.management.RunnerCopy
@@ -268,5 +269,22 @@ class PiEngineTest {
                 AccountHealthBlock("b1", "r1", ProviderEngines.PI, null, null, null, "", "AUTH_FAILED", "bad key", 0, null, null, false, null),
             ),
         )
+    }
+
+    // Pi wears its own official mark (pi.dev/favicon.svg) on #111111, the same path iOS draws, not the neutral "P" tile.
+    @Test fun piResolvesToPisOfficialMark() {
+        assertEquals(AgentBrand.PI, AgentBrand.of("pi"))
+        assertEquals(AgentBrand.PI, AgentBrand.of("Pi"))
+        assertEquals(0xFF111111, AgentBrand.PI.from)
+        assertEquals(0xFF111111, AgentBrand.PI.to)
+        val mark = AgentBrand.PI.mark!!
+        // The favicon's three subpaths (560-unit viewBox) scaled by 0.0375 and inset 1.5.
+        assertEquals(3, mark.count { it == 'Z' })
+        assertTrue(mark.startsWith("M17.25 12 L12 12 L12 6.75 L1.5 6.75 L1.5 1.5 L17.25 1.5 L17.25 12 Z"))
+        assertTrue(PathParser().parsePathString(mark).toNodes().isNotEmpty())
+        val swift = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .map { File(it, "src/macos/OrbitApp/Sources/OrbitApp/Views/BrandMarks.swift") }
+            .first { it.isFile }.readText()
+        assertTrue("iOS draws the same Pi mark", swift.contains("static let piMark = \"$mark\""))
     }
 }

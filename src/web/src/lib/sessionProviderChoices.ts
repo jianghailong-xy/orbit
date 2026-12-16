@@ -164,6 +164,13 @@ export const ENGINE_PRESET: Record<string, string> = {
   [AgentProvider.GROK]: 'xai',
 };
 
+// An engine with no vendor preset to borrow from, but a mark of its own: Pi's, white on Pi's official
+// dark (pi.dev press kit). Its glyph is PROVIDER_GLYPHS[slug]; it is no preset, so nothing offers it as
+// a provider to connect.
+const ENGINE_BRAND: Record<string, ProviderBrand> = {
+  [AgentProvider.PI]: { mono: 'P', from: '#111111', to: '#111111' },
+};
+
 const NEUTRAL_BRAND = (label: string): ProviderBrand => ({
   mono: (label.trim()[0] ?? '?').toUpperCase(),
   from: '#9aa0a8',
@@ -183,6 +190,7 @@ export function brandForProvider(
   const preset = presetOf(presetSlug) ?? presetOf(ENGINE_PRESET[slug]);
   // A coding plan wears its vendor's mark.
   if (preset) return { brand: preset.brand, glyphKey: preset.planOf ?? preset.slug };
+  if (ENGINE_BRAND[slug]) return { brand: ENGINE_BRAND[slug], glyphKey: slug };
   return { brand: NEUTRAL_BRAND(label) };
 }
 

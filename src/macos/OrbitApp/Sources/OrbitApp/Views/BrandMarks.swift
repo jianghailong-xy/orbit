@@ -75,8 +75,8 @@ struct VectorMark: Shape {
 }
 
 /// Which provider brand a mark should render. Cases are exactly the web preset table
-/// (`PROVIDER_PRESETS` in src/shared) that ships an official glyph, so a provider looks the same
-/// in the browser and in the native clients. Anything else is `.generic` — the neutral grey
+/// (`PROVIDER_PRESETS` in src/shared) that ships an official glyph, plus Pi (web's `ENGINE_BRAND`), so a
+/// provider looks the same in the browser and in the native clients. Anything else is `.generic` — the neutral grey
 /// tile with a letter monogram, matching web's `NEUTRAL_BRAND`, so a provider we have no artwork
 /// for is labelled truthfully rather than wearing another vendor's mark.
 ///
@@ -85,7 +85,7 @@ struct VectorMark: Shape {
 /// `VectorMark` parses (relative commands, H/V, S/T shorthand and elliptical arcs are all resolved
 /// there, and each result was diffed against the browser rendering before being pasted in).
 enum AgentBrand: Hashable {
-    case claude, codex, gemini, deepseek, kimi, glm, minimax, qwen, cursor, grok, generic
+    case claude, codex, gemini, deepseek, kimi, glm, minimax, qwen, cursor, grok, pi, generic
 
     /// Resolve from a preset key or provider slug. Engine slugs map to the preset they run
     /// (`claude` → Anthropic, `codex` → OpenAI), mirroring web's `ENGINE_PRESET`; the Antigravity CLI
@@ -104,6 +104,8 @@ enum AgentBrand: Hashable {
         // Cursor CLI, the engine, and a Cursor key (`cursor-api`) wear Cursor's cube (the owner's D3).
         case "cursor", "cursor-api":       return .cursor
         case "grok", "xai":                return .grok
+        // Pi has no vendor preset: the engine wears its own mark (web's ENGINE_BRAND).
+        case "pi":                         return .pi
         default:                           return .generic
         }
     }
@@ -127,6 +129,7 @@ enum AgentBrand: Hashable {
         case .qwen:     return Self.qwenMark
         case .cursor:   return Self.cursorMark
         case .grok:     return Self.grokMark
+        case .pi:       return Self.piMark
         case .generic:  return nil
         }
     }
@@ -148,6 +151,7 @@ enum AgentBrand: Hashable {
         case .qwen:     return ((0.478, 0.447, 1.000), (0.310, 0.275, 0.898)) // #7a72ff → #4f46e5
         case .cursor:   return ((0.169, 0.169, 0.169), (0.000, 0.000, 0.000)) // #2b2b2b → #000000
         case .grok:     return ((0.153, 0.153, 0.153), (0.000, 0.000, 0.000)) // #272727 → #000000
+        case .pi:       return ((0.067, 0.067, 0.067), (0.067, 0.067, 0.067)) // #111111, Pi's official dark
         case .generic:  return ((0.604, 0.627, 0.659), (0.420, 0.443, 0.471)) // #9aa0a8 → #6b7178
         }
     }
@@ -175,6 +179,9 @@ enum AgentBrand: Hashable {
     static let cursorMark = "M22.106 5.68 L12.5 0.135 C12.1912 -0.0433 11.8108 -0.0433 11.502 0.135 L1.893 5.68 C1.6339 5.83 1.4743 6.1066 1.474 6.406 L1.474 17.592 C1.474 17.892 1.634 18.169 1.894 18.319 L11.501 23.866 C11.8098 24.0441 12.1902 24.0441 12.499 23.866 L22.107 18.319 C22.3668 18.169 22.5268 17.8919 22.527 17.592 L22.527 6.407 C22.5265 6.1074 22.3664 5.8308 22.107 5.681 Z M21.503 6.856 L12.228 22.92 C12.165 23.028 12 22.984 12 22.859 L12 12.34 C11.9997 12.1296 11.8873 11.9352 11.705 11.83 L2.595 6.57 C2.488 6.508 2.532 6.342 2.657 6.342 L21.207 6.342 C21.471 6.342 21.635 6.628 21.503 6.856 Z"
     /// LobeHub's xAI / Grok icon (MIT), normalized from providerGlyphs.ts (`xai`/`grok`).
     static let grokMark = "M14.234 10.162 L22.977 0 L20.905 0 L13.314 8.824 L7.251 0 L0.258 0 L9.426 13.343 L0.258 24 L2.33 24 L10.346 14.682 L16.749 24 L23.742 24 Z M11.397 13.461 L10.468 12.132 L3.076 1.56 L6.258 1.56 L12.223 10.092 L13.152 11.421 L20.906 22.511 L17.724 22.511 Z"
+    /// Pi's official mark (pi.dev/favicon.svg, the press kit's "Badge", MIT), the same three paths as
+    /// providerGlyphs.ts `pi`: its 560-unit viewBox scaled by 0.0375 and inset 1.5, H/V written as L.
+    static let piMark = "M17.25 12 L12 12 L12 6.75 L1.5 6.75 L1.5 1.5 L17.25 1.5 L17.25 12 Z M22.5 22.5 L17.25 22.5 L17.25 12 L22.5 12 L22.5 22.5 Z M6.75 22.5 L1.5 22.5 L1.5 6.75 L6.75 6.75 L6.75 12 L12 12 L12 17.25 L6.75 17.25 L6.75 22.5 Z"
 }
 
 #if os(macOS)
@@ -269,7 +276,7 @@ enum ProviderMenuIcon {
     }
 
     /// Unboxed engine brand glyph for the model menu's engine title row (web `.composer-engine-title-glyph`).
-    /// Vibrant vendor marks keep their brand colour; near-black marks (Codex, Kimi, Cursor, Grok) and
+    /// Vibrant vendor marks keep their brand colour; near-black marks (Codex, Kimi, Cursor, Grok, Pi) and
     /// neutral monograms stay template images so AppKit adapts them to light and dark menus.
     static func engineTitleGlyph(engine: String, label: String, size: CGFloat = 16) -> NSImage {
         let brand = AgentBrand.from(engine)
@@ -278,7 +285,7 @@ enum ProviderMenuIcon {
         if let cached = glyphCache[key] { return cached }
 
         let useTemplate: Bool = switch brand {
-        case .codex, .kimi, .cursor, .grok, .generic: true
+        case .codex, .kimi, .cursor, .grok, .pi, .generic: true
         case .claude, .gemini, .deepseek, .glm, .minimax, .qwen: false
         }
 
