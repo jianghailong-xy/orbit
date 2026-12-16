@@ -861,7 +861,7 @@ class WikiMaintainRun {
     const reviewMode = ((settings?.reviewMode as WikiReviewMode | undefined) ?? 'tiered');
     const activeEntries = await prisma.wikiEntry.count({ where: { ownerId: job.ownerId, spaceId: job.spaceId, status: 'active' } });
     const pendingInSpace = reviewMode === 'manual'
-      ? await prisma.wikiChangesetOp.count({ where: { ownerId: job.ownerId, decision: 'pending', spotCheck: false, changeset: { spaceId: job.spaceId } } })
+      ? await prisma.wikiChangesetOp.count({ where: { ownerId: job.ownerId, decision: 'pending', spotCheck: false, op: { not: 'challenge' }, changeset: { spaceId: job.spaceId } } })
       : 0;
     const topics = await prisma.wikiTopic.findMany({
       where: { ownerId: job.ownerId, spaceId: job.spaceId },

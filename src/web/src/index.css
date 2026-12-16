@@ -29607,6 +29607,18 @@ button.project-open-item-action:disabled {
 .wk-pager .pos { flex: 1; text-align: center; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .rv-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; margin-top: 16px; }
 .rv-list { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* The challenges that are maintenance's: a grey line under what waits, no count in a pill and no card until one is opened. */
+.rv-handled-line { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: transparent;
+                   font-size: 13px; color: var(--text-3); cursor: pointer; }
+.rv-handled-line:hover { color: var(--text-2); }
+.rv-handled-line .ic { font-size: 10px; }
+.rv-handled-hint { margin: 2px 0 8px; font-size: 12.5px; color: var(--text-3); }
+.rv-handled-item { border-top: 1px solid var(--border-subtle); }
+.rv-handled-item .wk-prop { margin: 4px 0 16px; }
+.rv-handled-row { display: block; width: 100%; padding: 9px 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.rv-handled-row .t { display: block; font-size: 13.5px; color: var(--text-1); overflow-wrap: anywhere; }
+.rv-handled-row .d { display: -webkit-box; margin-top: 1px; overflow: hidden; font-size: 12.5px; line-height: 1.5; color: var(--text-3);
+                     overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .wk-prop.approval-card { margin: 0; }
 .wk-prop .approval-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text-2);
                           border-radius: 10px 10px 0 0; }

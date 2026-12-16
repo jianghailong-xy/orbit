@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { WikiChangesetCounts, WikiReviewMode, WikiRevertPlan } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { wikiMaintenanceChallenges } from './wiki-owner-queue';
 import {
   CHANGESET_SELECT,
   ENTRY_SELECT,
@@ -66,7 +67,7 @@ export class WikiRunReads {
       ...changesetView(row),
       appliedByMode: runMode(row.ops),
       entries: entries.map(entryView),
-      counts: runCounts(row.ops, byId),
+      counts: runCounts(row.ops, byId, await wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id })),
       revertible,
       revert: revertible ? plan : null,
     };
@@ -133,15 +134,17 @@ function opApplied(op: Pick<RunOp, 'decision' | 'appliedByMode' | 'spotCheck'>):
  * What a run did, counted (contract `reviewModes.run.counts`). An applied add or amend counts toward
  * Auto or Unreviewed by its entry as it stands NOW — active, still at the revision the op wrote, with
  * that trust — so a run whose entries the owner has since confirmed, rejected, edited or reverted
- * stops claiming marks it no longer put there.
+ * stops claiming marks it no longer put there. A pending challenge that is maintenance's (`handled`) is not
+ * the owner's to review.
  */
 export function runCounts(
   ops: readonly RunOp[],
   entries: ReadonlyMap<string, Pick<EntryRow, 'status' | 'trust' | 'currentRevision'>>,
+  handled: ReadonlySet<string>,
 ): WikiChangesetCounts {
   const counts: WikiChangesetCounts = { applied: 0, auto: 0, unreviewed: 0, rejectedByCheck: 0, toReview: 0 };
   for (const op of ops) {
-    if (op.decision === 'pending') counts.toReview += 1;
+    if (op.decision === 'pending' && !handled.has(op.id)) counts.toReview += 1;
     if (op.decision === 'rejected' && (op.verificationVerdict === 'unsupported' || op.verificationVerdict === 'duplicate')) {
       counts.rejectedByCheck += 1;
     }
