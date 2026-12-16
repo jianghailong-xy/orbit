@@ -61,6 +61,8 @@ type supervisedSession struct {
 	remoteResult   string
 	remoteOpens    []map[string]interface{}
 	remoteStops    int
+	// remoteEndsRead counts the answers that told the runner a remote run had ended, after which it asks no more.
+	remoteEndsRead int
 	// Workflows (subagent_workflow.go): the body of every SubAgent POST, a limit on runs open at once (0: none)
 	// answered with SUBAGENT_LIMIT_REACHED as the server does, how many POSTs it refused, and the workflow POSTs
 	// and end reports.
@@ -249,6 +251,9 @@ func (s *supervisedSession) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		status, result := firstNonEmpty(s.remoteStatus, "RUNNING"), s.remoteResult
+		if status != subagentStatusRunning && len(page) == 0 {
+			s.remoteEndsRead++
+		}
 		s.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{"events": nonNilEventPage(page), "status": status, "resultSummary": result})
 		return
