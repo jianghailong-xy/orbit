@@ -15,6 +15,8 @@ summary: 接受、编辑或拒绝会话对 Wiki 的提议，并选择多少内�
 
 被某人质疑的条目会改为提供 **Keep**、**Amend…** 或 **Retire…**。
 
+在开着维护的 Automatic 空间里，如果被质疑的条目不是你写的、你也没有确认过，维护会去核对。它不会等你，也不计入角标。在网页版 Review 末尾，“handled by maintenance” 那一行可以打开它们，并显示维护最近一次的结论。你仍然可以回答其中任何一个。
+
 “Nothing is waiting for you.” 表示 Review 是空的。
 
 ## 选择多少内容需要等你

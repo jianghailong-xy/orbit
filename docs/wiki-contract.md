@@ -254,10 +254,13 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
     选一次，之后记住，`Runs in` 里可以换。只存合格的（在这个 space 里、没删、开了 worktree）；存着的那个后来不合格了不清掉也不用，
     面板让 owner 重选。只能经 owner 门的 `PATCH /api/wiki/spaces/:id`（带会话头 `WIKI_OWNER_CHANNEL_ONLY`）或建聊天时带的 `workspaceId` 写；
   - `maintenance`、`embedding` 留给阶段 2。
-- **列表**（`space.list`）：`GET /api/wiki/spaces` 按 slug 列出 owner 的全部 space，每行是单个 space 的读，外加五个字段（单个
-  space 的读不带它们；老服务器没有后四个，客户端读作没有）：
-  - `pendingOps`：这个 space 变更集里等 owner 决定的 op 数（Review 的数）。plan 的修改建议不是 op，不算在里面。所有 space
-    的 `pendingOps` 之和，就是 Activity 页第一条横幅和 Review 页头的数；
+- **列表**（`space.list`）：`GET /api/wiki/spaces` 按 slug 列出 owner 的全部 space，每行是单个 space 的读，外加六个字段（单个
+  space 的读不带它们；老服务器除第一个外都可能没有，客户端读作没有）：
+  - `pendingOps`：这个 space 变更集里等 owner 决定的 op 数（Review 的数）。plan 的修改建议不是 op，不算在里面；归维护处理的质疑
+    也不算（`reviewModes.challenge.ownerQueue`）。所有 space 的 `pendingOps` 之和，就是 Activity 页第一条横幅和 Review 页头的数；
+  - `maintenanceChallenges`：归维护、不归 owner 的待定质疑数。条目是机器层的（active、trust 为 auto / unreviewed、不是 principle、
+    owner 没写过任何修订），并且已经研究过（`payload.research` 或 `payload.researchFailure`），或 space 是 Automatic 且开着维护、下一次
+    运行会接手。op 仍是 `pending`，条目仍不给 agent；`GET /api/wiki/review?handled=true` 单独列出它们，owner 照样可以回答；
   - `planWaiting`：这个 space 的 plan 里等 owner 的件数，各算一件：在途的起草、修订或生成作业（plan 读给出的那个作业）被挡住——
     服务端挂起（`plan.jobs.held`），或已建出、还没开跑而维护 workspace 的 runner 不在线；起草或修订失败、之后没有存过新版本；
     等确认的草稿；每条待处理的修改建议。只是在进行中的（排队、起草中、写文档中）和失败的生成不算。runner 是维护 workspace 所在的
@@ -732,7 +735,7 @@ Review 只列还有 op 等 owner 的变更集，时间线列的是 op、不说�
   - `entries`：它的 op 提到的每个条目，按现在的样子；
   - `counts`：`applied`（由这次运行生效、效果还在的 op：`auto_applied`，或模式生效后作为抽检卡等着、或已被接受 / 编辑的）、
     `auto` 与 `unreviewed`（生效的 add / amend 里，条目现在 active、仍停在这个 op 写的那一版、trust 是 auto / unreviewed 的）、
-    `rejectedByCheck`（被 unsupported / duplicate 结论拒掉的）、`toReview`（等 owner 的：抽检卡和底线扣下的）；
+    `rejectedByCheck`（被 unsupported / duplicate 结论拒掉的）、`toReview`（等 owner 的：抽检卡和底线扣下的，不含归维护的质疑）；
   - `revertible` 与 `revert: {adds, amends}`：**现在**调整次撤回会做什么，照撤回自己的规则算（§7.3「整次撤回」）：还 active 的 add
     各退役一条，被 amend 过、之后没人再改过的条目各退回一版。任一个大于 0 就是 `revertible: true`；已经撤回过（幂等键
     `revert:<变更集 id>`）的一律 `false`；`revert` 在 `revertible` 为 false 时是 `null`。客户端只在 `revertible` 时给出 Revert run…，
