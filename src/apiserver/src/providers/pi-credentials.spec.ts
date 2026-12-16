@@ -21,7 +21,7 @@ function keyRow(over: Partial<ModelProviderRow> & { slug: string; runtime: strin
   };
 }
 
-test('PI engine built-in ~/.pi/agent config uses runner catalog and strips ORBIT_PI_MODELS_JSON', () => {
+test('Pi engine built-in ~/.pi/agent config uses runner catalog and strips ORBIT_PI_MODELS_JSON', () => {
   const exec = resolveProviderExec({
     engine: AgentProvider.PI,
     declaredProvider: AgentProvider.PI,
@@ -48,7 +48,7 @@ test('PI engine built-in ~/.pi/agent config uses runner catalog and strips ORBIT
   assert.deepEqual(exec.env, { KEEP_ME: '1' });
 });
 
-test('PI engine synthesizes dialect-normalized models.json across all 4 model-API dialects', () => {
+test('Pi engine synthesizes dialect-normalized models.json across all 4 model-API dialects', () => {
   const cases = [
     {
       slug: 'ant',
@@ -132,7 +132,7 @@ test('PI engine synthesizes dialect-normalized models.json across all 4 model-AP
   }
 });
 
-test('PI models.json synthesis uses refreshed models.dev metadata when available', () => {
+test('Pi models.json synthesis uses refreshed models.dev metadata when available', () => {
   setModelMetadata(
     parseModelMetadata({
       deepseek: {
@@ -180,7 +180,7 @@ test('PI models.json synthesis uses refreshed models.dev metadata when available
   }
 });
 
-test('PI rejects Cursor keys and sk-ant-oat subscription tokens', () => {
+test('Pi rejects Cursor keys and sk-ant-oat subscription tokens', () => {
   const cursorRow = keyRow({
     slug: 'cursor-key',
     runtime: 'cursor',
@@ -206,7 +206,7 @@ test('PI rejects Cursor keys and sk-ant-oat subscription tokens', () => {
   );
 });
 
-test('PI runtime-provider normalization and root-safe permission modes', () => {
+test('Pi runtime-provider normalization and root-safe permission modes', () => {
   assert.equal(normalizeRuntimeProvider('pi'), AgentProvider.PI);
   assert.equal(normalizeEffortForProvider(AgentProvider.PI, 'medium'), 'medium');
   assert.equal(normalizeEffortForProvider(AgentProvider.PI, 'off'), 'off');

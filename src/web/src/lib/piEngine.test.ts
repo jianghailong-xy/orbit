@@ -41,8 +41,8 @@ const claudeSubKey: ConfiguredProvider = {
   engines: ['claude'],
 };
 
-describe('PI engine in Web UI helpers', () => {
-  it('exposes PI label, built-in pi provider entry, and compatible BYOK keys only', () => {
+describe('Pi engine in Web UI helpers', () => {
+  it('exposes Pi label, built-in pi provider entry, and compatible BYOK keys only', () => {
     expect(ENGINE_CLI_NAMES[AgentProvider.PI]).toBe('Pi');
     expect(ENGINE_CLI_NAME.pi).toBe('Pi');
     expect(providerEngines(AgentProvider.PI)).toEqual([AgentProvider.PI]);
@@ -74,7 +74,7 @@ describe('PI engine in Web UI helpers', () => {
     expect(piEngine?.provider?.slug).toBe('pi');
   });
 
-  it('uses runner-reported PI catalog for built-in pi and key vendor catalog for BYOK keys', () => {
+  it('uses runner-reported Pi catalog for built-in pi and key vendor catalog for BYOK keys', () => {
     const catalog = {
       pi: [{ value: 'custom-local/local-model', label: 'Local Model', reasoningLevels: ['off', 'medium', 'high'] }],
     };
@@ -93,7 +93,7 @@ describe('PI engine in Web UI helpers', () => {
       .toEqual(['', 'off', 'medium', 'high']);
   });
 
-  it('supports all PI permission modes including Auto and Bypass on root runners', () => {
+  it('supports all Pi permission modes including Auto and Bypass on root runners', () => {
     for (const mode of PI_PERMISSION_MODES) {
       expect(permissionModeSupported(mode, AgentProvider.PI)).toBe(true);
       expect(clampPermissionModeForEngine(mode, AgentProvider.PI)).toBe(mode);

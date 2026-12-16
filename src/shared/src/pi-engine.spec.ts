@@ -36,8 +36,8 @@ const key = (
   subscriptionToken = false,
 ): EngineCredential => ({ kind: 'key', runtime, presetSlug, baseUrl, subscriptionToken });
 
-describe('P1 PI engine in @orbit/shared', () => {
-  it('registers PI as the ninth engine with display name Pi and multi-vendor model passthrough', () => {
+describe('P1 Pi engine in @orbit/shared', () => {
+  it('registers Pi as the ninth engine with display name Pi and multi-vendor model passthrough', () => {
     expect(AgentProvider.PI).toBe('pi');
     expect(ALL_ENGINES[ALL_ENGINES.length - 1]).toBe(AgentProvider.PI);
     expect(ALL_ENGINES).toHaveLength(9);
@@ -95,7 +95,7 @@ describe('P1 PI engine in @orbit/shared', () => {
     expect(isEngineCompatible(AgentProvider.PI, { kind: 'opencode' })).toBe(false);
   });
 
-  it('normalizes PI dialect protocols and base URLs per P0 §7.1', () => {
+  it('normalizes Pi dialect protocols and base URLs per P0 §7.1', () => {
     expect(piDialect('claude')).toBe('anthropic');
     expect(piDialect('dsh')).toBe('anthropic');
     expect(piDialect('codex')).toBe('openai');

@@ -396,8 +396,8 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + '1711 dropped it with the column, and 70 once 2227 added `session_grok_runner_acquisition_guard` to `session`, '
     + 'which lets a Grok Build session be claimed only by a runner and a request that declare Grok, and 71 once 2246 '
     + 'added `session_schedule_chat_guard` to `session`, which refuses a write that would make a session the Scheduled '
-    + 'page chat or not, and 72 once 2304 added `session_pi_runner_acquisition_guard` to `session`, which lets a PI '
-    + 'session be claimed only by a runner and a request that declare PI');
+    + 'page chat or not, and 72 once 2304 added `session_pi_runner_acquisition_guard` to `session`, which lets a Pi '
+    + 'session be claimed only by a runner and a request that declare Pi');
   assert.deepEqual(core.filter((entry) => entry.since.startsWith('0207_')), [],
     'no trigger attributed to 0207 may still be registered');
   // Every one of them installed BEFORE 0207 is still here. Derived from the inventory's own

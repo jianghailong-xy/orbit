@@ -103,7 +103,7 @@ func TestPiAutoChildSandbox(t *testing.T) {
 	cmd := exec.CommandContext(ctx, launcher.Helper, "internal-auto-bash", launcher.Config, "test", command)
 	cmd.Dir = r.work
 	if output, err := cmd.CombinedOutput(); err != nil || string(output) != "sandboxed" {
-		t.Fatalf("sandbox failed to hide both PI configuration directories: %v\n%s", err, output)
+		t.Fatalf("sandbox failed to hide both Pi configuration directories: %v\n%s", err, output)
 	}
 }
 
