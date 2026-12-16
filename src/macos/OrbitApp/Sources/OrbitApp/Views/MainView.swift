@@ -88,7 +88,10 @@ struct MainView: View {
                         // title instead of inline, no scope control, iPhone row density. Ask for width
                         // that clears the regular threshold, and leave SwiftUI free to collapse the split
                         // when the window narrows.
-                        .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
+                        // While Drive's or Scheduled's chat card is the detail column, the list takes the rest
+                        // so the card keeps the Wiki card's width (`iPadChatCardListWidth`).
+                        .navigationSplitViewColumnWidth(min: 320, ideal: iPadChatCardListWidth ?? 420,
+                                                        max: max(480, iPadChatCardListWidth ?? 0))
                 } detail: {
                     // The page is kept mounted under the task, so the conversation's scroll position and
                     // its live transcript are exactly what closing returns to. Over an active conversation
@@ -477,6 +480,28 @@ struct MainView: View {
               let space = model.wiki?.currentSpace,
               WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true) else { return nil }
         return (chat, space)
+    }
+
+    /// The list column's width while Drive's or Scheduled's chat card is the detail column: the window less the
+    /// sidebar, when shown, and the Wiki card's width, so all three cards are as wide. Nil otherwise.
+    private var iPadChatCardListWidth: CGFloat? {
+        let open: Bool
+        switch model.selectedSection {
+        case .drive:
+            guard let chat = model.driveChat, chat.presented, !chat.asSheet else { return nil }
+            switch model.nav.path.last {
+            case .driveTrash?, .driveStorage?: open = false
+            default: open = true
+            }
+        case .scheduled:
+            open = model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false
+        default:
+            open = false
+        }
+        guard open, windowWidth > 0 else { return nil }
+        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16   // the card and its 8pt gaps
+        return max(320, windowWidth - sidebar - card - 1)
     }
     #endif
 
