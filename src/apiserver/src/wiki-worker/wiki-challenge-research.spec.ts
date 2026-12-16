@@ -38,7 +38,8 @@ const QUEUE_BEFORE = [
  * component it still names calls — a file the entry does not name, and that the evidence it starts from does not show.
  */
 const HERO = [
-  "import { providerNameOn } from '../lib/sessionProviderChoices';",
+  // Split so watchdog-coordinator-removal.spec's scan for dangling relative imports does not read this fixture as one.
+  "import { providerNameOn } from " + "'../lib/sessionProviderChoices';",
   '',
   'export function NewSessionProviderHero({ provider }: { provider: string }) {',
   "  return <h2 className=\"hero-title\">{providerNameOn(provider, 'hero')}</h2>;",
