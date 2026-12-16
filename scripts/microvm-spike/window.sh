@@ -119,7 +119,7 @@ build|pair)
   pairs() { # what a step empties first is emptied in both beforehand, so that the timed parts start together
     for rep in $(seq 1 "$reps"); do
       running || { echo "the VM is gone before pair $rep"; return 1; }
-      case $step in npmci) both npmclean "p$rep" ;; gocompile) both goclean "p$rep" ;; esac
+      case $step in npmci) both npmclean "p$rep" ;; gocompile) both goclean "p$rep" ;; checkouts) both checkoutsws "p$rep" ;; esac
       calm "$rep"
       both "$step" "p$rep"
     done

@@ -11,6 +11,7 @@
 #   bench.sh ENV gocompile REP        runner-go: every package's test binary from an empty build cache
 #   bench.sh ENV goslice REP          runner-go: the small packages' tests and a fixed slice of the main package's
 #   bench.sh ENV fsync REP            4 KiB random writes, each followed by fsync, 60 s; fsync latency percentiles
+#   bench.sh ENV checkoutsws REP      untimed: the workspace checkouts are made from (once), without the last run's
 #   bench.sh ENV checkouts REP        32 session checkouts by the runner's setupWorktree (checkouts.test)
 #
 # Every timed run prints one line, also appended to $SPIKE/results.tsv:
@@ -147,9 +148,20 @@ print("RESULT\t%s\tfsync-latency\t%s\tp99_ms=%s\t0\tp50_ms=%s p99.9_ms=%s mean_m
 PY
   rm -rf "$dir"
   ;;
+checkoutsws)
+  # Its clone took 7 to 18 minutes on 2026-12-16, not alike in the two runners, so their timed parts drifted apart.
+  # The last run's checkouts are put aside, not deleted: 32 of them take as long to delete as to make.
+  set -e
+  ws=$SPIKE/ws
+  [ -e "$ws/ready" ] || { rm -rf "$ws"; git clone -q --shared "$SPIKE/orbit.git" "$ws"; echo /ready >>"$ws/.git/info/exclude"; touch "$ws/ready"; }
+  [ ! -e "$SPIKE/co" ] || mv "$SPIKE/co" "$SPIKE/co.left-$(date +%s)"
+  git -C "$ws" worktree prune
+  git -C "$ws" for-each-ref --format='%(refname:short)' 'refs/heads/orbit/spike-*' | xargs -r git -C "$ws" branch -q -D
+  sync -f "$SPIKE"
+  ;;
 checkouts)
-  rm -rf "$SPIKE/co" && mkdir -p "$SPIKE/co"
-  export ORBIT_SPIKE_REPO=$SPIKE/orbit.git ORBIT_SPIKE_DIR=$SPIKE/co
+  mkdir -p "$SPIKE/co"
+  export ORBIT_SPIKE_REPO=$SPIKE/orbit.git ORBIT_SPIKE_DIR=$SPIKE/co ORBIT_SPIKE_WORKSPACE=$SPIKE/ws
   timed checkouts "$SPIKE/checkouts.test" -test.count=1 -test.v -test.timeout=60m -test.run '^TestSpikeThirtyTwoCheckouts$'
   grep -aE 'workspace checkout|checkout [0-9]+:|32 checkouts' "$LOG" | sed 's/^ *//' | tr '\n' ';' | sed 's/^/  /'
   echo

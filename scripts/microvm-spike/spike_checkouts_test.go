@@ -24,6 +24,9 @@ import (
 // Under ORBIT_SPIKE_DIR it checks the repository's HEAD out as the workspace (git clone --shared, timed apart), then
 // times each of the 32 checkouts and their total, and prints the bytes the filesystem lost (statfs, synced). Every
 // checkout must come out cloned and clean. Everything it made is removed afterwards.
+//
+// ORBIT_SPIKE_WORKSPACE names a workspace made beforehand, which is used instead of a new one. The checkouts are then
+// left where they are. That lets two runners start the timed part at the same moment (bench.sh checkoutsws).
 func TestSpikeThirtyTwoCheckouts(t *testing.T) {
 	repo, dir := os.Getenv("ORBIT_SPIKE_REPO"), os.Getenv("ORBIT_SPIKE_DIR")
 	if repo == "" || dir == "" {
@@ -33,13 +36,16 @@ func TestSpikeThirtyTwoCheckouts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(scratch) })
-	workspace := filepath.Join(scratch, "workspace")
-	start := time.Now()
-	if out, err := exec.Command("git", "clone", "-q", "--shared", repo, workspace).CombinedOutput(); err != nil {
-		t.Fatalf("git clone --shared %s: %v\n%s", repo, err, out)
+	workspace := os.Getenv("ORBIT_SPIKE_WORKSPACE")
+	if workspace == "" {
+		t.Cleanup(func() { _ = os.RemoveAll(scratch) })
+		workspace = filepath.Join(scratch, "workspace")
+		start := time.Now()
+		if out, err := exec.Command("git", "clone", "-q", "--shared", repo, workspace).CombinedOutput(); err != nil {
+			t.Fatalf("git clone --shared %s: %v\n%s", repo, err, out)
+		}
+		t.Logf("workspace checkout (git clone --shared): %.1f s", time.Since(start).Seconds())
 	}
-	t.Logf("workspace checkout (git clone --shared): %.1f s", time.Since(start).Seconds())
 	mustGit(t, workspace, "config", "user.email", "measure@orbit")
 	mustGit(t, workspace, "config", "user.name", "Orbit measurement")
 	t.Setenv("ORBIT_HOME", filepath.Join(scratch, "home"))
