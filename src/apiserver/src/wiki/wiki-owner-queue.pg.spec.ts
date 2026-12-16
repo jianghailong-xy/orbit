@@ -274,8 +274,14 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
 
   await t.test('triage can still settle one, and the owner can still answer one', async () => {
     const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: fresh.entries[0]! } });
-    await h.service.applyChallengeResearch(owner.id, fx.spaceId, randomUUID(), [{ ...asked, challengeId: fresh.ops[0]!,
-      anchorFingerprint: JSON.stringify(entry.anchors), source: 'git', paths: [], verdict: 'keep', rationale: 'It still holds.', evidence: [] }]);
+    // A run holding the challenge in its selection, as the worker leaves it.
+    const [jobId, generation] = [randomUUID(), randomUUID()];
+    await h.prisma.wikiJob.create({ data: { id: jobId, ownerId: owner.id, spaceId: fx.spaceId, kind: 'maintain', state: 'running',
+      leaseOwner: randomUUID(), leaseGeneration: generation, leaseDeadlineAt: new Date(Date.now() + 3_600_000),
+      report: { carry: { triage: [fresh.ops[0]!] } } } });
+    assert.equal(await h.service.applyChallengeResearch(owner.id, fx.spaceId, jobId, { ...asked, challengeId: fresh.ops[0]!,
+      anchorFingerprint: JSON.stringify(entry.anchors), source: 'git', paths: [], verdict: 'keep', rationale: 'It still holds.', evidence: [],
+      moved: {}, quoted: [] }, { generation, carry: { triage: [] } }), true);
     const settled = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: fresh.ops[0]! } });
     assert.deepEqual([settled.decision, settled.answeredBy], ['accepted', 'research']);
 
