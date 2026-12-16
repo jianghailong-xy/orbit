@@ -22,12 +22,17 @@ struct OrbitEventLineView: View {
     var kind: OrbitEventKind = .orbit
     /// Optional structured facts shown cleanly above the folded raw text.
     var facts: [OrbitEventFact] = []
+    /// A short tag on the line after its name (`waited 27 s`).
+    var badge: String? = nil
+    /// How to open a fact's sandbox in the session's Sandboxes: nil for one the session does not list.
+    var openSandbox: ((String) -> (() -> Void)?)? = nil
     var ts: String?
     var undelivered: Bool = false
     /// How far a turn written into the running turn has got (`BackgroundWakeCard.steerState`).
     var steerState: String?
 
     @State private var open = false
+    @State private var copiedSandbox: String?
     @State private var showingRaw = false
     @State private var didInitRaw = false
 
@@ -112,6 +117,7 @@ struct OrbitEventLineView: View {
                 Text("·").foregroundStyle(.tertiary).fixedSize()
                 nameText.lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 6)
+                badgeView
                 closing
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -119,6 +125,7 @@ struct OrbitEventLineView: View {
                     mark
                     titleView
                     Spacer(minLength: 6)
+                    badgeView
                     closing
                 }
                 nameText.lineLimit(2).truncationMode(.tail).padding(.leading, 21)
@@ -165,6 +172,18 @@ struct OrbitEventLineView: View {
             .foregroundStyle(Color.secondary)
     }
 
+    /// The wait before a sandbox ran (web `.orbitwake-badge`).
+    @ViewBuilder
+    private var badgeView: some View {
+        if let badge {
+            Text(badge)
+                .font(.orbitMeta).foregroundStyle(Color.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .fixedSize()
+        }
+    }
+
     @ViewBuilder
     private var closing: some View {
         HStack(spacing: 6) {
@@ -179,6 +198,32 @@ struct OrbitEventLineView: View {
         }
     }
 
+    /// A sandbox's id in a fact: copy it, and open it in the session's Sandboxes when the session lists it.
+    @ViewBuilder
+    private func sandboxActions(_ id: String) -> some View {
+        Button {
+            PlatformPasteboard.copyString(id)
+            copiedSandbox = id
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.5))
+                if copiedSandbox == id { copiedSandbox = nil }
+            }
+        } label: {
+            Image(systemName: copiedSandbox == id ? "checkmark" : "doc.on.doc")
+                .font(.orbitMeta).foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(copiedSandbox == id ? OrbitEvent.copied : OrbitEvent.copySandboxID)
+        .help(OrbitEvent.copySandboxID)
+        if let reveal = openSandbox?(id) {
+            Button(OrbitEvent.openInSandboxes, action: reveal)
+                .buttonStyle(.plain)
+                .font(.orbitMeta)
+                .foregroundStyle(.tint)
+                .fixedSize()
+        }
+    }
+
     /// Structured facts (when recognised) above what the agent read verbatim.
     private var fold: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -190,12 +235,14 @@ struct OrbitEventLineView: View {
                                 .font(.orbitMeta.weight(.medium))
                                 .foregroundStyle(.secondary)
                                 .frame(minWidth: 88, alignment: .leading)
-                            Text(fact.value)
-                                .font(fact.mono ? .orbitMono : .orbitMeta)
-                                .foregroundStyle(.primary)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                (Text(fact.value).font(fact.mono ? .orbitMono : .orbitMeta).foregroundStyle(.primary)
+                                    + Text(fact.detail.map { " \($0)" } ?? "").font(.orbitMeta).foregroundStyle(.secondary))
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let id = fact.sandboxId { sandboxActions(id) }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }

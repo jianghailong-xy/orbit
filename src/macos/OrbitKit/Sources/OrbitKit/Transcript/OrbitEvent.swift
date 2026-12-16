@@ -17,11 +17,17 @@ public struct OrbitEventFact: Sendable, Equatable {
     public let label: String
     public let value: String
     public let mono: Bool
+    /// Quieter words after the value (an image's short digest).
+    public let detail: String?
+    /// The value names this sandbox: the line offers to copy its id and to open it in the session's Sandboxes.
+    public let sandboxId: String?
 
-    public init(label: String, value: String, mono: Bool = false) {
+    public init(label: String, value: String, mono: Bool = false, detail: String? = nil, sandboxId: String? = nil) {
         self.label = label
         self.value = value
         self.mono = mono
+        self.detail = detail
+        self.sandboxId = sandboxId
     }
 }
 
@@ -33,13 +39,16 @@ public struct OrbitWrittenNotice: Sendable, Equatable {
     public let tone: OrbitEventTone
     public let kind: OrbitEventKind
     public let facts: [OrbitEventFact]
+    /// A short tag on the line after the summary (`waited 27 s`), when there is one.
+    public let badge: String?
 
-    public init(title: String, summary: String, tone: OrbitEventTone, kind: OrbitEventKind, facts: [OrbitEventFact]) {
+    public init(title: String, summary: String, tone: OrbitEventTone, kind: OrbitEventKind, facts: [OrbitEventFact], badge: String? = nil) {
         self.title = title
         self.summary = summary
         self.tone = tone
         self.kind = kind
         self.facts = facts
+        self.badge = badge
     }
 }
 
@@ -62,6 +71,11 @@ public enum OrbitEvent {
     public static let whatTheAgentRead = "What the agent read"
     /// The name the line gives a note describeNote names nothing in.
     public static let unnamed = "context"
+    /// A sandbox fact's copy button, and what it says once it has copied (web `OrbitEventLine.tsx`).
+    public static let copySandboxID = "Copy sandbox ID"
+    public static let copied = "Copied"
+    /// A sandbox fact's way to the session's Sandboxes.
+    public static let openInSandboxes = "Open in Sandboxes ›"
 
     /// What the line names after its title: the blocks as `describeNote` names them, `context` when it
     /// names none.
@@ -137,6 +151,29 @@ public enum OrbitEvent {
         return value
     }
 
+    /// An image reference's digest, short (`sha256:68ecb629…`), from `@sha256:…` or a trailing `(sha256:…)`
+    /// (web `shortSandboxDigest`).
+    public static func shortSandboxDigest(_ raw: String) -> String? {
+        guard let hex = firstMatch(#"sha256:([0-9a-fA-F]{12,})"#, in: raw)?[1] else { return nil }
+        return "sha256:\(hex.prefix(8))…"
+    }
+
+    /// How long until `iso` from `now`, as a running sandbox's time left reads (`in 7 h 59 min`); nil once it
+    /// has passed (web `timeLeft`).
+    public static func timeLeft(_ iso: String, now: Date) -> String? {
+        let trimmed = iso.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"#, options: .regularExpression) != nil else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let whole = ISO8601DateFormatter()
+        guard let at = fractional.date(from: trimmed) ?? whole.date(from: trimmed), at > now else { return nil }
+        let minutes = Int(at.timeIntervalSince(now) / 60)
+        if minutes < 1 { return "in less than a minute" }
+        if minutes < 60 { return "in \(minutes) min" }
+        let rest = minutes % 60
+        return "in \(minutes / 60) h" + (rest > 0 ? " \(rest) min" : "")
+    }
+
     /// Parse any recognised Orbit-written prose notice (sandbox lifecycle, unreachable reply-file wake)
     /// into a clean human-readable card presentation. Returns `nil` for unrecognised text.
     public static func parseWrittenNotice(
@@ -164,7 +201,9 @@ public enum OrbitEvent {
         // 1. Running (allow fractional-second ISO timestamps like `2026-12-05T17:36:55.730Z.` before the period)
         if let m = firstMatch(#"^is running,\s+(.+?),\s+until\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|[^.\n]+)\.([\s\S]*)$"#, in: rest) {
             let image = shortSandboxImage(m[1])
+            let digest = shortSandboxDigest(m[1])
             let until = formatMaybeIso(m[2], now: now)
+            let left = timeLeft(m[2], now: now)
             let tail = m[3]
             let checkoutIn = firstMatch(#"Its checkout is in ([^.\n]+)\."#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
             let seedFailure = firstMatch(#"Its checkout was not copied in:\s*([^.\n]+?)(?:\s+It waited |\s*$)"#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
@@ -220,8 +259,8 @@ public enum OrbitEvent {
                 ]
                 if let checkoutIn { facts.append(OrbitEventFact(label: "Checkout", value: checkoutIn, mono: true)) }
                 if let seedFailure { facts.append(OrbitEventFact(label: "Checkout", value: "Not copied: \(seedFailure)")) }
-                if let waited { facts.append(OrbitEventFact(label: "Waited", value: "\(waited) for room")) }
-                facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true))
+                if let waited { facts.append(OrbitEventFact(label: "Waited", value: "\(waited) for room on Orbit Cloud")) }
+                facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id))
 
                 return OrbitWrittenNotice(
                     title: title,
@@ -236,19 +275,21 @@ public enum OrbitEvent {
             if !until.isEmpty { summaryParts.append("until \(until)") }
             if seedFailure != nil { summaryParts.append("checkout not copied") }
 
-            var facts: [OrbitEventFact] = [OrbitEventFact(label: "Image", value: image, mono: true)]
-            if !until.isEmpty { facts.append(OrbitEventFact(label: "Runs until", value: until)) }
+            var facts: [OrbitEventFact] = []
+            if !until.isEmpty { facts.append(OrbitEventFact(label: "Runs until", value: left.map { "\(until), \($0)" } ?? until)) }
             if let checkoutIn { facts.append(OrbitEventFact(label: "Checkout", value: checkoutIn, mono: true)) }
             if let seedFailure { facts.append(OrbitEventFact(label: "Checkout", value: "Not copied: \(seedFailure)")) }
-            if let waited { facts.append(OrbitEventFact(label: "Waited", value: "\(waited) for room")) }
-            facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true))
+            if let waited { facts.append(OrbitEventFact(label: "Waited", value: "\(waited) for room on Orbit Cloud")) }
+            facts.append(OrbitEventFact(label: "Image", value: image, mono: true, detail: digest))
+            facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id))
 
             return OrbitWrittenNotice(
                 title: "Sandbox running",
                 summary: summaryParts.joined(separator: " · "),
                 tone: seedFailure != nil ? .warn : .ok,
                 kind: .sandbox,
-                facts: facts
+                facts: facts,
+                badge: waited.map { "waited \($0)" }
             )
         }
 
@@ -315,7 +356,7 @@ public enum OrbitEvent {
                     kind: .sandbox,
                     facts: [
                         OrbitEventFact(label: "Status", value: statusFact),
-                        OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                        OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id),
                     ]
                 )
             }
@@ -329,7 +370,7 @@ public enum OrbitEvent {
             if let pos { facts.append(OrbitEventFact(label: "Queue position", value: "#\(pos)")) }
             facts.append(OrbitEventFact(label: "Status", value: "Waiting for room on Orbit Cloud"))
             if let deadline, !deadline.isEmpty { facts.append(OrbitEventFact(label: "Timeout", value: deadline)) }
-            facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true))
+            facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id))
 
             return OrbitWrittenNotice(
                 title: "Sandbox queued",
@@ -352,7 +393,7 @@ public enum OrbitEvent {
                 facts: [
                     OrbitEventFact(label: "Stops at", value: "\(stopsAt) (in \(duration))"),
                     OrbitEventFact(label: "Files", value: "Kept"),
-                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id),
                 ]
             )
         }
@@ -371,7 +412,7 @@ public enum OrbitEvent {
                     OrbitEventFact(label: "Idle since", value: since),
                     OrbitEventFact(label: "Stops at", value: "\(stopsAt) (in \(duration))"),
                     OrbitEventFact(label: "Files", value: "Kept"),
-                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id),
                 ]
             )
         }
@@ -387,7 +428,7 @@ public enum OrbitEvent {
                 facts: [
                     OrbitEventFact(label: "Memory limit", value: mem),
                     OrbitEventFact(label: "Files", value: "Kept — wake with more CPU"),
-                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id),
                 ]
             )
         }
@@ -402,7 +443,7 @@ public enum OrbitEvent {
                 kind: .sandbox,
                 facts: [
                     OrbitEventFact(label: "Reason", value: reason),
-                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id),
                 ]
             )
         }
@@ -417,7 +458,7 @@ public enum OrbitEvent {
                 kind: .sandbox,
                 facts: [
                     OrbitEventFact(label: "Reason", value: reason),
-                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true, sandboxId: id),
                 ]
             )
         }
