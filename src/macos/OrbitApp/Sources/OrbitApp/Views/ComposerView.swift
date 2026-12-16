@@ -3227,6 +3227,9 @@ private struct GrowingTextEditor: UIViewRepresentable {
         // scrolls within that cap once it's exceeded rather than clipping.
         view.isScrollEnabled = true
         view.placeholderLabel.font = view.font
+        // Follows the text size as the field does, so a smaller `.dynamicTypeSize` around the composer (the iPad's
+        // wiki chat card) shrinks the placeholder with the typed text.
+        view.placeholderLabel.adjustsFontForContentSizeCategory = true
         view.onPasteText = { [weak coordinator = context.coordinator] pasted in
             coordinator?.parent.onPasteText(pasted)
         }
