@@ -118,6 +118,10 @@ async function moveCase(name, to) {
   const movedSession = await call('GET', `/sessions/${created.id}`, T);
   r.movedSession = { workspaceId: movedSession.workspaceId, assignedRunnerId: movedSession.assignedRunnerId,
     runtimeSessionId: movedSession.runtimeSessionId, seedFromRecord: movedSession.seedFromRecord };
+  // What a client is told it may do with the moved session before the next message: the detail and the list row.
+  const listed = await call('GET', `/sessions?workspaceId=${seed.workspaces[to].id}&view=all`, T);
+  const listRow = (Array.isArray(listed) ? listed : listed.items ?? listed.sessions ?? []).find((x) => x.id === created.id);
+  r.capabilitiesAfterMove = { detail: movedSession.capabilities ?? null, list: listRow ? listRow.capabilities ?? null : 'not listed' };
   // A move releases the session, so the next message resumes it, as a client's does.
   await call('POST', `/sessions/${created.id}/resume`, T, { clientTurnId: randomUUID(), content: 'What is the code I gave you earlier?' });
   const second = await settled(created.id, 2);
@@ -143,6 +147,7 @@ async function moveCase(name, to) {
   log(name, JSON.stringify({ answer: r.answer, recalled: r.recalled, sameSessionFile: r.sameSessionFile,
     cwdBefore: r.before.process?.cwd, cwdAfter: r.after.process?.cwd,
     promptWorkDirBefore: r.before.promptWorkDir, promptWorkDirAfter: r.after.promptWorkDir, linesBefore: r.before.file.lines, linesAfter: r.after.file.lines,
+    canSendAfterMove: { detail: r.capabilitiesAfterMove.detail?.canSend, list: r.capabilitiesAfterMove.list?.canSend },
     handoffEvents: r.handoffEvents.length, handoffInClientEvents: r.handoffInClientEvents,
     firstRequestAfterMoveHasCode: r.firstRequestAfterMoveHasCode, firstRequestAfterMoveHasHandoff: r.firstRequestAfterMoveHasHandoff }));
   return r;
