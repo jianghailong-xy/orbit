@@ -23,11 +23,11 @@ public enum ProjectTimeline {
     public static func sections(sessions: [Session], now: Date = Date(),
                                 calendar: Calendar = .current) -> [ProjectTimelineSection] {
         let titles = SessionTimeGrouping.bucketTitles
-        let today = calendar.startOfDay(for: now)
+        let cuts = SessionTimeGrouping.DayCuts(now: now, calendar: calendar)
         var buckets: [[Session]] = Array(repeating: [], count: titles.count)
         for session in SessionFilter.listedOrder(sessions) {
             buckets[SessionTimeGrouping.bucketIndex(at: session.listedAt ?? session.createdAt,
-                                                    today: today, calendar: calendar)].append(session)
+                                                    cuts: cuts)].append(session)
         }
         return buckets.enumerated().compactMap { index, sessions in
             sessions.isEmpty ? nil : ProjectTimelineSection(title: titles[index], sessions: sessions)
