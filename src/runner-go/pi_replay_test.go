@@ -529,7 +529,7 @@ func TestPiReplayResumeAndRecovery(t *testing.T) {
 // Orbit's rules would not be in force.
 func TestPiReplayUnverifiedGateFailsTheLaunch(t *testing.T) {
 	for name, script := range map[string]fakePiScript{
-		"PI exited before orbit-gate loaded":         {SessionID: fakePiSessionID, ExitBeforeGate: true},
+		"Pi exited before orbit-gate loaded":         {SessionID: fakePiSessionID, ExitBeforeGate: true},
 		"orbit-gate reported another launch's nonce": {SessionID: fakePiSessionID, GateNonce: "another-launch"},
 	} {
 		t.Run(name, func(t *testing.T) {
