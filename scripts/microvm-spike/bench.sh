@@ -3,7 +3,7 @@
 # setpriv; the runc baseline, through spike.sh runc): docs/cloud-runner-microvm-spike.md.
 #
 #   bench.sh ENV prep                 untimed setup: the source tree, warm npm and Go module caches, @orbit/shared built
-#   bench.sh ENV npmclean REP         removing node_modules, to stable storage (rm -rf, then sync)
+#   bench.sh ENV npmclean REP         removing node_modules, to stable storage (rm -rf, then syncfs)
 #   bench.sh ENV npmci REP            npm ci from the warm cache, node_modules removed first
 #   bench.sh ENV vitest REP           a fixed twelfth of the web suite's files (npm test in src/web, vitest's --shard=1/12)
 #   bench.sh ENV vitestfull REP       all of it: 819 files, of which the runc Pod on .3 finished 252 in 20 minutes
@@ -40,7 +40,8 @@ result() { # NAME SECONDS STATUS DETAILS
 timed() { # NAME COMMAND...
   local name=$1 start end status watch= io
   shift
-  sync
+  # syncfs, the runner's own volume only: in runc, sync(2) would wait for every file system on the host.
+  sync -f "$SPIKE"
   if [ "$ENV" = clh ]; then
     (while :; do awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo; sleep 1; done >"$LOG.avail") &
     watch=$!
@@ -91,7 +92,7 @@ prep)
   echo "prep done: node $(node --version), npm $(npm --version), $(go version)"
   ;;
 npmclean)
-  cd "$TREE" && timed npmclean sh -c 'rm -rf node_modules src/*/node_modules && sync'
+  cd "$TREE" && timed npmclean sh -c 'rm -rf node_modules src/*/node_modules && sync -f .'
   ;;
 npmci)
   cd "$TREE" && rm -rf node_modules src/*/node_modules
@@ -104,7 +105,7 @@ vitestfull)
   cd "$TREE/src/web" && timed vitestfull npm test
   ;;
 goclean)
-  cd "$TREE/src/runner-go" && timed goclean sh -c 'go clean -cache && sync'
+  cd "$TREE/src/runner-go" && timed goclean sh -c 'go clean -cache && sync -f .'
   ;;
 gocompile)
   cd "$TREE/src/runner-go" && go clean -cache
