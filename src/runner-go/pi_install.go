@@ -41,8 +41,8 @@ var piServicePath = serviceLoginPath
 
 var piNodeVersionPattern = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
 
-var errPiNodeMissing = errors.New("PI_NOT_INSTALLED: PI runs on Node 22.19 or later, which this runner's service PATH does not have, " +
-	"and Orbit has not installed its own Node here yet; install PI from Orbit, which fetches it, or run `orbit doctor` on this runner")
+var errPiNodeMissing = errors.New("PI_NOT_INSTALLED: Pi runs on Node 22.19 or later, which this runner's service PATH does not have, " +
+	"and Orbit has not installed its own Node here yet; install Pi from Orbit, which fetches it, or run `orbit doctor` on this runner")
 
 func piVersionDir() string {
 	return filepath.Join(engineStore(), "engines", providerPi, piSupportedVersion)
@@ -81,7 +81,7 @@ func piNode() (string, error) {
 		}
 	}
 	if _, ok := dshNodeBuilds[runtime.GOOS+"/"+runtime.GOARCH]; !ok {
-		return "", fmt.Errorf("PI_PLATFORM_UNSUPPORTED: PI %s needs Node 22.19 or later on the runner's service PATH; Orbit has no Node build for %s/%s", piSupportedVersion, runtime.GOOS, runtime.GOARCH)
+		return "", fmt.Errorf("PI_PLATFORM_UNSUPPORTED: Pi %s needs Node 22.19 or later on the runner's service PATH; Orbit has no Node build for %s/%s", piSupportedVersion, runtime.GOOS, runtime.GOARCH)
 	}
 	node, err := dshManagedNode()
 	if errors.Is(err, errDshNodeMissing) {
@@ -107,7 +107,7 @@ func piProbeEnv(path, home string) []string {
 func piProbeVersion(node, entry string) (string, error) {
 	home, err := os.MkdirTemp("", "orbit-pi-version-")
 	if err != nil {
-		return "", fmt.Errorf("PI_INSTALL_FAILED: PI could not create an isolated version probe: %w", err)
+		return "", fmt.Errorf("PI_INSTALL_FAILED: Pi could not create an isolated version probe: %w", err)
 	}
 	defer os.RemoveAll(home)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -118,11 +118,11 @@ func piProbeVersion(node, entry string) (string, error) {
 	configureEngineCommandTree(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return "", errors.New("PI_INSTALL_FAILED: PI version probe failed to start or exited unsuccessfully")
+		return "", errors.New("PI_INSTALL_FAILED: Pi version probe failed to start or exited unsuccessfully")
 	}
 	version := strings.TrimSpace(string(out))
 	if !dshCLIVersionPattern.MatchString(version) {
-		return "", errors.New("PI_VERSION_INCOMPATIBLE: PI version probe returned no valid CLI version")
+		return "", errors.New("PI_VERSION_INCOMPATIBLE: Pi version probe returned no valid CLI version")
 	}
 	return version, nil
 }
@@ -137,27 +137,27 @@ func piExecutableIn(dir string) (string, error) {
 	path := filepath.Join(dir, "node_modules", filepath.FromSlash(piPackageName), filepath.FromSlash(piPackageBin))
 	stat, err := os.Stat(path)
 	if err != nil {
-		return "", fmt.Errorf("PI_NOT_INSTALLED: PI %s is not installed in Orbit's version directory: %w", piSupportedVersion, err)
+		return "", fmt.Errorf("PI_NOT_INSTALLED: Pi %s is not installed in Orbit's version directory: %w", piSupportedVersion, err)
 	}
 	if !stat.Mode().IsRegular() {
-		return "", errors.New("PI_INSTALL_FAILED: PI's installed entry point is not a file")
+		return "", errors.New("PI_INSTALL_FAILED: Pi's installed entry point is not a file")
 	}
 	real, err := filepath.EvalSymlinks(path)
 	if err == nil {
 		real, err = filepath.Abs(real)
 	}
 	if err != nil {
-		return "", fmt.Errorf("PI_INSTALL_FAILED: PI's entry point cannot be resolved: %w", err)
+		return "", fmt.Errorf("PI_INSTALL_FAILED: Pi's entry point cannot be resolved: %w", err)
 	}
 	root, err := filepath.EvalSymlinks(dir)
 	if err == nil {
 		root, err = filepath.Abs(root)
 	}
 	if err != nil {
-		return "", fmt.Errorf("PI_INSTALL_FAILED: PI's version directory cannot be resolved: %w", err)
+		return "", fmt.Errorf("PI_INSTALL_FAILED: Pi's version directory cannot be resolved: %w", err)
 	}
 	if !strings.HasPrefix(real, root+string(os.PathSeparator)) {
-		return "", errors.New("PI_INSTALL_FAILED: PI's entry point escapes Orbit's immutable version directory")
+		return "", errors.New("PI_INSTALL_FAILED: Pi's entry point escapes Orbit's immutable version directory")
 	}
 	return real, nil
 }
@@ -180,7 +180,7 @@ func piInstalledRuntime() (node, entry string, err error) {
 		return "", "", err
 	}
 	if version != piSupportedVersion {
-		return "", "", fmt.Errorf("PI_VERSION_INCOMPATIBLE: PI version incompatible: supported version is exactly %s; repair Orbit's version directory", piSupportedVersion)
+		return "", "", fmt.Errorf("PI_VERSION_INCOMPATIBLE: Pi version incompatible: supported version is exactly %s; repair Orbit's version directory", piSupportedVersion)
 	}
 	return node, entry, nil
 }
@@ -195,7 +195,7 @@ func piExecutablePath() (string, error) {
 func installPi(ctx context.Context, proxyVars []envVar) (err error) {
 	defer func() {
 		if err != nil && !strings.HasPrefix(err.Error(), "PI_") {
-			err = fmt.Errorf("PI_INSTALL_FAILED: PI fixed-version install failed: %w", err)
+			err = fmt.Errorf("PI_INSTALL_FAILED: Pi fixed-version install failed: %w", err)
 		}
 	}()
 	node, err := piNode()
@@ -232,7 +232,7 @@ func installPi(ctx context.Context, proxyVars []envVar) (err error) {
 	searchPath := filepath.Dir(node) + string(os.PathListSeparator) + piServicePath()
 	npm, ok := lookPathIn("npm", searchPath)
 	if !ok {
-		return errors.New("PI_INSTALL_FAILED: PI install requires npm on the runner's service PATH")
+		return errors.New("PI_INSTALL_FAILED: Pi install requires npm on the runner's service PATH")
 	}
 	npmArgs := []string{"ci", "--prefix", stage, "--cache", filepath.Join(parent, "npm-cache"), "--ignore-scripts", "--no-audit", "--no-fund"}
 	if cli := dshNpmCLI(node, npm); cli != "" {
@@ -251,7 +251,7 @@ func installPi(ctx context.Context, proxyVars []envVar) (err error) {
 	configureEngineCommandTree(cmd)
 	// npm output can include registry credentials; expose only the exit failure.
 	if _, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("PI_INSTALL_FAILED: PI installing the fixed %s package failed (%s)", piSupportedVersion, firstLine(err.Error()))
+		return fmt.Errorf("PI_INSTALL_FAILED: Pi installing the fixed %s package failed (%s)", piSupportedVersion, firstLine(err.Error()))
 	}
 	if err := os.RemoveAll(probeHome); err != nil {
 		return err
@@ -265,7 +265,7 @@ func installPi(ctx context.Context, proxyVars []envVar) (err error) {
 		return err
 	}
 	if version != piSupportedVersion {
-		return fmt.Errorf("PI_VERSION_INCOMPATIBLE: PI version incompatible after install: supported version is exactly %s", piSupportedVersion)
+		return fmt.Errorf("PI_VERSION_INCOMPATIBLE: Pi version incompatible after install: supported version is exactly %s", piSupportedVersion)
 	}
 	return os.Rename(stage, target)
 }
@@ -303,10 +303,10 @@ func ensurePi(ctx context.Context, notify func(string)) string {
 		if statErr == nil {
 			return probeErr.Error()
 		}
-		return "PI_NOT_INSTALLED: PI " + piSupportedVersion + " is not installed in Orbit's version directory; automatic engine installation is not authorized — install it from Orbit or run `orbit doctor` on this runner"
+		return "PI_NOT_INSTALLED: Pi " + piSupportedVersion + " is not installed in Orbit's version directory; automatic engine installation is not authorized — install it from Orbit or run `orbit doctor` on this runner"
 	}
 	if notify != nil {
-		notify("Installing PI " + piSupportedVersion + " with the frozen package lock.")
+		notify("Installing Pi " + piSupportedVersion + " with the frozen package lock.")
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, engineInstallTimeout)
 	defer cancel()
@@ -314,7 +314,7 @@ func ensurePi(ctx context.Context, notify func(string)) string {
 		return err.Error()
 	}
 	if notify != nil {
-		notify("PI installed. Continuing…")
+		notify("Pi installed. Continuing…")
 	}
 	return ""
 }
@@ -338,7 +338,7 @@ func checkPi(h *engineHealth) {
 	h.installed, h.path, h.onServicePath = true, entry, true
 	h.version, err = piProbeVersion(node, entry)
 	if err == nil && h.version != piSupportedVersion {
-		err = fmt.Errorf("PI_VERSION_INCOMPATIBLE: PI version incompatible: supported version is exactly %s", piSupportedVersion)
+		err = fmt.Errorf("PI_VERSION_INCOMPATIBLE: Pi version incompatible: supported version is exactly %s", piSupportedVersion)
 	}
 	if err != nil {
 		h.installError = err.Error()

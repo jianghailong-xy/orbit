@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Run a bash script as root in the spike guest, through Cloud Hypervisor's hybrid vsock socket.
+
+    guest-exec [-s SOCKET] [-p PORT] [COMMAND ...]    (no COMMAND: the script is read from stdin)
+    guest-exec [-s SOCKET] --put PORT < FILE          stream FILE to a listener the guest opened on PORT
+
+The guest's control agent (orbit-spike-agent, on vsock port 1024) reads the script until this side shuts its write
+half, runs it with bash, streams the output and ends with a marker line carrying the exit status, which becomes
+this program's exit status (255 if the marker never came).
+
+--put sends stdin as it is to a one-shot listener a script started first, for example
+`socat -u VSOCK-LISTEN:1025 CREATE:/home/orbit/payload.tar &`, and returns once the guest has closed the connection.
+"""
+import argparse
+import socket
+import sys
+
+MARKER = b"__ORBIT_SPIKE_EXIT__ "
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-s", "--socket", default="/run/vm/vm.vsock.sock")
+    parser.add_argument("-p", "--port", type=int, default=1024)
+    parser.add_argument("--put", type=int, metavar="PORT")
+    parser.add_argument("command", nargs="*")
+    args = parser.parse_args()
+    if args.put is not None:
+        return put(args.socket, args.put)
+    script = (" ".join(args.command) + "\n") if args.command else sys.stdin.read()
+
+    sock = connect(args.socket, args.port)
+    if sock is None:
+        return 255
+    sock.sendall(script.encode())
+    sock.shutdown(socket.SHUT_WR)
+
+    out = sys.stdout.buffer
+    status = 255
+    pending = b""
+    while True:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        pending += chunk
+        *lines, pending = pending.split(b"\n")
+        for line in lines:
+            if line.startswith(MARKER):
+                status = int(line[len(MARKER):] or b"255")
+            else:
+                out.write(line + b"\n")
+        out.flush()
+    if pending:
+        out.write(pending)
+        out.flush()
+    return status
+
+
+def put(path: str, port: int) -> int:
+    sock = connect(path, port)
+    if sock is None:
+        return 255
+    sent = 0
+    while True:
+        chunk = sys.stdin.buffer.read(1 << 20)
+        if not chunk:
+            break
+        sock.sendall(chunk)
+        sent += len(chunk)
+    sock.shutdown(socket.SHUT_WR)
+    while sock.recv(65536):
+        pass
+    print("guest-exec: sent %d bytes to port %d" % (sent, port), file=sys.stderr)
+    return 0
+
+
+def connect(path: str, port: int):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(path)
+    sock.sendall(b"CONNECT %d\n" % port)
+    reply = b""
+    while not reply.endswith(b"\n"):
+        chunk = sock.recv(1)
+        if not chunk:
+            print("guest-exec: vsock closed during CONNECT", file=sys.stderr)
+            return None
+        reply += chunk
+    if not reply.startswith(b"OK "):
+        print("guest-exec: vsock refused: %r" % reply, file=sys.stderr)
+        return None
+    return sock
+
+
+if __name__ == "__main__":
+    sys.exit(main())

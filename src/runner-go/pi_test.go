@@ -203,7 +203,7 @@ func TestPiMCPServers(t *testing.T) {
 		t.Errorf("orbit server env lacks the session: %v", env)
 	}
 	if env[envMCPCallTimeout] != "300" {
-		t.Errorf("orbit server's call timeout = %v, want PI's own 300 s", env[envMCPCallTimeout])
+		t.Errorf("orbit server's call timeout = %v, want Pi's own 300 s", env[envMCPCallTimeout])
 	}
 
 	github := servers["github"]
@@ -216,7 +216,7 @@ func TestPiMCPServers(t *testing.T) {
 	}
 	for _, key := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PI_CODING_AGENT_DIR", piGateEnvVar, piModelsJSONVar} {
 		if value, ok := githubEnv[key]; !ok || value != "" {
-			t.Errorf("a stdio server would inherit %s from PI (%v, %v)", key, value, ok)
+			t.Errorf("a stdio server would inherit %s from Pi (%v, %v)", key, value, ok)
 		}
 	}
 	docs := servers["docs"]
@@ -238,7 +238,7 @@ func TestPiAgentMCPServerRefusals(t *testing.T) {
 		"relative command": {"rel", map[string]interface{}{"command": "npx"}, "PI_MCP_INVALID"},
 		"bad name":         {"a b", map[string]interface{}{"command": command}, "PI_MCP_INVALID"},
 		"session env":      {"s", map[string]interface{}{"command": command, "env": map[string]interface{}{"ORBIT_SESSION_ID": "x"}}, "PI_MCP_INVALID"},
-		"PI env":           {"p", map[string]interface{}{"command": command, "env": map[string]interface{}{"PI_CODING_AGENT_DIR": "/x"}}, "PI_MCP_INVALID"},
+		"Pi env":           {"p", map[string]interface{}{"command": command, "env": map[string]interface{}{"PI_CODING_AGENT_DIR": "/x"}}, "PI_MCP_INVALID"},
 		"relative cwd":     {"c", map[string]interface{}{"command": command, "cwd": "sub"}, "PI_MCP_INVALID"},
 		"SSE":              {"sse", map[string]interface{}{"type": "sse", "url": "https://x/sse"}, "PI_MCP_UNSUPPORTED"},
 		"no endpoint":      {"none", map[string]interface{}{"url": "ftp://x"}, "PI_MCP_INVALID"},
@@ -478,12 +478,12 @@ func TestPiProcessEnvKeepsCredentialsFromTools(t *testing.T) {
 	byok := launch(byokEnv)
 	for _, key := range []string{piModelsJSONVar, "ANTHROPIC_API_KEY", "PI_PROVIDER", "ORBIT_PI_EXTRA"} {
 		if _, ok := byok[key]; ok {
-			t.Errorf("a BYOK PI's environment has %s", key)
+			t.Errorf("a BYOK Pi's environment has %s", key)
 		}
 	}
 	for _, value := range byok {
 		if strings.Contains(value, "sk-ant-p3-synthetic-key-0001") {
-			t.Errorf("the BYOK key is in PI's environment: %q", value)
+			t.Errorf("the BYOK key is in Pi's environment: %q", value)
 		}
 	}
 	if byok["FOO"] != "bar" || byok["PI_OFFLINE"] != "1" || byok["PI_CODING_AGENT_DIR"] == "" || byok[piGateEnvVar] == "" {
@@ -493,7 +493,7 @@ func TestPiProcessEnvKeepsCredentialsFromTools(t *testing.T) {
 		t.Errorf("ORBIT_SESSION_ID = %q: the workspace may not name the session", byok["ORBIT_SESSION_ID"])
 	}
 	if builtin := launch(map[string]string{"FOO": "bar"}); builtin["ANTHROPIC_API_KEY"] != "sk-ant-runner-own" {
-		t.Errorf("a built-in PI lacks the runner's own credential")
+		t.Errorf("a built-in Pi lacks the runner's own credential")
 	}
 }
 
@@ -842,7 +842,7 @@ func TestPiEventMapperSettlesATurn(t *testing.T) {
 		"stopped":        {stopped: true, message: `{"role":"assistant","stopReason":"stop"}`, status: stInterrupted, subtype: "interrupted"},
 		"model error":    {message: `{"role":"assistant","stopReason":"error","errorMessage":"429 rate limited"}`, status: stFailed, subtype: "error"},
 		"output limit":   {message: `{"role":"assistant","stopReason":"length"}`, status: stFailed, subtype: "max_tokens"},
-		"prompt refused": {err: errors.New("PI did not take the prompt"), status: stFailed, subtype: "error"},
+		"prompt refused": {err: errors.New("Pi did not take the prompt"), status: stFailed, subtype: "error"},
 	} {
 		m, _ := piTestMapper()
 		m.begin("turn-2")
@@ -957,7 +957,7 @@ func TestPiSteerCoordinator(t *testing.T) {
 	stateMu.Unlock()
 	c.deliver(&RunInboxResponse{TurnID: "steer-5", Kind: "steer", Content: "refused", SteerRequeue: true})
 	if got := completions.of("steer-5"); len(got) != 1 || got[0].Subtype != subtypeSteerRequeue {
-		t.Errorf("a steer PI refused as idle = %+v", got)
+		t.Errorf("a steer Pi refused as idle = %+v", got)
 	}
 
 	stateMu.Lock()
@@ -1008,7 +1008,7 @@ func TestPiCompactInstructionsAndControls(t *testing.T) {
 	same := *base
 	same.Agent.Model, same.Agent.PermissionMode, same.Agent.Effort = "a/c", "acceptEdits", "high"
 	if piLaunchIdentity(base) != piLaunchIdentity(&same) {
-		t.Error("a model, effort or mode change needs a new PI; they change live")
+		t.Error("a model, effort or mode change needs a new Pi; they change live")
 	}
 	for name, change := range map[string]func(*ClaimedSession){
 		"auto": func(j *ClaimedSession) { j.Agent.PermissionMode = "auto" },
@@ -1021,7 +1021,7 @@ func TestPiCompactInstructionsAndControls(t *testing.T) {
 		changed := *base
 		change(&changed)
 		if piLaunchIdentity(base) == piLaunchIdentity(&changed) {
-			t.Errorf("a %s change runs on in the same PI", name)
+			t.Errorf("a %s change runs on in the same Pi", name)
 		}
 	}
 }

@@ -58,7 +58,7 @@ final class SessionProjectSheetTests: XCTestCase {
         let waiting = row(coordinator: coordinator, target: .session("T7"), line: waitingLine,
                           members: [coordinator, member])
         XCTAssertEqual(SessionProjectSheet.rowTap(waiting), .waitingMember(member))
-        XCTAssertEqual(SessionProjectSheet.rowTap(waiting, push: false), .waitingMember(member),
+        XCTAssertEqual(SessionProjectSheet.desktopRowTap(waiting), .waiting(member),
                        "a column shell opens the waiting member too")
     }
 
@@ -72,7 +72,8 @@ final class SessionProjectSheetTests: XCTestCase {
         XCTAssertEqual(SessionProjectSheet.rowTap(waiting, held: [session("other"), remote]), .waitingMember(remote))
         XCTAssertEqual(SessionProjectSheet.rowTap(waiting, held: []), .coordinator(coordinator),
                        "a member the app does not hold leaves the tap with the coordinator")
-        XCTAssertEqual(SessionProjectSheet.rowTap(waiting, held: [], push: false), .sessions)
+        XCTAssertEqual(SessionProjectSheet.desktopRowTap(waiting, held: []), .coordinator(coordinator),
+                       "a column shell opens the coordinator then too")
     }
 
     /// The coordinator itself waiting on you: its conversation, as before.
@@ -81,12 +82,12 @@ final class SessionProjectSheetTests: XCTestCase {
         let waiting = row(coordinator: coordinator, target: .session("C1"), line: waitingLine,
                           members: [coordinator])
         XCTAssertEqual(SessionProjectSheet.rowTap(waiting), .coordinator(coordinator))
-        XCTAssertEqual(SessionProjectSheet.rowTap(waiting, push: false), .sessions,
-                       "a column shell keeps the project's page for the coordinator's own wait")
+        XCTAssertEqual(SessionProjectSheet.desktopRowTap(waiting), .waiting(coordinator),
+                       "a column shell opens the coordinator at its waiting card")
     }
 
-    /// Running, landing, the coordinator handling something, idle: the coordinator on a phone, the
-    /// project's page in a column, whichever session the row's line was read from.
+    /// Running, landing, the coordinator handling something, idle: the coordinator, on a phone and
+    /// in a column shell alike, whichever session the row's line was read from.
     func testEveryOtherLineOpensTheCoordinator() {
         let coordinator = session("C1", role: .coordinator)
         let member = session("T7")
@@ -102,7 +103,7 @@ final class SessionProjectSheetTests: XCTestCase {
         for (line, target) in lines {
             let other = row(coordinator: coordinator, target: target, line: line, members: [coordinator, member])
             XCTAssertEqual(SessionProjectSheet.rowTap(other, held: [member]), .coordinator(coordinator), line.text)
-            XCTAssertEqual(SessionProjectSheet.rowTap(other, held: [member], push: false), .sessions, line.text)
+            XCTAssertEqual(SessionProjectSheet.desktopRowTap(other, held: [member]), .coordinator(coordinator), line.text)
         }
     }
 

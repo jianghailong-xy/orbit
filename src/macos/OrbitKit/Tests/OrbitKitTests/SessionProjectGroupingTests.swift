@@ -273,7 +273,7 @@ final class SessionProjectGroupingTests: XCTestCase {
         XCTAssertEqual(SessionProjectSheet.rowTap(handling), .coordinator(quiet))
         let idle = listing([quiet, session("idle")]).projects[0]
         XCTAssertEqual(SessionProjectSheet.rowTap(idle), .coordinator(quiet))
-        XCTAssertEqual(SessionProjectSheet.rowTap(idle, push: false), .sessions)
+        XCTAssertEqual(SessionProjectSheet.desktopRowTap(idle), .coordinator(quiet))
     }
 
     func testRemoteWaitSuppliesContentWhileIndicatorAndTimeStayLocal() {

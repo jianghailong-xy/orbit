@@ -226,6 +226,7 @@ private fun LoginPage(
     var showsPassword by remember { mutableStateOf(false) }
     var focusedFields by remember { mutableStateOf(emptySet<String>()) }
     var serverDialog by remember { mutableStateOf(false) }
+    val passwordFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     // While typing on a phone the keyboard takes half the screen: the brand folds into one row to keep the form above it.
@@ -259,7 +260,11 @@ private fun LoginPage(
     // Each server prefills its own remembered email; one typed by hand stays.
     LaunchedEffect(server) {
         val remembered = rememberedEmail(server)
-        if (email.text.isEmpty() || email.text == prefilled) remembered.orEmpty().let { email = TextFieldValue(it, TextRange(it.length)) }
+        if (email.text.isEmpty() || email.text == prefilled) {
+            remembered.orEmpty().let { email = TextFieldValue(it, TextRange(it.length)) }
+            // The remembered email is in: only its password is left to type (iOS LoginView, 5ddc4c93f).
+            if (!remembered.isNullOrEmpty() && password.text.isEmpty()) passwordFocus.requestFocus()
+        }
         prefilled = remembered
     }
 
@@ -284,6 +289,7 @@ private fun LoginPage(
                     LoginField(
                         label = stringResource(R.string.password), value = password, onValueChange = { password = it },
                         placeholder = stringResource(R.string.password_placeholder), onFocusChange = focusOf("password"),
+                        modifier = Modifier.focusRequester(passwordFocus),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { submit() }),
                         visualTransformation = if (showsPassword) VisualTransformation.None else PasswordVisualTransformation(),

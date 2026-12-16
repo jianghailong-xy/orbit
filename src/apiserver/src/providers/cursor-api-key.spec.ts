@@ -160,7 +160,7 @@ test('P2 a Cursor key on any other engine, and any other key on Cursor CLI, is r
     status: 400,
     body: {
       code: 'PROVIDER_ENGINE_INCOMPATIBLE',
-      message: 'provider "glm" cannot run on Cursor CLI; it runs on Claude Code, OpenCode, PI',
+      message: 'provider "glm" cannot run on Cursor CLI; it runs on Claude Code, OpenCode, Pi',
       engine: AgentProvider.CURSOR,
       provider: 'glm',
       engines: [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI],

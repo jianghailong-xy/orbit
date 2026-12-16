@@ -35,7 +35,7 @@ const LEGACY = [
   AgentProvider.ANTIGRAVITY, AgentProvider.DSH, AgentProvider.CURSOR, AgentProvider.GROK,
 ];
 const CURRENT = [...LEGACY, AgentProvider.PI];
-const UPGRADE = /PI requires a newer Orbit runner/;
+const UPGRADE = /Pi requires a newer Orbit runner/;
 
 const BEFORE_0414: Record<string, string> = {
   'orbit.runner_supports_opencode': '1', 'orbit.runner_supports_antigravity': '1', 'orbit.runner_supports_dsh': '1',
@@ -48,7 +48,7 @@ const BEFORE_2304: Record<string, string> = {
 };
 const CURRENT_REPLICA: Record<string, string> = { ...BEFORE_2304, 'orbit.runner_supports_pi': '1' };
 
-test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
+test('P1 Pi runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL);
   process.env.PROVIDER_SECRET_KEY ??= 'pi-runner-gate-test-key';
   const sql = new Client({ connectionString: URL });
@@ -115,7 +115,7 @@ test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
     }
   }
 
-  await t.test('P1 a runner without provider:pi cannot claim a PI session (built-in or BYOK)', async () => {
+  await t.test('P1 a runner without provider:pi cannot claim a Pi session (built-in or BYOK)', async () => {
     const f = await fixture();
     const id = await f.session();
     assert.equal(await f.claim(CURRENT), null, 'the header cannot substitute for a missing heartbeat');
@@ -139,7 +139,7 @@ test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
       data: {
         ownerId: f.ownerId,
         slug: byokSlug,
-        label: 'PI BYOK',
+        label: 'Pi BYOK',
         runtime: 'codex',
         presetSlug: 'openai',
         baseUrl: 'https://api.openai.com/v1',
@@ -164,7 +164,7 @@ test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
     assert.equal(modelsJson.providers?.[`orbit-${byokSlug}`]?.baseUrl, 'https://api.openai.com/v1');
   });
 
-  await t.test('P1 a runner without provider:pi cannot reclaim or lease a PI session', async () => {
+  await t.test('P1 a runner without provider:pi cannot reclaim or lease a Pi session', async () => {
     const f = await fixture();
     const id = await f.session({ status: RunStatus.AWAITING_INPUT });
     await f.beat(LEGACY);
@@ -192,7 +192,7 @@ test('P1 PI runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
     assert.equal((await row(pending)).inboxLeaseGeneration, activation.leaseGeneration);
   });
 
-  await t.test('P1 an API replica that does not know PI cannot claim or lease a PI session by raw SQL', async () => {
+  await t.test('P1 an API replica that does not know Pi cannot claim or lease a Pi session by raw SQL', async () => {
     const f = await fixture();
     await f.beat(CURRENT);
     for (const engine of [AgentProvider.PI, null]) {

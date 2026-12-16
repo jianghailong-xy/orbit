@@ -80,7 +80,7 @@ func piPrepareAuto(ctx context.Context, job *ClaimedSession, cwd, root string, h
 // piSandboxUnavailableNotice is the session note that says PI's commands run without Auto's sandbox, and why.
 func piSandboxUnavailableNotice(why string) map[string]interface{} {
 	return map[string]interface{}{"noticeKind": "pi-sandbox-unavailable", "provider": providerPi,
-		"notice": "PI's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."}
+		"notice": "Pi's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."}
 }
 
 type piPromptResult struct {
@@ -172,7 +172,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	client, err = startPiRPC(p.ctx, piProcess{node: spec.Node, args: spec.Args, env: spec.Env, cwd: spec.Cwd,
 		sessionID: job.SessionID, secrets: spec.Secrets}, func(ev map[string]interface{}) { mapper.handle(ev) }, bridge.request)
 	if err != nil {
-		return fail("failed to start PI: " + err.Error())
+		return fail("failed to start Pi: " + err.Error())
 	}
 	bridge.answer = client.answerDialog
 	defer client.dispose()
@@ -193,17 +193,17 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	state, err := client.call(stateCtx, map[string]interface{}{"type": "get_state"})
 	stateCancel()
 	if err != nil {
-		return fail("PI did not report its session: " + err.Error())
+		return fail("Pi did not report its session: " + err.Error())
 	}
 	sessionID := firstString(state, "sessionId")
 	if sessionID == "" {
-		return fail("PI did not report its session id")
+		return fail("Pi did not report its session id")
 	}
 	resumed := job.RuntimeSessionID != "" && job.RuntimeSessionID == sessionID
 	if job.RuntimeSessionID != "" && !resumed {
 		// A cold move to a runner without the session's conversation file, or a file lost here: PI starts anew.
 		p.emit(evSystem, map[string]interface{}{"noticeKind": "pi-conversation-new", "provider": providerPi,
-			"notice": "PI's earlier conversation is not on this runner, so this session continues in a new PI conversation."})
+			"notice": "Pi's earlier conversation is not on this runner, so this session continues in a new Pi conversation."})
 	}
 	if err := ledger.update(func() { ledger.RuntimeSessionID = sessionID }); err != nil {
 		return fail("PI_CONFIG_CONFLICT: cannot persist the runtime session id: " + err.Error())
@@ -257,7 +257,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 
 	promptDone := make(chan piPromptResult, 1)
 	var promptWG sync.WaitGroup
-	defer func() { client.fail(errors.New("PI session loop stopped")); promptWG.Wait(); bridge.wait() }()
+	defer func() { client.fail(errors.New("Pi session loop stopped")); promptWG.Wait(); bridge.wait() }()
 	var stateMu sync.Mutex
 	var activeID string
 	stopped := false
@@ -328,7 +328,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		case done := <-promptDone:
 			return done
 		case <-time.After(piStopGrace):
-			client.fail(errors.New("PI did not settle a stopped turn"))
+			client.fail(errors.New("Pi did not settle a stopped turn"))
 			return <-promptDone
 		}
 	}
@@ -357,11 +357,11 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			for _, id := range rec.OpenTools {
 				p.emitFor(resp.TurnID, evToolResult, attribution(map[string]interface{}{
 					"toolUseId": id, "toolCallId": id, "status": "failed", "isError": true,
-					"content": "PI stopped before this tool returned a final status; side effects may have occurred",
+					"content": "Pi stopped before this tool returned a final status; side effects may have occurred",
 				}))
 			}
 			req.Status, req.Subtype = stInterrupted, "interrupted"
-			req.Error = "PI stopped during this turn; it was not replayed because its tools may already have run"
+			req.Error = "Pi stopped during this turn; it was not replayed because its tools may already have run"
 			p.emitFor(resp.TurnID, evError, attribution(map[string]interface{}{"message": req.Error}))
 			p.emitFor(resp.TurnID, evTurnEnd, attribution(map[string]interface{}{"subtype": req.Subtype, "numTurns": 1, "recovered": true}))
 			if err := ledger.update(func() {
@@ -391,7 +391,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			for _, id := range rec.OpenTools {
 				p.emitFor(resp.TurnID, evToolResult, map[string]interface{}{
 					"toolUseId": id, "toolCallId": id, "status": "failed", "isError": true,
-					"content":          "PI stopped before this tool returned a final status; side effects may have occurred",
+					"content":          "Pi stopped before this tool returned a final status; side effects may have occurred",
 					"runtimeSessionId": sessionID, "localTurnId": resp.TurnID,
 				})
 			}
@@ -420,7 +420,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		p.emitFor(turnID, evUser, userEvent)
 		bridge.begin(turnID)
 		if err := ledger.update(func() { ledger.Turns[turnID] = &dshTurnRecord{State: dshTurnPrompted} }); err != nil {
-			settle(piPromptResult{turnID: turnID, err: fmt.Errorf("cannot record the turn before prompting PI: %v", err)}, true)
+			settle(piPromptResult{turnID: turnID, err: fmt.Errorf("cannot record the turn before prompting Pi: %v", err)}, true)
 			return true
 		}
 		select { // a settle left from an earlier run is not this turn's
@@ -458,7 +458,7 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			logln("pi turn ledger:", err)
 		}
 		p.emitFor(turnID, evInterrupt, stopInterruptPayload(p.shutdownCtx))
-		logln("runner stop for", job.SessionID+"; cutting the PI turn in flight, which the next process continues")
+		logln("runner stop for", job.SessionID+"; cutting the Pi turn in flight, which the next process continues")
 		stopTurn()
 		awaitPrompt()
 		setActive("", false)
@@ -507,12 +507,12 @@ func runPiSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		if model := strings.TrimSpace(job.Agent.Model); model != "" && model != strings.TrimSpace(oldModel) {
 			provider, id := piModelRef(model)
 			if _, err := call(map[string]interface{}{"type": "set_model", "provider": provider, "modelId": id}); err != nil {
-				p.emit(evError, map[string]interface{}{"message": "PI could not switch to model " + model + ": " + err.Error()})
+				p.emit(evError, map[string]interface{}{"message": "Pi could not switch to model " + model + ": " + err.Error()})
 			}
 		}
 		if level := piThinkingLevel(job.Agent.Effort); level != "" && job.Agent.Effort != oldEffort {
 			if _, err := call(map[string]interface{}{"type": "set_thinking_level", "level": level}); err != nil {
-				p.emit(evError, map[string]interface{}{"message": "PI could not set thinking level " + level + ": " + err.Error()})
+				p.emit(evError, map[string]interface{}{"message": "Pi could not set thinking level " + level + ": " + err.Error()})
 			}
 		}
 		return true

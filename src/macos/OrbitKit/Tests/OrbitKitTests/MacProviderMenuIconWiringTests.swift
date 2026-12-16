@@ -39,6 +39,8 @@ final class MacProviderMenuIconWiringTests: XCTestCase {
         let marks = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/BrandMarks.swift")
         XCTAssertTrue(marks.contains("case \"grok\", \"xai\":"))
         XCTAssertTrue(marks.contains("static let grokMark"))
+        XCTAssertTrue(marks.contains("case \"pi\":"))
+        XCTAssertTrue(marks.contains("static let piMark"))
         XCTAssertTrue(marks.contains("enum ProviderMenuIcon"))
         XCTAssertTrue(marks.contains("static func tile("))
         XCTAssertTrue(marks.contains("static func engineTitleGlyph("))

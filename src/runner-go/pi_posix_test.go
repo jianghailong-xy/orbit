@@ -103,7 +103,7 @@ func TestPiAutoChildSandbox(t *testing.T) {
 	cmd := exec.CommandContext(ctx, launcher.Helper, "internal-auto-bash", launcher.Config, "test", command)
 	cmd.Dir = r.work
 	if output, err := cmd.CombinedOutput(); err != nil || string(output) != "sandboxed" {
-		t.Fatalf("sandbox failed to hide both PI configuration directories: %v\n%s", err, output)
+		t.Fatalf("sandbox failed to hide both Pi configuration directories: %v\n%s", err, output)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestPiAutoChildWithoutSandboxReportsTheNotice(t *testing.T) {
 			notes = append(notes, note)
 		}
 	}
-	want := "PI's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."
+	want := "Pi's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."
 	if len(notes) != 1 || notes[0]["notice"] != want || notes[0]["provider"] != providerPi {
 		t.Fatalf("sandbox notices = %v, want one saying %q", notes, want)
 	}

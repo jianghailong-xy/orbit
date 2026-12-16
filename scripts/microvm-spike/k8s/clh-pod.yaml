@@ -1,0 +1,79 @@
+# One Cloud Hypervisor runner in the Android sandbox's security shape (managed-sandbox-pods.ts androidPod):
+# uid/gid 10001, runAsNonRoot, every capability dropped, RuntimeDefault seccomp, one KVM slot, the kvm group as a
+# supplemental group. passt runs in its own container under the node's orbit-win-passt Localhost profiles, the only
+# ones it needs (it isolates itself with namespaces and pivot_root, which RuntimeDefault and the default AppArmor
+# profile refuse); the VMM keeps RuntimeDefault. The host qemu-storage-daemon's socket directory comes in read-only by
+# hostPath, standing in for the design's blk.orbit.dev CSI driver.
+#
+# Placeholders (spike.sh clh-up): @NAME@ @IMAGE@ @QSD@ @MEM@ @VMM_MEMORY@ @ROOT@ @GUEST_ARGS@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: @NAME@
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: clh
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 60
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: ClusterFirst
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    supplementalGroups: [105]
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: net
+    image: @IMAGE@
+    imagePullPolicy: Never
+    # --one-off: passt exits when Cloud Hypervisor goes, so the Pod goes terminal with the VM.
+    command: [passt, --vhost-user, --foreground, --quiet, --ipv4-only, --socket, /run/vm/passt.sock,
+      --address, 10.0.2.15, --netmask, "24", --gateway, 10.0.2.2, --no-map-gw, --tcp-ports, none, --udp-ports, none,
+      --no-dhcp, --no-dhcpv6, --no-ndp, --no-ra, --dns-forward, 10.0.2.3, --one-off]
+    resources:
+      requests: {cpu: 5m, memory: 64Mi}
+      limits: {memory: 512Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+      seccompProfile: {type: Localhost, localhostProfile: profiles/orbit-win-passt.json}
+      appArmorProfile: {type: Localhost, localhostProfile: orbit-win-passt}
+    volumeMounts:
+    - {name: vm, mountPath: /run/vm}
+  - name: vmm
+    image: @IMAGE@
+    imagePullPolicy: Never
+    command: [/opt/spike-scripts/launcher.sh]
+    env:
+    - {name: VCPUS, value: "2"}
+    - {name: MEM, value: "@MEM@"}
+    - {name: ROOT, value: "@ROOT@"}
+    - {name: GUEST_ARGS, value: "@GUEST_ARGS@"}
+    # The runner Pod's 10m instead of its 250m: .3 has under 250m of CPU requests left (the runc baseline gets the same).
+    resources:
+      requests: {cpu: 10m, memory: 1Gi, devices.kubevirt.io/kvm: "1"}
+      limits: {cpu: "2", memory: @VMM_MEMORY@, devices.kubevirt.io/kvm: "1"}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    volumeMounts:
+    - {name: vm, mountPath: /run/vm}
+    - {name: blk, mountPath: /run/orbit-blk, readOnly: true}
+    - {name: scripts, mountPath: /opt/spike-scripts, readOnly: true}
+  volumes:
+  - name: vm
+    emptyDir: {medium: Memory, sizeLimit: 16Mi}
+  - name: blk
+    hostPath: {path: /run/orbit-microvm-spike/@QSD@, type: Directory}
+  - name: scripts
+    configMap: {name: spike-scripts, defaultMode: 0555}

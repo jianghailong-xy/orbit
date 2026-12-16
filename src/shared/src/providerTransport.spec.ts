@@ -169,7 +169,7 @@ describe('supportsTargetBoundCurrentWorkSteer', () => {
     )).toBe(true);
   });
 
-  it('requires both routing-v1 and session-pi-steer-v1 for PI', () => {
+  it('requires both routing-v1 and session-pi-steer-v1 for Pi', () => {
     expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.PI, ROUTING)).toBe(false);
     expect(supportsTargetBoundCurrentWorkSteer(
       AgentProvider.PI,

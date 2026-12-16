@@ -221,7 +221,7 @@ struct ConsoleView: View {
             VStack(spacing: 0) {
                 if opensTasksOverPage { iPadHeader }
                 transcript
-                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                    // No scroll-edge effect under the band (the top has the soft one, `transcriptTopEdge`):
                     // the transcript runs on clear behind the band and the folded pill, and only their
                     // glass softens it. Left to the system, the edge turned hard — a white band the
                     // screen's width behind the folded pill (beta.116) — and the soft style's
@@ -1180,6 +1180,11 @@ struct ConsoleView: View {
                     iPadTaskBadge(session)
                 }
                 Spacer(minLength: 8)
+                // The project's sessions, left of ⋯, as web's title bar and the Mac's header place
+                // them: fold and unfold the right-hand column.
+                if let session, let projectID = SessionProjectSheet.projectID(of: session) {
+                    iPadProjectSessionsButton(projectID, session: session)
+                }
                 if let session {
                     sessionMenu(session)
                         .tint(.primary)
@@ -1197,6 +1202,40 @@ struct ConsoleView: View {
             Divider()
         }
         .background(Color(uiColor: .systemBackground))
+    }
+
+    /// The iPad header's Project sessions button: the project glyph (the spinner while anything in
+    /// the project is active) and the session count, tinted while the column shows this project.
+    private func iPadProjectSessionsButton(_ projectID: String, session: Session) -> some View {
+        let count = appModel.projectSessionCount(projectID)
+        let active = appModel.projectActive(projectID)
+        let shown = appModel.isIPadProjectColumnShowing(projectID)
+        return Button {
+            appModel.toggleIPadProjectColumn(projectID: projectID, session: session)
+        } label: {
+            HStack(spacing: 4) {
+                if active {
+                    SpinnerGlyph(color: .accentColor).frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: SessionProjectSheet.glyph)
+                }
+                if let count { Text("\(count)").monospacedDigit() }
+            }
+            .font(.subheadline)
+            // The Mac's colours (`MacProjectSessionsHeaderButton`) in the system's own: grey at rest,
+            // the accent on its tint while the column shows this project.
+            .foregroundStyle(shown ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(shown ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(SessionProjectSheet.buttonLabel)
+        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("project-sessions-button")
     }
 
     /// The `Task ›` pill beside a task run's title on iPad (mirroring `macTaskBadge` and web).
@@ -1910,7 +1949,7 @@ struct TranscriptView: View {
         }
         // On the list alone, under `chrome`, so the jump-to-latest disc floating over it stays solid.
         .meetsComposerBand()
-        .noTopEdgeEffect()
+        .transcriptTopEdge()
         // Follow new/streaming content only while pinned at the bottom (web's smart auto-scroll):
         // if the user has scrolled up to read, don't drag them back. A session switch always
         // re-pins. One-shot, non-animated scrollTo — never the per-frame animated scroll that froze
@@ -2934,13 +2973,15 @@ struct SessionHeaderStateLine: View {
 #endif
 
 private extension View {
-    /// No iOS 26 scroll-edge effect at the top: the transcript runs on up behind the nav bar as it
-    /// is, capsule or not. The hard style (a frosted strip and a hairline, which the phone chose on
-    /// its own with the question's capsule in the bar) was ruled out by the owner on 2026-10-16, and
-    /// the soft style's blur-to-clear gradient on 2026-11-11.
-    @ViewBuilder func noTopEdgeEffect() -> some View {
+    /// The transcript's top edge. On iOS 26 it is the soft edge every other list has
+    /// (`softTopEdgeEffect`, docs/mocks/ios-header-soft-edge 01, D3 = B; the owner, 2026-12-16): a
+    /// message passing under the status bar and the back and ⋯ buttons blurs and fades into the page
+    /// instead of reading under the clock, as it did with no effect at all (2026-11-11) whenever the
+    /// conversation moved up, opening the Agents list included. The hard style (a frosted strip and
+    /// a hairline) stays ruled out (2026-10-16). The Mac keeps none: its frosted header is its edge.
+    @ViewBuilder func transcriptTopEdge() -> some View {
         #if os(iOS)
-        if #available(iOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
+        softTopEdgeEffect()
         #else
         if #available(macOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
         #endif

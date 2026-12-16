@@ -121,9 +121,15 @@ struct SelectableText: UIViewRepresentable {
         self.tail = tail
     }
 
-    // Referenced only so the view re-renders (and rebuilds its baked fonts) when the system text size
-    // changes — the fonts are snapshotted at build time, not auto-adjusted by the text view.
+    // The view re-renders (and rebuilds its baked fonts) when the text size changes — the fonts are
+    // snapshotted at build time, not auto-adjusted by the text view — and bakes them at this size, so a
+    // `.dynamicTypeSize` set around it (the iPad's wiki chat card) reaches the prose too.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private func preferredFont(_ style: UIFont.TextStyle) -> UIFont {
+        UIFont.preferredFont(forTextStyle: style,
+                             compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize)))
+    }
 
     // Only a lone fenced-code leaf renders unwrapped (its natural width scrolls in a horizontal
     // ScrollView); prose always wraps to the proposed width.
@@ -268,7 +274,7 @@ struct SelectableText: UIViewRepresentable {
     /// `Font.orbitMeta`; clear, and no link, until shown.
     private func tailRun(_ tail: MarkdownTail, paragraphOf text: NSAttributedString) -> NSAttributedString {
         var attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.preferredFont(forTextStyle: .caption2),
+            .font: preferredFont(.caption2),
             .foregroundColor: tail.shown ? UIColor.secondaryLabel : UIColor.clear,
         ]
         if text.length > 0, let para = text.attribute(.paragraphStyle, at: text.length - 1, effectiveRange: nil) {
@@ -422,15 +428,15 @@ struct SelectableText: UIViewRepresentable {
 
     private func baseFont(for role: ProseRole) -> UIFont {
         switch role {
-        case .body:      return .preferredFont(forTextStyle: .body)
-        case .aside:     return .preferredFont(forTextStyle: .callout)
-        case .label, .bilingual: return .preferredFont(forTextStyle: .footnote)
-        case .tableCell: return .preferredFont(forTextStyle: .subheadline)
-        case .code:      return monoFont(matching: .preferredFont(forTextStyle: .footnote))
+        case .body:      return preferredFont(.body)
+        case .aside:     return preferredFont(.callout)
+        case .label, .bilingual: return preferredFont(.footnote)
+        case .tableCell: return preferredFont(.subheadline)
+        case .code:      return monoFont(matching: preferredFont(.footnote))
         case .heading(let level):
             // Mirror `Font.orbitHeading(_:)` + the call site's `.bold()`.
             let style: UIFont.TextStyle = level == 1 ? .title2 : (level == 2 ? .title3 : .headline)
-            return UIFont.preferredFont(forTextStyle: style).withTraits(.traitBold)
+            return preferredFont(style).withTraits(.traitBold)
         }
     }
 

@@ -41,7 +41,7 @@ export const ENGINE_CLI_NAMES: Readonly<Record<AgentProvider, string>> = {
   [AgentProvider.DSH]: 'DeepSeek Harness',
   [AgentProvider.CURSOR]: 'Cursor CLI',
   [AgentProvider.GROK]: 'Grok Build',
-  [AgentProvider.PI]: 'PI',
+  [AgentProvider.PI]: 'Pi',
 };
 
 export function isEngine(value: unknown): value is AgentProvider {

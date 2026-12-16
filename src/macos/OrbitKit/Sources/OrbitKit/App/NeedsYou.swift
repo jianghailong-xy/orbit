@@ -339,6 +339,34 @@ public enum NeedsYouLogic {
         }
     }
 
+    /// The keys a waiting conversation's approvals are known by: its count of approvals, and each owner item. A
+    /// blocked tool call carries no instant of its own, so a second one reads as a new count. The web's
+    /// `approvalKeys` (src/web/src/lib/approvalLanding.ts), key for key.
+    public static func approvalKeys(_ session: Session) -> Set<String> {
+        var keys: Set<String> = ["\(session.id)@\(session.pendingApprovals ?? 0)"]
+        for item in session.ownerItems ?? [] { keys.insert("\(session.id)#\(item.itemId)") }
+        return keys
+    }
+
+    /// The approvals waiting in workspace `agentID` as the reader leaves it, for ``arrivedSinceLeft``.
+    public static func seenApprovals(_ waiting: [Session], agentID: String) -> Set<String> {
+        inWorkspace(waiting, agentID: agentID).reduce(into: Set<String>()) { $0.formUnion(approvalKeys($1)) }
+    }
+
+    /// Entering workspace `agentID` opens an approval that came in after the reader last left it (the owner,
+    /// 2026-12-16, as the web does): the first in the bar's order (``entries``) with a key not in `seen`. One
+    /// already waiting when they left opens nothing. With nothing seen — the workspace not left yet this
+    /// run — any approval waiting there counts.
+    public static func arrivedSinceLeft(_ waiting: [Session], agentID: String, seen: Set<String>?) -> Session? {
+        entries(waiting: inWorkspace(waiting, agentID: agentID)).map(\.target)
+            .first { seen == nil || !approvalKeys($0).isSubset(of: seen!) }
+    }
+
+    /// The conversations waiting on an approval in one workspace, a project ready to start left out (``isCounted``).
+    private static func inWorkspace(_ waiting: [Session], agentID: String) -> [Session] {
+        waiting.filter { isCounted($0) && ($0.agent?.id ?? $0.agentId) == agentID }
+    }
+
     /// What a blocked tool call waits on, in the push's own words.
     public static let replyWord = "Needs your reply"
 
