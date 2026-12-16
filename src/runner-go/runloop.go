@@ -1907,8 +1907,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 	// The runner link (link_mode.go), which carries t's daemon calls. Started before anything sends on t.
-	// Closed by the stop, or on the way out of an early return.
-	stopLink := sync.OnceFunc(startLink(t))
+	// Closed by the stop, or on the way out of an early return. Once: a close the stop stopped waiting for is not
+	// waited for again on the way out.
+	closeLink := startLink(t)
+	var linkClosed atomic.Bool
+	stopLink := func() {
+		if linkClosed.CompareAndSwap(false, true) {
+			closeLink()
+		}
+	}
 	defer stopLink()
 
 	// This machine's free-space floor (Runner.minFreeDiskMb), kept in sync the same way and for
@@ -1946,6 +1953,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 
 	loopCtx, stopLoop := context.WithCancelCause(context.Background())
 	loopCancel := func() { stopLoop(nil) }
+	// The stop's budget counts from here, the moment it is asked for, not from the end of the claim loop
+	// (THE BUDGETS, shutdown_drain.go).
+	context.AfterFunc(loopCtx, func() { beginRunnerStop() })
 	defer startMemoryWatchdog(loopCtx, currentManagedInstance() != nil)()
 	// A managed runner takes no new work while its data volume is below its free-space reserve
 	// (managed_disk_reserve.go). Checked once now, before the reclaim and the first claim.
@@ -3823,6 +3833,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// until they are done or stopped (shutdownSequence). The service manager's stop limit
 	// remains above this whole envelope (THE BUDGETS, shutdown_drain.go).
 	stop := runnerStop{
+		phases:     beginRunnerStop(),
 		waitStarts: startupStarts.wait,
 		// The remote SubAgents this process hosts end with it, reported INTERRUPTED; beside the sessions' drain, which
 		// keeps the heartbeat beating meanwhile. One not reported in time is reported by the next start.

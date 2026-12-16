@@ -297,8 +297,8 @@ func TestTheStopFitsWhatEachServiceManagerAllows(t *testing.T) {
 		if want := budget.drain + 2*finalLeaseReleaseTimeout + eventFlushShutdownGrace + finalizeRunShutdownGrace + 10*time.Second; budget.envelope != want {
 			t.Errorf("%s has an envelope of %v, want %v", goos, budget.envelope, want)
 		}
-		if latest := budget.envelope + shutdownLastBeatWait; latest != 175*time.Second {
-			t.Errorf("%s is gone %v into a stop at the latest, want 175 s: 5 s inside systemd's limit, 65 s inside a Pod's", goos, latest)
+		if latest := budget.envelope + shutdownLastBeatWait; latest != 175*time.Second || budget.exit != latest {
+			t.Errorf("%s is gone %v (exit %v) into a stop at the latest, want 175 s: 5 s inside systemd's limit, 65 s inside a Pod's", goos, latest, budget.exit)
 		}
 	}
 	unit := renderSystemdUnit("u", "g", "/o/orbit", "/h", "/o", "/usr/bin", nil)
@@ -308,8 +308,8 @@ func TestTheStopFitsWhatEachServiceManagerAllows(t *testing.T) {
 
 	mac := stopBudgetFor("darwin")
 	window := time.Duration(launchdExitTimeOutSeconds) * time.Second
-	if latest := mac.envelope + shutdownLastBeatWait + linkCloseWait; latest != 55*time.Second || latest >= window {
-		t.Errorf("a Mac is gone %v into a stop at the latest, want 55 s inside launchd's %v", latest, window)
+	if latest := mac.envelope + shutdownLastBeatWait + linkCloseWait; latest != 55*time.Second || latest >= window || mac.exit != latest {
+		t.Errorf("a Mac is gone %v (exit %v) into a stop at the latest, want 55 s inside launchd's %v", latest, mac.exit, window)
 	}
 	const (
 		checkTreeEnds = 5 * time.Second  // cmd.WaitDelay (configureSessionProcessTree)
@@ -334,6 +334,9 @@ func TestTheStopRunsOnThisOperatingSystemsBudget(t *testing.T) {
 	}
 	if shutdownSupervisorTimeout != want.envelope {
 		t.Errorf("the envelope is %v, want %v", shutdownSupervisorTimeout, want.envelope)
+	}
+	if shutdownExitTimeout != want.exit {
+		t.Errorf("the stop ends by %v, want %v", shutdownExitTimeout, want.exit)
 	}
 }
 
@@ -365,6 +368,9 @@ func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 		t.Fatal("runLoop stops the heartbeat outside the stop sequence: it would go quiet while the heartbeat's work finishes")
 	}
 	for _, want := range []string{
+		// The stop is timed, and its budget counted, from the moment it is asked for.
+		"context.AfterFunc(loopCtx, func() { beginRunnerStop() })",
+		"phases: beginRunnerStop(),",
 		"beatUntilStopped(hbStop, ticker.C, hbNow, beat)",
 		"runIntegrationJobAndReport(opsCtx, handBackCtx, t, job)",
 		"interrupt: interruptOps,",
