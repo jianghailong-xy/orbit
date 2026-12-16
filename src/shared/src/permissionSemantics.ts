@@ -88,7 +88,7 @@ const ASK_MODES: ReadonlySet<string> = new Set([
  *  - CURSOR: no sandbox; the runner allows a command Cursor CLI asks about when it is routine and stays
  *    in the workspace (cursorAutoAllows), and every other request — MCP tools, web fetches, a push or an
  *    install — reaches the card. Edits inside the workspace never ask, and are not reviewed.
- *  - ANTIGRAVITY: no sandbox; agy runs accept-edits, so edits inside the workspace never ask, and the
+ *  - ANTIGRAVITY ACP sessions: no sandbox; agy runs accept-edits, so edits inside the workspace never ask, and the
  *    runner allows a command agy asks about when it is routine and stays in the workspace
  *    (cursorAutoAllows) and an edit in the session's uploads directory; every other request reaches
  *    the card (handlePermissionRequest).
@@ -126,7 +126,7 @@ export const AUTO_CAPABLE_CLAUDE_MODELS: ReadonlySet<string> = new Set([
  *
  * Codex, Kimi, OpenCode and Antigravity have it runtime-wide, for any model: Codex spells it
  * `on-request` ("the model decides when to ask the user for approval"), Kimi and OpenCode expose it as a plain mode,
- * and Antigravity runs it as agy's accept-edits plus Orbit's own review of each request agy asks
+ * and Antigravity ACP sessions use agy's accept-edits plus Orbit's own review of each request agy asks
  * about, on any model it lists.
  * DeepSeek Harness runs it as its workspace-write sandbox, on any model.
  * Cursor CLI runs it as Orbit's own review of each request it asks about, on any model: its own

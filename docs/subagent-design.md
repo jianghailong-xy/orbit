@@ -303,8 +303,8 @@ Claude 的额度或登录失败先在下一个未尝试且合格的账号上重�
     旧服务端不带时退回子 Agent 自己的模式。
   runner 不检查命令本身（owner 2026-11-20）：父会话 Auto / Bypass 时，Claude 和 Codex 以外的只读子 Agent 的「只读」只靠关掉编辑工具和指令约束，
   写文件的 shell 命令也会被执行。
-  写的子 Agent 继承父会话的 Auto 时，在 Kimi、OpenCode 上等同 Bypass（`runsAsBypass`）；Antigravity 的 Auto 是 agy accept-edits
-  加 Orbit 的常规命令审查（`handlePermissionRequest`），按 Auto 算；按透传的规则这是预期的，
+  写的子 Agent 继承父会话的 Auto 时，在 Kimi、OpenCode 和 Antigravity 上等同 Bypass。Antigravity 子 Agent 的 Auto 跳过 agy 的权限检查，
+  也不安装审批钩子。Antigravity 的 ACP 会话才使用 agy accept-edits 加 Orbit 的常规命令审查（`handlePermissionRequest`）。
   `isWiderThanParent` 只约束定义里点名的模式。
 - 审批卡用父会话的 `sessionId` 发出，`toolUseId` 加 runId 前缀，并带 `subagentRunId`（与 `backgroundJobId` 同一作用：
   父会话的 tool_result 到达时不把它当作已返回的调用收走）。卡片出现在父会话的审批区，标题写明来自哪个 SubAgent。

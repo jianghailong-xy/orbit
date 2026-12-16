@@ -78,24 +78,30 @@ test('Auto on an engine whose Auto reviews nothing is as wide as Bypass', () => 
   }
 });
 
-test("Antigravity's Auto is judged as Auto: agy accept-edits plus Orbit's own review, not Bypass", () => {
+test("Antigravity Auto counts as Auto for sessions and Bypass for SubAgents", () => {
   const agy = AgentProvider.ANTIGRAVITY;
   // Don't Ask starts it, as it starts Auto on Claude Code; the narrower modes still may not.
   assert.deepEqual(modesItMayStart({ mode: DONT_ASK, engine: AgentProvider.CLAUDE }, agy).sort(), [...MAY_START[DONT_ASK]].sort());
   for (const mode of [PLAN, DEFAULT, ACCEPT_EDITS]) {
     assert.equal(isWiderThanStarter({ mode, engine: AgentProvider.CLAUDE }, AUTO, agy), true, mode);
   }
-  // An Auto parent's SubAgent may run Auto on Antigravity, and only Bypass is wider.
+  for (const mode of [DONT_ASK, AUTO]) {
+    const parent = { mode, engine: agy };
+    assert.equal(isWiderThanStarter(parent, AUTO, agy), false, mode);
+    assert.equal(isWiderThanParent(parent, AUTO, agy), true, mode);
+    assert.equal(modesASubagentMayRunIn(parent, agy).includes(AUTO), false, mode);
+    const refusal = widerModeRefusal(mode, AUTO, agy, 'Ask the owner.', 'subagent');
+    assert.match((refusal.getResponse() as { message: string }).message, /runs as bypassPermissions/);
+  }
+  assert.equal(isWiderThanParent({ mode: BYPASS, engine: agy }, AUTO, agy), false);
   const autoParent = { mode: AUTO, engine: AgentProvider.CLAUDE };
-  assert.equal(isWiderThanParent(autoParent, AUTO, agy), false);
-  assert.equal(isWiderThanParent(autoParent, BYPASS, agy), true);
-  assert.deepEqual(modesASubagentMayRunIn(autoParent, agy).sort(), ALL.filter((m) => m !== BYPASS).sort());
+  assert.equal(isWiderThanParent(autoParent, AUTO, agy), true);
   // Kimi and OpenCode keep counting as Bypass under an Auto parent.
   for (const engine of [AgentProvider.KIMI, AgentProvider.OPENCODE]) {
     assert.equal(isWiderThanParent(autoParent, AUTO, engine), true, engine);
     assert.deepEqual(modesASubagentMayRunIn(autoParent, engine).sort(), [PLAN, DEFAULT, ACCEPT_EDITS, DONT_ASK].sort(), engine);
   }
-  // Nothing is said about running as Bypass on Antigravity.
+  // A session refusal describes the requested Auto mode.
   const refusal = widerModeRefusal(DEFAULT, AUTO, agy, 'Ask the owner.');
   assert.doesNotMatch((refusal.getResponse() as { message: string }).message, /runs as|bypassPermissions/);
   const onOpenCode = widerModeRefusal(DONT_ASK, AUTO, AgentProvider.OPENCODE, 'Ask the owner.');
