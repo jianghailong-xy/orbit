@@ -393,8 +393,17 @@ difference is the file cache, and how slow Ceph was whenever a file had to be re
   what gate 1 measures.
 - **The Go compile also has a limit of its own.** It filled runc's 4 GiB, which pushed out runc's cache, while the
   guest had 4.5 GiB (finding 13). In pair 2, runc read 754 MiB from Ceph and the VM 147 MiB.
-- On a host with memory to spare and quiet storage, expect the VM to be slower than runc by some part of its extra CPU
-  time. PENDING: a calm series.
+- **With no storage in the way, the VM is the slower one.** `probes/page-size.sh` built Go's standard library in memory, four
+  times in each, in turn (bgj_c10427d83d05, 07:02–07:10Z).
+
+  | | runc | VM | VM / runc |
+  | --- | --- | --- | --- |
+  | Quickest of four | 39.0 s | 42.8 s | **1.10** |
+  | Median of four | 50.7 s | 56.9 s | 1.12 |
+  | Least CPU time | 72.2 s | 80.5 s | 1.11 |
+
+  So on a quiet cluster, expect a build that mostly computes to be about a tenth slower in the VM. That is inside the gate's
+  limit of 1.15.
 
 **fsync** (z-fsync in bgj_371aaf499885, 04:41–05:04Z): for 60 s, 4 KiB writes at random places in a 256 MiB file, each
 followed by an fsync whose time is taken. The fourth column is the share of the run in which some task on .3 was waiting
