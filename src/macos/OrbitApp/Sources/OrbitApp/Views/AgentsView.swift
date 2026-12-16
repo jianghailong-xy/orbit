@@ -2063,6 +2063,8 @@ struct SessionListShowMoreRow: View {
         }
         .buttonStyle(.borderless)
         .disabled(agents.loadingMoreSessions)
+        // The separator starts where the session rows' do, not under the centred label.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 }
 
