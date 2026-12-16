@@ -17,7 +17,9 @@
 #   RESULT <env> <name> <rep> <seconds> <exit status> <details>
 # The details end with how tight memory got: in the guest, the lowest MemAvailable during the step (sampled every
 # second); in runc, where /proc/meminfo is the node's, the container cgroup's memory.peak since the Pod started. Then
-# come the step's start and end (epoch seconds), from which window.sh build takes its CPU time on the host.
+# come the volume's requests during the step (reads, writes, discards and flushes: count, mean ms, MiB), from the block
+# device that backs /home/orbit in each runner (virtio-blk or nbd), and the step's start and end (epoch seconds), from
+# which window.sh build takes its CPU time on the host.
 # Its output goes to $SPIKE/logs/<name>-<rep>.log.
 set -uo pipefail
 ENV=${1:?usage: bench.sh ENV STEP [REP]} STEP=${2:?step} REP=${3:-0}
@@ -36,20 +38,33 @@ result() { # NAME SECONDS STATUS DETAILS
   echo "$line" | tee -a "$SPIKE/results.tsv"
 }
 timed() { # NAME COMMAND...
-  local name=$1 start end status watch=
+  local name=$1 start end status watch= io
   shift
   sync
   if [ "$ENV" = clh ]; then
     (while :; do awk '$1 == "MemAvailable:" { print int($2 / 1024) }' /proc/meminfo; sleep 1; done >"$LOG.avail") &
     watch=$!
   fi
+  io=$(blockstat)
   start=$(date +%s.%N)
   "$@" >"$LOG" 2>&1
   status=$?
   end=$(date +%s.%N)
+  io=$(requests "$io" "$(blockstat)")
   [ -z "$watch" ] || { kill "$watch"; wait "$watch" 2>/dev/null; }
   result "$name" "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }')" "$status" \
-    "$(details "$name") $(tightest) start=$start end=$end"
+    "$(details "$name") $(tightest) $io start=$start end=$end"
+}
+blockstat() { cat "/sys/dev/block/$(awk '$5 == "/home/orbit" { d = $3 } END { print d }' /proc/self/mountinfo)/stat"; }
+requests() { # BEFORE AFTER (Documentation/admin-guide/iostats.rst: 17 fields each)
+  echo "$1 $2" | awk '
+    function part(name, count, ms, sectors,   n) {
+      n = $(count + 17) - $count
+      printf " %s=%d", name, n
+      if (n > 0) printf "/%.1fms", ($(ms + 17) - $ms) / n
+      if (sectors) printf "/%dMiB", ($(sectors + 17) - $sectors) / 2048
+    }
+    { part("reads", 1, 4, 3); part("writes", 5, 8, 7); part("discards", 12, 15, 14); part("flushes", 16, 17, 0) }' | cut -c2-
 }
 tightest() {
   if [ "$ENV" = clh ]; then echo "min_avail_mib=$(sort -n "$LOG.avail" | head -1)"

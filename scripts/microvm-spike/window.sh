@@ -13,7 +13,8 @@
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
 #
 # Memory lines are mem-sample.sh's (MiB); the runc runner's include its rbd-nbd process (nbd_rss, nbd_pss).
-# build, pair and after first bring the VM back if the KVM watcher (probes/kvm-yield.sh) has given its slot away.
+# build, pair and after first bring the VM back if the KVM watcher (probes/kvm-yield.sh) has given its slot away, and
+# put its disk in write-back mode (WRITE_BACK=0 leaves it as it boots: finding 14).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$HERE/spike.sh P=$HERE/probes
@@ -57,7 +58,13 @@ RUNC_IMAGE=$(runc_image)
 echo "runc volume: $RUNC_IMAGE; clh volume: kubernetes/microvm-spike/$IMAGE (daemon $QSD)"
 
 phase=${1:?wake|idle|build|pair|after|idle8}; shift
-case $phase in build|pair|after) up ;; esac
+# qemu-storage-daemon offers the guest FLUSH but says its write cache is off, so the guest never flushes, and librbd
+# completes every write only once the OSDs have it. This is what the production init would do at each boot; the runc
+# runner's nbd device is write-back already.
+write_back() {
+  echo 'echo "write back" > /sys/block/vda/cache_type; echo "the guest volume is $(cat /sys/block/vda/queue/write_cache)"' | "$S" guest "$CLH"
+}
+case $phase in build|pair|after) up; [ "${WRITE_BACK:-1}" = 0 ] || write_back ;; esac
 case $phase in
 wake)
   reps=${1:?REPS}
