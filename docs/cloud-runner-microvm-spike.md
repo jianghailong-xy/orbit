@@ -15,7 +15,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 | 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | 0.72 GiB after the design's proactive reclaim; 1.10 GiB without it | pass, only with the reclaim | bgj_371aaf499885 |
 | 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window); fsync p99 0.99× | | bgj_8f43d9667ca4 |
 | 3 | 32 reflink checkouts ≤ 4m30s | 5m34s in a storage storm, when runc's runner took 4m58s | **fail** | bgj_8f43d9667ca4 |
-| 4 | Wake ≤ today's + 2 s | median 3.9 s from Pod create, 8.5 s from the storage daemon's start; runc 8.9 s | pass | bgj_939bc36fe010 |
+| 4 | Wake ≤ today's + 2 s | median 13.4 s from the storage daemon's start, 7.9 s from Pod create; runc 20.5 s in the same minutes | pass | bgj_143deaddec82 |
 | 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
 | 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10, bgj_8f43d9667ca4 |
 | 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s; clean replay, twice | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d |
@@ -248,26 +248,29 @@ set against each other matters:
 
 ### Gate 4: wake
 
-`window.sh wake 5` (bgj_939bc36fe010) ran from 00:00 to 00:04Z. It woke each runner five times, alternating. Each wake
-started from a sleep: the Pod deleted, and the volume no longer served (the daemon stopped; for runc, the RBD image
+`window.sh wake 5` (z-wake in bgj_143deaddec82) ran from 05:33 to 05:39Z. It woke each runner five times, alternating. Each
+wake started from a sleep: the Pod deleted, and the volume no longer served (the daemon stopped; for runc, the RBD image
 unmapped). The end is the runner's first `online` log line.
 
 | Wake | runc: from Pod create | VM: from Pod create | VM: from the storage daemon's start |
 | --- | --- | --- | --- |
-| 1 | 10.57 s | 5.87 s | 9.60 s |
-| 2 | 9.76 s | 3.37 s | 6.18 s |
-| 3 | 6.57 s | 4.48 s | 8.54 s |
-| 4 | 5.85 s | 3.23 s | 5.91 s |
-| 5 | 8.87 s | 3.89 s | 9.28 s |
-| **Median** | **8.87 s** | **3.89 s** | **8.54 s** |
+| 1 | 21.92 s | 14.45 s | 19.68 s |
+| 2 | 12.03 s | 7.92 s | 13.43 s |
+| 3 | 20.49 s | 12.41 s | 23.25 s |
+| 4 | 25.41 s | 7.57 s | 12.85 s |
+| 5 | 18.37 s | 6.83 s | 10.27 s |
+| **Median** | **20.49 s** | **7.92 s** | **13.43 s** |
 
 - **What each start includes.** For runc, Pod create includes the CSI driver mapping and mounting the volume. The spike
   started the VM's daemon before creating the Pod, so the figure from Pod create leaves that out. The figure from the
   daemon's start includes it, and also the spike's own checks before the create (several `kubectl` calls) that a CSI
   driver would not make.
-- **It passes either way:** the larger of the VM's two medians, 8.54 s, is under runc's 8.87 s in the same minutes.
-- **The node was busy:** load 21–29, and CPU pressure (`some`, avg60) was 38–65% until the last wake, then 12%. On a
-  quieter node at 06:02Z the day before, the runc Pod woke in 3.29 s (bgj_b863134509db).
+- **It passes either way:** the larger of the VM's two medians, 13.43 s, is under runc's 20.49 s in the same minutes.
+- **The node was very busy**, as in gate 3: load 42–69, and some task was waiting for storage 72–96% of the time (the
+  Windows session's sampler on .3).
+- **On a less busy node the answer was the same.** At 00:00–00:04Z, with load 21–29 and the spike's first guest kernel, the
+  medians were 8.54 s from the daemon's start and 8.87 s for runc (bgj_939bc36fe010). The runc Pod's fastest wake was
+  3.29 s, at 06:02Z the day before (bgj_b863134509db). The VM has no such quiet measurement.
 
 ### Idle: memory and CPU
 
@@ -668,5 +671,11 @@ The first four are the ones the task names. The rest came up during the spike.
     - *The fix is at hand:* KVM gives the guest the host's clock as `/dev/ptp0` (`CONFIG_PTP_1588_CLOCK_KVM`, which the
       spike's kernel has), and those readings came from it, exact to 2 µs. The production guest needs a time daemon that
       follows it, such as chrony with `refclock PHC /dev/ptp0`. The spike did not run one.
-11. **Not tested:** a node crash or reboot with VMs running, a runner volume growing while the guest runs, and a
-    runner awake for days.
+11. **Rolling back to runc.** The evaluation wants a VM's volume to wake in a runc Pod again. The guest's `mkfs.xfs` (6.13)
+    turns on large extent counts (`nrext64=1`), which .3's 6.1 kernel still calls experimental when it mounts them. Format
+    with `-i nrext64=0` for as long as rollback matters. The spike did not mount a VM's volume on the host: rule 1 forbids it.
+12. **Not tested:**
+    - a node crash or reboot with VMs running, and a runner awake for days;
+    - a runner volume that grows while the guest runs;
+    - handing the guest its bootstrap credential on a config disk (the spike's runner has a fake identity);
+    - the CSI driver, the manager's changes and admission: the daemon was started by hand.
