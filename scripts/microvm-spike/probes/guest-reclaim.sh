@@ -3,8 +3,8 @@
 # when the runner is idle. memory.reclaim on the root cgroup asks the kernel to reclaim up to the amount given, page
 # cache first (the guest has no swap, so anonymous memory stays); the freed pages then go back to the host through the
 # balloon's free page reporting (2 MiB blocks), which the host's mem-sample sees a few seconds later.
-#   AMOUNT (default 3G): how much to ask for
-AMOUNT=${AMOUNT:-3G}
+#   AMOUNT (default 8G): how much to ask for; more than the guest's memory, so it takes all it can and returns EAGAIN
+AMOUNT=${AMOUNT:-8G}
 snap() { free -m | awk -v l="$1" '$1 == "Mem:" { printf "%s: used %d MiB, buff/cache %d MiB, free %d MiB\n", l, $3, $6, $4 }'; }
 snap before
 start=$(date +%s.%N)

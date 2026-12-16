@@ -6,7 +6,7 @@
 #   window.sh build STEP REPS     spike.sh ab spike-clh STEP REPS, with both runners' memory sampled every 10 s and
 #                                 each run's CPU time on the host (only on .3 itself, through on3.sh)
 #   window.sh after [WAIT_S]      memory every minute for WAIT_S (default 1800) after the builds; then the guest's
-#                                 proactive reclaim and memory again
+#                                 proactive reclaim, and memory 20 s and 5 min after it
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
 #
 # Memory lines are mem-sample.sh's (MiB); the runc runner's include its rbd-nbd process (nbd_rss, nbd_pss).
@@ -95,7 +95,9 @@ after)
   echo "### proactive reclaim in the guest"
   "$S" guest "$CLH" < "$P/guest-reclaim.sh"
   sleep 20
-  mem after-reclaim clh; mem after-reclaim runc ;;
+  mem after-reclaim+20s clh; mem after-reclaim+20s runc
+  sleep 280
+  mem after-reclaim+5m clh; mem after-reclaim+5m runc ;;
 idle8)
   "$S" down "$CLH"
   for i in $(seq 1 8); do "$S" qsd "i$i" "idle-$i" | head -1; done
