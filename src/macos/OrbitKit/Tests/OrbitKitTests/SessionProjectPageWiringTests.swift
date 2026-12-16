@@ -298,7 +298,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(agents.contains(".sessionListSearch(text: $searchQuery,"))
         XCTAssertTrue(agents.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)"))
         XCTAssertTrue(agents.contains("searchQuery: $searchQuery, rowNavigation: rowNavigation)"))
-        XCTAssertTrue(search.contains("if !isEnabled {\n            self"))
+        let search = code(try appSource("Views/SessionListSearch.swift"))
+        XCTAssertFalse(search.contains("isEnabled"), "no list turns its search field off any more")
         XCTAssertTrue(search.contains("searchable(text: text"))
     }
 
