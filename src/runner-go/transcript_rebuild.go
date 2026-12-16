@@ -44,9 +44,17 @@ const (
 	transcriptFetchPageSize = 300
 	// Backstop so a runaway log can't make a rebuild page forever.
 	transcriptFetchMaxEvents = 20000
-	// Per-tool-result cap. Claude's own tools truncate their output long before this; the cap
-	// only stops one pathological result from crowding out the rest of the replay.
+	// Per-tool-result cap where results are kept verbatim: the unslimmed replay an import checks
+	// its round trip against (transcript_import.go). A rebuild keeps no successful output at all.
 	transcriptToolResultMaxRunes = 20000
+	// What a rebuild keeps of past tool traffic, which would otherwise fill the replay budget and
+	// push the conversation itself behind the summary. A call keeps what says what it did (a
+	// path, a command, a pattern) within replayToolInputMaxRunes; an Edit's strings and a failed
+	// call's error, the two things later turns reason from, get replayToolDetailMaxRunes; a
+	// successful result is replaced by replayToolOutputOmitted.
+	replayToolInputMaxRunes  = 300
+	replayToolDetailMaxRunes = 1500
+	replayToolOutputOmitted  = "[output not carried over]"
 	// How far into an existing transcript to look for a conversation record before calling it
 	// empty. A real one opens on a user turn within the first few lines; this is only a bound on
 	// how much bookkeeping a degenerate file can make us read.
@@ -264,10 +272,27 @@ func newReplayMessage(role string, blocks []map[string]interface{}, ts time.Time
 // `signature`, and they cost context without saying anything the assistant text and the tool
 // calls don't already carry.
 //
+// Tool calls stay paired with their results but are hollowed out (slimToolInput,
+// replayToolOutputOmitted): the agent keeps the record of what it did and re-reads what it needs.
+// The slimming happens here, before newReplayMessage estimates tokens, so the replay budget is
+// spent on conversation rather than on tool output.
+//
 // Tool pairing is repaired on the way through. The API rejects a tool_use with no matching
 // tool_result — which is exactly what a session killed mid-tool leaves behind — so an unanswered
 // call gets a synthetic result, and a result whose call never reached the log is dropped.
 func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, storedSummary string, storedCut int) {
+	return messagesFromEvents(events, true)
+}
+
+// verbatimMessagesFromEvents is replayMessagesFromEvents with tool inputs whole and results
+// clipped only at transcriptToolResultMaxRunes. Nothing is rebuilt from it: an import compares
+// it with the transcript it read, which a slimmed replay could not vouch for.
+func verbatimMessagesFromEvents(events []StoredEvent) []replayMessage {
+	msgs, _, _ := messagesFromEvents(events, false)
+	return msgs
+}
+
+func messagesFromEvents(events []StoredEvent, slim bool) (msgs []replayMessage, storedSummary string, storedCut int) {
 	var out []replayMessage
 	called := map[string]bool{} // tool_use ids that made it into the replay
 	var pending []string        // emitted but not yet answered, in call order
@@ -328,7 +353,9 @@ func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, store
 				name = "tool" // Codex records some calls without one; the API needs something
 			}
 			input := e.Payload["input"]
-			if input == nil {
+			if slim {
+				input = slimToolInput(name, input)
+			} else if input == nil {
 				input = map[string]interface{}{}
 			}
 			called[id] = true
@@ -343,10 +370,17 @@ func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, store
 			}
 			pending = removeString(pending, id)
 			isErr, _ := e.Payload["isError"].(bool)
+			content := replayToolOutputOmitted
+			if !slim {
+				content = clip(toolResultText(e.Payload["content"]), transcriptToolResultMaxRunes)
+			} else if isErr {
+				// Why a call failed is what the turns after it were about.
+				content = clip(toolResultText(e.Payload["content"]), replayToolDetailMaxRunes)
+			}
 			out = append(out, newReplayMessage("user", []map[string]interface{}{{
 				"type":        "tool_result",
 				"tool_use_id": id,
-				"content":     clip(toolResultText(e.Payload["content"]), transcriptToolResultMaxRunes),
+				"content":     content,
 				"is_error":    isErr,
 			}}, e.Ts))
 		}
@@ -363,6 +397,68 @@ func replayMessagesFromEvents(events []StoredEvent) (msgs []replayMessage, store
 		}
 	}
 	return nil, "", 0
+}
+
+// slimToolInput is what a rebuilt transcript keeps of a past tool call's input: the fields that say
+// what the call did, each clipped, and never the payload it carried. A file written is a path and
+// a line count, since the file itself is on disk to be read again. A tool not listed keeps its
+// input when that is short and the opening of it otherwise.
+func slimToolInput(name string, input interface{}) map[string]interface{} {
+	in := mapValue(input)
+	slim := map[string]interface{}{}
+	keep := func(limit int, keys ...string) {
+		for _, k := range keys {
+			if s, ok := in[k].(string); ok {
+				slim[k] = clip(s, limit)
+			}
+		}
+	}
+	switch name {
+	case "Read":
+		keep(replayToolInputMaxRunes, "file_path")
+	case "Grep", "Glob":
+		keep(replayToolInputMaxRunes, "pattern", "path")
+	case "Bash":
+		keep(replayToolInputMaxRunes, "command")
+	case "Edit":
+		keep(replayToolInputMaxRunes, "file_path")
+		keep(replayToolDetailMaxRunes, "old_string", "new_string")
+	case "Write":
+		keep(replayToolInputMaxRunes, "file_path")
+		if s, ok := in["content"].(string); ok {
+			lines := 0
+			if s != "" {
+				lines = strings.Count(strings.TrimSuffix(s, "\n"), "\n") + 1
+			}
+			slim["content"] = fmt.Sprintf("[%d lines]", lines)
+		}
+	default:
+		if input == nil {
+			break
+		}
+		b, _ := json.Marshal(input)
+		if in != nil && len([]rune(string(b))) <= replayToolInputMaxRunes {
+			return in
+		}
+		slim["input"] = clip(string(b), replayToolInputMaxRunes)
+	}
+	return slim
+}
+
+// replayToolTrace is the one line a replayed tool block comes to wherever the history is shown as
+// text: the call with its slimmed input, or the error it came back with. A successful result has
+// no line of its own (""), because nothing of it was carried over.
+func replayToolTrace(blk map[string]interface{}) string {
+	switch blk["type"] {
+	case "tool_use":
+		in, _ := json.Marshal(blk["input"])
+		return fmt.Sprintf("assistant called %s(%s)", asString(blk["name"]), in)
+	case "tool_result":
+		if isErr, _ := blk["is_error"].(bool); isErr {
+			return "tool error: " + strings.Join(strings.Fields(asString(blk["content"])), " ")
+		}
+	}
+	return ""
 }
 
 // toolResultText flattens a tool result to text. Content is usually already a string; the block
@@ -525,11 +621,10 @@ func replayDigest(msgs []replayMessage, budget int) string {
 			switch blk["type"] {
 			case "text":
 				fmt.Fprintf(&b, "%s: %s\n\n", m.role, asString(blk["text"]))
-			case "tool_use":
-				in, _ := json.Marshal(blk["input"])
-				fmt.Fprintf(&b, "assistant called %s(%s)\n\n", asString(blk["name"]), clip(string(in), 500))
-			case "tool_result":
-				fmt.Fprintf(&b, "tool result: %s\n\n", clip(asString(blk["content"]), 1000))
+			case "tool_use", "tool_result":
+				if line := replayToolTrace(blk); line != "" {
+					fmt.Fprintf(&b, "%s\n\n", line)
+				}
 			}
 		}
 	}
