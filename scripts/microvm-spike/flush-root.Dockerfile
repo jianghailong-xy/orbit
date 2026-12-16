@@ -2,8 +2,8 @@
 # The base of the disk probes' guest root, in place of the runner image (docs/cloud-runner-microvm-flush.md):
 #   docker build -f flush-root.Dockerfile -t orbit-microvm-flush-base:local scripts/microvm-spike
 #   build-rootfs.sh orbit-microvm-flush-base:local      (rootfs.Dockerfile adds the spike's init over it)
-# Debian with Python and the runner's user, and guest/orbit-stub as /usr/local/bin/orbit. Its erofs root is about
-# 300 MB, where the runner image's is 8 GB, and nothing in the guest writes to the volume but the probe.
+# Debian with Python and the runner's user, and guest/orbit-stub as /usr/local/bin/orbit. Its erofs root is 230 MB,
+# where the runner image's is 8 GB, and nothing in the guest writes to the volume but the probe.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 tini util-linux procps \
