@@ -387,6 +387,9 @@ func TestAQuietConnectionStaysUpWithAcksHeldAndNoGatewayPings(t *testing.T) {
 // so the runner's send buffer and the gateway's receive buffer fill, and pings it 10 s later.
 func TestAPongGoesAtOnceWhileTheUploadFillsTheSendBuffer(t *testing.T) {
 	r := newLinkWorkRig(t)
+	// The runner pings nothing here: the stopped gateway answers no ping, so one sent before the upload waits for room
+	// ended the connection after the rig's 2 s whenever a starved machine took longer than that to fill the buffers.
+	r.m.work.pingEvery = time.Hour
 	c := r.useLink(t)
 	conn := r.m.work.current()
 	if conn.sock.queue == nil {
@@ -403,6 +406,9 @@ func TestAPongGoesAtOnceWhileTheUploadFillsTheSendBuffer(t *testing.T) {
 		}
 	}()
 	linkWaitFor(t, 30*time.Second, "the upload to wait for room", func() bool {
+		if conn.ended() {
+			t.Fatalf("the connection ended before the upload filled the send buffer: %s", conn.endReason())
+		}
 		return conn.sock.stalledFor(time.Now()) > time.Second
 	})
 	queued, size, _ := conn.sock.queue()
