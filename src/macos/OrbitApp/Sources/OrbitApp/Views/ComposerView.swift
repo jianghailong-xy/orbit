@@ -3327,7 +3327,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             isApplyingStyling = true
             defer { isApplyingStyling = false }
 
-            let baseFont = UIFont.preferredFont(forTextStyle: .body)
+            let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
             let chipColor = view.tintColor ?? .systemBlue
             view.chipLayoutManager?.chipColor = chipColor
 
@@ -3439,7 +3439,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             isApplyingStyling = true
             view.text = updated
             if let placeholderView {
-                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
                 let chipColor = placeholderView.tintColor ?? .systemBlue
                 placeholderView.chipLayoutManager?.chipColor = chipColor
                 applyChipAttributes(to: placeholderView, text: updated, refs: parent.refs, font: baseFont, chipColor: chipColor)
@@ -3448,7 +3448,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             }
             view.selectedRange = NSRange(location: delRange.location, length: 0)
             view.typingAttributes = [
-                .font: UIFont.preferredFont(forTextStyle: .body),
+                .font: UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection),
                 .foregroundColor: UIColor.label,
             ]
             isApplyingStyling = false
@@ -3468,7 +3468,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             if !composing, let placeholderView = view as? PlaceholderTextView, !parent.refs.isEmpty {
                 isApplyingStyling = true
                 let sel = view.selectedRange
-                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
                 let chipColor = placeholderView.tintColor ?? .systemBlue
                 placeholderView.chipLayoutManager?.chipColor = chipColor
                 applyChipAttributes(to: placeholderView, text: current, refs: parent.refs, font: baseFont, chipColor: chipColor)
