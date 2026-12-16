@@ -167,6 +167,7 @@ class OkHttpTransport : HttpTransport {
                     continuation.resumeWithException(NetworkException())
                 }
                 override fun onResponse(call: Call, response: Response) {
+                    io.orbitd.android.core.analytics.UsageAnalytics.apiCall(api.method.name, api.path, response.code)
                     response.use {
                         try {
                             val responseBody = it.body
