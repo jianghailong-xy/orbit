@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { CloudServerOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
+import { useState, type ReactNode } from 'react';
+import { CheckOutlined, CloudServerOutlined, CopyOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
+import { copyText } from '../lib/clipboard';
 import { describeNote } from '../lib/deliveredMessage';
 import type { OrbitEventFact, OrbitEventKind, OrbitEventTone } from '../lib/orbitWrittenNotice';
 import { relTime } from './Transcript';
@@ -37,6 +38,33 @@ function eventMark(kind: OrbitEventKind): ReactNode {
   return ORBIT_EVENT_MARK;
 }
 
+/** A sandbox's id in a fact: a button that copies it, and the way to it in the session's Sandboxes when it is there. */
+function SandboxIdActions({ id, onOpen }: { id: string; onOpen?: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="orbitwake-copy"
+        aria-label={copied ? 'Copied' : 'Copy sandbox ID'}
+        title={copied ? 'Copied' : 'Copy sandbox ID'}
+        onClick={async () => {
+          if (!(await copyText(id))) return;
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        }}
+      >
+        {copied ? <CheckOutlined /> : <CopyOutlined />}
+      </button>
+      {onOpen && (
+        <button type="button" className="orbitwake-open" onClick={onOpen}>
+          Open in Sandboxes ›
+        </button>
+      )}
+    </>
+  );
+}
+
 /**
  * A turn Orbit opened whose note is a block no dedicated line knows (owner rule 2026-11-16: the
  * right side of a conversation is only for words the person typed), or a turn Orbit wrote in prose
@@ -54,6 +82,8 @@ export function OrbitEventLine({
   tone = 'neutral',
   kind = 'orbit',
   facts,
+  badge,
+  openSandbox,
   seq,
   ts,
   undelivered,
@@ -72,6 +102,10 @@ export function OrbitEventLine({
   kind?: OrbitEventKind;
   /** Optional structured details shown cleanly above the folded raw text. */
   facts?: OrbitEventFact[];
+  /** A short tag on the line after its name (`waited 27 s`). */
+  badge?: string;
+  /** How to open a fact's sandbox in the session's Sandboxes: undefined for one the session does not list. */
+  openSandbox?: (id: string) => (() => void) | undefined;
   /** Unset while the turn is still queued: it is no event yet. */
   seq?: number;
   ts?: string;
@@ -99,6 +133,7 @@ export function OrbitEventLine({
           <span className="bgwake-title">{displayTitle}</span>
           {displayName && <span className="orbitwake-sep" aria-hidden="true">·</span>}
           {displayName && <span className="bgwake-name">{displayName}</span>}
+          {badge && <span className="bgwake-status orbitwake-badge">{badge}</span>}
           <span className="orbitwake-trail">
             {ts && <span className="bgwake-time">{relTime(ts)}</span>}
             <span className="bgwake-details-label">
@@ -113,7 +148,16 @@ export function OrbitEventLine({
               {facts!.map((fact, idx) => (
                 <div className="orbitwake-fact" key={`${fact.label}:${idx}`}>
                   <dt>{fact.label}</dt>
-                  <dd className={fact.mono ? 'is-mono' : undefined}>{fact.value}</dd>
+                  <dd>
+                    <span className={fact.mono ? 'is-mono' : undefined}>{fact.value}</span>
+                    {fact.detail && <span className="orbitwake-fact-detail"> {fact.detail}</span>}
+                    {fact.sandboxId && (
+                      <SandboxIdActions
+                        id={fact.sandboxId}
+                        onOpen={openSandbox?.(fact.sandboxId)}
+                      />
+                    )}
+                  </dd>
                 </div>
               ))}
             </dl>
