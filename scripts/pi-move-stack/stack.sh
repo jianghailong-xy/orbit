@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# The PI move stack (README.md): this checkout's apiserver on a local PostgreSQL, two runner daemons built from this
-# checkout with Orbit's own PI install, and the mock model (mock-model.mjs) as the only model either PI can reach.
-# Made for an Orbit Cloud sandbox (root, no Docker): PostgreSQL runs as `nobody`, as scripts/run-pg-spec.sh does there.
-#   usage: stack.sh up | seed | down
+# For live PI session-move checks by hand (same runner and across runners, against a mock model); not part of CI.
+# The stack: this checkout's apiserver on a local PostgreSQL, two runner daemons built from this checkout with Orbit's
+# own PI install, and the mock model (mock-model.mjs) as the only model either PI can reach. seed.mjs registers the
+# runners and run.mjs drives the moves. Made for an Orbit Cloud sandbox (root, no Docker): PostgreSQL runs as `nobody`,
+# as scripts/run-pg-spec.sh does there.
+#   usage: stack.sh up | register NAME TOKEN WS... | start NAME | mock | down
 set -euo pipefail
 
 HERE=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
