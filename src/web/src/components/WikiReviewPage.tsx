@@ -363,6 +363,7 @@ function HandledChallenges({
                 <button
                   type="button"
                   className="rv-handled-row"
+                  data-row-focus=""
                   aria-expanded={shown}
                   onClick={() => setToggled((before) => ({ ...before, [op.id]: !shown }))}
                 >
