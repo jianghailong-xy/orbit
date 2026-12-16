@@ -175,6 +175,12 @@ test('the shapes the ruling names answer as it says', () => {
   const ended: SessionPhaseRow = { turnState: null, finishedAt: AT, endReason: 'ended', lastTurnOutcome: 'ANSWERED' };
   assert.equal(deriveSessionWaitingOn({ ...ended, hasPendingWakeup: true, hasResumeWatch: true }, NO_HOLD, 0), null);
   assert.equal(sessionWakes({ ...crashed, hasPendingWakeup: true }), true);
+  // A sandbox not started yet wakes a held idle session (its running notice is the turn), and no released one: the
+  // sweep cancels it once the session has ended. Executing outranks it.
+  assert.equal(deriveSessionWaitingOn({ ...base, hasSandboxOnItsWay: true }, NO_HOLD, 0), 'WAKE');
+  assert.equal(deriveSessionPhase({ ...base, hasSandboxOnItsWay: true }), 'IDLE');
+  assert.equal(deriveSessionWaitingOn({ ...crashed, hasSandboxOnItsWay: true }, NO_HOLD, 0), null);
+  assert.equal(deriveSessionWaitingOn({ ...base, hasSandboxOnItsWay: true, runningBgJobs: ['bgj_job'] }, NO_HOLD, 0), null);
   // Beside PERSON: a held idle session with an owner request open and a watch armed still wakes.
   assert.equal(deriveSessionWaitingOn({ ...base, hasResumeWatch: true }, NO_HOLD, 1), 'PERSON');
   assert.equal(sessionWakes({ ...base, hasResumeWatch: true }), true);

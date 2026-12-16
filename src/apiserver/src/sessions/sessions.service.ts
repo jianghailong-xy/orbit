@@ -3405,7 +3405,7 @@ export class SessionsService {
    *  callers. */
   async listForOrchestration(
     ownerId: string,
-    filters: { status?: string; parentSessionId?: string; scope?: RunnerSessionScope },
+    filters: { status?: string; parentSessionId?: string; folderId?: string; scope?: RunnerSessionScope },
   ) {
     const sessions = await this.prisma.session.findMany({
       where: {
@@ -3423,6 +3423,8 @@ export class SessionsService {
         // The rows the projector gives that word (plan §6), a held row not yet backfilled by its stored word.
         ...(filters.status ? { AND: [statusWordFilter(filters.status) ?? {}] } : {}),
         ...(filters.parentSessionId ? { parentSessionId: filters.parentSessionId } : {}),
+        // One folder's sessions (session_move's folderId), still only the owner's by ownerId above.
+        ...(filters.folderId ? { folderId: filters.folderId } : {}),
         ...runnerScopeWhere(filters.scope),
       },
       select: {

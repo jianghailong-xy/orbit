@@ -264,6 +264,17 @@ final class AppModel {
             syncTaskDetailStore()
         }
     }
+    #if os(iOS)
+    /// The Drive stack, as the iPad's content column binds it. Pinned to Drive rather than read
+    /// through `nav.path` (the stack of whichever section is showing): the split view's column
+    /// keeps the Drive `NavigationStack` alive for a moment after a switch, and bound to `nav.path`
+    /// it then picked up the workspace's `.console` frame — a blank page with a back button in the
+    /// session column — and wrote its own pops back into the workspace's stack.
+    var driveStack: [NavNode] {
+        get { nav.stacks[.drive] ?? [] }
+        set { nav.stacks[.drive] = newValue.isEmpty ? nil : newValue }
+    }
+    #endif
     /// Follow the stack's task page into the model that serves it. The store is a single slot —
     /// what a background refresh re-reads, and whose 404 is how a task deleted under the viewer
     /// closes — so it has to name the page on screen and nothing else.

@@ -92,6 +92,21 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<!-- A session row dragged onto a folder row on the iPad (Views/SessionFolderDrop.swift):
+		     the app's own type, so nothing outside the app reads the drag as text or a file. -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.orbit.session-row</string>
+			<key>UTTypeDescription</key>
+			<string>Orbit session row</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

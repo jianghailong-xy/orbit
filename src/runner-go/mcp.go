@@ -3690,6 +3690,9 @@ func sessionListQuery(args map[string]interface{}) string {
 	if v := getString(args, "parentSessionId"); v != "" {
 		q.Set("parentSessionId", v)
 	}
+	if v := getString(args, "folderId"); v != "" {
+		q.Set("folderId", v)
+	}
 	if len(q) == 0 {
 		return ""
 	}

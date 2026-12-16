@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>iPad Worktree changes: from the phone's drill-down sheet to columns</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,Inter,'Noto Sans CJK SC','Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:2440px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+h2.sec{font-size:26px;font-weight:700;margin:10px 0 18px;padding-top:18px;border-top:2px solid #d6d6dc}
+.lede{font-size:17px;color:#55555c;max-width:2240px;line-height:1.6;margin-bottom:30px}
+code{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:.88em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:44px;align-items:flex-start;margin-bottom:44px}
+.fh{font-size:18px;font-weight:650;margin-bottom:10px}
+.cap{font-size:14.5px;line-height:1.6;color:#3a3a40;margin-top:12px}
+.notes{font-size:15px;line-height:1.65;color:#2c2c30}
+.notes li{margin:0 0 12px 0;list-style:none;display:flex;gap:10px}
+.mk{display:inline-flex;width:24px;height:24px;border-radius:12px;background:#e5372b;color:#fff;font-size:13px;font-weight:700;align-items:center;justify-content:center;flex:none;box-shadow:0 0 0 2px #fff}
+.mk.g{background:#1a7f37}
+.pin{position:absolute;z-index:9}
+.ring{position:absolute;border:2.5px solid #e5372b;border-radius:8px;z-index:8}
+.ring.g{border-color:#1a7f37}
+.shot{position:relative;border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px #c9c9cf,0 14px 36px rgba(0,0,0,.12);display:inline-block}
+.shot img{display:block}
+table.t{border-collapse:collapse;font-size:15px;line-height:1.55;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #d6d6dc}
+table.t th,table.t td{padding:10px 14px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:top}
+table.t th{background:#f0f0f4;font-size:14px;color:#55555c}
+.rec{color:#1a7f37;font-weight:700}
+
+/* ---------- iPad (dark, points drawn 1:1) ---------- */
+.ipad{position:relative;background:#111;border-radius:30px;padding:12px;box-shadow:0 0 0 1px #9a9aa0,0 22px 50px rgba(0,0,0,.25)}
+.scr{position:relative;background:#000;border-radius:20px;overflow:hidden;color:#fff;font-size:15px;display:flex;flex-direction:column}
+.sbar{height:28px;flex:none;display:flex;align-items:center;padding:0 26px;font-size:13px;font-weight:600}
+.sbar .sp{flex:1}
+.nav{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;position:relative}
+.nav .ttl{position:absolute;left:0;right:0;text-align:center;pointer-events:none;line-height:1.2}
+.nav .ttl b{display:block;font-size:16px;font-weight:650}
+.nav .ttl span{font-size:11.5px;color:#8e8e93;font-family:'JetBrains Mono',ui-monospace,monospace}
+.gl{height:40px;min-width:40px;border-radius:20px;background:#2c2c2e;display:inline-flex;align-items:center;justify-content:center;padding:0 16px;font-size:16px;font-weight:600;color:#fff;z-index:1}
+.gl.ic{padding:0;width:40px;font-size:18px;color:#e5e5ea}
+.gl.pair{padding:0 6px;gap:0}
+.gl.pair span{width:34px;text-align:center;font-size:18px;color:#e5e5ea}
+.sp{flex:1}
+.cols{flex:1;display:flex;min-height:0}
+.c{flex:none;display:flex;flex-direction:column;border-right:1px solid #2c2c2e;overflow:hidden;min-height:0}
+.c.side{background:#1c1c1e}
+.c.mid{background:#0f0f10}
+.c.diffc{flex:1;border-right:none;background:#000}
+.sh{font-size:12.5px;font-weight:600;color:#8e8e93;padding:14px 18px 6px;letter-spacing:.02em}
+.it{margin:0 10px;padding:9px 10px;border-radius:10px;display:flex;gap:10px;align-items:flex-start;min-width:0}
+.it.on{background:#0a84ff}
+.it .t{flex:1;min-width:0}
+.it .sub{font-size:15px;font-weight:600;line-height:1.3}
+.it .m{font-size:12.5px;color:#8e8e93;margin-top:3px;font-family:'JetBrains Mono',ui-monospace,monospace}
+.it.on .m{color:#d6e8ff}
+.it.on .ad,.it.on .de{color:#fff}
+.dot{width:8px;height:8px;border-radius:4px;background:#8e8e93;flex:none;margin-top:6px}
+.it.on .dot{background:#fff}
+.dot.p{background:none;border:1.5px dashed #ff9f0a}
+.cnt{font-size:14px;color:#8e8e93;font-variant-numeric:tabular-nums}
+.ad{color:#30d158;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px}
+.de{color:#ff453a;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px}
+.foot{font-size:12.5px;color:#8e8e93;padding:8px 20px}
+.msg{padding:14px 18px 14px;border-bottom:1px solid #2c2c2e}
+.msg .s{font-size:16px;font-weight:650;line-height:1.3}
+.msg .m{font-size:12.5px;color:#8e8e93;margin-top:5px}
+.msg .b{font-size:13.5px;color:#c7c7cc;line-height:1.5;margin-top:8px}
+.fr{margin:0 10px;padding:8px 10px;border-radius:10px;display:flex;gap:8px;align-items:center;font-size:14px;min-width:0}
+.fr.on{background:#0a84ff}
+.fr .p{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr .dir{color:#8e8e93}
+.fr.on .dir{color:#d6e8ff}
+.fr.on .ad,.fr.on .de,.fr.on .st{color:#fff}
+.st{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;font-weight:700;width:12px;flex:none}
+.stM{color:#ff9f0a}.stA{color:#30d158}
+.note{margin:10px 18px;font-size:12.5px;color:#8e8e93;line-height:1.45}
+.fhd{display:flex;gap:12px;align-items:center;padding:10px 18px;border-bottom:1px solid #2c2c2e;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px}
+.fhd .p{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.diff{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;line-height:21px;flex:1;overflow:hidden;color:#e5e5ea;padding-top:4px}
+.dl{display:block;white-space:pre}
+.dl .n{display:inline-block;width:44px;text-align:right;color:#636366;padding-right:10px;flex:none}
+.dl.a{background:rgba(48,209,88,.16)}.dl.r{background:rgba(255,69,58,.16)}.dl.h{background:rgba(10,132,255,.14);color:#98989f}
+.dl.w{white-space:pre-wrap;word-break:break-all}
+.k{color:#ff7ab2}.s2{color:#fc6a5d}.f{color:#67b7a4}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.sheet{position:absolute;background:#1c1c1e;border-radius:28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.seg{display:flex;background:#2c2c2e;border-radius:20px;padding:3px;font-size:14px;margin:0 16px}
+.seg span{flex:1;text-align:center;padding:7px 0;border-radius:17px;color:#e5e5ea}
+.seg span.on{background:#636366;color:#fff;font-weight:600}
+.cell{margin:0 16px;background:#2c2c2e;border-radius:22px;padding:12px 16px;display:flex;gap:10px;align-items:center}
+.cell .t{flex:1;min-width:0}
+.cell .sub{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .m{font-size:12px;color:#8e8e93;margin-top:2px}
+.chev{color:#8e8e93;font-size:16px}
+.bg-sess{position:absolute;inset:0;display:flex}
+.bg-sess .l{width:340px;background:#000;border-right:1px solid #2c2c2e;padding:90px 22px;color:#8e8e93;font-size:15px;line-height:2.6}
+.bg-sess .r{flex:1;padding:90px 28px;color:#8e8e93;font-size:15px;line-height:2}
+</style></head><body><div class="board">
+
+<h1>iPad 的 Worktree changes：从手机的「逐层点进去」sheet 改成分栏</h1>
+<p class="lede">2026-12-16。你的截图里，iPad 用的是 iPhone 那套：系统默认大小的 form sheet，里面 Commits / All changes 切换，点提交 → 点文件 → 才看到 diff，每一层都把上一层盖掉。iPad 屏幕够宽，应该像 Mac 的 Worktree changes 窗口（<code>docs/mocks/macos-worktree-review-window</code> 方案 A）那样<b>提交、文件、diff 同时摆出来</b>。这张板子：⓪ 今天的问题；① 横屏三栏（推荐）；② 竖屏两栏；③ 窄窗口照旧。内容和 Mac 一一对应，只换 iPad 的放法；不加新功能。界面文字全是英文。示例数据是虚构的。</p>
+
+<h2 class="sec">⓪ 今天</h2>
+<div class="row">
+  <div>
+    <div class="fh">你的截图（13" iPad 竖屏）</div>
+    <div class="shot" style="width:720px;height:960px">
+      <img src="00-today-owner.png" style="width:720px">
+      <div class="ring" style="left:180px;top:300px;width:362px;height:40px"></div><div class="pin" style="left:546px;top:306px"><span class="mk">2</span></div>
+      <div class="ring" style="left:200px;top:383px;width:272px;height:26px"></div><div class="pin" style="left:476px;top:384px"><span class="mk">3</span></div>
+      <div class="ring" style="left:180px;top:440px;width:362px;height:244px;border-style:dashed"></div><div class="pin" style="left:546px;top:440px"><span class="mk">1</span></div>
+    </div>
+  </div>
+  <div>
+    <div class="fh">再点文件：diff 也挤在同一张 sheet 里（按 <code>DiffFileView</code> 画的）</div>
+    <div class="ipad" style="width:600px">
+      <div class="scr" style="height:760px;background:#1c1c1e">
+        <div class="nav" style="margin-top:10px">
+          <span class="gl ic">‹</span>
+          <div class="ttl"><b>src/web/src/auth/LoginPage.tsx</b></div>
+        </div>
+        <div class="diff" style="font-size:12.5px;line-height:20px">
+          <div class="dl h w">@@ -38,9 +38,17 @@ export function LoginPage({ session, workspace }: LoginPageProps) {</div>
+          <div class="dl w">   const params = useSearchParams();</div>
+          <div class="dl r w">-  navigate('/');</div>
+          <div class="dl a w">+  const next = safeNext(params.get('next') ?? defaultLandingFor(session.user, workspace.lastOpenedPath));</div>
+          <div class="dl a w">+  if (next.crossesOrigin) return navigate('/', { replace: true, state: { reason: 'cross-origin-next' } });</div>
+          <div class="dl a w">+  navigate(next.path, { replace: true });</div>
+          <div class="dl w">   }, [session]);</div>
+          <div class="dl w"> </div>
+          <div class="dl h w">@@ -71,6 +79,9 @@ function RedirectNotice({ from }: { from: string }) {</div>
+          <div class="dl w">   return (</div>
+          <div class="dl a w">+    &lt;Notice tone="info" title="You'll go back to where you were" detail={`After signing in you return to ${from}.`} /&gt;</div>
+          <div class="dl w">   );</div>
+        </div>
+        <div class="ring" style="left:-4px;top:104px;width:584px;height:84px"></div><div class="pin" style="left:556px;top:190px"><span class="mk">4</span></div>
+      </div>
+    </div>
+  </div>
+  <div style="width:700px">
+    <ul class="notes" style="margin-top:34px">
+      <li><span class="mk">1</span><span><b>大小不对。</b>默认 form sheet 约 580 pt 宽、屏幕三分之二高；一个提交时，下面七成是空的。它不按内容收，也不利用屏幕宽度。</span></li>
+      <li><span class="mk">2</span><span><b>间距奇怪。</b>切换器是 <code>List</code> 里一个透明背景的 section，所以标题下面空出约 60 pt，切换器和提交之间又是一段 section 间距，内容像是飘着。</span></li>
+      <li><span class="mk">3</span><span><b>提交标题被截。</b>行固定一行（<code>lineLimit(1)</code>），屏幕那么宽还是看不全 “…pop-up vs in the conversa…”。</span></li>
+      <li><span class="mk">4</span><span><b>看 diff 最挤。</b>点提交 → 点文件，<code>DiffFileView</code> 推进同一张窄 sheet：代码行在约 580 pt 处折行，换一个文件要先返回、再点下一个；后面的会话变暗，什么也做不了。</span></li>
+      <li><span class="mk">·</span><span>Mac 上同一件事是独立窗口、三栏（<code>WorktreeReviewWindow.swift</code>），网页是抽屉；大屏只有 iPad 还在用手机的逐层 sheet。</span></li>
+    </ul>
+  </div>
+</div>
+
+<h2 class="sec">① 推荐：横屏三栏 — 左：All changes + 提交；中：选中项的文件；右：diff</h2>
+<div class="row">
+  <div class="ipad" style="width:1400px">
+    <div class="scr" style="height:1032px">
+      <div class="sbar"><span>12:21 AM&nbsp;&nbsp;Wed 16 Dec</span><span class="sp"></span><span>98%</span></div>
+      <div class="nav">
+        <span class="gl ic">◫</span>
+        <div class="ttl"><b>Worktree changes</b><span>orbit/fix-login-redirect-3fa2</span></div>
+        <span class="sp"></span>
+        <span class="gl pair"><span>‹</span><span>›</span></span>
+        <span class="gl">Done</span>
+      </div>
+      <div class="cols">
+        <div class="c side" style="width:320px">
+          <div class="sh">CHANGES</div>
+          <div class="it"><span class="dot" style="background:none;border:1.5px solid #8e8e93"></span><div class="t"><div class="sub">All changes</div><div class="m" style="font-family:inherit">Whole branch, uncommitted included</div></div><span class="cnt">7</span></div>
+          <div class="sh" style="padding-top:20px">COMMITS</div>
+          <div class="it"><span class="dot p"></span><div class="t"><div class="sub">Uncommitted changes</div><div class="m" style="font-family:inherit">Not committed yet · shown under All changes</div></div></div>
+          <div class="it on"><span class="dot"></span><div class="t"><div class="sub">Redirect after sign-in to the page that was asked for</div><div class="m">a41c9e2 · 4m · 2 files · <span class="ad">+18</span> <span class="de">−6</span></div></div></div>
+          <div class="it"><span class="dot"></span><div class="t"><div class="sub">Keep the next= param through the OAuth round trip</div><div class="m">77d01b3 · 21m · 3 files · <span class="ad">+9</span> <span class="de">−2</span></div></div></div>
+          <div class="it"><span class="dot"></span><div class="t"><div class="sub">Test the redirect loop</div><div class="m">0c9f5aa · 1h · 2 files · <span class="ad">+41</span> <span class="de">−0</span></div></div></div>
+          <div class="foot">Based on main @ ee43ffa</div>
+        </div>
+        <div class="c mid" style="width:330px">
+          <div class="msg">
+            <div class="s">Redirect after sign-in to the page that was asked for</div>
+            <div class="m">4m · <span class="ad">+18</span> <span class="de">−6</span> · 2 files</div>
+            <div class="b">Sign-in always landed on the home page, so a shared link to a task lost its target. Read next= and send the person back to it.</div>
+          </div>
+          <div class="sh">FILES</div>
+          <div class="fr on"><span class="st stM">M</span><span class="p"><span class="dir">src/web/src/auth/</span>LoginPage.tsx</span><span class="ad">+12</span><span class="de">−4</span></div>
+          <div class="fr"><span class="st stM">M</span><span class="p"><span class="dir">src/web/src/auth/</span>redirect.ts</span><span class="ad">+6</span><span class="de">−2</span></div>
+          <div class="note">Some of these files change elsewhere on the branch too: their diffs show each file's whole change.</div>
+        </div>
+        <div class="c diffc">
+          <div class="fhd"><span class="st stM">M</span><span class="p">src/web/src/auth/LoginPage.tsx</span><span class="ad">+12</span><span class="de">−4</span><span style="color:#8e8e93;font-family:inherit">1 of 2</span></div>
+          <div class="diff">
+            <div class="dl h"><span class="n"></span>@@ -38,9 +38,17 @@ export function LoginPage({ session, workspace }) {</div>
+            <div class="dl"><span class="n">38</span>   <span class="k">const</span> params = <span class="f">useSearchParams</span>();</div>
+            <div class="dl"><span class="n">39</span>   <span class="f">useEffect</span>(() =&gt; {</div>
+            <div class="dl r"><span class="n">40</span>-    <span class="f">navigate</span>(<span class="s2">'/'</span>);</div>
+            <div class="dl a"><span class="n">40</span>+    <span class="k">const</span> next = <span class="f">safeNext</span>(params.<span class="f">get</span>(<span class="s2">'next'</span>) ?? <span class="s2">'/'</span>);</div>
+            <div class="dl a"><span class="n">41</span>+    <span class="k">if</span> (next.crossesOrigin) <span class="k">return</span> <span class="f">navigate</span>(<span class="s2">'/'</span>, { replace: <span class="k">true</span> });</div>
+            <div class="dl a"><span class="n">42</span>+    <span class="f">navigate</span>(next.path, { replace: <span class="k">true</span> });</div>
+            <div class="dl"><span class="n">43</span>   }, [session]);</div>
+            <div class="dl"><span class="n">44</span> </div>
+            <div class="dl h"><span class="n"></span>@@ -71,6 +79,9 @@ function RedirectNotice({ from }) {</div>
+            <div class="dl"><span class="n">79</span>   <span class="k">return</span> (</div>
+            <div class="dl r"><span class="n">80</span>-    &lt;Notice tone=<span class="s2">"info"</span> title=<span class="s2">"Signed in"</span> /&gt;</div>
+            <div class="dl a"><span class="n">80</span>+    &lt;Notice</div>
+            <div class="dl a"><span class="n">81</span>+      tone=<span class="s2">"info"</span></div>
+            <div class="dl a"><span class="n">82</span>+      title=<span class="s2">"You'll go back to where you were"</span></div>
+            <div class="dl a"><span class="n">83</span>+      detail={<span class="s2">`After signing in you return to ${from}.`</span>}</div>
+            <div class="dl a"><span class="n">84</span>+    /&gt;</div>
+            <div class="dl"><span class="n">85</span>   );</div>
+            <div class="dl"><span class="n">86</span> }</div>
+          </div>
+        </div>
+      </div>
+      <div class="ring g" style="left:6px;top:110px;width:308px;height:400px"></div><div class="pin" style="left:-6px;top:98px"><span class="mk g">A</span></div>
+      <div class="ring g" style="left:324px;top:84px;width:324px;height:240px"></div><div class="pin" style="left:634px;top:72px"><span class="mk g">B</span></div>
+      <div class="ring g" style="left:1172px;top:32px;width:102px;height:50px"></div><div class="pin" style="left:1160px;top:20px"><span class="mk g">C</span></div>
+      <div class="ring g" style="left:1278px;top:32px;width:94px;height:50px"></div><div class="pin" style="left:1312px;top:84px"><span class="mk g">D</span></div>
+      <div class="ring g" style="left:12px;top:32px;width:50px;height:50px"></div><div class="pin" style="left:54px;top:20px"><span class="mk g">E</span></div>
+    </div>
+  </div>
+  <div style="width:860px">
+    <ul class="notes">
+      <li><span class="mk g">A</span><span><b>左栏</b>和 Mac 窗口的侧栏一样：最上面 <b>All changes</b>（整条分支，含未提交的），下面 <b>COMMITS</b>。不再要 Commits / All changes 切换器（今天的 ②），两样东西本来就并排放得下。提交标题<b>最多两行</b>，不再截成一行（③）。“Uncommitted changes” 一行点了选中 All changes，和今天一样。底部 “Based on main @ …”。</span></li>
+      <li><span class="mk g">B</span><span><b>中栏</b>：选中提交时，先是它的完整提交信息（标题、时间、+/−、正文），再是它自己的文件，和今天 <code>CommitDetailView</code> 的内容一样；选 All changes 时就是分支的全部文件。一打开就<b>自动选中第一个文件</b>，右边永远不空。</span></li>
+      <li><span class="mk g">C</span><span><b>上一个 / 下一个文件</b>放导航栏，接键盘时 <b>⌥⌘↑ / ⌥⌘↓</b>（和 Mac 菜单一致）。列表里 ↑ ↓ 换行。diff 不折行，长行横向滚动（④）。</span></li>
+      <li><span class="mk g">D</span><span><b>Done</b> 在右上角，和今天一样。整屏打开（<code>fullScreenCover</code>）：三栏需要整块屏幕，form / page sheet 放不下。</span></li>
+      <li><span class="mk g">E</span><span>系统的<b>侧栏按钮</b>：收起左栏，中栏 + diff 更宽。这是 <code>NavigationSplitView</code> 三栏自带的，竖屏时默认就收起（见 ②）。</span></li>
+      <li><span class="mk">·</span><span><b>不加</b> Mac 有而 iOS 没有的东西：Unified / Split 切换、文件夹树。今天 iOS 是按文件列表 + 统一 diff，这里照旧。要加的话单独一个决定（见最后的表）。</span></li>
+    </ul>
+  </div>
+</div>
+
+<h2 class="sec">② 竖屏：左栏收起，两栏 — ③ 窄窗口：照旧用今天的 sheet</h2>
+<div class="row">
+  <div class="ipad" style="width:1056px">
+    <div class="scr" style="height:1376px">
+      <div class="sbar"><span>12:21 AM&nbsp;&nbsp;Wed 16 Dec</span><span class="sp"></span><span>98%</span></div>
+      <div class="nav">
+        <span class="gl ic">◫</span>
+        <div class="ttl"><b>Worktree changes</b><span>orbit/fix-login-redirect-3fa2</span></div>
+        <span class="sp"></span>
+        <span class="gl pair"><span>‹</span><span>›</span></span>
+        <span class="gl">Done</span>
+      </div>
+      <div class="cols">
+        <div class="c mid" style="width:320px">
+          <div class="msg">
+            <div class="s">Redirect after sign-in to the page that was asked for</div>
+            <div class="m">4m · <span class="ad">+18</span> <span class="de">−6</span> · 2 files</div>
+            <div class="b">Sign-in always landed on the home page, so a shared link to a task lost its target. Read next= and send the person back to it.</div>
+          </div>
+          <div class="sh">FILES</div>
+          <div class="fr on"><span class="st stM">M</span><span class="p"><span class="dir">src/web/src/auth/</span>LoginPage.tsx</span><span class="ad">+12</span><span class="de">−4</span></div>
+          <div class="fr"><span class="st stM">M</span><span class="p"><span class="dir">src/web/src/auth/</span>redirect.ts</span><span class="ad">+6</span><span class="de">−2</span></div>
+          <div class="note">Some of these files change elsewhere on the branch too: their diffs show each file's whole change.</div>
+        </div>
+        <div class="c diffc">
+          <div class="fhd"><span class="st stM">M</span><span class="p">src/web/src/auth/LoginPage.tsx</span><span class="ad">+12</span><span class="de">−4</span><span style="color:#8e8e93;font-family:inherit">1 of 2</span></div>
+          <div class="diff">
+            <div class="dl h"><span class="n"></span>@@ -38,9 +38,17 @@ export function LoginPage({ session, workspace }) {</div>
+            <div class="dl"><span class="n">38</span>   <span class="k">const</span> params = <span class="f">useSearchParams</span>();</div>
+            <div class="dl"><span class="n">39</span>   <span class="f">useEffect</span>(() =&gt; {</div>
+            <div class="dl r"><span class="n">40</span>-    <span class="f">navigate</span>(<span class="s2">'/'</span>);</div>
+            <div class="dl a"><span class="n">40</span>+    <span class="k">const</span> next = <span class="f">safeNext</span>(params.<span class="f">get</span>(<span class="s2">'next'</span>) ?? <span class="s2">'/'</span>);</div>
+            <div class="dl a"><span class="n">41</span>+    <span class="k">if</span> (next.crossesOrigin) <span class="k">return</span> <span class="f">navigate</span>(<span class="s2">'/'</span>, { replace: <span class="k">true</span> });</div>
+            <div class="dl a"><span class="n">42</span>+    <span class="f">navigate</span>(next.path, { replace: <span class="k">true</span> });</div>
+            <div class="dl"><span class="n">43</span>   }, [session]);</div>
+            <div class="dl"><span class="n">44</span> </div>
+            <div class="dl h"><span class="n"></span>@@ -71,6 +79,9 @@ function RedirectNotice({ from }) {</div>
+            <div class="dl"><span class="n">79</span>   <span class="k">return</span> (</div>
+            <div class="dl r"><span class="n">80</span>-    &lt;Notice tone=<span class="s2">"info"</span> title=<span class="s2">"Signed in"</span> /&gt;</div>
+            <div class="dl a"><span class="n">80</span>+    &lt;Notice</div>
+            <div class="dl a"><span class="n">81</span>+      tone=<span class="s2">"info"</span></div>
+            <div class="dl a"><span class="n">82</span>+      title=<span class="s2">"You'll go back to where you were"</span></div>
+            <div class="dl a"><span class="n">83</span>+      detail={<span class="s2">`After signing in you return to ${from}.`</span>}</div>
+            <div class="dl a"><span class="n">84</span>+    /&gt;</div>
+            <div class="dl"><span class="n">85</span>   );</div>
+            <div class="dl"><span class="n">86</span> }</div>
+          </div>
+        </div>
+      </div>
+      <!-- the sidebar, slid over from the left after tapping ◫ -->
+      <div style="position:absolute;left:16px;top:96px;width:330px;height:470px;background:#1c1c1e;border-radius:22px;box-shadow:0 18px 50px rgba(0,0,0,.7),0 0 0 1px #3a3a3c;padding-top:4px">
+        <div class="sh">CHANGES</div>
+        <div class="it"><span class="dot" style="background:none;border:1.5px solid #8e8e93"></span><div class="t"><div class="sub">All changes</div><div class="m" style="font-family:inherit">Whole branch, uncommitted included</div></div><span class="cnt">7</span></div>
+        <div class="sh" style="padding-top:20px">COMMITS</div>
+        <div class="it"><span class="dot p"></span><div class="t"><div class="sub">Uncommitted changes</div><div class="m" style="font-family:inherit">Not committed yet · shown under All changes</div></div></div>
+        <div class="it on"><span class="dot"></span><div class="t"><div class="sub">Redirect after sign-in to the page that was asked for</div><div class="m">a41c9e2 · 4m · 2 files · <span class="ad">+18</span> <span class="de">−6</span></div></div></div>
+        <div class="it"><span class="dot"></span><div class="t"><div class="sub">Keep the next= param through the OAuth round trip</div><div class="m">77d01b3 · 21m · 3 files · <span class="ad">+9</span> <span class="de">−2</span></div></div></div>
+        <div class="it"><span class="dot"></span><div class="t"><div class="sub">Test the redirect loop</div><div class="m">0c9f5aa · 1h · 2 files · <span class="ad">+41</span> <span class="de">−0</span></div></div></div>
+        <div class="foot">Based on main @ ee43ffa</div>
+      </div>
+      <div class="ring g" style="left:10px;top:90px;width:342px;height:482px;border-style:dashed"></div><div class="pin" style="left:338px;top:78px"><span class="mk g">F</span></div>
+    </div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:18px">
+    <div class="ipad" style="width:444px">
+      <div class="scr" style="height:880px">
+        <div class="bg-sess"><div class="l" style="width:0;padding:0;border:none"></div><div class="r">… session transcript …</div></div>
+        <div class="dim"></div>
+        <div class="sheet" style="left:0;right:0;top:40px;bottom:0;border-radius:28px 28px 0 0">
+          <div class="nav" style="margin-top:6px">
+            <div class="ttl"><b>Worktree changes</b></div><span class="sp"></span><span class="gl">Done</span>
+          </div>
+          <div class="seg" style="margin-top:8px"><span class="on">Commits 3</span><span>All changes 7</span></div>
+          <div style="height:14px"></div>
+          <div class="cell"><span class="dot p" style="margin-top:0"></span><div class="t"><div class="sub">Uncommitted changes</div><div class="m">Not committed yet · shown under All changes</div></div><span class="chev">›</span></div>
+          <div style="height:8px"></div>
+          <div class="cell"><span class="dot" style="margin-top:0"></span><div class="t"><div class="sub">Redirect after sign-in to the page that…</div><div class="m">a41c9e2 · 4m · 2 files</div></div><span class="ad">+18</span><span class="de">−6</span><span class="chev">›</span></div>
+          <div style="height:8px"></div>
+          <div class="cell"><span class="dot" style="margin-top:0"></span><div class="t"><div class="sub">Keep the next= param through the OA…</div><div class="m">77d01b3 · 21m · 3 files</div></div><span class="ad">+9</span><span class="de">−2</span><span class="chev">›</span></div>
+          <div style="height:8px"></div>
+          <div class="cell"><span class="dot" style="margin-top:0"></span><div class="t"><div class="sub">Test the redirect loop</div><div class="m">0c9f5aa · 1h · 2 files</div></div><span class="ad">+41</span><span class="de">−0</span><span class="chev">›</span></div>
+          <div class="foot" style="padding-left:30px">Based on main @ ee43ffa</div>
+        </div>
+      </div>
+    </div>
+    <div class="cap" style="width:444px">③ 窄窗口（Slide Over、分屏里的窄半边，宽度是 compact）：照旧用今天的 sheet，和 iPhone 一模一样。宽度在 regular / compact 之间变化时，两种布局自动切换。</div>
+  </div>
+  <div style="width:720px">
+    <ul class="notes">
+      <li><span class="mk g">F</span><span><b>竖屏</b>（1032 pt 宽）放不下三栏，<code>NavigationSplitView</code> 默认收起左栏：只有文件 + diff。点左上角 ◫，提交列表从左边滑出来盖在上面（图中虚线）；选一项后自动收回。横屏、或者竖屏里收起左栏的时候，都是同一套代码，不用另外写。</span></li>
+      <li><span class="mk">·</span><span><b>diff 栏</b>竖屏约 700 pt：长行横向滚动，不折行。</span></li>
+      <li><span class="mk">·</span><span><b>窄窗口</b>（③）是今天的 sheet。这次只解决宽屏；今天那两段空白（⓪ 的 ②）在 iPhone 上也有，要不要一起修见下表。</span></li>
+      <li><span class="mk">·</span><span><b>从哪里打开</b>不变：点会话底部的 worktree 条。它现在会打开某个提交，或者直接打开 All changes（比如 “Uncommitted changes”），在新布局里就是左栏<b>先选中</b>那一项。</span></li>
+    </ul>
+  </div>
+</div>
+
+<h2 class="sec">要你定的</h2>
+<table class="t" style="width:2328px">
+  <tr><th style="width:420px">问题</th><th style="width:820px">选项</th><th>我的推荐</th></tr>
+  <tr><td>宽屏用什么布局</td><td>① 三栏（竖屏自动两栏）／ 只把今天的 sheet 放大、去掉空白</td><td class="rec">① 三栏：看 diff 才是这个界面的用途，只放大 sheet 解决不了 ④</td></tr>
+  <tr><td>怎么打开</td><td>整屏 <code>fullScreenCover</code> + Done ／ 很大的 sheet（四周留边，能看到后面的会话）</td><td class="rec">整屏：三栏需要宽度；大 sheet 在竖屏只剩约 900 pt</td></tr>
+  <tr><td>要不要加 Mac 有的 Unified / Split 和文件夹树</td><td>这次不加 ／ 一起加</td><td class="rec">这次不加：只换布局，内容和今天 iOS 一样；之后单独做</td></tr>
+  <tr><td>iPhone / 窄窗口里那两段空白</td><td>顺手修（切换器移出 List）／ 不动</td><td class="rec">顺手修：同一个 view，改动很小</td></tr>
+</table>
+
+</div></body></html>

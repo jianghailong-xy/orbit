@@ -43,6 +43,7 @@ export function sessionPhaseFactsAnswer(query: unknown, rows: Record<string, Rec
       retryAt: row.retryAt ?? null,
       hasResumeWatch: false,
       hasPendingWakeup: false,
+      hasSandboxOnItsWay: false,
       runnerUnavailable: false,
       dispatchPaused: false,
     }];

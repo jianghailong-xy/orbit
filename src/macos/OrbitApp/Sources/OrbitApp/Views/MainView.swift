@@ -459,13 +459,23 @@ struct MainView: View {
         #endif
     }
 
+    /// A drawer row tapped in portrait folds the sidebar laid over the list. It folds as the shell's
+    /// portrait fold does (`folded`), so it is not saved as the reader's choice and comes back once
+    /// the iPad turns to landscape.
+    private func closeSidebarOverPortrait() {
+        guard portrait, columnVisibility == .all else { return }
+        folded = true
+        columnVisibility = .doubleColumn
+    }
+
     /// The first column. The iPad seats the phone's drawer here — the same rows, counts, state marks
-    /// and New session / Settings bar, so the two are one rail — and it closes nothing, since this
-    /// column stays until its own toggle hides it. macOS keeps its source list.
+    /// and New session / Settings bar, so the two are one rail. In landscape it closes nothing, since
+    /// the column sits beside the list; in portrait it lies over the list a tap just changed, so a
+    /// tap folds it (`closeSidebarOverPortrait`). macOS keeps its source list.
     @ViewBuilder
     private var sidebar: some View {
         #if os(iOS)
-        NavigationDrawer(close: {}, live: true, inSidebarColumn: true)
+        NavigationDrawer(close: closeSidebarOverPortrait, live: true, inSidebarColumn: true)
         #else
         SectionSidebar(onToggleSidebar: toggleMacSidebar)
         #endif
@@ -2566,7 +2576,7 @@ struct SectionContent: View {
             DriveContentColumn()
             #else
             // The iPad's column is the phone's pages, on the section's stack (documents board 01-ios).
-            NavigationStack(path: Bindable(model).nav.path) {
+            NavigationStack(path: Bindable(model).driveStack) {
                 DriveFolderPage(folderID: nil, name: DriveLogic.title)
                     .navigationDestination(for: NavNode.self) { node in DriveDestination(node: node) }
             }
