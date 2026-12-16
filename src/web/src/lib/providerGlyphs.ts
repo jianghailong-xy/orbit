@@ -25,8 +25,10 @@ PROVIDER_GLYPHS['deepseek-harness'] = PROVIDER_GLYPHS.deepseek;
 // xAI / Grok Build mark (LobeHub icons, MIT).
 PROVIDER_GLYPHS.xai = `<path d="M14.234 10.162L22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299l-.929-1.329L3.076 1.56h3.182l5.965 8.532.929 1.329 7.754 11.09h-3.182z"/>`;
 PROVIDER_GLYPHS.grok = PROVIDER_GLYPHS.xai;
-// Pi's official mark, the press kit's "Badge" (https://pi.dev/favicon.svg, MIT): its three paths as
+// Pi's official mark, the press kit's "Badge" (https://pi.dev/favicon.svg, MIT): its three subpaths as
 // published, on a 560-unit viewBox, scaled by 0.0375 and inset 1.5 so the 21-unit block sits in the
-// 24-unit box with Cursor's cube's margin. Pi has no vendor preset: brandForProvider gives the engine
-// this glyph through ENGINE_BRAND.
-PROVIDER_GLYPHS.pi = `<g transform="translate(1.5 1.5) scale(0.0375)"><path d="M420 280H280V140H0V0H420V280Z"></path><path d="M560 560H420V280H560V560Z"></path><path d="M140 560H0V140H140V280H280V420H140V560Z"></path></g>`;
+// 24-unit box with Cursor's cube's margin. They are filled as ONE path: drawn as three, the edge the
+// first and third share is antialiased twice and shows a hairline seam. All three wind the same way, so
+// the nonzero fill is their union. Pi has no vendor preset: brandForProvider gives the engine this glyph
+// through ENGINE_BRAND.
+PROVIDER_GLYPHS.pi = `<g transform="translate(1.5 1.5) scale(0.0375)"><path d="M420 280H280V140H0V0H420V280Z M560 560H420V280H560V560Z M140 560H0V140H140V280H280V420H140V560Z"></path></g>`;

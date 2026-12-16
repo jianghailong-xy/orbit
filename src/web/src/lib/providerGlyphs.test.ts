@@ -10,9 +10,11 @@ describe('provider glyph aliases', () => {
 });
 
 describe("Pi's mark", () => {
-  it("draws the three paths of pi.dev/favicon.svg, unchanged, scaled into the 24-unit box", () => {
+  it("draws the three subpaths of pi.dev/favicon.svg, unchanged, as one path scaled into the 24-unit box", () => {
+    // One <path>: three separate ones antialias their shared edge twice and leave a hairline seam.
     const paths = [...PROVIDER_GLYPHS.pi.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);
-    expect(paths).toEqual([
+    expect(paths).toHaveLength(1);
+    expect(paths[0].split(/ (?=M)/)).toEqual([
       'M420 280H280V140H0V0H420V280Z',
       'M560 560H420V280H560V560Z',
       'M140 560H0V140H140V280H280V420H140V560Z',
