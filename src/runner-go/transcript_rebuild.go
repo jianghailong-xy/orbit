@@ -317,6 +317,14 @@ func messagesFromEvents(events []StoredEvent, slim bool) (msgs []replayMessage, 
 	}
 
 	for _, e := range events {
+		// A subagent's own text and tool calls (stamped with the launching call's id, see
+		// claude.go's withParent) were never part of the main conversation: Claude keeps them
+		// out of the session's transcript, and replaying them here would interleave them with
+		// the still-open parent call. The parent's Task/Agent call and its result carry no
+		// parentToolUseId and stay, slimmed like any other call.
+		if asString(e.Payload["parentToolUseId"]) != "" {
+			continue
+		}
 		switch e.Type {
 		case evSystem:
 			// Claude compacted here: everything up to this point is what its summary replaced.
