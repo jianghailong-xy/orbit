@@ -372,3 +372,44 @@ HPC's background jobs first, and a phase's driver would have died with them.
       MemAvailable, and the runc container's cgroup peak.
     - So the most a building runner can hold is 0.5 GiB higher as a VM than as a runc Pod. How much the host
       actually holds is what gate 1 measures.
+
+## Open risks
+
+The first four are the ones the task names. The rest came up during the spike.
+
+1. **Drive in the guest.**
+   - *Settled:* FUSE works in the guest when root mounts it, and the runner's uid can use it (finding 7).
+   - *Open:* the mount credential. Today the host-side plugin holds it and the runner Pod never does. A client in the
+     guest puts that runner's own credential within reach of guest root. The owner decides this, or the host daemon
+     stays and its mount is exported over virtio-fs, which the spike did not try.
+   - *Not tested:* the real client with a real credential (the owner chose to test the mechanics only).
+2. **passt with Cloud Hypervisor.**
+   - *Settled:* it works over vhost-user under the profiles already on the node, the Pod's NetworkPolicy covers the
+     guest, and the two exit together when the VM ends.
+   - *Open:* the order on a Pod stop, and what happens when passt alone crashes (finding 12).
+   - passt maps the guest's whole memory, because vhost-user needs it shared. A compromised passt therefore owns that
+     guest. It is the same tenant, inside the same Pod.
+   - PENDING: throughput and CPU cost.
+3. **Idle CPU.** PENDING.
+4. **Discard.**
+   - *Settled:* online discard and fstrim both reach RBD.
+   - *Open:* objects that are emptied but not deleted pile up (finding 9). It costs object count and makes `rbd du`
+     overstate usage, not space. It needs a backend that advertises the object size as its discard granularity.
+5. **The host kernel.**
+   - Cloud Hypervisor v55 and later need Linux 6.8 on the host (finding 1).
+   - Keeping two tenants off one core's sibling threads needs core scheduling or SMT off, and .3 runs without CPU
+     microcode updates (finding 11).
+   - Both point to a newer kernel on .3, which is a reboot.
+6. **Taking over a volume after a daemon crash.** The next boot waited 22.5–22.8 s before recovery began (finding 8).
+   The launcher or the CSI driver should blocklist the dead client itself.
+7. **The daemon's Ceph key.** The spike's key reached one RBD namespace. Runner images live in the pool `kubernetes`
+   with no namespace, so a production daemon's key would reach every image in the pool unless they move into namespaces.
+   A daemon that escapes its sandbox on the node would then reach every tenant's volume, as rbd-nbd can today.
+8. **Owning a guest kernel.** Every 6.12.y fix that matters has to be built, pinned and rolled out by Orbit. A runner
+   takes it at its next wake, so a runner that never sleeps needs a forced restart.
+9. **KVM slots.** The node's device plugin offers 2, shared with the Android and Windows sandboxes. Every awake runner
+   would hold one. Raising the count is a change to the plugin's DaemonSet, and the sandboxes' own limit on KVM then
+   needs to come from somewhere else.
+10. **The guest's clock.** The guest has no time source but its boot time and the TSC. PENDING: the drift.
+11. **Not tested:** a node crash or reboot with VMs running, a runner volume growing while the guest runs, and a
+    runner awake for days.
