@@ -160,7 +160,7 @@ object EngineCopy {
     const val DEFAULT = "Default"
     const val OPENCODE_OWN = "OpenCode's own sign-in"
     const val OPENCODE_OWN_DETAIL = "opencode auth"
-    const val PI_OWN = "PI's own config"
+    const val PI_OWN = "Pi's own config"
     const val PI_OWN_DETAIL = "~/.pi/agent"
     /** The Provider row's value for OpenCode's own configuration (OrbitKit `SessionProviderChoices.providerValue`). */
     const val OWN_SIGN_IN_VALUE = "Own sign-in"
@@ -468,7 +468,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             else model.ifEmpty {
                 when (engine) {
                     ProviderEngines.OPENCODE -> "Managed by OpenCode"
-                    ProviderEngines.PI -> "Managed by PI"
+                    ProviderEngines.PI -> "Managed by Pi"
                     else -> "Runtime default"
                 }
             }

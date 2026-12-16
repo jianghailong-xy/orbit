@@ -35,7 +35,7 @@ const LEGACY = [
   AgentProvider.ANTIGRAVITY, AgentProvider.DSH, AgentProvider.CURSOR, AgentProvider.GROK,
 ];
 const CURRENT = [...LEGACY, AgentProvider.PI];
-const UPGRADE = /PI requires a newer Orbit runner/;
+const UPGRADE = /Pi requires a newer Orbit runner/;
 
 const BEFORE_0414: Record<string, string> = {
   'orbit.runner_supports_opencode': '1', 'orbit.runner_supports_antigravity': '1', 'orbit.runner_supports_dsh': '1',

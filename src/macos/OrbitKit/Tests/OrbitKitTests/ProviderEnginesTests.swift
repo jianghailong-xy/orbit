@@ -21,7 +21,7 @@ final class ProviderEnginesTests: XCTestCase {
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: ProviderEngines.names.map { ($0.engine, $0.name) }), [
             "claude": "Claude Code", "codex": "Codex", "kimi": "Kimi Code", "antigravity": "Antigravity CLI",
             "opencode": "OpenCode", "dsh": "DeepSeek Harness", "cursor": "Cursor CLI", "grok": "Grok Build",
-            "pi": "PI",
+            "pi": "Pi",
         ])
         for engine in ProviderEngines.all { XCTAssertTrue(ProviderEngines.isEngine(engine)) }
         XCTAssertFalse(ProviderEngines.isEngine("deepseek-harness"))

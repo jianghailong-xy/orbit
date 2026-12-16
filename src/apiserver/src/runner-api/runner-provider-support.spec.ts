@@ -54,6 +54,6 @@ test('the gated runtimes are exactly the runtimes a legacy runner would start as
   assert.match(ANTIGRAVITY_RUNNER_UPGRADE_ERROR, /update this runner first$/);
   assert.match(CURSOR_RUNNER_UPGRADE_ERROR, /^Cursor CLI requires a newer Orbit runner/);
   assert.match(CURSOR_RUNNER_UPGRADE_ERROR, /update this runner first$/);
-  assert.match(PI_RUNNER_UPGRADE_ERROR, /^PI requires a newer Orbit runner/);
+  assert.match(PI_RUNNER_UPGRADE_ERROR, /^Pi requires a newer Orbit runner/);
   assert.match(PI_RUNNER_UPGRADE_ERROR, /update this runner first$/);
 });

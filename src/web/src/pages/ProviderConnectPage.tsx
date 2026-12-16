@@ -109,7 +109,7 @@ function WorksWith({ engines, models, defaultModel, usage }: {
             : engine === AgentProvider.OPENCODE
               ? 'as an OpenCode provider'
               : engine === AgentProvider.PI
-                ? 'as a PI provider'
+                ? 'as a Pi provider'
                 : "DeepSeek's Anthropic-compatible API";
         const offers = engine === AgentProvider.DSH ? 'models from its catalogue on each machine' : modelLine(models, defaultModel, connecting);
         return (
@@ -779,7 +779,7 @@ function ProviderForm({
             (docs/antigravity-runtime-contract.md §3.2 and §7; docs/provider-engine-contract.md §4.6). */}
         {runtime === 'antigravity' && (
           <div className="ps-hint">
-            Sessions on the Antigravity CLI, OpenCode and PI hand this key to the CLI in its environment, where
+            Sessions on the Antigravity CLI, OpenCode and Pi hand this key to the CLI in its environment, where
             commands the agent runs can read it. agy also sends usage statistics (not your conversations)
             to Google; it has no setting that turns them off.
           </div>

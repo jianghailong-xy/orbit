@@ -2102,7 +2102,7 @@ func TestMCPEngineSchemasNameTheSixEngines(t *testing.T) {
 				t.Fatalf("%s engine enum null = %v, want %v", tc.tool, hasNull, tc.nullable)
 			}
 			description, _ := engine["description"].(string)
-			for _, name := range []string{"Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness", "Cursor CLI", "(PI)"} {
+			for _, name := range []string{"Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness", "Cursor CLI", "(Pi)"} {
 				if !strings.Contains(description, name) {
 					t.Fatalf("%s engine description does not name %s: %q", tc.tool, name, description)
 				}

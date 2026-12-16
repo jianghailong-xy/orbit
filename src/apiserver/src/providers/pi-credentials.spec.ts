@@ -190,7 +190,7 @@ test('PI rejects Cursor keys and sk-ant-oat subscription tokens', () => {
   });
   assert.throws(
     () => resolveProviderExec({ engine: AgentProvider.PI, declaredProvider: 'cursor-key', declaredProviderBuiltin: false, customRow: cursorRow }),
-    /cannot run on PI/,
+    /cannot run on Pi/,
   );
 
   const subRow = keyRow({
@@ -202,7 +202,7 @@ test('PI rejects Cursor keys and sk-ant-oat subscription tokens', () => {
   });
   assert.throws(
     () => resolveProviderExec({ engine: AgentProvider.PI, declaredProvider: 'claude-sub', declaredProviderBuiltin: false, customRow: subRow }),
-    /cannot run on PI/,
+    /cannot run on Pi/,
   );
 });
 
@@ -217,6 +217,6 @@ test('PI runtime-provider normalization and root-safe permission modes', () => {
   }
   assert.throws(
     () => normalizeBuiltinPermissionMode(AgentProvider.PI, 'any-model', 'bogus' as PermissionMode, false, true),
-    /PI cannot enforce permission mode/,
+    /Pi cannot enforce permission mode/,
   );
 });

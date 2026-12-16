@@ -292,16 +292,16 @@ func (m *piEventMapper) settle(turnID string, stopped bool, err error) (TurnComp
 	case err != nil:
 		req.Status, req.Subtype, req.Error = stFailed, "error", err.Error()
 	case turn.stop == "error":
-		req.Status, req.Subtype, req.Error = stFailed, "error", firstNonEmpty(turn.errorText, "PI's model call failed")
+		req.Status, req.Subtype, req.Error = stFailed, "error", firstNonEmpty(turn.errorText, "Pi's model call failed")
 	case turn.stop == "length":
-		req.Status, req.Subtype, req.Error = stFailed, "max_tokens", "PI's reply reached the model's output token limit"
+		req.Status, req.Subtype, req.Error = stFailed, "max_tokens", "Pi's reply reached the model's output token limit"
 	}
 	for _, id := range turn.toolOrder {
 		if turn.tools[id] {
 			continue
 		}
 		m.emit(turnID, evToolResult, map[string]interface{}{"toolUseId": id, "toolCallId": id, "status": "failed", "isError": true,
-			"content": "PI ended before this tool returned a final status; side effects may have occurred"})
+			"content": "Pi ended before this tool returned a final status; side effects may have occurred"})
 	}
 	if req.Status == stFailed {
 		req.Admission = turnAdmission(turn.produced, &usage, turn.cost)
@@ -326,5 +326,5 @@ func piTurnError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("PI did not take the prompt: %w", err)
+	return fmt.Errorf("Pi did not take the prompt: %w", err)
 }

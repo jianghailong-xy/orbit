@@ -79,7 +79,7 @@ final class SessionProviderChoicesTests: XCTestCase {
         let engines = SessionProviderChoices.engines(sources: sources([deepseek, moonshot, gemini], dshState: .ready))
         XCTAssertEqual(engines.map(\.slug), ["claude", "codex", "kimi", "antigravity", "opencode", "dsh", "pi"])
         XCTAssertEqual(engines.map(\.label),
-                       ["Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness", "PI"])
+                       ["Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness", "Pi"])
         // The hero and the composer's menu title say the same names (`engineTitle`).
         XCTAssertEqual(engines.map { SessionProviderChoices.engineTitle($0.slug) }, engines.map(\.label))
     }

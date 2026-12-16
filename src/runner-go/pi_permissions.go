@@ -315,7 +315,7 @@ func (b *piPermissionBridge) request(d piDialog) {
 	open, turnID := b.open, b.turnID
 	b.mu.Unlock()
 	if !ok {
-		b.reply(d.ID, piDeny, "Orbit could not tell what PI asked to run")
+		b.reply(d.ID, piDeny, "Orbit could not tell what Pi asked to run")
 		return
 	}
 	if !open {

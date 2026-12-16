@@ -24,7 +24,7 @@ public enum ProviderEngines {
         ("dsh", "DeepSeek Harness"),
         ("cursor", "Cursor CLI"),
         ("grok", "Grok Build"),
-        ("pi", "PI"),
+        ("pi", "Pi"),
     ]
 
     /// Every engine, in the order a picker lists them (shared `ALL_ENGINES`).

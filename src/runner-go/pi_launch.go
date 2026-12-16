@@ -195,7 +195,7 @@ func preparePiLaunch(in piLaunchInput) (piLaunchSpec, error) {
 		return piLaunchSpec{}, err
 	}
 	if within(cwd, root) || within(root, cwd) {
-		return piLaunchSpec{}, errors.New("PI_CONFIG_CONFLICT: PI's private directory must be outside the workspace")
+		return piLaunchSpec{}, errors.New("PI_CONFIG_CONFLICT: Pi's private directory must be outside the workspace")
 	}
 	spec := piLaunchSpec{Node: node, Entry: entry, Cwd: cwd, Root: root, AgentDir: filepath.Join(root, "agent"),
 		Builtin: strings.TrimSpace(job.Agent.Env[piModelsJSONVar]) == ""}
