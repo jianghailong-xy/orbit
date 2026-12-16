@@ -144,6 +144,7 @@ final class WikiCopyParityTests: XCTestCase {
             ("WIKI_SETTINGS_SAVED", WikiCopy.settingsSaved),
             ("WIKI_ACCEPT_NOTE", WikiCopy.acceptNote),
             ("WIKI_WEB_DERIVED_NOTE", WikiCopy.webDerivedNote),
+            ("WIKI_SPOT_CHECK_LABEL", WikiCopy.spotCheckLabel),
             ("WIKI_REJECT_REASON_FOOT", WikiCopy.rejectReasonFoot),
             ("WIKI_SIMILAR_NONE", WikiCopy.similarNone),
             ("WIKI_SIMILAR_ENTRIES", WikiCopy.similarEntries),
@@ -233,6 +234,9 @@ final class WikiCopyParityTests: XCTestCase {
         XCTAssertEqual(WikiCopy.proposalsFrom(1, sessions: 1), "1 proposal from 1 session")
         assertSays(web, "`${count} proposal${count === 1 ? '' : 's'} from ${sessions} session${sessions === 1 ? '' : 's'}`",
                    in: Self.lib)
+        // A spot check's note: an amend's Reject puts the entry back, any other's takes it out (`wikiSpotCheckNote`).
+        XCTAssertNotEqual(WikiCopy.spotCheckNote(.amend), WikiCopy.spotCheckNote(.add))
+        for op in [WikiOpKind.add, .amend] { assertSays(web, "'\(WikiCopy.spotCheckNote(op))'", in: Self.lib) }
         XCTAssertEqual(WikiCopy.oldest("2h ago"), "oldest 2h ago")
         assertSays(web, "wikiOldest = (when: string): string => `oldest ${when}`", in: Self.lib)
         XCTAssertEqual([WikiCopy.entryNoun(1), WikiCopy.entryNoun(96)], ["entry", "entries"])
