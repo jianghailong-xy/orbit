@@ -221,7 +221,7 @@ struct ConsoleView: View {
             VStack(spacing: 0) {
                 if opensTasksOverPage { iPadHeader }
                 transcript
-                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                    // No scroll-edge effect under the band (the top has the soft one, `transcriptTopEdge`):
                     // the transcript runs on clear behind the band and the folded pill, and only their
                     // glass softens it. Left to the system, the edge turned hard — a white band the
                     // screen's width behind the folded pill (beta.116) — and the soft style's
@@ -1910,7 +1910,7 @@ struct TranscriptView: View {
         }
         // On the list alone, under `chrome`, so the jump-to-latest disc floating over it stays solid.
         .meetsComposerBand()
-        .noTopEdgeEffect()
+        .transcriptTopEdge()
         // Follow new/streaming content only while pinned at the bottom (web's smart auto-scroll):
         // if the user has scrolled up to read, don't drag them back. A session switch always
         // re-pins. One-shot, non-animated scrollTo — never the per-frame animated scroll that froze
@@ -2934,13 +2934,15 @@ struct SessionHeaderStateLine: View {
 #endif
 
 private extension View {
-    /// No iOS 26 scroll-edge effect at the top: the transcript runs on up behind the nav bar as it
-    /// is, capsule or not. The hard style (a frosted strip and a hairline, which the phone chose on
-    /// its own with the question's capsule in the bar) was ruled out by the owner on 2026-10-16, and
-    /// the soft style's blur-to-clear gradient on 2026-11-11.
-    @ViewBuilder func noTopEdgeEffect() -> some View {
+    /// The transcript's top edge. On iOS 26 it is the soft edge every other list has
+    /// (`softTopEdgeEffect`, docs/mocks/ios-header-soft-edge 01, D3 = B; the owner, 2026-12-16): a
+    /// message passing under the status bar and the back and ⋯ buttons blurs and fades into the page
+    /// instead of reading under the clock, as it did with no effect at all (2026-11-11) whenever the
+    /// conversation moved up, opening the Agents list included. The hard style (a frosted strip and
+    /// a hairline) stays ruled out (2026-10-16). The Mac keeps none: its frosted header is its edge.
+    @ViewBuilder func transcriptTopEdge() -> some View {
         #if os(iOS)
-        if #available(iOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
+        softTopEdgeEffect()
         #else
         if #available(macOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
         #endif
