@@ -331,7 +331,7 @@ struct LandingCandidateReceiptView: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("landing-candidate-running-step")
         case let .quiet(text):
-            Text("\(InlineLandingCopy.badgeQuiet) · \(text)")
+            Text(text)
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(.orange)
                 .lineLimit(1)
@@ -980,7 +980,8 @@ struct LandingCandidateReceiptView: View {
         if candidate.state == .landed { return InlineLandingCopy.gatePassed }
         if candidate.state == .awaitingOwner && isHighRisk { return InlineLandingCopy.highRiskDiff }
         if isBlocked && routedTaskSessionId != nil { return InlineLandingCopy.fixingInAuthorSession }
-        if candidate.quiet { return InlineLandingCopy.quietLabel(seconds: candidate.quietSeconds) }
+        // The chat card's line already says how long it has been quiet; its pill keeps the state, as on web and Android.
+        if candidate.quiet && !chatCard { return InlineLandingCopy.quietLabel(seconds: candidate.quietSeconds) }
         return InlineLandingCopy.stateBadge(candidate, now: now)
     }
 
@@ -990,7 +991,7 @@ struct LandingCandidateReceiptView: View {
         if reviewMode != nil { return .orange }
         if candidate.state == .landed { return .green }
         if isBlocked { return .red }
-        if candidate.quiet { return .orange }
+        if candidate.quiet && !chatCard { return .orange }
         if candidate.state == .awaitingOwner { return isHighRisk ? .orange : .purple }
         return .accentColor
     }

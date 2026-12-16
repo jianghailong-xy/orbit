@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Landing card on the project page — Android</title>
+<style>
+:root{--accent:#0b57d0;--ok:#1e7d36;--agent:#9334e6;--bad:#c5221f;--warn:#a05a00;--muted:#5f6368;--line:#dadce0;--bg:#fdfcff;--ink:#1f1f1f}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,Roboto,sans-serif;color:var(--ink);background:#eef0f3}
+.board{width:2000px;padding:40px 44px 48px;background:#eef0f3}
+h1{font-size:28px;margin:0 0 6px}
+.lede{font-size:15px;color:#3c4043;max-width:1500px;line-height:1.5;margin:0 0 28px}
+.row{display:flex;gap:36px;align-items:flex-start}
+.col{width:440px}
+.tag{display:inline-block;font:600 12px/1 Inter;letter-spacing:.06em;text-transform:uppercase;padding:5px 8px;border-radius:6px;margin-bottom:8px}
+.tag.now{background:#fce8e6;color:var(--bad)}.tag.new{background:#e6f4ea;color:var(--ok)}
+.cap{font-size:17px;font-weight:700;margin:0 0 4px}
+.sub{font-size:13px;color:#5f6368;margin:0 0 12px;line-height:1.45;min-height:56px}
+/* phone */
+.phone{width:427px;height:900px;border-radius:28px;background:var(--bg);border:1px solid #c4c7c5;overflow:hidden;position:relative;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.status{height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:13px;color:#444}
+.bar{height:60px;display:flex;align-items:center;gap:10px;padding:0 8px 0 4px}
+.bar .ic{width:44px;height:44px;display:grid;place-items:center;font-size:22px;color:#444}
+.bar .t{flex:1;min-width:0}.bar .t b{display:block;font-size:19px;font-weight:500}.bar .t span{font-size:12px;color:var(--muted)}
+.progress{margin:4px 16px;background:rgba(95,99,104,.1);border-radius:12px;padding:12px;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.pbar{width:66px;height:6px;border-radius:3px;background:#dfe1e5;position:relative;overflow:hidden}.pbar i{position:absolute;inset:0 auto 0 0;width:57%;background:var(--ok)}.pbar em{position:absolute;inset:0 auto 0 57%;width:20%;background:#8ab4f8}
+.heading{font-size:13px;font-weight:600;color:var(--muted);padding:16px 16px 6px}
+.srow{display:flex;gap:12px;padding:10px 16px;align-items:center}
+.srow .dot{width:10px;height:10px;border-radius:50%;background:#8ab4f8;flex:none}.srow .dot.idle{background:#c4c7c5}.srow .dot.ok{background:var(--ok)}
+.srow b{display:block;font-size:15px;font-weight:500}.srow span{font-size:12px;color:var(--muted)}
+.fade{position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,var(--bg))}
+.mono{font-family:'JetBrains Mono',monospace}
+/* landing card */
+.label{font-size:12px;color:var(--muted);padding:0 16px;margin:6px 0 4px}
+.card{margin:4px 16px;border-radius:12px;padding:12px;border:1px solid}
+.card.run{background:rgba(11,87,208,.06);border-color:rgba(11,87,208,.3)}
+.card.ask{background:rgba(147,52,230,.06);border-color:rgba(147,52,230,.3)}
+.card.bad{background:rgba(197,34,31,.05);border-color:rgba(197,34,31,.3)}
+.head{display:flex;align-items:center;gap:8px}.head b{flex:1;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.pill.run{background:rgba(11,87,208,.12);color:var(--accent)}.pill.ask{background:rgba(147,52,230,.12);color:var(--agent)}.pill.bad{background:rgba(197,34,31,.12);color:var(--bad)}
+.chips{display:flex;align-items:center;gap:2px;margin-top:10px;font-size:11.2px;white-space:nowrap}
+.chip{padding:3px 5px;border-radius:6px;border:1px solid;font-weight:600}
+.chip.d{color:var(--ok);background:rgba(30,125,54,.1);border-color:rgba(30,125,54,.4)}
+.chip.a{color:var(--accent);background:rgba(11,87,208,.1);border-color:rgba(11,87,208,.4)}
+.chip.ap{color:var(--agent);background:rgba(147,52,230,.1);border-color:rgba(147,52,230,.4)}
+.chip.f{color:var(--bad);background:rgba(197,34,31,.08);border-color:rgba(197,34,31,.4);font-weight:500}
+.chip.p{color:var(--muted);background:#f1f3f4;border-color:#e0e0e0;font-weight:400}
+.arr{color:#b0b3b8;font-size:11px}
+.foot{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px}
+.foot .ln{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{font-size:14px;font-weight:600;color:var(--accent);padding:2px 8px}
+.btns{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.ob{border:1px solid #c4c7c5;border-radius:999px;padding:9px 18px;font-size:14px;font-weight:600;color:#444}
+.fb{background:var(--accent);border-radius:999px;padding:9px 18px;font-size:14px;font-weight:600;color:#fff}
+.policy{margin-top:10px;background:rgba(147,52,230,.07);border:1px solid rgba(147,52,230,.25);border-radius:10px;padding:9px 10px;font-size:13px;line-height:1.4}
+.policy em{font-style:normal;font-size:11px;font-weight:700;color:var(--agent);display:flex;justify-content:space-between}.policy em u{text-decoration:none;color:var(--accent)}
+.steps{margin-top:8px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.step{display:flex;gap:9px;align-items:center;padding:8px 10px;border-top:1px solid var(--line);font-size:13px}.step:first-child{border-top:0}
+.step .k{font-size:10px;font-weight:700;padding:2px 5px;border-radius:4px;background:#f1f3f4;color:#5f6368}.step .k.ag{background:rgba(147,52,230,.1);color:var(--agent)}
+.step b{font-weight:500;flex:1}.step small{color:var(--accent)}
+/* annotations */
+.note{position:absolute;background:#fff7d6;border:1px solid #e8c84a;border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.35;color:#5c4a00;box-shadow:0 1px 4px rgba(0,0,0,.12);max-width:230px}
+.note b{color:#3d3100}
+.redline{position:absolute;border:2px dashed var(--bad);border-radius:10px}
+/* sheet */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.32)}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:250px;background:#f7f2fa;border-radius:28px 28px 0 0;padding:10px 0 0}
+.grab{width:36px;height:4px;border-radius:2px;background:#79747e;margin:6px auto 14px}
+.sheet h3{margin:0 16px 10px;font-size:18px;font-weight:500}
+/* rules + questions */
+.rules{margin-top:36px;display:grid;grid-template-columns:1.25fr 1fr;gap:28px}
+table{border-collapse:collapse;width:100%;font-size:14px;background:#fff;border-radius:10px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-top:1px solid #e3e5e8;vertical-align:top;line-height:1.4}th{background:#f6f7f9;font-weight:600;border-top:0}
+.qs{background:#fff;border-radius:10px;padding:14px 18px;font-size:14px;line-height:1.5}
+.qs h4{margin:0 0 8px;font-size:15px}.qs ol{margin:0;padding-left:20px}.qs li{margin-bottom:8px}.qs i{color:var(--ok);font-style:normal;font-weight:600}
+</style></head>
+<body><div class="board">
+<h1>Landing card on the project page (Android)</h1>
+<p class="lede">The project's sessions page shows the active landing between the progress card and the sessions. Today it draws the
+<b>full</b> chat card there: the chat tool label <span class="mono">landing_submit_candidate · 3 tasks</span>, the policy agent's plan and every
+check row, so on a phone the sessions start below the fold. Proposal: the page wears the same <b>compact card</b> the conversation now uses, under a
+plain <b>Landing · 3 tasks</b> heading in the page's own section style, with the full card one tap away in the Details sheet. Sample project
+“Sync badge polish”, three tasks landing into main.<br><b>Ruled 2026-12-15:</b> compact cards on both project pages, placed <b>inside the Coordinator section</b>,
+below the overview and with no “Landing” heading of their own, not above the Coordinator as drawn here.</p>
+
+<div class="row">
+
+<!-- A: today -->
+<div class="col">
+<span class="tag now">Today</span>
+<p class="cap">A · Full card on the page</p>
+<p class="sub">Titles fit since 45e1c7a6ed, but the card is ~620 dp tall: the progress card, a chat-only tool label, the plan, four check rows. The sessions are pushed off screen.</p>
+<div class="phone">
+ <div class="status"><span>2:28</span><span>▾ ◢ ▮</span></div>
+ <div class="bar"><div class="ic">←</div><div class="t"><b>Sync badge polish</b><span>Project · 6 sessions</span></div><div class="ic">▦</div></div>
+ <div class="progress"><div class="pbar"><i></i><em></em></div>4/7 done · 2 running</div>
+ <div class="label mono">landing_submit_candidate · 3 tasks</div>
+ <div class="card run">
+  <div class="head"><span>↻</span><b>Landing into main</b><span class="pill run">Verifying · 6m 0s</span></div>
+  <div class="chips"><span class="chip d">✓ Prepare</span><span class="arr">→</span><span class="chip d">✓ Plan</span><span class="arr">→</span><span class="chip a">↻ Verify 1/4</span><span class="arr">→</span><span class="chip p">○ Judge</span><span class="arr">→</span><span class="chip p">○ Land</span></div>
+  <div class="policy"><em><span>✦ POLICY AGENT · TURN 1 PLAN</span><u>Transcript ›</u></em>Three tasks touch the sync badge, its settings screen and the shared sync model. Typecheck, unit tests and the Android build cover the shared code; an agent check reviews the settings copy.</div>
+  <div class="steps">
+   <div class="step"><span style="color:var(--ok)">✓</span><span class="k">SHELL</span><b>Typecheck</b><span>42s</span></div>
+   <div class="step"><span style="color:var(--accent)">↻</span><span class="k">SHELL</span><b>Unit tests</b><small>5m 8s</small></div>
+   <div class="step"><span style="color:var(--accent)">↻</span><span class="k">SHELL</span><b>Android build</b><small>5m 8s</small></div>
+   <div class="step"><span style="color:var(--accent)">↻</span><span class="k ag">AGENT</span><b>Review the sync settings copy</b><small>Watch ›</small></div>
+  </div>
+  <div class="foot"><span class="ln mono" style="color:var(--muted)">candidate tree 7c41e2a · liveness healthy</span><span class="btn">Cancel</span></div>
+ </div>
+ <div class="heading">Coordinator</div>
+ <div class="srow"><span class="dot"></span><div><b>Coordinator</b><span>Waiting for the landing · 1m</span></div></div>
+ <div class="fade"></div>
+ <div class="redline" style="left:10px;top:138px;width:250px;height:24px"></div>
+ <div class="note" style="left:268px;top:126px;max-width:150px"><b>Chat jargon</b> on a project page.</div>
+ <div class="redline" style="left:22px;top:234px;width:383px;height:300px"></div>
+ <div class="note" style="left:16px;top:690px;max-width:390px"><b>~300 dp of detail</b> (plan + four check rows) before anyone asked; the project's sessions drop below the fold.</div>
+</div>
+</div>
+
+<!-- B: proposal running -->
+<div class="col">
+<span class="tag new">Proposal</span>
+<p class="cap">B · Compact card, verifying</p>
+<p class="sub">The chat's compact card, same chips and one line naming the running check. A section heading says what it is; the sessions stay on the first screen.</p>
+<div class="phone">
+ <div class="status"><span>2:28</span><span>▾ ◢ ▮</span></div>
+ <div class="bar"><div class="ic">←</div><div class="t"><b>Sync badge polish</b><span>Project · 6 sessions</span></div><div class="ic">▦</div></div>
+ <div class="progress"><div class="pbar"><i></i><em></em></div>4/7 done · 2 running</div>
+ <div class="heading">Landing · 3 tasks</div>
+ <div class="card run">
+  <div class="head"><span>↻</span><b>Landing into main</b><span class="pill run">Verifying · 6m 0s</span></div>
+  <div class="chips"><span class="chip d">✓ Prepare</span><span class="arr">→</span><span class="chip d">✓ Plan</span><span class="arr">→</span><span class="chip a">↻ Verify 1/4</span><span class="arr">→</span><span class="chip p">○ Judge</span><span class="arr">→</span><span class="chip p">○ Land</span></div>
+  <div class="foot"><span class="ln" style="color:var(--accent)">Unit tests · 5m 8s <span style="color:var(--muted)">+ 2 more running</span></span><span class="btn">Cancel</span><span class="btn">Details ›</span></div>
+ </div>
+ <div class="heading">Coordinator</div>
+ <div class="srow"><span class="dot"></span><div><b>Coordinator</b><span>Waiting for the landing · 1m</span></div></div>
+ <div class="heading">Today</div>
+ <div class="srow"><span class="dot ok"></span><div><b>Sync badge counts after resume</b><span>Done · 12m</span></div></div>
+ <div class="srow"><span class="dot ok"></span><div><b>Settings screen copy</b><span>Done · 31m</span></div></div>
+ <div class="srow"><span class="dot ok"></span><div><b>Shared sync model cleanup</b><span>Done · 48m</span></div></div>
+ <div class="srow"><span class="dot"></span><div><b>Widget refresh interval</b><span>Working · 3m</span></div></div>
+ <div class="srow"><span class="dot idle"></span><div><b>Offline banner wording</b><span>Idle · 2h</span></div></div>
+ <div class="note" style="left:200px;top:126px;max-width:210px"><b>Page heading, not a tool label.</b> Same style as “Coordinator”.</div>
+ <div class="note" style="left:16px;top:800px;max-width:390px">Tap anywhere on the card, or Details, opens the sheet (D).</div>
+</div>
+</div>
+
+<!-- C: ready to merge -->
+<div class="col">
+<span class="tag new">Proposal</span>
+<p class="cap">C · Ready to merge, on the page</p>
+<p class="sub">The owner's decision stays on the page: the verified tree on the first row, Not now and Merge together on the next. A blocked landing reads the same way in red.</p>
+<div class="phone">
+ <div class="status"><span>2:41</span><span>▾ ◢ ▮</span></div>
+ <div class="bar"><div class="ic">←</div><div class="t"><b>Sync badge polish</b><span>Project · 6 sessions</span></div><div class="ic">▦</div></div>
+ <div class="progress"><div class="pbar"><i></i><em></em></div>4/7 done · 1 running</div>
+ <div class="heading">Landing · 3 tasks</div>
+ <div class="card ask">
+  <div class="head"><span>◆</span><b>Ready to merge into main</b><span class="pill ask">Awaiting your approval</span></div>
+  <div class="chips"><span class="chip d">✓ Prepare</span><span class="arr">→</span><span class="chip d">✓ Plan</span><span class="arr">→</span><span class="chip d">✓ Verify 4/4</span><span class="arr">→</span><span class="chip d">✓ Judge</span><span class="arr">→</span><span class="chip ap">↻ Approve</span></div>
+  <div class="foot"><span class="ln mono" style="color:var(--ok)">✓ verified tree 7c41e2a</span><span class="btn">Details ›</span></div>
+  <div class="btns"><span class="ob">Not now</span><span class="fb">Merge into main</span></div>
+ </div>
+ <div class="heading" style="margin-top:8px">… blocked</div>
+ <div class="card bad">
+  <div class="head"><span style="color:var(--bad)">✕</span><b>Landing blocked · Shell check failed</b><span class="pill bad">Failed</span></div>
+  <div class="chips"><span class="chip d">✓ Prepare</span><span class="arr">→</span><span class="chip d">✓ Plan</span><span class="arr">→</span><span class="chip f">✕ Verify 2/4</span><span class="arr">→</span><span class="chip p">○ Judge</span><span class="arr">→</span><span class="chip p">○ Land</span></div>
+  <div class="foot"><span class="ln" style="color:var(--bad)">✕ Unit tests — 2 failed: SyncBadge shows the stale count after a resume</span><span class="btn">Details ›</span></div>
+ </div>
+ <div class="heading">Coordinator</div>
+ <div class="srow"><span class="dot"></span><div><b>Coordinator</b><span>Needs you · Merge into main?</span></div></div>
+ <div class="heading">Today</div>
+ <div class="srow"><span class="dot ok"></span><div><b>Sync badge counts after resume</b><span>Done · 25m</span></div></div>
+</div>
+</div>
+
+<!-- D: details sheet -->
+<div class="col">
+<span class="tag new">Proposal</span>
+<p class="cap">D · Details sheet over the page</p>
+<p class="sub">The same sheet as in the chat: “Landing details”, then the full card — plan, every check with its Watch/Report link, and the decision buttons. Back or a swipe returns to the page.</p>
+<div class="phone">
+ <div class="status"><span>2:41</span><span>▾ ◢ ▮</span></div>
+ <div class="bar"><div class="ic">←</div><div class="t"><b>Sync badge polish</b><span>Project · 6 sessions</span></div><div class="ic">▦</div></div>
+ <div class="progress"><div class="pbar"><i></i><em></em></div>4/7 done · 1 running</div>
+ <div class="heading">Landing · 3 tasks</div>
+ <div class="card ask"><div class="head"><span>◆</span><b>Ready to merge into main</b><span class="pill ask">Awaiting your approval</span></div></div>
+ <div class="scrim"></div>
+ <div class="sheet">
+  <div class="grab"></div>
+  <h3>Landing details</h3>
+  <div class="card ask" style="background:#f3e8fd">
+   <div class="head"><span>◆</span><b>Ready to merge into main</b><span class="pill ask">Awaiting your approval</span></div>
+   <div class="chips"><span class="chip d">✓ Prepare</span><span class="arr">→</span><span class="chip d">✓ Plan</span><span class="arr">→</span><span class="chip d">✓ Verify 4/4</span><span class="arr">→</span><span class="chip d">✓ Judge</span><span class="arr">→</span><span class="chip ap">↻ Approve</span></div>
+   <div class="policy"><em><span>✦ POLICY AGENT · TURN 2 SIGN-OFF</span><u>Transcript ›</u></em>Three tasks touch the sync badge, its settings screen and the shared sync model. Typecheck, unit tests and the Android build cover the shared code; an agent check reviews the settings copy.</div>
+   <div class="steps">
+    <div class="step"><span style="color:var(--ok)">✓</span><span class="k">SHELL</span><b>Typecheck</b><span>42s</span></div>
+    <div class="step"><span style="color:var(--ok)">✓</span><span class="k">SHELL</span><b>Unit tests</b><span>1m 48s</span></div>
+    <div class="step"><span style="color:var(--ok)">✓</span><span class="k">SHELL</span><b>Android build</b><span>3m 5s</span></div>
+    <div class="step"><span style="color:var(--ok)">✓</span><span class="k ag">AGENT</span><b>Review the sync settings copy</b><small>Report ›</small></div>
+   </div>
+   <div class="foot"><span class="ln mono" style="color:var(--ok)">✓ verified tree 7c41e2a</span></div>
+   <div class="btns"><span class="ob">Not now</span><span class="fb">Merge into main</span></div>
+  </div>
+ </div>
+</div>
+</div>
+</div>
+
+<div class="rules">
+<table>
+<tr><th style="width:30%">What</th><th>Proposal</th></tr>
+<tr><td>Card on the page</td><td>The compact card (chat's <span class="mono">compact = true</span>) on both project pages: the sessions page (<span class="mono">SessionProjectPage</span>) and the project tab (<span class="mono">ProjectsScreen</span>).</td></tr>
+<tr><td>Label above it</td><td>A section heading <b>Landing · N tasks</b> in the page's “Coordinator” style, instead of the chat's <span class="mono">landing_submit_candidate · N tasks</span>.</td></tr>
+<tr><td>Actions on the card</td><td>Unchanged from the chat: Cancel while it runs; Not now / Merge into main when it waits for you; nothing but Details when blocked.</td></tr>
+<tr><td>Details</td><td>The same bottom sheet: “Landing details” over the full card. A session link in it opens that session and closes the sheet.</td></tr>
+<tr><td>When it settles</td><td>As today: a landed, declined or cancelled candidate leaves the page's merge slot; the project's own timeline says it landed.</td></tr>
+<tr><td>Mac / iOS / web</td><td>Not on this board. Mac and web project pages get the same rule in a follow-up if you want it.</td></tr>
+</table>
+<div class="qs">
+<h4>Questions</h4>
+<ol>
+<li><b>Compact card on the project page</b> (B–D), or keep the full card (A)? <i>Recommended: compact</i> — the page is for the project's sessions; the landing's detail is one tap away.</li>
+<li><b>Heading</b>: “Landing · 3 tasks” as a page section heading, or no heading at all (the card's title already says “Landing into main”)? <i>Recommended: the heading</i> — it keeps the task count, which the card title dropped.</li>
+<li><b>Both pages</b>: the sessions page and the project tab, or only the sessions page? <i>Recommended: both</i> — they share the card today.</li>
+</ol>
+</div>
+</div>
+</div></body></html>
