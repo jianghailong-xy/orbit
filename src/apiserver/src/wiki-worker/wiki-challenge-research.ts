@@ -31,6 +31,10 @@ export interface WikiChallengeResearch {
   state: string;
   /** The commits the reason names that the snapshot did not hold. */
   unknownCommits?: string[];
+  /** Each anchored file that is gone, and the files the evidence found its lines in now (`movedTo`). */
+  moved: Record<string, string[]>;
+  /** The files the verdict quoted that the snapshot holds. With `moved`, what a keep repairs a file reference with. */
+  quoted: string[];
   /** No answer could be read: a question to ask again, not a verdict. */
   failed?: true;
 }
@@ -115,7 +119,7 @@ export function challengeState(anchors: Prisma.JsonValue, snapshot: Pick<Challen
 }
 
 /** What a challenge keeps of the last time it was researched, or asked about without an answer. */
-interface Researched { method?: unknown; revision?: unknown; state?: unknown; ref?: unknown; unknownCommits?: unknown; deferred?: unknown; count?: unknown }
+interface Researched { method?: unknown; revision?: unknown; state?: unknown; ref?: unknown; unknownCommits?: unknown; deferred?: unknown; count?: unknown; verdict?: unknown; moved?: unknown }
 
 /** The earlier commits a run compares with the snapshot to see whose anchored files changed. */
 const RESEARCH_REFS_MAX = 8;
@@ -124,7 +128,8 @@ const RESEARCH_REFS_MAX = 8;
  * The open challenges a run takes up, `limit` at most: the ones never researched, oldest first, then those researched
  * before where something that could change the answer has changed — how research asks (`method`), the entry's revision or
  * anchors, one of its anchored files since `research.ref`, a commit the reason names that the snapshot now holds — or
- * whose last answer could not be read (`failuresMax` runs in a row at most) or was not applied for want of room.
+ * whose last answer could not be read (`failuresMax` runs in a row at most) or was not applied for want of room, or is a
+ * keep of a confirmed entry with a missing anchor researched before research said where missing files went (`moved`).
  */
 export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wikiChangesetOp'>, ownerId: string, spaceId: string,
   snapshot: ChallengeSnapshot, limit: number = WIKI_CHALLENGE_TRIAGE.max, excluded: string[] = []) {
@@ -132,7 +137,7 @@ export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wik
   const open = await db.wikiChangesetOp.findMany({
     where: { ownerId, id: { notIn: excluded }, op: 'challenge', decision: 'pending', changeset: { spaceId }, entry: { status: 'active' } },
     orderBy: [{ changeset: { createdAt: 'asc' } }, { seq: 'asc' }, { id: 'asc' }],
-    select: { id: true, payload: true, entry: { select: { currentRevision: true, anchors: true } } },
+    select: { id: true, payload: true, entry: { select: { currentRevision: true, anchors: true, trust: true } } },
   });
   const repo = repoOf(snapshot);
   const before = open.flatMap((row) => {
@@ -144,6 +149,8 @@ export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wik
   const moved = ({ row, last, failed, ref }: (typeof before)[number]) => last.method !== WIKI_CHALLENGE_TRIAGE.method
     || last.revision !== row.entry!.currentRevision || last.state !== challengeState(row.entry!.anchors, snapshot)
     || last.deferred === true || (failed && Number(last.count ?? 0) < WIKI_CHALLENGE_TRIAGE.failuresMax)
+    || (!failed && last.verdict === 'keep' && last.moved === undefined && row.entry!.trust === 'confirmed'
+      && storedAnchors(row.entry!.anchors).some((anchor) => anchor.check?.state === 'missing'))
     || (Array.isArray(last.unknownCommits) && last.unknownCommits.some((commit) => repo.commit(String(commit)) !== null))
     || (snapshot.source === 'git' && ref !== snapshot.sha && !repo.holds(ref));
   const again = new Set(before.filter(moved).map(({ row }) => row.id));
@@ -525,6 +532,8 @@ export async function researchWikiChallenge(
   }, repo, ask, clean);
   return { challengeId: challenge.id, revision: entry.currentRevision, anchorFingerprint: JSON.stringify(entry.anchors),
     source: snapshot.source, ref: snapshot.sha, paths, ...finding, method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(entry.anchors, snapshot),
+    moved: Object.fromEntries(evidenceOf.missing.map(({ path, movedTo }) => [path, movedTo])),
+    quoted: [...new Set(finding.evidence.map(({ path }) => path).filter((path) => snapshot.paths.has(path)))],
     ...(evidenceOf.unknownCommits.length > 0 ? { unknownCommits: evidenceOf.unknownCommits } : {}) };
 }
 
