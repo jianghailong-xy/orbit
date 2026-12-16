@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"time"
@@ -188,4 +189,113 @@ func handBackUnstartedIntegrationJobs(jobs []IntegrationJobCommand, leaseOwner s
 			handBack(job)
 		}(job)
 	}
+}
+
+// runnerStop is the whole of the stop runLoop makes once its claim loop is over, from the starts it still waits for
+// to the link's close, with each piece the run loop owns passed in.
+type runnerStop struct {
+	// waitStarts waits for the startup reclaim's starts still running: each registers its supervisor (it observes
+	// the cancelled loop context and detaches), and the sessions' drain must see it.
+	waitStarts func()
+	// stopRemoteSubagents starts ending the remote SubAgents this process hosts, without waiting for them.
+	stopRemoteSubagents func()
+	sessions            func() int
+	operations          func() int
+	stopResets          func()
+	interrupt           func()
+	// stopHeartbeat sends the last beat and stops the heartbeat, waiting shutdownLastBeatWait at most, and reports
+	// whether the heartbeat ended in that time.
+	stopHeartbeat func() bool
+	// stopHandBacks ends the hand-backs of the landings the stop interrupted: sent until the deadline, and no longer.
+	stopHandBacks func()
+	// sweep waits for the worktree sweep's last checkout, until the deadline it is given at most.
+	sweep func(deadline time.Time) bool
+	// joins are the heartbeat's helpers, joined once it has stopped: the session telemetry and agent directory
+	// scans, and the sign-in relay.
+	joins []stopJoin
+	// stopInstall joins an engine install already running and what the heartbeat's last answers started, once
+	// the operations wait saw them all end.
+	stopInstall func()
+	// stopSignals stops signal forwarding, before restart reads the signal channel for the last time.
+	stopSignals func()
+	// awaitAdoption waits for the adoption of the jobs the image before handed on, until ctx ends; nil when
+	// this process adopts none.
+	awaitAdoption func(ctx context.Context)
+	// restart says whether the stop re-executes into a self-update, given whether its drain ran out of time.
+	restart func(drainTimedOut bool) bool
+	// endHandedOn ends the jobs the sessions handed on for a re-exec that is not coming.
+	endHandedOn func()
+	// closeLink closes the runner link and keeps its unacknowledged events for the next process.
+	closeLink func()
+}
+
+// stopJoin is one helper the stop joins.
+type stopJoin struct {
+	name string
+	join func()
+}
+
+// run makes the stop and reports whether the process re-executes into a self-update.
+func (r runnerStop) run() bool {
+	r.waitStarts()
+	r.stopRemoteSubagents()
+	logln("runner stopping; draining session supervisors...")
+	drainStart := time.Now()
+	drainDeadline := drainStart.Add(shutdownSupervisorTimeout)
+	// A landing being handed back is sent until the deadline and no longer: past it, the lease
+	// hands the job on, as it did before there were hand-backs.
+	handBacksEnd := time.AfterFunc(time.Until(drainDeadline), r.stopHandBacks)
+	defer handBacksEnd.Stop()
+	heartbeatStopped := false
+	left := shutdownSequence{
+		sessions:   r.sessions,
+		operations: r.operations,
+		stopResets: r.stopResets,
+		interrupt:  r.interrupt,
+		stopHeartbeat: func() {
+			heartbeatStopped = r.stopHeartbeat()
+		},
+		poll: shutdownPollInterval,
+	}.run(drainStart.Add(shutdownOperationsTimeout), drainDeadline)
+	sweepEnded := r.sweep(drainDeadline)
+	if !sweepEnded {
+		logln("the worktree sweep is still removing a checkout; stopping without waiting for it")
+	}
+	drainTimedOut := left.sessions > 0 || left.operations > 0 || !sweepEnded
+	for _, j := range r.joins {
+		j.join()
+	}
+	if left.operations == 0 && heartbeatStopped {
+		// An installer already running is joined, not killed: a half-applied `curl | bash` is worse
+		// than one that finishes while the runner shuts down. Joined only once the wait above has
+		// seen it finish: past the drain deadline, the runner's own stop is what is at stake. What
+		// the heartbeat's last answers started since is a hand-back, sent until the deadline.
+		r.stopInstall()
+	}
+	r.stopHandBacks()
+	// A SIGTERM delivered after update discovery still means "stop", not
+	// "install". Stop signal forwarding first so this final channel check cannot
+	// miss a delivery racing with the return value.
+	r.stopSignals()
+	// A managed runner may stop before its adoption of the jobs the image before handed on has ended
+	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline. With no
+	// job to adopt, as after every start of a container, it does not wait.
+	if r.awaitAdoption != nil {
+		adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
+		r.awaitAdoption(adoptWait)
+		adoptWaitDone()
+	}
+	// Never enter another run loop in this process while an old session goroutine
+	// may still own its credential or worktree. The service manager can restart a
+	// timed-out daemon; foreground mode exits cleanly for operator intervention.
+	restart := r.restart(drainTimedOut)
+	if !restart {
+		// No re-exec after all — a signal came during the drain, or the drain ran out of time. What the
+		// sessions handed on for one is ended now, as a runner stop ends every job it hosts.
+		r.endHandedOn()
+	}
+	logln(fmt.Sprintf("stop finished after %s: %d session supervisor(s) and %d heartbeat operation(s) left behind",
+		time.Since(drainStart).Round(100*time.Millisecond), left.sessions, left.operations))
+	r.closeLink()
+	return restart
 }

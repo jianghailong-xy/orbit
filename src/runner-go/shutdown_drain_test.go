@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -341,6 +342,8 @@ func TestTheStopRunsOnThisOperatingSystemsBudget(t *testing.T) {
 // stopped in one place, the sequence's last step; it runs through beatUntilStopped, which beats once
 // more as it stops; and a landing works under the stop's operations budget rather than under the claim
 // loop's context, which ends the moment the stop begins.
+var spacesAfterColons = regexp.MustCompile(`: +`)
+
 func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 	src, err := os.ReadFile("runloop.go")
 	if err != nil {
@@ -350,10 +353,10 @@ func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 	body := strings.ReplaceAll(string(src), "\r\n", "\n")
 	body = body[strings.Index(body, "func runLoop("):]
 	body = body[:strings.Index(body, "\n}\n")]
-	sequence := strings.Index(body, "left := shutdownSequence{")
-	run := strings.Index(body, "}.run(drainStart.Add(shutdownOperationsTimeout), drainDeadline)")
+	sequence := strings.Index(body, "stop := runnerStop{")
+	run := strings.Index(body, "return stop.run(), endHandedOn")
 	if sequence < 0 || run < sequence {
-		t.Fatal("runLoop does not stop through shutdownSequence")
+		t.Fatal("runLoop does not stop through runnerStop")
 	}
 	if strings.Count(body, "close(hbStop)") != 1 {
 		t.Fatal("runLoop closes hbStop more than once, or not at all")
@@ -364,10 +367,11 @@ func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 	for _, want := range []string{
 		"beatUntilStopped(hbStop, ticker.C, hbNow, beat)",
 		"runIntegrationJobAndReport(opsCtx, handBackCtx, t, job)",
-		"interrupt:  interruptOps,",
+		"interrupt: interruptOps,",
 		"operations: operationsInFlight,",
 	} {
-		if !strings.Contains(body, want) {
+		// gofmt aligns a struct literal's values, so the spaces after a field's colon are not counted.
+		if !strings.Contains(spacesAfterColons.ReplaceAllString(body, ": "), want) {
 			t.Errorf("runLoop no longer has %q", want)
 		}
 	}
