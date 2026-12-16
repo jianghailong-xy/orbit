@@ -1,5 +1,6 @@
 package io.orbitd.android
 
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
@@ -27,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -107,6 +109,56 @@ class DrawerGestureTest {
         }
         assertTrue("Edge exclusion is released once gestures turn off", exclusionRects().isEmpty())
     }
+
+    @Test fun leftEdgeBackSwipeAtARootPullsTheDrawerOutInsteadOfLeaving() {
+        val drawer = shell()
+        val back = compose.activity.onBackPressedDispatcher
+        compose.runOnIdle {
+            back.dispatchOnBackStarted(backEvent(0f, BackEventCompat.EDGE_LEFT))
+            back.dispatchOnBackProgressed(backEvent(0.5f, BackEventCompat.EDGE_LEFT))
+        }
+        compose.runOnIdle { assertEquals("The drawer follows the swipe", 0.5f, drawer.progress, 0.01f) }
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(drawer.isOpen)
+            assertEquals(1f, drawer.progress, 0.001f)
+            assertFalse(shadowOf(compose.activity).isFinishing)
+        }
+    }
+
+    @Test fun cancelledLeftEdgeBackSwipeLeavesTheDrawerClosed() {
+        val drawer = shell()
+        val back = compose.activity.onBackPressedDispatcher
+        compose.runOnIdle {
+            back.dispatchOnBackStarted(backEvent(0f, BackEventCompat.EDGE_LEFT))
+            back.dispatchOnBackProgressed(backEvent(0.3f, BackEventCompat.EDGE_LEFT))
+        }
+        compose.runOnIdle { back.dispatchOnBackCancelled() }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(drawer.isOpen)
+            assertEquals(0f, drawer.progress, 0.001f)
+        }
+    }
+
+    @Test fun rightEdgeBackSwipeAtARootStillLeavesTheApp() {
+        val drawer = shell()
+        val back = compose.activity.onBackPressedDispatcher
+        compose.runOnIdle {
+            back.dispatchOnBackStarted(backEvent(0f, BackEventCompat.EDGE_RIGHT))
+            back.dispatchOnBackProgressed(backEvent(0.5f, BackEventCompat.EDGE_RIGHT))
+        }
+        compose.runOnIdle { assertEquals("A right-edge swipe leaves the drawer alone", 0f, drawer.progress, 0.001f) }
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(drawer.isOpen)
+            assertTrue("Back from the right edge moves the app to the background", shadowOf(compose.activity).isTaskMovedToBack)
+        }
+    }
+
+    private fun backEvent(progress: Float, edge: Int) = BackEventCompat(0f, 0f, progress, edge)
 
     private fun exclusionRects(): List<Rect> {
         fun collect(view: View): List<Rect> = view.systemGestureExclusionRects +

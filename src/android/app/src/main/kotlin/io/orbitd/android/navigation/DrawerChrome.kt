@@ -1,5 +1,8 @@
 package io.orbitd.android.navigation
 
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -65,6 +68,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
 import kotlin.math.abs
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
 /** The drawer's spacing rhythm, iOS `DrawerMetrics`: roomy ~44 dp rows, a hair between them, and a rounded selection pill inset
@@ -113,8 +117,8 @@ fun rememberOrbitDrawerState(): OrbitDrawerState = remember { OrbitDrawerState()
 
 /** iOS `CompactShell`: the drawer stays put at the leading edge and the page slides right off it as a card — corners rounding and
  * its shadow growing in with the peek — kept fully bright, with no scrim. A press on the page's peek, a drag back or Back closes it;
- * when [gesturesEnabled] is true (a destination's root), a horizontal drag opens it past halfway or with a fling, and a 200 dp
- * left-edge strip takes Android's system Back for the drawer. On pushed pages ([gesturesEnabled] = false), both the open drag and
+ * when [gesturesEnabled] is true (a destination's root), a horizontal drag opens it past halfway or with a fling, a 200 dp
+ * left-edge strip takes Android's system Back for the drawer, and a left-edge Back swipe anywhere else opens it too. On pushed pages ([gesturesEnabled] = false), both the open drag and
  * the edge exclusion stay off so the left edge and horizontal drags belong to Back and the page's own content. Closed, the drawer is
  * moved one width off screen, where Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
 @Composable
@@ -132,6 +136,24 @@ fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, d
     val edgeDragWidthPx = with(density) { max(systemLeft + 18.dp, 24.dp).toPx() }
     // If gestures turn off mid-drag (e.g. a pushed page arrives while pulling the drawer), settle back closed.
     LaunchedEffect(gesturesEnabled) { if (!gesturesEnabled && !state.isOpen && state.offset > 0f) state.close() }
+    // Above and below the 200 dp strip the left edge's swipe is still system Back, and at a destination root Back has nowhere to go
+    // but out of the app. There a left-edge Back swipe pulls the drawer out with the finger instead, as iOS's full-height leading
+    // edge does; Back from the right edge or the button still leaves the app. Composed before the page, so a Back handler the page
+    // itself holds (a menu, a search field) still comes first.
+    val activity = LocalActivity.current
+    PredictiveBackHandler(enabled = gesturesEnabled && !state.isOpen) { events ->
+        var leftEdge = false
+        try {
+            events.collect { event ->
+                if (event.swipeEdge == BackEventCompat.EDGE_LEFT) leftEdge = true
+                if (leftEdge) state.drag.dispatchRawDelta(event.progress * state.width - state.offset)
+            }
+            if (leftEdge) scope.launch { state.open() } else activity?.moveTaskToBack(true)
+        } catch (e: CancellationException) {
+            if (leftEdge) scope.launch { state.close() }
+            throw e
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(surface)
         .pointerInput(gesturesEnabled, edgeDragWidthPx) {
             if (!gesturesEnabled) return@pointerInput
