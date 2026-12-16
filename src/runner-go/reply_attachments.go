@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -65,12 +66,16 @@ func attachLocalReplyFiles(ctx context.Context, t *Transport, sessionID string, 
 		if !strings.Contains(text, "](") {
 			continue
 		}
-		rewritten, outside, missing := rewriteLocalMarkdownLinks(ctx, text, roots, upload, resolveDrive)
+		var unstyled []string
+		rewritten, outside, missing := rewriteLocalMarkdownLinks(ctx, text, roots, upload, resolveDrive, func(link string, problems []string) {
+			unstyled = append(unstyled, "`"+link+"`: "+strings.Join(problems, "; "))
+		})
 		// A SubAgent's text rides the parent's stream (rewriteSubagentEvent) under the parent's turn, but the parent
 		// did not write it: telling the parent to fix it would wake it for a link it never made. Its files are
 		// still attached above, and its line still says what was not.
 		if _, child := events[i].Payload["subagentRunId"]; !child {
 			memo.remember(events[i].TurnID, roots, outside, missing)
+			memo.rememberUnstyled(unstyled)
 		}
 		// A failed flush restores the batch it already rewrote, so a retry sees the note it added.
 		if note := outsideReplyFilesNote(outside) + missingReplyFilesNote(missing); note != "" && !strings.HasSuffix(rewritten, note) {
@@ -125,6 +130,10 @@ type replyAttachmentIDs struct {
 	ids map[string]string
 	// What replies linked that could not be attached since the agent's last turn, and the directories that work.
 	roots, outside, missing []string
+	// The HTML pages replies linked whose stylesheets could not all be put inside the copy uploaded, each with what
+	// failed (standaloneHTML). The agent hears of these at its next turn, and no turn is queued for them: a file
+	// refused or too large would only be refused again.
+	unstyled []string
 	// The turn the last of those replies was written in, and the turn Orbit queued to have the agent fix one
 	// (takeSelfFix): a reply written in that turn is not fixed again.
 	turnID, selfFixTurnID string
@@ -141,6 +150,16 @@ func (a *replyAttachmentIDs) remember(turnID string, roots, outside, missing []s
 	a.roots = roots
 	a.outside = appendMissingStrings(a.outside, outside)
 	a.missing = appendMissingStrings(a.missing, missing)
+}
+
+// rememberUnstyled keeps the pages whose stylesheets could not all be put inside them, for takeCorrection.
+func (a *replyAttachmentIDs) rememberUnstyled(pages []string) {
+	if len(pages) == 0 {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.unstyled = appendMissingStrings(a.unstyled, pages)
 }
 
 func appendMissingStrings(have, add []string) []string {
@@ -162,8 +181,22 @@ func (a *replyAttachmentIDs) takeCorrection() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	note := replyFileCorrection(a.roots, a.outside, a.missing)
-	a.outside, a.missing = nil, nil
+	if styles := unstyledPagesCorrection(a.unstyled); styles != "" {
+		note = withReplyFileCorrection(styles, note)
+	}
+	a.outside, a.missing, a.unstyled = nil, nil, nil
 	return note
+}
+
+// unstyledPagesCorrection is what the agent is told when an HTML page it linked was uploaded without some of the
+// stylesheets it links: the user sees that page without them. "" when there are none.
+func unstyledPagesCorrection(pages []string) string {
+	if len(pages) == 0 {
+		return ""
+	}
+	return "[Orbit: an HTML page your last reply linked is shown to the user without some of its styles, because Orbit " +
+		"could not put them inside the copy it uploaded: " + strings.Join(pages, "; ") + ". If the styles matter, put " +
+		"them in a <style> block in the page, or next to it in the same directory, and link the page again.]"
 }
 
 // selfFix is what the agent is told in a turn of its own, queued as the turn that linked the files ends
@@ -331,10 +364,19 @@ func (a *replyAttachmentIDs) uploader(t *Transport, sessionID string) artifactUp
 
 // replyFileVersion names the bytes an opened reply file holds: its path, with the size and
 // modification time of the file that is open. Without a stat, the path alone.
+//
+// A standalone copy of an HTML page (standaloneHTML) is written anew for every flush, so its own time says nothing:
+// it goes by what it holds, which also changes when only a stylesheet it took in was edited.
 func replyFileVersion(file *os.File, path string) string {
 	info, err := file.Stat()
 	if err != nil {
 		return path
+	}
+	if strings.HasPrefix(filepath.Base(file.Name()), standaloneHTMLTempPrefix) {
+		sum := sha256.New()
+		if _, err := io.Copy(sum, io.NewSectionReader(file, 0, info.Size())); err == nil {
+			return fmt.Sprintf("%s\x00sha256:%x", path, sum.Sum(nil))
+		}
 	}
 	return fmt.Sprintf("%s\x00%d\x00%d", path, info.Size(), info.ModTime().UnixNano())
 }
