@@ -318,7 +318,7 @@ func TestMemoryWatchdogKillsLargestToolGroup(t *testing.T) {
 	if len(kills) != 2 || !containsMemoryIDs(kills, build, worker) {
 		t.Fatalf("killed %v, want only the largest build and its compiler", kills)
 	}
-	if len(notices) != 1 || !strings.Contains(notices[0], `build-session: The runner stopped the "build" tool process group (PID 20) because memory excluding reclaimable cache reached 934 MiB of the container's 1024 MiB limit.`) {
+	if len(notices) != 1 || !strings.Contains(notices[0], `build-session: The runner stopped the "build" tool process group (PID 20) because memory excluding reclaimable cache reached 934 MiB of the container's 1024 MiB limit. `+memorySandboxHint) {
 		t.Fatalf("notices: %v", notices)
 	}
 	t.Log(notices[0])
