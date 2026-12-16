@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -266,5 +267,74 @@ describe('Review’s head across spaces', () => {
     expect(html).toContain(`<div class="rv-sub">${proposals} proposals from 2 sessions · oldest`);
     // The banner that opens this page says the same number first.
     expect(wikiProposalsBanner(spaces, 'orbit')).toBe(`${proposals} proposals to review · 2 in wikova`);
+  });
+});
+
+/**
+ * Review across every space lists cards of several wikis together, so each card says which wiki it is in; one
+ * wiki's own Review does not repeat its name. A spot check (contract `reviewModes.spotChecks`) is something the
+ * review mode already applied, and its card says so and what each answer does — an ordinary proposal does not.
+ */
+describe('Review — which wiki, and a spot check', () => {
+  const SPACES = [
+    { id: 'orbit', slug: 'github-com-jianghailong-xy-orbit', title: 'orbit', repoUrlNorm: 'github.com/jianghailong-xy/orbit', pendingOps: 1 },
+    { id: 'wikova', slug: 'github-com-jianghailong-xy-wikova', title: 'wikova-data', repoUrlNorm: 'github.com/jianghailong-xy/wikova', pendingOps: 0 },
+  ];
+  const SPOT_ADD = op({ op: 'add', appliedByMode: 'automatic', spotCheck: true, payload: { entry: { kind: 'concept', title: 'wikova_users_online counts distinct authenticated SSE users' } } } as Partial<WikiChangesetOp>);
+  const SPOT_AMEND = op({ op: 'amend', entryId: '0196b000-0000-7000-8000-00000000eeee', baseRevision: 1, appliedByMode: 'tiered', spotCheck: true, payload: { changes: { summary: 'Counted per user' } } } as Partial<WikiChangesetOp>);
+  const PROPOSAL = op({ op: 'add', spotCheck: false, payload: { entry: { kind: 'pitfall', title: 'An ordinary proposal' } } } as Partial<WikiChangesetOp>);
+  const QUEUE = [
+    changeset({ id: 'in-orbit', spaceId: 'orbit', ops: [PROPOSAL] }),
+    changeset({ id: 'in-wikova', spaceId: 'wikova', sessionId: null, origin: 'maintenance', ops: [SPOT_ADD, SPOT_AMEND] }),
+  ];
+
+  function render(spaceSlug: string | null, queue: WikiChangeset[] = QUEUE): HTMLElement {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const space = spaceSlug ? SPACES.find((row) => row.slug === spaceSlug)! : null;
+    client.setQueryData(['wiki', 'review', space?.id ?? null], space ? queue.filter((row) => row.spaceId === space.id) : queue);
+    client.setQueryData(['wiki', 'spaces'], SPACES);
+    const root = document.createElement('div');
+    root.innerHTML = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <WikiReviewPage spaceSlug={spaceSlug} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return root;
+  }
+  const cards = (root: HTMLElement) => [...root.querySelectorAll('.wk-prop')];
+  const titleOf = (card: Element) => card.querySelector('.wk-prop-t')!.textContent;
+
+  it('names each card’s wiki on Review across every wiki, first in its head', () => {
+    const root = render(null);
+    expect(cards(root).map((card) => [card.querySelector('.approval-head > :first-child')!.textContent, titleOf(card)])).toEqual([
+      ['orbit', 'An ordinary proposal'],
+      ['wikova', 'wikova_users_online counts distinct authenticated SSE users'],
+      ['wikova', expect.any(String)],
+    ]);
+  });
+
+  it('does not repeat the wiki’s name on that wiki’s own Review', () => {
+    const root = render('github-com-jianghailong-xy-wikova');
+    expect(cards(root)).toHaveLength(2);
+    expect(root.querySelector('.rv-space')).toBeNull();
+  });
+
+  it('says a spot check is already applied, and what Accept, Reject and leaving it do — for an add and an amend', () => {
+    const root = render(null);
+    const [proposal, spotAdd, spotAmend] = cards(root);
+    expect(spotAdd.querySelector('.wk-spot-check')!.textContent).toBe(
+      'Spot check · already applied · This entry is already live: the wiki applied it on its own and picked it for you to check. '
+        + 'Accept confirms it, Reject takes it out, and if you leave it, it stays.',
+    );
+    expect(spotAmend.querySelector('.wk-spot-check')!.textContent).toBe(
+      'Spot check · already applied · This change is already live: the wiki applied it on its own and picked it for you to check. '
+        + 'Accept confirms it, Reject puts back the version before it, and if you leave it, it stays.',
+    );
+    // An ordinary proposal keeps today's words.
+    expect(proposal.querySelector('.wk-spot-check')).toBeNull();
+    expect(proposal.textContent).not.toContain('Spot check');
+    expect(proposal.querySelector('.card-actions .note')!.textContent).toBe('Accepting makes it Confirmed');
   });
 });
