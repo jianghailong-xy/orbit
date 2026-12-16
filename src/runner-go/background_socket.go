@@ -232,8 +232,7 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 		return
 	}
 	if req.Op == memoryToolExitOp {
-		s.reportMemoryToolExit(conn, req.Args)
-		writeBgResponse(conn, bgSocketResponse{OK: true})
+		writeBgResponse(conn, bgSocketResponse{OK: true, Result: map[string]string{"notice": s.reportMemoryToolExit(conn, req.Args)}})
 		return
 	}
 	writeBgResponse(conn, s.handle(req))

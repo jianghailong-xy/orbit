@@ -63,7 +63,7 @@ type memoryWatchdog struct {
 
 	mu              sync.Mutex
 	roots           map[memoryProcessID]memoryRoot
-	watchdogVictims map[memoryProcessID]bool
+	watchdogVictims map[memoryProcessID]string
 
 	// Only the sampling goroutine uses these. Remember observed tools across reparenting.
 	tools         map[memoryProcessID]memoryGroup
@@ -374,23 +374,25 @@ func (w *memoryWatchdog) sample(now func() time.Time) {
 		return
 	}
 	w.settleUntil = time.Time{}
+	notice := fmt.Sprintf(
+		"The runner stopped %s (PID %d) because memory excluding reclaimable cache reached %d MiB of the container's %d MiB limit. %s",
+		description, victim.leader.pid, (limit-available)>>20, limit>>20, memorySandboxHint)
 	killed := false
 	w.mu.Lock()
 	for _, id := range groups[victim].members {
 		if w.kill(id) {
 			if w.watchdogVictims == nil {
-				w.watchdogVictims = make(map[memoryProcessID]bool)
+				w.watchdogVictims = make(map[memoryProcessID]string)
 			}
-			w.watchdogVictims[id] = true
+			// Kept for the shell launcher, which hands it to the agent in the tool's output.
+			w.watchdogVictims[id] = notice
 			killed = true
 		}
 	}
 	w.mu.Unlock()
 	if killed {
 		w.settleUntil = now().Add(memoryWatchdogSettleWindow)
-		w.notify(victim.session, fmt.Sprintf(
-			"The runner stopped %s (PID %d) because memory excluding reclaimable cache reached %d MiB of the container's %d MiB limit. %s",
-			description, victim.leader.pid, (limit-available)>>20, limit>>20, memorySandboxHint))
+		w.notify(victim.session, notice)
 	}
 }
 

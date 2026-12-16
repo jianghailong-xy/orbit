@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -47,35 +49,38 @@ func watchMemoryTool(ctx context.Context, session string) func(int) {
 	return func(int) {}
 }
 
-func (w *memoryWatchdog) reportKernelOOM(session string, pid, parent int, before uint64) {
+// reportKernelOOM returns the notice for the tool's memory kill, the watchdog's or the kernel's,
+// or "" when the tool did not end that way.
+func (w *memoryWatchdog) reportKernelOOM(session string, pid, parent int, before uint64) string {
 	// A self-hosted runner's watchdog only raises OOM scores: it reads no
 	// cgroup counters and cannot tell a kernel kill from any other.
 	if w.scoreOnly {
-		return
+		return ""
 	}
 	p, status, _ := readMemoryProcessStat("/proc/"+strconv.Itoa(pid), pid)
 	if p.ppid != parent || !status.Signaled() || status.Signal() != unix.SIGKILL {
-		return
+		return ""
 	}
 	// Serialize with the watchdog's signal and record. A cgroup counter alone
 	// cannot distinguish its SIGKILL from a kernel kill in another tool.
 	w.mu.Lock()
-	watchdogStopped := w.watchdogVictims[p.memoryProcessID]
+	watchdogNotice, watchdogStopped := w.watchdogVictims[p.memoryProcessID]
 	w.mu.Unlock()
 	if watchdogStopped {
-		return
+		return watchdogNotice
 	}
 	after, ok := w.readOOMKills()
 	if !ok || after <= before {
-		return
+		return ""
 	}
 	limit, _, ok := w.readMemory()
 	if !ok || limit == 0 {
-		return
+		return ""
 	}
 	message := fmt.Sprintf("The kernel stopped the tool process (PID %d) because the container ran out of memory. The container limit is %d MiB. %s", pid, limit>>20, memorySandboxHint)
 	logln("kernel OOM for session", publicID(session), message)
 	emitSessionNotice(session, map[string]interface{}{"subtype": "kernel_oom", "notice": message})
+	return message
 }
 
 // Claude owns and reaps its Bash children, and flattens a signal into a tool
@@ -107,9 +112,9 @@ func memoryToolClaudeEnv(env []string) []string {
 	return envWithValue(env, "CLAUDE_CODE_SHELL", path)
 }
 
-func runMemoryToolShell(args []string) int { return runMemoryToolShellIn(cgroupRoot, args) }
+func runMemoryToolShell(args []string) int { return runMemoryToolShellIn(cgroupRoot, args, os.Stderr) }
 
-func runMemoryToolShellIn(cgroup string, args []string) int {
+func runMemoryToolShellIn(cgroup string, args []string, stderr io.Writer) int {
 	if len(args) == 0 || !filepath.IsAbs(args[0]) {
 		return 126
 	}
@@ -143,9 +148,16 @@ func runMemoryToolShellIn(cgroup string, args []string) int {
 	awaitChildExit(pid)
 	_, status, _ := readMemoryProcessStat("/proc/"+strconv.Itoa(pid), pid)
 	if status.Signaled() && status.Signal() == unix.SIGKILL {
-		_, _ = bgSocketCall(socket, token, memoryToolExitOp, map[string]interface{}{
+		result, _ := bgSocketCall(socket, token, memoryToolExitOp, map[string]interface{}{
 			"pid": strconv.Itoa(pid), "oomKillsBefore": strconv.FormatUint(before, 10),
 		})
+		// The session notice reaches the person; the agent reads only the tool's output.
+		var reply struct {
+			Notice string `json:"notice"`
+		}
+		if json.Unmarshal(result, &reply) == nil && reply.Notice != "" {
+			fmt.Fprintln(stderr, "\n"+reply.Notice)
+		}
 	}
 	_ = cmd.Wait()
 	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
@@ -156,22 +168,24 @@ func runMemoryToolShellIn(cgroup string, args []string) int {
 	return cmd.ProcessState.ExitCode()
 }
 
-func (s *bgJobService) reportMemoryToolExit(conn net.Conn, args map[string]interface{}) {
+// reportMemoryToolExit returns the notice for a tool the watchdog or the kernel stopped, or "".
+func (s *bgJobService) reportMemoryToolExit(conn net.Conn, args map[string]interface{}) string {
 	w := activeMemoryWatchdog.Load()
 	c, ok := conn.(*net.UnixConn)
 	pid, pidErr := strconv.Atoi(getString(args, "pid"))
 	before, countErr := strconv.ParseUint(getString(args, "oomKillsBefore"), 10, 64)
 	if w == nil || !ok || pidErr != nil || pid <= 0 || countErr != nil {
-		return
+		return ""
 	}
 	raw, err := c.SyscallConn()
 	if err != nil {
-		return
+		return ""
 	}
 	var peer *unix.Ucred
 	if raw.Control(func(fd uintptr) {
 		peer, _ = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	}) == nil && peer != nil && peer.Pid > 0 {
-		w.reportKernelOOM(s.sessionID, pid, int(peer.Pid), before)
+		return w.reportKernelOOM(s.sessionID, pid, int(peer.Pid), before)
 	}
+	return ""
 }
