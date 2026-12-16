@@ -625,6 +625,8 @@ HPC's background jobs first, and a phase's driver would have died with them.
 - **The whole of `go test ./...`.** runner-go's suite takes over half an hour on four quiet cores, and these runners have
   two busy ones. So it was split: every package's test binary built from an empty cache, and a fixed slice of the tests
   themselves, about 230 of 5,300.
+- **Gate 1 more than once.** One build was followed for its 30 minutes. The reclaim was run by hand, because the guest agent
+  that would do it does not exist yet.
 - **A quiet cluster.** Every run shared .3 with live runners and sandboxes, and Ceph's disks with other sessions' test
   suites. The pairs make the comparison fair, but the seconds themselves are not what a quiet node would give.
 - **runc's whole CPU cost.** The host's kernel threads do part of runc's writeback, and no Pod is charged for them. So the
