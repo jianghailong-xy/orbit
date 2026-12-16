@@ -1558,6 +1558,10 @@ describe('wiki contract', () => {
     expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
     expect(challenge.triage.selection).toMatch(/across all attempts.*replay on a newer snapshot resumes the same selection/u);
     expect(challenge.triage.apply).toMatch(/Each finding is recorded atomically.*one automatic maintenance changeset.*run's circuit breaker/u);
+    // A keep repairs a confirmed entry's file reference, and nothing it says (owner, 2026-12-16).
+    expect(challenge.triage.repair).toMatch(/anchor check filed.*all missing.*trust confirmed.*keep.*research\.moved.*anchors alone.*circuit breaker.*Revert run/u);
+    expect(challenge.ownerQueue.owners).toMatch(/triage\.repair.*never stays out of Review for good/u);
+    expect(CONTRACT.reviewModes.floors.ownerVouchedWaits).toMatch(/triage\.repair.*anchors alone/u);
     expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
     expect(challenge.triage.method).toBe(WIKI_CHALLENGE_TRIAGE.method);
     expect(challenge.triage.asksMax).toBe(WIKI_CHALLENGE_TRIAGE.asksMax);
