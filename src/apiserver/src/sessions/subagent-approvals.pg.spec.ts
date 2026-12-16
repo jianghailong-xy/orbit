@@ -8,6 +8,8 @@
  *      its read-only flag (the runner withholds its edit tools: 9f64a96f5).
  *   1b. No exemption: an Auto parent's SubAgent asking for bypassPermissions is refused too (isWiderThanParent),
  *      while a Bypass parent's may run anything.
+ *   1c/1d. On Antigravity, whose Auto starts every shell command unasked, a Don't Ask parent's SubAgent asking for
+ *      Auto is refused and an Auto parent's runs in Auto.
  *   2. Approvals. A SubAgent's card is filed under the parent's session, names its run, and carries the child's
  *      call id prefixed with the run id. The parent's own calls returning — its own Bash and the `delegate` call
  *      itself — collect the parent's card and leave the SubAgent's; so does the parent's turn ending, and the
@@ -186,23 +188,31 @@ test('SubAgent permissions and approvals', { skip, concurrency: 1, timeout: 300_
     assert.equal(anything.status, 'RUNNING', "a Bypass parent's SubAgent may run anything");
   });
 
-  for (const mode of ['dontAsk', 'auto']) {
-    await t.test(`(1c) a ${mode} parent cannot name Auto for an Antigravity SubAgent`, async () => {
-      const { sessionId } = await parent(mode, 'antigravity');
-      await assert.rejects(
-        subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_agy_auto', permissionMode: 'auto' })),
-        (err: unknown) => {
-          assert.ok(err instanceof ForbiddenException);
-          assert.equal(err.getStatus(), 403);
-          const response = err.getResponse() as { code: string; message: string };
-          assert.equal(response.code, PERMISSION_MODE_WIDER_THAN_SESSION);
-          assert.match(response.message, /runs as bypassPermissions/);
-          return true;
-        },
-      );
-      assert.equal(await db.subagentRun.count({ where: { sessionId } }), 0);
-    });
-  }
+  await t.test('(1c) a dontAsk parent cannot name Auto for an Antigravity SubAgent: its Auto runs commands unasked', async () => {
+    const { sessionId } = await parent('dontAsk', 'antigravity');
+    await assert.rejects(
+      subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_agy_auto', permissionMode: 'auto' })),
+      (err: unknown) => {
+        assert.ok(err instanceof ForbiddenException);
+        assert.equal(err.getStatus(), 403);
+        const response = err.getResponse() as { code: string; message: string };
+        assert.equal(response.code, PERMISSION_MODE_WIDER_THAN_SESSION);
+        assert.match(response.message, /runs in "dontAsk".*"auto"/);
+        assert.match(response.message, /On Antigravity CLI that mode starts every shell command and background job without asking\./);
+        assert.doesNotMatch(response.message, /runs as bypassPermissions/);
+        return true;
+      },
+    );
+    assert.equal(await db.subagentRun.count({ where: { sessionId } }), 0);
+  });
+
+  await t.test('(1d) an auto parent can name Auto for an Antigravity SubAgent, and it runs in Auto', async () => {
+    const { sessionId } = await parent('auto', 'antigravity');
+    const run = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_agy_auto', permissionMode: 'auto' }));
+    assert.equal(run.status, 'RUNNING');
+    assert.equal(run.exec.permissionMode, 'auto');
+    assert.equal(await db.subagentRun.count({ where: { sessionId } }), 1);
+  });
 
   await t.test('(2) a SubAgent\'s card survives its parent\'s calls and turn, and goes with its run', async () => {
     const f = await parent('default');

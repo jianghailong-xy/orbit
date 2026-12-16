@@ -12,8 +12,8 @@ import (
 
 const cursorSandboxInstallTimeout = 2 * time.Minute
 
-// cursorEscapeAuthNotice explains the fail-closed gate on unsupported platforms.
-const cursorEscapeAuthNotice = "Cursor Auto asks about inline scripts because this platform cannot authenticate commands leaving the command sandbox."
+// cursorEscapeAuthNotice says why an unsupported platform runs Auto's commands unsandboxed.
+const cursorEscapeAuthNotice = "Cursor Auto runs commands outside Orbit's command sandbox because this platform cannot authenticate commands leaving it."
 
 // Only the installation outcome is process-wide; availability and writable roots
 // must be probed again for each session.
@@ -109,6 +109,6 @@ func (b *cursorPermissionBridge) prepareSandbox(ctx context.Context, job *Claime
 	b.sandbox, reason = installer.ensure(ctx, job, b.workspace, detect, install)
 	b.sandboxInForce = b.sandbox != nil
 	if reason != "" {
-		b.sandboxNotice = "Cursor Auto asks for approval for inline scripts because the command sandbox is unavailable: " + reason
+		b.sandboxNotice = "Cursor Auto runs commands outside Orbit's command sandbox because it is unavailable: " + reason
 	}
 }

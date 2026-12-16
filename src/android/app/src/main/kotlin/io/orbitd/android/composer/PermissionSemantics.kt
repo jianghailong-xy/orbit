@@ -167,11 +167,10 @@ internal object PermissionSemanticsTable {
                     unapproved = UNAPPROVED_ALLOW,
                     approvalSupport = approvalSupport,
                     honored = true,
-                    note = "Edits and commands inside the workspace and temporary directories run without asking. " +
-                        "A command that must write elsewhere runs outside the file sandbox: Orbit allows a " +
-                        "routine one itself (a commit in an isolated worktree, a build cache) and asks you " +
-                        "about the rest, such as a push or an install. Third-party MCP tools ask you first. " +
-                        beyondFiles("ask you first"),
+                    note = "Edits and commands inside the workspace and temporary directories run without asking, " +
+                        "and so does any other shell command, such as a push or an install. A file tool’s write " +
+                        "beyond them and the uploads directory, and third-party MCP tools, ask you first. " +
+                        beyondFiles("run without asking"),
                 )
                 MODE_DEFAULT -> Semantics(
                     mode = mode,
@@ -224,8 +223,8 @@ internal object PermissionSemanticsTable {
                     approvalSupport = approvalSupport,
                     honored = true,
                     note = "Edits inside the workspace and in temporary directories run without asking and are not reviewed. " +
-                        "Orbit allows a routine command itself and asks you about the rest, such as a push or an install, " +
-                        "and about other edits, MCP tools and web fetches.",
+                        "Orbit runs every command itself without asking and asks you about other edits, MCP tools " +
+                        "and web fetches.",
                 )
                 MODE_ACCEPT_EDITS -> Semantics(
                     mode = mode,

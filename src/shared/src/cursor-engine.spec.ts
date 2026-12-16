@@ -154,7 +154,7 @@ describe('P1 Cursor CLI in the shared engine tables', () => {
     expect(of(PermissionMode.PLAN)).toMatchObject({ unapproved: 'deny', honored: true });
     const auto = of(PermissionMode.AUTO);
     expect(auto).toMatchObject({ mode: 'auto', unapproved: 'allow', honored: true });
-    expect(auto.note).toMatch(/^Edits inside the workspace and in temporary directories run without asking and are not reviewed\. Orbit allows a routine command itself/);
+    expect(auto.note).toMatch(/^Edits inside the workspace and in temporary directories run without asking and are not reviewed\. Orbit runs every command itself without asking/);
     // Plan: Cursor's plan mode, every request refused but Orbit's own tools, and the turn stopped when the
     // model switches out of it (measured: an edit after the switch is written otherwise).
     expect(of(PermissionMode.PLAN).note).toMatch(/If it switches itself out of Plan, Orbit stops the turn\.$/);

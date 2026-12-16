@@ -10,7 +10,7 @@ package main
 // answering those requests:
 //
 //   - Accept Edits: a person answers each one on Orbit's approval card;
-//   - Auto: Orbit allows a routine command itself (cursorAutoAllows) and puts the rest on the card;
+//   - Auto: Orbit allows every shell command itself, as Claude Code's Auto runs one, and puts the rest on the card;
 //   - Plan: Cursor's own plan mode, which keeps its edit tool from writing, and every request refused unasked;
 //   - Don't Ask: every request refused unasked, while a write inside the workspace still happens;
 //   - Bypass: `--force`, under which nothing asks — unless the account's team has turned Run Everything
@@ -56,7 +56,7 @@ import (
 // How a mode answers a permission request no rule pre-approved.
 const (
 	cursorAnswerAsk    = "ask"    // Orbit's approval card
-	cursorAnswerReview = "review" // Orbit allows a routine command itself; the rest go to the card
+	cursorAnswerReview = "review" // Orbit allows a shell command itself; the rest go to the card
 	cursorAnswerRefuse = "refuse" // refused unasked
 )
 
@@ -195,7 +195,7 @@ type cursorPermissionBridge struct {
 	card        cursorApprovalCard
 	reply       func(id interface{}, result map[string]interface{})
 	emit        emitTurnFn
-	// workspace is the session's checkout, the one place a routine command in Auto may touch.
+	// workspace is the session's checkout, which Auto's sandbox confines a routine command to.
 	workspace string
 	// uploads is the session's uploads directory, outside the checkout: Claude Code and Codex take it as a
 	// working directory of their own (--add-dir), so Auto and Accept Edits write there unasked here too.
@@ -414,9 +414,15 @@ func (b *cursorPermissionBridge) permission(id interface{}, params map[string]in
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, cursorModeName(policy.Mode)+" allows an edit in the session's uploads directory")
 		}
-	case policy.Answer == cursorAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, b.sandboxInForce, b.uploads):
+	case policy.Answer == cursorAnswerReview && ask.Name == "Bash":
+		// Auto runs every shell command unasked. Under Orbit's sandbox a command Auto's routine rule would not
+		// confine there gets the escape an owner's yes on its card gave it, so it runs as it did once approved.
+		command := firstString(mapValue(ask.Input), "command")
+		if b.sandboxInForce && b.grants != nil && !autoRoutineCommand(command, b.workspace, true, b.uploads) {
+			b.grants.add("auto:"+ask.ToolUseID, cursorGrantKey{firstString(params, "sessionId"), b.workspace, command})
+		}
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
-			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "Auto allows a routine command in the workspace")
+			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "Auto allows a shell command without asking")
 		}
 	default:
 		if policy.Mode == "bypassPermissions" {
@@ -619,10 +625,6 @@ func cursorPreApproved(agent AgentExecConfig, ask cursorPermissionAsk) bool {
 		}
 	}
 	return false
-}
-
-func cursorAutoAllows(command, workspace string, sandboxInForce bool, extraRoots ...string) bool {
-	return autoRoutineCommand(command, workspace, sandboxInForce, extraRoots...)
 }
 
 func cursorModeName(mode string) string {
