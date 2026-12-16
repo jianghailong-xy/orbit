@@ -1,0 +1,17 @@
+{
+  "sample": "denied-cancelled-mid-reply",
+  "agy_version": "1.5.31",
+  "measured": "2026-12-15, Linux amd64, real agy with testdata/mockgemini, permission mode dontAsk (TestAntigravityContractDefaultModeRefusesUnapproved); each write to agy's log delayed 3 ms (strace -e inject=write:delay_exit=3000)",
+  "argv": [
+    "--gemini_dir=/work/scratch/antigravity",
+    "--print=",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--disable-slash-commands",
+    "--print-timeout=0s"
+  ],
+  "exit_code": null,
+  "note": "agy refuses the command, tells the model, and only then cancels its own turn: the cancel lands inside the model's next reply, whose step ends ERROR with no text. The result is ERROR \"context canceled by user\" and agy exits. The exit code was not captured in this run: the test ended the session first."
+}

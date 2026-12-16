@@ -1,0 +1,1 @@
+{"event": "user", "message": {"content": "make the file\nmock:tool run_command {\"CommandLine\":\"touch /work/repo/denied.txt\",\"Cwd\":\"/work/repo\",\"WaitMsBeforeAsync\":10000}\nmock:text unreachable"}}
