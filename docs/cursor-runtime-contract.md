@@ -567,6 +567,15 @@ plan/ask 两列见 [`analysis/plan-and-ask-modes-concurrent.json`](evidence/curs
 
 ### 5.4 对 Orbit 权限模式的含义（本节给事实，P5c 的映射见 §16.5）
 
+Cursor Auto (2026-12-16, owner decision: Auto behaves like Claude's on every engine): Auto allows
+every shell command itself — being non-routine no longer puts a command on a card. The classifier
+below still runs, but only to place the command: with the session sandbox in force, a command it
+calls routine stays sandboxed, and any other runs on the one-use escape grant an owner's yes used
+to create (§8.5); without the sandbox the command simply runs. What still reaches a card in Auto:
+an edit outside the workspace and the uploads directory, an MCP tool and a web fetch
+(`TestCursorAutoRunsEveryShellCommandUnasked`). The entries below are the policy as measured
+before that change, kept for the classifier's marker list, which still decides the escape grant.
+
 Cursor Auto sandbox policy (2026-11-08): when the session's command sandbox is in force,
 Orbit may answer `allow-once` for inline interpreter scripts (`python3 -c`, `node -e`,
 and Python/Node/Ruby/Perl/shell heredocs). The sandbox enforces writable roots.
@@ -595,7 +604,7 @@ exact-command grant as a person's click (§8.5); runner classifier allows stay s
 | Orbit 模式 | 能否强制 | 依据 |
 | --- | --- | --- |
 | `bypassPermissions` | 能：`--force`（团队否决时退回白名单，见上） | 【实测；`p5c/bypass`：没有任何权限请求】 |
-| `auto` | 能：默认白名单 + Orbit 自己的请求级分类（P5c 不用 `--force`）：例行命令由 runner 直接允许，其余出卡 | 【实测 `p5c/auto`：`touch` 由 Orbit 的规则直接允许；`git push` 出卡，被拒】 |
+| `auto` | 能：默认白名单 + Orbit 自己的请求级应答（P5c 不用 `--force`）：shell 命令由 runner 直接允许（2026-12-16 起不再区分例行与否；沙箱在时非例行命令带逃逸授权运行），工作区与 uploads 外的写、MCP 工具和 web fetch 出卡 | 【实测 `p5c/auto`：`touch` 由 Orbit 直接允许；当时 `git push` 出卡——2026-12-16 起同样直接允许（`TestCursorAutoRunsEveryShellCommandUnasked`）】 |
 | `acceptEdits` | 能：默认白名单。工作区写不问，shell/MCP/fetch 和工作区外的写由 Orbit 审批卡应答 | 【实测；`p5c/accept-edits-allow-deny`】 |
 | `dontAsk` | 部分：默认白名单 + Orbit 对每个请求自动 `reject-once`。工作区写仍会发生 | 【实测；`p5c/dont-ask`：不出卡，命令被拒，工作区内写文件照样发生，Orbit 自己的工具照常】 |
 | `default`（编辑前要问） | **不能**：工作区写永远不问，ACP 没有把它变成请求的开关（`promptWorkspaceWrites` 不经配置传入【源码 I@4607944】） | 【实测 + 源码】 |
@@ -877,7 +886,9 @@ exact-command grant as a person's click (§8.5); runner classifier allows stay s
    NUL 终止载荷严格对应，不 trim、不重排、不重新 quote、不按 shell 语义归一化；拒绝缺失/多余 NUL 或无法识别的编码。
    如索引使用 hash，仍核对完整键，不能仅凭 hash 相等授权。cwd 从该调用的执行上下文取得，不能总是假设为 workspace。
    无法确定 cwd/载荷时不创建 grant。每次批准对应独立的一份计数，重复答复按 permission request 去重，不能重复加数。
-   Runner classifier allows, unasked CLI commands, denials, and cancellations create no grant.
+   Unasked CLI commands, denials, and cancellations create no grant. Since 2026-12-16 Auto allows every shell
+   command itself: an allow of a command the routine rule confines to the sandbox creates no grant, and an allow
+   of any other command creates one, as an owner's yes does.
 2. **存储与消费**：grant 放在 runner 管理、sandbox 不可写且在可写 roots 以外的会话私有存储中，带短 TTL 和会话代次。
    `orbit-bash` 识别固定 loader 后读取完整 fd 5 命令，在执行前向 broker 请求原子消费一份精确匹配且未过期的 grant。
    读取不能丢失或改变载荷：必须把同样的字节重新接回 fd 5，使原 loader 仍得到同一命令；不认识布局就不读取/不消费，走 sandbox。
@@ -889,8 +900,8 @@ exact-command grant as a person's click (§8.5); runner classifier allows stay s
    并保证消费成功后执行的就是核对过的命令；在决定前还原 HOME、清除 CLI 凭据，并防止请求者替换启动文件、载荷或执行环境。
    Unix socket 同 UID 检查本身不足以做到这些。只消费未过期 grant，锁内检查/扣减且仅回一次决定，旧会话代次不可重用。
 4. **并发、相同命令、后台**：不同键分别计数；相同键用同一个原子计数器，N 份批准最多容许 N 次逃逸，08/09 中只有一份批准时
-   最多一个逃逸，其余仍 sandbox。`cursorAutoAllows(command, workspace)` 是确定性的；在同一个 workspace/policy 下，同文本的
-   sibling 若走 permission request 也会得到同样分类，不能仅靠调度把 Auto 文本变成高风险文本，拒绝的请求也不会执行。
+   最多一个逃逸，其余仍 sandbox。`autoRoutineCommand(command, workspace, …)` 是确定性的；在同一个 workspace/policy 下，同文本的
+   命令得到同样的"留在沙箱还是带逃逸授权"判定，不能仅靠调度把 Auto 文本变成高风险文本，拒绝的请求也不会执行。
    这个论证不是 PID 关联；env 相等是本次记录的事实，不是关于以后所有调用的保证。broker 必须执行上一条的身份和上下文检查，
    不得把同文本当作允许任意 caller/环境冒充该会话的理由。后台执行只在启动时消费一次，子进程不继承可复用的 grant，后续调用另行匹配。
 5. **失败与残余竞争**：快照、未知 argv/fd 布局、broker 不可达、身份/上下文不确定、没有 grant、过期或会话结束，一律 sandbox。
@@ -921,7 +932,9 @@ recorded in runner job `bgj_5bc8ee3a6de0`; it is a Bash replay, not a real CLI e
 
 In Auto with a usable OS sandbox, `orbit-bash` keeps its existing HOME/environment
 restoration, then invokes the runner's shell helper. Unknown invocations, snapshots,
-unasked commands and runner classifier Auto approvals all stay sandboxed.
+unasked commands and Auto approvals of commands the routine rule confines to the sandbox
+all stay sandboxed; since 2026-12-16 an Auto approval of any other command carries the
+escape grant it created.
 The helper recognizes the pinned argv/loader and a single NUL-terminated UTF-8
 fd-5 payload; it replays those exact bytes when no grant is available. Invalid,
 oversized, or ambiguous payloads fail without executing. Failed sandbox commands
@@ -1037,7 +1050,8 @@ implementation cannot be used unchanged.** The recorded loader and fd-5 NUL fram
 match Linux. Request IDs are shared within a turn, and argv/env contain neither
 an approval flag nor the ACP toolCallId. Thus approval must still be recorded before
 `allow-once`, matched against the complete conversation/cwd/command key, and consumed
-atomically once; unasked and classifier-approved commands receive no escape grant.
+atomically once; unasked commands and Auto approvals of commands the routine rule confines receive no escape grant
+(since 2026-12-16 an Auto approval of any other command carries one).
 Identical concurrent commands still require count semantics rather than PID attribution.
 The fresh-Bash approved path in §8.5.1 must remain independent of Cursor's persisted
 snapshot. This is an input-compatibility finding, not a successful macOS broker test.
@@ -1095,7 +1109,8 @@ cannot authorize a new process at that PID.
 
 `cursorEscapeAuthSupported()` now returns true for Linux and Darwin. Auto uses
 Seatbelt on macOS when the existing detection trial succeeds; inline scripts may
-run without a card inside that sandbox. Person approvals and standing rules alone
+run without a card inside that sandbox. Person approvals and standing rules — and,
+since 2026-12-16, Auto's allow of a command the routine rule would not confine —
 create escape grants. A successful Mac backend no longer emits the old notice
 about unavailable caller authentication. A failed sandbox detection still emits
 the English unavailable-backend notice and retains the existing approval policy.
@@ -1580,7 +1595,7 @@ env:  三层，后面的覆盖前面的（见下）：白名单（PATH、LANG、
 | Orbit 模式 | 启动参数（`acp --disable-auto-update --disable-indexing` 之后） | Cursor 模式 | Orbit 对权限请求的处理 | 实测 |
 | --- | --- | --- | --- | --- |
 | `acceptEdits`（没指定模式时的默认，D6） | `--disable-project-configs` | agent | 审批卡；卡上的「总是允许」回 `allow-once`（§5.2） | `p5c/accept-edits-allow-deny`、`p5c/allow-always` |
-| `auto` | Same as above; no `--force` | agent | Routine commands receive `allow-once`; all others get a card. With the session sandbox in force, any command — inline scripts and heredocs included — may run after high-impact marker checks over the full command and body, and may read outside the workspace; `git worktree list` and `$(…)` around a routine command are routine. Without it, the original Codex Auto and workspace checks apply, including refusal of interpreter heredocs and of any path outside the workspace. See §5.4 for the retained card boundaries. | `p5c/auto`; `TestCursorAutoSandboxInline`, `TestCursorAutoSandboxReads` |
+| `auto` | Same as above; no `--force` | agent | Every shell command receives `allow-once` (2026-12-16: the routine split is gone); an edit outside the workspace and the uploads directory, an MCP tool and a web fetch get a card. With the session sandbox in force, a command the routine rule confines stays sandboxed, and any other runs on the one-use escape grant an owner's yes used to create. See §5.4 for the retained card boundaries. | `p5c/auto`; `TestCursorAutoRunsEveryShellCommandUnasked`; `TestCursorAutoSandboxInline`, `TestCursorAutoSandboxReads` |
 | `plan` | 同上 | plan，每轮发 prompt 前核对 | 一律 `reject-once`，不出卡；提问和计划照常出卡；看到 `switch_mode` 工具卡就终止这一轮（§4.2） | `p5c/plan`、`p5c/plan-switch-mode` |
 | `dontAsk` | 同上 | agent | 一律 `reject-once`，不出卡；提问回 `skipped`，计划回 `rejected`；工作区内的写照样发生，模式说明如实写明 | `p5c/dont-ask` |
 | `bypassPermissions` | `--force --disable-project-configs` | agent | 不会来请求；团队否决 Run Everything 时来了就出卡问人，每个进程提示一次（§5.3） | `p5c/bypass`；团队否决只有回放 |

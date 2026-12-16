@@ -288,7 +288,7 @@ export const DSH_PERMISSION_MODES: readonly PermissionMode[] = [
  * (docs/cursor-runtime-contract.md §5.4, §16.5). In every mode a write inside the workspace runs
  * without asking. Accept Edits is its default allowlist, with commands, MCP tools and web fetches
  * asking through Orbit's card; Plan adds Cursor's own plan mode and Orbit refuses every request; Auto
- * is Orbit's own review of each request (the runner allows a routine command, the rest go to the
+ * is Orbit's own review of each request (the runner allows a shell command itself, the rest go to the
  * card); Don't Ask refuses every request too; Bypass is `--force`. Default (ask before an edit) cannot
  * be kept, so it is refused (D6).
  */

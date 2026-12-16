@@ -37,8 +37,10 @@ import type { ApprovalSupport, PermissionSemantics, RunnerModelCatalog } from '.
  *                       primitives — but not every tool, and Don't Ask is still not enforced
  *                       (see below).
  *  - DSH      partial — measured on 0.2.0-rc.2 (P4): only a file-sandbox escalation raises an
- *                       ACP approval, which the runner bridges to the same card, once — in Auto
- *                       only when it is not routine (dshAutoRoutineEscalation). Orbit's tool gate
+ *                       ACP approval, which the runner bridges to the same card, once. In Auto the
+ *                       runner answers every shell command's ask itself (AutoAllows), an escalation
+ *                       or the tool gate's; a file tool's write outside the workspace and the
+ *                       uploads directory and a third-party MCP tool still ask. Orbit's tool gate
  *                       asks the same way before a command that acts on another system and before
  *                       a third-party MCP tool. Reads, web tools, Orbit's MCP tools and other
  *                       sandboxed commands never ask; subagent tools are removed because their
@@ -80,26 +82,29 @@ const ASK_MODES: ReadonlySet<string> = new Set([
 
 /**
  * Modes whose unapproved actions are allowed rather than asked about. Bypass never asks. Auto
- * promises that for routine work, on every runtime, and leaves the rest to the runtime's own
- * judgement of what must reach a person — a boundary crossing or a high-impact action such as a
- * push, a deploy, an install or data leaving the machine. Each runtime keeps it its own way, and
- * where one falls short its session note says so:
+ * runs shell commands and background jobs without asking on every runtime but Codex, whose own
+ * reviewer sees them first, and Pi, which keeps its sandbox and its routine rule for an
+ * unsandboxed command. What is not a shell command — an edit outside the workspace, a third-party
+ * MCP tool, a web fetch — is left to the runtime's own judgement of what must reach a person.
+ * Each runtime keeps it its own way, and where one falls short its session note says so:
  *  - CLAUDE: Claude Code's Auto mode and its classifier.
  *  - CODEX: a workspace-write sandbox without network; codexAutoApproval allows routine requests,
  *    the rest go to Codex's reviewer and then to the card. On an Orbit Cloud runner Codex's sandbox
  *    is off and the Pod is the only boundary: no file or network limit of Codex's own
  *    (deploy/managed-runner/README.md, "Isolation model"). No note says so, by the owner's ruling,
  *    as none does for Chromium's --no-sandbox there.
- *  - DSH: a workspace-write file sandbox; dshAutoRoutineEscalation allows routine escalations, the
- *    rest reach the card, as do commands its tool gate names (dshToolGateRules) and third-party MCP
- *    tools. Other commands that write no files, network ones included, are not reviewed.
- *  - CURSOR: no sandbox; the runner allows a command Cursor CLI asks about when it is routine and stays
- *    in the workspace (cursorAutoAllows), and every other request — MCP tools, web fetches, a push or an
- *    install — reaches the card. Edits inside the workspace never ask, and are not reviewed.
- *  - ANTIGRAVITY ACP sessions: no sandbox; agy runs accept-edits, so edits inside the workspace never ask, and the
- *    runner allows a command agy asks about when it is routine and stays in the workspace
- *    (cursorAutoAllows) and an edit in the session's uploads directory; every other request reaches
- *    the card (handlePermissionRequest).
+ *  - DSH: a workspace-write file sandbox; in Auto the runner allows every shell command itself, an
+ *    escalation or the tool gate's, and an edit in the uploads directory, while a file tool's write
+ *    outside the workspace and uploads and a third-party MCP tool still reach the card.
+ *  - CURSOR: no sandbox of its own; in Auto the runner allows every command Cursor CLI asks about
+ *    itself, and every other request — MCP tools, web fetches, an edit outside the workspace and the
+ *    uploads directory — reaches the card. Under Orbit's session sandbox a command Auto's routine
+ *    rule would not confine gets the escape grant an owner's yes used to give, so it still runs.
+ *    Edits inside the workspace never ask, and are not reviewed.
+ *  - ANTIGRAVITY ACP sessions: no sandbox; agy runs accept-edits, so edits inside the workspace
+ *    never ask, and in Auto the runner allows every command agy asks about itself and an edit in
+ *    the session's uploads directory; every other request reaches the card
+ *    (handlePermissionRequest).
  *  - KIMI, OPENCODE: the CLI's own allow-everything mode; nothing is reviewed.
  * A runtime that offers Auto states its line here.
  */
@@ -336,11 +341,10 @@ export function derivePermissionSemantics(
         approvalSupport,
         honored: true,
         note:
-          'Edits and commands inside the workspace and temporary directories run without asking. ' +
-          'A command that must write elsewhere runs outside the file sandbox: Orbit allows a ' +
-          'routine one itself (a commit in an isolated worktree, a build cache) and asks you ' +
-          'about the rest, such as a push or an install. Third-party MCP tools ask you first. ' +
-          beyondFiles('ask you first'),
+          'Edits and commands inside the workspace and temporary directories run without asking, ' +
+          'and so does any other shell command, such as a push or an install. A file tool’s write ' +
+          'beyond them and the uploads directory, and third-party MCP tools, ask you first. ' +
+          beyondFiles('run without asking'),
       };
     }
     if (mode === PermissionMode.DEFAULT) {
@@ -404,8 +408,8 @@ export function derivePermissionSemantics(
         honored: true,
         note:
           'Edits inside the workspace and in temporary directories run without asking and are not reviewed. ' +
-          'Orbit allows a routine command itself and asks you about the rest, such as a push or an install, ' +
-          'and about other edits, MCP tools and web fetches.',
+          'Orbit runs every command itself without asking and asks you about other edits, MCP tools ' +
+          'and web fetches.',
       };
     }
     if (mode === PermissionMode.ACCEPT_EDITS) {

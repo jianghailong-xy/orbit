@@ -731,8 +731,10 @@ func renderAutoMatrixMarkdown(t *testing.T, b *strings.Builder) {
 	b.WriteString("\n## Auto across the eight engines\n\n")
 	b.WriteString("In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine ")
 	b.WriteString("command and for one Auto's routine rule would leave to a person: every engine but Codex runs both ")
-	b.WriteString("unasked, as Claude Code does, and Codex sends both to its own reviewer. On DeepSeek Harness, Cursor, ")
-	b.WriteString("Grok and Antigravity the shell tool's cell is what Orbit's permission bridge answers the engine's ask with.\n\n")
+	b.WriteString("unasked, as Claude Code does, and Codex sends both to its own reviewer. Pi, the ninth engine, keeps its ")
+	b.WriteString("own sandbox and is not in this table: in Auto it starts only a routine background job unasked, and any ")
+	b.WriteString("other asks first (background_gate.go). On DeepSeek Harness, Cursor, Grok and Antigravity the shell ")
+	b.WriteString("tool's cell is what Orbit's permission bridge answers the engine's ask with.\n\n")
 	b.WriteString("| Engine | Call | Routine command | Non-routine command |\n| --- | --- | --- | --- |\n")
 	for _, row := range autoMatrixRows(t) {
 		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", row.Engine, row.Call, row.Routine, row.Other)
