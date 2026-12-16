@@ -164,6 +164,8 @@ struct WorkspaceNavigationRow: View {
     var capacityHeld: Int = 0
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
+    /// A multi-machine workspace's "· 2 machines"; the iPhone drawer and iPad sidebar leave it off with the runner.
+    var showsMachineCount: Bool = true
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
@@ -197,7 +199,7 @@ struct WorkspaceNavigationRow: View {
                         .accessibilityLabel(warning)
                         .help(warning)
                 }
-                if let count = agent.machineCountLabel {
+                if showsMachineCount, let count = agent.machineCountLabel {
                     Text(" · \(count)")
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
@@ -2140,7 +2142,6 @@ func newSessionDraftIdentity(_ agent: Agent, folderID: String? = nil) -> String 
 struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
     #else
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
@@ -2168,21 +2169,14 @@ struct AgentConsoleDetail: View {
     #endif
 
     /// Whether the pane shows the new-session draft: the one ✎ / New session / ⌘N put on the stack,
-    /// and the pane's root on both iPad and macOS as well. The detail column is on screen beside the
-    /// session list, and web's right pane composes when no session is selected. The pane is at its
-    /// root with nothing on the stack, or only a folder's frame, which is the column's page rather
-    /// than the pane's (§3.3) — and on macOS also when a folded project column leaves no session open.
-    /// It is this view's reading of the root rather than a `.compose` frame the model pushes: both
+    /// and whenever no session is open, as web's right pane composes when none is selected. The detail
+    /// column is on screen beside the session list, so a folder's or a project's page alone on the
+    /// stack is that column's page (§3.3), not this pane's.
+    /// It is this view's reading of the stack rather than a `.compose` frame the model pushes: both
     /// iOS shells share the stack, and a frame pushed for the wide one would open the phone's on a
     /// draft instead of its list once the window narrows.
     private var showsDraft: Bool {
-        #if os(iOS)
-        return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
-        #else
-        return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
-            || (app.guestSessionID == nil && app.machineDraftRunnerID == nil
-                && app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil)
-        #endif
+        app.composingAgentSession || app.selectedAgentSessionID == nil
     }
 
     /// The workspace the draft runs in — matching `AgentContentColumn.workspaceList` so an open
@@ -2253,7 +2247,7 @@ struct AgentConsoleDetail: View {
         } else if app.selectedAgentSessionID == nil,
                   app.launchSnapshotRestoring || app.provisionalSessionPreloading {
             // Local snapshot / provisional transcript decode is finishing off-main (~5–15 ms):
-            // hold a clean canvas instead of flashing the empty draft or "Select a session".
+            // hold a clean canvas instead of flashing the empty draft.
             Color.clear
         } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
                   let id = draftAgentID, let agent = agents.agent(id) {
@@ -2307,32 +2301,9 @@ struct AgentConsoleDetail: View {
                 }
                 #endif
         } else {
-            #if os(iOS)
-            if SessionListPresentation.resolve(
-                isCompactWidth: horizontalSizeClass == .compact
-            ).showsPersistentScope {
-                ContentUnavailableView {
-                    Label("Select a session", systemImage: "bubble.left.and.bubble.right")
-                } description: {
-                    Text("The session transcript appears here.")
-                } actions: {
-                    if app.selectedAgentID != nil {
-                        Button {
-                            app.startComposingSession()
-                        } label: {
-                            Label("New Session", systemImage: "square.and.pencil")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-            } else {
-                ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("The session transcript appears here."))
-            }
-            #else
-            ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                   description: Text("The session transcript appears here."))
-            #endif
+            // No workspace to compose in, or the workspace list is still loading: the column beside
+            // this pane says which.
+            Color.clear
         }
     }
 }

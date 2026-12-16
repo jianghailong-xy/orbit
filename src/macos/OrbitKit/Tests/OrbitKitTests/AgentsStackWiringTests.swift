@@ -252,14 +252,11 @@ final class AgentsStackWiringTests: XCTestCase {
     func testTheWideDetailOpensTheStacksRootOnAnUnfocusedDraft() throws {
         let views = try appSource("Views/AgentsView.swift")
         let shows = code(try slice(views, from: "private var showsDraft: Bool {", to: "\n    }"))
-        let ios = try slice(shows, from: "#if os(iOS)", to: "#else")
-        let mac = try slice(shows, from: "#else", to: "#endif")
-        XCTAssertTrue(ios.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
-                      "on iOS the pane's root is the draft too — an empty stack, or only the column's folder")
-        XCTAssertTrue(mac.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
-                      "on macOS the pane's root and open folder with no session selected show the draft too, matching web")
-        XCTAssertTrue(mac.contains("app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil"),
-                      "on macOS folding a project column with no session open also falls back to the draft")
+        XCTAssertTrue(shows.contains("app.composingAgentSession || app.selectedAgentSessionID == nil"),
+                      "with no session open the pane is the draft, whatever page the column beside it shows")
+        XCTAssertFalse(views.contains("ContentUnavailableView(\"Select a session\"")
+                           || views.contains("Label(\"Select a session\""),
+                       "there is no placeholder page to pass through on the way to it")
 
         let main = code(try appSource("Views/MainView.swift"))
         let panelDetail = try slice(main, from: "private var showsDetail: Bool {", to: "case .projects:")

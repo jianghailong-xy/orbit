@@ -406,16 +406,27 @@ func isDelivery(turnID string, state deliveryState) func(RunEvent) bool {
 // takes it, reported written when its bytes reach the CLI, and acknowledged when the CLI
 // echoes it back — the first moment it is really part of the conversation.
 func TestSessionReportsAMessageEnqueuedThenWrittenThenAcknowledged(t *testing.T) {
-	run := runDeliverySession(t,
+	// Written and acknowledged come from two goroutines, and an echo handled first leaves the written
+	// report unsaid (orderedDeliveryReports). So the CLI echoes only once the write has been reported.
+	var session *deliverySession
+	restore := fileWrittenReport
+	t.Cleanup(func() { fileWrittenReport = restore })
+	fileWrittenReport = func(_ string, file func()) {
+		file()
+		session.fake.Release("echo")
+	}
+	run := runDeliverySessionWith(t,
 		[]fakeStep{
 			{Await: "user"},
+			{Await: "release", Text: "echo"},
 			{Emit: "replay_user"},
 			{Emit: "system_init"},
 			{Emit: "assistant", Text: "on it"},
 			{Emit: "result", Text: "done"},
 			{Emit: "eof"},
 		},
-		[]scriptedTurn{messageTurn("turn-1", "rename the widget")}, nil)
+		[]scriptedTurn{messageTurn("turn-1", "rename the widget")}, nil,
+		deliveryOptions{started: func(r *deliverySession) { session = r }})
 
 	if got := run.userBubbles()["turn-1"]; got != string(deliveryEnqueued) {
 		t.Fatalf("the user bubble opened at %q, want %q — a bubble may not claim more than the writer promised", got, deliveryEnqueued)

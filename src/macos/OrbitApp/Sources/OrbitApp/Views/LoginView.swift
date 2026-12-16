@@ -3,7 +3,7 @@ import SwiftUI
 import OrbitKit
 
 /// Brand + email + password. The server address stays off the page (it defaults to orbitd.io and
-/// remembers the last one); triple-tapping the logo opens the hidden server sheet for self-hosters.
+/// remembers the last one); double-tapping the logo opens the hidden server sheet for self-hosters.
 struct LoginView: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focus: Field?
@@ -101,6 +101,12 @@ struct LoginView: View {
         .animation(.snappy, value: compact)
         .sensoryFeedback(.impact, trigger: serverSheet) { _, shown in shown }
         .sheet(isPresented: $serverSheet) { ServerSheet() }
+        // The last account's email is already filled in: only its password is left to type.
+        // A Task, because focus set during the first appearance is dropped on iOS.
+        .onAppear {
+            guard !model.email.isEmpty else { return }
+            Task { focus = .password }
+        }
         // Whether this server offers Google: asked when the page appears, and again when the
         // hidden server sheet changes the server.
         .task(id: model.instanceField) { await model.loadSignInMethods() }
@@ -223,7 +229,7 @@ struct LoginView: View {
     private func logo(_ size: CGFloat) -> some View {
         OrbitAppIcon(size: size)
             .shadow(color: Color.accentColor.opacity(0.28), radius: size / 6, y: size / 10)
-            .onTapGesture(count: 3) { serverSheet = true }
+            .onTapGesture(count: 2) { serverSheet = true }
             .accessibilityLabel("Orbit")
             .accessibilityAction(named: "Change server") { serverSheet = true }
     }
@@ -363,7 +369,7 @@ private extension Color {
     }
 }
 
-/// The hidden server picker behind the logo's triple tap.
+/// The hidden server picker behind the logo's double tap.
 private struct ServerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss

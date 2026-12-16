@@ -3005,8 +3005,12 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "session_list",
-				"description": "List this owner's sessions (optionally filter by status or parentSessionId). Use to see what other sessions are doing and to collect the children you spawned (pass your own session id as parentSessionId). Each row carries `folder` ({ id, name }, null when in none): the workspace folder it is filed in." + sessionStateFieldsNote,
-				"inputSchema": obj(map[string]interface{}{"status": sessionStatus, "parentSessionId": str}),
+				"description": "List this owner's sessions (optionally filter by status, parentSessionId or folderId). Use to see what other sessions are doing and to collect the children you spawned (pass your own session id as parentSessionId). Each row carries `folder` ({ id, name }, null when in none): the workspace folder it is filed in." + sessionStateFieldsNote,
+				"inputSchema": obj(map[string]interface{}{
+					"status":          sessionStatus,
+					"parentSessionId": str,
+					"folderId":        map[string]interface{}{"type": "string", "description": "Only the sessions filed in this folder: an id from agent_list's folders."},
+				}),
 			},
 			map[string]interface{}{
 				"name":        "session_search",
@@ -4376,7 +4380,7 @@ var sessionCLICapabilities = []cliCapabilitySpec{
 			"additionalProperties": false,
 		},
 		Description: "Import a Claude Code transcript from this machine's ~/.claude/projects as an Orbit session on this runner, whose first message resumes the conversation. The workspace defaults to the one on this machine containing the transcript's recorded cwd; when several do, the import is refused with their ids and --workspace picks one."},
-	{Tool: "session_list", Argv: []string{"orbit", "session", "list"}, Usage: "orbit session list [--status STATUS] [--parent-session-id ID] [--json]", Arguments: []string{"--status <PENDING|RUNNING|AWAITING_INPUT|SUCCEEDED|FAILED|CANCELLED|INTERRUPTED>", "--parent-session-id <id>", "--json"}},
+	{Tool: "session_list", Argv: []string{"orbit", "session", "list"}, Usage: "orbit session list [--status STATUS] [--parent-session-id ID] [--folder-id ID] [--json]", Arguments: []string{"--status <PENDING|RUNNING|AWAITING_INPUT|SUCCEEDED|FAILED|CANCELLED|INTERRUPTED>", "--parent-session-id <id>", "--folder-id <id>", "--json"}},
 	{Tool: "session_search", Argv: []string{"orbit", "session", "search"}, Usage: "orbit session search --query TEXT [--limit N] [--json]", Arguments: []string{"--query <text> (required)", "--limit <n>", "--json"}},
 	{Tool: "session_get", Argv: []string{"orbit", "session", "get"}, Usage: "orbit session get SESSION_ID [--summary] [--json]", Arguments: []string{"[session-id] (required)", "--summary (the record shortened to fit 20,000 characters, the collected reply kept whole; what the MCP tool answers by default, where summary=false asks for the full record)", "--json"}},
 	{Tool: "session_await", Argv: []string{"orbit", "session", "await"}, Usage: "orbit session await --session-id ID[,ID...] [--until PRESET] [--ttl-seconds N] [--idempotency-key KEY] [--json]", Arguments: awaitCLIArguments("session-id", "sessionIds", sessionAwaitPresets), Mutates: true},

@@ -863,14 +863,14 @@ struct NavigationDrawer: View {
                     actionBar
                 }
                 // The same soft edge under the action bar, from the bottom of the screen up: rows
-                // fade out behind the buttons rather than reading through around them.
+                // fade out behind the buttons rather than reading through around them. The iPad's
+                // column too: its header rides the bar, but the action bar floats over its rows as
+                // the phone's does (docs/mocks/ipad-settings-split).
                 .background {
-                    if !inSidebarColumn {
-                        SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)
-                            .padding(.top, -16)
-                            .ignoresSafeArea(edges: .bottom)
-                            .allowsHitTesting(false)
-                    }
+                    SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)
+                        .padding(.top, -16)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
                 }
             }
         }
@@ -1327,8 +1327,13 @@ struct NavigationDrawer: View {
     private var agentsRows: some View {
         if let agents = model.agents {
             if agents.loadState.lastLoadFailed { unreachableRow(agents) }
+            // The drawer (and the iPad's sidebar) names a row's machine only where another workspace has the same name:
+            // there it tells them apart; anywhere else it repeated machine names down the whole list.
+            let sharedNames = Set(Dictionary(grouping: agents.orderedItems, by: \.name)
+                .filter { $0.value.count > 1 }.keys)
             ForEach(agents.orderedItems) { agent in
-                agentRow(agent, agents: agents)
+                agentRow(agent, agents: agents,
+                         namesMachine: sharedNames.contains(agent.name))
             }
             ForEach(agents.machinesToSetUp) { machine in
                 setUpRow(machine, separates: machine.isManaged && agents.machinesToSetUp.count > 1)
@@ -1391,9 +1396,10 @@ struct NavigationDrawer: View {
         .drawerRow()
     }
 
-    /// A compact Workspace row: folder/offline state leads; Workspace · Runner carries identity; one
+    /// A compact Workspace row: folder/offline state leads; the workspace's name carries identity; one
     /// trailing slot shows attention or running state. Tapping jumps straight to its sessions.
-    private func agentRow(_ agent: Agent, agents: AgentsModel) -> some View {
+    /// Without `namesMachine` the row is the workspace's name alone: no runner, no machine count.
+    private func agentRow(_ agent: Agent, agents: AgentsModel, namesMachine: Bool) -> some View {
         let selected = model.drawerDestination == .workspace(agentID: agent.id)
         let offline = agents.runnerIsOffline(agent.recommendedRunnerID)
         return Button {
@@ -1408,7 +1414,11 @@ struct NavigationDrawer: View {
                     running: live && model.runningWorkspaceIDs.contains(agent.id),
                     diskHeld: live && model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
-                    capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0
+                    capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0,
+                    // Nothing hovers on the iPhone or iPad, so an on-hover runner is never drawn; it still
+                    // speaks in the offline and queued hints.
+                    runnerOnHover: !namesMachine,
+                    showsMachineCount: namesMachine
                 )
             }
         }

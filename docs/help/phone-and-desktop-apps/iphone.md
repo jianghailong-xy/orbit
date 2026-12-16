@@ -21,7 +21,7 @@ Download Orbit for iPhone and iPad from the [App Store](https://apps.apple.com/a
 2. Enter your **Email** and **Password** and tap **Sign In**, or tap **Continue with Google** if your server offers it.
 
 ::: platform ios
-**A self-hosted server.** The server address is hidden until you need it: triple-tap the app icon on the sign-in screen (VoiceOver users: the **Change server** action). In **Server**, type the **Server address** your administrator gave you and tap **Save**. **Reset to** the default puts it back.
+**A self-hosted server.** The server address is hidden until you need it: double-tap the app icon on the sign-in screen (VoiceOver users: the **Change server** action). In **Server**, type the **Server address** your administrator gave you and tap **Save**. **Reset to** the default puts it back.
 :::
 
 ## What is where

@@ -9,7 +9,7 @@ for it when it is down, and stopped again), it:
   - serves the DS3 transcript fixture on host 127.0.0.1:PORT, which the emulator reaches as http://10.0.2.2:PORT;
   - installs APK on cleared data, turns the tag on (setprop log.tag.OrbitPerf D) and records
     `logcat -v epoch -s OrbitPerf:D` to perf.log;
-  - signs in through the login page (three taps on the logo open the Server dialog, as a person does);
+  - signs in through the login page (two taps on the logo open the Server dialog, as a person does);
   - opens "Long conversation" from its workspace with a tap: a P02 entry with nothing cached (source=network); goes
     back and opens it again (source=cache);
   - scrolls the transcript, opens the session's menu (a popup) and Session details (a dialog), closes it, waits for a
@@ -253,7 +253,7 @@ try:
                 found.append((name.group(1), int(xmax.group(1)), int(ymax.group(1))))
         return found
 
-    def triple_tap(node, device, xmax, ymax):
+    def double_tap(node, device, xmax, ymax):
         """Three touches ~150 ms apart written to [device] (input tap is too slow), with pressure and BTN_TOUCH."""
         x, y = centre(node)
         X, Y = x * xmax // width, y * ymax // height
@@ -263,16 +263,16 @@ try:
         folder = '/data/local/tmp/a06g-taps'
         shell(f'mkdir -p {folder}')
         chunks = {f'down{i}': ev(3, 47, 0) + ev(3, 57, 300 + i) + ev(3, 53, X) + ev(3, 54, Y) + ev(3, 58, 512) + ev(3, 48, 5)
-                  + ev(1, 330, 1) + ev(0, 0, 0) for i in range(3)}
+                  + ev(1, 330, 1) + ev(0, 0, 0) for i in range(2)}
         chunks['up'] = ev(3, 58, 0) + ev(3, 57, -1) + ev(1, 330, 0) + ev(0, 0, 0)
         for name, data in chunks.items():
             local = os.path.join(out, f'tap-{name}')
             open(local, 'wb').write(data)
             adb('push', local, f'{folder}/{name}')
             os.remove(local)
-        script = '; '.join(f'cat {folder}/down{i} > {device}; sleep 0.05; cat {folder}/up > {device}; sleep 0.1' for i in range(3))
+        script = '; '.join(f'cat {folder}/down{i} > {device}; sleep 0.05; cat {folder}/up > {device}; sleep 0.1' for i in range(2))
         result = adb('shell', 'su', '0', 'sh', '-c', f"'{script}'", check=False)
-        note(f'triple tap at {x},{y} through {device} (0..{xmax} x 0..{ymax}): exit {result.returncode} '
+        note(f'double tap at {x},{y} through {device} (0..{xmax} x 0..{ymax}): exit {result.returncode} '
              + (result.stdout + result.stderr).decode('utf-8', 'replace').strip()[:200])
 
     def dismiss_stylus_sheet():
@@ -311,12 +311,12 @@ try:
     screens = touchscreens()
     note(f'multi-touch devices: {screens}')
     for device, xmax, ymax in screens:
-        triple_tap(logo, device, xmax, ymax)
+        double_tap(logo, device, xmax, ymax)
         if poll('^Server address$', 10):
             break
     else:
         capture('timeout-server-dialog')
-        sys.exit('three taps on the logo opened no Server dialog')
+        sys.exit('two taps on the logo opened no Server dialog')
     dismiss_stylus_sheet()
     replace_field('Server address', f'http://10.0.2.2:{port}')
     tap('^Save$')

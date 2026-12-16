@@ -114,6 +114,8 @@ final class ListHeaderEdgeWiringTests: XCTestCase {
                        "the header no longer sits above the list")
         XCTAssertTrue(drawer.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                if !inSidebarColumn { drawerHeader }"))
         XCTAssertTrue(drawer.contains("SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)"), "under the action bar")
+        XCTAssertFalse(drawer.contains("if !inSidebarColumn {\n                        SoftEdgeLayer(solidAt: .bottom"),
+                       "the iPad column's rows fade under the action bar too, not read through behind New session")
         let header = section(drawer, from: "private var drawerHeader: some View {", to: "\n    }\n")
         XCTAssertTrue(header.contains("SoftEdgeLayer(solidAt: .top, color: drawerSurface)"))
         XCTAssertTrue(header.contains(".ignoresSafeArea(edges: .top)"), "up behind the status bar")

@@ -55,6 +55,27 @@ public enum SettingsHome {
         case providers
     }
 
+    // MARK: The iPad's two columns (docs/mocks/ipad-settings-split)
+
+    /// The narrowest sheet that draws the list beside the page, leaving the page 400 pt; below it
+    /// Settings is one column, the list pushing each page, as on a phone.
+    public static let twoColumnsFrom = 720.0
+    /// The list column beside the page. Narrower, a row's value (Appearance's menu) wraps under its name.
+    public static let listColumnWidth = 320.0
+    /// The sheet's largest size, and how far it stays from the window's sides and from its top and bottom.
+    public static let sheetMaxSize = CGSize(width: 1000, height: 764)
+    public static let sheetSideMargin = 48.0
+    public static let sheetEndMargin = 36.0
+
+    /// The size Settings' sheet opens at in an iPad window: as large as `sheetMaxSize`, kept clear of
+    /// the window's edges. Nil where that leaves less than `twoColumnsFrom` across, where the system's
+    /// own sheet and the one-column list stay.
+    public static func sheetSize(windowWidth: Double, windowHeight: Double) -> CGSize? {
+        let width = min(sheetMaxSize.width, windowWidth - 2 * sheetSideMargin)
+        guard width >= twoColumnsFrom else { return nil }
+        return CGSize(width: width, height: min(sheetMaxSize.height, max(0, windowHeight - 2 * sheetEndMargin)))
+    }
+
     /// A group's header. Providers has none: it holds the one row that says that name, and a header over
     /// it would say it twice.
     public static func header(_ group: Group) -> String? {
