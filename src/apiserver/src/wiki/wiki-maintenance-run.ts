@@ -46,6 +46,7 @@ import {
   type WikiBackfillSession,
   type WikiMaintenance,
 } from './wiki-maintenance';
+import { continueWikiAnswers } from './wiki-answers-run';
 import { currentWikiRollout, wikiOnFor } from './wiki-rollout';
 import { WikiRefusalError } from './wiki.service';
 
@@ -406,6 +407,7 @@ class MaintenanceJobWriter {
     );
   }
 }
+
 
 /** What the owner's run now made: its `maintain` job and its run row (contract `maintenance.run`). */
 export interface WikiMaintenanceRunNow {
@@ -871,6 +873,7 @@ export async function finishWikiMaintenanceJob(
     // The articles job goes behind the space's next round (the owner's decision of 2026-10-10): the end asks for the
     // round now rather than leave it to the owner's next event (WikiMaintenanceHint.runEnd).
     if (articles) await askForNextWikiMaintenanceRound(prisma, ownerId, spaceId, jobId, now);
+    await continueWikiAnswers(prisma, ownerId, spaceId, { jobId, since: await runStartOf(prisma, jobId) });
     return answer;
   } catch (error) {
     const said = (error as { response?: { message?: unknown } }).response?.message;
@@ -902,6 +905,12 @@ export async function finishWikiBackfillJob(
   const { outcome, report, failureKind, refused } = checkedFinish(input);
   await noteWikiMaintenanceJobEnd(prisma, ownerId, spaceId, jobId, { outcome, error: input.error ?? null, failureKind, report, opsRefused: refused }, now);
   await askForNextWikiMaintenanceRound(prisma, ownerId, spaceId, jobId, now);
+  await continueWikiAnswers(prisma, ownerId, spaceId, { jobId, since: await runStartOf(prisma, jobId) });
+}
+
+/** When the latest attempt of a job's run started: the answers given since then are the ones it may not have seen. */
+async function runStartOf(prisma: PrismaService, jobId: string): Promise<Date | null> {
+  return (await prisma.wikiMaintenanceRun.findFirst({ where: { jobId }, select: { lastStartedAt: true } }))?.lastStartedAt ?? null;
 }
 
 const runEndLog = new Logger('WikiMaintenanceTrigger');

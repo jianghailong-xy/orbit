@@ -903,6 +903,30 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(column()).toBeNull();
   });
 
+  // The sidebar's project row marks the page as that row's (`drawer`): wider than a phone the session list
+  // goes, the column being the project's list (owner 2026-12-16, docs/mocks/project-row-opens-coordinator).
+  it('drops the session list for a page the sidebar’s project row opened, until the workspace is opened', async () => {
+    const sessionList = () => mounted().querySelector('aside.session-col:not(.session-project-column)');
+    await mount();
+    expect(sessionList()).not.toBeNull();
+    await act(async () => setConversationProjectPage({ project: PROJECT_ID, completed: false, drawer: true }));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    expect(sessionList()).toBeNull();
+    expect(mounted().querySelector('[aria-label="Resize list column"]')).toBeNull();
+    // A member opened from the column keeps the page as the row's.
+    await click([...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title),
+      'the member row in the column');
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    expect(sessionList()).toBeNull();
+    expect(conversationProjectPage()?.drawer).toBe(true);
+    // The workspace's own address brings its list back.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(sessionList()).not.toBeNull());
+  });
+
   it('stays on a conversation in no project when the page reloads with a project page kept for the tab', async () => {
     // The tab's kept page (sessionStorage) names the project, read back by a reload of a conversation outside it.
     setConversationProjectPage({ project: PROJECT_ID, completed: false });

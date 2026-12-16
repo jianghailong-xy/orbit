@@ -1,13 +1,13 @@
 /**
- * A keep repairs a confirmed entry's file reference (contracts/wiki.contract.json `reviewModes.challenge.triage.repair`),
- * against a real PostgreSQL.
+ * Maintenance applies what an investigation concluded about a challenged entry, whoever wrote or confirmed it
+ * (contracts/wiki.contract.json `reviewModes.challenge.triage.apply` and `.repair`), against a real PostgreSQL.
  *
- * When the anchor check found only that an anchored file is gone, and research finds the confirmed entry still holds,
- * maintenance points the anchor where the file's lines went, or drops it, or — were none left — anchors the file the keep
- * quoted; it changes nothing the entry says and leaves it confirmed. Everything else about a confirmed entry still waits
- * for the owner. What is witnessed: each new reference, what stays the same, the run's breaker and Revert run, every case
- * left to the owner, and whose queue such a challenge is in before research, when deferred, after another verdict and
- * after its last failed question.
+ * A keep repairs a stale file reference — the anchor pointed where the file's lines went, or dropped, or the file the keep
+ * quoted — and changes nothing the entry says; an amend writes the exact new text; a retire retires it. The entry keeps its
+ * trust, the change is maintenance's own revision, and the run's record keeps the reason and the old text, undone alone or
+ * with the run. Code checks facts alone: a principle's wording waits for the owner's answer, and an amend must be one the
+ * entry's kind takes; what fails a check is investigated again, never left standing. What is witnessed: each new
+ * reference, what stays the same, the run's breaker, undo of one and of the run, and whose queue a challenge is in.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-anchor-repair.pg.spec.ts
  *
@@ -21,12 +21,14 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { WIKI_CHALLENGE_TRIAGE, WIKI_DEFAULT_SPACE_SETTINGS, type WikiAnchor } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { addTwins } from '../common/public-id-body';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { challengeState, openWikiChallenges, type ChallengeSnapshot, type WikiChallengeResearch } from '../wiki-worker/wiki-challenge-research';
 import { anchorChallengeReason } from './wiki-anchors';
+import { WikiRunReads } from './wiki-run-reads';
 import { wikiMaintenanceChallenges } from './wiki-owner-queue';
 import { WikiService } from './wiki.service';
 
@@ -69,10 +71,10 @@ const verified = (path: string): WikiAnchor => ({ type: 'path', path, check: { s
 const changed = (path: string): WikiAnchor => ({ type: 'path', path, check: { state: 'changed', ref: SHA, at: AT } });
 
 type Mode = { reviewMode: 'manual' | 'tiered' | 'automatic'; enabled: boolean };
-type Kind = { trust?: 'confirmed' | 'owner' | 'auto'; principle?: true; ownerRevision?: true; filedBy?: 'anchor-check' | 'agent' | 'owner' };
+type Kind = { trust?: 'confirmed' | 'owner' | 'auto'; principle?: true; concept?: true; ownerRevision?: true; filedBy?: 'anchor-check' | 'agent' | 'owner' };
 interface Seeded { entryId: string; opId: string; changesetId: string }
-/** What a case changes of a finding; spelled out so that this file also compiles against the base, which had no moved or quoted. */
-type Over = Partial<WikiChallengeResearch> & { moved?: Record<string, string[]>; quoted?: string[] };
+/** What a case changes of a finding. */
+type Over = Partial<WikiChallengeResearch>;
 
 /** An account, a space of its, and `filler` other live entries that set how much the breaker lets a run change. */
 async function space(h: Harness, mode: Mode, filler = 0) {
@@ -96,14 +98,17 @@ async function space(h: Harness, mode: Mode, filler = 0) {
     const entryId = randomUUID();
     const title = 'UI shows Antigravity, the model name stays Gemini';
     const summary = 'The engine is shown as Antigravity everywhere in the UI; model ids keep the Gemini name.';
+    const fields = kind.principle ? principleFields : kind.concept ? conceptFields : decisionFields;
+    const states = anchors.map((a) => a.check?.state);
     await h.prisma.wikiEntry.create({ data: {
-      id: entryId, ownerId, spaceId, kind: kind.principle ? 'principle' : 'decision', title, summary, status: 'active',
-      trust: kind.trust ?? (kind.principle ? 'owner' : 'confirmed'), currentRevision: 1, fields: kind.principle ? { statement: title } : decisionFields,
-      topics: ['engines'], anchors: anchors as unknown as Prisma.InputJsonArray, anchorState: anchors.some((a) => a.check?.state === 'missing') ? 'missing' : 'changed',
+      id: entryId, ownerId, spaceId, kind: kind.principle ? 'principle' : kind.concept ? 'concept' : 'decision', title, summary, status: 'active',
+      trust: kind.trust ?? (kind.principle ? 'owner' : 'confirmed'), currentRevision: 1, fields,
+      topics: ['engines'], anchors: anchors as unknown as Prisma.InputJsonArray,
+      anchorState: states.includes('missing') ? 'missing' : states.includes('changed') ? 'changed' : 'verified',
       challenged: true, anchorCheckedRef: SHA, anchorCheckedAt: new Date(AT),
     } });
     await h.prisma.wikiEntryRevision.create({ data: { ownerId, entryId, revision: 1, title, summary,
-      fields: kind.principle ? { statement: title } : decisionFields, topics: ['engines'], aliases: [],
+      fields, topics: ['engines'], aliases: [],
       anchors: anchors.map(({ check: _check, ...anchor }) => anchor) as unknown as Prisma.InputJsonArray, contentSha256: 'a'.repeat(64),
       authorKind: kind.ownerRevision ? 'owner' : 'system', authorUserId: kind.ownerRevision ? ownerId : null } });
     const by = kind.filedBy ?? 'anchor-check';
@@ -130,12 +135,11 @@ async function space(h: Harness, mode: Mode, filler = 0) {
     const apply = async (one: Seeded, over: Over) => {
       const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
       left = left.filter((id) => id !== one.opId);
-      // An assertion, not an annotation, so that this file also compiles against the base, which had no moved or quoted.
-      const result = {
+      const result: WikiChallengeResearch = {
         challengeId: one.opId, revision: entry.currentRevision, anchorFingerprint: JSON.stringify(entry.anchors), ref: SHA, source: 'git',
         paths: [], verdict: 'keep', rationale: `${QUOTED} still names the engine Antigravity.`, evidence: [{ path: QUOTED, quote: "displayName: 'Antigravity'" }],
-        method: WIKI_CHALLENGE_TRIAGE.method, state: 'state', moved: { [GONE]: [MOVED] }, quoted: [QUOTED], ...over,
-      } as WikiChallengeResearch;
+        read: [QUOTED], rounds: 2, method: WIKI_CHALLENGE_TRIAGE.method, state: 'state', moved: { [GONE]: [MOVED] }, quoted: [QUOTED], ...over,
+      };
       assert.equal(await h.service.applyChallengeResearch(ownerId, spaceId, jobId, result, { generation, carry: { triage: left } }), true);
     };
     return { jobId, apply };
@@ -156,6 +160,8 @@ async function space(h: Harness, mode: Mode, filler = 0) {
   return { ownerId, spaceId, set, challenged, run, queue };
 }
 
+const principleFields = { statement: 'Show one name for the engine.', rationale: 'People read one name.' };
+const conceptFields = { definition: 'The engine people pick in the UI.', boundaries: 'Not the model it runs.' };
 const decisionFields = { context: 'The engine was renamed.', decision: 'Show Antigravity in the UI and keep Gemini in model ids.',
   alternatives: [{ option: 'Rename the model ids too.', whyRejected: 'Stored ids would break.' }], consequences: 'Model ids are unchanged.', decidedAt: '2026-11-12' };
 
@@ -168,6 +174,9 @@ async function wording(h: Harness, entryId: string) {
 const pathsOf = (anchors: unknown) => (anchors as WikiAnchor[]).map((anchor) => ('path' in anchor ? anchor.path : anchor.type));
 
 // ── the repair ──────────────────────────────────────────────────────────────────────────────────
+
+/** What the run's record keeps of one change maintenance made settling a challenge. */
+type Settled = { op: string; reason: string; before: { title: string; summary: string; fields: unknown }; trust: string; changes?: Record<string, unknown> };
 
 test('a keep repairs a confirmed entry\'s file reference and nothing it says: the moved file, the dropped one, or the quoted one', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
@@ -205,60 +214,117 @@ test('a keep repairs a confirmed entry\'s file reference and nothing it says: th
   assert.deepEqual(sets[0]!.ops.map((op) => [op.op, op.decision, op.appliedByMode, op.answersChallenge]),
     [moved, dropped, quoted].map((one) => ['amend', 'auto_applied', 'automatic', one.opId]));
   for (const op of sets[0]!.ops) {
-    assert.deepEqual(Object.keys((op.payload as { changes: Record<string, unknown> }).changes), ['anchors'], 'an anchors-only amend');
+    const payload = op.payload as Settled;
+    assert.deepEqual(Object.keys(payload.changes!), ['anchors'], 'an anchors-only amend');
+    assert.deepEqual([payload.reason, payload.before.title, payload.trust], [`${QUOTED} still names the engine Antigravity.`, before[0]!.title, 'confirmed'],
+      'the run\'s record keeps the reason, the old text and the trust');
   }
 });
 
-test('with no reference to be worked out, the keep is the owner\'s with the research shown', { skip, timeout: 120_000 }, async () => {
+test('with nowhere left to point, a keep drops the dead reference, as Re-confirm does, and closes the challenge', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
   const fx = await space(h, { reviewMode: 'automatic', enabled: true });
   const nowhere = await fx.challenged([missing(GONE)]);
-  const before = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: nowhere.entryId } });
+  const before = await wording(h, nowhere.entryId);
   const run = await fx.run([nowhere]);
   await run.apply(nowhere, { moved: { [GONE]: [] }, quoted: [] });
   const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: nowhere.entryId } });
-  assert.deepEqual([entry.currentRevision, entry.anchors, entry.challenged], [1, before.anchors, true], 'never left with no anchor');
-  const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: nowhere.opId } });
-  assert.equal((op.payload as { research: { verdict: string } }).research.verdict, 'keep');
-  assert.equal(await fx.queue(nowhere), 'owner');
+  assert.deepEqual([entry.currentRevision, entry.anchors, entry.challenged], [2, [], false]);
+  assert.deepEqual(await wording(h, nowhere.entryId), before, 'what it says, and its trust, stay');
+  assert.equal(await fx.queue(nowhere), 'closed');
 });
 
-test('everything else about a confirmed entry is not changed by maintenance and reaches the owner as before', { skip, timeout: 120_000 }, async () => {
+test('maintenance settles confirmed and owner-written entries alike: they keep their trust, and the record keeps the reason and old text', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
   const fx = await space(h, { reviewMode: 'automatic', enabled: true });
-  const cases: Array<[string, Seeded, Over]> = [
-    ['amend', await fx.challenged([missing(GONE)]), { verdict: 'amend', summary: 'The engine is called Antigravity.' }],
-    ['retire', await fx.challenged([missing(GONE)]), { verdict: 'retire' }],
-    ['escalate', await fx.challenged([missing(GONE)]), { verdict: 'escalate' }],
-    ['changed beside missing', await fx.challenged([missing(GONE), changed('src/shared/src/engine-names.ts')]), {}],
-    ['filed by an agent', await fx.challenged([missing(GONE)], { filedBy: 'agent' }), {}],
-    ['filed by the owner', await fx.challenged([missing(GONE)], { filedBy: 'owner' }), {}],
-    ['a principle', await fx.challenged([missing(GONE)], { principle: true }), {}],
-    ['owner-written', await fx.challenged([missing(GONE)], { trust: 'owner' }), {}],
-    ['owner revision', await fx.challenged([missing(GONE)], { ownerRevision: true }), {}],
-  ];
-  const run = await fx.run(cases.map(([, one]) => one));
-  // The first three are challenges a keep would repair, so they wait for research as maintenance's; the rest are the owner's from the start, as today.
-  for (const [i, [name, one]] of cases.entries()) assert.equal(await fx.queue(one), i < 3 ? 'maintenance' : 'owner', `${name}: before research`);
-  for (const [name, one, over] of cases) {
-    const before = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
-    await run.apply(one, over);
-    const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
-    assert.deepEqual(entry, before, `${name}: the entry is as it was`);
-    const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: one.opId } });
-    assert.equal(op.decision, 'pending', `${name}: the challenge waits`);
-    assert.equal((op.payload as { research: { verdict: string } }).research.verdict, over.verdict ?? 'keep', `${name}: with the recommendation`);
-    assert.equal(await fx.queue(one), 'owner', `${name}: in the owner's Review`);
-  }
-  assert.equal(await h.prisma.wikiChangeset.count({ where: { jobId: run.jobId } }), 0, 'the run wrote no change');
+  const retired = await fx.challenged([missing(GONE)]);
+  const amended = await fx.challenged([verified(QUOTED)], { trust: 'owner', concept: true, filedBy: 'owner' });
+  const revised = await fx.challenged([missing(GONE)], { ownerRevision: true, filedBy: 'agent' });
+  const holds = await fx.challenged([verified(QUOTED)], { filedBy: 'agent' });
+  const principle = await fx.challenged([missing(GONE)], { principle: true });
+  const before = await Promise.all([retired, amended, revised, holds, principle].map((one) => wording(h, one.entryId)));
+  const run = await fx.run([retired, amended, revised, holds, principle]);
+  for (const one of [retired, amended, revised, holds, principle]) assert.equal(await fx.queue(one), 'maintenance', 'none waits for the owner before research');
+
+  await run.apply(retired, { verdict: 'retire', rationale: 'The engine was removed; nothing shows Antigravity any more.' });
+  await run.apply(amended, { verdict: 'amend', rationale: 'The picker names the engine now.', changes: { summary: 'The engine people pick in the new-session picker.' } });
+  await run.apply(revised, {});
+  await run.apply(holds, {});
+  await run.apply(principle, {});
+
+  const row = async (one: Seeded) => h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
+  assert.deepEqual([(await row(retired)).status, (await row(retired)).trust], ['retired', 'confirmed'], 'a confirmed decision retired');
+  const rewritten = await row(amended);
+  assert.deepEqual([rewritten.summary, rewritten.trust, rewritten.currentRevision], ['The engine people pick in the new-session picker.', 'owner', 2],
+    'an owner-written concept amended with the agent\'s exact text, still the owner\'s');
+  const agents = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: amended.entryId, revision: 2 } });
+  assert.deepEqual([agents.authorKind, agents.authorUserId], ['system', null], 'the new wording is recorded as maintenance\'s revision');
+  assert.deepEqual(pathsOf((await row(revised)).anchors), [MOVED], 'an entry the owner revised has its reference repaired');
+  const held = await row(holds);
+  assert.deepEqual([held.currentRevision, held.challenged], [1, false], 'a keep that changes nothing closes the challenge and writes nothing');
+  assert.deepEqual(pathsOf((await row(principle)).anchors), [MOVED], 'a principle\'s reference is repaired without asking');
+  assert.deepEqual(await wording(h, principle.entryId), before[4], 'and its wording stays');
+  for (const one of [retired, amended, revised, holds, principle]) assert.equal(await fx.queue(one), 'closed');
+  const closed = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: holds.opId } });
+  assert.deepEqual([closed.decision, closed.answeredBy], ['accepted', 'research']);
+
+  const [set] = await h.prisma.wikiChangeset.findMany({ where: { jobId: run.jobId }, include: { ops: { orderBy: { seq: 'asc' } } } });
+  const record = set!.ops.map((op) => [op.op, op.entryId, (op.payload as Settled).reason, (op.payload as Settled).before.summary, (op.payload as Settled).trust]);
+  assert.deepEqual(record, [
+    ['retire', retired.entryId, 'The engine was removed; nothing shows Antigravity any more.', before[0]!.summary, 'confirmed'],
+    ['amend', amended.entryId, 'The picker names the engine now.', before[1]!.summary, 'owner'],
+    ['amend', revised.entryId, `${QUOTED} still names the engine Antigravity.`, before[2]!.summary, 'confirmed'],
+    ['amend', principle.entryId, `${QUOTED} still names the engine Antigravity.`, before[4]!.summary, 'owner'],
+  ], 'each change to a vouched entry is in the run\'s record with its reason and old text');
 });
 
-test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, and Revert run restores the old anchors with trust confirmed', { skip, timeout: 120_000 }, async () => {
+test('facts, not judgment: a principle\'s wording waits for the owner\'s answer, a decision is never rewritten, and either is investigated again', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  const fx = await space(h, { reviewMode: 'automatic', enabled: true });
+  const unasked = await fx.challenged([verified(QUOTED)], { principle: true });
+  const answered = await fx.challenged([verified(QUOTED)], { principle: true });
+  const decision = await fx.challenged([verified(QUOTED)]);
+  const run = await fx.run([unasked, answered, decision]);
+  const reword = { verdict: 'amend' as const, rationale: 'Two names are shown now.', changes: { fields: { statement: 'Show the engine and its model.' } } };
+  await run.apply(unasked, reword);
+  await run.apply(answered, { ...reword, answered: true });
+  await run.apply(decision, { verdict: 'amend', rationale: 'It changed.', changes: { summary: 'Rewritten.' } });
+
+  for (const [name, one, why] of [['unasked', unasked, 'A principle\'s wording changes only after its owner was asked.'],
+    ['decision', decision, 'The new text is not one a decision takes.']] as const) {
+    const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
+    assert.deepEqual([entry.currentRevision, entry.challenged], [1, true], `${name}: nothing written`);
+    const payload = (await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: one.opId } })).payload as { research?: unknown; researchFailure?: { why: string; count: number } };
+    assert.deepEqual([payload.research, payload.researchFailure?.why, payload.researchFailure?.count], [undefined, why, 1], `${name}: taken as no answer`);
+    assert.equal(await fx.queue(one), 'maintenance', `${name}: maintenance's, for the next run to investigate again`);
+  }
+  const reworded = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: answered.entryId } });
+  assert.deepEqual([(reworded.fields as { statement: string }).statement, reworded.trust], ['Show the engine and its model.', 'owner'],
+    'after the owner\'s answer, the principle\'s wording changes, and it stays the owner\'s');
+});
+
+test('other writes of maintenance to a vouched entry still wait: the staleness sweep leaves a confirmed entry alone', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  const fx = await space(h, { reviewMode: 'automatic', enabled: true });
+  const one = await fx.challenged([verified(QUOTED)]);
+  await h.prisma.wikiEntry.update({ where: { id: one.entryId }, data: { challenged: false } });
+  await h.prisma.wikiChangesetOp.update({ where: { id: one.opId }, data: { decision: 'accepted', decidedAt: new Date() } });
+  const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
+  const run = await fx.run([]);
+  const counts = await h.service.applyStalenessResearch(fx.ownerId, fx.spaceId, run.jobId, [{
+    entryId: one.entryId, revision: 1, anchorFingerprint: JSON.stringify(entry.anchors), ref: SHA, paths: [QUOTED], verdict: 'retire',
+    rationale: 'Gone.', evidence: [{ path: QUOTED, quote: "displayName: 'Antigravity'" }], read: [], rounds: 1,
+  }]);
+  assert.deepEqual([counts.retired, counts.amended], [0, 0]);
+  assert.deepEqual(await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } }), entry, 'the confirmed entry is as it was');
+});
+
+test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, and the run\'s changes are undone one alone or all, with their trust', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
   // 100 live entries: the breaker lets one run change 10 of them.
   const fx = await space(h, { reviewMode: 'automatic', enabled: true }, 89);
   const all: Seeded[] = [];
-  for (let i = 0; i < 11; i += 1) all.push(await fx.challenged([missing(GONE)]));
+  for (let i = 0; i < 11; i += 1) all.push(await fx.challenged([missing(GONE)], i === 0 ? { trust: 'owner' } : {}));
   assert.equal(await h.prisma.wikiEntry.count({ where: { spaceId: fx.spaceId, status: 'active' } }), 100);
   const run = await fx.run(all);
   for (const one of all) await run.apply(one, {});
@@ -268,32 +334,55 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
   const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: held.opId } });
   assert.equal((op.payload as { research: { deferred?: boolean } }).research.deferred, true, 'the eleventh waits for room');
   assert.deepEqual(pathsOf((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: held.entryId } })).anchors), [GONE]);
-  assert.equal(await fx.queue(held), 'maintenance', 'a deferred keep is maintenance\'s while a run will take it up');
+  assert.equal(await fx.queue(held), 'maintenance', 'a deferred one is maintenance\'s while a run will take it up');
   await fx.set({ reviewMode: 'manual', enabled: true });
   assert.equal(await fx.queue(held), 'owner', 'and the owner\'s once no run will');
   await fx.set({ reviewMode: 'automatic', enabled: true });
 
-  const [set] = await h.prisma.wikiChangeset.findMany({ where: { jobId: run.jobId } });
+  const [set] = await h.prisma.wikiChangeset.findMany({ where: { jobId: run.jobId }, include: { ops: { orderBy: { seq: 'asc' } } } });
+  const reads = new WikiRunReads(h.prisma as unknown as PrismaService);
+  const read = async () => await reads.changeset(fx.ownerId, set!.id, null) as { undoableOpIds: string[]; undoneOpIds: string[]; revert: { amends: number } | null };
+  const ids = set!.ops.map((one) => one.id);
+  assert.deepEqual((await read()).undoableOpIds, ids, 'each change is offered for undo alone');
+  // On the wire, as the owner's client reads it: each op it can undo is named as the run's ops are.
+  const wire = addTwins(await read(), true) as { undoableOpIds: string[]; ops: Array<{ id: string }> };
+  assert.deepEqual(wire.undoableOpIds, wire.ops.map((one) => one.id), 'named on the wire as the run\'s ops are');
+
+  const one = await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null, ids[0]) as { ops: Array<{ status: string }>; skipped: unknown[] };
+  assert.deepEqual([one.ops.map((o) => o.status), one.skipped], [['applied'], []], 'one change undone alone');
+  const first = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: repaired[0]!.entryId } });
+  assert.deepEqual([pathsOf(first.anchors), first.trust], [[GONE], 'owner'], 'its old reference is back, and the owner\'s entry is still theirs');
+  assert.deepEqual(pathsOf((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: repaired[1]!.entryId } })).anchors), [MOVED], 'the others stand');
+  const after = await read();
+  assert.deepEqual([after.undoableOpIds, after.revert?.amends], [ids.slice(1), 9], 'and the run offers the rest');
+  assert.deepEqual(after.undoneOpIds, [ids[0]], 'and names the one undone alone');
+  const undoneOnWire = addTwins(after, true) as { undoneOpIds: string[]; ops: Array<{ id: string }> };
+  assert.deepEqual(undoneOnWire.undoneOpIds, [undoneOnWire.ops[0]!.id], 'named on the wire as the run\'s ops are');
+  const again = await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null, ids[0]) as { replayed: boolean };
+  assert.equal(again.replayed, true, 'a second undo of the same answers with the first');
+
   const reverted = await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null) as { ops: Array<{ status: string }>; skipped: unknown[] };
-  assert.deepEqual([reverted.ops.map((op) => op.status), reverted.skipped], [repaired.map(() => 'applied'), []], 'every repair is put back');
+  assert.deepEqual([reverted.ops.map((o) => o.status), reverted.skipped], [repaired.slice(1).map(() => 'applied'), []], 'Revert run puts back the rest, not the one again');
   for (const one of repaired) {
     const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
     assert.deepEqual(pathsOf(entry.anchors), [GONE], 'the old anchor is back');
-    assert.equal(entry.trust, 'confirmed', 'and the entry is still confirmed');
+    assert.equal(entry.trust, one === repaired[0] ? 'owner' : 'confirmed', 'and the entry keeps the trust it had');
     assert.equal(entry.currentRevision, 3);
   }
+  const last = await read();
+  assert.deepEqual([last.undoableOpIds, last.undoneOpIds], [[], [ids[0]]], 'nothing is left to undo, and the one undone alone is still named');
 });
 
 // ── whose queue ─────────────────────────────────────────────────────────────────────────────────
 
-test('such a challenge is maintenance\'s only while a run will take it up, and never hidden from the owner for good', { skip, timeout: 120_000 }, async () => {
+test('a challenge is maintenance\'s while a run takes challenges up, the owner\'s only for a question, and every other space keeps today\'s rule', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
   const fx = await space(h, { reviewMode: 'automatic', enabled: true });
   const waiting = await fx.challenged([missing(GONE)]);
   assert.equal(await fx.queue(waiting), 'maintenance', 'before research, maintenance on in Automatic');
   for (const mode of [{ reviewMode: 'automatic', enabled: false }, { reviewMode: 'tiered', enabled: true }, { reviewMode: 'manual', enabled: true }] as const) {
     await fx.set(mode);
-    assert.equal(await fx.queue(waiting), 'owner', `before research, ${mode.reviewMode} with maintenance ${mode.enabled ? 'on' : 'off'}`);
+    assert.equal(await fx.queue(waiting), 'owner', `a confirmed entry's challenge, ${mode.reviewMode} with maintenance ${mode.enabled ? 'on' : 'off'}: the owner's, as today`);
   }
   await fx.set({ reviewMode: 'automatic', enabled: true });
 
@@ -303,20 +392,25 @@ test('such a challenge is maintenance\'s only while a run will take it up, and n
     researchFailure: { method: WIKI_CHALLENGE_TRIAGE.method, revision: 1, state: 'state', ref: SHA, jobId: randomUUID(), count },
   } } });
   await fail(WIKI_CHALLENGE_TRIAGE.failuresMax - 1);
-  assert.equal(await fx.queue(failing), 'maintenance', 'a failed question a run will ask again');
+  assert.equal(await fx.queue(failing), 'maintenance', 'an investigation that gave no answer, which a run takes up again');
   await fail(WIKI_CHALLENGE_TRIAGE.failuresMax);
-  assert.equal(await fx.queue(failing), 'owner', 'after the last failed question');
+  assert.equal(await fx.queue(failing), 'maintenance', 'and after its last try: still maintenance\'s, never the owner\'s without a question');
 
-  const escalated = await fx.challenged([missing(GONE)]);
-  const run = await fx.run([escalated]);
-  await run.apply(escalated, { verdict: 'escalate', rationale: 'The evidence does not settle it.' });
-  assert.equal(await fx.queue(escalated), 'owner', 'after another verdict');
-  const shown = (await h.service.listReview(fx.ownerId, fx.spaceId)).flatMap((row) => row.ops as Array<{ id: string; payload: { research?: { verdict: string } } }>)
-    .find((op) => op.id === escalated.opId);
-  assert.equal(shown?.payload.research?.verdict, 'escalate', 'with the recommendation shown');
+  const asking = await fx.challenged([missing(GONE)]);
+  const run = await fx.run([asking]);
+  await run.apply(asking, { verdict: undefined, rationale: 'Two files disagree.', question: {
+    text: 'Should the picker show Gemini?', found: 'The picker shows Antigravity; the model list says Gemini.', why: 'Every other screen does.',
+    answers: [{ label: 'Keep Antigravity', description: 'As decided.' }, { label: 'Show Gemini', description: 'Amend the decision.' }],
+  }, investigation: { method: WIKI_CHALLENGE_TRIAGE.method, ref: SHA, rounds: 2, looks: [], asked: [] } });
+  assert.equal(await fx.queue(asking), 'owner', 'a question is the owner\'s');
+  const shown = (await h.service.listReview(fx.ownerId, fx.spaceId)).flatMap((row) => row.ops as Array<{ id: string; payload: { question?: { text: string; found: string; why: string }; investigation?: unknown } }>)
+    .find((op) => op.id === asking.opId);
+  assert.deepEqual([shown?.payload.question?.text, shown?.payload.question?.found, shown?.payload.question?.why, shown?.payload.investigation],
+    ['Should the picker show Gemini?', 'The picker shows Antigravity; the model list says Gemini.', 'Every other screen does.', undefined],
+    'with what the agent found and why it suggests its first answer; what it read stays with maintenance');
 });
 
-test('a keep recorded before repairs existed is taken up again by a later run, once', { skip, timeout: 120_000 }, async () => {
+test('a finding of the earlier method is investigated again, once', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
   const fx = await space(h, { reviewMode: 'automatic', enabled: true });
   const old = await fx.challenged([missing(GONE)]);
@@ -324,15 +418,15 @@ test('a keep recorded before repairs existed is taken up again by a later run, o
   const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: old.entryId } });
   const snapshot: ChallengeSnapshot = { sha: SHA, source: 'git', commits: [SHA], paths: new Map([[QUOTED, null]]), symbols: {},
     diff: async () => [], files: async () => ({}) };
-  const research = { verdict: 'keep', rationale: 'It holds.', evidence: [], paths: [], method: WIKI_CHALLENGE_TRIAGE.method, revision: 1, ref: SHA,
+  const research = { verdict: 'escalate', rationale: 'The evidence does not settle it.', evidence: [], paths: [], revision: 1, ref: SHA,
     state: challengeState(entry.anchors, snapshot), jobId: randomUUID() };
-  for (const [one, extra] of [[old, {}], [anew, { moved: { [GONE]: [] }, quoted: [] }]] as const) {
+  for (const [one, method] of [[old, WIKI_CHALLENGE_TRIAGE.method - 1], [anew, WIKI_CHALLENGE_TRIAGE.method]] as const) {
     const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: one.opId } });
-    await h.prisma.wikiChangesetOp.update({ where: { id: one.opId }, data: { payload: { ...(op.payload as Prisma.JsonObject), research: { ...research, ...extra } } } });
+    await h.prisma.wikiChangesetOp.update({ where: { id: one.opId }, data: { payload: { ...(op.payload as Prisma.JsonObject), research: { ...research, method } } } });
   }
-  assert.equal(await fx.queue(old), 'owner', 'recorded and not applied: the owner\'s until a run takes it up');
+  assert.equal(await fx.queue(old), 'maintenance', 'an old recommendation without a question is not the owner\'s');
   const taken = (await openWikiChallenges(h.prisma, fx.ownerId, fx.spaceId, snapshot)).map((op) => op.id);
-  assert.deepEqual(taken, [old.opId], 'the keep researched before is taken up; one researched since, with nowhere to point, is not');
+  assert.deepEqual(taken, [old.opId], 'the earlier method\'s finding is taken up; one of this method, with nothing changed, is not');
 
   const run = await fx.run([old]);
   await run.apply(old, {});

@@ -2,11 +2,13 @@
  * Whose to-do a pending challenge is (contracts/wiki.contract.json `reviewModes.challenge.ownerQueue`), over real HTTP
  * and against a real PostgreSQL.
  *
- * A challenge of an entry nobody vouched for is maintenance's once a run researched it, or while a run will take it up:
- * the owner's Review and every number drawn from it leave it out. What is witnessed is that the list, the space's
- * `pendingOps`, and each changeset's `toReview` agree on that, with maintenance on and off; that the ones left out are
- * listed by `handled=true` and answered as any other; and that nothing else about them changes — the op stays pending,
- * the entry stays out of an agent's search, and triage takes it up by the rules it had.
+ * In a space whose runs take challenges up — maintenance on in Automatic — a challenge is the owner's only while a question
+ * of it waits for them, whoever wrote or confirmed the entry; in any other space, one of an entry nobody vouched for is
+ * maintenance's once a run researched it. The owner's Review and every number drawn from it leave maintenance's out. What
+ * is witnessed is that the list, the space's `pendingOps`, and each changeset's `toReview` agree on that, with maintenance
+ * on and off; that the ones left out are listed by `handled=true` and answered as any other; that an answer hands a
+ * question back to maintenance; and that nothing else about them changes — the op stays pending, the entry stays out of an
+ * agent's search, and triage takes them up: answered ones first, findings of an earlier method again.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-owner-queue.pg.spec.ts
  *
@@ -20,7 +22,7 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { toUuid, uuidToBase62, WIKI_CHALLENGE_TRIAGE, WIKI_DEFAULT_SPACE_SETTINGS } from '@orbit/shared';
+import { toUuid, uuidToBase62, WIKI_CHALLENGE_TRIAGE, WIKI_DEFAULT_SPACE_SETTINGS, type WikiChallengeQuestion } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -174,29 +176,42 @@ async function fixture(h: Harness, settings: { reviewMode: 'manual' | 'tiered' |
   return { owner, spaceId, set, changeset };
 }
 
-/** What research leaves in a challenge it could not settle: nothing about the entry has changed since. The anchor's keys stand as jsonb keeps them. */
+/** What research keeps of a challenge: nothing about the entry has changed since. The anchor's keys stand as jsonb keeps them. */
 const asked = { method: WIKI_CHALLENGE_TRIAGE.method, revision: 1, ref: SHA, state: challengeState([{ path: 'src/app.go', type: 'path' }], snapshot) };
-const research = { research: { ...asked, verdict: 'escalate', rationale: 'The evidence does not settle it.', evidence: [], paths: [] } };
+/** An escalation left by the research of before (method 2): investigated again. */
+const escalated = { research: { ...asked, method: 2, verdict: 'escalate', rationale: 'The evidence does not settle it.', evidence: [], paths: [] } };
+/** A keep this method's research could not apply yet. */
+const kept = { research: { ...asked, verdict: 'keep', rationale: 'It still holds.', evidence: [], paths: [], read: [], rounds: 2 } };
 const failure = { researchFailure: { ...asked, count: WIKI_CHALLENGE_TRIAGE.failuresMax } };
+const question: WikiChallengeQuestion = {
+  id: 'q-lantern', text: 'Is the lantern still lit at night?', found: 'The night mode was taken out of src/app.go.', why: 'Nothing lights it any more.',
+  answers: [{ label: 'Retire it', description: 'The lantern is gone.' }, { label: 'Keep it', description: 'It is lit elsewhere.' }], revision: 1,
+  askedAt: '2026-12-16T00:00:00.000Z',
+};
+const investigation = { method: WIKI_CHALLENGE_TRIAGE.method, ref: SHA, rounds: 1, looks: [], asked: [] };
+const asking = { question, investigation, research: { ...asked, asked: true, rationale: question.found, evidence: [], paths: [], read: [], rounds: 1 } };
+const answered = { ...asking, question: { ...question, reply: { text: 'Keep it', picked: 1, at: '2026-12-16T00:10:00.000Z' } } };
 
 /** The ops a client shows of an answer: the pending ones, as a decided op rides along with its changeset. */
 const idsOf = (answer: Array<{ ops: Array<{ id: string; decision: string }> }>): string[] =>
   answer.flatMap((row) => row.ops.filter((op) => op.decision === 'pending').map((op) => toUuid(op.id))).sort();
 
-test('a challenge maintenance has or will take up is not the owner\'s to-do, and every count says so', { skip, timeout: 300_000 }, async (t) => {
+test('a challenge is the owner\'s only while its question waits, in a space whose runs take challenges up, and every count says so', { skip, timeout: 300_000 }, async (t) => {
   const h = await boot();
   const fx = await fixture(h, { reviewMode: 'automatic', enabled: true });
   const { owner } = fx;
   const space = uuidToBase62(fx.spaceId);
-  const researched = await fx.changeset([{ title: 'researched lantern', challenge: 'machine', payload: research }]);
+  const researched = await fx.changeset([{ title: 'researched lantern', challenge: 'machine', payload: escalated }]);
   const fresh = await fx.changeset([{ title: 'unresearched lantern', challenge: 'machine' }]);
   const failed = await fx.changeset([{ title: 'unanswered lantern', challenge: 'machine', payload: failure }]);
-  const confirmed = await fx.changeset([{ title: 'confirmed lantern', challenge: 'confirmed', payload: research }]);
-  const revised = await fx.changeset([{ title: 'revised lantern', challenge: 'owner-revised', payload: research }]);
-  const principle = await fx.changeset([{ title: 'principled lantern', challenge: 'principle', payload: research }]);
+  const confirmed = await fx.changeset([{ title: 'confirmed lantern', challenge: 'confirmed', payload: escalated }]);
+  const revised = await fx.changeset([{ title: 'revised lantern', challenge: 'owner-revised', payload: kept }]);
+  const principle = await fx.changeset([{ title: 'principled lantern', challenge: 'principle', payload: kept }]);
+  const waiting = await fx.changeset([{ title: 'questioned lantern', challenge: 'confirmed', payload: asking }]);
+  const replied = await fx.changeset([{ title: 'answered lantern', challenge: 'confirmed', payload: answered }]);
   const add = await fx.changeset([{ title: 'proposed lantern' }]);
-  const mixed = await fx.changeset([{ title: 'mixed lantern', challenge: 'machine', payload: research }, { title: 'mixed proposal' }]);
-  const all = [researched, fresh, failed, confirmed, revised, principle, add, mixed];
+  const mixed = await fx.changeset([{ title: 'mixed lantern', challenge: 'machine', payload: kept }, { title: 'mixed proposal' }]);
+  const all = [researched, fresh, failed, confirmed, revised, principle, waiting, replied, add, mixed];
 
   const read = (query = '') => call(h, owner, 'GET', `/wiki/review?space=${space}${query}`);
   /** The list, the space's number and every changeset's own, which have to be the same ops. */
@@ -216,14 +231,18 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
     assert.equal(toReview, row.pendingOps, `${why}: the changesets add up to the space's number`);
     return row;
   };
-  const ownersOwn = [confirmed, revised, principle, add].flatMap((one) => one.ops).concat(mixed.ops[1]!);
-  const handled = [researched, fresh, failed].flatMap((one) => one.ops).concat(mixed.ops[0]!);
+  const proposals = [...add.ops, mixed.ops[1]!];
+  const handled = [researched, fresh, failed, confirmed, revised, principle, replied].flatMap((one) => one.ops).concat(mixed.ops[0]!);
 
-  await t.test('maintenance on: only the owner\'s items are listed and counted', async () => {
-    const row = await owners(ownersOwn, 'on');
+  await t.test('maintenance on in Automatic: the owner\'s list holds a challenge only while its question waits, whoever vouched for the entry', async () => {
+    const row = await owners([...waiting.ops, ...proposals], 'on');
     assert.equal(row.maintenanceChallenges, handled.length);
     const one = (await read()).find((changeset: { id: string }) => toUuid(changeset.id) === mixed.changeset);
     assert.deepEqual(one.ops.map((op: { op: string }) => op.op), ['add'], 'a mixed changeset is listed with the owner\'s op alone');
+    const shown = (await read()).flatMap((changeset: { ops: unknown[] }) => changeset.ops)
+      .find((op: { id: string }) => toUuid(op.id) === waiting.ops[0]);
+    assert.deepEqual(shown.payload.question, question, 'the question, with what was found, the suggestion and why');
+    assert.equal(shown.payload.investigation, undefined, 'where the investigation stood is the agent\'s, and no read returns it');
   });
 
   await t.test('the ones left out are listed by handled=true, with what maintenance found', async () => {
@@ -231,9 +250,10 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
     assert.deepEqual(idsOf(listed), [...handled].sort());
     const ops = listed.flatMap((changeset: { ops: unknown[] }) => changeset.ops);
     assert.ok(ops.every((op: { op: string; decision: string }) => op.op === 'challenge' && op.decision === 'pending'));
-    const found = ops.find((op: { id: string }) => toUuid(op.id) === researched.ops[0]);
-    assert.equal(found.payload.research.rationale, research.research.rationale);
-    assert.equal(found.entryTitle, 'researched lantern');
+    const found = ops.find((op: { id: string }) => toUuid(op.id) === revised.ops[0]);
+    assert.equal(found.payload.research.rationale, kept.research.rationale);
+    assert.equal(found.entryTitle, 'revised lantern');
+    assert.equal(ops.find((op: { id: string }) => toUuid(op.id) === replied.ops[0]).payload.question.reply.text, 'Keep it');
     const paged = [];
     for (let cursor = ''; ;) {
       const page = await read(`&handled=true&limit=1${cursor}`);
@@ -244,16 +264,17 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
     assert.deepEqual(idsOf(paged), [...handled].sort(), 'and page by page');
   });
 
-  await t.test('a run takes challenges up in Automatic alone: elsewhere, and with maintenance off, a never-researched one is the owner\'s', async () => {
+  await t.test('where no run takes challenges up, today\'s rule stands: a researched one of a Machine-Tier entry is maintenance\'s, the rest the owner\'s', async () => {
+    const machine = [researched, failed].flatMap((one) => one.ops).concat(mixed.ops[0]!);
     for (const settings of [{ reviewMode: 'automatic', enabled: false }, { reviewMode: 'tiered', enabled: true }, { reviewMode: 'manual', enabled: true }] as const) {
       await fx.set(settings);
-      const row = await owners([...ownersOwn, ...fresh.ops], `${settings.reviewMode}, maintenance ${settings.enabled ? 'on' : 'off'}`);
-      assert.equal(row.maintenanceChallenges, handled.length - 1);
+      const row = await owners(all.flatMap((one) => one.ops).filter((id) => !machine.includes(id)), `${settings.reviewMode}, maintenance ${settings.enabled ? 'on' : 'off'}`);
+      assert.equal(row.maintenanceChallenges, machine.length);
     }
     await fx.set({ reviewMode: 'automatic', enabled: true });
   });
 
-  await t.test('nothing else about them changes: agents do not find the entry, its page says why, and triage takes it up as before', async () => {
+  await t.test('nothing else about them changes: agents do not find the entry, its page says why, and triage takes them up', async () => {
     const search = (includeChallenged: boolean) => new WikiRetrieval(h.prisma as unknown as PrismaService).search({
       ownerId: owner.id, spaceId: fx.spaceId, q: 'lantern', includeChallenged } as Parameters<WikiRetrieval['search']>[0]);
     const hidden = [researched, fresh, failed, mixed].map((one) => one.entries[0]!);
@@ -265,14 +286,16 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
     assert.equal(page.challenged, true);
     assert.deepEqual(page.openChallenges.map((one: { opId: string }) => toUuid(one.opId)), researched.ops);
 
-    const taken = async () => (await openWikiChallenges(h.prisma, owner.id, fx.spaceId, snapshot)).map((op) => op.id);
-    assert.deepEqual(await taken(), fresh.ops, 'the one never researched; the others wait for something to change');
-    await h.prisma.wikiEntry.update({ where: { id: researched.entries[0]! }, data: { currentRevision: 2 } });
-    assert.deepEqual(await taken(), [...fresh.ops, ...researched.ops], 'a researched one whose entry changed is taken up again');
-    await h.prisma.wikiEntry.update({ where: { id: researched.entries[0]! }, data: { currentRevision: 1 } });
+    const taken = async (answeredOnly = false) => (await openWikiChallenges(h.prisma, owner.id, fx.spaceId, snapshot, undefined, [], answeredOnly)).map((op) => op.id);
+    assert.deepEqual(await taken(), [...replied.ops, ...fresh.ops, ...researched.ops, ...confirmed.ops],
+      'the answered one first, then the one never researched, then the escalations of before; not the one whose question waits');
+    assert.deepEqual(await taken(true), replied.ops, 'a run an answer made takes up the answered ones alone');
+    await h.prisma.wikiEntry.update({ where: { id: revised.entries[0]! }, data: { currentRevision: 2 } });
+    assert.deepEqual(await taken(), [...replied.ops, ...fresh.ops, ...researched.ops, ...confirmed.ops, ...revised.ops], 'a researched one whose entry changed is taken up again');
+    await h.prisma.wikiEntry.update({ where: { id: revised.entries[0]! }, data: { currentRevision: 1 } });
   });
 
-  await t.test('triage can still settle one, and the owner can still answer one', async () => {
+  await t.test('triage can still settle one, the owner can answer a question, and still answer any challenge themselves', async () => {
     const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: fresh.entries[0]! } });
     const [jobId, generation] = [randomUUID(), randomUUID()];
     await h.prisma.wikiJob.create({ data: { id: jobId, ownerId: owner.id, spaceId: fx.spaceId, kind: 'maintain', input: {}, state: 'running',
@@ -280,13 +303,30 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
       report: { carry: { triage: fresh.ops } } } });
     assert.equal(await h.service.applyChallengeResearch(owner.id, fx.spaceId, jobId, { ...asked, challengeId: fresh.ops[0]!,
       anchorFingerprint: JSON.stringify(entry.anchors), source: 'git', paths: [], verdict: 'keep', rationale: 'It still holds.', evidence: [],
-      moved: {}, quoted: [] },
+      read: [], rounds: 1, moved: {}, quoted: [] },
     { generation, carry: { triage: [] } }), true);
     const settled = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: fresh.ops[0]! } });
     assert.deepEqual([settled.decision, settled.answeredBy], ['accepted', 'research']);
 
     const answer = (one: Seeded, decision: Record<string, unknown>) =>
       call(h, owner, 'POST', `/wiki/changesets/${uuidToBase62(one.changeset)}/decide`, { decisions: [{ opId: uuidToBase62(one.ops[0]!), ...decision }] });
+    // The owner's answer to the question is information for the agent: the challenge stays pending, maintenance's again.
+    const refused = await fetch(`${h.base}/api/wiki/changesets/${uuidToBase62(waiting.changeset)}/decide`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${owner.bearer}` },
+      body: JSON.stringify({ decisions: [{ opId: uuidToBase62(waiting.ops[0]!), action: 'answer', answer: 0, question: 'another question' }] }),
+    });
+    assert.equal(refused.status, 409, 'an answer to a question asked again since is refused');
+    await answer(waiting, { action: 'answer', answer: 0, note: 'It was never lit at night.', question: question.id });
+    const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: waiting.ops[0]! } });
+    assert.equal(op.decision, 'pending');
+    const reply = (op.payload as unknown as { question: WikiChallengeQuestion }).question.reply!;
+    assert.deepEqual([reply.text, reply.picked], ['It was never lit at night.', 0]);
+    const again = await fetch(`${h.base}/api/wiki/changesets/${uuidToBase62(waiting.changeset)}/decide`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${owner.bearer}` },
+      body: JSON.stringify({ decisions: [{ opId: uuidToBase62(waiting.ops[0]!), action: 'answer', answer: 1 }] }),
+    });
+    assert.equal(again.status, 409, 'a question answered once waits no more');
+
     await answer(researched, { action: 'reconfirm' });
     await answer(failed, { action: 'retire', note: 'It is gone.' });
     await answer(mixed, { action: 'amend', edited: { summary: 'What it is now.' } });
@@ -296,8 +336,9 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
     assert.equal(of(failed).status, 'retired');
     assert.deepEqual([of(mixed).summary, of(mixed).challenged], ['What it is now.', false]);
 
-    assert.deepEqual(await read('&handled=true'), []);
-    const row = await owners(ownersOwn, 'after they are answered');
-    assert.equal(row.maintenanceChallenges, 0);
+    const left = [confirmed, revised, principle, waiting, replied].flatMap((one) => one.ops);
+    assert.deepEqual(idsOf(await read('&handled=true')), [...left].sort());
+    const row = await owners(proposals, 'after the question is answered');
+    assert.equal(row.maintenanceChallenges, left.length);
   });
 });
