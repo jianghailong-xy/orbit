@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -630,5 +633,89 @@ func TestVerbatimMessagesKeepToolTrafficWhole(t *testing.T) {
 	}
 	if written["content"] != "EDIT-OUTPUT the file was updated" {
 		t.Fatalf("the verbatim replay must keep a result's output, got %v", written["content"])
+	}
+}
+
+// A moved session's rebuilt conversation tells the model the directory changed, names the branch its
+// earlier work is on and says to re-read files — in what the model reads, with or without a summary,
+// whether the session came from another runner or from another directory on this one.
+func TestRebuiltTranscriptTellsAMovedSessionToReReadFiles(t *testing.T) {
+	// Over the replay budget, so the stored compaction summary stands in for what came before it.
+	long := []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": strings.Repeat("y", transcriptReplayTokenBudget*4)}),
+		ev(2, evSystem, map[string]interface{}{"subtype": "compact_summary", "text": "we renamed the widget"}),
+		ev(3, evUser, map[string]interface{}{"text": "now the gadget"}),
+	}
+	short := []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "rename the widget"}),
+		ev(2, evAssistant, map[string]interface{}{"text": "done"}),
+	}
+	for _, tc := range []struct {
+		name          string
+		events        []StoredEvent
+		otherRunner   bool
+		otherDir      bool
+		wantNote      bool
+		wantInSummary bool
+	}{
+		{name: "from another runner, whole history", events: short, otherRunner: true, wantNote: true},
+		{name: "from another runner, summarized", events: long, otherRunner: true, wantNote: true, wantInSummary: true},
+		{name: "from another directory, whole history", events: short, otherDir: true, wantNote: true},
+		{name: "from another directory, summarized", events: long, otherDir: true, wantNote: true, wantInSummary: true},
+		{name: "not moved", events: short},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ORBIT_HOME", t.TempDir())
+			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+			execDir := t.TempDir()
+			job := moveJob()
+			job.Branch = "orbit/rename-the-widget"
+			job.Resume, job.MaxSeq = true, len(tc.events)
+
+			scratch := runDir(job.SessionID)
+			if err := os.MkdirAll(scratch, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tc.otherDir:
+				writeSessionMeta(scratch, job, t.TempDir())
+			case !tc.otherRunner:
+				// The session's first run was here, before it had any history.
+				first := *job
+				first.Resume, first.MaxSeq = false, 0
+				writeSessionMeta(scratch, &first, execDir)
+			}
+			// As a run does: its directory is recorded before its engine starts.
+			writeSessionMeta(scratch, job, execDir)
+
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: tc.events})
+			}))
+			t.Cleanup(api.Close)
+			if !ensureClaudeTranscript(context.Background(), NewTransport(api.URL, "runner-token"), job, execDir, noEmit) {
+				t.Fatal("nothing to resume")
+			}
+			path, _ := claudeTranscriptPath(execDir, job.SessionUUID)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The model reads from the last compact boundary on.
+			read := string(data)
+			if i := strings.LastIndex(read, `"subtype":"compact_boundary"`); i >= 0 {
+				read = read[i:]
+			} else if tc.wantInSummary {
+				t.Fatal("expected a summarized rebuild")
+			}
+			for _, want := range []string{
+				"the working directory of this session has changed. It is now " + execDir,
+				"on branch orbit/rename-the-widget in the previous workspace",
+				"re-read files before relying on their contents",
+			} {
+				if got := strings.Count(read, want); tc.wantNote && got != 1 || !tc.wantNote && got != 0 {
+					t.Errorf("%q appears %d times in what the model reads", want, got)
+				}
+			}
+		})
 	}
 }
