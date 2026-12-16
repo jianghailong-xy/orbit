@@ -34,7 +34,7 @@ below.
 | Does passt work with Cloud Hypervisor? | Yes: 2.0 Gbit/s into the guest and 0.55 out, on a busy node. A Pod's stop needs the right order | 5, 12 |
 | Are the default seccomp profiles enough? | For Cloud Hypervisor, yes. passt needs the Localhost profiles the Windows sandbox already put on the node | 5 |
 | Can Drive run in the guest? | FUSE works there once root mounts it. Who holds the credential is still open | 7 |
-| What does an idle VM burn? | PENDING | Idle |
+| What does an idle VM burn? | 0.45% of one CPU alone, and 0.69% each when eight are idle at once. An idle runc runner: 0.1% | Idle |
 | Does erofs with DAX work? | Yes, if the image is built for it. All VMs on the node then share one copy of the root | 3 |
 | Is owning a guest kernel a burden? | Yes. Its configuration alone cost the spike two wrong results that looked like the design's own slowness | 15, 16 |
 | How many Ceph monitors are there? | Three, one of them on .3 itself (192.168.1.11) | gate 6 |
@@ -316,7 +316,13 @@ read at 05:49:34Z, and CPU over the next 300 s.
 - This runner is quieter than a live one: its server never answers, so it runs no sessions. Two live runc runners that
   were awake with nothing running held 134 and 340 MiB in their Pods at 00:04Z, plus 39–48 MiB in rbd-nbd.
 
-PENDING: eight at once
+**Eight idle VMs at once** (`window.sh idle8`, z-idle8 in bgj_088d529d93ec): eight VMs in one Pod, each with a runner, volume,
+daemon and passt of its own. They had been up for five minutes when their CPU was measured, at 06:05–06:10Z.
+
+| | Eight VMs | Each | The runc runner, in the same minutes |
+| --- | --- | --- | --- |
+| CPU, as a share of one CPU | 5.55% (Pod 5.39, daemons 0.16) | **0.69%** | 0.12% |
+| Memory on the host | 4,694 MiB (Pod 4,481, daemons 213) | 587 MiB | 49 MiB |
 
 ### Gate 2: builds
 
@@ -723,7 +729,10 @@ The first four are the ones the task names. The rest came up during the spike.
    - *Throughput:* 2.0 Gbit/s into the guest and 0.55 Gbit/s out of it, on the busy node (bgj_694d9591d886: 2 GiB each way
      between the guest and its own Pod). Each 2 GiB cost passt 2.1–2.5 s of CPU, and the VMM and guest 4.9–6.1 s. The way
      out was not short of CPU, so it can probably be tuned.
-3. **Idle CPU.** PENDING.
+3. **Idle CPU.**
+   - *Settled:* it is small. Eight idle VMs used 5.5% of one CPU together. At 0.69% each, 20 would take about 14% of one of
+     .3's eight hardware threads. An idle runc runner uses 0.1%.
+   - *Open:* a runner with a real server, which keeps a connection and sends heartbeats. The spike's had none.
 4. **Discard.**
    - *Settled:* online discard and fstrim both reach RBD.
    - *Open:* objects that are emptied but not deleted pile up (finding 9). It costs object count and makes `rbd du`
