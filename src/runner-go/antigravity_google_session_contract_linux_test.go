@@ -12,6 +12,7 @@ package main
 
 import (
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -53,8 +54,8 @@ func (c *agyContract) waitSignedOut(s *agyContractSession) agyContractRun {
 		case <-deadline:
 			c.t.Fatalf("the session did not end; events:\n%s", c.describeEvents())
 		case <-time.After(100 * time.Millisecond):
-			if strings.Contains(string(readAgyLog(antigravityGoogleLogFile(c.geminiDir()))), "due to network error") {
-				c.t.Fatal("agy could not reach Google to refresh the placeholder sign-in (its log says a network error): this contract needs Google's token endpoint to answer")
+			if agySignInCheckUnanswered(readAgyLog(antigravityGoogleLogFile(c.geminiDir()))) {
+				c.t.Fatal("agy could not reach Google to refresh the placeholder sign-in (its log says so): this contract needs Google's token endpoint to answer")
 			}
 		}
 	}
@@ -128,13 +129,85 @@ func TestAntigravityGoogleSessionContractApprovalCheckIsSignedOut(t *testing.T) 
 // says which (google-session-auth-failures.json). A network failure is no sign-out: the turn fails with
 // a network error, the session goes on, and nothing is re-probed.
 func TestAntigravityGoogleSessionContractNetworkFailureIsNotSignedOut(t *testing.T) {
-	c, token, signOuts := newGoogleSessionContract(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for _, proxy := range unansweringProxies {
+		t.Run(proxy.name, func(t *testing.T) { googleSessionContractOffline(t, proxy.url(t)) })
 	}
-	proxy := "http://127.0.0.1:" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	_ = listener.Close() // nothing listens there now: every connection is refused
+}
+
+// unansweringProxies are proxies no request gets through. agy's log names the same failure differently by
+// them (agySignInCheckUnanswered): the digits 407 anywhere in the error, a port's included, make it call
+// the sign-in invalid — about one ephemeral port in 180 has them — and it names no error of the network
+// when it gives up waiting.
+var unansweringProxies = []struct {
+	name string
+	url  func(*testing.T) string
+}{
+	{"any port", func(t *testing.T) string {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return closedProxy(listener)
+	}},
+	{"port containing 407", func(t *testing.T) string {
+		for port := 40700; port < 40800; port++ {
+			if listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
+				return closedProxy(listener)
+			}
+		}
+		t.Fatal("no free port from 40700 to 40799")
+		return ""
+	}},
+	{"no answer", func(t *testing.T) string {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Never accepted: the kernel completes the connection and nothing ever answers on it.
+		t.Cleanup(func() { _ = listener.Close() })
+		return "http://" + listener.Addr().String()
+	}},
+}
+
+// closedProxy is the address the listener held, closed again: every connection to it is refused.
+func closedProxy(listener net.Listener) string {
+	_ = listener.Close()
+	return "http://" + listener.Addr().String()
+}
+
+// The same through the ACP server, which is what a session runs on (runAntigravityACPSessionProcess).
+func TestAntigravityACPContractNetworkFailureIsNotSignedOut(t *testing.T) {
+	for _, proxy := range unansweringProxies {
+		t.Run(proxy.name, func(t *testing.T) {
+			h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("GEMINI_API_KEY", "")
+			saveGoogleSignIn(t)
+			signOuts := countEngineSignOuts(t)
+			url := proxy.url(t)
+			job := h.job("acp-google-offline", "default", "")
+			job.Agent.Env = map[string]string{testOrbitMCPEnv: "1",
+				"HTTPS_PROXY": url, "https_proxy": url, "HTTP_PROXY": url, "http_proxy": url}
+			_, done := h.start(job)
+			h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Reply exactly: orbit-ok."}
+			if got := h.nextCompletion(agyContractWait); got.Status != stFailed || got.Error != antigravityGoogleUnreachableMessage {
+				t.Fatalf("t1 = %+v", got)
+			}
+			h.inbox <- RunInboxResponse{TurnID: "end", Kind: "end"}
+			select {
+			case <-done:
+			case <-time.After(agyContractWait):
+				t.Fatal("the session loop did not return")
+			}
+			if n := signOuts.Load(); n != 0 {
+				t.Fatalf("re-probe asked %d times for a network failure", n)
+			}
+		})
+	}
+}
+
+func googleSessionContractOffline(t *testing.T, proxy string) {
+	c, token, signOuts := newGoogleSessionContract(t)
 	session := c.start(c.googleJob("google-offline", "bypassPermissions", map[string]string{
 		"HTTPS_PROXY": proxy, "https_proxy": proxy, "HTTP_PROXY": proxy, "http_proxy": proxy,
 	}))
@@ -157,9 +230,6 @@ func TestAntigravityGoogleSessionContractNetworkFailureIsNotSignedOut(t *testing
 	gd := c.geminiDir()
 	if _, err := os.Stat(antigravityTokenFile(gd)); !os.IsNotExist(err) {
 		t.Fatalf("the session's sign-in copy outlived agy: %v", err)
-	}
-	if log := readAgyLog(antigravityGoogleLogFile(gd)); !strings.Contains(string(log), "due to network error") {
-		t.Fatalf("agy's log no longer says a network error is one — classifyAgyAuthEnd depends on it:\n%s", log)
 	}
 	if got, err := os.ReadFile(antigravityGoogleTokenPath()); err != nil || string(got) != string(token) {
 		t.Fatal("agy changed the runner's own sign-in")

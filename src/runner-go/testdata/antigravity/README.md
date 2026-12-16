@@ -22,6 +22,7 @@ mock 地址 `http://127.0.0.1:MOCK`、辅助脚本 `/work/tools/`。所有样本
 | `text-multiturn` | 0 | 两轮；正文先是 `ACTIVE` 的 `text_delta`，最后一块在 `DONE` 里；模型发的思考不出现；`num_turns`、`usage` 按会话累计 |
 | `tools-skip-permissions` | 0 | `run_command`、`write_to_file`、`replace_file_content`、`view_file`、失败命令、未知工具；`ACTIVE` → `DONE`/`ERROR`；参数只给展示子集 |
 | `denied-default` | 0 | 默认模式：需要审批的工具被软拒绝，整轮立即结束、`response` 为空、`status` 仍是 `SUCCESS`；`denied_actions` 是累计去重集合；每轮一行 `jetski: no output produced` |
+| `denied-cancelled-mid-reply` | 未录到 | **agy 1.5.31**（2026-12-15，agy 日志每次写入拖慢 3 ms）：软拒绝之后 agy 自己的取消落在模型的下一段回复里，`response` 为空、`error` 是 `context canceled by user`，随后进程退出 |
 | `error-invalid-key` | 3 | `error_message` 步骤、`status:"ERROR"`、stderr 上的 `AGY_ERROR:` JSON；进程退出，第二条输入没人处理 |
 | `error-quota-429` | 3 | 429 带 40s RetryInfo：不重试，`retryable:true` |
 | `interrupt-sigint-streaming` | 1 | 流式中途 SIGINT：`error:"interrupted"`，`response` 是已经流出的部分 |
