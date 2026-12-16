@@ -1222,9 +1222,14 @@ struct ConsoleView: View {
                 if let count { Text("\(count)").monospacedDigit() }
             }
             .font(.subheadline)
-            .foregroundStyle(shown ? Color.accentColor : Color.primary)
-            .padding(.horizontal, 6)
+            // The Mac's colours (`MacProjectSessionsHeaderButton`) in the system's own: grey at rest,
+            // the accent on its tint while the column shows this project.
+            .foregroundStyle(shown ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
             .frame(height: 32)
+            .background(shown ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(SessionProjectSheet.buttonLabel)

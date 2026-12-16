@@ -543,8 +543,16 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let header = try slice(console, from: "private var iPadHeader: some View {", to: "private func iPadTaskBadge(")
         XCTAssertTrue(header.contains("iPadProjectSessionsButton(projectID, session: session)"))
         XCTAssertTrue(header.contains("appModel.toggleIPadProjectColumn(projectID: projectID, session: session)"))
+        XCTAssertTrue(header.contains(".foregroundStyle(shown ? Color.accentColor : Color.secondary)"),
+                      "grey at rest and the accent while shown, as the Mac's button")
+        XCTAssertTrue(header.contains("shown ? Color.accentColor.opacity(0.16) : Color.clear"), "on its tint while shown")
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
+        let projectRow = try slice(page, from: "struct SessionProjectListRow: View {", to: "\n}\n")
+        XCTAssertTrue(projectRow.contains(".listRowBackground(isOpenInColumnShell ? Color(uiColor: .systemGray4) : nil)"),
+                      "the project row lights while its coordinator or a member is open, as on web and the Mac")
+        let open = try slice(projectRow, from: "private var isOpenInColumnShell: Bool {", to: "\n    }")
+        XCTAssertTrue(open.contains("projectMembership?.projectId"), "any member, not only the coordinator")
         XCTAssertTrue(page.contains("private var rightColumn: Bool { rowNavigation == .selection }"),
                       "the iPad's column-shell page is always the right-hand column")
     }

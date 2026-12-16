@@ -360,6 +360,12 @@ struct SessionProjectListRow: View {
                 },
                 content: { SessionProjectRowView(row: row).equatable() },
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
+            #if os(iOS)
+            // The row is a button, which the list does not draw as selected, so it draws the
+            // selected row's fill itself while its coordinator or any member is the open
+            // conversation (web's `active`, the Mac's `MacSessionRowHighlight`).
+            .listRowBackground(isOpenInColumnShell ? Color(uiColor: .systemGray4) : nil)
+            #endif
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,
             // with the ways into the project (Complete still applies to a finished one, §4.3).
@@ -370,6 +376,16 @@ struct SessionProjectListRow: View {
             .contextMenu { menu(pin: nil) }
         }
     }
+
+    #if os(iOS)
+    /// Whether the conversation beside this column shell's list is this project's coordinator or one
+    /// of its members.
+    private var isOpenInColumnShell: Bool {
+        guard navigation == .selection, let id = app.selectedAgentSessionID,
+              let projectID = app.session(id: id)?.projectMembership?.projectId else { return false }
+        return PublicID.storageKey(projectID) == PublicID.storageKey(row.projectId)
+    }
+    #endif
 
     /// One slot of a swipe, drawn from the row's own action list (`SessionProjectRow.leadingActions`).
     private func swipeAction(_ action: SessionProjectRowAction, _ coordinator: Session) -> RowSwipeAction {
