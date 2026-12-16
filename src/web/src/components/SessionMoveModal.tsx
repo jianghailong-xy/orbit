@@ -92,7 +92,81 @@ export function useSessionFolderFiling() {
       refreshAfterSessionMove(session);
     }
   };
-  return { fileInFolder, refreshAfterSessionMove };
+  // Moving to another workspace, into one of its folders or none: the request, then the lists read
+  // again, and a toast either way. True once the server has it.
+  const sendToWorkspace = async (
+    session: MoveDialogSession,
+    target: { workspaceId: string; name: string },
+    folder: { id: string } | null,
+  ): Promise<boolean> => {
+    const failure = await moveSession(session.id, { folderId: folder?.id ?? null, workspaceId: target.workspaceId }).then(
+      () => null,
+      moveFailureText,
+    );
+    refreshAfterSessionMove(session);
+    void qc.invalidateQueries({ queryKey: ['workspaces'] });
+    if (failure) {
+      message.error("Couldn't move the session", failure);
+      return false;
+    }
+    message.success(movedToWorkspaceToast(target.name));
+    return true;
+  };
+  return { fileInFolder, refreshAfterSessionMove, sendToWorkspace };
+}
+
+/**
+ * A session dropped on another workspace's sidebar row: Move… → Another Workspace with that
+ * workspace picked. The server's `move-targets` answer says whether it can go there (a refusal is
+ * its reason, as a toast); otherwise the dialog's own confirmation, then the move into No Folder
+ * there. Returns the function and the confirmation to render.
+ */
+export function useSessionWorkspaceDrop() {
+  const message = useToast();
+  const qc = useQueryClient();
+  const [confirm, confirmation] = useConfirm();
+  const { sendToWorkspace } = useSessionFolderFiling();
+  const dropOnWorkspace = async (
+    session: MoveDialogSession,
+    workspace: { id: string; name: string },
+    fromWorkspace: string,
+  ): Promise<void> => {
+    let answer: SessionMoveTargets;
+    try {
+      answer = await qc.fetchQuery({
+        queryKey: moveTargetsKey(session.id),
+        queryFn: () => getSessionMoveTargets(session.id),
+        staleTime: 0,
+      });
+    } catch (error) {
+      message.error("Couldn't move the session", moveFailureText(error));
+      return;
+    }
+    // Read defensively: an older server answers the route with something that isn't this shape.
+    if (!answer || !Array.isArray(answer.targets)) return;
+    const target = answer.targets.find((t) => t.workspaceId === workspace.id);
+    const refusal = answer.reason ?? target?.reason ?? (target ? null : `It can't move to ${workspace.name}.`);
+    if (refusal || !target) {
+      message.error("Couldn't move the session", refusal ?? undefined);
+      return;
+    }
+    void confirm({
+      title: moveConfirmTitle(target, answer),
+      description: (
+        <div className="move-confirm-body">
+          {moveConfirmParagraphs(answer, target, fromWorkspace).map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </div>
+      ),
+      confirmText: 'Move',
+      cancelText: 'Cancel',
+      onConfirm: () => {
+        void sendToWorkspace(session, target, null);
+      },
+    });
+  };
+  return [dropOnWorkspace, confirmation] as const;
 }
 
 /** What a workspace's next session would start on, as its row names it: an engine's own sign-in by
@@ -131,7 +205,7 @@ export function SessionMoveModal({
   const { managed } = useManagedRunner(open);
   const message = useToast();
   const qc = useQueryClient();
-  const { fileInFolder, refreshAfterSessionMove } = useSessionFolderFiling();
+  const { fileInFolder, refreshAfterSessionMove, sendToWorkspace } = useSessionFolderFiling();
   // The workspace step on screen; null for the first one.
   const [step, setStep] = useState<SessionMoveTarget | null>(null);
   // Folders made from a workspace step, until the server's answer lists them.
@@ -192,19 +266,12 @@ export function SessionMoveModal({
   // waits for it (SessionsService.releaseForMove): one request, and nothing about it for the person to see.
   const runMove = async (target: SessionMoveTarget, folder: { id: string } | null): Promise<void> => {
     setPhase('moving');
-    const failure = await moveSession(session.id, { folderId: folder?.id ?? null, workspaceId: target.workspaceId }).then(
-      () => null,
-      moveFailureText,
-    );
+    const moved = await sendToWorkspace(session, target, folder);
     setPhase(null);
-    refreshAfterMove();
-    void qc.invalidateQueries({ queryKey: ['workspaces'] });
-    if (failure) {
-      message.error("Couldn't move the session", failure);
+    if (!moved) {
       void targetsQ.refetch();
       return;
     }
-    message.success(movedToWorkspaceToast(target.name));
     onClose();
   };
 
