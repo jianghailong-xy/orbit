@@ -118,11 +118,14 @@ export function WikiRunDrawer({
           </Button>
         )}
       </div>
-      <div className="wk-run-counts">
-        {wikiRunCounts(summary).map((part) => (
-          <span key={part}>{part}</span>
-        ))}
-      </div>
+      {/* A run that only settled challenges has none of these counts: no empty strip. */}
+      {wikiRunCounts(summary).length > 0 && (
+        <div className="wk-run-counts">
+          {wikiRunCounts(summary).map((part) => (
+            <span key={part}>{part}</span>
+          ))}
+        </div>
+      )}
       <RunGroup title={WIKI_RUN_ADDED} rows={summary.added} spaceSlug={spaceSlug} entries={byId} />
       <RunGroup title={WIKI_RUN_AMENDED} rows={summary.amended} spaceSlug={spaceSlug} entries={byId} />
       <RunGroup title={WIKI_RUN_REINFORCED} rows={summary.reinforced} spaceSlug={spaceSlug} entries={byId} />

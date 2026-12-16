@@ -127,6 +127,7 @@ describe('what a run settled about challenged entries', () => {
         'Before · src/web/src/pages/InfrastructurePage.tsx'],
     ]);
     expect(rows().map((row) => row.querySelector('.tdp-badge')?.textContent ?? null)).toEqual([null, 'Owner', 'Confirmed']);
+    expect(container.querySelector('.wk-run-counts'), 'a run that only settled challenges has no counts to show').toBeNull();
   });
 
   it('offers Undo on what the server can undo alone, and undoes that one op', async () => {
