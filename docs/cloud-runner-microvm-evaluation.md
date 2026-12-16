@@ -343,3 +343,46 @@ hand-run daemon. The gate requires all of:
 - idle CPU burn;
 - erofs DAX;
 - the burden of owning a guest kernel.
+
+### 8.1 Where the Drive mount credential lives (decision brief)
+
+The spike settled the mechanics: FUSE works in the guest when guest root mounts it with `allow_other`, uid 10001 uses
+it, and `/dev/fuse` is refused to uid 10001 (`cloud-runner-microvm-spike.md` at be7a7b389d, finding 7, risk 1). What is
+open is who holds the mount credential. Today the CSI plugin `drive.orbit.dev` reads Secret `mrf-<runnerId>` in
+`orbit-drive-system` and runs the daemon on the host (`src/drive-mount/csi/driver.go`), and the runner Pod never holds
+it (`managed-runner-resources.ts`, `driveMountSecretName`).
+
+- **(A) Client in the guest.** Trusted guest init (root) runs `orbit-documents-mount` and its parent, mounts
+  `/run/orbit-drive/drive` with `allow_other`, and reads the credential from the read-only config disk.
+- **(B) Host daemon stays, exported over virtio-fs.** The CSI path is unchanged. A `virtiofsd` per runner shares the
+  Pod's `/run/orbit-drive` with the guest through a Cloud Hypervisor `--fs` device. The spike did not try this.
+
+**What the credential is (from the Drive design, not assumed).**
+- Table `drive_mount_credential`: `owner_id`, `runner_id`, `generation`, `token_hash`, `revoked_at`. It is issued per
+  managed-runner generation and revoked when that generation is retired. Every request also carries the generation and
+  the instance (Pod) UID, held to the runner guard's rules (`drive-technical-design.md` §4.3;
+  `src/apiserver/src/drive/drive-mount-credential.ts`).
+- It is accepted only by the runner drive door `/runner/drive/*` (§4.2). That door has no Trash and no share route; a
+  delete moves the entry to the owner's Trash, where only the owner reaches it (`runner-drive.controller.ts`).
+- "That runner's Drive" is the **owner's whole Drive**, as seen from that runner. The door takes the owner from the
+  credential and has no per-runner folder (§4.2, §4.4).
+- **The runner credential reaches the same door, with the same owner scope.** The drive tools use it (§4.3 item 1,
+  §4.6; the controller takes "the runner credential … or the mount credential"). Under §8 that credential is already in
+  the guest, on the config disk, used by the runner process as uid 10001.
+
+| | (A) client in the guest | (B) host daemon + virtio-fs |
+|---|---|---|
+| **What guest root gains** | The mount token, generation and Pod UID. This adds almost nothing: the guest already holds the runner credential, which reads and writes the same Drive through the same door and also opens every other `/runner/*` route. The only new power is writing with `source: MOUNT` instead of `TOOL`. That changes how a write is labelled and grouped (a mount write that names no session counts as a Drive chat's when that chat is the runner's only live session), not what can be reached. | No new credential. Guest root reaches the Drive through `virtiofsd` with uid 10001's rights on `/run/orbit-drive`, the same as today's runner, and already holds the runner credential. One new surface: `virtiofsd` maps the guest's whole memory, as passt does. A compromised `virtiofsd` lands as uid 10001 in the same Pod, the same tenant. |
+| **Scope and revocation** | Unchanged: the owner's Drive through `/runner/drive/*` only, for one generation and one Pod UID. It is revoked when the manager advances or retires the generation, and refused at once for a fenced mapping (§8.2 of the Drive design). A token taken out of the guest works from anywhere that reaches the door until then. The runner credential already has that property. | Unchanged from today: the token stays in `orbit-drive-system`, readable only by the plugin (its ServiceAccount may `get` Secrets there and nothing else, §6.1). Revocation is the same. |
+| **Per-runner memory and CPU** | The daemon's RSS and the FUSE page cache move from the host into the guest, where balloon and reclaim already cover them; the host daemon goes. The spool (4 GiB) and chunk cache (1 GiB) are on the node's disk today (§5.3). They need a place in the guest: a scratch disk, or a directory on the data volume, which §5.3 now forbids. One FUSE hop, as today. Not measured. | Today's host daemon and spool stay, plus one `virtiofsd` process and one virtio-fs device per runner. Every operation crosses two hops: guest → `virtiofsd` → host FUSE → daemon. Guest page cache sits on top of the host's. Not measured. The spike tried none of it. |
+| **pid attribution** (`drive-csi/daemonset.yaml`, `hostPID: true`; §5.8) | Kept. The daemon mounts in the guest's own pid namespace, so a request carries the guest pid. The parent reads `/proc/P/environ` there as it does on the host. Its Pod-UID cgroup check (`src/drive-mount/parent/parent.go`) gives way to "every guest process is this runner's". The session id stays a hint the door checks. | Lost. Every request reaches the host daemon from `virtiofsd`'s pid, which names no session. Writes fall back to v1's "an agent on Orbit Cloud" and the per-mount 2 s burst window, as Docker's mounter does today (§5.8). Getting it back would need a new protocol path. |
+| **Remount** | Guest init takes the parent's role: it remounts from its own state when the daemon dies, and runs the watchdog. The engines' sandboxes keep binding the parent `/run/orbit-drive` (§7.2). A restart or upgrade of the host plugin no longer touches VM runners; the daemon is upgraded with the guest image, at the next wake. | Today's host remount (§6.1, "Restart and upgrade") replaces `drive/` under the parent. Whether `virtiofsd`, and then the guest kernel, follow the new submount, or keep handles and dentries of the dead one (`ENOTCONN`/`ESTALE` until the guest drops them), is untested. Row 56 would need to run again across virtio-fs. |
+| **What code changes** | Guest image: add the daemon and parent to trusted init. Manager: put token, generation and Pod UID (downward API) on the config disk for the VM shape instead of Secret `mrf-<id>`, and give that Pod shape no `csi` volume (admission refuses one). Parent: the attribution check. Spool: a location in the guest. Docs: amend the "never enters the user's container" rule (§4.3, §6, `managed-runner-resources.ts:97`) for the VM shape. The door, the credential table and fencing are unchanged. The runner's mount check (`driveFSTypes`, `src/runner-go/local_file.go`) sees `fuse.orbit-documents` as today. | Pod image: add `virtiofsd`. Launcher: one `--fs` device and socket per runner. Guest: mount virtiofs at `/run/orbit-drive`. Runner: the mount check sees `virtiofs`, so `driveFSTypes` and the engine grants (§7.1) change. Attribution degrades. A spike on .3 for virtio-fs on CLH, the remount case and the cost comes first. The credential path is unchanged. |
+
+**Recommendation: (A).** The guest already holds a credential that reaches the same door with the same scope and more,
+so keeping the mount credential out of the guest protects almost nothing. (A) keeps attribution, takes the host plugin
+off the VM runner's path, and has one FUSE hop. (B) adds a process, a device and a second hop per runner, loses
+attribution, and has an untested remount story. (B) is worth its cost only if the runner credential is later taken out
+of the guest too. Nothing in §8 plans that.
+
+**Decision:** pending the owner's card.
