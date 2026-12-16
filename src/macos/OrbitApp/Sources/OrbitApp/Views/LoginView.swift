@@ -101,6 +101,12 @@ struct LoginView: View {
         .animation(.snappy, value: compact)
         .sensoryFeedback(.impact, trigger: serverSheet) { _, shown in shown }
         .sheet(isPresented: $serverSheet) { ServerSheet() }
+        // The last account's email is already filled in: only its password is left to type.
+        // A Task, because focus set during the first appearance is dropped on iOS.
+        .onAppear {
+            guard !model.email.isEmpty else { return }
+            Task { focus = .password }
+        }
         // Whether this server offers Google: asked when the page appears, and again when the
         // hidden server sheet changes the server.
         .task(id: model.instanceField) { await model.loadSignInMethods() }
