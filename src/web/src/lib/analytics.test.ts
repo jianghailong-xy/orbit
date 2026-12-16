@@ -83,6 +83,8 @@ describe('scrubbing', () => {
     expect(endpointPattern('/sessions/5f0c9a2e-1b2c-4d3e-8f90-123456789abc/pin')).toBe('/sessions/:id/pin');
     expect(endpointPattern('/projects/AbC12/criteria/Q9/checks?x=1')).toBe('/projects/:id/criteria/:id/checks');
     expect(endpointPattern('/projects/my%20project')).toBe('/projects/:id');
+    expect(endpointPattern('/wiki/spaces/AbC/articles/acme-merger')).toBe('/wiki/spaces/:id/articles/:id');
+    expect(endpointPattern('/help/articles/getting-started')).toBe('/help/articles/:id');
   });
 
   it('knows every static word App.tsx routes on', () => {

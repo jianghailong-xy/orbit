@@ -107,13 +107,18 @@ function scrubReferrer(referrer: string): string {
 /**
  * An API endpoint with its ids taken out: `/sessions/AbC123XyZ/turns/current-work-routing` ->
  * `/sessions/:id/turns/current-work-routing`. A segment stays when it reads as a lowercase word
- * (`execute`, `batch-delete`, an engine's name); a base62 id, a UUID or an encoded name does not.
+ * (`execute`, `batch-delete`, an engine's name); a base62 id, a UUID or an encoded name does not. What
+ * follows `articles`, `docs` or `topics` is a slug somebody wrote, lowercase or not, and goes too.
  */
 export function endpointPattern(path: string): string {
   const bare = path.split('?')[0] ?? '';
   const segments = bare.split('/').filter(Boolean);
-  return '/' + segments.map((s) => (/^[a-z]+(-[a-z]+)*$/.test(s) ? s : ':id')).join('/');
+  return '/' + segments
+    .map((s, i) => (/^[a-z]+(-[a-z]+)*$/.test(s) && !SLUG_PARENTS.has(segments[i - 1] ?? '') ? s : ':id'))
+    .join('/');
 }
+
+const SLUG_PARENTS: ReadonlySet<string> = new Set(['articles', 'docs', 'topics']);
 
 /** The writes worth a name of their own; every other write is `api_write` with its endpoint. */
 const CORE_EVENTS: Record<string, string> = {
