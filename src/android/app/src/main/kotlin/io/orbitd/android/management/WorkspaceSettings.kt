@@ -70,6 +70,8 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
     // so a change made elsewhere meanwhile is neither shown as an edit here nor written back over.
     var prefill by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var runner by remember(id) { mutableStateOf<JsonObject?>(null) }
+    // The record as it is now, for the switches that save at once (Worktree isolation) rather than with Done.
+    var live by remember(id) { mutableStateOf<JsonObject?>(null) }
     var failure by remember(id) { mutableStateOf<String?>(null) }
     var saving by remember(id) { mutableStateOf(false) }
     var confirmingDelete by remember(id) { mutableStateOf(false) }
@@ -78,6 +80,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
         try {
             val loaded = api.get("workspaces/$id").jsonObject
             if (prefill == null) prefill = loaded.toString()
+            live = loaded
             runner = try { providerObjects(api.get("runners")).firstOrNull { ObjectId.same(it.text("id"), loaded.text("runnerId")) } }
                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             failure = null
@@ -153,6 +156,16 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     }
                 }
             }
+            HorizontalDivider()
+            // Saved at once, apart from Done, as on the web's Sessions section and the runner page's workspace rows.
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(io.orbitd.android.reader.MainCheckout.ISO_LABEL)
+                    Text("Each session runs in its own git worktree.", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                }
+                WorktreeIsolationSwitch(api, live ?: saved, reload = { live = api.get("workspaces/$id").jsonObject; changed() },
+                    failed = { failure = it })
+            }
         }
         SubagentsSection(api, subagentsEnabled, { subagentsEnabled = it }, workflowsEnabled, { workflowsEnabled = it })
         FormSection("Agent environment") {
@@ -184,7 +197,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                 Switch(checked = !enabled, onCheckedChange = null)
             }
             HorizontalDivider()
-            TextButton(onClick = { confirmingDelete = true }, enabled = !saving) { Text("Delete agent", color = Ink.red) }
+            TextButton(onClick = { confirmingDelete = true }, enabled = !saving) { Text("Delete workspace", color = Ink.red) }
         }
         Spacer(Modifier.height(48.dp))
     }
@@ -196,7 +209,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     try { api.delete("workspaces/$id"); changed(); deleted() }
                     catch (e: CancellationException) { throw e } catch (e: Exception) { failure = personalFailure(e) }
                 }
-            }) { Text("Delete agent", color = Ink.red) }
+            }) { Text("Delete workspace", color = Ink.red) }
         }, dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
 }
 
