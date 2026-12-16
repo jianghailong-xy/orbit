@@ -18,7 +18,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 | 4 | Wake ≤ today's + 2 s | median 13.4 s from the storage daemon's start, 7.9 s from Pod create; runc 20.5 s in the same minutes | pass | bgj_143deaddec82 |
 | 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
 | 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10, bgj_8f43d9667ca4 |
-| 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s; clean replay, twice | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d |
+| 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s, and after 6.10 s on a busier node; clean replay, three times | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d, bgj_694d9591d886 |
 | 8 | Codex's bwrap sandbox runs in the guest | runs, with a system bwrap and with Codex's bundled one | pass | bgj_edb88d45c155, bgj_8f43d9667ca4 |
 
 ### The evaluation's questions, answered
@@ -31,7 +31,7 @@ below.
 | Do flushes reach Ceph? | Not out of the box: the guest never sends one. With a small guest-kernel patch they do, and an fsync costs what it costs runc | 14 |
 | Does discard reach Ceph? | Yes, both online and by fstrim. It leaves emptied objects behind | 9 |
 | Does reclaim give the file cache back? | Yes, in 0.1 s. The balloon alone does not | gate 1 |
-| Does passt work with Cloud Hypervisor? | Yes. PENDING | 5, 12 |
+| Does passt work with Cloud Hypervisor? | Yes: 2.0 Gbit/s into the guest and 0.55 out, on a busy node. A Pod's stop needs the right order | 5, 12 |
 | Are the default seccomp profiles enough? | For Cloud Hypervisor, yes. passt needs the Localhost profiles the Windows sandbox already put on the node | 5 |
 | Can Drive run in the guest? | FUSE works there once root mounts it. Who holds the credential is still open | 7 |
 | What does an idle VM burn? | PENDING | Idle |
@@ -185,8 +185,14 @@ The next boot ran without the runner (`orbit.runner=0`):
 The first run (bgj_37dbdcd6b54d) gave the same replay result. Its VMM exited 0.40 s after the kill. Its terminal time
 is not counted: its `kubectl get -w` printed no update in the 60 s after the kill, so the re-run polls the phase.
 
-That boot was slow to mount, which is a finding of its own (below): recovery began 22.5–22.8 s after the mount
-started, and the replay took 12.8 s and 5.1 s in the two runs. A clean mount of the same volume took 4.0 s.
+**On the final guest kernel**, at 05:55Z on 2026-12-16 with .3 at a load of about 40 (bgj_694d9591d886):
+- the VM was gone 0.2 s after the kill, and the Pod's phase was Failed at the next look, after 6.10 s;
+- the next boot replayed the log, and the fsynced file's sha256 matched;
+- `xfs_repair -n` found no fault in the free space and the inode maps. It was ended there: the volume held 775,000 files of
+  the checkouts test, and at the storm's pace reading them would have taken hours.
+
+These boots were slow to mount, which is a finding of its own (below): recovery began 16–23 s after the mount started, and
+the replay took 12.8 s, 5.1 s and 2.2 s in the three runs. A clean mount of the same volume took 4.0 s.
 
 ### Gate 8 and Antigravity: sandboxes in the guest
 
@@ -594,8 +600,8 @@ HPC's background jobs first, and a phase's driver would have died with them.
    - uid 10001 cannot mount one itself: `/dev/fuse` is `crw------- root` because the guest has no udev rules. The
      design's guest-side helper is root, so this does not block it.
 8. **A boot after a daemon crash spends about half a minute on the volume.**
-   - In both gate 7 runs, XFS began recovery 22.5–22.8 s after the mount started. The replay then took 12.8 s and
-     5.1 s. A clean mount of the same volume took 4.0 s.
+   - In the three gate 7 runs, XFS began recovery 22.8, 22.5 and 16.4 s after the mount started. The replay then took
+     12.8, 5.1 and 2.2 s. A clean mount of the same volume took 4.0 s.
    - In run 2, the guest's disk counters at the end of the mount showed 513 reads totalling 19.9 s and 67 writes
      totalling 55.9 s. Most of that time is XFS reading and checking its log through librbd on .3's Ceph.
    - The new daemon must also take the image's exclusive lock from the dead one. Ceph's audit log shows
@@ -715,7 +721,9 @@ The first four are the ones the task names. The rest came up during the spike.
    - *Open:* the order on a Pod stop, and what happens when passt alone crashes (finding 12).
    - passt maps the guest's whole memory, because vhost-user needs it shared. A compromised passt therefore owns that
      guest. It is the same tenant, inside the same Pod.
-   - PENDING: throughput and CPU cost.
+   - *Throughput:* 2.0 Gbit/s into the guest and 0.55 Gbit/s out of it, on the busy node (bgj_694d9591d886: 2 GiB each way
+     between the guest and its own Pod). Each 2 GiB cost passt 2.1–2.5 s of CPU, and the VMM and guest 4.9–6.1 s. The way
+     out was not short of CPU, so it can probably be tuned.
 3. **Idle CPU.** PENDING.
 4. **Discard.**
    - *Settled:* online discard and fstrim both reach RBD.
@@ -726,7 +734,7 @@ The first four are the ones the task names. The rest came up during the spike.
    - Keeping two tenants off one core's sibling threads needs SMT off or a host kernel of our own, and .3 runs without
      CPU microcode updates (finding 11).
    - Each of these is a reboot of .3.
-6. **Taking over a volume after a daemon crash.** The next boot waited 22.5–22.8 s before recovery began (finding 8).
+6. **Taking over a volume after a daemon crash.** The next boot waited 16–23 s before recovery began (finding 8).
    The launcher or the CSI driver should blocklist the dead client itself.
 7. **The daemon's Ceph key.** The spike's key reached one RBD namespace. Runner images live in the pool `kubernetes`
    with no namespace, so a production daemon's key would reach every image in the pool unless they move into namespaces.
