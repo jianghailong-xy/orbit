@@ -627,6 +627,24 @@ span.files-title-parent {
   border-radius: 0;
   box-shadow: none;
 }
+/* The viewer is dark in either theme, so its Details card and the card's ⋯ menu take the dark theme's colours. */
+.files-pane.in-viewer,
+.files-viewer-menu {
+  color-scheme: dark;
+  --bg-raised: #2b2b2e;
+  --bg-hover-strong: #424246;
+  --border: #424246;
+  --border-subtle: #343437;
+  --text-1: #e6e8eb;
+  --text-3: #9a9fa8;
+  --brand: #5b8cff;
+  --orbit-bg-elevated: #2b2b2e;
+  --orbit-control-hover-bg: rgba(255, 255, 255, 0.08);
+  --orbit-border-split: rgba(255, 255, 255, 0.12);
+  --orbit-control-error: #f0837b;
+  --orbit-control-error-bg: rgba(245, 74, 69, 0.16);
+  color: var(--text-1);
+}
 /* The viewer's Details card: a file's facts (ImagePreview's aside is the card). */
 .files-pane.in-viewer {
   position: relative;

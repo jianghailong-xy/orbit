@@ -1276,6 +1276,7 @@ function DriveBrowser() {
                 // Rename, Move and the rest act on the list and its dialogs, so the viewer closes first.
                 menu={
                   <Menu
+                    popupClassName="files-viewer-menu"
                     items={rowMenu(entry)
                       .filter((item) => item.key !== 'open')
                       .map((item) =>
