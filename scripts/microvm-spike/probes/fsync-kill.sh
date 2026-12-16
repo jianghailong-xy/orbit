@@ -25,7 +25,8 @@ boot() { # [GUEST_ARGS]: from nothing to the runner's first "online ->" line
   "$S" qsd-stop "$QSD" >/dev/null 2>&1
   "$S" qsd "$QSD" "$IMAGE" >/dev/null
   "$S" clh-up "$POD" "$QSD" pmem "$MEM" "${1:-}" >/dev/null
-  for _ in $(seq 1 120); do
+  # BOOT_SECONDS: how long to wait. After the control's kill, replaying XFS's log can take minutes in a storage storm.
+  for _ in $(seq 1 "${BOOT_SECONDS:-120}"); do
     "$S" k logs "$POD" -c vmm 2>/dev/null | grep -aq 'online -> ' && return
     sleep 1
   done
@@ -58,7 +59,7 @@ EOS
   wait || true
   acked=$(tail -n 2 "$out" | grep -aoE '^[0-9]+$' | sort -n | tail -1 || true)
   QSD_CEPH_CONF=
-  boot || { printf 'FSYNC-KILL\t%s\t%s\tacknowledged=%s\tthe volume did not mount again\n' "$1" "$2" "$acked"; return; }
+  boot || { printf 'FSYNC-KILL\t%s\t%s\tacknowledged=%s\tthe volume was not mounted again within %s s\n' "$1" "$2" "$acked" "${BOOT_SECONDS:-120}"; return; }
   "$S" guest "$POD" <<EOS
 python3 - <<'PY'
 acked = int("${acked:-0}")
