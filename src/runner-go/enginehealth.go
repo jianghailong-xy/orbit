@@ -167,6 +167,9 @@ func probeEngineWith(spec engineSpec, servicePath string, updates map[string]Eng
 		KimiRegion:        h.kimiRegion,
 		OpenCodeNoKey:     h.openCodeNoKey,
 	}
+	if spec.bin == providerPi {
+		report.Auth = "unknown"
+	}
 	if spec.bin == providerDsh {
 		report.Auth = "unknown"
 		report.Dsh = dshRuntimeHealth(h.version, false, h.installed && h.installError == "" && dshCatalogReadable())

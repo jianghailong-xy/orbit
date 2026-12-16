@@ -55,7 +55,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -532,14 +531,5 @@ func writeCursorShellWrapper(dir string, agentEnv map[string]string, launcher ..
 
 // cursorBash is the bash orbit-bash hands commands to.
 func cursorBash() string {
-	if runtime.GOOS == "windows" {
-		return agentBash()
-	}
-	if info, err := os.Stat("/bin/bash"); err == nil && !info.IsDir() {
-		return "/bin/bash"
-	}
-	if path, ok := lookPathIn("bash", serviceLoginPath()); ok {
-		return path
-	}
-	return "/bin/bash"
+	return autoBash()
 }

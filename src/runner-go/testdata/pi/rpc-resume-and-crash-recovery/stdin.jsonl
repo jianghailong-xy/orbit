@@ -1,0 +1,3 @@
+{"id":"sc0","type":"get_state"}
+{"id":"sc_msgs","type":"get_messages"}
+{"id":"pc1","type":"prompt","message":"recover after crash"}

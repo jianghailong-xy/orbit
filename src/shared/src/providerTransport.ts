@@ -28,6 +28,10 @@ export const PROVIDER_TRANSPORTS: Record<AgentProvider, ProviderTransport> = {
   // has no mid-turn steer either: Orbit queues the message for the next turn (see MID_TURN_STEER).
   [AgentProvider.CURSOR]: 'json-rpc',
   [AgentProvider.GROK]: 'json-rpc',
+  // One resident `pi --mode rpc` process per session, strict LF-delimited JSONL over stdio.
+  // Mid-turn steering queues via RPC `steer` and delivers after the current tool batch with a
+  // target-bound claim receipt on `message_start(role=user)` (docs/pi-runtime-contract.md §6.3).
+  [AgentProvider.PI]: 'json-rpc',
   // One process per turn, carrying that turn's prompt and exiting with it.
   [AgentProvider.OPENCODE]: 'one-shot',
   // One resident `agy acp` process per session, JSON-RPC 2.0 over stdio. A second
@@ -75,6 +79,15 @@ export const SESSION_KIMI_STEER_V1 = 'session-kimi-steer-v1';
 export const SESSION_DSH_STEER_V1 = 'session-dsh-steer-v1';
 
 /**
+ * The runner capability a PI steer must be declared under (`X-Orbit-Runner-Capabilities`).
+ *
+ * PI mid-turn delivery runs over `pi --mode rpc` (`{"type":"steer",...}`) with target-bound claim
+ * receipts emitted by `orbit-gate.ts` on `message_start(role=user)` (docs/pi-runtime-contract.md §6.3);
+ * gating on this token keeps older runners safely queueing mid-turn messages.
+ */
+export const SESSION_PI_STEER_V1 = 'session-pi-steer-v1';
+
+/**
  * The runner protocol that makes CURRENT_WORK receipts decidable: startup-envelope delivery,
  * target-aware steer delivery, and a durable USER flush before every turn-complete/finalize.
  * API admission and inbox dequeue both require it, so a stale heartbeat cannot authorize an old
@@ -120,6 +133,9 @@ const MID_TURN_STEER: Record<AgentProvider, string | typeof ALWAYS | typeof NEVE
   // A prompt sent mid-turn would cancel the running turn rather than join it (cursor contract §3.2).
   [AgentProvider.CURSOR]: NEVER,
   [AgentProvider.GROK]: NEVER,
+  // `pi --mode rpc` supports after-tool-batch steering via RPC `steer` + claim receipt on runners
+  // that declare SESSION_PI_STEER_V1; older runners keep queueing mid-turn messages.
+  [AgentProvider.PI]: SESSION_PI_STEER_V1,
 };
 
 /**
