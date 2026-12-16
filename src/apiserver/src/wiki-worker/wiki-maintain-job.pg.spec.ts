@@ -5565,6 +5565,75 @@ async function takenUp(h: Harness, fx: Fixture, jobId: string): Promise<number[]
 const places = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, i) => from + i);
 const ESCALATED = '{"verdict": "escalate", "rationale": "src/app.go does not settle it."}';
 
+test('challenge triage resumes at a newer snapshot within the same cap, breaker and reversible changeset', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const max = WIKI_CHALLENGE_TRIAGE.max;
+  const fx = await fixture(h, { activeEntries: 100 - max - 2, wholeFile: true, snapshot: { files: {}, commits: [REPO.sha] } });
+  noDossiers(h, fx);
+  const entries = await pendingChallenges(h, fx, max + 2);
+  await h.prisma.wikiEntryRevision.createMany({ data: entries.map((entryId) => ({
+    entryId, ownerId: h.ownerId, revision: 1, title: 'main starts the app', summary: 'a live entry',
+    fields: { definition: 'x', boundaries: 'y' }, topics: [], aliases: [], anchors: [{ type: 'path', path: 'src/app.go' }],
+    contentSha256: 'a'.repeat(64), authorKind: 'system',
+  })) });
+  const challenges = () => h.prisma.wikiChangesetOp.findMany({
+    where: { op: 'challenge', changeset: { spaceId: fx.spaceId } }, orderBy: { seq: 'asc' },
+  });
+  const requests = async () => (await requestsOf(h, fx.jobId)).filter((row) => row.step === 'triageChallenges');
+  const completed = 4;
+  let primary = 0;
+  h.model.answer = (hit) => secondReading(hit) ? confirmed(hit) : primary === 1 ? ESCALATED : researched('retire');
+  let holding = false;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  h.model.hold = async (hit) => {
+    if (!hit.prompt.startsWith('{"reason"') || secondReading(hit) || ++primary <= completed) return;
+    holding = true;
+    await held;
+  };
+  const play = { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) };
+  const first = worker(h, { wake: true });
+  await pass(h, first, async () => holding, play);
+  await first.executor.onModuleDestroy();
+  await first.queue.onModuleDestroy();
+  release();
+  const before = await challenges();
+  assert.equal((await jobOf(h, fx.jobId)).state, 'queued');
+  assert.deepEqual(before.map((op) => op.decision).slice(0, completed), ['pending', 'edited', 'edited', 'edited']);
+  assert.ok(before.slice(0, completed).every((op) => (op.payload as { research?: { ref: string } }).research?.ref === REPO.sha),
+    'each finished finding is already stored, including the escalation still open in Review');
+  assert.equal((before[completed]!.payload as Prisma.JsonObject).research, undefined);
+  const previous = new Set((await requests()).map((row) => row.unit));
+
+  h.model.hold = async () => undefined;
+  h.model.answer = (hit) => secondReading(hit) ? confirmed(hit) : researched('retire');
+  const newer = 'f'.repeat(40);
+  await h.sql.query('UPDATE "wiki_repo_snapshot" SET "sha" = $2 WHERE "space_id" = $1', [fx.spaceId, newer]);
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), {
+    snapshotSha: newer, filesAt: { ...play.filesAt, [newer]: { 'src/app.go': FOLDER_APP + '// New snapshot.\n' } },
+    checkAnchor: runnerAt([], [REPO.sha]),
+    diffs: { [REPO.sha]: { files: [{ status: 'M', path: 'src/app.go' }], docs: [] } },
+  });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  const after = await challenges();
+  assert.deepEqual(after.slice(0, completed).map((op) => op.payload), before.slice(0, completed).map((op) => op.payload));
+  const replayed = new Set((await requests()).filter((row) => !previous.has(row.unit)).map((row) => row.unit.split('#')[0]));
+  assert.deepEqual(replayed, new Set(after.slice(completed, max).map((op) => op.id)), 'only the remaining selected challenges are asked');
+  assert.deepEqual(await takenUp(h, fx, fx.jobId), places(0, max));
+  assert.ok(after.slice(completed, max).every((op) => (op.payload as { research?: { ref: string } }).research?.ref === newer));
+  assert.ok(after.slice(max).every((op) => (op.payload as Prisma.JsonObject).research === undefined));
+
+  const sets = await h.prisma.wikiChangeset.findMany({ where: { jobId: fx.jobId }, include: { ops: { orderBy: { seq: 'asc' } } } });
+  assert.equal(sets.length, 1);
+  assert.deepEqual(sets[0]!.ops.map((op) => op.answersChallenge), after.slice(1, 11).map((op) => op.id),
+    'the 10% breaker permits ten distinct entries across both attempts, one op each');
+  assert.ok(after.slice(11, max).every((op) => (op.payload as { research: { deferred?: boolean } }).research.deferred));
+  await h.service.revertChangeset(h.ownerId, h.ownerId, sets[0]!.id, null);
+  assert.equal(await h.prisma.wikiEntry.count({ where: { id: { in: entries }, status: 'active', summary: 'a live entry' } }), entries.length);
+});
+
 test('a second run takes up the challenges never researched, not those the first one escalated', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
   await clearWork(h);
