@@ -3239,7 +3239,8 @@ final class AppModel {
         #if os(iOS)
         // The merge into main is answered on the project's sessions page, where its card is (owner
         // decision 2026-10-06); the coordinator's conversation keeps only a line about it. A wide
-        // shell opens that page in its session column, as the drawer's project row does.
+        // shell opens it in the right-hand column beside the coordinator, as the drawer's project
+        // row does.
         if item.kind == .promotionApproval, let projectID = s.projectMembership?.projectId {
             return openProjectSessions(projectID, inColumn: projectInColumn)
         }
@@ -4314,8 +4315,9 @@ final class AppModel {
     /// drawer's hamburger, left-edge swipe opens the drawer, and the bar's project button opens its
     /// sessions sheet. When the coordinator is not yet in the held lists, puts up the project's
     /// sessions page while loading and switches to the coordinator once it answers (staying on the
-    /// sessions page if the project has no coordinator). On an iPad opens the project's sessions
-    /// column and selects the coordinator in the detail pane.
+    /// sessions page if the project has no coordinator). On an iPad opens the coordinator beside the
+    /// workspace's list, with the project's sessions in the right-hand column, as the Mac and web
+    /// desktop do; the frame stays the drawer row's own, so the drawer keeps the project selected.
     func openDrawerProject(_ projectID: String, inColumn: Bool) {
         let key = PublicID.storageKey(projectID)
         let coordinator = (sessions + (agents?.allSessions ?? [])).first {
@@ -4332,6 +4334,7 @@ final class AppModel {
         let address = SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open)
         if inColumn {
             nav.enterProjectSessions(address, asDestination: true)
+            setIPadProjectColumnFolded(false)
             if let coordinator {
                 openProjectMember(coordinator, push: false)
             } else {
@@ -4390,8 +4393,12 @@ final class AppModel {
             nav.popToRoot()
         }
         let address = SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open)
-        #if os(macOS)
+        // A column shell (the Mac, the iPad) opens the coordinator with the project's sessions in
+        // the right-hand column beside it.
         if inColumn {
+            #if os(iOS)
+            setIPadProjectColumnFolded(false)
+            #endif
             nav.enterProjectSessions(address)
             if let coordinator {
                 openProjectMember(coordinator, push: false)
@@ -4400,12 +4407,7 @@ final class AppModel {
             }
             return
         }
-        #endif
-        if inColumn {
-            nav.enterProjectSessions(address, asDestination: true)
-        } else {
-            nav.path = [.sessionProject(address, asDestination: true)]
-        }
+        nav.path = [.sessionProject(address, asDestination: true)]
     }
 
     func leaveProjectSessions(_ projectID: String? = nil) {
@@ -4980,12 +4982,8 @@ final class AppModel {
 
     /// Keep the right-hand project column (the Mac's and the iPad's) aligned with the newly selected
     /// conversation: a session in no project closes it; a member of another project switches it; a
-    /// member of the same project keeps it. The iPad's session column showing a project the drawer
-    /// opened is that destination's own page, and is left alone.
+    /// member of the same project keeps it.
     private func syncProjectColumn(for sessionID: String) {
-        #if os(iOS)
-        guard nav.projectSessionsColumnDestination == nil else { return }
-        #endif
         guard let current = nav.projectSessionsColumn else { return }
         let view = selectedAgentID.map { sessionListView(for: $0) } ?? .open
         let next = SessionProjectSheet.columnFollowingSelection(
@@ -5060,11 +5058,10 @@ final class AppModel {
         UserDefaults.standard.set(folded, forKey: "orbit.projectColumnFolded")
     }
 
-    /// The project a session list's row put beside the conversation. Not the project the drawer
-    /// opened, whose page the session column shows instead.
+    /// The project whose sessions sit beside the conversation: the one a session list's row, the
+    /// drawer's project row or a "needs you" item attached.
     private var iPadProjectColumnProject: SessionProjectAddress? {
-        guard nav.projectSessionsColumnDestination == nil, !composingAgentSession,
-              guestSessionID == nil, machineDraftRunnerID == nil else { return nil }
+        guard !composingAgentSession, guestSessionID == nil, machineDraftRunnerID == nil else { return nil }
         return nav.projectSessionsColumn
     }
 

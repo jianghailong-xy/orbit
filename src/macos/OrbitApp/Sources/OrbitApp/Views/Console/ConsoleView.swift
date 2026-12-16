@@ -1181,10 +1181,8 @@ struct ConsoleView: View {
                 }
                 Spacer(minLength: 8)
                 // The project's sessions, left of ⋯, as web's title bar and the Mac's header place
-                // them: fold and unfold the right-hand column. Not while the session column already
-                // shows the project the drawer opened.
-                if appModel.projectSessionsColumnDestination == nil,
-                   let session, let projectID = SessionProjectSheet.projectID(of: session) {
+                // them: fold and unfold the right-hand column.
+                if let session, let projectID = SessionProjectSheet.projectID(of: session) {
                     iPadProjectSessionsButton(projectID, session: session)
                 }
                 if let session {

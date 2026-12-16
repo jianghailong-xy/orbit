@@ -567,14 +567,13 @@ struct SessionProjectPage: View {
     /// title bar's button: folds the column (`✕`, web `Hide project sessions`). The docked column has
     /// no ✕ (owner 2026-12-15).
     var onClose: (() -> Void)? = nil
-    /// Set on iPad when the page is the right-hand column beside the conversation (web's and the
-    /// Mac's), rather than the session column's page the drawer's project opens: it draws its own
-    /// header in place of the column's navigation bar, which has no Back, and a member it opens
-    /// switches only the conversation.
-    var rightColumn = false
 
     #if os(iOS)
     @State private var rowSwipe = RowSwipeState()
+    /// The iPad's page in a column shell is the right-hand column beside the conversation (web's and
+    /// the Mac's): it draws its own header in place of a navigation bar, and a member it opens
+    /// switches only the conversation. A phone's page is pushed, or a sheet.
+    private var rightColumn: Bool { rowNavigation == .selection }
     #endif
     @State private var movingSession: Session?
     @State private var taggingSession: Session?
@@ -786,14 +785,6 @@ struct SessionProjectPage: View {
                         .accessibilityLabel("Close")
                 }
             }
-            if rowNavigation == .selection && !rightColumn {
-                ToolbarItem(placement: backPlacement) {
-                    Button { app.leaveProjectSessions(address.projectID) } label: {
-                        Label("Back", systemImage: "chevron.backward")
-                    }
-                    .accessibilityLabel("Back to the workspace's sessions")
-                }
-            }
             if !rightColumn {
                 ToolbarItem(placement: .principal) { title }
                 ToolbarItem(placement: openPlacement) { openProjectButton }
@@ -881,14 +872,6 @@ struct SessionProjectPage: View {
         }
     }
 
-    /// The way back to the workspace's list and the project's page, where each platform's bar puts them.
-    private var backPlacement: ToolbarItemPlacement {
-        #if os(iOS)
-        .topBarLeading
-        #else
-        .navigation
-        #endif
-    }
     private var openPlacement: ToolbarItemPlacement {
         #if os(iOS)
         .topBarTrailing
@@ -1133,28 +1116,17 @@ struct SessionProjectPage: View {
             return
         }
         #endif
-        #if os(macOS)
         if rowNavigation == .selection {
             selectMember(session)
             return
         }
-        #endif
-        app.openProjectMember(session, push: rowNavigation == .push)
+        app.openProjectMember(session, push: true)
     }
 
-    /// A member chosen in a column shell's page. The right-hand column (the Mac's, the iPad's)
-    /// switches only the conversation, never the sidebar's workspace (owner 2026-12-14); the page the
-    /// iPad's drawer opens, which stands in the list's place, follows the member into its workspace.
+    /// A member chosen in the right-hand column (the Mac's, the iPad's): only the conversation
+    /// switches, never the sidebar's workspace (owner 2026-12-14).
     private func selectMember(_ session: Session) {
-        #if os(macOS)
         app.selectProjectColumnMember(session)
-        #else
-        if rightColumn {
-            app.selectProjectColumnMember(session)
-        } else {
-            app.openProjectMember(session, push: false)
-        }
-        #endif
     }
 
     private var openProjectButton: some View {

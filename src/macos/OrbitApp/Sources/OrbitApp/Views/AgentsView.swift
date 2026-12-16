@@ -322,22 +322,17 @@ struct AgentContentColumn: View {
             // this *column* draws: entering one replaces the workspace's list here, with the
             // folder's page carrying the column's own back button, while the detail pane beside it
             // goes on following the selected session. A phone never reads this — its folder page is
-            // a frame the compact stack pushes (`CompactSections`).
-            // A project the drawer opened is the column's page; one a session list's row opened sits
-            // in a column at the conversation's right edge instead (`AgentConsoleDetail`), with the
-            // list kept here, as on the Mac and web desktop.
-            if let address = app.projectSessionsColumnDestination, rowNavigation == .selection {
-                SessionProjectPage(address: address, rowNavigation: rowNavigation)
+            // a frame the compact stack pushes (`CompactSections`). A project's sessions never take
+            // this column's place: they sit in a column at the conversation's right edge
+            // (`AgentConsoleDetail`), as on the Mac and web desktop.
+            //
+            // `rowNavigation == .selection`: a phone's folder frame is at the bottom of its stack
+            // too, so without it this root swapped its list for a hidden copy of the pushed folder
+            // page, and the list came back from Back rebuilt, scrolled to the top.
+            if let address = app.folderColumn, rowNavigation == .selection {
+                SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
             } else {
-                // `rowNavigation == .selection` for the same reason as the project page above: a
-                // phone's folder frame is at the bottom of its stack too, so without it this root
-                // swapped its list for a hidden copy of the pushed folder page, and the list came
-                // back from Back rebuilt, scrolled to the top.
-                if let address = app.folderColumn, rowNavigation == .selection {
-                    SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
-                } else {
-                    workspaceList
-                }
+                workspaceList
             }
             #else
             // On the Mac, a project's sessions page stands in a right-hand column beside the
@@ -394,8 +389,7 @@ struct AgentContentColumn: View {
         // text); the hits replace the list's sections until the field is cleared (see `AgentPanes`).
         .sessionListSearch(text: $searchQuery,
                            fromBottom: SessionListPresentation.resolve(
-                               isCompactWidth: horizontalSizeClass == .compact).searchesFromBottom,
-                           isEnabled: rowNavigation != .selection || app.projectSessionsColumnDestination == nil)
+                               isCompactWidth: horizontalSizeClass == .compact).searchesFromBottom)
         // The query outlives `AgentPanes`' rebuild on a workspace switch (`.id(a.id)`), and a switch
         // keeps it: search mode ends only at the field's close button, and the hits span every
         // workspace anyway.
@@ -2233,7 +2227,7 @@ struct AgentConsoleDetail: View {
                 .overlay(alignment: .trailing) {
                     if projectOverlay, let address = projectColumn {
                         SessionProjectPage(address: address, rowNavigation: .selection,
-                                           onClose: { app.setIPadProjectColumnFolded(true) }, rightColumn: true)
+                                           onClose: { app.setIPadProjectColumnFolded(true) })
                             .frame(width: projectWidth)
                             .frame(maxHeight: .infinity)
                             .background(Color(uiColor: .systemBackground).ignoresSafeArea())
@@ -2248,7 +2242,7 @@ struct AgentConsoleDetail: View {
                     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             } else if !projectOverlay, let address = projectColumn {
                 Divider()
-                SessionProjectPage(address: address, rowNavigation: .selection, rightColumn: true)
+                SessionProjectPage(address: address, rowNavigation: .selection)
                     .frame(width: projectWidth)
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
