@@ -330,10 +330,12 @@ func openMountDir(path string, create bool) (*os.File, error) {
 			return nil, fmt.Errorf("invalid mount directory %s", path)
 		}
 		flags := unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_RDONLY | unix.O_CLOEXEC
-		next, err := unix.Openat(fd, name, flags, 0)
+		// A lookup through the worktree's FUSE mount can be interrupted (the Go runtime's own preemption signal
+		// does it), and one interrupted walk must not fail the whole mount.
+		next, err := openatRetry(fd, name, flags)
 		if err == unix.ENOENT && create {
-			if err = unix.Mkdirat(fd, name, 0755); err == nil || err == unix.EEXIST {
-				next, err = unix.Openat(fd, name, flags, 0)
+			if err = mkdiratRetry(fd, name); err == nil || err == unix.EEXIST {
+				next, err = openatRetry(fd, name, flags)
 			}
 		}
 		unix.Close(fd)
@@ -343,6 +345,23 @@ func openMountDir(path string, create bool) (*os.File, error) {
 		fd = next
 	}
 	return os.NewFile(uintptr(fd), path), nil
+}
+
+func openatRetry(dir int, name string, flags int) (int, error) {
+	for {
+		fd, err := unix.Openat(dir, name, flags, 0)
+		if err != unix.EINTR {
+			return fd, err
+		}
+	}
+}
+
+func mkdiratRetry(dir int, name string) error {
+	for {
+		if err := unix.Mkdirat(dir, name, 0755); err != unix.EINTR {
+			return err
+		}
+	}
 }
 
 func emptyMountTarget(path string) (*os.File, error) {
