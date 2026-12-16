@@ -3523,7 +3523,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'wiki/wiki.service.ts#revertChangeset',
     shape: 'TX_RETRIED',
-    locks: 'wiki_changeset_op (60) — the reverted changeset\'s open spot checks, withdrawn by one UPDATE, and each of its ops still waiting for a verdict, withdrawn one by one after an add\'s or supersede\'s proposed lineage is rejected by plain UPDATE (the order `wiki.decide` takes an entry and then its op) — and wiki_changeset (60), settled if nothing of it waits any more; then, for any machine-retired or machine-superseded entry undone by this run, an atomic plain UPDATE via applyOp(\'unretire\') (plus plain UPDATE retiring an active successor on supersede and withdrawing/settling its pending ops); then exactly the locks `wiki.submitChangeset` states, for the owner\'s own changeset that does the undoing: that changeset and its ops, then each entry a retire or an amend (including restoration amends) names by plain UPDATE (FOR NO KEY UPDATE), its revision and its sources, and the ops withdrawn and parent changesets settled behind an entry that left active. Reads of the reverted changeset, its entries and the revisions it puts back are unlocked and happen before those writes.',
+    locks: 'For challenge triage, first write-lock its changeset (60) so a concurrent append retries and sees the revert. Then wiki_changeset_op (60) — the reverted changeset\'s open spot checks, withdrawn by one UPDATE, and each of its ops still waiting for a verdict, withdrawn one by one after an add\'s or supersede\'s proposed lineage is rejected by plain UPDATE (the order `wiki.decide` takes an entry and then its op) — and wiki_changeset (60), settled if nothing of it waits any more; then, for any machine-retired or machine-superseded entry undone by this run, an atomic plain UPDATE via applyOp(\'unretire\') (plus plain UPDATE retiring an active successor on supersede and withdrawing/settling its pending ops); then exactly the locks `wiki.submitChangeset` states, for the owner\'s own changeset that does the undoing: that changeset and its ops, then each entry a retire or an amend (including restoration amends) names by plain UPDATE (FOR NO KEY UPDATE), its revision and its sources, and the ops withdrawn and parent changesets settled behind an entry that left active. Reads of the reverted changeset, its entries and the revisions it puts back are unlocked and happen before those writes.',
     identity: 'The reverted changeset, through the idempotency key `revert:<its id>` on the owner\'s changeset that undoes it — the unique index over (owner_id, idempotency_key). A second revert finds that changeset and answers with it, writing nothing; two racing each other insert the same key and one loses the unique index, a permanent answer, after which a re-issue reads the winner\'s.',
     isolation: '',
     attempts: 4,
@@ -3559,13 +3559,13 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'wiki/wiki.service.ts#applyChallengeResearch',
     shape: 'TX_RETRIED',
-    locks: 'Pending challenge ops by UPDATE, their changesets and entries, then one maintenance changeset and its applied ops through recordOp. applyOp withdraws affected document sentences.',
-    identity: 'One changeset keyed by job and only pending challenge IDs at their researched revisions.',
+    locks: 'The running wiki job by the lease-guarded carry UPDATE, then a pending challenge op, its changeset and entry, and the job’s triage changeset and applied ops through recordOp. applyOp withdraws affected document sentences.',
+    identity: 'The challenge ID in the job’s remaining triage selection. The checkpoint removes it atomically with its finding and appends any entry mutation to the one changeset keyed by job.',
     isolation: 'SERIALIZABLE',
     attempts: 4,
-    replay: 'Read mode, trust, owner revisions, challenge state and breaker usage inside the retried transaction.',
+    replay: 'Re-read the remaining selection, mode, trust, owner revisions, challenge state and run breaker usage on each transaction attempt.',
     effects: 'Repository reads and model research precede the transaction.',
-    answer: 'The maintenance job can retry against the recorded changeset.',
+    answer: 'The maintenance job replays only the remaining selection.',
   },
   {
     at: 'wiki/wiki.service.ts#applyStalenessResearch',

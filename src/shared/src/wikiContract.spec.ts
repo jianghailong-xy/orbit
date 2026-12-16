@@ -1552,6 +1552,8 @@ describe('wiki contract', () => {
     const challenge = CONTRACT.reviewModes.challenge;
     expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'triage']);
     expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
+    expect(challenge.triage.selection).toMatch(/across all attempts.*replay on a newer snapshot resumes the same selection/u);
+    expect(challenge.triage.apply).toMatch(/Each finding is recorded atomically.*one automatic maintenance changeset.*run's circuit breaker/u);
     expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
     expect(challenge.triage.method).toBe(WIKI_CHALLENGE_TRIAGE.method);
     expect(challenge.triage.asksMax).toBe(WIKI_CHALLENGE_TRIAGE.asksMax);
