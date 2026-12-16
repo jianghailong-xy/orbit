@@ -9,6 +9,8 @@
 #   2 the Cloud Hypervisor Pod's CPU time   3 its CPU pressure ("some" total)   4 its storage daemon unit's CPU time
 #   5 the runc Pod's CPU time               6 its CPU pressure                  7 its rbd-nbd process's CPU time
 #   8 the node's busy CPU time, everything included
+# then, from KVM's statistics of the VM, counts since it started:
+#   9 exits   10 guest pages the host had to fault in (4 KiB each)   11 halts   12 halt polling (ns)   13 interrupts
 # The guest's kernel runs inside its vCPU threads, so 2 holds its file system and block work. The same work for runc
 # is partly done by the host's kernel threads (nbd, XFS write-back), which no Pod is charged for: only 8 has it.
 NS=orbit-microvm-spike
@@ -29,6 +31,13 @@ done
 for d in "$clh" "$qsd" "$runc" "/proc/$nbd"; do
   [ -n "$d" ] && [ -d "$d" ] && [ "$d" != /proc/ ] || { echo "cannot find a cgroup or process of $*" >&2; exit 1; }
 done
+kvm=   # named after the thread that created the VM
+for p in $(cat "$clh"/cri-containerd-*.scope/cgroup.procs); do
+  for t in /proc/"$p"/task/*; do
+    for d in /sys/kernel/debug/kvm/"${t##*/}"-*; do [ ! -d "$d" ] || kvm=$d; done
+  done
+done
+[ -n "$kvm" ] || { echo "no KVM statistics for $1" >&2; exit 1; }
 usage() { local k v; while read -r k v; do if [ "$k" = usage_usec ]; then REPLY=$v; return; fi; done < "$1/cpu.stat"; }
 pressure() { local line; read -r line < "$1/cpu.pressure"; REPLY=${line##*total=}; }
 while :; do
@@ -37,6 +46,10 @@ while :; do
   usage "$runc"; line+=" $REPLY"; pressure "$runc"; line+=" $REPLY"
   read -r -a s < "/proc/$nbd/stat"; line+=" $(( (s[13] + s[14]) * TICK_US ))"
   read -r _ user nice system _ _ irq softirq _ < /proc/stat
-  echo "$line $(( (user + nice + system + irq + softirq) * TICK_US ))"
+  line+=" $(( (user + nice + system + irq + softirq) * TICK_US ))"
+  ok=0 failed=0
+  for k in exits pf_fixed halt_exits; do read -r v < "$kvm/$k"; line+=" $v"; done
+  read -r ok < "$kvm/halt_poll_success_ns"; read -r failed < "$kvm/halt_poll_fail_ns"; read -r v < "$kvm/irq_injections"
+  echo "$line $((ok + failed)) $v"
   sleep 1
 done

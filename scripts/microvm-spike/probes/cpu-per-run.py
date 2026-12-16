@@ -5,15 +5,16 @@
 
 CPU_LOG is probes/cpu-log.sh's samples; AB_OUTPUT holds bench.sh's RESULT lines, whose details end in the step's
 start= and end=. Prints one CPU line per run: its wall time; the runner's CPU time (its Pod plus its storage process);
-how long any of its threads waited for a CPU; and how many CPUs everything else on the node used meanwhile. Then the
-two runners' wall and CPU times side by side, by the median run and by the least.
+how long any of its threads waited for a CPU; and how many CPUs everything else on the node used meanwhile. For the VM,
+also KVM's counts: exits, guest memory the host faulted in (4 KiB a fault), halts, halt polling and interrupts. Then
+the two runners' wall and CPU times side by side, by the median run and by the least.
 """
 import bisect
 import re
 import statistics
 import sys
 
-rows = [[float(x) for x in line.split()] for line in open(sys.argv[1]) if len(line.split()) == 8]
+rows = [[float(x) for x in line.split()] for line in open(sys.argv[1]) if len(line.split()) == 13]
 times = [r[0] for r in rows]
 
 
@@ -35,13 +36,17 @@ for line in open(sys.argv[2], errors="replace"):
     if t0 < times[0] or t1 > times[-1]:
         print(f"CPU\t{env}\t{name}\t{rep}\tno samples for the whole run")
         continue
-    _, clh, clh_wait, qsd, runc, runc_wait, nbd, node = [(y - x) / 1e6 for x, y in zip(at(t0), at(t1))]
+    delta = [y - x for x, y in zip(at(t0), at(t1))]
+    _, clh, clh_wait, qsd, runc, runc_wait, nbd, node = [d / 1e6 for d in delta[:8]]
+    exits, faults, halts, poll_ns, irqs = delta[8:]
     wall = t1 - t0
     pod, wait, storage = (clh, clh_wait, qsd) if env == "clh" else (runc, runc_wait, nbd)
     others = (node - clh - qsd - runc - nbd) / wall
     runs.setdefault(name, {"clh": [], "runc": []})[env].append((wall, pod + storage))
     print(f"CPU\t{env}\t{name}\t{rep}\twall={wall:.1f}s cpu={pod + storage:.1f}s (pod {pod:.1f} + storage {storage:.1f})"
-          f" waited={wait:.1f}s others={others:.1f} CPUs status={status}")
+          f" waited={wait:.1f}s others={others:.1f} CPUs status={status}"
+          + (f" kvm: exits={exits / 1e3:.0f}k faulted={faults * 4 / 1024:.0f}MiB halts={halts / 1e3:.0f}k"
+             f" polling={poll_ns / 1e9:.1f}s irqs={irqs / 1e3:.0f}k" if env == "clh" else ""))
 for name, by in runs.items():
     if not (by["clh"] and by["runc"]):
         continue
