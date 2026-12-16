@@ -48,7 +48,7 @@ cpu() { # LABEL SECONDS clh|runc
 }
 running() { [ "$("$S" k get pod "$CLH" -o "jsonpath={.status.phase}" 2>/dev/null)" = Running ]; }
 export GUEST_ARGS=${GUEST_ARGS-virtio_blk.ignore_wce=1}
-booted_with() { "$S" k get pod "$CLH" -o json 2>/dev/null | jq -r '.spec.containers[] | select(.name == "vmm").env[] | select(.name == "GUEST_ARGS").value // ""'; }
+booted_with() { "$S" k get pod "$CLH" -o json 2>/dev/null | jq -r '.spec.containers[] | select(.name == "vmm") | (.env[] | select(.name == "GUEST_ARGS") | .value) // ""'; }
 # The guest's disk as the runc runner's nbd device is on .3, where Ceph-CSI and the kernel set it up. A production init
 # would do this at every boot. DISK=asis leaves the guest kernel's defaults (finding 16).
 tune_disk() {
