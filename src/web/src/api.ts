@@ -87,6 +87,7 @@ import { clearTranscriptStore, setTranscriptUser } from './lib/transcriptStore';
 import type { Me } from './lib/queries';
 import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
+import { trackApiCall } from './lib/analytics';
 
 const TOKEN_KEY = 'orbit_token';
 const REFRESH_KEY = 'orbit_refresh';
@@ -355,6 +356,7 @@ export async function api<T = unknown>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     signal: options.signal,
   });
+  trackApiCall(options.method ?? 'GET', path, res.status);
   if (!res.ok) {
     const msg = (await res.json().catch(() => ({ message: res.statusText }))) as Record<
       string,

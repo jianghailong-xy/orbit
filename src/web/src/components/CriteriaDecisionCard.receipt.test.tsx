@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { SHORTCUT_HINT } from './CardHotkey';
+import { ENTER_HINT } from './CardHotkey';
 import {
   APPROVE_LABEL,
   SessionCriteriaDecisionCard,
@@ -221,7 +221,7 @@ describe('a criteria card answered in this window', () => {
 });
 
 describe('a criteria card answered from the keyboard', () => {
-  it('approves on ⌘/Ctrl + Enter, says so on the button, and leaves the bare key alone', async () => {
+  it('approves on Enter, says so on the button, and leaves the chords alone', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     let decided = false;
     const bodies: unknown[] = [];
@@ -250,7 +250,7 @@ describe('a criteria card answered from the keyboard', () => {
       </QueryClientProvider>,
     ));
     await until(() => approveButton(node) !== null, 'the card to offer its answer');
-    expect(approveButton(node)!.querySelector('.approval-kbd')?.textContent).toBe(SHORTCUT_HINT);
+    expect(approveButton(node)!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
 
     const key = async (init: KeyboardEventInit = {}): Promise<void> => {
       await act(async () => {
@@ -259,10 +259,11 @@ describe('a criteria card answered from the keyboard', () => {
         );
       });
     };
-    await key();
-    expect(bodies, 'the bare key moved the ruler').toEqual([]);
-
     await key({ ctrlKey: true });
+    await key({ metaKey: true });
+    expect(bodies, 'a chord moved the ruler').toEqual([]);
+
+    await key();
     await until(() => bodies.length > 0, 'the approval to reach the door');
     // The same request the button sends: the proposal's own token, against the seal it was drawn on.
     expect(bodies).toEqual([{ commitToken: `token-${INTENT}`, decision: 'APPROVE', baseSeal: SEAL }]);

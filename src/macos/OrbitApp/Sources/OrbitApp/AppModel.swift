@@ -157,6 +157,8 @@ final class AppModel {
         // Flips the two row cells in the same transaction as the stack change, so a row's highlight
         // never trails the selection by a frame.
         didSet {
+            let screen = UsageAnalytics.screenName(nav)
+            if screen != UsageAnalytics.screenName(oldValue) { UsageAnalytics.screen(screen) }
             let key = nav.highlightedSessionID.map(PublicID.storageKey)
             guard key != highlightedRowKey else { return }
             if let old = highlightedRowKey { rowHighlightCells[old]?.on = false }
@@ -3596,6 +3598,8 @@ final class AppModel {
                    icon: String? = nil, canUndo: Bool = false, undo: (@MainActor () -> Void)? = nil,
                    mergeConflict: ToastMergeConflict? = nil,
                    key: String? = nil, inProgress: Bool = false) {
+        // Never the toast's words, which can quote what someone wrote.
+        if tone == .error { UsageAnalytics.track("error_shown") }
         let line = subtitle ?? sessionTitle ?? sessionID.flatMap(toastSessionTitle)
         let item = ToastItem(message: message, subtitle: line, detail: detail, tone: tone, icon: icon,
                              sessionID: sessionID, canUndo: canUndo || undo != nil,

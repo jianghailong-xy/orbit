@@ -11,6 +11,7 @@ import {
   type ToastFeed,
   type ToastItem,
 } from './toastFeed';
+import { routePattern, track } from './analytics';
 
 /**
  * The one feed every toast goes into (`lib/toast.tsx` posts, `components/ToastViewport.tsx` draws),
@@ -84,6 +85,8 @@ function foldLater(id: string): void {
 
 /** Puts a toast up; answers its id, or null when it repeated what went up under two seconds ago. */
 export function showToast(item: Omit<ToastItem, 'id'>): string | null {
+  // Which page a failure met someone on; never its words, which can quote what they wrote.
+  if (item.tone === 'error') track('error_shown', { page: routePattern(location.pathname) });
   const { feed: next, id } = post(feed, { origin: route, ...item, id: `toast-${++seq}` }, Date.now());
   if (id === null) return null;
   set(next);

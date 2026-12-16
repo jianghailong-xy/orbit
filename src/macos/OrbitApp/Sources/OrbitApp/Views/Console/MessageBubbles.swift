@@ -297,7 +297,7 @@ struct UserBubbleView: View {
     // (empty text) has nothing to copy, so the row is suppressed unless it has a state to show.
     @ViewBuilder
     private var meta: some View {
-        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil {
+        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil || acceptedCancelPress != nil {
             if delivered {
                 // A phone's column is too narrow for copy, time and "Sent to the agent in English ·
                 // Hide original" together: rather than wrap the foot into two lines beside the time,
@@ -411,6 +411,20 @@ struct UserBubbleView: View {
                 // moves the foot under the time instead of letting it wrap beside it.
                 translationFoot.fixedSize(horizontal: true, vertical: false)
             }
+            // Accepted and not taken by a runner yet, with nothing holding it: Cancel ends the row, shown
+            // with the time, so a message a runner takes at once does not flash it (web `chat-accepted-cancel`).
+            if let acceptedCancelPress {
+                if stateOrTimeDrawn || (delivered && footInline) {
+                    Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
+                }
+                Button { acceptedCancelPress() } label: {
+                    Text(HeldCancel.label).font(.orbitMeta)
+                }
+                .buttonStyle(.plain).foregroundStyle(.tint)
+                .contentShape(Rectangle())
+                .opacity(timeShown ? 1 : 0)
+                .allowsHitTesting(timeShown)
+            }
             // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
             if let heldFoot {
                 RunnerUpdatingTagView(foot: heldFoot, onCancel: heldCancelPress)
@@ -432,6 +446,14 @@ struct UserBubbleView: View {
         guard let heldCancel, HeldCancel.offers(bubble) else { return nil }
         let bubble = self.bubble
         return { heldCancel(bubble) }
+    }
+
+    /// The same Cancel on an accepted message nothing holds: the server still takes it back until a
+    /// runner has it (web parity: `AcceptedTurnCancelCtx`). Not while its translation holds it, whose
+    /// line has its own presses.
+    private var acceptedCancelPress: (() -> Void)? {
+        guard heldFoot == nil, bubble.translation?.held != true else { return nil }
+        return heldCancelPress
     }
 
     /// The words of a message that never reached the engine, back in the composer — beside the state

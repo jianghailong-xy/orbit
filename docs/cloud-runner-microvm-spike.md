@@ -772,6 +772,9 @@ HPC's background jobs first, and a phase's driver would have died with them.
       report is from such a guest unless it says otherwise.
     - Production needs that patch, or the fix backported to v54. It should also set
       `rbd_cache_writethrough_until_flush=true` for the daemon itself, not lean on a default.
+    - **Settled** in [`docs/cloud-runner-microvm-flush.md`](cloud-runner-microvm-flush.md) (2026-12-16): the patch,
+      made production-grade, and the daemon's librbd config committed as write-back with
+      `rbd_cache_writethrough_until_flush=true`. On .3, three kills of the daemon lost 0 fsynced records.
 15. **A guest kernel without x2APIC support boots with one CPU, and says nothing.**
     - Cloud Hypervisor lists its CPUs in the ACPI tables as x2APIC entries only. `x86_64_defconfig` + `kvm_guest.config`
       leave `CONFIG_X86_X2APIC` off, and such a kernel ignores the entries (`ACPI: x2apic entry ignored`).
