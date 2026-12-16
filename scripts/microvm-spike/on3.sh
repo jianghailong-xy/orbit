@@ -3,7 +3,8 @@
 #
 #   on3.sh start NAME COMMAND...   copy scripts/microvm-spike to .3, start COMMAND there (in that directory) as NAME,
 #                                  then wait as below
-#   on3.sh wait NAME               wait for NAME to end, print its whole log and exit with its status
+#   on3.sh wait NAME               wait for NAME to end, print its whole log and exit with its status. NAME need not
+#                                  have started: a job queued behind another phase waits for that one first
 #
 # Why: on 2026-12-15 two OOMs on HPC (05:34Z and 05:58Z, another session's tsc) killed HPC's background jobs first,
 # a phase's driver with them. A phase running on .3 survives that; if the job waiting for it dies, `wait` again.
@@ -26,7 +27,8 @@ start)
   exec "$0" wait "$name" ;;
 wait)
   name=${2:?NAME}
-  s3 "until [ -e $R/runs/$name.rc ]; do sleep 10; done; cat $R/runs/$name.log; exit \$(cat $R/runs/$name.rc)" ;;
+  until s3 "until [ -e $R/runs/$name.rc ]; do sleep 10; done"; do sleep 10; done   # ssh again if the connection drops
+  s3 "cat $R/runs/$name.log; exit \$(cat $R/runs/$name.rc)" ;;
 *)
   echo "unknown command $1" >&2; exit 2 ;;
 esac
