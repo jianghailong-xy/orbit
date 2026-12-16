@@ -5849,7 +5849,7 @@ private struct OwnerItemCardView: View {
             if case .open(let row) = standing { return row }
             return nil
         }()
-        VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+        return VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
             #if os(iOS)
             if let whoFixes {
                 // The iPhone's one heading line (board owner-card-ios-text, rule 1): the kind is a
@@ -6663,21 +6663,21 @@ struct LandedItemCard: View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { presses }
-                VStack(spacing: 10) { presses }
+                HStack(spacing: 10) { presses(inRow: true) }
+                VStack(spacing: 10) { presses() }
             }
             owner
         }
         #else
         HStack(alignment: .center, spacing: 10) {
-            presses
+            presses()
             Spacer(minLength: 12)
             owner
         }
         #endif
     }
 
-    @ViewBuilder private var presses: some View {
+    @ViewBuilder private func presses(inRow: Bool = false) -> some View {
         if canAccept {
             Button(action: accept) {
                 Text(ExceptionCards.actionLabel(row, .accept) ?? "Accept").approvalActionLabel()
@@ -6694,6 +6694,7 @@ struct LandedItemCard: View {
         .buttonStyle(.bordered)
         #if os(iOS)
         .controlSize(.large)
+        .fixedSize(horizontal: inRow, vertical: false)
         #endif
         .disabled(sending)
     }
