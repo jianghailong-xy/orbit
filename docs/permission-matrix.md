@@ -73,7 +73,7 @@ The in-session `orbit` CLI through Codex's shell. Codex is handed no allowlist, 
 
 ## Auto across the eight engines
 
-In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine command and for one Auto's routine rule would leave to a person: every engine but Codex runs both unasked, as Claude Code does, and Codex sends both to its own reviewer. On DeepSeek Harness, Cursor, Grok and Antigravity the shell tool's cell is what Orbit's permission bridge answers the engine's ask with.
+In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine command and for one Auto's routine rule would leave to a person: every engine but Codex runs both unasked, as Claude Code does, and Codex sends both to its own reviewer. Pi, the ninth engine, keeps its own sandbox and is not in this table: in Auto it starts only a routine background job unasked, and any other asks first (background_gate.go). On DeepSeek Harness, Cursor, Grok and Antigravity the shell tool's cell is what Orbit's permission bridge answers the engine's ask with.
 
 | Engine | Call | Routine command | Non-routine command |
 | --- | --- | --- | --- |

@@ -203,9 +203,9 @@ asks and whichever way the request reaches the runner.
   deployed as root, where Claude Code refuses Bypass, a session whose account default is Bypass runs as Auto, or as
   Default on a model with no Auto.
 - **A mode change counts from the next call.** That includes Claude Code leaving Plan when a plan is approved.
-- **DeepSeek Harness:** its Auto keeps a file sandbox, so a job outside it needs what any escalation there needs: a
-  routine command that stays in the workspace starts, and anything else, or a job that sets its own variables, gets a
-  card. Plan, Accept Edits and Bypass do not exist on this engine.
+- **Pi:** a job runs outside Pi's sandbox, so its Auto keeps the routine rule for jobs — a routine command
+  starts, and anything else, or a job that sets its own variables, gets a card. Plan, Accept Edits and Bypass
+  do not exist on DeepSeek Harness.
 - **Other engines' own shell tools** follow each engine's own rules for the mode. Codex does not enforce Don't Ask on
   its shell tool: it runs commands there without asking, although a job is refused.
 - **A question for a person is not a job.** A call that files a card and waits for the answer, such as `task_create`,
