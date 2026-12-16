@@ -13,13 +13,13 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 | # | Gate | Measured on .3 | Pass | Where |
 | --- | --- | --- | --- | --- |
 | 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | 0.72 GiB after the design's proactive reclaim; 1.10 GiB without it | pass, only with the reclaim | bgj_371aaf499885 |
-| 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window) | | |
-| 3 | 32 reflink checkouts ≤ 4m30s | PENDING (window) | | |
+| 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window); fsync p99 0.99× | | bgj_8f43d9667ca4 |
+| 3 | 32 reflink checkouts ≤ 4m30s | 5m34s in a storage storm, when runc's runner took 4m58s | **fail** | bgj_8f43d9667ca4 |
 | 4 | Wake ≤ today's + 2 s | median 3.9 s from Pod create, 8.5 s from the storage daemon's start; runc 8.9 s | pass | bgj_939bc36fe010 |
-| 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80 |
-| 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10 |
+| 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
+| 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10, bgj_8f43d9667ca4 |
 | 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s; clean replay, twice | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d |
-| 8 | Codex's bwrap sandbox runs in the guest | runs, with a system bwrap and with Codex's bundled one | pass | bgj_edb88d45c155 |
+| 8 | Codex's bwrap sandbox runs in the guest | runs, with a system bwrap and with Codex's bundled one | pass | bgj_edb88d45c155, bgj_8f43d9667ca4 |
 
 ## What ran
 
@@ -120,6 +120,10 @@ not be scheduled. Their limits (2 CPUs) are the live runners'.
 
 These ran on 2026-12-15 between 04:15 and 04:50Z. That was after the Windows sandbox's W9 window and before the
 timed window. Each ran in one Cloud Hypervisor Pod holding one KVM slot.
+
+The checks of gates 5, 6 and 8, Antigravity's and Drive's ran again on the final guest kernel at 05:31–05:33Z on
+2026-12-16 (bgj_8f43d9667ca4), with the same results. .3 then had 19 XFS mounts, all on live runners' nbd devices or on that
+of the spike's own runc runner.
 
 ### Gate 5: the host never sees tenant storage
 
@@ -232,6 +236,11 @@ set against each other matters:
     builds. One runner's runs a few minutes apart differed up to fivefold.
   - The two runs of a pair see the same storage and the same neighbours. So the ratio is taken pair by pair, and a gate
     is judged on the median of those.
+- **The disks.** Both runners' volumes are in the live runners' Ceph pool (`kubernetes`, two copies), and 60 of the 64
+  copies of its placement groups are on two hard disks. So storage is slow at the best of times: an fsync took 19–200 ms
+  in the median. From 03:51Z at the latest, Ceph was also deep-scrubbing two of the pool's 32 placement groups.
+- **Sizes.** Both runners have 2 CPUs. The VM has 4.5 GiB of memory and the runc Pod a limit of 4 GiB, because a 4 GiB
+  guest cannot build runner-go's tests (finding 13).
 - **From a sleep.** Both runners are woken before each series. The first pair finds nothing cached in either runner, and
   the later ones are warm.
 - **CPU time** stands beside the wall time. It comes from .3's cgroup counters: the Pod plus its storage process (the
@@ -354,7 +363,9 @@ for storage.
 | 4 | 245 / 264 | 189 / 162 ms | 69% | 1,172 / 1,172 ms | 1.00 |
 | 5 | 158 / 244 | 204 / 113 ms | 91% | 3,195 / 3,303 ms | 1.03 |
 | **Median** | | | | | **1.03** |
-PENDING: the pooled row
+| **All five together** | 1,660 / 1,989 | 85 / 54 ms | | 1,395 / 1,379 ms | **0.99** |
+
+The last row pools every fsync of a runner's five runs (`probes/fsync-pool.sh`, bgj_8f43d9667ca4).
 
 - **Both really flush.** Each fsync sent about two flushes to the disk in either runner. The guest does so only because
   of the spike's kernel patch (finding 14).
@@ -365,7 +376,21 @@ PENDING: the pooled row
 
 ### Gate 3: 32 reflink checkouts
 
-PENDING
+`window.sh pair checkouts` makes 32 session checkouts with the runner's own code (`setupWorktree`), as the 3m44s baseline
+did. It ran from 05:12 to 05:33Z, in the worst storage storm of the window: .3's load was about 50, and some task was
+waiting for storage for 80–90% of the time (the figures are in bgj_8f43d9667ca4).
+
+| | runc | VM | VM / runc |
+| --- | --- | --- | --- |
+| **32 checkouts** | 298.4 s (4m58s) | **333.5 s (5m34s)** | 1.12 |
+| One checkout, median (least–most) | 8.8 s (6.4–17.3) | 9.6 s (6.7–16.7) | 1.09 |
+| The workspace's own clone before them, not part of the gate | 665.1 s | 417.2 s | 0.63 |
+
+- **Both runners missed the 4m30s limit**, runc's by 28 s and the VM by 64 s.
+- The VM was 1.12 times as slow as runc. On the day of the 3m44s baseline that would have been 4m11s, inside the limit.
+  This is an inference, not a measurement.
+- runc's clone took longer because it read its data twice: about 7.4 GiB from the disk, against the VM's 3 GiB. That is the
+  lost file cache again (see "Why the VM is faster here").
 
 ### Gate 1: host memory
 
@@ -638,6 +663,8 @@ The first four are the ones the task names. The rest came up during the spike.
       and the guest gets none of that.
     - In one boot it was 87.6 ms behind after 964 s and 88.4 ms behind after 1,018 s (bgj_4945d0970bf4). That is 15 ppm,
       or about 1.3 s a day, so a runner awake for weeks would be half a minute off or worse.
+    - It also starts behind, by a different amount each time. Another boot was 248 ms behind after 1,625 s
+      (bgj_8f43d9667ca4), of which the drift explains 24 ms.
     - *The fix is at hand:* KVM gives the guest the host's clock as `/dev/ptp0` (`CONFIG_PTP_1588_CLOCK_KVM`, which the
       spike's kernel has), and those readings came from it, exact to 2 µs. The production guest needs a time daemon that
       follows it, such as chrony with `refclock PHC /dev/ptp0`. The spike did not run one.
