@@ -32,6 +32,12 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
   - It has user namespaces, Landlock, seccomp, cgroup v2 with the memory controller, virtio-blk/net/console/balloon
     (free page reporting)/vsock/pmem, FS DAX, XFS, erofs and FUSE.
   - No modules.
+  - It was rebuilt during the timed window, at 02:00Z and 02:27Z on 2026-12-16, after the first timings showed what it
+    lacked: x2APIC support, without which the VM had one CPU (finding 15), and options .3's own kernel has, such as
+    writeback throttling (finding 16). Every timing in this report is from the last build, sha256 `7c35f3e864a9…`.
+    The functional checks of 2026-12-15 ran on the first, and were repeated on the last.
+  - One patch of the spike's own, `guest/virtio-blk-ignore-wce.patch`, off unless the command line asks for it
+    (finding 14).
 - **Root:** today's runner image (`orbit-cloud-runner:0.2.2-beta.22`,
   `sha256:e8cfc001999dec7e2db46e7a9ec698a576faf75ba7f9274ca7cc4b9a42e3c10b`), flattened by `build-rootfs.sh` into a
   read-only erofs image.
@@ -74,7 +80,7 @@ It has two containers:
   - passt isolates itself with namespaces and pivot_root, which RuntimeDefault refuses.
   - The VMM keeps RuntimeDefault.
 
-The Pod's image is `orbit-microvm-spike:90a6e965c378` (`build-pod-image.sh`). It holds Debian trixie-slim, passt,
+The Pod's image is `orbit-microvm-spike:8a647333c448` (`build-pod-image.sh`). It holds Debian trixie-slim, passt,
 Cloud Hypervisor, the kernel and the erofs root, and was imported into .3's containerd (`imagePullPolicy: Never`).
 
 The namespace `orbit-microvm-spike` has a copy of `orbit-cloud`'s `runner-egress` NetworkPolicy with an identical
@@ -390,6 +396,40 @@ HPC's background jobs first, and a phase's driver would have died with them.
       MemAvailable, and the runc container's cgroup peak.
     - So the most a building runner can hold is 0.5 GiB higher as a VM than as a runc Pod. How much the host
       actually holds is what gate 1 measures.
+14. **The guest never flushes its disk, and turning that on from inside ends the VM.**
+    - qemu-storage-daemon offers the guest flushes, but says the disk has no write cache (`wce` starts at 0, in 7.2.22
+      and in QEMU's master today). So the guest kernel drops every flush. PENDING: the count.
+    - An fsync in the guest is honest today only because of a librbd default. With
+      `rbd_cache_writethrough_until_flush=true`, librbd waits for the OSDs on every write until it sees a first flush,
+      and none ever comes. PENDING: the kill test.
+    - The guest's own switch, `echo "write back" > /sys/block/vda/cache_type`, ends the VM (bgj_2ad399e05b17). Cloud
+      Hypervisor v54.1 passes the change on with the flag 1 (`WRITABLE` in the rust-vmm `vhost` crate), which the
+      vhost-user protocol and QEMU read as "live migration". The daemon refuses it
+      (`vu_panic: Set virtio configuration space failed`) and drops the connection.
+    - Cloud Hypervisor fixed that on 2026-12-01 (7d40055aa6b4), but no release has the fix yet: not v54.2
+      (2026-12-15), and not v55.0, which .3's kernel cannot run anyway (finding 1).
+    - The spike's guest kernel carries a small patch, `guest/virtio-blk-ignore-wce.patch`: with
+      `virtio_blk.ignore_wce=1` on its command line, the guest flushes as runc's kernel does. Every timing in this
+      report is from such a guest unless it says otherwise.
+    - Production needs that patch, or the fix backported to v54. It should also set
+      `rbd_cache_writethrough_until_flush=true` for the daemon itself, not lean on a default.
+15. **A guest kernel without x2APIC support boots with one CPU, and says nothing.**
+    - Cloud Hypervisor lists its CPUs in the ACPI tables as x2APIC entries only. `x86_64_defconfig` + `kvm_guest.config`
+      leave `CONFIG_X86_X2APIC` off, and such a kernel ignores the entries (`ACPI: x2apic entry ignored`).
+    - The spike's first guest kernel was one of these. Every build timed in the VM before 02:00Z on 2026-12-16 ran on
+      one CPU against runc's two. Those runs are void, and this report does not use them.
+    - The phases now refuse to time a VM that does not have two CPUs. Production should check the guest's CPU count
+      and memory at boot, and time a fixed build whenever the guest kernel changes.
+16. **The guest's disk needs the block settings runc's disk gets from the host.**
+    - runc's volume is an nbd device that Ceph-CSI and .3's kernel set up: the mq-deadline scheduler, writeback
+      throttling at 2 ms (`CONFIG_BLK_WBT`), and 4 MiB readahead and request size. The guest's disk had none of them:
+      no scheduler, no throttling in the kernel at all, 128 KiB readahead, 1.25 MiB requests.
+    - Both runners wrote to Ceph at the same 13–15 MiB/s during `npm ci`. But the guest kept about 240 writes in
+      flight to runc's 17, so the build's own reads and log writes queued behind its background writes. `npm ci` took
+      1.34–1.94 times as long as in runc (bgj_26ea280efdce).
+    - With the same settings in the guest, PENDING: the ratio.
+    - The production init must set these at every boot, and the guest kernel needs `CONFIG_BLK_WBT` and
+      `CONFIG_BLK_WBT_MQ`. The spike's phases set them from outside before each series (`tune_disk` in `window.sh`).
 
 ## Open risks
 
