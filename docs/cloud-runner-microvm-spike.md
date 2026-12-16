@@ -245,6 +245,24 @@ unmapped). The end is the runner's first `online` log line.
 - **The node was busy:** load 21–29, and CPU pressure (`some`, avg60) was 38–65% until the last wake, then 12%. On a
   quieter node at 06:02Z the day before, the runc Pod woke in 3.29 s (bgj_b863134509db).
 
+### Idle: memory and CPU
+
+`window.sh idle` (bgj_9566068a562a): both runners had been awake and idle for ten minutes. Memory was read at
+00:14:12Z, and CPU over the next 300 s.
+
+| | VM runner | runc runner |
+| --- | --- | --- |
+| The Pod's cgroup | 582 MiB: VMM and guest 566, passt 16 | 33 MiB |
+| Its storage process | 23 MiB (the daemon's unit) | 27 MiB (rbd-nbd's RSS) |
+| **On the host** | **605 MiB** | **60 MiB** |
+| Sum of the processes' RSS | 658 MiB: VMM 600, daemon 41, passt 17 | 52 MiB |
+| CPU, as a share of one CPU | 0.45% (Pod 0.43, daemon 0.02) | 0.11% (Pod 0.09, rbd-nbd 0.02) |
+
+- The cgroups say what the host holds. The RSS sum counts a guest page again in every process that maps it.
+- Of the VM's 582 MiB, 512 MiB is guest memory.
+- This runner is quieter than a live one: its server never answers, so it runs no sessions. Two live runc runners that
+  were awake with nothing running held 134 and 340 MiB in their Pods at 00:04Z, plus 39–48 MiB in rbd-nbd.
+
 ## How each gate was measured
 
 PENDING: numbers. The commands:
