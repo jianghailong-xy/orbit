@@ -14,12 +14,13 @@ import mmap, os, sys, time
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT | os.O_DIRECT, 0o600)
 os.posix_fallocate(fd, 0, 4 << 20)
 buf = mmap.mmap(-1, 4096); buf.write(b"x" * 4096)
+N = 50   # in a storage storm each one that waits for the OSDs can take a second
 def run(what, after):
     ms = []
-    for i in range(400):
+    for i in range(N):
         t = time.perf_counter(); os.pwrite(fd, buf, (i * 37 % 1024) * 4096); after(); ms.append((time.perf_counter() - t) * 1e3)
     ms.sort()
-    print(f"{sys.argv[2]}: 400 direct 4 KiB {what}, median {ms[200]:.2f} ms, p99 {ms[396]:.2f} ms")
+    print(f"{sys.argv[2]}: {N} direct 4 KiB {what}, median {ms[N // 2]:.2f} ms, slowest {ms[-1]:.2f} ms", flush=True)
 run("overwrites", lambda: None)
 run("overwrites with fdatasync", lambda: os.fdatasync(fd))
 PY

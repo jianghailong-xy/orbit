@@ -446,8 +446,8 @@ The figures are in bgj_8f43d9667ca4, bgj_b0734f08a229 and bgj_278f11e428b9.
 
 - **The VM missed the 4m30s limit in all three runs**, and runc in two. runc's 3m54s came in the calmest minutes of them
   all, when the VM had already finished.
-- **Only run 3 compares the two.** In runs 1 and 2 each runner first cloned the workspace, which took the VM 7–9 minutes and
-  runc 11–18, so their timed parts ran minutes apart. For run 3 the workspace was made beforehand, and both started at
+- **Only run 3 compares the two.** In runs 1 and 2 each runner first cloned the workspace, which took the VM 7 and 9
+  minutes and runc 11 and 18, so their timed parts ran minutes apart. For run 3 the workspace was made beforehand, and both started at
   07:53:44Z. Some task on .3 was then waiting for storage 97% of the time.
 - **Would it pass on a quiet cluster?** Probably. Side by side the VM was no slower than runc, and runc took 3m44s on the day
   of the baseline. The spike could not show it: a fourth run, of the VM alone, was slower still. It was ended after 14
@@ -688,10 +688,12 @@ HPC's background jobs first, and a phase's driver would have died with them.
     - In that build the host held up to 4.9 GiB for the VM, and 4.1 GiB for the runc runner.
 14. **The guest never flushes its disk, and turning that on from inside ends the VM.**
     - qemu-storage-daemon offers the guest flushes, but says the disk has no write cache (`wce` starts at 0, in 7.2.22
-      and in QEMU's master today). So the guest kernel drops every flush. PENDING: the count.
+      and in QEMU's master today). So the guest kernel drops every flush: 20 synchronous writes sent none. With the patch
+      below they sent 40 (`probes/write-cache.sh`, bgj_c4051a76f7e2).
     - An fsync in the guest is honest today only because of a librbd default. With
       `rbd_cache_writethrough_until_flush=true`, librbd waits for the OSDs on every write until it sees a first flush,
-      and none ever comes. PENDING: the kill test.
+      and none ever comes. So every write is slow, not only the synchronous ones: 188 ms in the median in a storm, against
+      0.09 ms with the patch. PENDING: the kill test.
     - The guest's own switch, `echo "write back" > /sys/block/vda/cache_type`, ends the VM (bgj_2ad399e05b17). Cloud
       Hypervisor v54.1 passes the change on with the flag 1 (`WRITABLE` in the rust-vmm `vhost` crate), which the
       vhost-user protocol and QEMU read as "live migration". The daemon refuses it
