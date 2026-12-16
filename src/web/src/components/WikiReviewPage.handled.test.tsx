@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WikiChangeset, WikiChangesetOp } from '@orbit/shared';
+import { WIKI_CHALLENGE_TRIAGE, type WikiChangeset, type WikiChangesetOp } from '@orbit/shared';
 import { WikiReviewPage } from './WikiReviewPage';
 
 /**
@@ -68,7 +68,7 @@ beforeEach(() => {
   decides = [];
   handled = [changeset('handled', [
     challenge(1, 'A researched entry', { research: { verdict: 'escalate', rationale: 'src/app.go does not settle it.', revision: 1 } }),
-    challenge(2, 'An entry to retire', { research: { verdict: 'retire', rationale: 'The file was taken out.', revision: 1, method: 3, deferred: true } }),
+    challenge(2, 'An entry to retire', { research: { verdict: 'retire', rationale: 'The file was taken out.', revision: 1, method: WIKI_CHALLENGE_TRIAGE.method, deferred: true } }),
     challenge(3, 'An unanswered entry', { researchFailure: { count: 1 } }),
     challenge(4, 'A new one'),
     challenge(5, 'An answered one', { research: { asked: true, method: 3, revision: 1 }, question: {

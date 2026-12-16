@@ -26,7 +26,9 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import type { RealtimeService } from '../realtime/realtime.service';
-import { challengeState, openWikiChallenges, type ChallengeSnapshot, type WikiChallengeResearch } from '../wiki-worker/wiki-challenge-research';
+import {
+  challengeState, openWikiChallenges, researchWikiChallenge, type ChallengeSnapshot, type WikiChallengeResearch,
+} from '../wiki-worker/wiki-challenge-research';
 import { anchorChallengeReason } from './wiki-anchors';
 import { WikiRunReads } from './wiki-run-reads';
 import { wikiMaintenanceChallenges } from './wiki-owner-queue';
@@ -432,4 +434,69 @@ test('a finding of the earlier method is investigated again, once', { skip, time
   await run.apply(old, {});
   assert.deepEqual(pathsOf((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: old.entryId } })).anchors), [MOVED]);
   assert.deepEqual((await openWikiChallenges(h.prisma, fx.ownerId, fx.spaceId, snapshot)).map((op) => op.id), [], 'and once');
+});
+
+test('a question an earlier method asked that nobody answered is retaken by the next run, settled from what it had read; a principle\'s stays a question', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  const fx = await space(h, { reviewMode: 'automatic', enabled: true });
+  const earlier = WIKI_CHALLENGE_TRIAGE.method - 1;
+  /** One run at a time: the run before ends, as the worker ends it, before the next one starts. */
+  const next = async (challenges: Seeded[]) => {
+    await h.prisma.wikiJob.updateMany({ where: { spaceId: fx.spaceId, state: 'running' }, data: {
+      state: 'succeeded', endedAt: new Date(), leaseOwner: null, leaseGeneration: null, leaseDeadlineAt: null,
+    } });
+    return fx.run(challenges);
+  };
+  const line = "displayName: 'Antigravity'";
+  const looks = [{ look: { read: QUOTED }, path: QUOTED, text: `export const ENGINES = {\n  antigravity: { ${line} },\n};` }];
+  // The production case: the question asks what reading tells (does the convention still apply?), about a decision.
+  const ask = (method: number) => ({ verdict: undefined, method, rationale: 'The picker names the engine Antigravity.', question: {
+    text: 'Does the convention still apply as two single-layer sections rather than three?', found: 'engines.ts names the engine Antigravity.',
+    why: 'Every screen still does.', answers: [{ label: 'Keep it', description: 'As decided.' }, { label: 'Retire it', description: 'No longer so.' }],
+  }, investigation: { method, ref: SHA, rounds: 1, looks, asked: [] } });
+  const retaken = await fx.challenged([missing(GONE)]);
+  const principle = await fx.challenged([missing(GONE)], { principle: true });
+  const current = await fx.challenged([missing(GONE)]);
+  const first = await fx.run([retaken, principle, current]);
+  await first.apply(retaken, ask(earlier));
+  await first.apply(principle, ask(earlier));
+  await first.apply(current, ask(WIKI_CHALLENGE_TRIAGE.method));
+  for (const one of [retaken, principle, current]) assert.equal(await fx.queue(one), 'owner', 'each question waits for the owner');
+
+  const snapshot: ChallengeSnapshot = { sha: SHA, source: 'git', commits: [SHA], paths: new Map([[QUOTED, null]]), symbols: {},
+    diff: async () => [], files: async () => ({}) };
+  const taken = await openWikiChallenges(h.prisma, fx.ownerId, fx.spaceId, snapshot);
+  assert.deepEqual(taken.map((op) => op.id), [retaken.opId],
+    'the next run takes up the earlier method\'s unanswered question; a principle\'s, and one asked under this rule, stay the owner\'s');
+
+  // The run investigates it again from the looks it had saved, and settles it.
+  const prompts: string[] = [];
+  const result = await researchWikiChallenge(taken[0]!, snapshot, [], async (_id, _system, prompt) => {
+    prompts.push(prompt);
+    return JSON.stringify(prompt.includes('"conclusion"') ? { agree: true }
+      : { verdict: 'keep', reason: `${QUOTED} still names the engine Antigravity.`, evidence: [{ path: QUOTED, quote: line }] });
+  });
+  assert.match(prompts[0]!, /"withdrawn":"Does the convention still apply/u, 'the agent is told its question was withdrawn');
+  assert.equal(result.retaken, true);
+  assert.equal(result.verdict, 'keep');
+  const second = await next([retaken]);
+  await second.apply(retaken, result);
+  const settled = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: retaken.opId } });
+  const payload = settled.payload as { question?: unknown; investigation?: unknown; research?: { retaken?: boolean } };
+  assert.equal(payload.question, undefined, 'a verdict settles past the question nobody answered');
+  assert.equal(payload.investigation, undefined);
+  assert.equal(payload.research?.retaken, true);
+  assert.notEqual(await fx.queue(retaken), 'owner', 'it no longer waits for the owner');
+  assert.equal(await fx.queue(principle), 'owner', 'the principle\'s question is still the owner\'s');
+  assert.deepEqual((await openWikiChallenges(h.prisma, fx.ownerId, fx.spaceId, snapshot)).map((op) => op.id), [], 'and nothing is taken up again');
+
+  // A retake that gives no answer to read keeps the question waiting, and stops after failuresMax runs.
+  const failing = await fx.challenged([missing(GONE)]);
+  await (await next([failing])).apply(failing, ask(earlier));
+  for (let tries = 1; tries <= WIKI_CHALLENGE_TRIAGE.failuresMax; tries += 1) {
+    assert.deepEqual((await openWikiChallenges(h.prisma, fx.ownerId, fx.spaceId, snapshot)).map((op) => op.id), [failing.opId], `try ${tries}`);
+    await (await next([failing])).apply(failing, { verdict: undefined, failed: true, rationale: 'No answer could be taken.', evidence: [], retaken: true });
+    assert.equal(await fx.queue(failing), 'owner', 'the question still waits for the owner');
+  }
+  assert.deepEqual((await openWikiChallenges(h.prisma, fx.ownerId, fx.spaceId, snapshot)).map((op) => op.id), [], 'after its last try, no more');
 });
