@@ -29626,6 +29626,15 @@ button.project-open-item-action:disabled {
 .wk-prop .approval-head a { color: var(--brand); text-decoration: none; font-weight: 600; }
 .wk-prop .approval-head .kind { color: var(--text-1); font-weight: 600; }
 .wk-prop .approval-head .age { margin-left: auto; color: var(--text-3); font-weight: 400; white-space: nowrap; }
+/* Review across every space names each card's space first; one space's Review does not repeat it. */
+.rv-space { display: inline-block; flex-shrink: 0; max-width: 160px; padding: 0 8px; border-radius: 10px; background: var(--fill-muted);
+            font-size: 12px; font-weight: 500; line-height: 20px; color: var(--text-2); white-space: nowrap; overflow: hidden;
+            text-overflow: ellipsis; vertical-align: middle; }
+.rv-handled-row .rv-space { margin-bottom: 3px; }
+/* A spot check: what the review mode already applied, and what each answer does to it. */
+.wk-spot-check { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--brand-border); border-radius: 8px; background: var(--brand-tint);
+                 font-size: 13px; line-height: 1.5; color: var(--text-1); }
+.wk-spot-check b { color: var(--brand-strong); font-weight: 600; }
 .wk-prop .approval-body { background: var(--bg-raised); padding: 12px 16px; max-height: none; overflow: visible; }
 .wk-prop .approval-actions { background: var(--bg-raised); border-radius: 0 0 10px 10px; }
 .wk-prop-t { font-size: 16px; font-weight: 650; line-height: 1.4; color: var(--text-1); }

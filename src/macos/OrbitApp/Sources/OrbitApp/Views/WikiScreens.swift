@@ -836,7 +836,8 @@ struct WikiReviewView: View {
                 if wiki.reviewState.hasLoaded || !wiki.review.isEmpty {
                     WikiReviewPage(cards: wiki.reviewCards,
                                    entry: { id in wiki.detail(id)?.entry },
-                                   now: context.date, busy: wiki.busy, actions: actions(wiki))
+                                   now: context.date, busy: wiki.busy, actions: actions(wiki),
+                                   spaceNames: WikiSpaceLogic.names(wiki.spaces))
                 } else if wiki.reviewState.lastLoadFailed {
                     ContentUnavailableView {
                         Label("Review couldn't be loaded", systemImage: AppSection.wiki.systemImage)
