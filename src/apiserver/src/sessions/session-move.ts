@@ -199,7 +199,7 @@ export function runnerLabel(runner: { name: string; displayName: string | null }
  * move only changes where the session belongs, and its next message waits for the runner.
  */
 export function moveTargetRefusal(
-  session: { runtime: AgentProvider | null; assignedRunnerId: string | null; runnerName: string },
+  session: { runtime: AgentProvider | null; assignedRunnerId: string | null },
   target: MoveTargetFacts,
 ): string | null {
   if (!target.enabled) return 'This workspace is disabled.';
@@ -210,11 +210,8 @@ export function moveTargetRefusal(
   // or none for this engine, is a runner too old to say — not one that cannot run it.
   const engine = sanitizeRunnerEngines(target.runner.engines)?.find((entry) => entry.engine === session.runtime);
   if (engine && !engine.installed) return `${runner} can't run ${RUNTIME_LABEL[session.runtime]}`;
-  // A Codex thread lives in the account directory of the machine that ran it.
-  if (session.runtime === AgentProvider.CODEX && target.runnerId !== session.assignedRunnerId) {
-    return `Codex keeps this conversation on ${session.runnerName}`;
-  }
-  // Every move needs the checkout checks (§5.5). A handoff also needs a runner that reads the seed.
+  // Every move needs the checkout checks (§5.5). A handoff also needs a runner that reads the seed: a Codex thread
+  // lives in the account directory of the machine that ran it, so on another runner it is handed over (moveIsHandoff).
   const { capabilities } = target.runner;
   const handoff = moveIsHandoff(session.runtime, target.runnerId === session.assignedRunnerId);
   if (!capabilities.includes(SESSION_MOVE_V1) || (handoff && !capabilities.includes(SESSION_HANDOFF_V1))) {

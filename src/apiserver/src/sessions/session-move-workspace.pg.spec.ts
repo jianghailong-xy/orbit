@@ -66,7 +66,6 @@ import { SessionTagsService } from '../session-tags/session-tags.service';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import { SessionsController } from './sessions.controller';
-import * as sessionMove from './session-move';
 import { SessionsService } from './sessions.service';
 import { fixtureFacts } from '../test-support/session-word';
 
@@ -185,19 +184,20 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     },
   ];
   const MOVE = 'session-move/v1';
+  const HANDOFF = 'session-handoff/v1';
   const runners = {
-    wikova: randomUUID(), // the sessions' own: takes moves, runs Claude and Codex
+    wikova: randomUUID(), // the sessions' own: takes moves and handoffs, runs Claude and Codex
     macMini: randomUUID(), // another that takes moves, with no Codex installed
     oldBox: randomUUID(), // one too old to take a move, which reports Claude alone
-    sleepy: randomUUID(), // takes moves, runs both, and has not been heard from in an hour
+    sleepy: randomUUID(), // takes moves and handoffs, runs both, and has not been heard from in an hour
     theirs: randomUUID(), // another owner's
   };
   const machines: Array<[string, string, string, Record<string, unknown>]> = [
-    [runners.wikova, 'wikova', ownerId, { capabilities: ['session-codex-steer-v1', MOVE], engines: engines(true) }],
+    [runners.wikova, 'wikova', ownerId, { capabilities: ['session-codex-steer-v1', MOVE, HANDOFF], engines: engines(true) }],
     [runners.macMini, 'mac-mini', ownerId, { capabilities: [MOVE], engines: engines(false) }],
     [runners.oldBox, 'old-box', ownerId, { capabilities: [], engines: engines(true).slice(0, 1) }],
     [runners.sleepy, 'sleepy', ownerId, {
-      capabilities: [MOVE], engines: engines(true), lastHeartbeatAt: new Date(Date.now() - 3_600_000),
+      capabilities: [MOVE, HANDOFF], engines: engines(true), lastHeartbeatAt: new Date(Date.now() - 3_600_000),
     }],
     [runners.theirs, 'theirs', otherId, { capabilities: [MOVE], engines: engines(true) }],
   ];
@@ -557,7 +557,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     announced();
   });
 
-  await t.test('(5) Codex: within its runner, on the account it ran on; never to another runner', async () => {
+  await t.test('(5) Codex: within its runner, on the account it ran on; to another runner, by handoff', async () => {
     const codex = await conversation('Codex', { provider: 'codex', runtimeSessionId: `thread-${RUN}` });
     const shown = await targetsOf(codex);
     assert.equal(shown.status, 200, shown.text);
@@ -565,12 +565,13 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     const reasons = Object.fromEntries((shown.json.targets as Json[]).map((w) => [w.workspaceId, w.reason]));
     assert.equal(reasons[pub(ws.sibling)], null);
     assert.equal(reasons[pub(ws.site)], "mac-mini can't run Codex");
-    // old-box reports no Codex at all — too old to say — so what stops it is where the thread lives.
-    assert.equal(reasons[pub(ws.old)], 'Codex keeps this conversation on wikova');
-    assert.equal(reasons[pub(ws.nap)], 'Codex keeps this conversation on wikova');
+    // old-box reports no Codex at all — too old to say — so what stops it is that it takes no move.
+    assert.equal(reasons[pub(ws.old)], 'Update old-box to move sessions here');
+    // sleepy seeds a new thread from Orbit's record: the conversation is handed over there (test 10).
+    assert.equal(reasons[pub(ws.nap)], null);
 
     await refused(codex, ws.site, "mac-mini can't run Codex", 'target');
-    await refused(codex, ws.nap, 'Codex keeps this conversation on wikova', 'target');
+    await refused(codex, ws.old, 'Update old-box to move sessions here', 'target');
     const moved = await move(codex, { workspaceId: pub(ws.sibling) });
     assert.equal(moved.status, 201, moved.text);
     const after = await row(codex);
@@ -838,7 +839,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.deepEqual(await landing(claude.projectId), { coordinator_workspace_id: ws.sibling, coordinator_session_id: claude.id });
     announced();
 
-    // A refusal writes neither: Codex cannot leave its runner, and the project stays put too.
+    // A refusal writes neither: mac-mini has no Codex, and the project stays put too.
     const codex = await coordinated('Codex coordinator', { provider: 'codex', runtimeSessionId: `thread-${RUN}-c` });
     const refusal = await move(codex.id, { workspaceId: pub(ws.site) });
     assert.equal(refusal.status, 409, refusal.text);
@@ -857,14 +858,8 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     announced();
   });
 
-  await t.test('(10) a move by handoff: the runtime session id goes and the flag is set, until the runner says it was taken', async (tt) => {
-    // No engine's handoff move is let through yet: each engine's own task lifts its refusal (session-move.ts) once its
-    // runner seeds from the flag. Codex across runners stands in for them here, with that refusal alone lifted.
-    const refusal = sessionMove.moveTargetRefusal;
-    tt.mock.method(sessionMove, 'moveTargetRefusal', (...args: Parameters<typeof refusal>) => {
-      const reason = refusal(...args);
-      return reason?.startsWith('Codex keeps this conversation on ') ? null : reason;
-    });
+  await t.test('(10) a move by handoff: the runtime session id goes and the flag is set, until the runner says it was taken', async () => {
+    // Codex across runners: its thread stays behind in the old machine's account directory.
     const codex = (title: string) => conversation(title, {
       provider: 'codex', runtimeSessionId: `thread-${randomUUID()}`, model: null, usesRuntimeDefaultModel: true,
     });

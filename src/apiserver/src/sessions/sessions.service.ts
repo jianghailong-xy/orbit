@@ -14420,10 +14420,7 @@ export class SessionsService {
     if (!workspace) return;
     const target = moveTargetOf(workspace);
     const sourceRunner = session.assignedRunner;
-    const refusal = moveTargetRefusal(
-      { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner' },
-      target,
-    );
+    const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
     if (refusal) throw new ConflictException(refusal);
     if (folderId) {
       const folder = await this.prisma.sessionFolder.findFirst({ where: { id: folderId, ownerId, workspaceId }, select: { id: true } });
@@ -14511,14 +14508,7 @@ export class SessionsService {
     });
     const target = moveTargetOf(workspace);
     const sourceRunner = session.assignedRunner;
-    const refusal = moveTargetRefusal(
-      {
-        runtime,
-        assignedRunnerId: session.assignedRunnerId,
-        runnerName: sourceRunner ? runnerLabel(sourceRunner) : 'its runner',
-      },
-      target,
-    );
+    const refusal = moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, target);
     if (refusal) throw new ConflictException(refusal);
     const fromWorktree = session.workspace?.enableWorktree ?? session.branch != null;
     const sameRunner = target.runnerId === session.assignedRunnerId;
@@ -14706,7 +14696,6 @@ export class SessionsService {
     if (!subject) throw new NotFoundException('session not found');
     const { session, runtime, verdict } = subject;
     const sourceRunner = session.assignedRunner;
-    const sourceRunnerName = sourceRunner ? runnerLabel(sourceRunner) : null;
     // Releasing is the old runner's to do — it commits what the session left uncommitted — so the move
     // of a held session needs it online (releaseForMove). A released one, or one already being let go, does not.
     const reason =
@@ -14775,10 +14764,7 @@ export class SessionsService {
           runnerName: w.runner ? runnerLabel(w.runner) : null,
           runnerOnline: w.runner ? runnerIsOnline(w.runner) : false,
           workDir: w.workDir,
-          reason: moveTargetRefusal(
-            { runtime, assignedRunnerId: session.assignedRunnerId, runnerName: sourceRunnerName ?? 'its runner' },
-            w,
-          ),
+          reason: moveTargetRefusal({ runtime, assignedRunnerId: session.assignedRunnerId }, w),
           // The same runner carries the conversation to the new directory as it is; another one
           // rebuilds it from Orbit's record (§5.2).
           conversation: sameRunner ? 'continues' : 'rebuilt',

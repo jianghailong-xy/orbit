@@ -136,8 +136,8 @@ const moveTarget = (capabilities: string[]) => ({
 });
 
 test('a handoff target needs both move and handoff support', () => {
-  const pi = { runtime: AgentProvider.PI, assignedRunnerId: 'source', runnerName: 'Laptop' };
-  const kimi = { runtime: AgentProvider.KIMI, assignedRunnerId: 'destination', runnerName: 'Mac mini' };
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: 'source' };
+  const kimi = { runtime: AgentProvider.KIMI, assignedRunnerId: 'destination' };
   const update = 'Update Mac mini to move sessions here';
   for (const session of [pi, kimi]) {
     assert.equal(moveTargetRefusal(session, moveTarget([SESSION_MOVE_V1])), update);
@@ -148,10 +148,26 @@ test('a handoff target needs both move and handoff support', () => {
 
 test('native moves still work on a runner with only move support', () => {
   const target = moveTarget([SESSION_MOVE_V1]);
-  const pi = { runtime: AgentProvider.PI, assignedRunnerId: target.runnerId, runnerName: 'Mac mini' };
-  const claude = { runtime: AgentProvider.CLAUDE, assignedRunnerId: 'source', runnerName: 'Laptop' };
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: target.runnerId };
+  const claude = { runtime: AgentProvider.CLAUDE, assignedRunnerId: 'source' };
   assert.equal(moveTargetRefusal(pi, target), null);
   assert.equal(moveTargetRefusal(claude, target), null);
+});
+
+test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
+  const update = 'Update Mac mini to move sessions here';
+  // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs
+  // a runner that seeds from the record — and nothing else stops it now.
+  const across = { runtime: AgentProvider.CODEX, assignedRunnerId: 'source' };
+  assert.equal(moveTargetRefusal(across, moveTarget([SESSION_MOVE_V1])), update);
+  assert.equal(moveTargetRefusal(across, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+  // Its own runner resumes the thread: move support alone will do.
+  const within = { runtime: AgentProvider.CODEX, assignedRunnerId: 'destination' };
+  assert.equal(moveTargetRefusal(within, moveTarget([SESSION_MOVE_V1])), null);
+  // A runner that says it has no Codex still can't take it.
+  const target = moveTarget([SESSION_MOVE_V1, 'session-handoff/v1']);
+  const noCodex = { ...target, runner: { ...target.runner, engines: [{ engine: AgentProvider.CODEX, installed: false }] } };
+  assert.equal(moveTargetRefusal(across, noCodex), "Mac mini can't run Codex");
 });
 
 test('a handoff move clears the runtime session id and sets the flag to where the session came from', () => {
