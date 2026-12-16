@@ -128,11 +128,12 @@ async function space(h: Harness, mode: Mode, filler = 0) {
     const apply = async (one: Seeded, over: Partial<WikiChallengeResearch>) => {
       const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
       left = left.filter((id) => id !== one.opId);
-      const result: WikiChallengeResearch = {
+      // An assertion, not an annotation, so that this file also compiles against the base, which had no moved or quoted.
+      const result = {
         challengeId: one.opId, revision: entry.currentRevision, anchorFingerprint: JSON.stringify(entry.anchors), ref: SHA, source: 'git',
         paths: [], verdict: 'keep', rationale: `${QUOTED} still names the engine Antigravity.`, evidence: [{ path: QUOTED, quote: "displayName: 'Antigravity'" }],
         method: WIKI_CHALLENGE_TRIAGE.method, state: 'state', moved: { [GONE]: [MOVED] }, quoted: [QUOTED], ...over,
-      };
+      } as WikiChallengeResearch;
       assert.equal(await h.service.applyChallengeResearch(ownerId, spaceId, jobId, result, { generation, carry: { triage: left } }), true);
     };
     return { jobId, apply };
