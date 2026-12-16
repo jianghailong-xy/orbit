@@ -48,12 +48,11 @@ h2{font-size:20px;margin:34px 0 4px}
 .pin{position:absolute;background:#5b2fd6;color:#fff;font-size:12px;font-weight:700;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center}
 </style></head><body><div class="board">
 
-<h1>Agents list on a workspace with several machines</h1>
-<div class="sub">The composer band's <b>Agents</b> line and the list it opens to (<code>SessionAgentsStrip</code>). A workspace can now have several machines attached, but a run's chip names only the <i>workspace</i>, so every row says <code>orbit-ws01</code> whether it ran on the Linux box or the Mac. Proposal: name the <b>machine</b>, and say a fact on the rows only when the rows differ on it.</div>
+<h1>Agents list: name the machine</h1>
+<div class="sub">The composer band's <b>Agents</b> line and the list it opens to (<code>SessionAgentsStrip</code>). Layout unchanged. One rule: when the run's workspace has several machines attached, the chip names <b>the machine</b> the run used, not the workspace. A workspace with one machine keeps today's chip.</div>
 
-<!-- ============================ TODAY ============================ -->
 <h2>Today <span class="tag today">current web</span></h2>
-<div class="h2sub">Every row repeats the same workspace and model chips the line above already says, and the chips float against titles of different lengths, so nothing lines up. Nothing says which of the workspace's machines a run used.</div>
+<div class="h2sub">Every chip names the workspace, <code>orbit-ws01</code>, so a run on its Mac and a run on its Linux machine look the same.</div>
 <div class="frame"><div class="tray">
   <div class="line"><span class="mark">✦</span><span class="head">Agents</span><span class="band">Build and shoot iPad panels and glass drawer</span>
     <span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="sp"></span><span class="spin"></span><span class="caret">▾</span></div>
@@ -67,59 +66,24 @@ h2{font-size:20px;margin:34px 0 4px}
   </div>
 </div></div>
 
-<!-- ============================ A ============================ -->
-<h2>A · Same list, proposed <span class="tag new">proposed</span></h2>
-<div class="h2sub">The same six runs. Five ran on the workspace's Mac (<code>mac-studio</code>), one on its Linux machine (<code>orbit-ws01</code>). The machine and model become two aligned columns; a column whose value is the same on every row is dropped from the rows (the line above says it once).</div>
-<div class="frame"><div class="tray grid" style="--cols:auto auto 64px">
+
+<h2>Proposed · workspace <code>orbit-ws01</code> with two machines <span class="tag new">proposed</span></h2>
+<div class="h2sub">Same six runs. Five went to the workspace's Mac (<code>mac-studio</code>), one to its Linux machine (<code>orbit-ws01</code>). Each chip says only that machine; hovering it adds the workspace: <i>mac-studio · in orbit-ws01</i>.</div>
+<div class="frame"><div class="tray">
   <div class="line"><span class="mark">✦</span><span class="head">Agents</span><span class="band">Build and shoot iPad panels and glass drawer</span>
     <span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="sp"></span><span class="spin"></span><span class="caret">▾</span></div>
-  <div class="list" style="--cols:110px 230px 64px">
-    <div class="row"><span class="spin"></span><span class="t">Build and shoot iPad panels and glass drawer</span><span class="c fact"><span class="pc">🖥</span>mac-studio</span><span class="c chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur"></span><span class="chev">›</span></div>
-    <div class="row"><span class="ok"></span><span class="t">Build, test, shoot web-style iPad drawer</span><span class="c fact"><span class="pc">🖥</span>mac-studio</span><span class="c chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">14m 30s</span><span class="chev">›</span></div>
-    <div class="row"><span class="ok"></span><span class="t">iPad drawer swipe re-check on simulator</span><span class="c fact"><span class="pc">🖥</span>mac-studio</span><span class="c chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">7m 18s</span><span class="chev">›</span></div>
-    <div class="row"><span class="err"></span><span class="t">Re-shoot iPad drawer swipe after fix</span><span class="c fact"><span class="pc">🖥</span>mac-studio</span><span class="c chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">0s</span><span class="chev">›</span></div>
-    <div class="row"><span class="ok"></span><span class="t">iPad simulator shots of right drawer</span><span class="c fact"><span class="pc">🖥</span>mac-studio</span><span class="c chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">23m 5s</span><span class="chev">›</span></div>
-    <div class="row"><span class="ok"></span><span class="t">Build and test iPad drawer on Mac</span><span class="c fact"><span class="pc">🖥</span>orbit-ws01</span><span class="c chip gpt"><i>C</i>GPT-6.2-Sol</span><span class="dur">15m 43s</span><span class="chev">›</span></div>
+  <div class="list">
+    <div class="row"><span class="spin"></span><span class="t">Build and shoot iPad panels and glass drawer</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">Build, test, shoot web-style iPad drawer</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">14m 30s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">iPad drawer swipe re-check on simulator</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">7m 18s</span><span class="chev">›</span></div>
+    <div class="row"><span class="err"></span><span class="t">Re-shoot iPad drawer swipe after fix</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">0s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">iPad simulator shots of right drawer</span><span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="dur">23m 5s</span><span class="chev">›</span></div>
+    <div class="row"><span class="ok"></span><span class="t">Build and test iPad drawer on Mac</span><span class="fact"><span class="pc">🖥</span>orbit-ws01</span><span class="chip gpt"><i>C</i>GPT-6.2-Sol</span><span class="dur">15m 43s</span><span class="chev">›</span></div>
   </div>
 </div></div>
 <ul class="notes">
-  <li><b>Machine, not workspace.</b> The chip names the machine the run went to (its runner's display name). The workspace is the session's own, so it is not repeated; hovering the chip says <i>orbit-ws01 workspace · mac-studio</i>.</li>
-  <li><b>Columns.</b> Machine, model and time each sit in a fixed column sized to the longest value in the list, so a reader scans down one column instead of hunting along each row.</li>
-  <li><b>The running row</b> shows no time; the folded line names the running run's machine and model, as today.</li>
+  <li><b>One-machine workspace:</b> unchanged, the chip names the workspace, as today.</li>
+  <li><b>Folded line:</b> the running run's chip follows the same rule; with nothing running, <code>🖥 2 machines</code> counts these machine names, so two machines of one workspace count as two.</li>
+  <li><b>Server:</b> <code>SubagentRunView</code> gains <code>machineName</code>, the display name of the runner the run went to, sent only when its workspace has more than one machine. The client draws <code>machineName ?? workspaceName</code>; an older server sends none and the chip stays as today.</li>
 </ul>
-
-<!-- ============================ B ============================ -->
-<h2>B · Every run on one machine and one model <span class="tag new">proposed</span></h2>
-<div class="h2sub">When the rows agree on a fact, it is said once, on the line, and the rows keep only title and time. This is the common case, and today's list is six copies of the same two chips.</div>
-<div class="frame"><div class="tray grid">
-  <div class="line"><span class="mark">✦</span><span class="head">Agents</span><span class="band">5 done · 1 failed</span>
-    <span class="fact"><span class="pc">🖥</span>mac-studio</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214</span><span class="sp"></span><span class="caret">▾</span></div>
-  <div class="list" style="--cols:64px">
-    <div class="row"><span class="ok"></span><span class="t">Build and shoot iPad panels and glass drawer</span><span class="dur">9m 02s</span><span class="chev">›</span></div>
-    <div class="row"><span class="ok"></span><span class="t">Build, test, shoot web-style iPad drawer</span><span class="dur">14m 30s</span><span class="chev">›</span></div>
-    <div class="row"><span class="ok"></span><span class="t">iPad drawer swipe re-check on simulator</span><span class="dur">7m 18s</span><span class="chev">›</span></div>
-    <div class="row"><span class="err"></span><span class="t">Re-shoot iPad drawer swipe after fix</span><span class="dur">0s</span><span class="chev">›</span></div>
-    <div class="row"><span class="ok"></span><span class="t">iPad simulator shots of right drawer</span><span class="dur">23m 5s</span><span class="chev">›</span></div>
-  </div>
-</div></div>
-
-<!-- ============================ C ============================ -->
-<h2>C · Folded line, nothing running, spread over machines <span class="tag new">proposed</span></h2>
-<div class="h2sub">Today this says <code>🖥 2 machines</code> only when a run left the session's own machine. Proposed: it counts the machines the runs used, including two machines of the same workspace; hovering lists each with its run count.</div>
-<div class="frame" style="width:900px"><div class="tray folded">
-  <div class="line"><span class="mark">✦</span><span class="head">Agents</span><span class="band">6</span>
-    <span class="fact" title="Ran on&#10;mac-studio · 5&#10;orbit-ws01 · 1"><span class="pc">🖥</span>2 machines</span><span class="chip"><i>C</i>DeepSeek V4.1 Flash 1214 <span style="color:#8a8a8e">×5</span></span><span class="chip gpt"><i>C</i>GPT-6.2-Sol <span style="color:#8a8a8e">×1</span></span><span class="sp"></span><span class="caret">▸</span></div>
-</div>
-<div style="font-size:13px;color:#555;margin-top:10px;font-family:ui-monospace,monospace;background:#f6f6f8;border-radius:8px;padding:8px 12px;width:220px;white-space:pre">Ran on
-mac-studio · 5
-orbit-ws01 · 1</div>
-</div>
-
-<h2>Needs from the server</h2>
-<ul class="notes">
-  <li><code>SubagentRunView</code> gains <code>machineName</code>: the display name of the runner a remote run was sent to (<code>targetRunnerId</code>). Today the server looks that name up only for runs with a published checkpoint (<code>targetMachineName</code>), so the web cannot tell two machines of one workspace apart.</li>
-  <li>Older servers send no <code>machineName</code>: the client falls back to <code>workspaceName</code>, which is today's rendering.</li>
-  <li>The same rule (column dropped when every row agrees) applies to the Apple <code>AgentsList</code> and Android lists in a follow-up; this board is the web one.</li>
-</ul>
-
 </div></body></html>
