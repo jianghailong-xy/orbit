@@ -18,6 +18,9 @@ import { isParked, type TurnStateFacts, turnStateOf } from './session-turn-state
  *  the new directory (runner session_move.go). Only such a runner is offered as a place to move to. */
 export const SESSION_MOVE_V1 = 'session-move/v1';
 
+/** The runner can seed a new conversation from Orbit's record (runner session_handoff.go). */
+export const SESSION_HANDOFF_V1 = 'session-handoff/v1';
+
 const RUNTIME_LABEL: Record<AgentProvider, string> = {
   [AgentProvider.CLAUDE]: 'Claude',
   [AgentProvider.CODEX]: 'Codex',
@@ -211,8 +214,12 @@ export function moveTargetRefusal(
   if (session.runtime === AgentProvider.CODEX && target.runnerId !== session.assignedRunnerId) {
     return `Codex keeps this conversation on ${session.runnerName}`;
   }
-  // Without it the runner would reuse the old checkout of another repository (§5.5).
-  if (!target.runner.capabilities.includes(SESSION_MOVE_V1)) return `Update ${runner} to move sessions here`;
+  // Every move needs the checkout checks (§5.5). A handoff also needs a runner that reads the seed.
+  const { capabilities } = target.runner;
+  const handoff = moveIsHandoff(session.runtime, target.runnerId === session.assignedRunnerId);
+  if (!capabilities.includes(SESSION_MOVE_V1) || (handoff && !capabilities.includes(SESSION_HANDOFF_V1))) {
+    return `Update ${runner} to move sessions here`;
+  }
   return null;
 }
 

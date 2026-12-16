@@ -5,12 +5,14 @@ import { AgentProvider } from '@orbit/shared';
 
 import {
   MOVE_REFUSAL,
+  SESSION_MOVE_V1,
   type SessionMoveFacts,
   accountsAfterMove,
   handoffAfterMove,
   mergeTargetOf,
   moveIsHandoff,
   moveNeedsRunnerOnline,
+  moveTargetRefusal,
   sessionHandoffSeedOf,
   sessionMoveVerdict,
 } from './session-move';
@@ -126,6 +128,30 @@ test('a move hands the conversation over where its engine cannot take it: never 
       assert.deepEqual([within, across], [true, true], `${runtime} is handed over wherever it goes`);
     }
   }
+});
+
+const moveTarget = (capabilities: string[]) => ({
+  enabled: true, runnerId: 'destination',
+  runner: { name: 'ws04', displayName: 'Mac mini', capabilities, engines: null },
+});
+
+test('a handoff target needs both move and handoff support', () => {
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: 'source', runnerName: 'Laptop' };
+  const kimi = { runtime: AgentProvider.KIMI, assignedRunnerId: 'destination', runnerName: 'Mac mini' };
+  const update = 'Update Mac mini to move sessions here';
+  for (const session of [pi, kimi]) {
+    assert.equal(moveTargetRefusal(session, moveTarget([SESSION_MOVE_V1])), update);
+    assert.equal(moveTargetRefusal(session, moveTarget(['session-handoff/v1'])), update);
+    assert.equal(moveTargetRefusal(session, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+  }
+});
+
+test('native moves still work on a runner with only move support', () => {
+  const target = moveTarget([SESSION_MOVE_V1]);
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: target.runnerId, runnerName: 'Mac mini' };
+  const claude = { runtime: AgentProvider.CLAUDE, assignedRunnerId: 'source', runnerName: 'Laptop' };
+  assert.equal(moveTargetRefusal(pi, target), null);
+  assert.equal(moveTargetRefusal(claude, target), null);
 });
 
 test('a handoff move clears the runtime session id and sets the flag to where the session came from', () => {
