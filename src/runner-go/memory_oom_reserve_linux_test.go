@@ -148,13 +148,18 @@ func TestMemoryReserveWaitsAndReadsWithoutAllocating(t *testing.T) {
 	if fewest != 0 {
 		t.Errorf("an armed reserve allocates %v times a step", fewest)
 	}
-	// A regular file never signals POLLPRI, so each wait lasts the whole timeout.
-	start := time.Now()
-	for i := 0; i < 4; i++ {
+	// A regular file never signals POLLPRI, so a wait lasts its whole timeout, and so does the next one. A signal, such as
+	// the Go runtime's own to preempt a goroutine, ends one early: the reserve then takes a step and waits again.
+	full := 0
+	for i := 0; i < 20 && full < 4; i++ {
+		start := time.Now()
 		r.wait()
+		if time.Since(start) >= memoryReservePoll {
+			full++
+		}
 	}
-	if elapsed := time.Since(start); elapsed < 4*memoryReservePoll {
-		t.Errorf("4 waits took %v; each should last its timeout, %v", elapsed, memoryReservePoll)
+	if full < 4 {
+		t.Errorf("%d of 20 waits lasted their timeout, %v; want at least 4", full, memoryReservePoll)
 	}
 	requireReserve(t, r, true)
 }
