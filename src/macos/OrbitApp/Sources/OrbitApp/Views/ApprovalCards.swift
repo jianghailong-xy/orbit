@@ -913,13 +913,15 @@ struct QuestionCard: View {
         } actions: {
             #if os(iOS)
             if inlineOnPad {
-                // Side by side at their own width under the card: full-width bars across an iPad's
-                // transcript column would read as banners, not buttons.
+                // Side by side in a bounded row under the card: full-width bars across an iPad's
+                // transcript column would read as banners, not buttons. Not `.fixedSize()`: the
+                // labels stretch (`approvalActionLabel`), and asked for their ideal width there
+                // "Chat about this" collapsed to a tall pill showing only its icon.
                 HStack(spacing: 10) {
                     submitButton
                     chatButton
                 }
-                .fixedSize()
+                .frame(maxWidth: 420)
             } else {
                 ApprovalActions {
                     submitButton
