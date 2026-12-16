@@ -4026,7 +4026,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2309 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
       // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
       // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
-      '2309_pi_engine'],
+      '2309_pi_engine',
+      // 2310 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2310_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

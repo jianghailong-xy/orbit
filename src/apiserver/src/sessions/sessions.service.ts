@@ -512,7 +512,9 @@ import {
   branchAfterMove,
   branchIsMerged,
   changedFileCount,
+  handoffAfterMove,
   mergeTargetOf,
+  moveIsHandoff,
   moveNeedsRunnerOnline,
   moveTargetRefusal,
   moveTargetOf,
@@ -14519,6 +14521,7 @@ export class SessionsService {
     );
     if (refusal) throw new ConflictException(refusal);
     const fromWorktree = session.workspace?.enableWorktree ?? session.branch != null;
+    const sameRunner = target.runnerId === session.assignedRunnerId;
     await tx.session.update({
       where: { id },
       data: {
@@ -14547,11 +14550,14 @@ export class SessionsService {
         mergeTarget: null,
         mergeTargets: [],
         ...accountsAfterMove({
-          sameRunner: target.runnerId === session.assignedRunnerId,
+          sameRunner,
           session,
           from: session.workspace,
           runnerEngines: sourceRunner?.engines,
         }),
+        // A conversation its engine cannot take to where the session goes is handed over: the next claim starts a new
+        // one there, seeded from Orbit's record of this one (session-move.ts handoffAfterMove).
+        ...(runtime !== null && moveIsHandoff(runtime, sameRunner) ? handoffAfterMove(session) : {}),
         // A session the region check held moves still queued, its message with it, and the sentence that named the
         // machine it left goes: the claim on the one it moved to holds it again only if that machine is in such a
         // region too (§11).
@@ -14608,6 +14614,8 @@ export class SessionsService {
     folderId: true,
     assignedRunnerId: true,
     branch: true,
+    // A handoff not taken yet: a move keeps the flag as it is (session-move.ts handoffAfterMove).
+    seedFromRecord: true,
     changedFiles: true,
     branchMerged: true,
     mergeTarget: true,
@@ -14638,6 +14646,8 @@ export class SessionsService {
       select: {
         env: true, claudeAccount: true, codexAccount: true, kimiAccount: true, cursorAccount: true, enableWorktree: true,
         defaultMergeTarget: true,
+        // Where a session handed over came from, for the note its handoff opens with (handoffAfterMove).
+        name: true,
       },
     },
     assignedRunner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS, engines: true } },

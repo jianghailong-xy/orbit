@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunEventType } from '@orbit/shared';
-import { runtimeInitSessionId } from './runtime-init';
+import { runtimeInitSessionId, SESSION_HANDOFF_SUBTYPE, sessionHandoffSeeded } from './runtime-init';
 
 test('extracts the runtime session id from a codex app-server init event', () => {
   assert.equal(
@@ -80,4 +80,41 @@ test('ignores non-system events and system events without a session id', () => {
 
 test('returns null for an empty batch', () => {
   assert.equal(runtimeInitSessionId([]), null);
+});
+
+test('reads the conversation a handoff seeded off the runner\'s session_handoff event', () => {
+  assert.equal(
+    sessionHandoffSeeded([
+      { type: RunEventType.SYSTEM, payload: { subtype: 'init', provider: 'codex', sessionId: 'thread-new' } },
+      { type: RunEventType.USER, payload: { text: 'carry on' } },
+      {
+        type: RunEventType.SYSTEM,
+        payload: { subtype: SESSION_HANDOFF_SUBTYPE, sessionId: 'thread-new', messages: 12, summarized: 4 },
+      },
+    ]),
+    'thread-new',
+  );
+});
+
+test('a batch without a session_handoff event, or one naming no conversation, seeded nothing', () => {
+  assert.equal(
+    sessionHandoffSeeded([
+      { type: RunEventType.SYSTEM, payload: { subtype: 'init', sessionId: 'thread-new' } },
+      { type: RunEventType.SYSTEM, payload: { subtype: SESSION_HANDOFF_SUBTYPE } },
+      { type: RunEventType.SYSTEM, payload: { subtype: SESSION_HANDOFF_SUBTYPE, sessionId: '' } },
+      { type: RunEventType.ASSISTANT, payload: { subtype: SESSION_HANDOFF_SUBTYPE, sessionId: 'not-a-system-event' } },
+    ]),
+    null,
+  );
+  assert.equal(sessionHandoffSeeded([]), null);
+});
+
+test('the last session_handoff of a batch names the conversation it went into', () => {
+  assert.equal(
+    sessionHandoffSeeded([
+      { type: RunEventType.SYSTEM, payload: { subtype: SESSION_HANDOFF_SUBTYPE, sessionId: 'thread-first' } },
+      { type: RunEventType.SYSTEM, payload: { subtype: SESSION_HANDOFF_SUBTYPE, sessionId: 'thread-again' } },
+    ]),
+    'thread-again',
+  );
 });

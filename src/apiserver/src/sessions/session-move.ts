@@ -5,7 +5,7 @@
  * the rows it has locked — judge by the same rules and give the same reasons. The reasons are
  * English sentences the clients show exactly as they are.
  */
-import { AgentProvider, ENGINE_CLI_NAMES } from '@orbit/shared';
+import { AgentProvider, ENGINE_CLI_NAMES, type SessionHandoffSeed } from '@orbit/shared';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { reportedRunAccount } from '../providers/plan-usage-accounts';
 import { makeBranchName } from './naming';
@@ -234,6 +234,50 @@ export function branchAfterMove(
 ): string | null {
   if (fromWorktree === toWorktree) return session.branch;
   return toWorktree ? session.branch ?? makeBranchName(session.title) : null;
+}
+
+/**
+ * Whether the move hands the conversation over rather than carrying it: its engine cannot take its own conversation
+ * to where the session goes, so the session starts a new one there, seeded from Orbit's record of the old one (runner
+ * session_handoff.go). Claude's is carried on the same runner and rebuilt natively on another (runner
+ * transcript_rebuild.go). A Codex thread, and PI's session file, are the runner's, so they continue on the same runner
+ * and are handed over on another. Every other engine's conversation is handed over wherever it goes.
+ */
+export function moveIsHandoff(runtime: AgentProvider, sameRunner: boolean): boolean {
+  if (runtime === AgentProvider.CLAUDE) return false;
+  if (runtime === AgentProvider.CODEX || runtime === AgentProvider.PI) return !sameRunner;
+  return true;
+}
+
+/**
+ * What a move that hands the conversation over (moveIsHandoff) writes: the runtime session id goes, since the
+ * conversation it names is not one the engine can open where the session is going, and the seed-from-record flag is
+ * set, to where the session came from for the note its handoff opens with. A flag already set stays as it is: that
+ * handoff has not been taken yet, so the conversation, and the work done in it, are still where it says. A claim that
+ * carries the flag starts the engine's new-session path, and the runner's `session_handoff` event clears it.
+ */
+export function handoffAfterMove(session: {
+  seedFromRecord: unknown;
+  branch: string | null;
+  workspace: { name: string } | null;
+}) {
+  if (session.seedFromRecord != null) return { runtimeSessionId: null };
+  return {
+    runtimeSessionId: null,
+    seedFromRecord: {
+      ...(session.workspace?.name ? { workspace: session.workspace.name } : {}),
+      ...(session.branch ? { branch: session.branch } : {}),
+    },
+  };
+}
+
+/** A stored seed-from-record flag as the claim hands it to the runner (ClaimedSession.seedFromRecord). */
+export function sessionHandoffSeedOf(stored: unknown): SessionHandoffSeed {
+  const seed = stored !== null && typeof stored === 'object' ? (stored as Record<string, unknown>) : {};
+  return {
+    ...(typeof seed.workspace === 'string' && seed.workspace ? { workspace: seed.workspace } : {}),
+    ...(typeof seed.branch === 'string' && seed.branch ? { branch: seed.branch } : {}),
+  };
 }
 
 /**

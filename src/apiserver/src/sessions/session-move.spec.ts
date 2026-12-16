@@ -7,8 +7,11 @@ import {
   MOVE_REFUSAL,
   type SessionMoveFacts,
   accountsAfterMove,
+  handoffAfterMove,
   mergeTargetOf,
+  moveIsHandoff,
   moveNeedsRunnerOnline,
+  sessionHandoffSeedOf,
   sessionMoveVerdict,
 } from './session-move';
 
@@ -109,4 +112,41 @@ test('the move releases a held session itself: idle, or already being let go, it
   for (const sentence of Object.values(MOVE_REFUSAL)) assert.doesNotMatch(sentence, /\bend(ed|ing)?\b/i);
   assert.equal(moveNeedsRunnerOnline({ name: 'ws04', displayName: 'Mac mini' }), 'Mac mini has to be online to move this session.');
   assert.equal(moveNeedsRunnerOnline(null), 'Its runner has to be online to move this session.');
+});
+
+test('a move hands the conversation over where its engine cannot take it: never Claude, Codex and PI only across runners', () => {
+  for (const runtime of Object.values(AgentProvider)) {
+    const across = moveIsHandoff(runtime, false);
+    const within = moveIsHandoff(runtime, true);
+    if (runtime === AgentProvider.CLAUDE) {
+      assert.deepEqual([within, across], [false, false], 'Claude is carried on its runner and rebuilt on another');
+    } else if (runtime === AgentProvider.CODEX || runtime === AgentProvider.PI) {
+      assert.deepEqual([within, across], [false, true], `${runtime} continues on its own runner`);
+    } else {
+      assert.deepEqual([within, across], [true, true], `${runtime} is handed over wherever it goes`);
+    }
+  }
+});
+
+test('a handoff move clears the runtime session id and sets the flag to where the session came from', () => {
+  assert.deepEqual(
+    handoffAfterMove({ seedFromRecord: null, branch: 'orbit/ledger-a1b2c3', workspace: { name: 'wikova home' } }),
+    { runtimeSessionId: null, seedFromRecord: { workspace: 'wikova home', branch: 'orbit/ledger-a1b2c3' } },
+  );
+  // One that ran in its workspace's own directory left its work there, on no branch of its own.
+  assert.deepEqual(
+    handoffAfterMove({ seedFromRecord: null, branch: null, workspace: { name: 'notes' } }),
+    { runtimeSessionId: null, seedFromRecord: { workspace: 'notes' } },
+  );
+  // Moved again before the handoff was taken: the conversation is still where the first move found it.
+  assert.deepEqual(
+    handoffAfterMove({ seedFromRecord: { workspace: 'wikova home' }, branch: 'orbit/ledger-a1b2c3', workspace: { name: 'site' } }),
+    { runtimeSessionId: null },
+  );
+});
+
+test('the claim hands on what a stored flag says of where the session came from, and nothing else', () => {
+  assert.deepEqual(sessionHandoffSeedOf({ workspace: 'wikova home', branch: 'orbit/ledger' }), { workspace: 'wikova home', branch: 'orbit/ledger' });
+  assert.deepEqual(sessionHandoffSeedOf({ workspace: '', branch: 7, extra: 'x' }), {});
+  assert.deepEqual(sessionHandoffSeedOf('not an object'), {});
 });

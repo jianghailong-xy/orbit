@@ -121,6 +121,7 @@ import { documentsClaimFields } from '../drive/drive-switch';
 import { workflowClaimFields } from '../runner-api/workflow-run';
 import { branchName } from '../projects/project-criterion-landing';
 import { codelessClaimFields } from '../sessions/codeless-checkout';
+import { sessionHandoffSeedOf } from '../sessions/session-move';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
@@ -1347,6 +1348,10 @@ export class QueueService {
       sessionId: session.id,
       provider,
       runtimeSessionId,
+      // A session moved by handoff whose new conversation has not taken it yet (migration 2310): the runner starts the
+      // engine's new-session path and seeds it from Orbit's record (runner session_handoff.go). Only when set, so every
+      // other claim keeps the shape it had.
+      ...(session.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(session.seedFromRecord) } : {}),
       leaseOwner: session.inboxLeaseOwner ?? undefined,
       title: session.title,
       prompt: session.prompt,

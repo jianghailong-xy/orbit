@@ -3962,6 +3962,14 @@ export interface SubagentRunUpdateResponse {
 
 // ─────────────────────────── Interactive sessions (Route B) ───────────────────────────
 
+/** Where a session moved by handoff came from (ClaimedSession.seedFromRecord), for the note its handoff opens with. */
+export interface SessionHandoffSeed {
+  /** The workspace it was moved from, by name. */
+  workspace?: string;
+  /** The branch its work was on there; absent when it ran in that workspace's own directory. */
+  branch?: string;
+}
+
 /** An interactive session atomically claimed by its assigned runner via long-poll. */
 export interface ClaimedSession {
   sessionId: string;
@@ -4023,6 +4031,11 @@ export interface ClaimedSession {
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */
   runtimeSessionId?: string;
+  /** The seed-from-record flag (migration 2310): the session was moved by handoff and its new conversation has not
+   *  taken the handoff yet. The runner starts the engine's new-session path whatever `runtimeSessionId` names, and
+   *  opens that conversation's first prompt with Orbit's record of the old one (runner session_handoff.go). Absent on
+   *  every other claim. */
+  seedFromRecord?: SessionHandoffSeed;
   /** Runner-process identity currently authorized to activate inbox generations. */
   leaseOwner?: string;
   /** Highest RunEvent.seq already persisted, so a respawned runner continues the
@@ -4562,6 +4575,8 @@ export interface ReclaimSession {
   maxSeq: number;
   /** Non-null only while a transcript import is unfinished, cf. ClaimedSession.importSourceCwd. */
   importSourceCwd?: string;
+  /** Cf. ClaimedSession.seedFromRecord: a runner that restarted before the engine took the handoff seeds again. */
+  seedFromRecord?: SessionHandoffSeed;
   /** Cf. ClaimedSession.importOnly: finishing this reclaimed import does not spawn either. */
   importOnly?: boolean;
   /** How to re-drive `claude` — same shape a fresh claim hands the runner, so the

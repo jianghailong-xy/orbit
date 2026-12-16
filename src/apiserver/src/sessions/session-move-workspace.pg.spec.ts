@@ -25,6 +25,10 @@
  *   (9) a project's coordinator moves, and the same transaction moves its project's coordination
  *       workspace; the panel names the project and where a new coordinator could open instead; a
  *       refused move writes neither; a coordinator the project has since replaced moves alone.
+ *  (10) a move that hands the conversation over clears the runtime session id and sets the
+ *       seed-from-record flag to where the session came from, which a later move keeps until it is
+ *       taken; the claim and a restarted runner's reclaim hand it on, and the runner's
+ *       `session_handoff` event clears it and stores the conversation the handoff went into.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/session-move-workspace.pg.spec.ts
  *
@@ -39,7 +43,7 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
-import { RunStatus } from '@orbit/shared';
+import { AgentProvider, RunEventType, RunStatus } from '@orbit/shared';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -51,6 +55,7 @@ import { TransientDbConflictFilter } from '../common/transient-db-conflict.filte
 import { WorkspaceAliasInterceptor } from '../common/workspace-alias.interceptor';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
+import { QueueService } from '../queue/queue.service';
 import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
@@ -61,6 +66,7 @@ import { SessionTagsService } from '../session-tags/session-tags.service';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import { SessionsController } from './sessions.controller';
+import * as sessionMove from './session-move';
 import { SessionsService } from './sessions.service';
 import { fixtureFacts } from '../test-support/session-word';
 
@@ -519,6 +525,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       [null, false, null, false],
     );
     for (const column of UNTOUCHED) assert.deepEqual(after[column], before[column], `${column} changed`);
+    assert.equal(after.seed_from_record, null, 'a Claude conversation is rebuilt on the new runner, never handed over');
     assert.deepEqual(announced(), [
       `forget ${id}`,
       `session_updated ${id}`,
@@ -570,6 +577,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal(after.assigned_runner_id, runners.wikova);
     assert.equal(after.codex_account, 'default', "the account its thread lives in, the runner's own");
     assert.equal(after.runtime_session_id, `thread-${RUN}`);
+    assert.equal(after.seed_from_record, null, 'on its own runner the thread continues: nothing is handed over');
     announced();
   });
 
@@ -847,5 +855,98 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal((await row(replaced.id)).workspace_id, ws.notes);
     assert.deepEqual(await landing(replaced.projectId), { coordinator_workspace_id: ws.home, coordinator_session_id: next });
     announced();
+  });
+
+  await t.test('(10) a move by handoff: the runtime session id goes and the flag is set, until the runner says it was taken', async (tt) => {
+    // No engine's handoff move is let through yet: each engine's own task lifts its refusal (session-move.ts) once its
+    // runner seeds from the flag. Codex across runners stands in for them here, with that refusal alone lifted.
+    const refusal = sessionMove.moveTargetRefusal;
+    tt.mock.method(sessionMove, 'moveTargetRefusal', (...args: Parameters<typeof refusal>) => {
+      const reason = refusal(...args);
+      return reason?.startsWith('Codex keeps this conversation on ') ? null : reason;
+    });
+    const codex = (title: string) => conversation(title, {
+      provider: 'codex', runtimeSessionId: `thread-${randomUUID()}`, model: null, usesRuntimeDefaultModel: true,
+    });
+
+    // To another runner: the thread it names stays behind on wikova, and the flag says where the conversation is.
+    const roaming = await codex('Codex handoff');
+    const before = await row(roaming);
+    const seed = { workspace: `home ${RUN}`, branch: before.branch };
+    const moved = await move(roaming, { workspaceId: pub(ws.nap) });
+    assert.equal(moved.status, 201, moved.text);
+    let after = await row(roaming);
+    assert.equal(after.assigned_runner_id, runners.sleepy);
+    assert.equal(after.runtime_session_id, null, 'the thread lives on wikova: nothing here could resume it');
+    assert.deepEqual(after.seed_from_record, seed);
+    for (const column of UNTOUCHED.filter((c) => c !== 'runtime_session_id')) {
+      assert.deepEqual(after[column], before[column], `${column} changed`);
+    }
+    // Moved on before it ran there, to another runner again: the conversation is still in home, and the flag says so.
+    const again = await move(roaming, { workspaceId: pub(ws.sibling) });
+    assert.equal(again.status, 201, again.text);
+    after = await row(roaming);
+    assert.deepEqual([after.assigned_runner_id, after.runtime_session_id, after.seed_from_record], [runners.wikova, null, seed]);
+    // And on its runner, where a Codex thread would continue: it names none, so the handoff still waits.
+    const within = await move(roaming, { workspaceId: pub(ws.home) });
+    assert.equal(within.status, 201, within.text);
+    after = await row(roaming);
+    assert.deepEqual([after.assigned_runner_id, after.runtime_session_id, after.seed_from_record], [runners.wikova, null, seed]);
+    announced();
+
+    // The next message's claim hands the flag on, and no thread to resume; so does a restarted runner's reclaim.
+    const seeded = await codex('Codex seeded');
+    const seededBefore = await row(seeded);
+    assert.equal((await move(seeded, { workspaceId: pub(ws.nap) })).status, 201);
+    announced();
+    await db.session.update({
+      where: { id: seeded }, data: fixtureFacts({ status: RunStatus.PENDING, finishedAt: null, endReason: null }) as never,
+    });
+    const quiet = new Proxy({}, {
+      get: (_target, name) => name === 'then' ? undefined : String(name).startsWith('drain') ? async () => [] : () => undefined,
+    }) as unknown as RealtimeService;
+    const claims = new QueueService(prisma, quiet);
+    const api = new RunnerApiController(
+      prisma, claims as never, quiet as never, {} as never, { issue: async () => 'orchestration-credential' } as never, {} as never,
+    );
+    const sleepy = { id: runners.sleepy, ownerId, version: null, capabilities: [MOVE] };
+    await api.heartbeat(sleepy, { status: RunnerStatus.ONLINE, idleCapacity: 1 } as never, MOVE, 'claude,codex');
+    const job = await claims.claimSessionForRunner({
+      id: runners.sleepy, supportedProviders: [AgentProvider.CLAUDE, AgentProvider.CODEX], onlySessionIds: [seeded],
+    });
+    assert.equal(job?.sessionId, seeded, 'the seeded session is claimed');
+    assert.equal(job?.runtimeSessionId, undefined, 'no thread to resume');
+    assert.deepEqual(job?.seedFromRecord, { workspace: `home ${RUN}`, branch: seededBefore.branch });
+    const reclaimed = (await api.reclaim(sleepy, 'claude,codex')).sessions.find((s) => s.sessionId === seeded);
+    assert.deepEqual(reclaimed?.seedFromRecord, job?.seedFromRecord, 'a runner restarted before the handoff seeds again');
+
+    // The new thread's init is no handoff taken: the engine may never have had the prompt that carries it.
+    const at = () => new Date().toISOString();
+    await api.events({ id: runners.sleepy }, seeded, {
+      events: [{ seq: 1, type: RunEventType.SYSTEM, ts: at(), payload: { subtype: 'init', provider: 'codex', sessionId: 'thread-first' } }],
+    } as never);
+    after = await row(seeded);
+    assert.deepEqual([after.runtime_session_id, after.seed_from_record], ['thread-first', job?.seedFromRecord]);
+    // The runner's session_handoff is: the flag goes, and the conversation it names is the one later claims resume.
+    await api.events({ id: runners.sleepy }, seeded, {
+      events: [
+        { seq: 2, type: RunEventType.USER, ts: at(), payload: { text: 'carry on' } },
+        {
+          seq: 3, type: RunEventType.SYSTEM, ts: at(),
+          payload: { subtype: 'session_handoff', sessionId: 'thread-seeded', messages: 12, summarized: 4 },
+        },
+      ],
+    } as never);
+    after = await row(seeded);
+    assert.deepEqual([after.runtime_session_id, after.seed_from_record], ['thread-seeded', null]);
+    // Spent: a session_handoff after it is not one that changes what the session resumes.
+    await api.events({ id: runners.sleepy }, seeded, {
+      events: [{ seq: 4, type: RunEventType.SYSTEM, ts: at(), payload: { subtype: 'session_handoff', sessionId: 'thread-stray' } }],
+    } as never);
+    assert.equal((await row(seeded)).runtime_session_id, 'thread-seeded');
+    assert.equal(
+      (await api.reclaim(sleepy, 'claude,codex')).sessions.find((s) => s.sessionId === seeded)?.seedFromRecord,
+      undefined,
+    );
   });
 });
