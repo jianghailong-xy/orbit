@@ -18,8 +18,8 @@ import (
 //
 //	Plan, Don't Ask                             refused, with what to do instead
 //	Default, Accept Edits                       a card, showing what would run
-//	Bypass, Auto (Claude/Codex/Kimi/OpenCode)   started
-//	Auto (DSH/Cursor/Grok/Antigravity)          started if routine (routineInAuto), otherwise a card
+//	Bypass, Auto (every engine but Pi)          started
+//	Auto (Pi)                                   started if routine (autoRoutineCommand), otherwise a card
 //
 // A card can take longer than this door or an engine's tool call can stay open (bgSocketTimeout, and the
 // call deadlines of envMCPCallTimeout), so a job in front of a person does not hold the call. It is
@@ -94,11 +94,9 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 	case "bypassPermissions":
 		return bgGateVerdict{}
 	case "auto", "":
-		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). Engines judged by
-		// Orbit's routine rule (DSH, Cursor, Grok, Antigravity) apply the same rule to background jobs.
+		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). Auto starts a job
+		// unasked, as it runs any shell command unasked, on every engine but Pi.
 		switch s.engine {
-		case providerDsh, providerCursor, providerGrok, providerAntigravity:
-			return bgGateVerdict{ask: !s.routineInAuto(spec)}
 		case providerPi:
 			// PI's commands run in Auto's sandbox (pi_session.go); a job runs outside it, so it starts unasked only
 			// when Auto's rule for an unsandboxed command calls it routine.
@@ -108,18 +106,6 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 		}
 	}
 	return bgGateVerdict{ask: true}
-}
-
-// routineInAuto applies Auto's routine rule to a job. The rule reads a command line, so a
-// request that also sets variables is not routine: LD_PRELOAD or BASH_ENV change what that line does. The
-// session's other directories (its uploads) count as the workspace does, as they do inside the session.
-func (s *bgJobService) routineInAuto(spec bgJobSpec) bool {
-	if s.requestSetsEnv(spec) {
-		return false
-	}
-	return dshAutoRoutineEscalation(dshPermissionAsk{Name: "bash", Input: map[string]interface{}{
-		"command": spec.Command, "workdir": spec.Dir, "sandbox_permissions": "require_escalated",
-	}}, s.execDir, s.extraDirs...)
 }
 
 // requestSetsEnv reports whether a job's environment holds anything beyond the agent's own.

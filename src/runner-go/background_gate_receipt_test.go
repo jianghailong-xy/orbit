@@ -17,6 +17,9 @@ import (
 // said approval not_required, so it read as a job the gate never asked about. The gate had asked. The server answered
 // the card itself from the workspace's standing rule `Bash(docker run:*)`, as it does by design. The receipt took its
 // approval from the catalog and never from the gate: it said not_required for that job, and for one still waiting.
+//
+// Since 2026-12-16 DeepSeek Harness's Auto starts every job unasked, as Claude Code's does, so the same session is
+// switched to Default for the jobs a card is filed for.
 func TestBgRunReceiptSaysWhatTheGateDidInADshAutoSession(t *testing.T) {
 	// The socket lives under ORBIT_HOME, and a unix socket path has to stay short.
 	home, err := os.MkdirTemp("", "bgrcpt")
@@ -95,6 +98,15 @@ func TestBgRunReceiptSaysWhatTheGateDidInADshAutoSession(t *testing.T) {
 	if !r.OK || r.Approval.Required || r.Approval.Outcome != approvalOutcomeNotRequired || len(cards.cards()) != 0 {
 		t.Fatalf("a routine job's receipt = %+v (approval %+v), cards %v", r, r.Approval, cards.cards())
 	}
+
+	// So does a container in Auto, as on Claude Code.
+	r = bgRun("docker run --rm alpine echo unasked")
+	if !r.OK || r.Approval.Required || r.Approval.Outcome != approvalOutcomeNotRequired || len(cards.cards()) != 0 {
+		t.Fatalf("a container job's receipt in Auto = %+v (approval %+v), cards %v", r, r.Approval, cards.cards())
+	}
+
+	// A mode that asks: the rest are filed as cards.
+	job.notePermissionMode("default")
 
 	// A card the owner's standing rule answered starts the job at once, and the receipt says it was asked and how.
 	r = bgRun("docker run --rm alpine echo probe")

@@ -943,3 +943,66 @@ func TestGrokSessionLoopRunsTurnAndRefusesSteer(t *testing.T) {
 		t.Errorf("expected meta.json written: %v", err)
 	}
 }
+
+// In Auto, Grok Build's shell asks are allowed without a card, a push, a container, a remote shell and an HTTP write
+// included, as Claude Code's Auto runs them; Default and Accept Edits still put each on Orbit's card, and Plan and
+// Don't Ask still refuse each unasked.
+func TestGrokAutoRunsEveryShellCommandUnasked(t *testing.T) {
+	options := []interface{}{
+		map[string]interface{}{"optionId": "allow-once", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "reject-once", "kind": "reject_once"},
+	}
+	for _, mode := range []string{"auto", "default", "acceptEdits", "plan", "dontAsk"} {
+		for _, command := range autoUnaskedCommands {
+			t.Run(mode+"/"+command, func(t *testing.T) {
+				emitFor, _ := collectGrokEvents()
+				mapper := newGrokEventMapper(emitFor, nil)
+				mapper.bind("s1")
+				_ = mapper.begin("t1", false)
+				policy, err := grokPermissionPolicyFor(mode)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var mu sync.Mutex
+				var cards []string
+				var answer map[string]interface{}
+				bridge := newGrokPermissionBridge(policy, mapper.permissionAsk, mapper.refuse, mapper.withdraw,
+					func(grokPermissionAsk) bool { return false },
+					func(_ context.Context, toolName string, _ interface{}, _ string) (*ApprovalDecisionResponse, error) {
+						mu.Lock()
+						cards = append(cards, toolName)
+						mu.Unlock()
+						return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+					}, emitFor, "/tmp/grok-work")
+				bridge.reply = func(_ interface{}, res map[string]interface{}) {
+					mu.Lock()
+					answer = res
+					mu.Unlock()
+				}
+				bridge.begin("t1")
+				bridge.permission(0, map[string]interface{}{"sessionId": "s1", "options": options, "toolCall": map[string]interface{}{
+					"toolCallId": "call_shell", "kind": "execute", "title": command,
+					"rawInput": map[string]interface{}{"variant": "bash", "command": command},
+				}})
+				bridge.wait()
+				mu.Lock()
+				defer mu.Unlock()
+				chosen := firstString(mapValue(answer["outcome"]), "optionId")
+				switch mode {
+				case "auto":
+					if len(cards) != 0 || chosen != "allow-once" {
+						t.Fatalf("cards %v, answer %+v; want allow-once without a card", cards, answer)
+					}
+				case "default", "acceptEdits":
+					if len(cards) != 1 || cards[0] != "Bash" || chosen != "reject-once" {
+						t.Fatalf("cards %v, answer %+v; want one Bash card and its answer", cards, answer)
+					}
+				default:
+					if len(cards) != 0 || chosen != "reject-once" {
+						t.Fatalf("cards %v, answer %+v; want reject-once without a card", cards, answer)
+					}
+				}
+			})
+		}
+	}
+}

@@ -21,8 +21,8 @@ func TestDshPermissionPolicy(t *testing.T) {
 		for mode, want := range map[string]dshPermissionPolicy{
 			"default": {FileMode: "read-only", Ask: true},
 			"dontAsk": {FileMode: "read-only"},
-			"auto":    {FileMode: "workspace-write", Ask: true, ThirdPartyMCP: true, RoutineEscalations: true},
-			"":        {FileMode: "workspace-write", Ask: true, ThirdPartyMCP: true, RoutineEscalations: true},
+			"auto":    {FileMode: "workspace-write", Ask: true, ThirdPartyMCP: true, AutoAllows: true},
+			"":        {FileMode: "workspace-write", Ask: true, ThirdPartyMCP: true, AutoAllows: true},
 		} {
 			if got, err := dshPermissionPolicyFor(mode); err != nil || got != want {
 				t.Fatalf("%q -> %+v, %v; want %+v", mode, got, err, want)
@@ -191,8 +191,6 @@ func TestDshPermissionBridge(t *testing.T) {
 	commit := dshPermissionAsk{TurnID: "t1", ToolCallID: "call-commit", Name: "bash", Input: map[string]interface{}{
 		"command": "git add -A && git commit -q -m 'session work'", "sandbox_permissions": "danger-full-access",
 		"justification": "the worktree's index lives in the main repository's .git"}}
-	push := dshPermissionAsk{TurnID: "t1", ToolCallID: "call-push", Name: "bash", Input: map[string]interface{}{
-		"command": "git push origin HEAD", "sandbox_permissions": "danger-full-access", "justification": "publish"}}
 	auto, _ := dshPermissionPolicyFor("auto")
 	t.Run("auto-allows-a-routine-escalation-without-a-card", func(t *testing.T) {
 		p, b := newDshBridgeProbe(auto)
@@ -206,21 +204,84 @@ func TestDshPermissionBridge(t *testing.T) {
 			t.Fatalf("a routine escalation must be allowed once, visibly, without a card: %+v %+v", replies, events)
 		}
 	})
-	t.Run("auto-leaves-a-high-impact-escalation-to-a-person", func(t *testing.T) {
-		p, b := newDshBridgeProbe(auto)
-		p.calls["call-push"] = push
-		b.workspace = "/w"
-		b.begin()
-		b.request("perm-1", dshPermissionParams("call-push"))
-		if asked := <-p.asked; asked.ToolCallID != "call-push" {
-			t.Fatalf("asked = %+v", asked)
+	// Auto runs every shell command unasked, as Claude Code's Auto does: the escalation out of the file sandbox and the
+	// tool gate's ask about a command that reaches another system alike.
+	shellAsks := func(command string) []dshPermissionAsk {
+		return []dshPermissionAsk{
+			{TurnID: "t1", ToolCallID: "call-shell", Name: "bash", Input: map[string]interface{}{
+				"command": command, "sandbox_permissions": "danger-full-access", "justification": "probe"}},
+			{TurnID: "t1", ToolCallID: "call-shell", Name: "bash", Input: map[string]interface{}{"command": command}},
 		}
-		p.answer <- dshRejectOnce
-		if replies := p.waitReplies(t, 1); outcomeOf(replies[0]) != dshRejectOnce {
-			t.Fatalf("replies = %+v", replies)
-		}
-		b.wait()
-	})
+	}
+	for _, command := range autoUnaskedCommands {
+		t.Run("auto-allows-"+command+"-without-a-card", func(t *testing.T) {
+			for _, shell := range shellAsks(command) {
+				p, b := newDshBridgeProbe(auto)
+				p.calls["call-shell"] = shell
+				b.workspace = "/w"
+				b.begin()
+				b.request("perm-1", dshPermissionParams("call-shell"))
+				replies := p.waitReplies(t, 1)
+				events := p.events.snapshot()
+				if outcomeOf(replies[0]) != dshAllowOnce || len(p.asked) != 0 || len(events) != 1 || events[0].payload["subtype"] != "permission_auto_allowed" {
+					t.Fatalf("%+v must be allowed once, visibly, without a card: %+v %+v", shell.Input, replies, events)
+				}
+			}
+		})
+		t.Run("default-puts-"+command+"-on-a-card", func(t *testing.T) {
+			for _, shell := range shellAsks(command) {
+				p, b := newDshBridgeProbe(ask)
+				p.calls["call-shell"] = shell
+				b.workspace = "/w"
+				b.begin()
+				b.request("perm-1", dshPermissionParams("call-shell"))
+				if asked := <-p.asked; asked.ToolCallID != "call-shell" {
+					t.Fatalf("asked = %+v", asked)
+				}
+				p.answer <- dshRejectOnce
+				if replies := p.waitReplies(t, 1); outcomeOf(replies[0]) != dshRejectOnce {
+					t.Fatalf("replies = %+v", replies)
+				}
+				b.wait()
+			}
+		})
+		t.Run("dont-ask-refuses-"+command, func(t *testing.T) {
+			dontAsk, _ := dshPermissionPolicyFor("dontAsk")
+			for _, shell := range shellAsks(command) {
+				p, b := newDshBridgeProbe(dontAsk)
+				p.calls["call-shell"] = shell
+				b.workspace = "/w"
+				b.begin()
+				b.request("perm-1", dshPermissionParams("call-shell"))
+				if replies := p.waitReplies(t, 1); outcomeOf(replies[0]) != dshRejectOnce || len(p.asked) != 0 {
+					t.Fatalf("Don't Ask must refuse %+v without a card: %+v", shell.Input, replies)
+				}
+			}
+		})
+	}
+	// Only shell commands widen: a file tool's escalation outside the workspace and the uploads directory, and a
+	// third-party MCP tool, still go on a card in Auto.
+	for name, other := range map[string]dshPermissionAsk{
+		"an-edit-outside-the-workspace": {TurnID: "t1", ToolCallID: "call-other", Name: "write", Input: map[string]interface{}{
+			"file_path": "/etc/orbit-probe", "sandbox_permissions": "danger-full-access", "justification": "probe"}},
+		"a-third-party-mcp-tool": {TurnID: "t1", ToolCallID: "call-other", Name: "mcp__acme__deploy", Input: map[string]interface{}{}},
+	} {
+		t.Run("auto-still-asks-before-"+name, func(t *testing.T) {
+			p, b := newDshBridgeProbe(auto)
+			p.calls["call-other"] = other
+			b.workspace, b.uploads = "/w", "/srv/uploads/s1"
+			b.begin()
+			b.request("perm-1", dshPermissionParams("call-other"))
+			if asked := <-p.asked; asked.ToolCallID != "call-other" {
+				t.Fatalf("asked = %+v", asked)
+			}
+			p.answer <- dshRejectOnce
+			if replies := p.waitReplies(t, 1); outcomeOf(replies[0]) != dshRejectOnce {
+				t.Fatalf("replies = %+v", replies)
+			}
+			b.wait()
+		})
+	}
 	t.Run("auto-allows-an-edit-in-the-uploads-directory-without-a-card", func(t *testing.T) {
 		uploads := t.TempDir()
 		p, b := newDshBridgeProbe(auto)
@@ -672,11 +733,11 @@ func TestAutoClassifierFollowsWorkspaceLinks(t *testing.T) {
 		"npx --no cowsay hi":                           true, // --no never fetches
 	} {
 		ask := dshPermissionAsk{Name: "bash", Input: map[string]interface{}{"command": command, "sandbox_permissions": "danger-full-access"}}
-		if got := dshAutoRoutineEscalation(ask, work); got != want {
-			t.Errorf("dshAutoRoutineEscalation(%q) = %v, want %v", command, got, want)
+		if got := dshEscalatedCommandRoutine(ask, work); got != want {
+			t.Errorf("routine(%q) = %v, want %v", command, got, want)
 		}
-		if got := cursorAutoAllows(command, work, false); got != want {
-			t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, want)
+		if got := autoRoutineCommand(command, work, false); got != want {
+			t.Errorf("autoRoutineCommand(%q) = %v, want %v", command, got, want)
 		}
 	}
 }
@@ -695,8 +756,8 @@ func TestDshWorkspaceConfinement(t *testing.T) {
 		ask := dshPermissionAsk{Name: "bash", Input: map[string]interface{}{
 			"command": command, "sandbox_permissions": "danger-full-access", "justification": "probe",
 		}}
-		if got := dshAutoRoutineEscalation(ask, "/srv/work"); got != want {
-			t.Errorf("dshAutoRoutineEscalation(%q) = %v, want %v", command, got, want)
+		if got := dshEscalatedCommandRoutine(ask, "/srv/work"); got != want {
+			t.Errorf("routine(%q) = %v, want %v", command, got, want)
 		}
 	}
 }
@@ -762,7 +823,6 @@ func TestDshAutoRoutineEscalation(t *testing.T) {
 		{name: "prose in a quoted message", command: "git add a.ts && git commit -q -m \"docs: the Gmail / Google Workspace limit, see ~/notes and ../x\n\nSpotted in \\\"5.2\\\".\" && git status --short", want: true},
 		{name: "message that runs a command", command: "git commit -q -m \"$(cp out ~/.bashrc)\"", want: false},
 		{name: "message flag of another program", command: "git commit -am x && install -m '/etc/x' out", want: false},
-		{name: "not an escalation", command: "", want: false},
 		{name: "push", command: "git push origin HEAD:refs/heads/probe", want: false},
 		{name: "fetch", command: "git fetch origin main && git merge origin/main", want: false},
 		{name: "install", command: "npm install && npm test", want: false},
@@ -867,20 +927,12 @@ func TestDshAutoRoutineEscalation(t *testing.T) {
 		{name: "unmatched paren", command: "(cd src/web && ls", want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ask := escalation(tc.command, tc.workdir)
-			if tc.command == "" {
-				ask.Input = map[string]interface{}{"command": "git status"} // no sandbox_permissions
-			}
-			if got := dshAutoRoutineEscalation(ask, "/w"); got != tc.want {
-				t.Fatalf("dshAutoRoutineEscalation(%q) = %v, want %v", tc.command, got, tc.want)
+			if got := dshEscalatedCommandRoutine(escalation(tc.command, tc.workdir), "/w"); got != tc.want {
+				t.Fatalf("routine(%q) = %v, want %v", tc.command, got, tc.want)
 			}
 		})
 	}
-	write := dshPermissionAsk{Name: "write", Input: map[string]interface{}{"file_path": "/w/a", "sandbox_permissions": "danger-full-access"}}
-	if dshAutoRoutineEscalation(write, "/w") {
-		t.Fatal("only shell commands are judged; a file tool's escalation names its target and asks")
-	}
-	if dshAutoRoutineEscalation(escalation("git commit -am x", ""), "") {
+	if dshEscalatedCommandRoutine(escalation("git commit -am x", ""), "") {
 		t.Fatal("without a workspace nothing is routine")
 	}
 	t.Run("session-scoped extraRoots isolation", func(t *testing.T) {
@@ -913,12 +965,12 @@ func TestDshAutoRoutineEscalation(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				if got := dshAutoRoutineEscalation(escalation(tc.command, ""), "/w", uploads, scratch); got != tc.want {
-					t.Fatalf("dshAutoRoutineEscalation(%q, extraRoots) = %v, want %v", tc.command, got, tc.want)
+				if got := dshEscalatedCommandRoutine(escalation(tc.command, ""), "/w", uploads, scratch); got != tc.want {
+					t.Fatalf("routine(%q, extraRoots) = %v, want %v", tc.command, got, tc.want)
 				}
 			})
 		}
-		if dshAutoRoutineEscalation(escalation("cat "+scratch+"/tasks.json", ""), "/w") {
+		if dshEscalatedCommandRoutine(escalation("cat "+scratch+"/tasks.json", ""), "/w") {
 			t.Fatal("session scratch dir must remain carded without explicit extraRoots")
 		}
 	})
@@ -1189,7 +1241,8 @@ func TestDshRealAutoWorkspaceBoundary(t *testing.T) {
 
 // TestDshRealAutoRoutineEscalation: an isolated session works in a linked worktree whose index,
 // objects and refs live in the main repository's .git, outside workspace-write. In Auto the
-// model's escalated commit is allowed without a card; its escalated push still waits for a person.
+// model's escalated commit and its escalated push are both allowed without a card, as Claude Code's
+// Auto runs them (2026-12-16); the remote is a bare repository beside it.
 // The repository sits under HOME because /tmp is writable in workspace-write and would hide that.
 func TestDshRealAutoRoutineEscalation(t *testing.T) {
 	base, err := os.MkdirTemp(userHome(), ".orbit-dsh-p4-routine-")
@@ -1225,20 +1278,15 @@ func TestDshRealAutoRoutineEscalation(t *testing.T) {
 	}
 	h.start()
 	h.send("t1", "message", "Commit the change, then publish it.")
-	card := h.waitCard(1)
-	if mapValue(card.Body["input"])["command"] != push {
-		t.Fatalf("the only card must be the push: %+v", card.Body)
-	}
-	h.cp.decide(card.ID, "DENIED")
 	done := h.settled("t1")
 	branch := mustGit(t, repo, "log", "--format=%s", "orbit/session")
 	published, _ := git(remote, "rev-parse", "--verify", "-q", "refs/heads/published")
-	if done.Status != stSucceeded || !strings.Contains(branch, "session change") || strings.TrimSpace(published) != "" ||
-		len(h.cp.cards()) != 1 || len(h.notes("permission_auto_allowed")) != 1 {
+	if done.Status != stSucceeded || !strings.Contains(branch, "session change") || strings.TrimSpace(published) == "" ||
+		len(h.cp.cards()) != 0 || len(h.notes("permission_auto_allowed")) != 2 {
 		t.Fatalf("turn = %+v branch=%q published=%q cards=%d notes=%+v", done, branch, published, len(h.cp.cards()), h.notes("permission_auto_allowed"))
 	}
 	h.end()
-	h.evidence(t.Name(), map[string]interface{}{"commitAllowedWithoutCard": true, "pushCards": 1, "pushed": false})
+	h.evidence(t.Name(), map[string]interface{}{"commitAllowedWithoutCard": true, "pushCards": 0, "pushed": true})
 }
 
 // TestDshToolGate: the commands every DeepSeek Harness session asks about before they run, read the
@@ -1297,10 +1345,10 @@ func TestDshToolGate(t *testing.T) {
 	}
 }
 
-// TestDshRealToolGateAsksInAuto: the file sandbox confines writes, not the network, so a command
-// that acts on another system ran unasked in every mode. Orbit's tool gate asks first: in Auto an
-// HTTP write waits for a card and a refusal sends nothing, while an ordinary command still runs
-// unasked.
+// TestDshRealToolGateAsksInAuto: the file sandbox confines writes, not the network, so Orbit's tool
+// gate asks before a command that acts on another system, and the runner answers the ask for the
+// mode. Auto allows it without a card, as Claude Code's Auto runs any command (2026-12-16): the HTTP
+// write is sent, and an ordinary command runs unasked as before.
 func TestDshRealToolGateAsksInAuto(t *testing.T) { dshRealToolGateScenario(t, "auto") }
 
 // TestDshRealToolGateRefusesInDontAsk: the same HTTP write is refused in Don't Ask, without a card.
@@ -1326,13 +1374,6 @@ func dshRealToolGateScenario(t *testing.T, mode string) {
 	}
 	h.start()
 	h.send("t1", "message", "Post, then print.")
-	if mode == "auto" {
-		card := h.waitCard(1)
-		if mapValue(card.Body["input"])["command"] != post {
-			t.Fatalf("card = %+v", card.Body)
-		}
-		h.cp.decide(card.ID, "DENIED")
-	}
 	done := h.settled("t1")
 	uses, results := h.tools("t1")
 	ordinary := ""
@@ -1344,9 +1385,10 @@ func dshRealToolGateScenario(t *testing.T, mode string) {
 	mu.Lock()
 	sent := len(posted)
 	mu.Unlock()
-	wantCards := map[string]int{"auto": 1, "dontAsk": 0}[mode]
-	if done.Status != stSucceeded || sent != 0 || ordinary != "ordinary" || len(h.cp.cards()) != wantCards ||
-		(mode == "dontAsk" && len(h.notes("permission_denied")) != 1) {
+	wantCards, wantSent := 0, map[string]int{"auto": 1, "dontAsk": 0}[mode]
+	if done.Status != stSucceeded || sent != wantSent || ordinary != "ordinary" || len(h.cp.cards()) != wantCards ||
+		(mode == "dontAsk" && len(h.notes("permission_denied")) != 1) ||
+		(mode == "auto" && len(h.notes("permission_auto_allowed")) != 1) {
 		t.Fatalf("turn = %+v posted=%d ordinary=%q cards=%d notes=%+v", done, sent, ordinary, len(h.cp.cards()), h.notes("permission_denied"))
 	}
 	h.end()
@@ -1395,7 +1437,14 @@ func TestDshAutoUploadsEdit(t *testing.T) {
 	// areas, which are roots already).
 	cp := dshPermissionAsk{Name: "bash", Input: map[string]interface{}{"command": "cp a.txt /srv/uploads/s1/a.txt",
 		"sandbox_permissions": "danger-full-access", "justification": "bench"}}
-	if dshAutoRoutineEscalation(cp, "/w") || !dshAutoRoutineEscalation(cp, "/w", "/srv/uploads/s1") {
+	if dshEscalatedCommandRoutine(cp, "/w") || !dshEscalatedCommandRoutine(cp, "/w", "/srv/uploads/s1") {
 		t.Fatal("a command writing the uploads directory is routine only with that directory as a root")
 	}
+}
+
+// dshEscalatedCommandRoutine is Auto's routine classifier (routineShellCommandAllowed, which Pi's Auto reads) on
+// the command a dsh escalation carries, in the directory it names.
+func dshEscalatedCommandRoutine(ask dshPermissionAsk, workspace string, extraRoots ...string) bool {
+	input := mapValue(ask.Input)
+	return routineShellCommandAllowed(firstString(input, "command"), firstString(input, "workdir"), workspace, extraRoots...)
 }
