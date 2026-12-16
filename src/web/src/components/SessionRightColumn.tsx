@@ -108,7 +108,7 @@ export function SessionRightColumn({ html, settings, project, setDetailHost }: S
         mode={project.onDemand ? 'over' : 'docked'}
         onClose={hosting ? undefined : project.onClose}
         resize={sessionResize(project, 'Resize project column')}
-        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting ? ' is-task-host' : ''}`}
+        className={`session-col session-project-column${project.onDemand ? ' session-project-column-over' : ''}${hosting && !showingHtml ? ' is-task-host' : ''}`}
         width={project.width}
         label={hosting ? undefined : project.label}
       >
