@@ -13,6 +13,7 @@
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
 #
 # Memory lines are mem-sample.sh's (MiB); the runc runner's include its rbd-nbd process (nbd_rss, nbd_pss).
+# build, pair and after first bring the VM back if the KVM watcher (probes/kvm-yield.sh) has given its slot away.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$HERE/spike.sh P=$HERE/probes
@@ -40,11 +41,23 @@ cpu() { # LABEL SECONDS clh|runc
   runc) s3 "NBD_IMAGE=$RUNC_IMAGE bash -s -- $1 $2 spike-runc" < "$P/cpu-sample.sh" ;;
   esac
 }
+running() { [ "$("$S" k get pod "$CLH" -o "jsonpath={.status.phase}" 2>/dev/null)" = Running ]; }
+up() { # the VM's Pod running, waiting up to an hour for its KVM slot (spike.sh refuses for 10 minutes after a yield)
+  for _ in $(seq 1 60); do
+    if running; then return; fi
+    echo "the VM is not running at $(date -u +%T): waking it"
+    "$P/wake.sh" clh "$CLH" "$QSD" "$IMAGE" pmem "$MEM" again 2>&1 | grep -aE '^WAKE|owed|hold|yielded' || true
+    if running; then sleep 60; return; fi
+    sleep 60
+  done
+  echo "no VM after an hour" >&2; exit 1
+}
 "$S" check-host
 RUNC_IMAGE=$(runc_image)
 echo "runc volume: $RUNC_IMAGE; clh volume: kubernetes/microvm-spike/$IMAGE (daemon $QSD)"
 
 phase=${1:?wake|idle|build|pair|after|idle8}; shift
+case $phase in build|pair|after) up ;; esac
 case $phase in
 wake)
   reps=${1:?REPS}
@@ -66,6 +79,7 @@ build|pair)
   both() { "$S" bench "$CLH" "$1" "$2" & "$S" bench runc "$1" "$2" & wait; }
   pairs() { # what a step empties first is emptied in both beforehand, so that the timed parts start together
     for rep in $(seq 1 "$reps"); do
+      running || { echo "the VM is gone before pair $rep"; return 1; }
       case $step in npmci) both npmclean "p$rep" ;; gocompile) both goclean "p$rep" ;; esac
       both "$step" "p$rep"
     done
@@ -84,7 +98,8 @@ build|pair)
   trap 'kill $sampler $logger 2>/dev/null || true' EXIT
   if [ "$phase" = build ]; then "$S" ab "$CLH" "$step" "$reps"; else pairs; fi | tee "$tmp/ab" || echo "$phase exited $?"
   sleep 2
-  kill "$sampler" "$logger"; wait "$sampler" "$logger" 2>/dev/null || true
+  kill "$sampler" "$logger" 2>/dev/null || true
+  wait "$sampler" "$logger" 2>/dev/null || true
   python3 "$P/cpu-per-run.py" "$tmp/cpu" "$tmp/ab"
   # Per sample, the runner's host memory: the Pod's cgroup plus its storage process (the daemon's unit for Cloud
   # Hypervisor, rbd-nbd's RSS for runc). Then the highest of that and of every other figure.

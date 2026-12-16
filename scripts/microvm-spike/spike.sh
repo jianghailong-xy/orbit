@@ -171,9 +171,9 @@ bench)
   target=${1:?NAME or runc} step=${2:?STEP} rep=${3:-0}
   run=/home/orbit/spike/run/$step-$rep
   if [ "$target" = runc ]; then
-    via=("$0" runc) cmd="bash /home/orbit/spike/bench.sh runc $step $rep"
+    pod=spike-runc via=("$0" runc) cmd="bash /home/orbit/spike/bench.sh runc $step $rep"
   else
-    via=("$0" guest "$target")
+    pod=$target via=("$0" guest "$target")
     cmd="setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all env -i HOME=/home/orbit"
     cmd+=" PATH=/usr/local/bin:/usr/bin:/bin bash /home/orbit/spike/bench.sh clh $step $rep"
   fi
@@ -181,6 +181,7 @@ bench)
     setsid -f sh -c '$cmd >$run.out 2>&1; echo \$? >$run.rc' </dev/null >/dev/null 2>&1" | "${via[@]}"
   for _ in $(seq 1 720); do   # at most two hours
     echo "test -e $run.rc" | "${via[@]}" 2>/dev/null && break
+    k get pod "$pod" -o name >/dev/null 2>&1 || { echo "$pod is gone: $step $rep did not finish" >&2; exit 1; }
     sleep 10
   done
   echo "cat $run.out; exit \$(cat $run.rc)" | "${via[@]}" ;;

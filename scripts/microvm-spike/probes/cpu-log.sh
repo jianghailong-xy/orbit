@@ -2,7 +2,7 @@
 # CPU counters once a second, on .3, from which window.sh build takes each timed step's CPU time. Users' sandboxes keep
 # the node busy, so a step's wall time says as much about them as about the runner; its CPU time says far less.
 #
-#   cpu-log.sh CLH_POD QSD_UNIT RUNC_POD NBD_IMAGE      (runs until it is killed)
+#   cpu-log.sh CLH_POD QSD_UNIT RUNC_POD NBD_IMAGE      (runs until it is killed or a Pod is gone)
 #
 # One line a second, the counters in microseconds:
 #   1 epoch (s)
@@ -40,7 +40,7 @@ done
 [ -n "$kvm" ] || { echo "no KVM statistics for $1" >&2; exit 1; }
 usage() { local k v; while read -r k v; do if [ "$k" = usage_usec ]; then REPLY=$v; return; fi; done < "$1/cpu.stat"; }
 pressure() { local line; read -r line < "$1/cpu.pressure"; REPLY=${line##*total=}; }
-while :; do
+while [ -e "$clh/cpu.stat" ] && [ -e "$runc/cpu.stat" ]; do   # until a Pod is gone
   line=$EPOCHREALTIME
   usage "$clh"; line+=" $REPLY"; pressure "$clh"; line+=" $REPLY"; usage "$qsd"; line+=" $REPLY"
   usage "$runc"; line+=" $REPLY"; pressure "$runc"; line+=" $REPLY"
