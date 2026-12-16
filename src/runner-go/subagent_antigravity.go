@@ -122,7 +122,7 @@ func runAntigravityChild(ctx context.Context, c subagentChild) (ExecResult, stri
 				result := mapValue(event["result"])
 				// A Google sign-in agy could not use: whether it was refused is known once it has exited.
 				if p.google && !p.initialized && firstString(result, "error") == "authentication failed or timed out" {
-					d.retire()
+					d.retire(agySignInEndGrace)
 					continue
 				}
 				return end(result, "")

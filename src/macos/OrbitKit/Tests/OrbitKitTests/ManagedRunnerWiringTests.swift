@@ -273,8 +273,12 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testDraftShowsTheModelInTheComposer() throws {
         let composer = code(try source("Views/ComposerView.swift"))
         let toolbar = try slice(composer, from: "private var toolbar: some View {", to: "sendControls\n")
-        XCTAssertTrue(toolbar.contains("modelMenu"))
+        XCTAssertTrue(toolbar.contains("fullControls"))
         XCTAssertFalse(toolbar.contains("blocksNewSession"))
+        // Every control between `+` and Send moved into `fullControls`, which only Drive's `bare` composer drops.
+        let controls = try slice(composer, from: "private var fullControls: some View {", to: "if showsOptimize {")
+        XCTAssertTrue(controls.contains("modelMenu"))
+        XCTAssertFalse(controls.contains("blocksNewSession"))
     }
 
     func testRetryCallsTheServersRetryWithTheRevisionItRead() throws {

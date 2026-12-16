@@ -255,7 +255,7 @@ export interface WikiMaintainReport {
    * held at the run's commit (`anchorRules.verify.skip`), which were neither sent nor written.
    */
   anchors?: { entries: number; changed: number; missing: number; skipped: number };
-  staleness?: { checked: number; kept: number; amended: number; retired: number; escalated: number };
+  staleness?: { checked: number; kept: number; amended: number; retired: number; unsettled: number };
   docs?: WikiMaintainDocsReport;
   /** The repository tier the run read, and why it read less than git (contract `repoOps.tiers`); null on git. */
   repo?: { tier: WikiRepoTier; reason: WikiRepoTierReason | null };
@@ -410,7 +410,8 @@ class WikiMaintainStop extends Error {
 /** Run one `maintain` job: its run row, the whole pipeline, and what its end leaves. */
 export async function runWikiMaintainJob(context: WikiJobContext, deps: WikiMaintainJobDeps): Promise<Record<string, unknown>> {
   const runId = readRunId(context.job.input);
-  return new WikiMaintainRun(context, deps, runId, readBackfill(context.job.input), context.job.input?.acceptFolder === true).execute();
+  return new WikiMaintainRun(context, deps, runId, readBackfill(context.job.input), context.job.input?.acceptFolder === true,
+    context.job.input?.answers === true).execute();
 }
 
 /** The job's input as its row holds it: the run it executes (`maintenance.job.server`). */
@@ -510,6 +511,11 @@ class WikiMaintainRun {
     private readonly backfill: WikiMaintainBackfill | null = null,
     /** `Use this folder` (contract `maintenance.run`): this run's folder snapshot is kept whatever it shares with the last. */
     private readonly acceptFolder = false,
+    /**
+     * A run an owner's answer made (contract `reviewModes.challenge.question.resume`): it reads the repository and continues the
+     * investigations whose questions were answered, and nothing else.
+     */
+    private readonly answers = false,
   ) {
     if (backfill) this.report.backfill = { reason: backfill.reason, unread: [], heldBack: [] };
   }
@@ -584,9 +590,9 @@ class WikiMaintainRun {
     };
     let position = this.position;
     let advanced = false;
-    if (this.backfill) {
+    if (this.backfill || this.answers) {
       await finishWikiBackfillJob(this.deps.prisma, job.ownerId, job.spaceId, job.id, end);
-      if (stop === null) this.jobContext.log('every step succeeded: the backfill leaves the cursor where it was');
+      if (stop === null) this.jobContext.log(`every step succeeded: the ${this.answers ? 'answers run' : 'backfill'} leaves the cursor where it was`);
     } else {
       const answer = await finishWikiMaintenanceJob(this.deps.prisma, this.deps.maintenance, job.ownerId, job.spaceId, job.id, { ...end, to: stop === null ? this.cursor : null });
       position = answer.state.position ?? this.position;
@@ -785,6 +791,13 @@ class WikiMaintainRun {
     let step = 'repo';
     try {
       await this.probe();
+      if (this.answers) {
+        if (this.canTriage()) {
+          step = 'triageChallenges';
+          await this.triageChallenges();
+        }
+        return null;
+      }
       if (this.extractionCooldownActive()) {
         // Leave the cursor at its current watermark so unread sessions wait until cooldown elapses
         // and finishWikiMaintenanceJob records a clean succeeded run without moving the cursor.
@@ -1995,7 +2008,7 @@ class WikiMaintainRun {
         trust: { in: ['auto', 'unreviewed'] },
         kind: { not: 'principle' },
       },
-      select: { id: true, title: true, summary: true, fields: true, anchors: true, currentRevision: true },
+      select: { id: true, kind: true, title: true, summary: true, fields: true, anchors: true, currentRevision: true },
     });
     const byId = new Map(currentEntries.map((entry) => [entry.id, entry]));
     const candidates: WikiStalenessCandidate[] = [];
@@ -2004,6 +2017,7 @@ class WikiMaintainRun {
       if (!entry) continue;
       candidates.push({
         id: entry.id,
+        kind: entry.kind,
         title: entry.title,
         summary: entry.summary,
         fields: entry.fields,
@@ -2026,7 +2040,7 @@ class WikiMaintainRun {
     const result = await this.deps.wiki.applyStalenessResearch(ownerId, spaceId, jobId, research);
     this.report.staleness = result;
     this.jobContext.log(`staleness sweep checked ${result.checked} path-modified Machine-Tier entr(ies): `
-      + `${result.kept} kept, ${result.amended} amended, ${result.retired} retired, ${result.escalated} escalated`);
+      + `${result.kept} kept, ${result.amended} amended, ${result.retired} retired, ${result.unsettled} unsettled`);
   }
 
   private async triageChallenges(): Promise<void> {
@@ -2052,7 +2066,7 @@ class WikiMaintainRun {
         select: { id: true },
       });
       const max = this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max;
-      challenges = await openWikiChallenges(prisma, ownerId, spaceId, repo, max - recorded.length, recorded.map(({ id }) => id));
+      challenges = await openWikiChallenges(prisma, ownerId, spaceId, repo, max - recorded.length, recorded.map(({ id }) => id), this.answers);
       pending = challenges.map(({ id }) => id);
       if (!await writeWikiJobCarry(prisma, { id: jobId, generation, carry: { ...this.carry, triage: pending } })) {
         throw new WikiModelWaitCancelled();
@@ -2067,6 +2081,9 @@ class WikiMaintainRun {
       const finding = await researchWikiChallenge(challenge, repo, literals, (id, system, prompt, maxTokens) =>
         this.askResearch('triageChallenges', id, system, prompt, maxTokens));
       if (this.snapshot?.sha !== snapshot.sha) return;
+      this.jobContext.log(`challenge ${challenge.id}: ${finding.failed ? `no answer could be taken (${finding.rationale})`
+        : finding.question ? 'asked the owner a question' : finding.verdict}${finding.answered ? ', continuing from the owner\'s answer' : ''}`
+        + ` after ${finding.rounds} round(s)${finding.objection ? ', and an objection' : ''}`);
       const remaining = pending.slice(pending.indexOf(challenge.id) + 1);
       if (!await this.deps.wiki.applyChallengeResearch(ownerId, spaceId, jobId, finding, {
         generation, carry: { ...this.carry, triage: remaining },

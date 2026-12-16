@@ -3666,6 +3666,19 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. After the commit and outside the closure: one `wiki.changed` for the space when a fact made it (WikiMaintenanceTrigger.evaluate), so Activity\'s Runs card refreshes (nothing depends on it); a run\'s end that asks publishes none, as the articles job it queued publishes none.',
     answer: 'Typed 503 from the global boundary is never reached: the trigger runs off the request path, logs the failure, and the next fact of the space asks again.',
   },
+  // An answered question continues its investigation (contract `reviewModes.challenge.question`): the run the owner's
+  // answer makes, under the same space lock makeJob takes.
+  {
+    at: 'wiki/wiki-answers-run.ts#continueWikiAnswers',
+    shape: 'TX_RETRIED',
+    locks: 'The space row (rank 60) by SELECT … FOR NO KEY UPDATE, the lock `wiki.maintenanceJob` takes; then the space\'s unfinished `maintain` jobs, read under it; then one wiki_maintenance_run INSERT (60, reaching wiki_space through (space_id, owner_id) FOR KEY SHARE) and one wiki_job INSERT (60). Ascending throughout. The answered challenges that decide whether to ask are read before the transaction, unlocked.',
+    identity: 'The space, and the one run of a space at a time: under its lock an unfinished `maintain` job — other than the one whose end asks — makes the closure write nothing, so of an answer and a run\'s end arriving together one makes the job and the other finds it.',
+    isolation: '',
+    attempts: 4,
+    replay: 'The unfinished job is read inside the closure under the space lock, and both ids are drawn inside it, so a re-run after a conflict finds its rolled-back attempt gone and writes one pair. The answers read before it only decide whether to try: a run made for an answer that was taken back meanwhile reads the questions again when it starts.',
+    effects: 'None inside. After the commit: one log line naming the job; the worker finds the job at its next pass.',
+    answer: 'Typed 503 from the global boundary is never reached: the caller (the owner\'s answer after its own commit, or a run\'s end) logs the failure and returns, and the answer stays on the question for the next run to read.',
+  },
   {
     at: 'wiki/wiki-restructure.cli.ts#main',
     shape: 'TX_BARE',
@@ -4778,6 +4791,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // goes back to Manual, by a compare-and-set on its mode merged into its settings in SQL, in the
   // transaction of the rejection that took it over — so the switch and the fact that caused it are
   // one commit, and a second rejection racing it finds the space already Manual and writes nothing.
+  { at: 'wiki/wiki.service.ts#answerQuestion', under: 'wiki.decide, through applyDecision — the owner\'s answer to a challenge\'s question, kept on the op\'s payload by one UPDATE predicated on the op still pending; it takes no lock beyond the op row (60) decide already states, and decides nothing else' },
   { at: 'wiki/wiki.service.ts#tripIfRejecting', under: 'wiki.decide and wiki.rejectEntry — after the op decisions and entry writes those units state, the wiki_space row (60) by one UPDATE; it takes no other lock, and its caller announces the switch only after the commit' },
   // Automatic's verdicts (0312): one verdict applied and recorded, and the fallback to Tiered it may
   // trip, each inside `recordVerifications`' per-verdict transaction and in the order it states.

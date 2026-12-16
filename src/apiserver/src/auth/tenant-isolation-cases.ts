@@ -1823,6 +1823,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /wiki/changesets/:id/revert body opId':
+    'looked for only among the ops of the changeset the path names, which is read by id and owner first; any other id is the 404 with nothing written (wiki/wiki.service.ts:2651)',
   'POST /projects body approvalId':
     'ignored by ProjectsController.create: both create paths use ProjectsService.create without spin-off provenance or an approval lookup (projects/projects.service.ts:2380)',
   'GET /workspaces/:id/main-checkout query machineId':

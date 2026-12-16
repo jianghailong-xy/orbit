@@ -489,30 +489,11 @@ export async function gatherEvidence(repo: ChallengeRepo, about: {
   const commits: ChallengeEvidence['commits'] = [];
   const unknownCommits: string[] = [];
   const committed: string[] = [];
-  const changeView = async (from: string, to: string, files: readonly RepoChange[], budget: number, commit?: string) => {
-    const before = await repo.files(files.filter((file) => !file.status.startsWith('A')).map((file) => file.from ?? file.path), from);
-    const after = await repo.files(files.filter((file) => !file.status.startsWith('D')).map((file) => file.path), to === snapshot.sha ? undefined : to);
-    const views = files.map((file) => ({
-      path: file.path, ...changedLines(before[file.from ?? file.path] ?? '', after[file.path] ?? '', terms, Math.floor(budget / 2)),
-    })).filter((view) => view.text !== '').sort((a, b) => b.score - a.score);
-    const changes: Record<string, string> = {};
-    let used = 0;
-    for (const view of views) {
-      if (used + view.text.length > budget) continue;
-      used += view.text.length;
-      changes[view.path] = view.text;
-      if (view.removed) shown.push({ path: view.path, kind: 'removed', text: view.removed, ...(commit ? { commit } : {}) });
-      if (view.added) shown.push({ path: view.path, kind: 'added', text: view.added, ...(commit ? { commit } : {}) });
-    }
-    return changes;
-  };
+  const changeView = (from: string, to: string, files: readonly RepoChange[], budget: number, commit?: string) =>
+    changesOf(repo, from, to, files, terms, budget, shown, commit);
   const viewOf = async (sha: string, change: { base: string; files: RepoChange[] }, share: number, removed?: string[]) => {
-    const rank = (file: RepoChange) => {
-      const hits = mentioned(file.path, terms);
-      return (anchored.includes(file.path) ? 10 : 0) + hits.strong.length * 3 + hits.plain.length - (isSide(file.path) ? 4 : 0);
-    };
     // What a removed file said is shown as that (`before`), not once more as lines taken out.
-    const ranked = [...change.files].sort((a, b) => rank(b) - rank(a) || a.path.localeCompare(b.path));
+    const ranked = rankedChanges(change.files, terms, anchored);
     const changes = await changeView(change.base, sha, ranked.filter((file) => !removed?.includes(file.path)).slice(0, 16), share, sha);
     commits.push({ sha, ...(removed ? { removed } : {}), files: ranked.map((file) => `${file.status} ${file.path}`).slice(0, 40), changes });
     committed.push(...Object.keys(changes));
@@ -587,4 +568,196 @@ export function evidenceMaterial(evidence: ChallengeEvidence): Pick<ChallengeEvi
     } else break;
   }
   return material;
+}
+
+/** What a change did to each of a set of files, the ones that say most about `terms` first, within `budget`. */
+async function changesOf(repo: ChallengeRepo, from: string, to: string, files: readonly RepoChange[], terms: Terms, budget: number,
+  shown: ShownText[], commit?: string): Promise<Record<string, string>> {
+  const before = await repo.files(files.filter((file) => !file.status.startsWith('A')).map((file) => file.from ?? file.path), from);
+  const after = await repo.files(files.filter((file) => !file.status.startsWith('D')).map((file) => file.path), to === repo.snapshot.sha ? undefined : to);
+  const views = files.map((file) => ({
+    path: file.path, ...changedLines(before[file.from ?? file.path] ?? '', after[file.path] ?? '', terms, Math.floor(budget / 2)),
+  })).filter((view) => view.text !== '').sort((a, b) => b.score - a.score);
+  const changes: Record<string, string> = {};
+  let used = 0;
+  for (const view of views) {
+    if (used + view.text.length > budget) continue;
+    used += view.text.length;
+    changes[view.path] = view.text;
+    if (view.removed) shown.push({ path: view.path, kind: 'removed', text: view.removed, ...(commit ? { commit } : {}) });
+    if (view.added) shown.push({ path: view.path, kind: 'added', text: view.added, ...(commit ? { commit } : {}) });
+  }
+  return changes;
+}
+
+/** A commit's files, those likeliest to say something of the entry first: anchored, naming its terms, and not a test or a doc. */
+function rankedChanges(files: readonly RepoChange[], terms: Terms, anchored: readonly string[]): RepoChange[] {
+  const rank = (file: RepoChange) => {
+    const hits = mentioned(file.path, terms);
+    return (anchored.includes(file.path) ? 10 : 0) + hits.strong.length * 3 + hits.plain.length - (isSide(file.path) ? 4 : 0);
+  };
+  return [...files].sort((a, b) => rank(b) - rank(a) || a.path.localeCompare(b.path));
+}
+
+/**
+ * What the agent asks to see in one look (contract `reviewModes.challenge.triage.looks`): a file or a directory, whole, a
+ * range of its lines, or as it was at an earlier commit; the paths and declared names that match a word; what became of a
+ * path; or what a commit changed. Each is one of the operations the runner already answers.
+ */
+export type ChallengeLook =
+  | { read: string; lines?: string; at?: string }
+  | { search: string }
+  | { history: string }
+  | { commit: string };
+
+/** A look as the model wrote it, or null when it is none of these. */
+export function lookOf(value: unknown): ChallengeLook | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const held = value as Record<string, unknown>;
+  const text = (key: string) => {
+    const one = held[key];
+    return typeof one === 'string' && one.trim() !== '' && one.length <= 300 ? one.trim() : null;
+  };
+  const read = text('read');
+  if (read !== null) {
+    const lines = text('lines');
+    const at = text('at');
+    return { read, ...(lines !== null ? { lines } : {}), ...(at !== null ? { at } : {}) };
+  }
+  const search = text('search');
+  if (search !== null) return { search };
+  const history = text('history');
+  if (history !== null) return { history };
+  const commit = text('commit');
+  return commit !== null && /^[0-9a-f]{7,40}$/iu.test(commit) ? { commit: commit.toLowerCase() } : null;
+}
+
+/** What one look showed: the text the prompt holds, and the file it read when it read one. */
+export interface LookResult { look: ChallengeLook; path?: string; text: string }
+
+/** What a look reads by: the entry's terms, the commit it was last checked at, and its anchored paths. */
+export interface LookContext { terms: Terms; base: string | undefined; missingAt: string | null; anchored: readonly string[] }
+
+const short = (sha: string) => sha.slice(0, 12);
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.go', '.swift', '.kt', '.kts', '.py', '.rs', '.java', '.json', '.md', '.sql'];
+
+/** The files a path written in a look means: the one it spells, else with an extension, else the few that end with it (an import's own path). */
+function filesFor(repo: ChallengeRepo, written: string): string[] {
+  const path = written.replace(/^\.?\/+/u, '').replace(/\/+$/u, '');
+  const { paths } = repo.snapshot;
+  if (paths.has(path)) return [path];
+  const spelled = [...SOURCE_EXTENSIONS.map((ext) => `${path}${ext}`), ...['index.ts', 'index.tsx', 'index.js'].map((name) => `${path}/${name}`)];
+  const exact = spelled.find((candidate) => paths.has(candidate));
+  if (exact) return [exact];
+  const resolved = repo.resolve(path);
+  if (resolved.length > 0) return resolved;
+  const tail = path.replace(/^(?:\.\.?\/)+/u, '');
+  if (tail.length < 4) return [];
+  const found: string[] = [];
+  for (const file of paths.keys()) {
+    if (file.endsWith(`/${tail}`) || SOURCE_EXTENSIONS.some((ext) => file.endsWith(`/${tail}${ext}`))) found.push(file);
+    if (found.length > 5) break;
+  }
+  return found.slice(0, 5);
+}
+
+/** The lines `from`-`to` of a text, numbered from 1, as "@@ line N" and the lines. */
+function linesOf(text: string, range: string): string | null {
+  const match = /^(\d+)\s*(?:-|–|:|\.\.)\s*(\d+)$/u.exec(range.trim());
+  if (!match) return null;
+  const lines = text.split('\n');
+  const from = Math.max(1, Number(match[1]));
+  const to = Math.min(lines.length, Math.max(from, Number(match[2])));
+  if (from > lines.length) return `@@ the file has ${lines.length} lines`;
+  return [`@@ line ${from}`, ...lines.slice(from - 1, to)].join('\n');
+}
+
+/** What one look shows, cut to `max` characters, with what it showed added to `shown` so that a quote of it can be found. */
+export async function lookAt(repo: ChallengeRepo, look: ChallengeLook, about: LookContext, max: number, shown: ShownText[]): Promise<LookResult> {
+  const { snapshot } = repo;
+  const cut = (text: string) => (text.length > max ? `${text.slice(0, Math.max(0, max - 1))}…` : text);
+  const done = (text: string, path?: string): LookResult => ({ look, ...(path ? { path } : {}), text: cut(text) });
+
+  if ('read' in look) {
+    const at = look.at === undefined ? null : repo.commit(look.at.toLowerCase()) ?? (repo.holds(look.at) ? look.at : null);
+    if (look.at !== undefined && at === null) return done(`There is no commit ${look.at} in the history the snapshot holds.`);
+    const earlier = at !== null && at.toLowerCase() !== snapshot.sha.toLowerCase() ? at : undefined;
+    const clean = look.read.replace(/^\.?\/+/u, '').replace(/\/+$/u, '');
+    if (!earlier && !snapshot.paths.has(clean) && repo.isDirectory(clean)) {
+      const under = `${clean}/`;
+      const entries = new Set<string>();
+      for (const file of snapshot.paths.keys()) {
+        if (!file.startsWith(under)) continue;
+        const rest = file.slice(under.length);
+        entries.add(rest.includes('/') ? `${rest.slice(0, rest.indexOf('/'))}/` : rest);
+      }
+      const listed = [...entries].sort();
+      return done(`${clean}/ is a directory with ${listed.length} entr${listed.length === 1 ? 'y' : 'ies'}: ${listed.slice(0, 80).join(', ')}${listed.length > 80 ? ', …' : ''}`);
+    }
+    const found = earlier ? [clean] : filesFor(repo, look.read);
+    if (found.length === 0) {
+      const name = clean.split('/').pop()!;
+      const named = filesFor(repo, name).filter((file) => file !== clean);
+      return done(`${clean} is not in the repository at ${short(snapshot.sha)}.${named.length > 0 ? ` Files with that name: ${named.join(', ')}.` : ''} `
+        + 'Ask for its history to see what became of it.');
+    }
+    const path = found[0]!;
+    const text = (await repo.files([path], earlier))[path];
+    if (!text) return done(`${path} is not there${earlier ? ` at ${short(earlier)}` : ''}, or could not be read.`);
+    const count = text.split('\n').length;
+    const range = look.lines === undefined ? null : linesOf(text, look.lines);
+    const whole = range === null && text.length <= max - 300;
+    const view = range ?? (whole ? text : excerpt(text, about.terms, max - 300));
+    shown.push({ path, kind: earlier ? 'before' : 'current', text: view, ...(earlier ? { commit: earlier } : {}) });
+    const others = found.slice(1);
+    const head = `${path}${earlier ? ` as it was at ${short(earlier)}` : ''}: ${count} lines`
+      + (range !== null ? `, lines ${look.lines}` : whole ? '' : ', the parts that mention the entry (ask for "lines" to read others)')
+      + (others.length > 0 ? `. Other files the name may mean: ${others.join(', ')}` : '');
+    return done(`${head}\n${view}`, path);
+  }
+
+  if ('search' in look) {
+    const lower = look.search.toLowerCase();
+    const spelt = spelling(look.search);
+    const matches = (name: string) => name.toLowerCase().includes(lower) || (spelt.length >= 4 && spelling(name).includes(spelt));
+    const paths: string[] = [];
+    for (const path of snapshot.paths.keys()) if (matches(path) && paths.push(path) >= 60) break;
+    const names: string[] = [];
+    for (const [path, declared] of Object.entries(snapshot.symbols)) {
+      for (const name of declared ?? []) if (matches(name) && names.length < 60) names.push(`${name} in ${path}`);
+    }
+    return done(`Paths with "${look.search}": ${paths.length === 0 ? 'none' : paths.slice(0, 40).join(', ')}${paths.length > 40 ? ', …' : ''}\n`
+      + `Declared names with "${look.search}": ${names.length === 0 ? 'none' : names.slice(0, 40).join(', ')}${names.length > 40 ? ', …' : ''}\n`
+      + '(A search finds paths and declared names, not what files say: read a file to see that.)');
+  }
+
+  if ('history' in look) {
+    const path = look.history.replace(/^\.?\/+/u, '').replace(/\/+$/u, '');
+    if (snapshot.source !== 'git') return done('A folder has no history: only how its files are now.');
+    if (!snapshot.paths.has(path) && !repo.isDirectory(path)) {
+      const where = await repo.moved(path, about.base, about.missingAt);
+      if (where.lastSeenAt === null) return done(`${path} is not in the repository at ${short(snapshot.sha)}, and none of the commits looked at had it.`);
+      const before = where.old ? excerpt(where.old, about.terms, Math.min(4_000, Math.floor(max / 2)), where.lines) : '';
+      if (before) shown.push({ path, kind: 'before', text: before, commit: where.lastSeenAt });
+      const declared = Object.entries(where.stillDeclared).map(([name, files]) => `${name} in ${files.join(', ')}`);
+      return done(`${path} is gone. Last seen at ${short(where.lastSeenAt)}; taken out by ${where.removedBy ? short(where.removedBy) : 'a commit not found'}`
+        + ` (ask for that commit to see what else it changed). Files that hold its lines now: ${where.movedTo.join(', ') || 'none found'}.`
+        + ` Where its declarations are now: ${declared.join('; ') || 'none found'}.${before ? `\nWhat it said at ${short(where.lastSeenAt)}:\n${before}` : ''}`);
+    }
+    const base = about.base;
+    if (!base) return done(`${path} is in the repository at ${short(snapshot.sha)}; there is no earlier commit of the entry to compare it with.`);
+    const changed = (await snapshot.diff(base)).filter((change) => change.path === path || change.from === path || change.path.startsWith(`${path}/`));
+    if (changed.length === 0) return done(`${path} has not changed since ${short(base)}, the commit the entry was last checked at.`);
+    const views = await changesOf(repo, base, snapshot.sha, changed.slice(0, 8), about.terms, Math.max(1_000, max - 400), shown);
+    return done(`What changed in ${path} since ${short(base)}, the commit the entry was last checked at: `
+      + `${changed.map((change) => `${change.status} ${change.path}`).join(', ')}\n${Object.entries(views).map(([file, text]) => `${file}\n${text}`).join('\n')}`);
+  }
+
+  const sha = snapshot.source === 'git' ? repo.commit(look.commit) : null;
+  const change = sha === null ? null : await repo.changeOf(sha);
+  if (sha === null || change === null) return done(`There is no commit ${look.commit} in the history the snapshot holds.`);
+  const ranked = rankedChanges(change.files, about.terms, about.anchored);
+  const views = await changesOf(repo, change.base, sha, ranked.slice(0, 12), about.terms, Math.max(1_000, max - 2_500), shown, sha);
+  return done(`Commit ${short(sha)} changed ${change.files.length} file(s): ${ranked.slice(0, 40).map((file) => `${file.status} ${file.path}`).join(', ')}`
+    + `${change.files.length > 40 ? ', …' : ''}\n${Object.entries(views).map(([file, text]) => `${file}\n${text}`).join('\n')}`);
 }

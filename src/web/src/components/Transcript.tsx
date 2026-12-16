@@ -110,6 +110,7 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import {
   FilePreviewBody,
+  MissingStylesNote,
   previewFileKind,
   savePreviewFile,
   usePreviewFile,
@@ -5291,6 +5292,7 @@ function PreviewFileChip({
           </Button>
         }
       >
+        {data != null && <MissingStylesNote data={data} className="chat-html-preview-styles-note" />}
         {data != null ? (
           <FilePreviewBody
             name={name}

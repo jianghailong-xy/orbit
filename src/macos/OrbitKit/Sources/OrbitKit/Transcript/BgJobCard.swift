@@ -91,7 +91,7 @@ public enum BgJobCard {
         var out: [String: [WakeSeen]] = [:]
         for case .user(let b) in items {
             // No job's block can open without its tag: every other turn is passed over without a reading.
-            guard let note = b.note, note.contains("<background-job-"), let wake = jobWake(note) else { continue }
+            guard let note = b.note, note.containsLiteral("<background-job-"), let wake = jobWake(note) else { continue }
             let read = !b.undelivered && b.delivery != "failed" && b.delivery != "unconfirmed"
             for job in wake.jobs {
                 out[job.id, default: []].append(WakeSeen(job: job, text: wake.text, ts: b.ts, readAt: read ? b.ts : nil))
@@ -115,7 +115,14 @@ public enum BgJobCard {
     public static func drawsNothing(_ b: UserBubble, queued: Bool) -> Bool {
         if b.sessionMessage != nil || !b.attachments.isEmpty { return false }
         if queued { return queuedWake(b)?.alone == true }
-        guard let note = b.note, WorkflowFinishedText.parse(note) == nil, SubagentFinishedText.parse(note) == nil,
+        return drawsNothing(b, subagent: SubagentFinishedText.parse(b.note))
+    }
+
+    /// `drawsNothing(b, queued: false)` with the note's SubAgent block already read
+    /// (`SubagentCardEnd.drawsNothing(_:delivered:)`), so one build parses each note for it once.
+    public static func drawsNothing(_ b: UserBubble, subagent: SubagentFinished?) -> Bool {
+        if b.sessionMessage != nil || !b.attachments.isEmpty { return false }
+        guard let note = b.note, subagent == nil, WorkflowFinishedText.parse(note) == nil,
               let wake = BackgroundWakeText.parse(note) else { return false }
         return !wake.jobs.isEmpty && wakeupsOnly(wake) == nil && !BackgroundWakeCard.drawsBubble(text: b.text)
     }
@@ -231,7 +238,7 @@ public enum BgJobCard {
 
     /// Terminal colour codes, which a monospace block would show as `[41m` garbage. Web: `stripAnsi`.
     public static func stripAnsi(_ text: String) -> String {
-        guard text.contains("\u{1b}") else { return text }
+        guard text.containsLiteral("\u{1b}") else { return text }
         return text.replacingOccurrences(of: "\u{1b}\\[[0-9;?]*[ -/]*[@-~]", with: "", options: .regularExpression)
     }
 

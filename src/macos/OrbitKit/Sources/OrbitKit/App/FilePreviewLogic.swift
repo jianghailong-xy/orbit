@@ -238,6 +238,52 @@ public enum FilePreviewLogic {
         "Too large to preview (\(DriveLogic.formatSize(totalBytes))). Download it to open."
     }
 
+    /// The stylesheets a page links by a path of its own, which an upload of the page alone does not carry (web
+    /// `unattachedStylesheets`). The runner puts such stylesheets inside a page it uploads, so this names what it
+    /// could not, and what older uploads still link. A `<base>` naming another site leaves them reachable.
+    public static func unattachedStylesheets(html: String) -> [String] {
+        let range = NSRange(html.startIndex..., in: html)
+        let external = try! NSRegularExpression(pattern: "^([a-z][a-z0-9+.-]*:|//|#)", options: [.caseInsensitive])
+        func attribute(_ name: String, in tag: String) -> String? {
+            let pattern = "\\s\(name)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>\"']+))"
+            guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let m = re.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag)) else { return nil }
+            for group in 1...3 {
+                if let r = Range(m.range(at: group), in: tag) { return String(tag[r]).trimmingCharacters(in: .whitespaces) }
+            }
+            return nil
+        }
+        func isExternal(_ ref: String) -> Bool {
+            external.firstMatch(in: ref, range: NSRange(ref.startIndex..., in: ref)) != nil
+        }
+        let comments = try! NSRegularExpression(pattern: "<!--.*?-->|<script\\b.*?</script\\s*>", options: [.dotMatchesLineSeparators, .caseInsensitive])
+        let markup = comments.stringByReplacingMatches(in: html, range: range, withTemplate: "")
+        let tags = try! NSRegularExpression(pattern: "<(base|link)\\b[^>]*>", options: [.caseInsensitive])
+        var names: [String] = []
+        for match in tags.matches(in: markup, range: NSRange(markup.startIndex..., in: markup)) {
+            guard let r = Range(match.range, in: markup) else { continue }
+            let tag = String(markup[r])
+            if tag.lowercased().hasPrefix("<base") {
+                if let href = attribute("href", in: tag), isExternal(href), !href.hasPrefix("#") { return [] }
+                continue
+            }
+            let rel = (attribute("rel", in: tag) ?? "").lowercased().split(whereSeparator: \.isWhitespace)
+            guard rel.contains("stylesheet"), !rel.contains("alternate"),
+                  let href = attribute("href", in: tag), !href.isEmpty, !isExternal(href) else { continue }
+            let path = href.split(whereSeparator: { $0 == "?" || $0 == "#" }).first.map(String.init) ?? href
+            let name = path.split(separator: "/").last.map(String.init) ?? href
+            if !names.contains(name) { names.append(name) }
+        }
+        return names
+    }
+
+    /// The line over an HTML preview naming the stylesheets it was not attached with, or nil (web `MissingStylesNote`).
+    public static func missingStylesNote(names: [String]) -> String? {
+        guard let last = names.last else { return nil }
+        let list = names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last
+        return "This page may be missing styles: \(list) \(names.count == 1 ? "wasn't" : "weren't") attached with it."
+    }
+
     /// Decoded preview text for `.text` and `.markdown`, head-truncated at `textPreviewBytes`.
     public struct DecodedText: Equatable, Sendable {
         public let text: String

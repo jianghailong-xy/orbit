@@ -165,6 +165,21 @@ describe('the panel', () => {
     expect(send).toHaveBeenCalledWith({ type: 'orbit-html-preview', html: PAGE }, '*');
   });
 
+  it('says which stylesheets a page links but was not attached with, and says nothing of a page that carries its own', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      '<!doctype html><head><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="../kit/kit.css?v=2">' +
+        '<link rel="stylesheet" href="https://cdn.example/x.css"><link rel="alternate stylesheet" href="dark.css"></head><h1>Board</h1>',
+    )));
+    await renderPanel();
+    const note = container.querySelector('.file-preview-styles-note');
+    expect(note?.textContent).toBe("This page may be missing styles: board.css and kit.css weren't attached with it.");
+    expect(note?.nextElementSibling?.classList.contains('html-panel-body')).toBe(true);
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<!doctype html><style>h1{color:red}</style><h1>Board</h1>')));
+    await renderPanel({ file: file({ key: 'attachment:standalone' }) });
+    expect(container.querySelector('.file-preview-styles-note')).toBeNull();
+  });
+
   it('names an attachment by where it came from', async () => {
     await renderPanel({ file: file({ key: 'attachment:x', path: null }) });
     expect(container.querySelector('.session-folder-workspace')?.textContent).toBe('HTML · Attached to this conversation');

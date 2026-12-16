@@ -92,6 +92,66 @@ final class SessionListingMemoTests: XCTestCase {
         XCTAssertEqual(memo.computations, 3)
     }
 
+    // MARK: a covered list
+
+    /// A list covered by a pushed page neither reads its inputs nor regroups, however often its body
+    /// runs and whatever moves meanwhile. The first pass after it shows again regroups exactly once.
+    func testACoveredListHoldsItsGroupingAndRegroupsOnceWhenShownAgain() {
+        let memo = SessionListingMemo<Int>()
+        var built = 0
+        func read(_ inputs: SessionListInputs) -> SessionListInputs {
+            built += 1
+            return inputs
+        }
+        XCTAssertEqual(memo.value(for: read(base), showing: true) { _, _ in 1 }, 1)
+        XCTAssertEqual(memo.computations, 1)
+        XCTAssertEqual(built, 1)
+
+        // Covered: rows update underneath (a renamed session, a new minute, a watch) and the body runs
+        // again for each, but the list draws what it held and does not touch the models.
+        let moved = [
+            changed { $0.sessions = [session("a"), session("b", title: "renamed")] },
+            changed { $0.minute += 1 },
+            changed { $0.accountSessions = [session("a"), session("d")] },
+        ]
+        for inputs in moved {
+            XCTAssertEqual(memo.value(for: read(inputs), showing: false) { _, _ in 99 }, 1)
+        }
+        XCTAssertEqual(memo.computations, 1, "a covered list regrouped")
+        XCTAssertEqual(built, 1, "a covered list read its inputs off the models")
+        XCTAssertEqual(memo.held, 1)
+
+        // Shown again: one regrouping, over what the models hold now.
+        let latest = changed { $0.accountSessions = [session("a"), session("d")] }
+        XCTAssertEqual(memo.value(for: read(latest), showing: true) { _, _ in 2 }, 2)
+        XCTAssertEqual(memo.computations, 2, "showing the list again regroups exactly once")
+        XCTAssertEqual(memo.value(for: read(latest), showing: true) { _, _ in 3 }, 2)
+        XCTAssertEqual(memo.computations, 2)
+    }
+
+    /// A list mounted already covered (a console opened from a link) still has to draw something.
+    func testAListThatHasNeverGroupedGroupsWhileCovered() {
+        let memo = SessionListingMemo<Int>()
+        XCTAssertNil(memo.held)
+        XCTAssertEqual(memo.value(for: base, showing: false) { _, _ in 1 }, 1)
+        XCTAssertEqual(memo.value(for: changed { $0.searching = true }, showing: false) { _, _ in 2 }, 1)
+        XCTAssertEqual(memo.computations, 1)
+    }
+
+    /// The rest of a covered body's model reads are held the same way.
+    func testTheBodysOtherReadingsAreHeldWhileCovered() {
+        let readings = SessionListReadings<String>()
+        XCTAssertNil(readings.current)
+        XCTAssertEqual(readings.value(showing: false) { "first" }, "first", "never read: reads while covered")
+        XCTAssertEqual(readings.value(showing: true) { "shown" }, "shown")
+        XCTAssertEqual(readings.value(showing: false) { "moved" }, "shown")
+        XCTAssertEqual(readings.value(showing: false) { "moved again" }, "shown")
+        XCTAssertEqual(readings.reads, 2)
+        XCTAssertEqual(readings.value(showing: true) { "now" }, "now")
+        XCTAssertEqual(readings.reads, 3)
+        XCTAssertEqual(readings.current, "now")
+    }
+
     /// The grouping reads its inputs through these, so they have to be the views' old readings.
     func testTheDerivedReadings() throws {
         var inputs = base

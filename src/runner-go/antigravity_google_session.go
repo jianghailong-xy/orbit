@@ -18,7 +18,6 @@ package main
 // transcript answers with its sign-in card, and the engine re-probed at once (noteEngineSignedOut).
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -167,16 +166,16 @@ const (
 // classifyAgyAuthEnd reads how an agy run on the Google sign-in ended (contract §16.4). Refused is what
 // agy 1.2.16 was recorded ending with on a missing or invalid sign-in: exit 1 before any init, with both
 // "authentication required" and "authentication failed or timed out" on stderr. A refresh agy could not
-// send — a proxy refusing it, a host that does not resolve — ends exactly the same way, and only agy's
-// own log tells the two apart ("token refresh failed due to network error"), so that is read as well:
-// a network failure is never a sign-out.
+// send — a proxy refusing it, a host that does not resolve — or that nobody answered ends exactly the
+// same way, and only agy's own log tells the two apart, so that is read as well, as the probe reads it
+// (agySignInCheckUnanswered): a network failure is never a sign-out.
 func classifyAgyAuthEnd(exitCode int, initialized bool, stderr string, agyLog []byte) agyAuthEnd {
 	lower := strings.ToLower(stderr)
 	if exitCode != 1 || initialized || !strings.Contains(lower, "authentication required") ||
 		!strings.Contains(lower, "authentication failed or timed out") {
 		return agyAuthEndOther
 	}
-	if bytes.Contains(agyLog, []byte("due to network error")) {
+	if agySignInCheckUnanswered(agyLog) {
 		return agyAuthEndNetwork
 	}
 	return agyAuthEndRefused

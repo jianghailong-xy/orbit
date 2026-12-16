@@ -25,8 +25,8 @@ Here is what that decides:
   - If the machine bought has SMT, turn it off on that node (option a there). The cost then falls on VM runners alone.
 - **.3: the microcode at its next reboot** (0xc6 → 0x100), for the runc runners and gVisor sandboxes that stay there.
   .3 needs neither SMT off nor core scheduling for VM runners, because those move to the new node.
-- **Still open: the Android and Windows sandboxes.** They are tenants' QEMU guests on .3 (2 KVM slots). Move them to the
-  new node too, or they keep the sibling-sharing gap on .3.
+- **The Android and Windows sandboxes move to the new node too** (owner, 2026-12-16 12:00Z). The node is sized for
+  them: see [The Android and Windows sandboxes](#the-android-and-windows-sandboxes).
 - **Sizing,** by the spike's memory model: about 42–52 awake VM runners on 64 GiB, and about 80–90 on 96 GiB. Each
   building runner takes 2 vCPUs. The node needs a fast path to Ceph on the 192.168.1.x LAN.
 
@@ -243,6 +243,80 @@ All three assume the microcode first.
 | **(a) SMT off** | 4 of 8; at most 4–16% of compile throughput, only when the node is busy | 18–19 by memory; 6 by CPU requests unless every request is halved, then 22 | unchanged when quiet; 4–18% longer when busy | one-time request change and kernel argument; reversible at runtime |
 | **(b) core scheduling** | none; forced idle bounded by the same 4–16% | 18–19 | between (a) and today | a kernel of our own for every kernel .3 takes; 6.1 keeps CH v54; 6.12 needs ZFS 2.3.2 |
 | **(c) dedicated node** | none | 42–52 on a 64 GiB node; .3's room goes back to runc | faster on a desktop CPU (1.50 vs 3.28–6.32 s) | a second machine; none of the kernel work with a no-SMT CPU |
+
+## The Android and Windows sandboxes
+
+Left open by the decision above: these are tenants' QEMU/KVM guests on .3, so they share sibling threads with other
+tenants' work today. Orbit task 35FebcF0lAmmhoYRfLekz. Read on .3 only, 2026-12-16 11:40–11:46Z: `kubectl` for the
+node and quota, and [`scripts/microvm-smt/kvm-sandbox-usage.sql`](../scripts/microvm-smt/kvm-sandbox-usage.sql) on
+production's hot standby (`pg_is_in_recovery()` true, so it could not write).
+
+**What each Pod asks for** (`android-sandbox-profile.ts`, `publish-windows-sandbox-images.sh`, the design docs):
+
+| | CPU request / limit | Memory (request = limit) | Ephemeral | `/dev/kvm` | Guest |
+| --- | --- | --- | --- | --- | --- |
+| Android (phone or tablet) | 2 / 4 | 8 GiB (peaks 4.2–7.0 GiB) | 2 GiB | 1 slot | emulator, `user` build |
+| Windows `win11-dev` | 2 / 4 | 8 GiB (peaks 6.5–6.9 GiB) | 16 GiB | 1 slot | 4 vCPU, 6 GiB, admin |
+
+.3 advertises 2 KVM slots (`devices.kubevirt.io/kvm: 2`), and `sandbox-budget` caps every sandbox together at
+4 CPU / 32 GiB / 40 GiB ephemeral. Two KVM Pods fill its CPU and both slots.
+
+**How often they run** (every row ever, up to 11:46Z):
+
+| | Sandboxes | Runs | Run hours | Days with runs | Accounts | Purposes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Android | 39 | 37 | 3.46 | 12-07 (16), 12-08 (21) | 1 | rollout checks (A9) and Android UI verification by agents |
+| Windows | 6 | 6 | 1.61 | 12-15 (6) | 1 | the W9 production matrix |
+| Linux, for scale | 191 | 167 | 110.24 | 12-02 to 12-16 | 3 | |
+
+At most 2 KVM sandboxes ran at once. None has run since 12-15 06:41Z.
+
+**What moving them costs the new node.** By the spike's model each awake VM runner takes 0.83 GiB, so one KVM Pod
+(8 GiB) costs about **9.6 awake runners** and both cost about **19**: as many as .3's whole VM-runner room (18–19).
+
+| Node (available) | Building | Awake runners, no KVM Pod | One KVM Pod | Two KVM Pods |
+| --- | --- | --- | --- | --- |
+| 64 GiB (58) | 2 | 52 | 43 | 33 |
+| 64 GiB (58) | 4 | 42 | 32 | 23 |
+| 96 GiB (90) | 2 | 91 | 81 | 71 |
+| 96 GiB (90) | 4 | 81 | 71 | 61 |
+
+- **CPU:** 2 requested cores each. On a 24-core node two of them take room for 2 of its 12 two-vCPU builds (4 at
+  full bursts).
+- **That room is held only while they run.** A KVM Pod exists only while its sandbox runs: 5.07 hours so far. Sizing
+  for both still reserves the 16 GiB.
+- **What else the move takes:**
+  - The node's KVM device plugin advertises 2 more slots, beside the VM runners'.
+  - `sandbox.android` and `sandbox.windows` point their `nodeSelector` at the node, with a sandbox quota there.
+  - Each image is re-qualified on the new CPU. Windows' checkpoint was captured on .3 with the named model
+    `Skylake-Client-v4`, and the Android snapshots were built on .3.
+- **What .3 gets back:** both KVM slots, and 4 CPU / 16 GiB of `sandbox-budget` for gVisor sandboxes.
+
+**What staying on .3 leaves exposed.**
+- A tenant's guest shares cores with other tenants' work. That is the other KVM sandbox, runc runners, gVisor
+  sandboxes, and .3's own services (GitLab, the database standby, a Ceph monitor).
+- After the microcode, `mmio_stale_data` still reads "SMT vulnerable" while SMT is on. Any later sibling-thread leak
+  would also apply.
+- A Windows guest runs its own kernel as administrator.
+- **The gap is not theirs alone.** .3's runc runners and gVisor sandboxes keep it too, under the decision above, and
+  their code runs natively on the same cores. Moving the KVM sandboxes closes the gap for their guests, not for .3.
+
+**Recommendation: move both to the new node when it is commissioned, and size it for them.** They are tenants' guests,
+which is what the owner ruled must not share a core's siblings. They run rarely, so the 16 GiB they hold is mostly
+free. Re-qualifying the images is a one-time cost, and .3 gets its KVM slots and sandbox room back. On a 64 GiB node,
+both running leaves 33 awake runners with 2 building; a 96 GiB node leaves 71.
+
+**Owner's decision: move both to the new node** when it is commissioned. Chosen on owner request
+35FfGnMZMAFpdjeXqwcYq (internal id 01a27ead-30cd-7205-9754-5f7c0c77b2d8), which ended `DONE` at
+2026-12-16T12:00:18.306Z with option index 0, "Move both to the new node", the recommended one. Here is what that
+decides:
+- **Size the node for 2 VM-runner builds plus both KVM sandboxes running:** at least 16 GiB, 4 CPU of requests and
+  2 KVM slots more than the VM runners need. With both sandboxes running, a 64 GiB node holds 33 awake runners and a
+  96 GiB node 71 (the table above).
+- **Re-qualify both images on its CPU.** Then point `sandbox.android` and `sandbox.windows` at it.
+- **.3 keeps them until then.** Its 2 KVM slots and 4 CPU / 16 GiB of `sandbox-budget` free up after the move.
+
+Applying any of this is not part of this task, and nothing was changed on .3.
 
 ## What this did not measure
 

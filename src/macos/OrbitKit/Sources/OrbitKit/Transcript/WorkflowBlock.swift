@@ -270,7 +270,7 @@ public enum WorkflowFinishedText {
 
     /// The workflow blocks in a control plane note, or nil for a note carrying none it can read.
     public static func parse(_ note: String?) -> WorkflowFinished? {
-        guard let note, note.contains("<orbit-workflow-finished>"), let block, let head, let stats else { return nil }
+        guard let note, note.containsLiteral("<orbit-workflow-finished>"), let block, let head, let stats else { return nil }
         var runs: [WorkflowFinishedRun] = []
         var blocks: [String] = []
         var rest = ""
