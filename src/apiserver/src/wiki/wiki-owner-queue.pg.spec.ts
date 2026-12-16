@@ -276,7 +276,7 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
     const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: fresh.entries[0]! } });
     const [jobId, generation] = [randomUUID(), randomUUID()];
     await h.prisma.wikiJob.create({ data: { id: jobId, ownerId: owner.id, spaceId: fx.spaceId, kind: 'maintain', input: {}, state: 'running',
-      leaseOwner: 'spec', leaseGeneration: generation, leaseDeadlineAt: new Date(Date.now() + 600_000), startedAt: new Date(),
+      leaseOwner: randomUUID(), leaseGeneration: generation, leaseDeadlineAt: new Date(Date.now() + 600_000), startedAt: new Date(),
       report: { carry: { triage: fresh.ops } } } });
     assert.equal(await h.service.applyChallengeResearch(owner.id, fx.spaceId, jobId, { ...asked, challengeId: fresh.ops[0]!,
       anchorFingerprint: JSON.stringify(entry.anchors), source: 'git', paths: [], verdict: 'keep', rationale: 'It still holds.', evidence: [] },
