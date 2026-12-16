@@ -11,6 +11,7 @@
 #   8 the node's busy CPU time, everything included
 # then, from KVM's statistics of the VM, counts since it started:
 #   9 exits   10 guest pages the host had to fault in (4 KiB each)   11 halts   12 halt polling (ns)   13 interrupts
+# and last, 14, the node's I/O pressure ("some" total): how long any task on .3 has been waiting for storage.
 # The guest's kernel runs inside its vCPU threads, so 2 holds its file system and block work. The same work for runc
 # is partly done by the host's kernel threads (nbd, XFS write-back), which no Pod is charged for: only 8 has it.
 NS=orbit-microvm-spike
@@ -50,6 +51,7 @@ while [ -e "$clh/cpu.stat" ] && [ -e "$runc/cpu.stat" ]; do   # until a Pod is g
   ok=0 failed=0
   for k in exits pf_fixed halt_exits; do read -r v < "$kvm/$k"; line+=" $v"; done
   read -r ok < "$kvm/halt_poll_success_ns"; read -r failed < "$kvm/halt_poll_fail_ns"; read -r v < "$kvm/irq_injections"
-  echo "$line $((ok + failed)) $v"
+  read -r io < /proc/pressure/io
+  echo "$line $((ok + failed)) $v ${io##*total=}"
   sleep 1
 done

@@ -8,7 +8,9 @@
 #   window.sh pair STEP REPS      the same, but each run in both runners at the same moment. On 2026-12-16 the host of
 #                                 every Ceph OSD was swapping for another session's test suite, and one runner's runs
 #                                 minutes apart differed threefold: a pair sees the same storage and the same neighbours.
-#                                 Both start from a sleep: run 1 finds nothing cached in either runner, later ones do
+#                                 Both start from a sleep: run 1 finds nothing cached in either runner, later ones do.
+#                                 Each pair first waits up to CALM seconds (default 300) for a quiet moment on .3: a
+#                                 storage storm that begins when one runner has finished slows only the other
 #   window.sh after [WAIT_S]      memory every minute for WAIT_S (default 1800) after the builds; then the guest's
 #                                 proactive reclaim, and memory 20 s and 5 min after it
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
@@ -105,10 +107,20 @@ build|pair)
   step=${1:?STEP} reps=${2:?REPS}
   [ "$(hostname)" = gateway ] || { echo "the $phase phase reads .3's counters itself: run it through on3.sh" >&2; exit 2; }
   both() { "$S" bench "$CLH" "$1" "$2" & "$S" bench runc "$1" "$2" & wait; }
+  calm() { # .3's load under 20 and some task waiting for storage less than 40% of the last 10 s
+    local s=0 l io
+    while :; do
+      read -r l _ < /proc/loadavg; io=$(awk '/^some/ { sub("avg10=", "", $2); print $2 }' /proc/pressure/io)
+      if awk -v l="$l" -v io="$io" 'BEGIN { exit !(l < 20 && io < 40) }'; then echo "pair $1: calm after $s s (load $l, I/O pressure $io%)"; return; fi
+      [ "$s" -lt "${CALM:-300}" ] || { echo "pair $1: not calm after $s s (load $l, I/O pressure $io%)"; return; }
+      sleep 5; s=$((s + 5))
+    done
+  }
   pairs() { # what a step empties first is emptied in both beforehand, so that the timed parts start together
     for rep in $(seq 1 "$reps"); do
       running || { echo "the VM is gone before pair $rep"; return 1; }
       case $step in npmci) both npmclean "p$rep" ;; gocompile) both goclean "p$rep" ;; esac
+      calm "$rep"
       both "$step" "p$rep"
     done
   }
