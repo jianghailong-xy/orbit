@@ -88,7 +88,6 @@ import {
   claudeAccountSwapWaitingOf,
 } from './claude-account-swap';
 import { openCodeKeyRows, runsOnOpenCode } from '../providers/custom-provider';
-import { releasedFilter } from '../common/session-release';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateFilter } from '../sessions/session-turn-state';
 
@@ -628,81 +627,6 @@ export class RunnersService {
       },
     });
     return notice ? { ...updated, notice } : updated;
-  }
-
-  /**
-   * The checkouts of this machine's finished sessions that still hold work no branch has, as the
-   * runner's last scan reported them (RunnerApiController.abandonedCheckouts). This is the list
-   * the runner page shows, with Commit and Discard beside each one; a row whose session has
-   * since been resumed or deleted is not an abandoned checkout any more and is left out.
-   *
-   * `patches` is deliberately not read here: the diff text lives in the row, can be hundreds of
-   * KB, and is fetched one checkout at a time ({@link abandonedCheckoutDiff}) when somebody opens
-   * it. `hasPatches` says whether there is anything to open.
-   */
-  async abandonedCheckouts(ownerId: string, id: string) {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { id: true } });
-    if (!runner) throw new NotFoundException('runner not found');
-    const rows = await this.prisma.abandonedCheckout.findMany({
-      // An abandoned checkout belongs to a session that has stopped running for good: released. A parked one can be
-      // dirty between turns and is not abandoned, so it is not listed.
-      where: { runnerId: id, ownerId, session: releasedFilter() },
-      orderBy: { observedAt: 'asc' },
-      select: {
-        sessionId: true,
-        files: true,
-        hasPatches: true,
-        observedAt: true,
-        session: {
-          select: {
-            title: true,
-            branch: true,
-            // What the session's word is derived from (sessions/session-legacy-words.ts).
-            id: true,
-            ...LEGACY_STATUS_SELECT,
-            commitStatus: true,
-            commitError: true,
-            commitResultMessage: true,
-          },
-        },
-      },
-    });
-    const landings = await readLandingSettlements(this.prisma, rows.map((row) => row.session));
-    return {
-      checkouts: rows.map((row) => ({
-        sessionId: row.sessionId,
-        title: row.session.title,
-        branch: row.session.branch,
-        status: legacySessionStatus(row.session, landings.get(row.session.id)),
-        files: row.files,
-        hasPatches: row.hasPatches,
-        observedAt: row.observedAt,
-        commitStatus: row.session.commitStatus,
-        commitError: row.session.commitError,
-        commitResultMessage: row.session.commitResultMessage,
-      })),
-    };
-  }
-
-  /** One abandoned checkout's per-file diffs, for the drawer that shows them.
-   *
-   *  Both the runner and the session are resolved for this owner first, so another account's
-   *  session is answered as one that names nothing — and a session of the caller's that has no
-   *  entry (committed, discarded, or reclaimed since the list was read) answers with no patches
-   *  rather than an error: there is simply nothing left to show. */
-  async abandonedCheckoutDiff(ownerId: string, id: string, sessionId: string) {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { id: true } });
-    if (!runner) throw new NotFoundException('runner not found');
-    const session = await this.prisma.session.findFirst({
-      where: { id: sessionId, ownerId },
-      select: { id: true },
-    });
-    if (!session) throw new NotFoundException('session not found');
-    const row = await this.prisma.abandonedCheckout.findFirst({
-      where: { sessionId, runnerId: id, ownerId },
-      select: { sessionId: true, files: true, patches: true },
-    });
-    return { sessionId, files: row?.files ?? [], patches: row?.patches ?? [] };
   }
 
   /**

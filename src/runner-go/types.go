@@ -1558,24 +1558,6 @@ type CommitCommand struct {
 	OperationID string `json:"operationId"`
 	LeaseOwner  string `json:"leaseOwner"`
 	Branch      string `json:"branch"`
-	// Discard throws the checkout's uncommitted work away instead of committing it (the owner's
-	// Discard on an abandoned checkout). Only ever sent to a runner that declares
-	// abandoned-checkout-v1: an older one would ignore the field and commit the work instead.
-	Discard bool `json:"discard,omitempty"`
-}
-
-// AbandonedCheckout is one finished session's checkout that still holds work no branch has, as
-// the runner reports it: the changed files and, when the report had room, their patch text.
-type AbandonedCheckout struct {
-	SessionID string        `json:"sessionId"`
-	Files     []ChangedFile `json:"files"`
-	Patches   []FilePatch   `json:"patches,omitempty"`
-}
-
-// AbandonedCheckoutsRequest is the runner's WHOLE inventory: a checkout the control plane holds
-// that is absent from this list is one the runner no longer finds abandoned.
-type AbandonedCheckoutsRequest struct {
-	Checkouts []AbandonedCheckout `json:"checkouts"`
 }
 
 type ArtifactCommand struct {

@@ -2070,37 +2070,13 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'runner-api/runner-api.controller.ts#commitResult',
     shape: 'TX_RETRIED',
-    locks:
-      'Same as mergeResult, plus the abandoned_checkout row of the same session deleted under it '
-      + '(rank 60, after the session it hangs off): the checkout entry is the one this outcome settles.',
+    locks: 'Same as mergeResult.',
     identity: 'Same as mergeResult.',
     isolation: '',
     attempts: 4,
     replay: 'Same as mergeResult.',
     effects: 'None inside.',
     answer: 'Typed 503; the runner re-posts.',
-  },
-  {
-    at: 'runner-api/runner-api.controller.ts#abandonedCheckouts',
-    shape: 'TX_RETRIED',
-    locks:
-      'Session rows first (rank 30, by id, one UPDATE that marks the reported checkouts dirty), then '
-      + 'abandoned_checkout (rank 60): the delete of what this runner no longer reports and one upsert '
-      + 'per kept session, whose session foreign key re-checks the row the first statement already '
-      + 'holds. That order is the one commitResult takes — session, then its abandoned_checkout — '
-      + 'because the reverse would be the same two rows taken opposite ways.',
-    identity:
-      'The runner and its owner. A report is the machine\'s whole inventory, so re-running it '
-      + 'converges on the same set: the delete is scoped to this runner and the upserts are keyed by '
-      + 'the unique session_id.',
-    isolation: '',
-    attempts: 4,
-    replay:
-      'Both statements are re-derived from the report alone — the kept set and the session statuses '
-      + 'filtered here are read in the same closure — so a second attempt deletes and upserts the '
-      + 'same rows once.',
-    effects: 'None inside; nothing is published (the runner page polls).',
-    answer: 'Typed 503; the next scan, an hour later, reports the inventory again.',
   },
   {
     at: 'runner-api/runner-api.controller.ts#scheduledWakeup',
@@ -5457,7 +5433,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "sessions/reply-translation.ts#translateCardNow", class: "ONE_ROW_CAS", statements: 1, note: "Settings › Translation, an approval card: one UPDATE of the approval by id while it is still PENDING, setting `translation` (0550). An answered card matches nothing and is not published again." },
   { at: "sessions/sessions.service.ts#retryTurnTranslation", class: "ONE_ROW_CAS", statements: 1, note: "Settings › Translation's Retry: one UPDATE of the conversation_turn by id while it is still HELD and FAILED or TRANSLATING, back to TRANSLATING. Releasing it is releaseHeldTurn's own unit." },
   { at: "sessions/sessions.service.ts#translateHeldTurn", class: "ONE_ROW_CAS", statements: 1, note: "A translation that failed: one UPDATE of the conversation_turn by id while it is still HELD and TRANSLATING, to FAILED. A success is released by releaseHeldTurn's own unit." },
-  { at: "sessions/sessions.service.ts#queueCheckoutAction", class: "ONE_ROW_CAS", statements: 1, note: "The commit relay's one queued attempt, commit or discard (commitWorktree and discardCheckout both come through here): a single UPDATE of the session by its primary key, guarded on the status, the worktree flag and the commit status the read saw, plus the action so a discard cannot be mistaken for a commit already queued." },
+  { at: "sessions/sessions.service.ts#commitWorktree", class: "ONE_ROW_CAS", statements: 1 },
   { at: "sessions/sessions.service.ts#continueMergeRepair", class: "ONE_ROW_BY_KEY", statements: 1, note: "Not a write: after createTurn or resume refused a merge repair's continue message (S2), one autocommit SELECT … FOR SHARE of that repair session's row by id. It waits only for a transaction holding the row FOR UPDATE — another tap's revive or turn — and ends with the statement, so the read after it sees what that transaction committed. It holds no other lock while it waits and takes none after; the message itself is written by createTurn and resume, each its own unit." },
   { at: "sessions/sessions.service.ts#create", class: "INSERT", statements: 5, note: "The session INSERT, then the attachment adoption; before the INSERT, for a free-model trial session whose request accepts the trial on an account that had not (`freeTrialConsent`, migration 2144), one conditional UPDATE of the owner's user row (`free_model_trial_consented_at` where still NULL), which always runs in the INSERT's own transaction: writeFenced is asked for one, and the other three paths are one already. Taken before the session INSERT, so the user row (rank 10) comes before the session (30); in createInNewWorkspace it follows the workspace INSERT, whose row nothing else can hold yet. An attachment left unadopted is orphaned rather than wrongly attached, which is why this has never needed to be atomic. The INSERT names its workspace's active machine row on its runner (workspace_machine_id, docs/workspace-machines-design.md §3.1), rechecked in its transaction. The workspace is locked FOR KEY SHARE (rank 15) before its attachment FOR SHARE (rank 18), rechecking membership and manual-only mode before initializing a spawned session’s tree root or releasing a lost run and inserting its replacement. The INSERT takes the attachment FOR KEY SHARE through its foreign key, as it takes every other parent it names. A session created in a folder (0348) takes that folder FOR KEY SHARE through its foreign key, like every other parent the INSERT names; a folder deleted between the check and the INSERT fails that key, and is answered with the same 400 as naming one that was never there. A session that makes its workspace (`newWorkspace`, migration 0457) runs the same INSERT (`insertSession`) inside createInNewWorkspace's transaction instead, and neither statement runs here; a wiki chat runs both inside writeChat's, which links the uploads to its first turn as it adopts them." },
   { at: "runner-api/runner-workspace-approval.ts#requireWorkspaceWriteApproval", class: "ONE_ROW_CAS", statements: 1, note: "Spends the owner's yes for one workspace write: one UPDATE of one approval by its primary key, guarded on its status and on the input as it was read, so two copies of a write cannot both spend it. The write that follows is its own statement on purpose: a write that fails after this asks again, refused twice and never written twice." },

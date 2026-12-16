@@ -1560,28 +1560,22 @@ func heartbeatCommit(
 	advertised heartbeatSupervisorSnapshot,
 	commit func(CommitCommand) commitOutcome,
 ) commitOutcome {
-	// What the person pressed, so every message about it reads as that: a discard's refusal or
-	// receipt must not say "commit" (abandoned_checkout.go).
-	operation := "commit"
-	if req.Discard {
-		operation = "discard"
-	}
 	release, receipt, admitted := pool.beginManualWorktreeOperation(
 		req.SessionID,
 		advertised.supervisor,
 		advertised.permitGeneration,
 		false,
-		operation,
+		"commit",
 	)
 	if !admitted {
-		logln("not "+operation+"ing", req.SessionID+":", receipt)
+		logln("not committing", req.SessionID+":", receipt)
 		return commitOutcome{Status: "error", Message: receipt}
 	}
 	if receipt != "" {
-		logln(operation+"ing", req.SessionID+":", receipt)
+		logln("committing", req.SessionID+":", receipt)
 	}
 	res := commit(req)
-	syncManagedVolume("a " + operation)
+	syncManagedVolume("a commit")
 	release()
 	res.Message = appendWorktreeReceipt(res.Message, receipt)
 	return res
@@ -1964,11 +1958,6 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		watchDataVolumeReserve(loopCtx, pool, func() string { return measureDataVolumeHold(&storage) }, dataVolumeCheckInterval)
 		logStartupStep("measuring the data volume's free space", stepBegan)
 	}
-	// The other half of what a finished session's checkout can hold: one that still has
-	// uncommitted work is never reclaimed, so the control plane is told which ones those are
-	// (abandoned_checkout.go). Its own goroutine and its own clock — it reads every checkout,
-	// and the claim loop is not where a minute of `git status` belongs.
-	go runAbandonedCheckoutScans(loopCtx, t, pool)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	// On Windows nothing sends a background runner SIGTERM: `orbit unregister` asks over a pipe instead,
@@ -2767,11 +2756,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					continue
 				}
 				snapshot := supervisors[c.SessionID]
-				operation := "commit"
-				if c.Discard {
-					operation = "discard"
-				}
-				if reclaimDeferred.deferForReclaim(pool, c.SessionID, operation, snapshot, beatNow) {
+				if reclaimDeferred.deferForReclaim(pool, c.SessionID, "commit", snapshot, beatNow) {
 					continue
 				}
 				mergeMu.Lock()
@@ -2800,13 +2785,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					res, cached := commitOutcomes[key]
 					mergeMu.Unlock()
 					if !cached {
-						work := commitWorktree
-						if req.Discard {
-							// The same relay, the same fence and the same result: only what it does
-							// to the checkout differs (abandoned_checkout.go).
-							work = discardWorktree
-						}
-						res = heartbeatCommit(pool, req, advertised, work)
+						res = heartbeatCommit(pool, req, advertised, commitWorktree)
 						if req.OperationID != "" {
 							mergeMu.Lock()
 							for old := range commitOutcomes {

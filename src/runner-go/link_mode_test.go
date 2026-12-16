@@ -430,15 +430,15 @@ func TestLinkDaemonRoutesAreTheControllersGuardedRoutes(t *testing.T) {
 	// Cursor key check's answer, a session's own key check and a background job's alert), since 2026-10-31 the
 	// directory probe's answer (docs/first-workspace-contract.md §2.4), since 2026-11-01 the Claude region check
 	// (docs/claude-region-check-contract.md §3), and since 2026-11-02 the upload of a file an agent keeps
-	// (docs/drive-design.md §2.3), since 2026-11-05 the abandoned-checkout inventory, and since 2026-11-12 the two
+	// (docs/drive-design.md §2.3), and since 2026-11-12 the two
 	// main checkout answers (docs/main-checkout-git-contract.md §10), since 2026-11-13 the batch takeover, and since
 	// 2026-11-17 the Claude account swap's answer (docs/claude-default-swap-contract.md §5), and since 2026-11-22 the
 	// release report (session-release/v1, docs/session-three-state-plan.md step 6.1), and since 2026-11-25 the slot
 	// return (docs/runner-update-drain-design.md §7.3), and since 2026-12-01 the reply-file wake
 	// (reply_attachments.go requestReplyFileSelfFix), and since 2026-12-12 a sandboxed landing step's sandbox
 	// (landing_step_sandbox.go); less /complete, since the cleanup after the cut-over.
-	if n := len(guarded) + len(open); n != 63 {
-		t.Errorf("the controller has %d routes; 63 since a sandboxed landing step's sandbox", n)
+	if n := len(guarded) + len(open); n != 62 {
+		t.Errorf("the controller has %d routes; 62 since the abandoned-checkout inventory was removed", n)
 	}
 }
 
@@ -447,7 +447,6 @@ func TestLinkDaemonRouteMatchesAsTheControllerRoutes(t *testing.T) {
 		"GET /runner/sessions/claim":                        "GET /runner/sessions/claim",
 		"GET /runner/sessions/abc/inbox?acceptsSteer=1":     "GET /runner/sessions/:id/inbox",
 		"POST /runner/sessions/worktrees-removable":         "POST /runner/sessions/worktrees-removable",
-		"POST /runner/abandoned-checkouts":                  "POST /runner/abandoned-checkouts",
 		"POST /runner/sessions/abc/turns/t-1/suggestion":    "POST /runner/sessions/:id/turns/:id/suggestion",
 		"GET /runner/sessions/abc/approvals/ap-1":           "GET /runner/sessions/:id/approvals/:id",
 		"GET /runner/sessions/abc/events?after=3&limit=200": "GET /runner/sessions/:id/events",

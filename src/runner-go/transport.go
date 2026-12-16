@@ -35,9 +35,6 @@ const (
 	// A merge runs whether or not a turn holds the session's checkout, and holds no turn back
 	// (heartbeatMerge); a commit runs beside a live background job.
 	sessionMergeBesideTurnV1 = "session-merge-beside-turn-v1"
-	// The commit relay may also carry `discard`, and this runner reports which finished
-	// sessions' checkouts still hold uncommitted work (abandoned_checkout.go).
-	abandonedCheckoutCapabilityV1 = "abandoned-checkout-v1"
 	// CURRENT_WORK v1 guarantees startup-envelope support and flushes its runtime-authored USER
 	// receipt before any completion/finalization that can terminalize an unacknowledged delivery.
 	sessionCurrentWorkRoutingV1 = "session-current-work-routing-v1"
@@ -120,7 +117,6 @@ func init() {
 		sessionTerminalHandoffV1,
 		sessionWorktreeOpsV1,
 		sessionMergeRecoveryV1,
-		abandonedCheckoutCapabilityV1,
 		sessionMergeBesideTurnV1,
 		sessionCurrentWorkRoutingV1,
 		sessionClaudeSteerWithdrawV1,
@@ -877,8 +873,8 @@ func (t *Transport) worktreesRemovable(ids []string) ([]string, error) {
 	return r.Removable, nil
 }
 
-// worktreesJudgement is the whole answer both halves of a sweep and the abandoned-checkout
-// inventory read: which checkouts no longer have a use, and which sessions are at rest here.
+// worktreesJudgement is the whole answer both halves of a sweep read: which checkouts no longer
+// have a use, and which sessions are at rest here.
 func (t *Transport) worktreesJudgement(ids []string) (WorktreesRemovableResponse, error) {
 	var r WorktreesRemovableResponse
 	if len(ids) == 0 {
@@ -887,12 +883,6 @@ func (t *Transport) worktreesJudgement(ids []string) (WorktreesRemovableResponse
 	err := t.do(nil, "POST", "/runner/sessions/worktrees-removable",
 		map[string][]string{"ids": ids}, &r, 15*time.Second)
 	return r, err
-}
-
-// abandonedCheckouts replaces this runner's inventory of finished sessions' checkouts that
-// still hold uncommitted work (abandoned_checkout.go).
-func (t *Transport) abandonedCheckouts(b AbandonedCheckoutsRequest) error {
-	return t.do(nil, "POST", "/runner/abandoned-checkouts", b, nil, 60*time.Second)
 }
 
 // inbox fetches the next user turn of an interactive session; returns nil when there is none

@@ -271,7 +271,7 @@ test('commit claim repeats every idle and process-owner guard in its CAS', async
     },
   };
 
-  const commands = await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER, true);
+  const commands = await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER);
 
   assert.deepEqual(commands, [
     {
@@ -312,9 +312,7 @@ test('commit claim repeats every idle and process-owner guard in its CAS', async
           },
         ],
       },
-      // commitAction too: a queued discard is not handed to a runner that would read it as a
-      // plain commit (drainCommitRequests' third argument).
-      select: { id: true, branch: true, commitOperationId: true, commitAction: true, finishedAt: true },
+      select: { id: true, branch: true, commitOperationId: true, finishedAt: true },
     },
   ]);
   const restampedAt = (writes[0] as { data: { commitRequestedAt: Date } }).data.commitRequestedAt;
@@ -348,7 +346,7 @@ test('commit is not dispatched when the idle-state CAS loses', async () => {
     },
   };
 
-  assert.deepEqual(await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER, true), []);
+  assert.deepEqual(await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER), []);
 });
 
 /**
@@ -379,7 +377,7 @@ test('terminal commit reaches its owner, and a fresh owner only for a dirty chec
       },
     };
 
-    assert.deepEqual(await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER, true), [
+    assert.deepEqual(await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER), [
       {
         sessionId: SESSION_ID,
         operationId: OPERATION_ID,
@@ -428,7 +426,7 @@ test('terminal commit reaches its owner, and a fresh owner only for a dirty chec
       },
     };
 
-    assert.deepEqual(await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER, true), []);
+    assert.deepEqual(await service(prisma).drainCommitRequests(RUNNER_ID, NEW_OWNER), []);
     assert.deepEqual((writes[0] as { where: Record<string, unknown> }).where.OR, [
       { commitOperationOwner: NEW_OWNER },
       { commitOperationOwner: null, worktreeDirty: true },
