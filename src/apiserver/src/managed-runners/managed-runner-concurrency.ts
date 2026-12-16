@@ -83,6 +83,43 @@ export function clampManagedConcurrency(asked: number, limit: ManagedConcurrency
   return limit ? Math.min(asked, limit.ceiling) : asked;
 }
 
+/** What `managedRunnerConcurrencyCeiling` reads the mapping through: the client, or a transaction's. */
+interface ManagedRunnerMappingReader {
+  managedRunner: {
+    findUnique(args: {
+      where: { runnerId: string };
+      select: { sizeCpuMillis: true; sizeMemoryMiB: true; reservation: true };
+    }): Promise<ManagedCeilingSource | null>;
+  };
+}
+
+/**
+ * The ceiling of runner `runnerId`, read from its mapping: null for a runner somebody runs themselves (no mapping) and
+ * when the server has no profile, in which case no mapping is read. Every door that writes a runner's Max Concurrent
+ * reads it here — the owner's PATCH /runners/:id and an applied owner request CHANGE — and so does filing a CHANGE.
+ */
+export async function managedRunnerConcurrencyCeiling(
+  db: ManagedRunnerMappingReader,
+  runtime: ManagedRunnerRuntime | null | undefined,
+  runnerId: string,
+): Promise<ManagedConcurrencyCeiling | null> {
+  if (!runtime?.available) return null;
+  const mapping = await db.managedRunner.findUnique({
+    where: { runnerId },
+    select: { sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true },
+  });
+  return mapping ? managedConcurrencyCeiling(runtime, mapping) : null;
+}
+
+/** `asked` as the row stores it — clamped to the ceiling when there is one — and, when it was lowered, what to say. */
+export function clampedManagedConcurrency(
+  asked: number,
+  limit: ManagedConcurrencyCeiling | null,
+): { maxConcurrent: number; notice?: string } {
+  if (!limit || asked <= limit.ceiling) return { maxConcurrent: asked };
+  return { maxConcurrent: clampManagedConcurrency(asked, limit), notice: managedConcurrencyClampNotice(asked, limit) };
+}
+
 /** What the owner is told when the Max Concurrent they set was lowered to the ceiling. */
 export function managedConcurrencyClampNotice(asked: number, limit: ManagedConcurrencyCeiling): string {
   const memory = Number.isInteger(limit.limitBytes / GiB) ? `${limit.limitBytes / GiB} GiB` : `${Math.round(limit.limitBytes / 2 ** 20)} MiB`;

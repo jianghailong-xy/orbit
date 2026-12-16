@@ -70,7 +70,7 @@ import { runnerSettingsData } from './runner-settings';
 import { accountPauseUntil } from '../common/account-pause';
 import { refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
 import { deleteRunnerWithWorkspaces } from './runner-deletion';
-import { clampManagedConcurrency, managedConcurrencyCeiling, managedConcurrencyClampNotice } from '../managed-runners/managed-runner-concurrency';
+import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
 import { runningSessionCounts } from './runner-background-holders';
@@ -603,16 +603,13 @@ export class RunnersService {
     const data = runnerSettingsData(dto);
     // Cap managed concurrency at the ceiling of this runner's own memory and tell the owner when it was lowered.
     let notice: string | undefined;
-    if (dto.maxConcurrent !== undefined && this.managedRuntime?.available) {
-      const mapping = await this.prisma.managedRunner.findUnique({
-        where: { runnerId: id },
-        select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true },
-      });
-      const ceiling = mapping ? managedConcurrencyCeiling(this.managedRuntime, mapping) : null;
-      if (ceiling && dto.maxConcurrent > ceiling.ceiling) {
-        data.maxConcurrent = clampManagedConcurrency(dto.maxConcurrent, ceiling);
-        notice = managedConcurrencyClampNotice(dto.maxConcurrent, ceiling);
-      }
+    if (dto.maxConcurrent !== undefined) {
+      const clamped = clampedManagedConcurrency(
+        dto.maxConcurrent,
+        await managedRunnerConcurrencyCeiling(this.prisma, this.managedRuntime, id),
+      );
+      data.maxConcurrent = clamped.maxConcurrent;
+      notice = clamped.notice;
     }
     // Never echo back tokenHash.
     const updated = await this.prisma.runner.update({

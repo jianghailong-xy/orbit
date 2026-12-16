@@ -217,11 +217,11 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'owner-requests/owner-requests.service.ts#applyChange',
     shape: 'TX_RETRIED',
-    locks: "The owner_request row by (id, owner) FOR UPDATE; then the runner row its change_spec names, by (id, owner) FOR UPDATE; then one UPDATE of that runner's max_concurrent; then one UPDATE of the same owner_request row to DONE with its answer; then one watch_delivery INSERT (enqueueResolutions), whose foreign key takes the owner_request row FOR KEY SHARE, already held. Request, then runner, in that order. No trigger, and no other row.",
+    locks: "The owner_request row by (id, owner) FOR UPDATE; then the runner row its change_spec names, by (id, owner) FOR UPDATE; then, while managed runners are on, a plain read (no lock) of that runner's managed_runner mapping by runner_id, for its concurrency ceiling; then one UPDATE of that runner's max_concurrent; then one UPDATE of the same owner_request row to DONE with its answer; then one watch_delivery INSERT (enqueueResolutions), whose foreign key takes the owner_request row FOR KEY SHARE, already held. Request, then runner, in that order. No trigger, and no other row.",
     identity: "The request id and its PENDING state, read under the request's row lock: the first Apply (or any other ending) wins, and a second Apply, or a re-run after a commit, finds it ended and is refused OWNER_REQUEST_NOT_PENDING with nothing written. `watch_delivery_owner_request_key` holds the request to one delivery.",
     isolation: '',
     attempts: 4,
-    replay: "Re-run from the locked reads: the request's state and deadline and the runner's value (actualBefore) are read again under the locks in every attempt, and a rollback discards the runner write, the ending and the delivery together. The value written is the owner's, from the request body, the same in every attempt.",
+    replay: "Re-run from the locked reads: the request's state and deadline and the runner's value (actualBefore) are read again under the locks in every attempt, and a rollback discards the runner write, the ending and the delivery together. The value written is the owner's, from the request body, clamped to the managed runner's ceiling as the mapping reads in that attempt.",
     effects: "After commit only: a kick of the Watch delivery worker and the asking session's list row. The read that answers the caller follows the commit.",
     answer: 'Typed 503 after retry exhaustion, with nothing written; the owner presses Apply again.',
   },
