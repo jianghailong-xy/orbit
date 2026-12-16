@@ -351,14 +351,19 @@ in 20 minutes, the runc Pod finished 252 of them.
 | --- | --- | --- | --- | --- |
 | 1, nothing cached | 904.8 s | 508.4 s | 0.56 | 1.14 |
 | 2, not counted | 477.5 s | 159.5 s | (0.33) | (0.80) |
-| 3, not counted | failed at 896 s | 336.1 s | | |
+| 3, not counted | 65 of 69 files in 896.4 s | 336.1 s | | |
+| 4, nothing cached, not counted | 66 of 69 files in 567.1 s | 67 of 69 files in 482.1 s | | |
+| 5 | 517.0 s | 515.9 s | 1.00 | 1.16 |
+| **Median of the two that count** | | | **0.78** | **1.15** |
 
+- Pairs 1–3 are z-vitest in bgj_b91eb1bdbe21, and pairs 4 and 5 are z-vitest2 in bgj_088d529d93ec.
 - Pair 2 did not run side by side: runc's run began 90 s late, and the owner-approved clean-up of .3's disk
   (03:01:16–03:07Z) fell on most of it.
-- In pair 3, four of runc's 69 files never ran. Their test workers did not start within vitest's 60 s.
+- In pairs 3 and 4 some files never ran. Storage was so slow that their test workers did not start within vitest's 60 s.
+  It happened to both runners.
 - Every other run passed all 1,096 tests.
-
-PENDING: more pairs
+- In pair 5 the node had no CPU to spare, and each runner waited about two minutes for one. The VM used 16% more CPU time,
+  and runc read 64 MiB from Ceph against the VM's 3 MiB. They finished one second apart.
 
 **Go**: every test binary of `src/runner-go` built from an empty build cache (`go test -count=1 -run '^$' ./...`).
 
