@@ -130,7 +130,7 @@ private struct DriveListColumn: View {
             DriveMoveSheet(model: model, ids: request.ids)
         }
         .sheet(item: $sharing) { entry in
-            DriveShareSheet(model: model, entry: entry, moveToCurrent: false)
+            DriveShareSheet(model: model, entry: entry)
         }
         .sheet(item: $syncDetails) { sync in DriveSyncDetailsSheet(model: model, sync: sync) }
         .task { await model.loadUsage() }
@@ -1089,24 +1089,6 @@ extension View {
     }
 }
 
-/// "You", "An agent on Orbit Cloud", or "Agent in <session>" as a link to that session (rule 6).
-struct DriveWriterLabel: View {
-    let model: DriveModel
-    let writer: DriveWriter
-
-    var body: some View {
-        let name = model.writerName(writer)
-        if let session = DriveLogic.writerSession(writer) {
-            Button(name) { model.openSession?(session) }
-                .buttonStyle(.link)
-                .lineLimit(1)
-                .help("Open the session")
-        } else {
-            Text(name).foregroundStyle(.secondary).lineLimit(1)
-        }
-    }
-}
-
 /// A pie filled to `fraction`, from twelve o'clock: a folder row's sync or upload (docs/mocks/drive-mac-android-files-native ⑤).
 struct DrivePie: Shape {
     var fraction: Double
@@ -1142,102 +1124,7 @@ struct DriveProgressRing: View {
     }
 }
 
-// MARK: - the inspector
-
-/// The viewer's Details, in a popover on its button: a file's facts. Its name, Download and Share Link… are the viewer's.
-private struct DriveInspector: View {
-    let model: DriveModel
-    let shareThisVersion: (DriveEntry) -> Void
-
-    var body: some View {
-        Group {
-            if let entry = model.inspected {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(kindLine(entry)).font(.orbitLabel).foregroundStyle(.secondary)
-                    facts(entry)
-                }
-                .padding(16)
-                .frame(width: 300, alignment: .leading)
-                .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(entry.seq)") { await model.inspect(entry) }
-            }
-        }
-        // Dark as the viewer is in either appearance; the ground reaches past the edges to fill the popover's arrow.
-        .foregroundStyle(Color.primary)
-        .background(Color(red: 38 / 255, green: 38 / 255, blue: 41 / 255).padding(-80))
-        .environment(\.colorScheme, .dark)
-        .accessibilityIdentifier("drive-inspector")
-    }
-
-    private func kindLine(_ entry: DriveEntry) -> String {
-        var line = DriveLogic.kindLine(entry)
-        if case .data(let data)? = model.preview(for: entry),
-           DriveLogic.preview(name: entry.name, size: entry.sizeBytes) == .picture,
-           let rep = NSBitmapImageRep(data: data) {
-            line += " · \(rep.pixelsWide) × \(rep.pixelsHigh)"
-        }
-        return line
-    }
-
-    @ViewBuilder
-    private func facts(_ entry: DriveEntry) -> some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
-            GridRow {
-                label("Last written")
-                Text(DriveLogic.formatWhenLong(entry.lastWriter.at ?? entry.mtime))
-            }
-            GridRow {
-                label("By")
-                DriveWriterLabel(model: model, writer: entry.lastWriter)
-            }
-            GridRow {
-                label("Path")
-                Text(DriveLogic.displayPath(model.entryDetails[entry.id]?.path) ?? "…")
-                    .textSelection(.enabled)
-                    .foregroundStyle(.secondary)
-            }
-            GridRow {
-                label("Earlier")
-                earlier(entry)
-            }
-            if let link = model.link(of: entry) {
-                GridRow {
-                    label("Shared")
-                    HStack(spacing: 6) {
-                        Text(DriveLogic.sharedLine(link))
-                        if !link.root.pinnedIsCurrent {
-                            Button("Share This Version") { shareThisVersion(entry) }.buttonStyle(.link)
-                        }
-                    }
-                }
-            }
-        }
-        .font(.orbitLabel)
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).gridColumnAlignment(.leading)
-    }
-
-    @ViewBuilder
-    private func earlier(_ entry: DriveEntry) -> some View {
-        let versions = model.earlierVersions(of: entry)
-        if versions.isEmpty {
-            Text(DriveLogic.earlierVersions(0))
-        } else {
-            Menu(DriveLogic.earlierVersions(versions.count)) {
-                ForEach(versions) { version in
-                    Menu("\(DriveLogic.formatWhenLong(version.createdAt)) · \(DriveLogic.formatSize(version.sizeBytes)) · \(model.writerName(version.writer))") {
-                        Button("Restore as Current") { Task { await model.restoreVersion(version, asCopy: false) } }
-                        Button("Restore as Copy") { Task { await model.restoreVersion(version, asCopy: true) } }
-                        Button("Download") { Task { await model.download(entry, version: version) } }
-                    }
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-        }
-    }
-}
+// MARK: - the viewer
 
 /// A video in the viewer (boards drive-video-player 02 ③, drive-mac-video-play Q2 A): AVKit's own player, streamed
 /// from a play URL in ranges, with its button to fill the screen. One AVPlayer can't open (an .mkv or .webm) says so,
@@ -1363,19 +1250,12 @@ final class DriveClickToPlay {
 
 /// A file opened from the list (boards drive-mac-video-play Q2 A, drive-file-details 02 C): the whole window, as the web's `DriveViewer`.
 /// A video plays at once; ‹ › (and ← →) step through every file of the folder, as the web's do, and
-/// the counter counts them all; under it, the name and who wrote it; the pill holds Download, Share Link… and the
-/// details. Esc or ✕ closes it and the row stays selected. A video this Mac's player can't open (.mkv, .webm) shows its
+/// the counter counts them all; under it, the name and who wrote it; the pill holds Download and Share Link….
+/// Esc or ✕ closes it and the row stays selected. A video this Mac's player can't open (.mkv, .webm) shows its
 /// card here: the owner's 12-12 ruling keeps the Mac to the formats it plays itself.
 struct DriveFileViewer: View {
     let model: DriveModel
-    @State private var details = false
-    @State private var sharing: ShareRequest?
-
-    private struct ShareRequest: Identifiable {
-        let entry: DriveEntry
-        var moveToCurrent = false
-        var id: String { entry.id }
-    }
+    @State private var sharing: DriveEntry?
 
     var body: some View {
         let files = DriveLogic.viewerFiles(model.rows)
@@ -1403,7 +1283,7 @@ struct DriveFileViewer: View {
                 ZStack {
                     Group {
                         if !DriveLogic.hasPreview(entry.name) {
-                            DriveNoPreviewPage(model: model, entry: entry) { sharing = ShareRequest(entry: entry) }
+                            DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }
                         } else if DriveLogic.isVideo(entry.name) {
                             DriveVideoBox(model: model, entry: entry)
                         } else {
@@ -1449,8 +1329,8 @@ struct DriveFileViewer: View {
         // The file left the list (moved, deleted, another folder opened): the viewer closes. One a link named waits for
         // its folder to be read.
         .onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true) { _, gone in if gone { model.viewing = nil } }
-        .sheet(item: $sharing) { request in
-            DriveShareSheet(model: model, entry: request.entry, moveToCurrent: request.moveToCurrent)
+        .sheet(item: $sharing) { entry in
+            DriveShareSheet(model: model, entry: entry)
         }
         .accessibilityIdentifier("drive-viewer")
     }
@@ -1476,14 +1356,7 @@ struct DriveFileViewer: View {
     private func pill(_ entry: DriveEntry) -> some View {
         HStack(spacing: 4) {
             pillButton("arrow.down.to.line", "Download") { Task { await model.download(entry) } }
-            pillButton("link", "Share Link…") { sharing = ShareRequest(entry: entry) }
-            pillButton("info.circle", details ? "Hide Details" : "Details") { details.toggle() }
-                .popover(isPresented: $details, arrowEdge: .top) {
-                    DriveInspector(model: model) { entry in
-                        details = false
-                        sharing = ShareRequest(entry: entry, moveToCurrent: true)
-                    }
-                }
+            pillButton("link", "Share Link…") { sharing = entry }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -1709,7 +1582,6 @@ struct DriveMoveSheet: View {
 struct DriveShareSheet: View {
     let model: DriveModel
     let entry: DriveEntry
-    let moveToCurrent: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var phase: Phase = .checking
 
@@ -1723,7 +1595,7 @@ struct DriveShareSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(moveToCurrent ? DriveLogic.shareThisVersionTitle(entry.name) : DriveLogic.shareTitle(entry.name))
+            Text(DriveLogic.shareTitle(entry.name))
                 .font(.headline)
             Text(DriveLogic.shareDescription).font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1821,7 +1693,7 @@ struct DriveShareSheet: View {
     }
 
     private func start() async {
-        if !moveToCurrent, let link = model.link(of: entry), link.root.pinnedIsCurrent {
+        if let link = model.link(of: entry), link.root.pinnedIsCurrent {
             phase = .shared(link, partialBytes: nil)
             return
         }

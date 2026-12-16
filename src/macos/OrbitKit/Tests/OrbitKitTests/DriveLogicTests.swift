@@ -122,7 +122,6 @@ final class DriveLogicTests: XCTestCase {
     func testFolderNamesAndPaths() {
         XCTAssertEqual(DriveLogic.folderLabel("/"), "Drive")
         XCTAssertEqual(DriveLogic.folderLabel("/Projects/Orbit UI migration"), "Orbit UI migration")
-        XCTAssertEqual(DriveLogic.displayPath("/a/b.png"), "/Drive/a/b.png")
         XCTAssertEqual(DriveLogic.searchFolder("/"), "Drive")
         XCTAssertEqual(DriveLogic.searchFolder("/a/b"), "Drive/a/b")
         let root = DriveEntry(id: "r", parentId: nil, kind: "FOLDER", name: "")
@@ -220,7 +219,6 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertNil(DriveLogic.previewBytes(.markdown, size: 5_000))
         XCTAssertNil(DriveLogic.previewBytes(.picture, size: 5_000_000))
         let png = DriveEntry(id: "1", parentId: "r", kind: "FILE", name: "a.png", sizeBytes: 1_200_000)
-        XCTAssertEqual(DriveLogic.kindLine(png), "PNG · 1.2 MB")
         XCTAssertEqual(DriveLogic.systemImage(png), "photo")
         XCTAssertTrue(DriveLogic.thumbnailed(png))
         XCTAssertFalse(DriveLogic.thumbnailed(png, size: 7 * 1024 * 1024))
@@ -229,8 +227,6 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "4", parentId: "r", kind: "FILE", name: "c.pdf", sizeBytes: 10)))
         XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "5", parentId: "r", kind: "FOLDER", name: "d.png")))
         XCTAssertEqual(DriveLogic.systemImage(DriveEntry(id: "2", parentId: "r", kind: "FOLDER", name: "x")), "folder.fill")
-        XCTAssertEqual(DriveLogic.earlierVersions(0), "None")
-        XCTAssertEqual(DriveLogic.earlierVersions(2), "2 versions in Trash")
     }
 
     // MARK: decoding the server's answers

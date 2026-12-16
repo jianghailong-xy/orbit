@@ -204,7 +204,7 @@ final class DriveChatWiringTests: XCTestCase {
         assertOrder(viewer, ["DriveLogic.viewerFiles(model.rows)", "Button { model.viewing = nil }",
                              ".keyboardShortcut(.cancelAction)",
                              "if !DriveLogic.hasPreview(entry.name) {",
-                             "DriveNoPreviewPage(model: model, entry: entry) { sharing = ShareRequest(entry: entry) }",
+                             "DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }",
                              "DriveVideoBox(model: model, entry: entry)",
                              "DriveViewerPage(model: model, entry: entry)",
                              "DriveLogic.viewerCounter(", "pill(entry)"], "the viewer")
@@ -225,15 +225,12 @@ final class DriveChatWiringTests: XCTestCase {
         assertOrder(open, ["if entry.isFolder {", "} else {", "model.view(entry)"], "the menu's Open")
     }
 
-    /// On a Mac a file's details take no column, beside the list or over it: they are the viewer's, and a link to a file
-    /// opens it there (board drive-file-details 02, C).
-    func testMacDetailsAreOnlyInTheViewer() throws {
+    /// On a Mac a file has no details column or card (owner, 2026-12-16): its name, size, writer and date are under it in
+    /// the viewer, and a link to a file opens it there (board drive-file-details 02, C).
+    func testMacFilesHaveNoDetails() throws {
         let mac = code(try source("Views/DriveViews.swift"))
-        XCTAssertEqual(mac.components(separatedBy: "DriveInspector(model: model)").count - 1, 1)
         let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
-        XCTAssertFalse(viewer.contains("DriveInspector("), "no column beside the file")
-        let pill = try slice(mac, from: "private func pill(", to: "private func pillButton(")
-        assertOrder(pill, [".popover(isPresented: $details, arrowEdge: .top)", "DriveInspector(model: model)"], "a popover on its button")
+        XCTAssertFalse(mac.contains("DriveInspector"), "no details beside the list, or beside or over the file")
         XCTAssertTrue(viewer.contains(".onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true)"),
                       "a file a link names waits for its folder to be read")
         let main = code(try source("Views/MainView.swift"))

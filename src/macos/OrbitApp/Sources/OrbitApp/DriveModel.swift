@@ -59,7 +59,7 @@ final class DriveModel {
     private(set) var folderCounts: [String: Int] = [:]
     /// Sessions' titles by id, for "Agent in <session>".
     private(set) var sessionTitles: [String: String] = [:]
-    /// The entry the viewer's details last read on their own (its `path`), by id.
+    /// The entries last read on their own (each with its `path`), by id.
     private(set) var entryDetails: [String: DriveEntry] = [:]
     /// Each file's versions, by file id.
     private(set) var versions: [String: [DriveVersion]] = [:]
@@ -243,12 +243,6 @@ final class DriveModel {
         folderPath(of: folderID) ?? folderID.flatMap { entryDetails[$0]?.path }
     }
 
-    /// The one entry the viewer's details show.
-    var inspected: DriveEntry? {
-        guard selection.count == 1, let id = selection.first else { return nil }
-        return rows.first { $0.id == id }
-    }
-
     /// Open a folder (nil: the root), keeping the way back.
     func open(folder id: String?) {
         guard id != folderID || place != .drive else { return }
@@ -330,9 +324,9 @@ final class DriveModel {
         DriveLogic.writerText(writer, sessionTitle: writer.sessionId.flatMap { sessionTitles[$0] })
     }
 
-    // MARK: the viewer's details
+    // MARK: one file
 
-    /// What the details need of a file: its path, its versions and its preview.
+    /// What the iPhone's file page needs of a file: its path, its versions and its preview.
     func inspect(_ entry: DriveEntry) async {
         if let detail = try? await api.driveEntry(entry.id) { entryDetails[entry.id] = detail }
         guard entry.isFile else { return }
@@ -1042,14 +1036,13 @@ final class DriveModel {
         }
     }
 
-    /// After a write: the page that is up, and what the viewer's details show.
+    /// After a write: the page that is up.
     private func refreshAfterWrite() async {
         changes += 1
         folderCounts = [:]
         switch place {
         case .drive:
             await reload()
-            if let entry = inspected { await inspect(entry) }
         case .trash:
             await loadTrash()
         case .storage:

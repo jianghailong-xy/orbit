@@ -182,12 +182,6 @@ public enum DriveLogic {
         path.split(separator: "/").last.map(String.init) ?? title
     }
 
-    /// The inspector's Path: `/Drive/a/b/name`.
-    public static func displayPath(_ path: String?) -> String? {
-        guard let path else { return nil }
-        return "/Drive" + (path.hasPrefix("/") ? path : "/" + path)
-    }
-
     /// A search result's folder: "Drive", "Drive/a/b".
     public static func searchFolder(_ folderPath: String?) -> String {
         guard let folderPath, folderPath != "/", !folderPath.isEmpty else { return title }
@@ -440,19 +434,7 @@ public enum DriveLogic {
         }
     }
 
-    // MARK: inspector
-
-    /// "PNG · 1.2 MB", "Folder".
-    public static func kindLine(_ entry: DriveEntry) -> String {
-        if entry.isFolder { return "Folder" }
-        let e = ext(entry.name)
-        return e.isEmpty ? formatSize(entry.sizeBytes) : "\(e.uppercased()) · \(formatSize(entry.sizeBytes))"
-    }
-
-    /// The Earlier row: "None", "1 version in Trash", "2 versions in Trash".
-    public static func earlierVersions(_ count: Int) -> String {
-        count == 0 ? "None" : "\(plural(count, "version", "versions")) in Trash"
-    }
+    // MARK: a file's share and versions
 
     /// The Shared row: the link pins this version, or an earlier one.
     public static func sharedLine(_ link: DriveShareLink) -> String {
@@ -496,7 +478,6 @@ public enum DriveLogic {
     }
 
     public static func shareTitle(_ name: String) -> String { "Share a link to “\(name)”?" }
-    public static func shareThisVersionTitle(_ name: String) -> String { "Share this version of “\(name)”?" }
     public static let shareDescription = "Anyone with the link can view and download this one file without signing in."
     public static let shareVersionNote =
         "The link shows the version you share; a later change is shared only when you share that version."
