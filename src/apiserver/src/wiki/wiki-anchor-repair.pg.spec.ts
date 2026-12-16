@@ -71,6 +71,8 @@ const changed = (path: string): WikiAnchor => ({ type: 'path', path, check: { st
 type Mode = { reviewMode: 'manual' | 'tiered' | 'automatic'; enabled: boolean };
 type Kind = { trust?: 'confirmed' | 'owner' | 'auto'; principle?: true; ownerRevision?: true; filedBy?: 'anchor-check' | 'agent' | 'owner' };
 interface Seeded { entryId: string; opId: string; changesetId: string }
+/** What a case changes of a finding; spelled out so that this file also compiles against the base, which had no moved or quoted. */
+type Over = Partial<WikiChallengeResearch> & { moved?: Record<string, string[]>; quoted?: string[] };
 
 /** An account, a space of its, and `filler` other live entries that set how much the breaker lets a run change. */
 async function space(h: Harness, mode: Mode, filler = 0) {
@@ -106,7 +108,7 @@ async function space(h: Harness, mode: Mode, filler = 0) {
       authorKind: kind.ownerRevision ? 'owner' : 'system', authorUserId: kind.ownerRevision ? ownerId : null } });
     const by = kind.filedBy ?? 'anchor-check';
     const changeset = await h.prisma.wikiChangeset.create({ data: {
-      ownerId, spaceId, origin: by === 'anchor-check' ? 'maintenance' : by, status: 'settled', decidedAt: new Date(),
+      ownerId, spaceId, origin: by === 'anchor-check' ? 'maintenance' : by, status: 'pending', expiresAt: new Date(Date.now() + 86_400_000),
       rationale: 'Anchor re-verification.',
     } });
     const reason = by === 'anchor-check' ? anchorChallengeReason(anchors, SHA) : 'I think this moved.';
@@ -125,7 +127,7 @@ async function space(h: Harness, mode: Mode, filler = 0) {
       report: { carry: { triage: challenges.map((one) => one.opId) } } } });
     let left = challenges.map((one) => one.opId);
     /** Save one finding, as the worker does: the finding and what is left of the selection in one transaction. */
-    const apply = async (one: Seeded, over: Partial<WikiChallengeResearch>) => {
+    const apply = async (one: Seeded, over: Over) => {
       const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
       left = left.filter((id) => id !== one.opId);
       // An assertion, not an annotation, so that this file also compiles against the base, which had no moved or quoted.
@@ -223,7 +225,7 @@ test('with no reference to be worked out, the keep is the owner\'s with the rese
 test('everything else about a confirmed entry is not changed by maintenance and reaches the owner as before', { skip, timeout: 120_000 }, async () => {
   const h = await boot();
   const fx = await space(h, { reviewMode: 'automatic', enabled: true });
-  const cases: Array<[string, Seeded, Partial<WikiChallengeResearch>]> = [
+  const cases: Array<[string, Seeded, Over]> = [
     ['amend', await fx.challenged([missing(GONE)]), { verdict: 'amend', summary: 'The engine is called Antigravity.' }],
     ['retire', await fx.challenged([missing(GONE)]), { verdict: 'retire' }],
     ['escalate', await fx.challenged([missing(GONE)]), { verdict: 'escalate' }],
