@@ -11,6 +11,9 @@ struct WorkspaceMachinePicker: View {
     var inHero = false
     @Environment(AppModel.self) private var app
     @State private var adding = false
+    #if os(iOS)
+    @State private var choosingMachine = false
+    #endif
 
     private struct Query: Equatable {
         let workspace: Agent
@@ -26,48 +29,7 @@ struct WorkspaceMachinePicker: View {
                 Button("Add a machine") { adding = true }
             }
             #if os(iOS)
-            if let machines = workspace.machines, machines.count > 1 {
-                Menu {
-                    Button { choose(nil) } label: {
-                        Text("Pick for me")
-                        if let autoDetail = copy.autoDetail { Text(autoDetail) }
-                    }
-                    ForEach(machines) { machine in
-                        Button { choose(machine.id) } label: {
-                            Text(machine.name)
-                            Text(copy.detail(machine))
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        if inHero && !copy.noMachineReady {
-                            Text("Runs on").foregroundStyle(pillQuiet)
-                        }
-                        Image(systemName: copy.noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
-                            .foregroundStyle(copy.noMachineReady ? pillWarning : pillQuiet)
-                        Text(copy.label)
-                            .foregroundStyle(copy.noMachineReady ? pillWarning : pillText)
-                        if console.explicitMachine != nil {
-                            Image(systemName: "pin.fill")
-                                .font(.orbitMicroLabel)
-                                .foregroundStyle(pillQuiet)
-                        }
-                        if inHero {
-                            Image(systemName: "chevron.down")
-                                .font(pillChevron)
-                                .foregroundStyle(pillQuiet)
-                        }
-                    }
-                }
-                .fixedSize()
-                .accessibilityLabel(copy.accessibility)
-            }
-            // Why no machine can be picked, as a line: the iPhone only. The Mac says it on the pill's tooltip and its
-            // Pick for me row, as the web does.
-            if console.explicitMachine == nil, let refusal = console.machinePreview?.message {
-                Text(refusal).foregroundStyle(.secondary)
-                    .multilineTextAlignment(inHero ? .center : .leading)
-            }
+            iosPlacement
             #endif
         }
         .font(.orbitLabel)
@@ -85,11 +47,57 @@ struct WorkspaceMachinePicker: View {
     }
 
     #if os(iOS)
+    /// The machine sits under the place chip as a quiet "Runs on" line that opens the Run on sheet
+    /// (iOS machine picker board, direction A). The same line and sheet serve wiki chat and the
+    /// states where the hero gives way to the pending bubble or status cards.
+    @ViewBuilder
+    private var iosPlacement: some View {
+        if let machines = workspace.machines, machines.count > 1 {
+            Button { choosingMachine = true } label: {
+                HStack(spacing: 6) {
+                    Text("Runs on")
+                        .foregroundStyle(lineInk)
+                    Image(systemName: machineIcon)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(lineInk)
+                    Text(copy.label)
+                        .foregroundStyle(copy.noMachineReady ? pillWarning : pillText)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(lineInk)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(copy.accessibility)
+            .accessibilityHint("Opens machine choices")
+            .sheet(isPresented: $choosingMachine) {
+                WorkspaceRunOnSheet(console: console, workspace: workspace, agents: agents,
+                                    managed: app.managedRunner?.status) { id in
+                    choose(id)
+                }
+            }
+        }
+        // Why no machine can be picked, as a line: the iPhone only. The Mac says it on the pill's tooltip and its
+        // Pick for me row, as the web does.
+        if console.explicitMachine == nil, let refusal = console.machinePreview?.message {
+            Text(refusal).foregroundStyle(.secondary)
+                .multilineTextAlignment(inHero ? .center : .leading)
+        }
+    }
+
+    /// iOS swaps the monitor for a full pin when the machine is pinned (direction A drawing).
+    private var machineIcon: String {
+        if copy.noMachineReady { return "exclamationmark.triangle" }
+        return console.explicitMachine != nil ? "pin.fill" : "desktopcomputer"
+    }
+
+    private var lineInk: Color { copy.noMachineReady ? pillWarning : pillQuiet }
     private var pillWarning: Color { .orange }
     private var pillText: Color { .primary }
     private var pillQuiet: Color { .secondary }
-    private var pillChevron: Font { .caption2.weight(.medium) }
-
     private var copy: MachinePillCopy { MachinePillCopy(console: console, agents: agents, app: app) }
 
     private func choose(_ id: String?) {
@@ -209,3 +217,178 @@ private struct MachinePillCopy {
         return [presence, clone, mode, reason].compactMap { $0 }.joined(separator: " · ")
     }
 }
+
+#if os(iOS)
+/// The "Run on" sheet on iOS (iOS machine picker board, direction A frame 3): Pick for me with the
+/// current recommendation, then the machines under "Pin for this session". Rows carry the same live
+/// detail the menu does; offline machines stay listed, dimmed and pinnable.
+private struct WorkspaceRunOnSheet: View {
+    let console: ConsoleModel
+    let workspace: Agent
+    let agents: AgentsModel
+    let managed: ManagedRunnerStatus?
+    let onPick: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var machines: [WorkspaceMachine] { workspace.machines ?? [] }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Text("Run on").font(.headline)
+                Spacer()
+            }
+            .overlay(alignment: .trailing) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .background(Color.secondary.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    autoRow
+                    Text("Pin for this session")
+                        .font(.caption2.weight(.semibold))
+                        .tracking(0.6)
+                        .textCase(.uppercase)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 18)
+                        .padding(.bottom, 6)
+                    ForEach(machines) { machine in
+                        machineRow(machine)
+                    }
+                    Text("Choosing a machine pins this session to it. Orbit tries the machines in the order set under Workspace → Machines.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 22)
+                        .padding(.top, 16)
+                        .padding(.bottom, 12)
+                }
+                .padding(.horizontal, 8)
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var autoDetail: String? {
+        if let refusal = console.machinePreview?.message { return refusal }
+        return console.automaticMachine.map { "Now: \($0.name) · first ready machine in priority order" }
+    }
+
+    private var automaticSelected: Bool { console.explicitMachine == nil }
+
+    private var autoRow: some View {
+        Button { onPick(nil); dismiss() } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Pick for me")
+                        .font(.body.weight(automaticSelected ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                    if let autoDetail {
+                        Text(autoDetail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if automaticSelected { selectedCheck }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(automaticSelected ? Color.primary.opacity(0.06) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(automaticSelected ? .isSelected : [])
+    }
+
+    private func machineRow(_ machine: WorkspaceMachine) -> some View {
+        let selected = console.explicitMachine?.id == machine.id
+        return Button { onPick(machine.id); dismiss() } label: {
+            HStack(spacing: 12) {
+                if let runner = agents.runnerRow(machine.runnerId) ?? machine.runner {
+                    MachineOSMark(runner: runner).frame(width: 22)
+                } else {
+                    Image(systemName: "desktopcomputer")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(machine.name)
+                        .font(.body.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(statusColor(machine))
+                            .frame(width: 6, height: 6)
+                        Text(detail(machine))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if selected { selectedCheck }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(presence(machine) == "Offline" ? 0.55 : 1)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var selectedCheck: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Color.accentColor)
+            .accessibilityHidden(true)
+    }
+
+    private func runner(_ machine: WorkspaceMachine) -> Runner? {
+        agents.runnerRow(machine.runnerId) ?? machine.runner
+    }
+
+    private func presence(_ machine: WorkspaceMachine) -> String {
+        let row = runner(machine)
+        return ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed)?.label
+            ?? (row.map(AgentListLogic.isOnline) == true ? "Online" : "Offline")
+    }
+
+    private func detail(_ machine: WorkspaceMachine) -> String {
+        let reason = console.machinePreview?.machines?.first { $0.machineId == machine.id }?.reason
+        let mode = machine.schedulingMode == "MANUAL" ? "Manual only" : nil
+        let clone = machine.cloneState == "FAILED" ? "Clone failed" : machine.cloneState == "CLONING" ? "Cloning" : nil
+        return [presence(machine), clone, mode, reason].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func statusColor(_ machine: WorkspaceMachine) -> Color {
+        if machine.cloneState == "FAILED" { return .red }
+        if machine.cloneState == "CLONING" { return .orange }
+        if presence(machine) == "Offline" { return .secondary }
+        return (runner(machine).map(AgentListLogic.isOnline) == true) ? .green : .secondary
+    }
+}
+#endif
