@@ -693,7 +693,16 @@ HPC's background jobs first, and a phase's driver would have died with them.
     - An fsync in the guest is honest today only because of a librbd default. With
       `rbd_cache_writethrough_until_flush=true`, librbd waits for the OSDs on every write until it sees a first flush,
       and none ever comes. So every write is slow, not only the synchronous ones: 188 ms in the median in a storm, against
-      0.09 ms with the patch. PENDING: the kill test.
+      0.09 ms with the patch.
+    - **That default is all that protects the data.** In `probes/fsync-kill.sh` (z-fsync-kill in bgj_c4051a76f7e2) a program in
+      the guest appended records, fsynced each one and only then reported it, until the daemon got SIGKILL. The next boot
+      looked for every record it had reported:
+
+      | librbd's cache | The guest | Reported | Lost |
+      | --- | --- | --- | --- |
+      | its default: write through until a first flush | sends no flush | 37 | 0 |
+      | write back | flushes, with the patch | 18 | 0 |
+      | write back | sends no flush | 3,553 | **3,534** |
     - The guest's own switch, `echo "write back" > /sys/block/vda/cache_type`, ends the VM (bgj_2ad399e05b17). Cloud
       Hypervisor v54.1 passes the change on with the flag 1 (`WRITABLE` in the rust-vmm `vhost` crate), which the
       vhost-user protocol and QEMU read as "live migration". The daemon refuses it
