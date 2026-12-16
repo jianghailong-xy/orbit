@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -19,10 +20,10 @@ import (
 )
 
 const (
-	containerTestRunnerID = "0b6f5f6e-6f0a-4c5e-9b9e-2a3c4d5e6f70"
-	containerTestPodUID   = "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
-	containerTestMiddlePodUID    = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-	containerTestConversationID  = "4f1c2b8e-0d3a-4e5f-9a6b-7c8d9e0f1a2b"
+	containerTestRunnerID       = "0b6f5f6e-6f0a-4c5e-9b9e-2a3c4d5e6f70"
+	containerTestPodUID         = "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
+	containerTestMiddlePodUID   = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	containerTestConversationID = "4f1c2b8e-0d3a-4e5f-9a6b-7c8d9e0f1a2b"
 )
 
 type containerFixture struct {
@@ -67,15 +68,15 @@ func newContainerFixture(t *testing.T) *containerFixture {
 		tokenPath:           tokenPath,
 		registerWriteConfig: true,
 		env: map[string]string{
-			"PATH":                              "/usr/bin:/bin",
-			"ORBIT_RUNNER_SERVER_URL":           "https://control.example.test",
-			"ORBIT_RUNNER_NAME":                 "isolated-fixture",
-			"ORBIT_RUNNER_MAX_CONCURRENT":       "1",
+			"PATH":                               "/usr/bin:/bin",
+			"ORBIT_RUNNER_SERVER_URL":            "https://control.example.test",
+			"ORBIT_RUNNER_NAME":                  "isolated-fixture",
+			"ORBIT_RUNNER_MAX_CONCURRENT":        "1",
 			"ORBIT_RUNNER_ENROLLMENT_TOKEN_FILE": tokenPath,
-			"ORBIT_SESSION_ID":                  "must-not-reach-runner",
-			"ORBIT_SERVICE_TOKEN":               "must-not-reach-runner",
-			"KUBECONFIG":                        "/must-not-reach-runner",
-			"DOCKER_HOST":                       "unix:///must-not-reach-runner",
+			"ORBIT_SESSION_ID":                   "must-not-reach-runner",
+			"ORBIT_SERVICE_TOKEN":                "must-not-reach-runner",
+			"KUBECONFIG":                         "/must-not-reach-runner",
+			"DOCKER_HOST":                        "unix:///must-not-reach-runner",
 		},
 	}
 
@@ -613,15 +614,43 @@ func TestContainerUncertainRegistrationAndReconciliation(t *testing.T) {
 	t.Run("signal during enrollment forwarded and returns 128+sig", func(t *testing.T) {
 		f := newContainerFixture(t)
 		// Real subprocess sleeping until SIGTERM, verifying defaultRunRegister forwards signal immediately.
+		marker := filepath.Join(f.scratch, "fake-orbit-ready")
+		f.env["ENROLLMENT_TEST_MARKER"] = marker
 		script := filepath.Join(f.scratch, "fake-orbit.sh")
-		if err := os.WriteFile(script, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		if err := os.WriteFile(script, []byte("#!/bin/sh\n: > \"$ENROLLMENT_TEST_MARKER\"\nexec sleep 30\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		f.b.orbitBin = script
 		f.b.runRegister = f.b.defaultRunRegister
+		stop := make(chan struct{})
+		var signalSent sync.WaitGroup
+		signalSent.Add(1)
 		go func() {
-			time.Sleep(150 * time.Millisecond)
+			defer signalSent.Done()
+			deadline := time.Now().Add(30 * time.Second)
+			for {
+				if _, err := os.Stat(marker); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					return
+				}
+				select {
+				case <-stop:
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
 			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		}()
+		defer func() {
+			close(stop)
+			signalSent.Wait()
 		}()
 		err := f.b.dispatch([]string{"run"})
 		var exitErr *containerExitError
@@ -1201,17 +1230,17 @@ func setupEarlierVolume(t *testing.T, f *containerFixture) map[string]string {
 	earlier := containerEarlierHome
 	home := filepath.Join(f.b.root, "home")
 	files := map[string]string{
-		".orbit/config.json": `{"autoInstallEngines":false,"labels":[],"maxConcurrent":1,"name":"orbit-managed","runnerId":"` + containerTestRunnerID + `","runnerToken":"generation-1-credential","serverUrl":"https://control.example.test","workDir":"` + earlier + `/orbit-repos/default"}`,
-		".orbit/container-identity.json": `{"layoutVersion":1,"runnerId":"` + containerTestRunnerID + `","serverUrl":"https://control.example.test","workDir":"` + earlier + `/orbit-repos/default"}`,
-		".orbit/managed-instance.json":   `{"generation":1,"podUid":"` + containerTestPodUID + `","runnerId":"` + containerTestRunnerID + `"}`,
-		".orbit/container.lock":          "",
+		".orbit/config.json":              `{"autoInstallEngines":false,"labels":[],"maxConcurrent":1,"name":"orbit-managed","runnerId":"` + containerTestRunnerID + `","runnerToken":"generation-1-credential","serverUrl":"https://control.example.test","workDir":"` + earlier + `/orbit-repos/default"}`,
+		".orbit/container-identity.json":  `{"layoutVersion":1,"runnerId":"` + containerTestRunnerID + `","serverUrl":"https://control.example.test","workDir":"` + earlier + `/orbit-repos/default"}`,
+		".orbit/managed-instance.json":    `{"generation":1,"podUid":"` + containerTestPodUID + `","runnerId":"` + containerTestRunnerID + `"}`,
+		".orbit/container.lock":           "",
 		".orbit/runs/session-1/meta.json": `{"codexStateHome":"` + earlier + `/.codex"}`,
 		".orbit/worktrees/session-1/.git": "gitdir: " + earlier + "/orbit-repos/project/.git/worktrees/session-1\n",
 		".codex/auth.json":                "codex sign-in",
 		".claude/.credentials.json":       "claude sign-in",
 		".claude/projects/-var-lib-orbit-home--orbit-worktrees-session-1/" + containerTestConversationID + ".jsonl": "conversation\n",
-		".claude/projects/-root-elsewhere/other.jsonl":                                                     "another folder's\n",
-		"orbit-repos/project/README.md":                                                                    "somebody's work",
+		".claude/projects/-root-elsewhere/other.jsonl":                                                              "another folder's\n",
+		"orbit-repos/project/README.md":                                                                             "somebody's work",
 	}
 	writeFilesMap(t, home, files)
 	_ = os.MkdirAll(filepath.Join(home, "orbit-repos/default"), 0o700)
@@ -1225,10 +1254,10 @@ func setupUnusedRootHome(t *testing.T, f *containerFixture) map[string]string {
 	t.Helper()
 	root := f.b.root
 	files := map[string]string{
-		".orbit/config.json": `{"autoInstallEngines":false,"labels":[],"maxConcurrent":1,"name":"Orbit Cloud","runnerId":"` + containerTestRunnerID + `","runnerToken":"empty-home-credential","serverUrl":"https://control.example.test","workDir":"` + filepath.Join(root, "orbit-repos") + `"}`,
-		".orbit/container-identity.json": `{"layoutVersion":1,"runnerId":"` + containerTestRunnerID + `","serverUrl":"https://control.example.test","workDir":"` + filepath.Join(root, "orbit-repos") + `"}`,
-		".orbit/managed-instance.json":   `{"generation":1,"podUid":"` + containerTestMiddlePodUID + `","runnerId":"` + containerTestRunnerID + `"}`,
-		".orbit/container.lock":          "",
+		".orbit/config.json":              `{"autoInstallEngines":false,"labels":[],"maxConcurrent":1,"name":"Orbit Cloud","runnerId":"` + containerTestRunnerID + `","runnerToken":"empty-home-credential","serverUrl":"https://control.example.test","workDir":"` + filepath.Join(root, "orbit-repos") + `"}`,
+		".orbit/container-identity.json":  `{"layoutVersion":1,"runnerId":"` + containerTestRunnerID + `","serverUrl":"https://control.example.test","workDir":"` + filepath.Join(root, "orbit-repos") + `"}`,
+		".orbit/managed-instance.json":    `{"generation":1,"podUid":"` + containerTestMiddlePodUID + `","runnerId":"` + containerTestRunnerID + `"}`,
+		".orbit/container.lock":           "",
 		".orbit/runs/session-1/meta.json": `{"sessionUuid":"` + containerTestConversationID + `"}`,
 		".orbit/logs/runner.log":          "started on an empty home\n",
 		".claude.json":                    "{}",

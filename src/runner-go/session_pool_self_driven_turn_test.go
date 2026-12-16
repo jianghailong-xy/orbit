@@ -1,9 +1,9 @@
 package main
 
 import (
-	"fmt"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -136,6 +136,39 @@ func superviseClaudeSessionVia(t *testing.T, pool *sessionPool, execDir string, 
 		}
 	})
 	return s
+}
+
+// stopRemoteSubagentsOnCleanup makes sure no remote SubAgent this session follows outlives the test: it captures the
+// session's job service while the session is still serving, then at cleanup cancels each remote run's context and
+// waits for its follower to return, before the test server closes.
+func (s *supervisedSession) stopRemoteSubagentsOnCleanup(t *testing.T) {
+	t.Helper()
+	value, ok := bgSessionServices.Load(decodeSessionID(s.job.SessionID))
+	if !ok {
+		t.Fatalf("session %s has no background job service", s.job.SessionID)
+	}
+	svc, ok := value.(*bgJobService)
+	if !ok {
+		t.Fatalf("background job service of session %s has type %T", s.job.SessionID, value)
+	}
+	t.Cleanup(func() {
+		svc.subagents.mu.Lock()
+		var remote []*subagentRun
+		for _, run := range svc.subagents.runs {
+			if run.workspace != "" {
+				run.cancel()
+				remote = append(remote, run)
+			}
+		}
+		svc.subagents.mu.Unlock()
+		for _, run := range remote {
+			select {
+			case <-run.done:
+			case <-time.After(30 * time.Second):
+				t.Errorf("remote SubAgent %s of session %s kept polling after its context was cancelled", run.id, s.job.SessionID)
+			}
+		}
+	})
 }
 
 func (s *supervisedSession) serve(w http.ResponseWriter, r *http.Request) {

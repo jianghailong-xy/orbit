@@ -157,12 +157,13 @@ func TestScanAgentDirsBoundsOriginProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	// Long enough for a loaded host to start the first git, and far from the 30 s the second one stalls for.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	start := time.Now()
 	got := scanAgentDirs(ctx, []AgentDirTarget{{AgentID: "repo", WorkDir: binDir}})
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("origin probe took %s, want <1s", elapsed)
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Fatalf("origin probe took %s, want it cut off at the scan's deadline", elapsed)
 	}
 	if len(got) != 1 || !got[0].IsGitRepo || got[0].RepoURL != "" {
 		t.Fatalf("probe = %#v, want absent repoUrl when origin query times out", got)

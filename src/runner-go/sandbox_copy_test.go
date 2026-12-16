@@ -133,3 +133,25 @@ func TestSandboxExecSaysTheServerRestartedWhenItClosed1012(t *testing.T) {
 		t.Errorf("%d connections, want the one that was closed", relay.count())
 	}
 }
+
+// An exit 0 from the sandbox while the tar is still being written is not a finished copy.
+func TestCopyEndedBeforeItWasAllSentFails(t *testing.T) {
+	t.Setenv("ORBIT_SESSION_ID", "")
+	relay := newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		c := relayAccept(t, w, r)
+		_, _, _ = c.Read(context.Background())
+		relayControl(c, map[string]interface{}{"type": "exit", "code": 0})
+		_ = c.Close(websocket.StatusNormalClosure, "")
+	})
+	c, _, _, _ := newTestExecClient(t, relay, nil)
+	release := make(chan struct{})
+	defer close(release)
+	err := streamIntoSandbox(context.Background(), c, "/work", func(w io.Writer) error {
+		_, err := w.Write([]byte("first"))
+		<-release
+		return err
+	})
+	if err == nil || err.Error() != "the sandbox ended the copy before it was all sent" {
+		t.Fatalf("err = %v, want the early end named", err)
+	}
+}

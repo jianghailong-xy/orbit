@@ -143,6 +143,7 @@ TestAntigravityGooglePTYStartsATerminal | engines | Unix-only file: Google sign-
 TestAntigravityGooglePrivateCommand | engines | Linux-only file: Google sign-in through /dev/stdin and chmod'd fake agy [antigravity_google_linux_test.go]
 TestAntigravityGooglePrivateProbeCommand | engines | Linux-only file: Google sign-in through /dev/stdin and chmod'd fake agy [antigravity_google_linux_test.go]
 TestAntigravityGoogleProbeNetworkFailureIsUnknown | engines | Linux-only file: Google sign-in through /dev/stdin and chmod'd fake agy [antigravity_google_linux_test.go]
+TestAntigravityGoogleProbeReadsHowTheCheckEnded | engines | Linux-only file: Google sign-in through /dev/stdin and chmod'd fake agy [antigravity_google_linux_test.go]
 TestAntigravityGoogleProbeReplay | engines | Linux-only file: Google sign-in through /dev/stdin and chmod'd fake agy [antigravity_google_linux_test.go]
 TestAntigravityGoogleProbeTimeout | engines | Linux-only file: Google sign-in through /dev/stdin and chmod'd fake agy [antigravity_google_linux_test.go]
 TestAntigravityGoogleSessionAPIKeyModeIsUnchanged | engines | Linux-only file: Google sign-in session over /dev/stdin, /dev/null and symlinked homes [antigravity_google_session_linux_test.go]
