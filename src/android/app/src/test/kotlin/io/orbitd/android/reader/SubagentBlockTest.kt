@@ -121,6 +121,22 @@ class SubagentBlockTest {
             block.details)
     }
 
+    /** A workspace with several machines (docs/mocks/agents-list-machines): the server names the machine, and the Agents list
+     * says only that; a run without one keeps its workspace. */
+    @Test fun aMultiMachineWorkspaceNamesTheMachine() {
+        fun at(machine: String?, minute: Int, status: String = "DONE") = SubagentRun.from(json("""{"toolUseId":"toolu_$minute",
+            "type":"general","background":true,"status":"$status","costUsd":0,"description":"Shoot iPad","engine":"claude",
+            "workspaceName":"orbit-ws01",${machine?.let { "\"machineName\":\"$it\"," } ?: ""}
+            "createdAt":"2026-11-11T08:0$minute:00.000Z","endedAt":null}""").jsonObject)!!
+        val mac = at("mac-studio", 3, "RUNNING")
+        assertEquals("mac-studio", mac.place)
+        assertEquals("orbit-ws01", at(null, 1).place)
+        val summary = SubagentSessionSummary.make(listOf(at("mac-studio", 1), at("orbit-ws01", 2), mac))!!
+        assertEquals(listOf(SubagentSessionSummary.MachineCount("mac-studio", 2), SubagentSessionSummary.MachineCount("orbit-ws01", 1)),
+            summary.machines)
+        assertEquals("Agents: Shoot iPad, on mac-studio", summary.spoken)
+    }
+
     @Test fun anOlderServerWithoutWhyStillDecodesAndFallsBackToTheReasons() {
         val run = SubagentRun.from(json("""{"toolUseId":"toolu_sa","type":"explore","background":false,"status":"DONE","level":"S",
             "model":"deepseek-chat","modelLabel":"DeepSeek Chat","effort":null,"reasons":["Tier S, set by the built-in explore default","Optimize For: Cost"],

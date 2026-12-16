@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { ForbiddenException } from '@nestjs/common';
 import { AgentProvider, PermissionMode } from '@orbit/shared';
 import {
+  isWiderThanParent,
   isWiderThanStarter,
   modeLimitsWhatItStarts,
+  modesASubagentMayRunIn,
   modesItMayStart,
   PERMISSION_MODE_WIDER_THAN_SESSION,
   SESSION_WIDER_THAN_CALLER,
@@ -66,12 +68,44 @@ test('the one exception is a Codex session in Don\'t Ask starting another', () =
 
 test('Auto on an engine whose Auto reviews nothing is as wide as Bypass', () => {
   const starter = { mode: DONT_ASK, engine: AgentProvider.CLAUDE };
-  for (const engine of [AgentProvider.KIMI, AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY]) {
+  for (const engine of [AgentProvider.KIMI, AgentProvider.OPENCODE]) {
     assert.equal(isWiderThanStarter(starter, AUTO, engine), true, engine);
   }
-  for (const engine of [AgentProvider.CLAUDE, AgentProvider.CODEX, AgentProvider.DSH, AgentProvider.CURSOR]) {
+  for (const engine of [
+    AgentProvider.CLAUDE, AgentProvider.CODEX, AgentProvider.DSH, AgentProvider.CURSOR, AgentProvider.ANTIGRAVITY,
+  ]) {
     assert.equal(isWiderThanStarter(starter, AUTO, engine), false, engine);
   }
+});
+
+test("Antigravity Auto counts as Auto for sessions and Bypass for SubAgents", () => {
+  const agy = AgentProvider.ANTIGRAVITY;
+  // Don't Ask starts it, as it starts Auto on Claude Code; the narrower modes still may not.
+  assert.deepEqual(modesItMayStart({ mode: DONT_ASK, engine: AgentProvider.CLAUDE }, agy).sort(), [...MAY_START[DONT_ASK]].sort());
+  for (const mode of [PLAN, DEFAULT, ACCEPT_EDITS]) {
+    assert.equal(isWiderThanStarter({ mode, engine: AgentProvider.CLAUDE }, AUTO, agy), true, mode);
+  }
+  for (const mode of [DONT_ASK, AUTO]) {
+    const parent = { mode, engine: agy };
+    assert.equal(isWiderThanStarter(parent, AUTO, agy), false, mode);
+    assert.equal(isWiderThanParent(parent, AUTO, agy), true, mode);
+    assert.equal(modesASubagentMayRunIn(parent, agy).includes(AUTO), false, mode);
+    const refusal = widerModeRefusal(mode, AUTO, agy, 'Ask the owner.', 'subagent');
+    assert.match((refusal.getResponse() as { message: string }).message, /runs as bypassPermissions/);
+  }
+  assert.equal(isWiderThanParent({ mode: BYPASS, engine: agy }, AUTO, agy), false);
+  const autoParent = { mode: AUTO, engine: AgentProvider.CLAUDE };
+  assert.equal(isWiderThanParent(autoParent, AUTO, agy), true);
+  // Kimi and OpenCode keep counting as Bypass under an Auto parent.
+  for (const engine of [AgentProvider.KIMI, AgentProvider.OPENCODE]) {
+    assert.equal(isWiderThanParent(autoParent, AUTO, engine), true, engine);
+    assert.deepEqual(modesASubagentMayRunIn(autoParent, engine).sort(), [PLAN, DEFAULT, ACCEPT_EDITS, DONT_ASK].sort(), engine);
+  }
+  // A session refusal describes the requested Auto mode.
+  const refusal = widerModeRefusal(DEFAULT, AUTO, agy, 'Ask the owner.');
+  assert.doesNotMatch((refusal.getResponse() as { message: string }).message, /runs as|bypassPermissions/);
+  const onOpenCode = widerModeRefusal(DONT_ASK, AUTO, AgentProvider.OPENCODE, 'Ask the owner.');
+  assert.match((onOpenCode.getResponse() as { message: string }).message, /that mode runs as bypassPermissions/);
 });
 
 test('an engine nobody has named yet is judged by the mode\'s name', () => {

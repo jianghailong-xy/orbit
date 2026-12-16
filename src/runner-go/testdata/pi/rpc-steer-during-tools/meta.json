@@ -1,0 +1,8 @@
+{
+  "piPackage": "@earendil-works/pi-coding-agent",
+  "piVersion": "1.9.1",
+  "sourceJobId": "bgj_d231ca3536d8",
+  "stdinLines": 3,
+  "stdoutLines": 44,
+  "description": "Bare prompt rejection while streaming, mid-tool steer command, queue_update lifecycle, both tools completing before steer delivery, and target-bound orbit-claim-receipt status frame."
+}

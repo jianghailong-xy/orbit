@@ -27,6 +27,7 @@ const RUNTIME_LABEL: Record<AgentProvider, string> = {
   [AgentProvider.DSH]: 'DeepSeek Harness',
   [AgentProvider.GROK]: ENGINE_CLI_NAMES[AgentProvider.GROK],
   [AgentProvider.CURSOR]: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
+  [AgentProvider.PI]: ENGINE_CLI_NAMES[AgentProvider.PI],
 };
 
 /** Why a session cannot move at all (§5.2, "会话自身"). */
@@ -125,7 +126,8 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
     s.runtime === AgentProvider.ANTIGRAVITY ||
     s.runtime === AgentProvider.DSH ||
     s.runtime === AgentProvider.CURSOR ||
-    s.runtime === AgentProvider.GROK
+    s.runtime === AgentProvider.GROK ||
+    s.runtime === AgentProvider.PI
   ) {
     return refuse(`Moving ${RUNTIME_LABEL[s.runtime]} sessions isn't supported yet.`);
   }

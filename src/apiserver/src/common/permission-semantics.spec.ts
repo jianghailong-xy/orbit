@@ -73,6 +73,7 @@ test('Auto and Bypass are honored by supported runtimes; DeepSeek Harness honors
     [AgentProvider.GROK]: { u: 'allow', h: true },
     // Cursor CLI's Bypass is `--force`; its Auto is the runner's own review of each request.
     [AgentProvider.CURSOR]: { u: 'allow', h: true },
+    [AgentProvider.PI]: { u: 'allow', h: true },
   };
   for (const mode of [PermissionMode.AUTO, PermissionMode.BYPASS]) {
     for (const provider of Object.values(AgentProvider)) {
@@ -92,7 +93,7 @@ test('Auto is available on DeepSeek Harness and only Claude gates it per model',
   assert.equal(autoAvailable(AgentProvider.CODEX, 'gpt-5.6-sol'), true);
   assert.equal(autoAvailable(AgentProvider.KIMI, 'any-local-alias'), true);
   assert.equal(autoAvailable(AgentProvider.OPENCODE, ''), true);
-  // agy runs it as --dangerously-skip-permissions, on any model it lists.
+  // agy runs it as accept-edits plus Orbit's own review, on any model it lists.
   assert.equal(autoAvailable(AgentProvider.ANTIGRAVITY, 'gemini-3.1-pro'), true);
   assert.equal(autoAvailable(AgentProvider.CLAUDE, 'claude-opus-5'), true);
   assert.equal(autoAvailable(AgentProvider.CLAUDE, 'claude-haiku-4-5'), false);
