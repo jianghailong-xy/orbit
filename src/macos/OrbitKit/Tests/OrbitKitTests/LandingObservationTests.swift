@@ -199,6 +199,16 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.headingLine(backfill, now: now), "Reached main without your confirmation: 5 tasks")
         XCTAssertEqual(doors(backfill).map { [$0[0], $0[1]] }, [["Accept", "primary"]])
 
+        // The card reads the title as two lines: the status, and the work it is about.
+        XCTAssertTrue(ExceptionCards.landedTitleParts(landed.title)
+            == ("Reached main without your confirmation", "Fix the login redirect"))
+        XCTAssertTrue(ExceptionCards.landedTitleParts(backfill.title)
+            == ("Reached main without your confirmation", "5 tasks"))
+        XCTAssertTrue(ExceptionCards.landedTitleParts("Reached release/2.0 without your confirmation: Ship it")
+            == ("Reached release/2.0 without your confirmation", "Ship it"))
+        XCTAssertTrue(ExceptionCards.landedTitleParts("Something else")
+            == (ExceptionCards.landedTitle, "Something else"))
+
         // It is in the owner's group, so the conversation draws a card for it.
         let items = ProjectOpenItemsView(needsYou: [landed, backfill])
         XCTAssertEqual(ExceptionCards.cards(items).map(\.itemId), [landed.itemId, backfill.itemId])

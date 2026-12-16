@@ -1041,6 +1041,21 @@ public enum ExceptionCards {
         if isPause { return pauseTitle }
         return kind == .landedWithoutConfirmation ? landedTitle : escalatedTitle
     }
+
+    /// A `LANDED_WITHOUT_CONFIRMATION` title — `Reached <branch> without your confirmation: <work>` —
+    /// as its card's two lines: the status, and the work it is about. A title that does not read
+    /// that way keeps whole as the heading under the kind word. The browser's `landedTitleParts`.
+    public static func landedTitleParts(_ title: String) -> (status: String, subject: String) {
+        let prefix = "Reached "
+        let marker = " without your confirmation: "
+        guard title.hasPrefix(prefix), let range = title.range(of: marker),
+              range.lowerBound > title.index(title.startIndex, offsetBy: prefix.count),
+              range.upperBound < title.endIndex else {
+            return (landedTitle, title)
+        }
+        return (String(title[..<range.lowerBound]) + " without your confirmation",
+                String(title[range.upperBound...]))
+    }
     /// §7.5's provenance mark, the same one the merge and question cards carry.
     public static let provenance = "FROM ORBIT"
     public static let provenanceTitle =

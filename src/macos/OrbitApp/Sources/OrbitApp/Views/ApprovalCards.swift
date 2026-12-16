@@ -5811,7 +5811,38 @@ private struct OwnerItemCardView: View {
         return row
     }
 
+    /// The item, when it is drawn as its own card: work that reached the branch without the owner's
+    /// confirmation (§10.7), still open and with no repair on it. Once it is accepted or has gone,
+    /// the compact receipt below says so.
+    private func landedRow(_ standing: OwnerItemStanding) -> ProjectOpenItemRow? {
+        guard !isPause, shownReceipt == nil, case .open(let row) = standing,
+              row.kind == .landedWithoutConfirmation, !ExceptionCards.fixing(row) else { return nil }
+        return row
+    }
+
     var body: some View {
+        if let landed = landedRow(standing) {
+            LandedItemCard(row: landed,
+                           sessionLink: ExceptionCards.presses(landed, mergeCard: console.mergeCardPromotionID)
+                               .contains { $0.action == .openTaskSession }
+                               ? ExceptionCards.openTaskSessionLink(landed) : nil,
+                           canAccept: ExceptionCards.presses(landed, mergeCard: console.mergeCardPromotionID)
+                               .contains { $0.action == .accept } && ExceptionCards.addressed(landed, .accept),
+                           sending: sending,
+                           accept: { accept(landed) },
+                           chat: {
+                               PlatformHaptics.tap()
+                               console.startOwnerItemReply(landed, isPause: false)
+                           })
+                .onChange(of: standing, initial: true) { _, now in
+                    if case .open(let row) = now { lastKind = row.kind }
+                }
+        } else {
+            exceptionCard
+        }
+    }
+
+    private var exceptionCard: some View {
         let standing = self.standing
         let whoFixes = whoFixesRow(standing)
         let shownRow: ProjectOpenItemRow? = {
@@ -6525,6 +6556,155 @@ private struct OwnerItemCardView: View {
 /// progress card (`ProjectMergeCardView`). The coordinator conversation keeps one line where each
 /// moment happened (`PromotionEventLine`, `PromotionReceiptLine`), and both places open the same
 /// review below, which reads whichever host opened it through `PromotionReviewSource`.
+/// Work that reached the branch without the owner's confirmation (§10.7), while it waits on them —
+/// the browser's `LandedItemCard`. Nothing failed, so it is not the amber exception chrome: a neutral
+/// card with a small amber status, the work's name as its heading, the commit and a way into its
+/// session, then one hairline and the decision — Accept beside Chat about this, which is how a revert
+/// is asked for — with whose it is and for how long.
+private struct LandedItemCard: View {
+    let row: ProjectOpenItemRow
+    let sessionLink: URL?
+    let canAccept: Bool
+    let sending: Bool
+    let accept: () -> Void
+    let chat: () -> Void
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let parts = ExceptionCards.landedTitleParts(row.title)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                (Text(Image(systemName: "arrow.triangle.merge")) + Text(" " + parts.status))
+                    .font(.orbitLabel.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Text(ExceptionCards.provenance)
+                    .font(.orbitMicroLabel.weight(.semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                    .help(ExceptionCards.provenanceTitle)
+            }
+            Text(parts.subject)
+                #if os(iOS)
+                .font(.orbitHeading(3))
+                #else
+                .font(.orbitHeading(1).weight(.semibold))
+                #endif
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 10)
+            facts.padding(.top, 6)
+            Divider().padding(.vertical, 14)
+            Text(ExceptionCards.requiredAction(row))
+                .font(.orbitProse)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            foot.padding(.top, 14)
+        }
+        .padding(ApprovalMetrics.padding + 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background, in: RoundedRectangle(cornerRadius: ApprovalMetrics.radius + 2))
+        .overlay {
+            RoundedRectangle(cornerRadius: ApprovalMetrics.radius + 2)
+                .strokeBorder(Color.secondary.opacity(0.25))
+        }
+    }
+
+    /// The receipt — the commit on the branch and how Orbit knows — and the way into its session:
+    /// side by side where there is room, the link under it on a phone.
+    @ViewBuilder private var facts: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 4) {
+            receipt
+            sessionButton
+        }
+        #else
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            receipt
+            Spacer(minLength: 0)
+            sessionButton
+        }
+        #endif
+    }
+
+    @ViewBuilder private var receipt: some View {
+        if !row.detailLine.isEmpty {
+            Text(row.detailLine)
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var sessionButton: some View {
+        if let sessionLink {
+            Button {
+                PlatformHaptics.tap()
+                openURL(sessionLink)
+            } label: {
+                (Text(ExceptionCards.actionLabel(row, .openTaskSession) ?? "Open task session")
+                    + Text(" ") + Text(Image(systemName: "arrow.right")))
+                    .font(.orbitLabel.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            #if os(iOS)
+            .frame(minHeight: 44, alignment: .leading)
+            #endif
+        }
+    }
+
+    /// Accept and Chat about this, then whose it is: on one row on macOS, the two presses sharing a
+    /// row over the owner line on a phone — stacked when the text is too large for two side by side.
+    @ViewBuilder private var foot: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { presses }
+                VStack(spacing: 10) { presses }
+            }
+            owner
+        }
+        #else
+        HStack(alignment: .center, spacing: 10) {
+            presses
+            Spacer(minLength: 12)
+            owner
+        }
+        #endif
+    }
+
+    @ViewBuilder private var presses: some View {
+        if canAccept {
+            Button(action: accept) {
+                Text(ExceptionCards.actionLabel(row, .accept) ?? "Accept").approvalActionLabel()
+            }
+            .buttonStyle(.borderedProminent)
+            #if os(iOS)
+            .controlSize(.large)
+            #endif
+            .disabled(sending)
+        }
+        Button(action: chat) {
+            Label(Approvals.chatAction, systemImage: "bubble.left").approvalActionLabel()
+        }
+        .buttonStyle(.bordered)
+        #if os(iOS)
+        .controlSize(.large)
+        #endif
+        .disabled(sending)
+    }
+
+    private var owner: some View {
+        Text(ExceptionCards.ownerLine(row))
+            .font(.orbitLabel).foregroundStyle(.secondary)
+            .lineLimit(1)
+    }
+}
+
 struct PromotionReviewTarget: Identifiable {
     let id: String
 }
