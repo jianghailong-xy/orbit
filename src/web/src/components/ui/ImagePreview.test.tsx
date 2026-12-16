@@ -500,8 +500,7 @@ describe('what a caller adds to the viewer', () => {
         items={ITEMS}
         current={1}
         onCurrentChange={onChange}
-        stage={<div className="doc">Document</div>}
-        aside={<input className="aside-input" />}
+        stage={<input className="stage-input" />}
       />,
     );
     const popup = document.querySelector('.orbit-image-preview')!;
@@ -510,7 +509,7 @@ describe('what a caller adds to the viewer', () => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', metaKey: true, bubbles: true, cancelable: true }));
     });
     expect(onChange).not.toHaveBeenCalled();
-    const input = popup.querySelector<HTMLInputElement>('.aside-input')!;
+    const input = popup.querySelector<HTMLInputElement>('.stage-input')!;
     input.focus();
     await key(input, 'ArrowRight');
     expect(onChange).not.toHaveBeenCalled();
@@ -540,8 +539,7 @@ describe('what a caller adds to the viewer', () => {
           onClose={onClose}
           items={ITEMS}
           current={0}
-          stage={<div className="doc">Document</div>}
-          aside={<input className="aside-input" />}
+          stage={<input className="stage-input" />}
         />,
       );
       const popup = document.querySelector<HTMLElement>('.orbit-image-preview')!;
@@ -572,7 +570,7 @@ describe('what a caller adds to the viewer', () => {
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true, cancelable: true }));
       });
       expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(false);
-      const input = popup.querySelector<HTMLInputElement>('.aside-input')!;
+      const input = popup.querySelector<HTMLInputElement>('.stage-input')!;
       input.focus();
       await key(input, 'f');
       expect(popup.classList.contains('orbit-image-preview-fullscreen')).toBe(false);

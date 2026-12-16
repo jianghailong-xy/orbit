@@ -3,11 +3,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
-import { DownloadOutlined, FileOutlined, FolderOutlined, InfoCircleOutlined, LinkOutlined } from '@ant-design/icons';
+import { DownloadOutlined, FileOutlined, FolderOutlined, LinkOutlined } from '@ant-design/icons';
 import Markdown from '../Markdown';
 import { Button } from '../ui/Button';
 import { ImagePreview, type ImagePreviewAction } from '../ui/ImagePreview';
-import { OverlayScope } from '../ui/Overlay';
 import {
   codeLanguage,
   downloadDriveFile,
@@ -135,7 +134,6 @@ export function DriveViewer({
   onClose,
   onShare,
   onShowInDrive,
-  details,
 }: {
   files: readonly DriveEntry[];
   file: DriveEntry;
@@ -144,13 +142,11 @@ export function DriveViewer({
   onClose: () => void;
   onShare?: () => void;
   onShowInDrive?: () => void;
-  details?: (file: DriveEntry) => ReactNode;
 }) {
   const toast = useToast();
   const client = useQueryClient();
   const current = Math.max(0, files.indexOf(file));
   const { urls, failed } = usePreviewBlobUrls(files, current);
-  const [showDetails, setShowDetails] = useState(false);
   const picture = pictureType(file.name) != null;
   const tooLarge = picture && file.sizeBytes > PICTURE_PREVIEW_BYTES;
   // The text on either side is read ahead, as the pictures are.
@@ -167,17 +163,6 @@ export function DriveViewer({
       onClick: () => void downloadDriveEntry(toast, file.id, file.name),
     },
     ...(onShare ? [{ key: 'share', label: 'Share link…', icon: <LinkOutlined aria-hidden />, onClick: onShare }] : []),
-    ...(details
-      ? [
-          {
-            key: 'details',
-            label: 'Details',
-            icon: <InfoCircleOutlined aria-hidden />,
-            pressed: showDetails,
-            onClick: () => setShowDetails((shown) => !shown),
-          },
-        ]
-      : []),
     ...(onShowInDrive
       ? [
           {
@@ -211,8 +196,6 @@ export function DriveViewer({
           />
         )
       }
-      aside={details && showDetails ? <OverlayScope>{details(file)}</OverlayScope> : undefined}
-      onAsideClose={() => setShowDetails(false)}
       caption={
         <div className="files-viewer-caption">
           <div className="files-viewer-name" title={file.name}>{file.name}</div>

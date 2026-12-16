@@ -338,8 +338,7 @@ span.files-title-parent {
   opacity: 1;
 }
 .files-row-more,
-.files-row-download,
-.files-pane-more {
+.files-row-download {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -352,8 +351,7 @@ span.files-title-parent {
   padding: 0;
   border-radius: 6px;
 }
-.files-row-more:hover,
-.files-pane-more:hover {
+.files-row-more:hover {
   background: var(--bg-hover-strong);
   color: var(--text-1);
 }
@@ -364,13 +362,6 @@ span.files-title-parent {
 .files-row-download.busy {
   color: var(--brand);
   cursor: default;
-}
-.files-pane-more {
-  border: 1px solid var(--border);
-  width: auto;
-  height: 32px;
-  padding: 2px 6px;
-  border-radius: 4px;
 }
 /* Contextual multi-select bar above the file table (docs/mocks/drive-list-download/01-board.png frame 3 A). */
 .files-selection-bar {
@@ -627,36 +618,6 @@ span.files-title-parent {
   border-radius: 0;
   box-shadow: none;
 }
-/* The viewer is dark in either theme, so its Details card and the card's ⋯ menu take the dark theme's colours. */
-.files-pane.in-viewer,
-.files-viewer-menu {
-  color-scheme: dark;
-  --bg-raised: #2b2b2e;
-  --bg-hover-strong: #424246;
-  --border: #424246;
-  --border-subtle: #343437;
-  --text-1: #e6e8eb;
-  --text-3: #9a9fa8;
-  --brand: #5b8cff;
-  --orbit-bg-elevated: #2b2b2e;
-  --orbit-control-hover-bg: rgba(255, 255, 255, 0.08);
-  --orbit-border-split: rgba(255, 255, 255, 0.12);
-  --orbit-control-error: #f0837b;
-  --orbit-control-error-bg: rgba(245, 74, 69, 0.16);
-  color: var(--text-1);
-}
-/* The viewer's Details card: a file's facts (ImagePreview's aside is the card). */
-.files-pane.in-viewer {
-  position: relative;
-  width: auto;
-  padding: 0;
-  border: 0;
-}
-.files-pane.in-viewer .files-pane-actions {
-  position: absolute;
-  top: 0;
-  right: 0;
-}
 .files-pane-name {
   margin: 0;
   font-size: 16px;
@@ -675,11 +636,6 @@ span.files-title-parent {
   margin: 0 0 14px;
   font-size: 13.5px;
 }
-.files-pane.in-viewer .files-pane-facts {
-  grid-template-columns: max-content minmax(0, 1fr);
-  margin: 0;
-  column-gap: 16px;
-}
 .files-pane-facts dt {
   color: var(--text-3);
 }
@@ -693,28 +649,6 @@ span.files-title-parent {
 .files-pane-actions {
   display: flex;
   gap: 8px;
-}
-.files-link-button {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--brand);
-  cursor: pointer;
-  font: inherit;
-}
-.files-versions {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.files-version-actions {
-  display: flex;
-  gap: 4px;
-  margin-top: 4px;
-  flex-wrap: wrap;
 }
 
 /* The upload tray (frame 3): the window's bottom-right corner, whatever the folder's length. Below dialogs (2050). */

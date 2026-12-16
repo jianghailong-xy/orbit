@@ -1,5 +1,5 @@
 import { PanelResizer } from '../components/ui/PanelResizer';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -48,7 +48,6 @@ import {
   driveSearchQuery,
   useSettled,
   driveShareLinksQuery,
-  driveVersionsQuery,
   formatSize,
   formatWhen,
   isHtml,
@@ -61,10 +60,8 @@ import {
   pictureType,
   renameDriveEntry,
   restoreDriveGroup,
-  restoreDriveVersion,
   trashDriveEntry,
   type DriveEntry,
-  type DriveShareLink,
 } from '../lib/drive';
 import { type DriveMark } from '../lib/driveChanges';
 import { useDriveChanges } from '../lib/useDriveChanges';
@@ -263,115 +260,11 @@ function EntryIcon({ entry }: { entry: Pick<DriveEntry, 'kind' | 'name'> }) {
   return <FileOutlined className="files-file-icon" aria-hidden="true" />;
 }
 
-/** A file's replaced versions, each restorable as the current one or as a copy (board choice c). */
-function EarlierVersions({ file }: { file: DriveEntry }) {
-  const client = useQueryClient();
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const versions = useQuery(driveVersionsQuery(file.id));
-  const earlier = (versions.data?.versions ?? []).filter((v) => !v.current);
-  const restore = async (versionId: string, as: 'CURRENT' | 'COPY') => {
-    try {
-      const entry = await restoreDriveVersion(versionId, as);
-      await client.invalidateQueries({ queryKey: ['drive'] });
-      toast.success(as === 'CURRENT' ? 'Restored as the current version' : 'Restored as a copy', entry.name);
-    } catch (error) {
-      toast.error("Couldn't restore the version", messageOf(error));
-    }
-  };
-  if (earlier.length === 0) return <dd>None</dd>;
-  return (
-    <dd>
-      <button type="button" className="files-link-button" onClick={() => setOpen((o) => !o)}>
-        {earlier.length} in Trash
-      </button>
-      {open && (
-        <ul className="files-versions">
-          {earlier.map((version) => (
-            <li key={version.id}>
-              <div>
-                {formatWhen(version.createdAt)} · {formatSize(version.sizeBytes)} · <DriveWriterName writer={version.writer} />
-              </div>
-              <div className="files-version-actions">
-                <Button size="small" onClick={() => void restore(version.id, 'CURRENT')}>
-                  Restore as current
-                </Button>
-                <Button size="small" onClick={() => void restore(version.id, 'COPY')}>
-                  Restore as a copy
-                </Button>
-                <Button
-                  size="small"
-                  variant="text"
-                  icon={<DownloadOutlined />}
-                  aria-label={`Download the version of ${formatWhen(version.createdAt)}`}
-                  onClick={() => void download(toast, file.id, file.name, version.id)}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </dd>
-  );
-}
-
-/**
- * A file's facts in the viewer's Details card, with its ⋯ menu. Its name, size, Download and Share link… are in the
- * viewer's bar right under it.
- */
-function DetailsPane({
-  entry,
-  link,
-  menu,
-  onShareThisVersion,
-}: {
-  entry: DriveEntry;
-  link: DriveShareLink | null;
-  menu: ReactNode;
-  onShareThisVersion: () => void;
-}) {
-  const detail = useQuery(driveEntryQuery(entry.id));
-  return (
-    <aside className="files-pane in-viewer" aria-label={`${entry.name} details`}>
-      <dl className="files-pane-facts">
-        <dt>Last written</dt>
-        <dd>{formatWhen(entry.lastWriter.at)}</dd>
-        <dt>By</dt>
-        <dd>
-          <DriveWriterName writer={entry.lastWriter} />
-        </dd>
-        <dt>Path</dt>
-        <dd className="files-pane-path">{detail.data?.path ? `/Drive${detail.data.path}` : '…'}</dd>
-        <dt>Earlier versions</dt>
-        <EarlierVersions file={entry} />
-        {link && (
-          <>
-            <dt>Shared</dt>
-            <dd className="files-pane-shared">
-              {link.root.pinnedIsCurrent ? (
-                'This version'
-              ) : (
-                <>
-                  An earlier version{' '}
-                  <button type="button" className="files-link-button" onClick={onShareThisVersion}>
-                    Share this version
-                  </button>
-                </>
-              )}
-            </dd>
-          </>
-        )}
-      </dl>
-      <div className="files-pane-actions">{menu}</div>
-    </aside>
-  );
-}
-
 // ── the page ───────────────────────────────────────────────────────────────────────────────────
 
 type Dialog =
   | { kind: 'move'; entries: readonly DriveEntry[] }
-  | { kind: 'share'; entry: DriveEntry; moveToCurrent: boolean }
+  | { kind: 'share'; entry: DriveEntry }
   | null;
 
 interface RowContextMenu {
@@ -839,7 +732,7 @@ function DriveBrowser() {
           {
             key: 'share',
             label: 'Share link…',
-            onSelect: () => setDialog({ kind: 'share', entry, moveToCurrent: false }),
+            onSelect: () => setDialog({ kind: 'share', entry }),
           },
         ]
       : []),
@@ -886,7 +779,7 @@ function DriveBrowser() {
           {
             key: 'share',
             label: 'Share link…',
-            onSelect: () => setDialog({ kind: 'share', entry, moveToCurrent: false }),
+            onSelect: () => setDialog({ kind: 'share', entry }),
           },
         ]
       : []),
@@ -1267,36 +1160,8 @@ function DriveBrowser() {
             onClose={closeViewer}
             onShare={() => {
               closeViewer();
-              setDialog({ kind: 'share', entry: viewed, moveToCurrent: false });
+              setDialog({ kind: 'share', entry: viewed });
             }}
-            details={(entry) => (
-              <DetailsPane
-                entry={entry}
-                link={linkOf(entry)}
-                // Rename, Move and the rest act on the list and its dialogs, so the viewer closes first.
-                menu={
-                  <Menu
-                    popupClassName="files-viewer-menu"
-                    items={rowMenu(entry)
-                      .filter((item) => item.key !== 'open')
-                      .map((item) =>
-                        'onSelect' in item && item.onSelect
-                          ? { ...item, onSelect: () => { closeViewer(); item.onSelect!(); } }
-                          : item,
-                      )}
-                    trigger={
-                      <button type="button" className="files-pane-more" aria-label={`More for ${entry.name}`}>
-                        <EllipsisOutlined />
-                      </button>
-                    }
-                  />
-                }
-                onShareThisVersion={() => {
-                  closeViewer();
-                  setDialog({ kind: 'share', entry, moveToCurrent: true });
-                }}
-              />
-            )}
           />
         )}
         {dialog?.kind === 'move' && rootId && (
@@ -1332,7 +1197,6 @@ function DriveBrowser() {
           <DriveShareDialog
             file={dialog.entry}
             existing={linkOf(dialog.entry)}
-            moveToCurrent={dialog.moveToCurrent}
             onClose={() => setDialog(null)}
           />
         )}

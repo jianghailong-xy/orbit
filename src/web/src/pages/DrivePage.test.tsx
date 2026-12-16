@@ -509,7 +509,6 @@ describe('the folder tree and the list', () => {
       expect([...viewer()!.querySelectorAll('.orbit-image-preview-action')].map((b) => b.getAttribute('aria-label'))).toEqual([
         'Download',
         'Share link…',
-        'Details',
         'Full screen',
       ]);
       await key(document.body, 'ArrowRight');
@@ -584,26 +583,14 @@ describe('the folder tree and the list', () => {
       }
     });
 
-    it('shows the file’s details in a card over it, kept open while paging, and Esc closes the card before the viewer', async () => {
+    it('has no details beside or over the file, and shares the one paged to', async () => {
       await visit('/drive?folder=f-ui');
       await menu('sign-in-v3.png', 'Open');
       await until(() => expect(caption()).toContain('sign-in-v3.png'));
       expect(location).toBe('/drive?folder=f-ui&file=sign-in');
-      const details = () => viewer()!.querySelector('[aria-label="Details"]')!;
-      expect(details().getAttribute('aria-pressed')).toBe('false');
-      await click(details());
-      expect(details().getAttribute('aria-pressed')).toBe('true');
-      const panel = () => viewer()!.querySelector('.orbit-image-preview-aside .files-pane.in-viewer');
-      expect(panel()?.closest('.orbit-image-preview-footer'), 'the card stands on the bar, not in a column').toBeTruthy();
-      await until(() => expect(panel()?.querySelector('.files-pane-path')?.textContent).toBe('/Drive/Orbit UI migration/sign-in-v3.png'));
-      // Download and Share link… are the pill's, not the panel's.
-      expect(button('Download', panel()!)).toBeUndefined();
+      expect(viewer()!.querySelector('[aria-label="Details"]')).toBeNull();
       await key(document.body, 'ArrowLeft');
-      await until(() => expect(panel()?.querySelector('.files-pane-path')?.textContent).toBe('/Drive/Orbit UI migration/migration-notes.md'));
-      await key(document.body, 'Escape');
-      await until(() => expect(panel()).toBeNull());
-      expect(viewer()).not.toBeNull();
-
+      await until(() => expect(caption()).toContain('migration-notes.md'));
       await click(viewer()!.querySelector('[aria-label="Share link…"]')!);
       await until(() => expect(viewer()).toBeNull());
       expect(document.querySelector('[role="dialog"]')?.textContent).toContain('migration-notes.md');
@@ -1436,13 +1423,11 @@ describe('the one-file share link', () => {
     expect(calls.filter((c) => c.path.endsWith('/share-check')).map((c) => c.path)).toEqual(['/drive/entries/deploy/share-check']);
   });
 
-  it('offers Share this version when the link pins an earlier one, and moves it', async () => {
+  it('moves a link that pins an earlier version from Share link…', async () => {
     links = [{ id: 'link-1', token: 'Gk2e8TqB', driveEntryId: 'deploy', pinnedIsCurrent: false, state: 'ACTIVE' }];
     await visit('/drive?folder=f-ui&file=deploy');
     await until(() => expect(document.querySelector('.files-no-preview')).toBeTruthy());
-    await click(document.querySelector('.orbit-image-preview [aria-label="Details"]')!);
-    await until(() => expect(document.querySelector('.files-pane-shared')?.textContent).toContain('An earlier version'));
-    await click(button('Share this version'));
+    await click(button('Share link…', document.querySelector('.files-no-preview')!));
     await until(() => expect(calls.some((c) => c.path === '/share-links' && c.method === 'POST')).toBe(true));
     expect(calls.some((c) => c.path === '/drive/entries/deploy/share-check')).toBe(true);
   });
