@@ -11,13 +11,14 @@
  * pool with no key of its own; the migration touches none.
  */
 import { createHash } from 'node:crypto';
-import { AgentProvider, openCodeBaseUrl, openCodeDialect, openCodeKeyOf } from '@orbit/shared';
+import { AgentProvider, openCodeBaseUrl, openCodeDialect, openCodeKeyOf, piBaseUrl, piDialect, piKeyOf, piKeyProvider } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import {
   accountPoolRuntime,
   CURSOR_KEY_VAR,
   isBuiltinProvider,
   openCodeKeyRows,
+  PI_MODELS_JSON_VAR,
   resolveProviderExec,
   type ModelProviderRow,
 } from './custom-provider';
@@ -126,6 +127,21 @@ function handedOver(
       return { key: null, endpoint: null };
     }
   }
+  if (engine === AgentProvider.PI) {
+    const named = piKeyOf(runnerModel);
+    const raw = env?.[PI_MODELS_JSON_VAR];
+    if (!named || !raw) return { key: null, endpoint: null };
+    try {
+      const config = JSON.parse(raw) as { providers?: Record<string, { apiKey?: unknown; baseUrl?: unknown }> };
+      const provider = config.providers?.[piKeyProvider(named.slug)];
+      return {
+        key: typeof provider?.apiKey === 'string' ? provider.apiKey : null,
+        endpoint: typeof provider?.baseUrl === 'string' ? provider.baseUrl : null,
+      };
+    } catch {
+      return { key: null, endpoint: null };
+    }
+  }
   const variables = KEY_VARIABLES[engine];
   if (!variables || !env) return { key: null, endpoint: null };
   return { key: env[variables[0]] ?? null, endpoint: variables[1] ? env[variables[1]] ?? null : null };
@@ -140,9 +156,14 @@ function rowHandsOver(engine: AgentProvider, row: ModelProviderRow): { key: stri
     key = null;
   }
   const dialect = openCodeDialect(row.runtime);
+  const pDialect = piDialect(row.runtime);
   const endpoint = engine === AgentProvider.CURSOR
     ? null
-    : engine === AgentProvider.OPENCODE && dialect ? openCodeBaseUrl(dialect, row.baseUrl) : row.baseUrl;
+    : engine === AgentProvider.OPENCODE && dialect
+      ? openCodeBaseUrl(dialect, row.baseUrl)
+      : engine === AgentProvider.PI && pDialect
+        ? piBaseUrl(pDialect, row.baseUrl)
+        : row.baseUrl;
   return { key, endpoint };
 }
 
