@@ -111,7 +111,7 @@ driver.
 
 `k8s/runc-pod.yaml` is a live runner Pod's spec, with the same image digest, limits of 2 CPU / 4 GiB, the same
 security context and a fresh 100 GiB `runner-data-xfs` PVC. It runs the same runner process with the same fake
-identity. Both Pods run on the same node, and the timed runs alternate between them.
+identity. Both Pods run on the same node, and each timed build ran in both at the same moment.
 
 Both Pods request CPU `10m`. .3's CPU requests already stood at 7.8 of 8 CPUs, so a Pod requesting real CPU could
 not be scheduled. Their limits (2 CPUs) are the live runners'.
@@ -224,9 +224,18 @@ ran fstrim. The volume is mounted with `discard`, as runner-data-xfs mounts it. 
 
 ## Timed runs on .3, 2026-12-16
 
-Every phase ran in the window, one at a time, each runner in turn. .3 is a production node, and users' sandboxes kept
-it busy for part of the window. So each section says how busy it was, and the builds' CPU time is given beside their
-wall time.
+Every phase ran in the window, one at a time. .3 is a production node and its storage is shared, so how the runs were
+set against each other matters:
+
+- **Pairs.** Each timed build ran in both runners at the same moment (`window.sh pair`).
+  - All four Ceph OSDs are on HPC, which ran other sessions' test suites throughout, and .3 itself ran live runners'
+    builds. One runner's runs a few minutes apart differed up to fivefold.
+  - The two runs of a pair see the same storage and the same neighbours. So the ratio is taken pair by pair, and a gate
+    is judged on the median of those.
+- **From a sleep.** Both runners are woken before each series. The first pair finds nothing cached in either runner, and
+  the later ones are warm.
+- **CPU time** stands beside the wall time. It comes from .3's cgroup counters: the Pod plus its storage process (the
+  daemon or rbd-nbd), without the host kernel's own threads, which do part of runc's writeback.
 
 ### Gate 4: wake
 
@@ -269,9 +278,38 @@ unmapped). The end is the runner's first `online` log line.
 - This runner is quieter than a live one: its server never answers, so it runs no sessions. Two live runc runners that
   were awake with nothing running held 134 and 340 MiB in their Pods at 00:04Z, plus 39–48 MiB in rbd-nbd.
 
-## How each gate was measured
+### Gate 2: builds
 
-PENDING: numbers. The commands:
+**`npm ci`** (z-npmci in bgj_b91eb1bdbe21, 02:29–02:42Z): from a warm npm cache, with `node_modules` removed first.
+
+| Pair | runc | VM | VM / runc | CPU time, VM / runc |
+| --- | --- | --- | --- | --- |
+| 1, nothing cached | 286.6 s | 281.1 s | 0.98 | 1.54 |
+| 2 | 60.1 s | 46.7 s | 0.78 | 1.39 |
+| 3 | 93.9 s | 38.1 s | 0.41 | 1.15 |
+| 4 | 61.9 s | 56.7 s | 0.92 | 1.37 |
+| **Median** | | | **0.85** | **1.38** |
+
+- Removing `node_modules` first, down to stable storage, took 0.98 times as long in the VM (median of the same four
+  pairs).
+- **The VM pays in CPU what it does not pay in time.** The same install cost .3 about 38% more CPU in the VM. The wall
+  time hides it because the install mostly waits for storage. On a faster Ceph, more of it would show.
+
+**Web suite** PENDING
+
+**Go** PENDING
+
+**fsync** PENDING
+
+### Gate 3: 32 reflink checkouts
+
+PENDING
+
+### Gate 1: host memory
+
+PENDING
+
+## How each gate was measured
 
 The window's phases run on .3 itself, detached: `on3.sh start NAME ./window.sh PHASE …` copies the scripts there and
 starts the phase, and a job on HPC waits and prints its log. On 2026-12-15 two OOMs on HPC (05:34Z and 05:58Z) killed
@@ -427,7 +465,7 @@ HPC's background jobs first, and a phase's driver would have died with them.
     - Both runners wrote to Ceph at the same 13–15 MiB/s during `npm ci`. But the guest kept about 240 writes in
       flight to runc's 17, so the build's own reads and log writes queued behind its background writes. `npm ci` took
       1.34–1.94 times as long as in runc (bgj_26ea280efdce).
-    - With the same settings in the guest, PENDING: the ratio.
+    - With the same settings in the guest, `npm ci` takes 0.41–0.98 times as long as in runc (bgj_b91eb1bdbe21).
     - The production init must set these at every boot, and the guest kernel needs `CONFIG_BLK_WBT` and
       `CONFIG_BLK_WBT_MQ`. The spike's phases set them from outside before each series (`tune_disk` in `window.sh`).
 
