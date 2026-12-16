@@ -165,7 +165,7 @@ after)
   mem after-reclaim+5m clh; mem after-reclaim+5m runc ;;
 idle8)
   "$S" down "$CLH"
-  for i in $(seq 1 8); do "$S" qsd "i$i" "idle-$i" | head -1; done
+  for i in $(seq 1 8); do "$S" qsd "i$i" "idle-$i" | sed -n 1p; done   # not head: a closed pipe would end the phase
   "$S" idle-up 8 pmem "$MEM" "orbit.format=1 $GUEST_ARGS"
   timeout 600 bash -c "until [ \"\$($S k logs spike-idle -c vmm 2>/dev/null | grep -ac 'online -> ')\" -ge 8 ]; do sleep 5; done"
   echo "eight runners online at $(date -u +%T); settling 300 s"; sleep 300
