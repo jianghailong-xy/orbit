@@ -1319,6 +1319,7 @@ final class AppModel {
         sharedWithMe = []
         sessions = []
         needsYouSessions = []
+        seenApprovalsByAgent = [:]
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
         diskHeldWorkspaceIDs = []
@@ -3141,11 +3142,32 @@ final class AppModel {
     func openAgent(_ id: String) {
         selectedSection = .agents
         if selectedAgentID != id {
+            if let from = selectedAgentID, openListAnswered {
+                seenApprovalsByAgent[from] = NeedsYouLogic.seenApprovals(needsYouSessions, agentID: from)
+            }
             nav.switchWorkspace(from: selectedAgentID, to: id, folders: sessionFolders)
             selectedAgentID = id
+            openApprovalArrivedSinceLeft(in: id)
         } else if nav.machineDraftOnTop != nil {
             nav.popToRoot()
         }
+    }
+
+    /// The approvals each workspace had waiting when the reader last left it, for this run only: one not among them
+    /// came in after they left, and switching back opens it (``openApprovalArrivedSinceLeft``).
+    @ObservationIgnored private var seenApprovalsByAgent: [String: Set<String>] = [:]
+
+    /// Open the approval that came in since the reader last left workspace `agentID`, at its card, a project's
+    /// member with its project's sessions beside it (the owner, 2026-12-16, as the web does). With none, the
+    /// switch opens the workspace's list as it always has.
+    private func openApprovalArrivedSinceLeft(in agentID: String) {
+        guard openListAnswered,
+              let target = NeedsYouLogic.arrivedSinceLeft(needsYouSessions, agentID: agentID,
+                                                          seen: seenApprovalsByAgent[agentID]) else { return }
+        if let projectID = target.projectMembership?.projectId {
+            nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open))
+        }
+        selectedAgentSessionID = target.id
     }
 
     /// A look at what waits: each wait not seen before becomes one notice (iOS). The first look after
