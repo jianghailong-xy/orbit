@@ -318,15 +318,22 @@ PENDING: more pairs
 | 1, nothing cached | 333.2 s | 310.1 s | 0.93 | 1.11 |
 | 2 | 590.7 s | 222.9 s | 0.38 | 1.06 |
 | 3 | 604.0 s | 255.6 s | 0.42 | 1.22 |
+| 4, nothing cached | 464.3 s | 346.0 s | 0.75 | 1.06 |
+| **Median** | | | **0.58** | **1.09** |
 
-PENDING: the fourth pair, and the tests themselves
+- Pairs 1–3 are z-gocompile in bgj_b91eb1bdbe21, and pair 4 is z-gocompile2 in bgj_371aaf499885.
+- In pair 2 a storage storm on Ceph began as the VM finished, so it slowed only runc's run. From pair 4 on, each pair
+  first waited up to five minutes for a calm moment.
+
+PENDING: the tests themselves
 
 **Why the VM is faster here.** It is not that a VM runs code faster: its CPU time is higher in every fair pair. The
-difference is who owns the file cache.
-- A runc runner's cache belongs to the host, and .3 takes it back even with memory to spare. PENDING: the numbers.
-- So runc kept reading the same files from Ceph. In the Go compile's second pair it read 754 MiB, and the VM 147 MiB.
-- A VM's cache is guest memory, which the host cannot take. The time it saves here is paid for in memory, which is
+difference is the file cache, and how slow Ceph was whenever a file had to be read again.
+- **The host takes a runc runner's cache back**, even with memory to spare. PENDING: the numbers from the web suite.
+- **A VM's cache is guest memory**, which the host cannot take. The time it saves here is paid for in memory, which is
   what gate 1 measures.
+- **The Go compile also has a limit of its own.** It filled runc's 4 GiB, which pushed out runc's cache, while the
+  guest had 4.5 GiB (finding 13). In pair 2, runc read 754 MiB from Ceph and the VM 147 MiB.
 - On a host with memory to spare and quiet storage, expect the VM to be slower than runc by some part of its extra CPU
   time. PENDING: a calm series.
 
@@ -363,8 +370,9 @@ HPC's background jobs first, and a phase's driver would have died with them.
    - v55.0 refuses to create a VM on Linux 6.1:
      `VmBoot(CreateVm(CheckExtensions(Capability missing: UserMemory2)))`.
      It needs `KVM_CAP_USER_MEMORY2`, which arrived in 6.8 (v55 release notes, #9106 #9109).
-   - v54.1, the last v54 release (2026-11-11), checks only `KVM_CAP_USER_MEMORY`. It has everything the design uses:
-     image types, pmem `discard_writes`, balloon free page reporting, and vhost-user reconnect.
+   - v54.1 (2026-11-11) checks only `KVM_CAP_USER_MEMORY`. It has everything the design uses: image types, pmem
+     `discard_writes`, balloon free page reporting, and vhost-user reconnect. v54.2 came out during the spike
+     (2026-12-15) and changes only qcow and the build.
    - Owning the VMM therefore means owning the host kernel too. Either .3 moves to a newer kernel (Debian 12
      backports has 6.12; that is a reboot, which this spike may not do), or Orbit stays on v54 until it does.
 2. **Guest memory is charged to whoever touches a page first, and the storage daemon touches guest pages.**
