@@ -23,6 +23,8 @@ An entry someone has challenged offers **Keep**, **Amend…** or **Retire…** i
 
 In an Automatic space with maintenance on, maintenance checks challenges to entries you haven't written or confirmed. They don't wait for you or count in the badge. On the web, the line "handled by maintenance" at the end of Review opens them, with what maintenance last found. You can still answer any of them.
 
+When only a file a confirmed entry points at has moved or gone, maintenance checks that challenge too. If the entry still holds, maintenance points it at the file that holds those lines now and leaves your wording and the entry's Confirmed status alone; **Revert run** undoes it. Any other finding (an entry to change, retire or look at) comes to you with maintenance's recommendation, and so does one maintenance could not check.
+
 "Nothing is waiting for you." means Review is empty.
 
 ## Choose how much waits for you
