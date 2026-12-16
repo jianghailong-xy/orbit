@@ -25,7 +25,7 @@ def at(t):
     return [x + (y - x) * f for x, y in zip(a, b)]
 
 
-runs = {"clh": [], "runc": []}
+runs = {}  # step -> runner -> [(wall, cpu)]
 for line in open(sys.argv[2], errors="replace"):
     m = re.search(r"start=([\d.]+) end=([\d.]+)", line)
     if not line.startswith("RESULT\t") or not m:
@@ -39,11 +39,13 @@ for line in open(sys.argv[2], errors="replace"):
     wall = t1 - t0
     pod, wait, storage = (clh, clh_wait, qsd) if env == "clh" else (runc, runc_wait, nbd)
     others = (node - clh - qsd - runc - nbd) / wall
-    runs[env].append((wall, pod + storage))
+    runs.setdefault(name, {"clh": [], "runc": []})[env].append((wall, pod + storage))
     print(f"CPU\t{env}\t{name}\t{rep}\twall={wall:.1f}s cpu={pod + storage:.1f}s (pod {pod:.1f} + storage {storage:.1f})"
           f" waited={wait:.1f}s others={others:.1f} CPUs status={status}")
-if runs["clh"] and runs["runc"]:
+for name, by in runs.items():
+    if not (by["clh"] and by["runc"]):
+        continue
     for i, what in enumerate(("wall", "cpu")):
         for how, pick in (("median", statistics.median), ("least", min)):
-            c, r = pick([x[i] for x in runs["clh"]]), pick([x[i] for x in runs["runc"]])
-            print(f"RATIO\t{what}\t{how}\tclh={c:.1f}s runc={r:.1f}s clh/runc={c / r:.3f}")
+            c, r = pick([x[i] for x in by["clh"]]), pick([x[i] for x in by["runc"]])
+            print(f"RATIO\t{name}\t{what}\t{how}\tclh={c:.1f}s runc={r:.1f}s clh/runc={c / r:.3f}")

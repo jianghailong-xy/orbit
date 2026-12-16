@@ -5,6 +5,9 @@
 #   window.sh idle [SETTLE_S]     after SETTLE_S (default 600): both runners' memory, then their CPU over 300 s
 #   window.sh build STEP REPS     spike.sh ab spike-clh STEP REPS, with both runners' memory sampled every 10 s and
 #                                 each run's CPU time on the host (only on .3 itself, through on3.sh)
+#   window.sh pair STEP REPS      the same, but each run in both runners at the same moment. On 2026-12-16 the host of
+#                                 every Ceph OSD was swapping for another session's test suite, and one runner's runs
+#                                 minutes apart differed threefold: a pair sees the same storage and the same neighbours
 #   window.sh after [WAIT_S]      memory every minute for WAIT_S (default 1800) after the builds; then the guest's
 #                                 proactive reclaim, and memory 20 s and 5 min after it
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
@@ -41,7 +44,7 @@ cpu() { # LABEL SECONDS clh|runc
 RUNC_IMAGE=$(runc_image)
 echo "runc volume: $RUNC_IMAGE; clh volume: kubernetes/microvm-spike/$IMAGE (daemon $QSD)"
 
-phase=${1:?wake|idle|build|after|idle8}; shift
+phase=${1:?wake|idle|build|pair|after|idle8}; shift
 case $phase in
 wake)
   reps=${1:?REPS}
@@ -57,9 +60,16 @@ idle)
   echo "settling ${settle} s from $(date -u +%T)"; sleep "$settle"
   mem idle clh; mem idle runc
   cpu idle-cpu 300 clh & cpu idle-cpu 300 runc & wait ;;
-build)
+build|pair)
   step=${1:?STEP} reps=${2:?REPS}
-  [ "$(hostname)" = gateway ] || { echo "the build phase reads .3's counters itself: run it through on3.sh" >&2; exit 2; }
+  [ "$(hostname)" = gateway ] || { echo "the $phase phase reads .3's counters itself: run it through on3.sh" >&2; exit 2; }
+  both() { "$S" bench "$CLH" "$1" "$2" & "$S" bench runc "$1" "$2" & wait; }
+  pairs() { # what a step empties first is emptied in both beforehand, so that the timed parts start together
+    for rep in $(seq 1 "$reps"); do
+      case $step in npmci) both npmclean "p$rep" ;; gocompile) both goclean "p$rep" ;; esac
+      both "$step" "p$rep"
+    done
+  }
   # The committed bench.sh into both runners first; it prints the sha256 there and here.
   "$S" update "$CLH" "$HERE/bench.sh" && "$S" update runc "$HERE/bench.sh"
   # A step's start and end come from the runner's clock, the CPU samples from the host's: how far apart they are.
@@ -72,7 +82,7 @@ build)
   bash "$P/cpu-log.sh" "$CLH" "orbit-microvm-spike-qsd-$QSD" spike-runc "$RUNC_IMAGE" >"$tmp/cpu" &
   logger=$!
   trap 'kill $sampler $logger 2>/dev/null || true' EXIT
-  "$S" ab "$CLH" "$step" "$reps" | tee "$tmp/ab" || echo "ab exited $?"
+  if [ "$phase" = build ]; then "$S" ab "$CLH" "$step" "$reps"; else pairs; fi | tee "$tmp/ab" || echo "$phase exited $?"
   sleep 2
   kill "$sampler" "$logger"; wait "$sampler" "$logger" 2>/dev/null || true
   python3 "$P/cpu-per-run.py" "$tmp/cpu" "$tmp/ab"

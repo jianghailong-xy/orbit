@@ -3,8 +3,10 @@
 # setpriv; the runc baseline, through spike.sh runc): docs/cloud-runner-microvm-spike.md.
 #
 #   bench.sh ENV prep                 untimed setup: the source tree, warm npm and Go module caches, @orbit/shared built
+#   bench.sh ENV npmclean REP         removing node_modules, to stable storage (rm -rf, then sync)
 #   bench.sh ENV npmci REP            npm ci from the warm cache, node_modules removed first
 #   bench.sh ENV vitest REP           the web suite (npm test in src/web: vitest run --maxWorkers=2)
+#   bench.sh ENV goclean REP          emptying Go's build cache, so that gocompile starts at once
 #   bench.sh ENV gocompile REP        runner-go: every package's test binary from an empty build cache
 #   bench.sh ENV goslice REP          runner-go: the small packages' tests and a fixed slice of the main package's
 #   bench.sh ENV fsync REP            4 KiB random writes, each followed by fsync, 60 s; fsync latency percentiles
@@ -72,12 +74,18 @@ prep)
     || { tail -30 "$SPIKE/logs/prep-go.log"; exit 1; }
   echo "prep done: node $(node --version), npm $(npm --version), $(go version)"
   ;;
+npmclean)
+  cd "$TREE" && timed npmclean sh -c 'rm -rf node_modules src/*/node_modules && sync'
+  ;;
 npmci)
   cd "$TREE" && rm -rf node_modules src/*/node_modules
   timed npmci npm ci --prefer-offline --no-audit --no-fund
   ;;
 vitest)
   cd "$TREE/src/web" && timed vitest npm test
+  ;;
+goclean)
+  cd "$TREE/src/runner-go" && timed goclean sh -c 'go clean -cache && sync'
   ;;
 gocompile)
   cd "$TREE/src/runner-go" && go clean -cache
