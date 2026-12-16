@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,7 +164,9 @@ func TestStoredCompactSummaryIsReusedAndPositioned(t *testing.T) {
 	msgs, summary, cut := replayMessagesFromEvents([]StoredEvent{
 		// Dropped by the open-on-a-user-turn trim, which also has to shift `cut` back by one.
 		ev(1, evAssistant, map[string]interface{}{"text": "leftover"}),
-		ev(2, evUser, map[string]interface{}{"text": "old work"}),
+		// Oversized so the whole history does not fit: the stored summary is only the choice when
+		// the history has to be cut, and this test is about that choice.
+		ev(2, evUser, map[string]interface{}{"text": strings.Repeat("x", transcriptReplayTokenBudget*8)}),
 		ev(3, evAssistant, map[string]interface{}{"text": "done"}),
 		ev(4, evSystem, map[string]interface{}{"subtype": "compact_boundary"}),
 		ev(5, evSystem, map[string]interface{}{"subtype": "compact_summary", "text": "claude's own summary"}),
@@ -192,6 +195,44 @@ func TestStoredCompactSummaryIsReusedAndPositioned(t *testing.T) {
 	})
 	if latest != "second" {
 		t.Fatalf("latest stored summary = %q, want \"second\"", latest)
+	}
+}
+
+// A stored compact summary is not reached for while the whole history still fits verbatim, even
+// with one. The tool results here are what make the unslimmed history overflow the budget (each
+// is clipped to transcriptToolResultMaxRunes, so it takes many of them); once slimmed they are
+// gone and the history fits, so the replay keeps all of it and writes no summary.
+func TestPlanReplayPrefersWholeHistoryOverStoredSummary(t *testing.T) {
+	events := []StoredEvent{ev(1, evUser, map[string]interface{}{"text": "old work"})}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("t%d", i)
+		events = append(events,
+			ev(len(events)+1, evToolUse, map[string]interface{}{"id": id, "name": "Bash", "input": map[string]interface{}{"command": "cat big.log"}}),
+			ev(len(events)+2, evToolResult, map[string]interface{}{"toolUseId": id, "content": strings.Repeat("x", transcriptToolResultMaxRunes)}),
+		)
+	}
+	events = append(events,
+		ev(len(events)+1, evAssistant, map[string]interface{}{"text": "done"}),
+		ev(len(events)+2, evSystem, map[string]interface{}{"subtype": "compact_boundary"}),
+		ev(len(events)+3, evSystem, map[string]interface{}{"subtype": "compact_summary", "text": "claude's own summary"}),
+		ev(len(events)+4, evUser, map[string]interface{}{"text": "keep going"}),
+	)
+	if raw, _, _ := messagesFromEvents(events, false); splitForReplay(raw, transcriptReplayTokenBudget) == 0 {
+		t.Fatal("test setup: the unslimmed history must overflow the budget")
+	}
+	msgs, summary, cut := replayMessagesFromEvents(events)
+	if summary == "" || cut == 0 {
+		t.Fatalf("test setup: want a stored summary with a pre-boundary cut, got (%d, %q)", cut, summary)
+	}
+	if splitForReplay(msgs, transcriptReplayTokenBudget) != 0 {
+		t.Fatal("test setup: the slimmed history must fit the budget")
+	}
+	gotCut, gotSummary := planReplay(msgs, summary, cut, func([]replayMessage) string {
+		t.Fatal("a history that fits verbatim must not reach the summarizer")
+		return ""
+	})
+	if gotCut != 0 || gotSummary != "" {
+		t.Fatalf("planReplay = (%d, %q), want (0, \"\") — replay the whole history, no summary", gotCut, gotSummary)
 	}
 }
 
