@@ -17,7 +17,7 @@ by side, the VM was no slower than runc.
 
 **What it costs:**
 - **Memory.** An idle VM runner holds 0.5–0.6 GiB on the host, and 0.72 GiB after a build, once the guest has given its
-  file cache back. An idle runc runner holds 0.06 GiB. So .3 would hold about 20 awake runners, if only two build at once.
+  file cache back. An idle runc runner holds 0.06 GiB. So .3 would hold about 19 awake runners, if only two build at once.
 - **CPU.** The same builds used 6–59% more CPU in the VM. They were still no slower on .3 that night, because the node takes
   a runc runner's file cache away and Ceph was slow. A build that needs no storage took a tenth longer.
 - **A guest kernel of our own.** The spike's first two each had a gap that slowed every build, and neither reported an
@@ -533,34 +533,37 @@ cgroup), as the design's guest agent would do for an idle runner.
 
 ## How many awake runners .3 could hold
 
-**About 20 (18 to 22)**: with two of them building at once, no sandbox running, and idle runners giving their file cache
-back. Memory sets the number. It is the low end of the evaluation's estimate (20–24).
+**About 19**, with two of them building at once, no sandbox running, and idle runners giving their file cache back. Memory
+sets the number. The evaluation had estimated 20–24.
 
 | What sandboxes hold | Runners building at once | Awake runners | If idle runners kept their cache |
 | --- | --- | --- | --- |
-| nothing | 2 | **18–22** | 13–16 |
-| nothing | 4 | 8–12 | 7–9 |
-| 6 GiB | 2 | 11–15 | 8–11 |
-| nothing, and ZFS's cache on .3 held to 4 GiB | 2 | 33–36 | 23–26 |
+| nothing | 2 | **18–19** | 13–14 |
+| nothing | 4 | 8–9 | 7–8 |
+| 6 GiB | 2 | 11–12 | 8–9 |
+| nothing, and ZFS's cache on .3 held to 4 GiB | 2 | 33–34 | 23–24 |
+
+These are whole runners, at the lower and the higher of two readings of .3's memory that night. One GiB more or less
+moves them by about one.
 
 **How it is worked out.** Awake = building + (available − 6 − sandboxes − 5.0 × building) ÷ idle, in GiB:
-- **Available: 30–33 GiB** on .3 with no runner, sandbox or spike Pod (`probes/node-memory.sh`, PENDING job). The node has
-  62.5 GiB and no swap. GitLab, Ceph's monitor, the database standby, k3s and the kernel hold part of the rest, and ZFS's read
-  cache holds 16 GiB.
+- **Available: 29.8 and 30.8 GiB** on .3, if no runner, sandbox or spike Pod were up (`probes/node-memory.sh` at 05:42Z and
+  08:34Z, bgj_b6512ccbffd5, bgj_92755a4286c1). The node has 62.5 GiB and no swap. GitLab, Ceph's monitor, the database
+  standby, k3s and the kernel hold part of the rest, and ZFS's read cache holds 16 GiB.
 - **6 GiB stays free.** Below that line the spike's own watcher gave its memory back.
-- **A VM that builds: 5.0 GiB**, the highest figure in the Go compile, with a 4.5 GiB guest.
+- **A VM that builds: 5.0 GiB.** The highest figure in the Go compile was 4.9 GiB, with a 4.5 GiB guest.
 - **An idle VM: 0.83 GiB.** That is the 0.72 GiB measured after the reclaim, plus 0.1 GiB for what a live runner's own
   processes hold. The spike's runner has no server to talk to, so it runs almost nothing. Without the reclaim, 1.2 GiB.
 
 **What would raise it:**
 - **ZFS's cache.** It sits at its configured maximum of 16 GiB (`zfs_arc_max`), for the five-disk pool .3 also serves. A limit
   of 4 GiB would make room for about 14 more idle VMs, at the price of slower reads from that pool.
-- **More RAM.** Every GiB is one idle VM and a bit.
+- **More RAM.** Every GiB is one more idle VM.
 
 **What else limits it:**
 - **CPU requests already stop runc short of 32.** The platform budgets 32 awake runners (250m of CPU and 1 GiB each, against
   8 CPUs and 32 GiB). But .3's other Pods request 2.3 CPUs, so its scheduler fits 22 such runners when no sandbox runs.
-  During the window the sandboxes requested another 4 CPUs, which left room for 6.
+  During the window the sandboxes requested up to 4 CPUs more, which left room for 6.
 - **The CPUs themselves.** Two building runners take 4 of .3's 8 hardware threads, and everything else on the node used 1–8
   during the runs. More than two or three builds at once would slow each other down in either design.
 - **KVM slots.** Every awake runner holds one, and .3 offers 2 (risk 9).
@@ -815,8 +818,8 @@ The first four are the ones the task names. The rest came up during the spike.
      between the guest and its own Pod). Each 2 GiB cost passt 2.1–2.5 s of CPU, and the VMM and guest 4.9–6.1 s. The way
      out was not short of CPU, so it can probably be tuned.
 3. **Idle CPU.**
-   - *Settled:* it is small. Eight idle VMs used 5.5% of one CPU together. At 0.69% each, 20 would take about 14% of one of
-     .3's eight hardware threads. An idle runc runner uses 0.1%.
+   - *Settled:* it is small. Eight idle VMs used 5.5% of one CPU together. At 0.69% each, the 19 that fit would take about
+     13% of one of .3's eight hardware threads. An idle runc runner uses 0.1%.
    - *Open:* a runner with a real server, which keeps a connection and sends heartbeats. The spike's had none.
 4. **Discard.**
    - *Settled:* online discard and fstrim both reach RBD.
