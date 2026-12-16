@@ -11,7 +11,8 @@ import { WikiRunDrawer } from './WikiRunPage';
  * What a run settled about challenged entries (contract `reviewModes.challenge.triage.apply`), the owner's own and the ones
  * they confirmed among them: its own group on the run's page, each with what was done and why, what the entry said or
  * pointed at before, and Undo while the server lists the op as one it can undo alone (`undoableOpIds`,
- * `reviewModes.revert.one`), which takes that op back through `POST /api/wiki/changesets/:id/revert` with its `opId`.
+ * `reviewModes.revert.one`), which takes that op back through `POST /api/wiki/changesets/:id/revert` with its `opId` —
+ * and Undone once the server lists it among those undone alone (`undoneOpIds`).
  */
 
 const RUN_ID = '0196ba00-0000-7000-8000-000000000001';
@@ -68,7 +69,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (init?.method === 'POST' && url === `/api/wiki/changesets/${RUN_ID}/revert`) {
     const body = JSON.parse(String(init.body)) as { opId?: string };
     reverts.push({ url, body });
-    view = { ...view, undoableOpIds: (view.undoableOpIds ?? []).filter((id) => id !== body.opId) };
+    view = { ...view, undoableOpIds: (view.undoableOpIds ?? []).filter((id) => id !== body.opId), undoneOpIds: [...(view.undoneOpIds ?? []), body.opId!] };
     return reply(200, { revertedChangesetId: RUN_ID, changesetId: 'undo', skipped: [] });
   }
   if (url === `/api/wiki/changesets/${RUN_ID}`) return reply(200, view);
@@ -130,11 +131,12 @@ describe('what a run settled about challenged entries', () => {
     expect(container.querySelector('.wk-run-counts'), 'a run that only settled challenges has no counts to show').toBeNull();
   });
 
-  it('offers Undo on what the server can undo alone, and undoes that one op', async () => {
+  it('offers Undo on what the server can undo alone, undoes that one op, and says it was undone', async () => {
     await render();
     expect(rows().map((row) => row.querySelector('.wk-run-undo')?.textContent ?? null)).toEqual(['Undo', 'Undo', null]);
     await act(async () => rows()[1]!.querySelector<HTMLButtonElement>('.wk-run-undo')!.click());
     await vi.waitFor(() => expect(reverts).toEqual([{ url: `/api/wiki/changesets/${RUN_ID}/revert`, body: { opId: 'op-amend' } }]));
     await vi.waitFor(() => expect(rows()[1]!.querySelector('.wk-run-undo')).toBeNull());
+    expect(rows().map((row) => row.querySelector('.wk-run-undone')?.textContent ?? null), 'the record says so').toEqual([null, 'Undone', null]);
   });
 });

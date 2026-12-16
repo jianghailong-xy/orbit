@@ -341,7 +341,7 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
 
   const [set] = await h.prisma.wikiChangeset.findMany({ where: { jobId: run.jobId }, include: { ops: { orderBy: { seq: 'asc' } } } });
   const reads = new WikiRunReads(h.prisma as unknown as PrismaService);
-  const read = async () => await reads.changeset(fx.ownerId, set!.id, null) as { undoableOpIds: string[]; revert: { amends: number } | null };
+  const read = async () => await reads.changeset(fx.ownerId, set!.id, null) as { undoableOpIds: string[]; undoneOpIds: string[]; revert: { amends: number } | null };
   const ids = set!.ops.map((one) => one.id);
   assert.deepEqual((await read()).undoableOpIds, ids, 'each change is offered for undo alone');
   // On the wire, as the owner's client reads it: each op it can undo is named as the run's ops are.
@@ -355,6 +355,9 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
   assert.deepEqual(pathsOf((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: repaired[1]!.entryId } })).anchors), [MOVED], 'the others stand');
   const after = await read();
   assert.deepEqual([after.undoableOpIds, after.revert?.amends], [ids.slice(1), 9], 'and the run offers the rest');
+  assert.deepEqual(after.undoneOpIds, [ids[0]], 'and names the one undone alone');
+  const undoneOnWire = addTwins(after, true) as { undoneOpIds: string[]; ops: Array<{ id: string }> };
+  assert.deepEqual(undoneOnWire.undoneOpIds, [undoneOnWire.ops[0]!.id], 'named on the wire as the run\'s ops are');
   const again = await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null, ids[0]) as { replayed: boolean };
   assert.equal(again.replayed, true, 'a second undo of the same answers with the first');
 
@@ -366,7 +369,8 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
     assert.equal(entry.trust, one === repaired[0] ? 'owner' : 'confirmed', 'and the entry keeps the trust it had');
     assert.equal(entry.currentRevision, 3);
   }
-  assert.deepEqual((await read()).undoableOpIds, [], 'nothing is left to undo');
+  const last = await read();
+  assert.deepEqual([last.undoableOpIds, last.undoneOpIds], [[], [ids[0]]], 'nothing is left to undo, and the one undone alone is still named');
 });
 
 // ── whose queue ─────────────────────────────────────────────────────────────────────────────────

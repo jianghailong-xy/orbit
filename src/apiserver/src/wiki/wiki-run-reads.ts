@@ -61,9 +61,10 @@ export class WikiRunReads {
       where: { ownerId, idempotencyKey: `revert:${row.id}` },
       select: { id: true },
     });
-    // What maintenance settled about one challenged entry is undone alone (`revert:<id>:<op>`) until it or the run is.
+    // What maintenance settled about one challenged entry is undone alone (`revert:<id>:<op>`) until it or the run is,
+    // and stays named as undone alone after the run is.
     const prefix = `revert:${row.id}:`;
-    const alone = reverted ? [] : (await this.prisma.wikiChangeset.findMany({
+    const alone = (await this.prisma.wikiChangeset.findMany({
       where: { ownerId, idempotencyKey: { startsWith: prefix } }, select: { idempotencyKey: true },
     })).map((one) => one.idempotencyKey!.slice(prefix.length));
     const left = row.ops.filter((op) => !alone.includes(op.id));
@@ -79,6 +80,7 @@ export class WikiRunReads {
       revertible,
       revert: revertible ? plan : null,
       undoableOpIds,
+      undoneOpIds: alone,
     };
   }
 }

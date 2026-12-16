@@ -175,7 +175,7 @@ function RunGroup({
 
 /**
  * What the run settled about challenged entries, the owner's own among them: each with what was done and why, what it
- * said or pointed at before, and Undo while the server says it can be undone alone.
+ * said or pointed at before, and Undo while the server says it can be undone alone — Undone once it was.
  */
 function SettledGroup({ rows, changesetId, spaceSlug }: { rows: WikiSettledRow[]; changesetId: string; spaceSlug: string }) {
   const toast = useToast();
@@ -213,6 +213,7 @@ function SettledGroup({ rows, changesetId, spaceSlug }: { rows: WikiSettledRow[]
                 {WIKI_SETTLED_UNDO}
               </button>
             )}
+            {row.undone && <span className="wk-run-undone">{WIKI_SETTLED_UNDONE}</span>}
           </div>
         ))}
       </div>

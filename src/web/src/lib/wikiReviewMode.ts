@@ -453,7 +453,7 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
   for (const op of [...changeset.ops].sort((a, b) => a.seq - b.seq)) {
     if (!wikiOpApplied(op)) continue;
     if (typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string' && (op.op === 'amend' || op.op === 'retire')) {
-      summary.settled.push(settledRow(op, entries, changeset.undoableOpIds ?? []));
+      summary.settled.push(settledRow(op, entries, changeset.undoableOpIds ?? [], changeset.undoneOpIds ?? []));
       continue;
     }
     const row = runRow(op, entries);
@@ -464,15 +464,18 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
   return summary;
 }
 
-/** One challenged entry a run settled: what was done, why, what it said or pointed at before, and whether it can be undone alone. */
+/** One challenged entry a run settled: what was done, why, what it said or pointed at before, and whether it can be undone alone or was. */
 export interface WikiSettledRow extends WikiRunRow {
   did: string;
   reason: string;
   before: string[];
   undoable: boolean;
+  undone: boolean;
 }
 
-function settledRow(op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>, undoable: readonly string[]): WikiSettledRow {
+function settledRow(
+  op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>, undoable: readonly string[], undone: readonly string[],
+): WikiSettledRow {
   const payload = (op.payload ?? {}) as {
     reason?: unknown; changes?: Record<string, unknown>;
     before?: { title?: unknown; summary?: unknown; fields?: Record<string, unknown>; anchors?: Array<{ path?: unknown }> };
@@ -494,6 +497,7 @@ function settledRow(op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>
     reason: typeof payload.reason === 'string' ? payload.reason : '',
     before: said.filter((line) => line !== ''),
     undoable: undoable.includes(op.id),
+    undone: undone.includes(op.id),
   };
 }
 
