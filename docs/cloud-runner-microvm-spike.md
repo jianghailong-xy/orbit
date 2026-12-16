@@ -329,7 +329,12 @@ PENDING: the tests themselves
 
 **Why the VM is faster here.** It is not that a VM runs code faster: its CPU time is higher in every fair pair. The
 difference is the file cache, and how slow Ceph was whenever a file had to be read again.
-- **The host takes a runc runner's cache back**, even with memory to spare. PENDING: the numbers from the web suite.
+- **The host takes a runc runner's cache back**, even with memory to spare (`probes/reclaim-watch.sh`,
+  bgj_bcd504c04f5a). In 30 s of the fourth Go compile, .3's background reclaim took 1.1 GiB of file cache, 355 MiB of
+  it from the runc runner, with at least 8.6 GiB free and 23.5 GiB available.
+  - The likely reason is fragmentation. .3 had been up for 71 days and had no free block of 2 MiB or more. In those 12
+    minutes it failed to allocate a huge page 36,109 times and never succeeded.
+  - Today's live runners lose their cache in the same way.
 - **A VM's cache is guest memory**, which the host cannot take. The time it saves here is paid for in memory, which is
   what gate 1 measures.
 - **The Go compile also has a limit of its own.** It filled runc's 4 GiB, which pushed out runc's cache, while the
