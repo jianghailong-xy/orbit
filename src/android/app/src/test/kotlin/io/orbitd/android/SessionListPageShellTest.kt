@@ -516,7 +516,7 @@ class SessionListPageShellTest {
         signIn()
         await { exists(plain) }
         compose.pickFromSessionOptions("Settings")
-        val delete = hasText("Delete agent") and hasClickAction()
+        val delete = hasText("Delete workspace") and hasClickAction()
         await { exists(delete) }
         NavShell.holdOpen = CompletableDeferred()
         compose.onNode(delete).performScrollTo().performClick()
