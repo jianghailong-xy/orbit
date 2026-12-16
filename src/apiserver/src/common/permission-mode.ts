@@ -107,15 +107,17 @@ export function modeLimitsWhatItStarts(mode: string): boolean {
 }
 
 /**
- * Whether a mode, on this engine, does what Bypass does: everything is run, nothing is reviewed, and
- * no sandbox is around it (`derivePermissionSemantics`). Codex takes no allowlist, so its Don't Ask is
- * `danger-full-access` with approvals off; Kimi, OpenCode and Antigravity run Auto as their own
- * allow-everything mode. A mode on an engine nobody has named yet is judged by its name.
+ * Whether a session mode on this engine does what Bypass does: everything is run, nothing is reviewed,
+ * and no sandbox is around it (`derivePermissionSemantics`). Codex takes no allowlist, so its Don't Ask is
+ * `danger-full-access` with approvals off; Kimi and OpenCode run Auto as their own allow-everything
+ * mode. Antigravity ACP sessions in Auto use agy's accept-edits and Orbit reviews the permission
+ * requests agy sends (handlePermissionRequest), so they are judged as Auto. An unnamed engine
+ * is judged by the mode's name.
  */
 function runsAsBypass(mode: string, engine: string | null): boolean {
   if (mode === PermissionMode.DONT_ASK) return engine === AgentProvider.CODEX;
   if (mode === PermissionMode.AUTO) {
-    return engine === AgentProvider.KIMI || engine === AgentProvider.OPENCODE || engine === AgentProvider.ANTIGRAVITY;
+    return engine === AgentProvider.KIMI || engine === AgentProvider.OPENCODE;
   }
   return false;
 }
@@ -138,6 +140,11 @@ export function isWiderThanStarter(starter: SessionModeStarter, mode: string, en
   return wider.has(runsAsBypass(mode, engine) ? PermissionMode.BYPASS : mode);
 }
 
+// Antigravity SubAgents use agy's skip-permissions flag in Auto and have no approval hook.
+function antigravitySubagentRunsAsBypass(mode: string, engine: string | null): boolean {
+  return mode === PermissionMode.AUTO && engine === AgentProvider.ANTIGRAVITY;
+}
+
 /**
  * A SubAgent's rule (docs/subagent-design.md §5.3): never wider than its parent, with no exemption. The order
  * is isWiderThanStarter's, but an Auto parent is held to it too — its SubAgent may not run Bypass, nor a mode
@@ -146,6 +153,7 @@ export function isWiderThanStarter(starter: SessionModeStarter, mode: string, en
  */
 export function isWiderThanParent(parent: SessionModeStarter, mode: string, engine: string | null): boolean {
   if (parent.mode === PermissionMode.BYPASS) return false;
+  if (antigravitySubagentRunsAsBypass(mode, engine)) mode = PermissionMode.BYPASS;
   if (parent.mode !== PermissionMode.AUTO) return isWiderThanStarter(parent, mode, engine);
   if (mode === parent.mode && engine !== null && engine === parent.engine) return false;
   return (runsAsBypass(mode, engine) ? PermissionMode.BYPASS : mode) === PermissionMode.BYPASS;
@@ -192,8 +200,8 @@ export function modesItMayStart(starter: SessionModeStarter, engine: string | nu
 export const PERMISSION_MODE_WIDER_THAN_SESSION = 'PERMISSION_MODE_WIDER_THAN_SESSION';
 
 /** What a mode comes to on an engine that runs it as Bypass, said after the sentence naming it. */
-export function whatItRunsAs(mode: string, engine: string | null): string {
-  return runsAsBypass(mode, engine)
+export function whatItRunsAs(mode: string, engine: string | null, scope: 'session' | 'subagent' = 'session'): string {
+  return runsAsBypass(mode, engine) || (scope === 'subagent' && antigravitySubagentRunsAsBypass(mode, engine))
     ? ` On ${ENGINE_CLI_NAMES[engine as AgentProvider]} that mode runs as ${PermissionMode.BYPASS}: nothing is reviewed or sandboxed.`
     : '';
 }
@@ -204,12 +212,13 @@ export function widerModeRefusal(
   mode: string,
   engine: string | null,
   next: string,
+  scope: 'session' | 'subagent' = 'session',
 ): ForbiddenException {
   return new ForbiddenException({
     statusCode: 403,
     error: 'Forbidden',
     code: PERMISSION_MODE_WIDER_THAN_SESSION,
-    message: `This session runs in "${starterMode}", so a session it starts may not run in "${mode}".${whatItRunsAs(mode, engine)} ${next}`,
+    message: `This session runs in "${starterMode}", so a session it starts may not run in "${mode}".${whatItRunsAs(mode, engine, scope)} ${next}`,
   });
 }
 
