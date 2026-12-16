@@ -14,7 +14,7 @@ on .3, recommends one, and records the owner's choice. Orbit task 35FbizouKmd7CP
 
 ## Decision
 
-**Owner's choice:** _pending: asked on 2026-12-16 (see [The owner's answer](#the-owners-answer))._
+**Owner's choice:** _pending. Asked on 2026-12-16, owner request 35FcV7IWlwkJeZgdZg4X6 (see [The owner's answer](#the-owners-answer))._
 
 ## Recommendation
 
@@ -238,4 +238,8 @@ All three assume the microcode first.
 
 ## The owner's answer
 
-_Pending._
+- **Asked** 2026-12-16 09:53Z, with the four choices of the side-by-side table above and (a) as the recommended default.
+- **How it was asked.** The task names `ask_owner`, but that tool takes questions only from the project's coordinating
+  conversation, and it refused this task's session (`ASK_OWNER_COORDINATOR_ONLY`). The same question went to the owner
+  as an owner request of kind DECISION, 35FcV7IWlwkJeZgdZg4X6.
+- **Answer:** _pending._
