@@ -69,7 +69,7 @@ export class WikiRunReads {
     const left = row.ops.filter((op) => !alone.includes(op.id));
     const plan = reverted ? { adds: 0, amends: 0 } : revertPlan(left, byId);
     const revertible = plan.adds + plan.amends + (plan.retires ?? 0) + (plan.supersedes ?? 0) > 0;
-    const undoable = reverted ? [] : left.filter((op) => typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string'
+    const undoableOpIds = reverted ? [] : left.filter((op) => typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string'
       && Object.values(revertPlan([op], byId)).some((count) => count > 0)).map((op) => op.id);
     return {
       ...changesetView(row),
@@ -78,7 +78,7 @@ export class WikiRunReads {
       counts: runCounts(row.ops, byId, await wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id })),
       revertible,
       revert: revertible ? plan : null,
-      undoable,
+      undoableOpIds,
     };
   }
 }

@@ -21,6 +21,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { WIKI_CHALLENGE_TRIAGE, WIKI_DEFAULT_SPACE_SETTINGS, type WikiAnchor } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { addTwins } from '../common/public-id-body';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -340,9 +341,12 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
 
   const [set] = await h.prisma.wikiChangeset.findMany({ where: { jobId: run.jobId }, include: { ops: { orderBy: { seq: 'asc' } } } });
   const reads = new WikiRunReads(h.prisma as unknown as PrismaService);
-  const read = async () => await reads.changeset(fx.ownerId, set!.id, null) as { undoable: string[]; revert: { amends: number } | null };
+  const read = async () => await reads.changeset(fx.ownerId, set!.id, null) as { undoableOpIds: string[]; revert: { amends: number } | null };
   const ids = set!.ops.map((one) => one.id);
-  assert.deepEqual((await read()).undoable, ids, 'each change is offered for undo alone');
+  assert.deepEqual((await read()).undoableOpIds, ids, 'each change is offered for undo alone');
+  // On the wire, as the owner's client reads it: each op it can undo is named as the run's ops are.
+  const wire = addTwins(await read(), true) as { undoableOpIds: string[]; ops: Array<{ id: string }> };
+  assert.deepEqual(wire.undoableOpIds, wire.ops.map((one) => one.id), 'named on the wire as the run\'s ops are');
 
   const one = await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null, ids[0]) as { ops: Array<{ status: string }>; skipped: unknown[] };
   assert.deepEqual([one.ops.map((o) => o.status), one.skipped], [['applied'], []], 'one change undone alone');
@@ -350,7 +354,7 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
   assert.deepEqual([pathsOf(first.anchors), first.trust], [[GONE], 'owner'], 'its old reference is back, and the owner\'s entry is still theirs');
   assert.deepEqual(pathsOf((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: repaired[1]!.entryId } })).anchors), [MOVED], 'the others stand');
   const after = await read();
-  assert.deepEqual([after.undoable, after.revert?.amends], [ids.slice(1), 9], 'and the run offers the rest');
+  assert.deepEqual([after.undoableOpIds, after.revert?.amends], [ids.slice(1), 9], 'and the run offers the rest');
   const again = await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null, ids[0]) as { replayed: boolean };
   assert.equal(again.replayed, true, 'a second undo of the same answers with the first');
 
@@ -362,7 +366,7 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
     assert.equal(entry.trust, one === repaired[0] ? 'owner' : 'confirmed', 'and the entry keeps the trust it had');
     assert.equal(entry.currentRevision, 3);
   }
-  assert.deepEqual((await read()).undoable, [], 'nothing is left to undo');
+  assert.deepEqual((await read()).undoableOpIds, [], 'nothing is left to undo');
 });
 
 // ── whose queue ─────────────────────────────────────────────────────────────────────────────────

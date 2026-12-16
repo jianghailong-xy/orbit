@@ -453,7 +453,7 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
   for (const op of [...changeset.ops].sort((a, b) => a.seq - b.seq)) {
     if (!wikiOpApplied(op)) continue;
     if (typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string' && (op.op === 'amend' || op.op === 'retire')) {
-      summary.settled.push(settledRow(op, entries, changeset.undoable ?? []));
+      summary.settled.push(settledRow(op, entries, changeset.undoableOpIds ?? []));
       continue;
     }
     const row = runRow(op, entries);

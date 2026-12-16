@@ -10,7 +10,7 @@ import { WikiRunDrawer } from './WikiRunPage';
 /**
  * What a run settled about challenged entries (contract `reviewModes.challenge.triage.apply`), the owner's own and the ones
  * they confirmed among them: its own group on the run's page, each with what was done and why, what the entry said or
- * pointed at before, and Undo while the server lists the op as one it can undo alone (`undoable`,
+ * pointed at before, and Undo while the server lists the op as one it can undo alone (`undoableOpIds`,
  * `reviewModes.revert.one`), which takes that op back through `POST /api/wiki/changesets/:id/revert` with its `opId`.
  */
 
@@ -34,7 +34,7 @@ const VIEW = {
   status: 'settled', createdAt: at, decidedAt: at, expiresAt: null, appliedByMode: 'automatic',
   counts: { applied: 3, auto: 0, unreviewed: 0, rejectedByCheck: 0, toReview: 0 },
   revertible: true, revert: { adds: 0, amends: 2, retires: 1 },
-  undoable: ['op-retire', 'op-amend'],
+  undoableOpIds: ['op-retire', 'op-amend'],
   entries: [
     entry('0196ba00-0000-7000-8000-0000000000e1', 'Agents get the wiki through MCP', 'Sessions read the wiki through its MCP server.', 'confirmed', 'retired'),
     entry('0196ba00-0000-7000-8000-0000000000e2', 'Antigravity', 'The engine people pick in the new-session picker.', 'owner'),
@@ -68,7 +68,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (init?.method === 'POST' && url === `/api/wiki/changesets/${RUN_ID}/revert`) {
     const body = JSON.parse(String(init.body)) as { opId?: string };
     reverts.push({ url, body });
-    view = { ...view, undoable: (view.undoable ?? []).filter((id) => id !== body.opId) };
+    view = { ...view, undoableOpIds: (view.undoableOpIds ?? []).filter((id) => id !== body.opId) };
     return reply(200, { revertedChangesetId: RUN_ID, changesetId: 'undo', skipped: [] });
   }
   if (url === `/api/wiki/changesets/${RUN_ID}`) return reply(200, view);

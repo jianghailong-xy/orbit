@@ -2078,7 +2078,7 @@ export interface WikiChangesetView extends WikiChangeset {
   /** What it would take back; null when it would take back nothing. */
   revert: WikiRevertPlan | null;
   /** The ops that settled a challenge which can be undone alone now (contract `reviewModes.revert.one`); absent from older servers. */
-  undoable?: string[];
+  undoableOpIds?: string[];
 }
 
 /**

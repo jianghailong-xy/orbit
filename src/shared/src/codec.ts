@@ -757,6 +757,9 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // and this column is that same address on the fragment rows. Never a fence: the stop-the-old-
   // claim comparison is on (`lease_owner`, `claim_generation`), not on this.
   'opId',
+  // A maintenance run's read (contract `reviewModes.revert.one`): the ops of the run that can be undone alone, named as the
+  // run's ops are, so that a client finds each among them. Addresses handed back as a revert's `opId`, never a fence.
+  'undoableOpIds',
   // The folder bundle an attachment belongs to (migration 0462, docs/drive-design.md §2.2): the
   // bundle a reader opens to browse the upload it came with. An address, never a fence. Named for
   // Drive because `bundleId` on the wire is a push device's app bundle (`io.orbitd.app`).
