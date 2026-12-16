@@ -7,6 +7,9 @@ CONFIG_HYPERVISOR_GUEST=y
 CONFIG_PARAVIRT=y
 CONFIG_PARAVIRT_SPINLOCKS=y
 CONFIG_KVM_GUEST=y
+# Cloud Hypervisor lists its CPUs in the MADT as x2APIC entries only. Without this the kernel ignores them all and
+# boots with one CPU, however many the VM has (finding 15).
+CONFIG_X86_X2APIC=y
 # CONFIG_MODULES is not set
 CONFIG_IKCONFIG=y
 CONFIG_IKCONFIG_PROC=y
@@ -84,6 +87,15 @@ CONFIG_IP_PNP=y
 # CONFIG_IP_PNP_DHCP is not set
 # CONFIG_IP_PNP_BOOTP is not set
 # CONFIG_IP_PNP_RARP is not set
+
+# As .3's own kernel (Debian 12's 6.1) has them, so that the two runners' kernels differ in nothing that costs a build
+# time: x86_64_defconfig has no transparent huge pages, a 1000 Hz tick and two debugging options.
+CONFIG_TRANSPARENT_HUGEPAGE=y
+CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y
+CONFIG_HZ_250=y
+# CONFIG_DEBUG_ENTRY is not set
+# CONFIG_DEBUG_STACK_USAGE is not set
+CONFIG_PSI=y
 
 # Hardware a microVM never has.
 # CONFIG_DRM is not set

@@ -1,0 +1,31 @@
+The spike's one change to the guest kernel, off unless the command line carries virtio_blk.ignore_wce=1 (finding 14
+of docs/cloud-runner-microvm-spike.md).
+
+qemu-storage-daemon offers flushes over vhost-user-blk, but its config space says the disk has no write cache, so the
+guest never sends one. The guest's own switch (/sys/block/vda/cache_type) kills the VM: Cloud Hypervisor v54.1 sends
+the config write with a flag that QEMU takes for a live migration's, and the daemon drops the connection.
+
+--- a/drivers/block/virtio_blk.c
++++ b/drivers/block/virtio_blk.c
+@@ -42,6 +42,12 @@
+ module_param(poll_queues, uint, 0644);
+ MODULE_PARM_DESC(poll_queues, "The number of dedicated virtqueues for polling I/O");
+ 
++static bool ignore_wce;
++module_param(ignore_wce, bool, 0444);
++MODULE_PARM_DESC(ignore_wce,
++		 "Treat a device that offers flushes as having a write cache, "
++		 "whatever its config space says.");
++
+ static int major;
+ static DEFINE_IDA(vd_index_ida);
+ 
+@@ -1117,7 +1123,7 @@
+ 	 * If WCE is not configurable and flush is not available,
+ 	 * assume no writeback cache is in use.
+ 	 */
+-	if (err)
++	if (err || ignore_wce)
+ 		writeback = virtio_has_feature(vdev, VIRTIO_BLK_F_FLUSH);
+ 
+ 	return writeback;

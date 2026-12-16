@@ -13,12 +13,12 @@
 #   window.sh idle8               eight idle VMs in one Pod: CPU over 300 s and memory, beside the idle runc runner
 #
 # Memory lines are mem-sample.sh's (MiB); the runc runner's include its rbd-nbd process (nbd_rss, nbd_pss).
-# build, pair and after first bring the VM back if the KVM watcher (probes/kvm-yield.sh) has given its slot away, and
-# put its disk in write-back mode (WRITE_BACK=0 leaves it as it boots: finding 14).
+# build, pair and after first bring the VM back if the KVM watcher (probes/kvm-yield.sh) has given its slot away, or if
+# it was booted with other kernel arguments than GUEST_ARGS (virtio_blk.ignore_wce=1: a write-back disk, finding 14).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$HERE/spike.sh P=$HERE/probes
-export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:90a6e965c378}
+export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:17a11ff4545e}
 # The guest gets 4.5 GiB, not the runc runner's 4 GiB: a 4 GiB guest (MemTotal 3929 MiB) OOM-killed the Go compiler
 # building runner-go's root package (3.6 GB anon) on 2026-12-15, a build the 4 GiB runc Pod completes.
 CLH=spike-clh QSD=r1 IMAGE=runner-1 MEM=4608M
@@ -43,10 +43,19 @@ cpu() { # LABEL SECONDS clh|runc
   esac
 }
 running() { [ "$("$S" k get pod "$CLH" -o "jsonpath={.status.phase}" 2>/dev/null)" = Running ]; }
+export GUEST_ARGS=${GUEST_ARGS:-}
+booted_with() { "$S" k get pod "$CLH" -o json 2>/dev/null | jq -r '.spec.containers[] | select(.name == "vmm").env[] | select(.name == "GUEST_ARGS").value // ""'; }
+same_cpus() { # what both runners have to work with; a VM short of a CPU is not timed (finding 15)
+  local cpus
+  cpus=$(echo nproc | "$S" guest "$CLH")
+  echo 'echo "VM: $(nproc) CPUs, $(awk "/^MemTotal/ { print int(\$2 / 1024) }" /proc/meminfo) MiB, Linux $(uname -r), huge pages $(cat /sys/kernel/mm/transparent_hugepage/enabled), volume $(cat /sys/block/vda/queue/write_cache)"' | "$S" guest "$CLH"
+  echo 'echo "runc: cpu.max $(cat /sys/fs/cgroup/cpu.max), memory.max $(($(cat /sys/fs/cgroup/memory.max) / 1048576)) MiB, Linux $(uname -r), huge pages $(cat /sys/kernel/mm/transparent_hugepage/enabled)"' | "$S" runc
+  [ "$cpus" = 2 ] || { echo "the VM has $cpus CPU(s), not 2" >&2; exit 1; }
+}
 up() { # the VM's Pod running, waiting up to an hour for its KVM slot (spike.sh refuses for 10 minutes after a yield)
   for _ in $(seq 1 60); do
-    if running; then return; fi
-    echo "the VM is not running at $(date -u +%T): waking it"
+    if running && [ "$(booted_with)" = "$GUEST_ARGS" ]; then return; fi
+    echo "no VM with the arguments '$GUEST_ARGS' at $(date -u +%T): waking it"
     "$P/wake.sh" clh "$CLH" "$QSD" "$IMAGE" pmem "$MEM" again 2>&1 | grep -aE '^WAKE|owed|hold|yielded' || true
     if running; then sleep 60; return; fi
     sleep 60
@@ -58,13 +67,7 @@ RUNC_IMAGE=$(runc_image)
 echo "runc volume: $RUNC_IMAGE; clh volume: kubernetes/microvm-spike/$IMAGE (daemon $QSD)"
 
 phase=${1:?wake|idle|build|pair|after|idle8}; shift
-# qemu-storage-daemon offers the guest FLUSH but says its write cache is off, so the guest never flushes, and librbd
-# completes every write only once the OSDs have it. This is what the production init would do at each boot; the runc
-# runner's nbd device is write-back already.
-write_back() {
-  echo 'echo "write back" > /sys/block/vda/cache_type; echo "the guest volume is $(cat /sys/block/vda/queue/write_cache)"' | "$S" guest "$CLH"
-}
-case $phase in build|pair|after) up; [ "${WRITE_BACK:-1}" = 0 ] || write_back ;; esac
+case $phase in build|pair|after) up; same_cpus ;; esac
 case $phase in
 wake)
   reps=${1:?REPS}
@@ -133,7 +136,7 @@ after)
 idle8)
   "$S" down "$CLH"
   for i in $(seq 1 8); do "$S" qsd "i$i" "idle-$i" | head -1; done
-  "$S" idle-up 8 pmem "$MEM" orbit.format=1
+  "$S" idle-up 8 pmem "$MEM" "orbit.format=1 $GUEST_ARGS"
   timeout 600 bash -c "until [ \"\$($S k logs spike-idle -c vmm 2>/dev/null | grep -ac 'online -> ')\" -ge 8 ]; do sleep 5; done"
   echo "eight runners online at $(date -u +%T); settling 300 s"; sleep 300
   units=$(for i in $(seq 1 8); do printf 'orbit-microvm-spike-qsd-i%s ' "$i"; done)

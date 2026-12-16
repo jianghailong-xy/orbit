@@ -5,8 +5,9 @@
 #
 # The tarball is checked against kernel.org's signed sha256sums.asc. With guest-6.12.config present, the build uses
 # it as is (olddefconfig must not change it); without it, the config is derived from x86_64_defconfig +
-# kvm_guest.config + guest-kernel.fragment and written back here so the next build is pinned. The compile runs in a
-# pinned Debian trixie container; the result is OUT/vmlinux.
+# kvm_guest.config + guest-kernel.fragment and written back here so the next build is pinned. One patch is applied,
+# guest/virtio-blk-ignore-wce.patch, which changes nothing unless the kernel command line asks for it. The compile runs
+# in a pinned Debian trixie container; the result is OUT/vmlinux.
 set -euo pipefail
 
 KVER=6.12.122
@@ -43,12 +44,14 @@ mode=derive
 [ -s "$PINNED" ] && mode=pinned
 docker run --rm --memory 6g \
   -v "$tarball:/in/linux.tar.xz:ro" -v "$HERE/guest-kernel.fragment:/in/fragment:ro" \
+  -v "$HERE/guest/virtio-blk-ignore-wce.patch:/in/patch:ro" \
   -v "$HERE:/pin" -v "$OUT:/out" -e KVER="$KVER" -e JOBS="$JOBS" -e MODE="$mode" \
   "$BUILDER" bash -euo pipefail -c '
     export DEBIAN_FRONTEND=noninteractive
     apt-get -qq update && apt-get -qq install -y --no-install-recommends \
-      build-essential bc bison flex libelf-dev libssl-dev xz-utils cpio python3 ca-certificates >/dev/null
+      build-essential bc bison flex libelf-dev libssl-dev xz-utils cpio python3 ca-certificates patch >/dev/null
     mkdir -p /build && tar -xJf /in/linux.tar.xz -C /build && cd /build/linux-$KVER
+    patch -p1 < /in/patch
     if [ "$MODE" = pinned ]; then
       cp /pin/guest-6.12.config .config
       make -s olddefconfig

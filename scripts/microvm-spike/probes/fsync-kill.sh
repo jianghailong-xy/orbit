@@ -8,15 +8,15 @@
 # number, and SIGKILLs the daemon after about 5 s. The next boot counts how many of the numbers that had reached .3
 # are in the file. Three ways:
 #   as-booted   the disk as the daemon presents it: no write cache, so the guest never flushes
-#   write-back  the guest switches its disk to write back, as the design's init would do, and the daemon's librbd may
-#               hold writes for a second: what survives is there because the guest flushed
+#   write-back  the guest booted with virtio_blk.ignore_wce=1 (guest/virtio-blk-ignore-wce.patch), so it does flush,
+#               and the daemon's librbd may hold writes for a second: what survives is there because the guest flushed
 #   control     that same daemon, and a guest that does not flush. Records should be lost here; if none were, this
 #               test could not see a loss
 set -euo pipefail
 S=$(cd "$(dirname "$0")/.." && pwd)/spike.sh
 ROUNDS=${1:?ROUNDS} POD=spike-clh QSD=i1 IMAGE=idle-1 MEM=4608M
 UNIT=orbit-microvm-spike-qsd-$QSD
-export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:90a6e965c378} QSD_CEPH_CONF=
+export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:17a11ff4545e} QSD_CEPH_CONF=
 [ "$(hostname)" = gateway ] || { echo "run it on .3, through on3.sh" >&2; exit 2; }
 "$S" check-host
 boot() { # [GUEST_ARGS]: from nothing to the runner's first "online ->" line
@@ -32,11 +32,11 @@ boot() { # [GUEST_ARGS]: from nothing to the runner's first "online ->" line
 }
 out=$(mktemp)
 one() { # MODE ROUND
-  local t0 acked
+  local t0 acked args=
   [ "$1" = as-booted ] || QSD_CEPH_CONF='rbd_cache_writethrough_until_flush = false\nrbd_cache_policy = writeback'
-  boot
+  [ "$1" != write-back ] || args=virtio_blk.ignore_wce=1
+  boot $args
   "$S" guest "$POD" <<EOS
-[ "$1" != write-back ] || echo "write back" > /sys/block/vda/cache_type
 rm -f /home/orbit/fsync-kill; sync
 echo "$1 $2: write_cache \$(cat /sys/block/vda/queue/write_cache), \$(awk '{ print \$16 }' /sys/block/vda/stat) flushes since boot"
 EOS

@@ -2,7 +2,8 @@
 # Gate 4, run on HPC: one wake, timed on .3's clock. The start is the Pod's create (and, for Cloud Hypervisor, also
 # the storage daemon's start, which takes the place of today's rbd-nbd map); the end is the CRI timestamp of the
 # runner's first "online ->" log line.
-#   SPIKE_IMAGE=... wake.sh clh NAME QSD IMAGE ROOT MEM REP   (the volume already formatted)
+#   SPIKE_IMAGE=... [GUEST_ARGS=...] wake.sh clh NAME QSD IMAGE ROOT MEM REP   (the volume already formatted;
+#                                                     GUEST_ARGS go on the guest's kernel command line)
 #   wake.sh runc REP
 # Each run first takes the runner down as a sleep would: the Pod deleted and, for Cloud Hypervisor, its daemon
 # stopped; for runc, until the PVC's RBD image is no longer mapped on the node (the CSI unstage).
@@ -31,7 +32,7 @@ clh)
   sleep 5
   out=$("$S" qsd "$qsd" "$image"); echo "$out"
   qsd_start=$(sed -n 's/^qsd-start //p' <<<"$out")
-  create=$("$S" clh-up "$name" "$qsd" "$root" "$mem") ;;
+  create=$("$S" clh-up "$name" "$qsd" "$root" "$mem" "${GUEST_ARGS:-}") ;;
 runc)
   rep=${1:?REP} name=spike-runc container=runner
   "$S" down "$name" >/dev/null
