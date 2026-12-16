@@ -347,6 +347,33 @@ PENDING
 
 PENDING
 
+## How many awake runners .3 could hold
+
+PENDING
+
+## What the design has to change
+
+The shape holds. These are the changes the spike showed it needs, the ones that can lose data or a tenant's isolation
+first. The numbers in brackets are the findings below.
+
+1. **Make the guest flush its disk** (14). Out of the box it never does, and an fsync is honest only because of a librbd
+   default. Use the spike's guest-kernel patch, or Cloud Hypervisor's own fix backported to v54. Set
+   `rbd_cache_writethrough_until_flush=true` in the daemon's configuration either way.
+2. **End the VM when its disk's daemon dies** (4). Cloud Hypervisor does not, so the launcher must.
+3. **Decide what keeps two tenants off one core's sibling threads** (11). SMT off halves .3's threads, and core
+   scheduling needs a host kernel of our own. Separately, Cloud Hypervisor v55 and later need Linux 6.8 (1): until .3 has
+   it, stay on v54.
+4. **Decide where Drive's credential lives** (7, and risk 1). This one is the owner's.
+5. **Treat the guest kernel as a product** (15, 16). Pin its configuration, x2APIC and writeback throttling included.
+   Check the CPU count and memory at every boot. Time a fixed build whenever the kernel changes.
+6. **Set the guest disk's queue settings at every boot** (16). The host's defaults do not reach the guest.
+7. **Give the guest about 5 GiB where the runc Pod has 4** (13), or swap inside the guest. Keep `init_on_alloc=1` (2).
+8. **Reclaim the guest's file cache when the runner is idle** (gate 1).
+9. **Raise the node's KVM slots** (risk 9). There are 2, shared with the Android and Windows sandboxes.
+10. **Stop passt after the VM, not with it** (12): a native sidecar, or a child of the launcher.
+11. **Keep the VM image on the node** (10). The kubelet removes an image no Pod is using.
+12. **Tell the guest the real discard granularity** (9), so that a freed file frees its RBD objects.
+
 ## How each gate was measured
 
 The window's phases run on .3 itself, detached: `on3.sh start NAME ./window.sh PHASE …` copies the scripts there and
@@ -444,8 +471,9 @@ HPC's background jobs first, and a phase's driver would have died with them.
     - .3's CPU runs without microcode updates: `gather_data_sampling` and `srbds` report `Vulnerable: No microcode`,
       and `mmio_stale_data` reports `Clear CPU buffers attempted, no microcode; SMT vulnerable`.
     - So a guest can share a core with another tenant's guest, exposed to cross-thread side channels.
-    - The isolation the design claims needs either microcode plus core scheduling (a newer kernel, which also allows
-      Cloud Hypervisor v55) or SMT off, which halves .3's threads.
+    - The isolation the design claims needs current microcode, and either core scheduling or SMT off. SMT off halves
+      .3's threads. Core scheduling takes a kernel of our own: Debian's 6.12 and 7.2 packages leave
+      `CONFIG_SCHED_CORE` off too, so a newer Debian kernel would allow Cloud Hypervisor v55 but not this.
 12. **On a Pod stop, passt goes first, and the VM must outlive it.**
     - Kubernetes sends SIGTERM to every container of a stopping Pod at once, and passt exits at once.
     - Until 2026-12-15 05:17Z the spike's launcher treated any vhost-user disconnect as a dead backend and killed
@@ -531,9 +559,9 @@ The first four are the ones the task names. The rest came up during the spike.
      overstate usage, not space. It needs a backend that advertises the object size as its discard granularity.
 5. **The host kernel.**
    - Cloud Hypervisor v55 and later need Linux 6.8 on the host (finding 1).
-   - Keeping two tenants off one core's sibling threads needs core scheduling or SMT off, and .3 runs without CPU
-     microcode updates (finding 11).
-   - Both point to a newer kernel on .3, which is a reboot.
+   - Keeping two tenants off one core's sibling threads needs SMT off or a host kernel of our own, and .3 runs without
+     CPU microcode updates (finding 11).
+   - Each of these is a reboot of .3.
 6. **Taking over a volume after a daemon crash.** The next boot waited 22.5–22.8 s before recovery began (finding 8).
    The launcher or the CSI driver should blocklist the dead client itself.
 7. **The daemon's Ceph key.** The spike's key reached one RBD namespace. Runner images live in the pool `kubernetes`
